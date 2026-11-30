@@ -26,9 +26,6 @@ RATES = {
     'input_cost_per_token': 4e-6,
     'output_cost_per_token': 20e-6,
     'cache_read_input_token_cost': 0.2e-6,
-    'input_cost_per_token_priority': 7.2e-6,
-    'output_cost_per_token_priority': 36e-6,
-    'cache_read_input_token_cost_priority': 0.36e-6,
 }
 START = dt.datetime.fromisoformat('2026-12-01T10:00:00+08:00')
 
@@ -136,6 +133,8 @@ def self_test():
     after = patched_prices(before)
     assert before[MODELS[0]] == {'mode': 'chat'} and after['unrelated'] == before['unrelated']
     assert after[MODELS[0]]['mode'] == 'chat' and after[MODELS[1]]['input_cost_per_token'] == 4e-6
+    assert not any('priority' in field for card in after.values() for field in card)
+    assert patched_prices({MODELS[0]: {'input_cost_per_token_priority': 3.6e-6}})[MODELS[0]]['input_cost_per_token_priority'] == 3.6e-6
     original = [{'models': ['gemini-4-carbon', 'gemini-4-carbon-high', 'gemini-4-barium'],
                  'billing_mode': 'token', 'input_price': 2e-6, 'fast_multiplier': 1.8}]
     entries = patched_channel(original)
