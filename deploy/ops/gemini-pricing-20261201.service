@@ -1,0 +1,10 @@
+[Unit]
+Description=Apply Gemini Argon and Carbon official December 2026 prices
+After=docker.service network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /root/gemini-pricing-20261201/update.py --apply
+TimeoutStartSec=240
+UMask=0077
