@@ -81,7 +81,7 @@ export default {
         },
         riskControl: {
           costGuardTitle: 'Cost precheck',
-          costGuardHint: 'Estimate this request using its input, maximum output and group pricing; reject if the balance is insufficient. Cache estimates use only the previous request for the same API key and model. This reduces large overdrafts but allows estimation error.',
+          costGuardHint: 'Check available balance and reserve fixed fees using the price, quantity and user multiplier before submission, including per-request, per-image and per-second video charges. Async media holds are released after successful settlement or task failure, and expire after 24 hours if no callback arrives. Token-billed text requests skip cost estimation.',
           costGuardEnabled: 'Enable cost precheck',
           costGuardErrorStatusCode: 'Rejection HTTP status code (400–599)',
           costGuardErrorMessage: 'Rejection message',

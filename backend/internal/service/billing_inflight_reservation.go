@@ -80,6 +80,7 @@ type InflightReservation struct {
 	releaseOnce sync.Once
 	stopOnce    sync.Once
 	closeOnce   sync.Once
+	asyncOnce   sync.Once
 	stopRenew   chan struct{}
 	renewDone   chan struct{}
 }
@@ -120,6 +121,41 @@ func (r *InflightReservation) HandlerDone() {
 		r.stopRenewal()
 		r.decRef()
 	})
+}
+
+// KeepForAsync hands ownership to the signed media completion callback.
+// shortcut: a lost callback releases the hold after 24 hours; longer jobs need renewal.
+func (r *InflightReservation) KeepForAsync() string {
+	if r == nil || r.cache == nil {
+		return ""
+	}
+	r.asyncOnce.Do(func() {
+		r.Acquire()
+		r.stopRenewal()
+		if renewer, ok := r.cache.(InflightBalanceReservationRenewer); ok {
+			ctx, cancel := context.WithTimeout(context.Background(), inflightReservationRenewTimeout)
+			defer cancel()
+			if _, err := renewer.RenewInflightBalance(ctx, r.userID, r.requestID, 24*time.Hour); err != nil {
+				logger.LegacyPrintf("service.billing_cache", "Warning: async reservation extension failed for user %d: %v", r.userID, err)
+			}
+		}
+	})
+	return r.requestID
+}
+
+// ReleaseAsyncInflight also works after a main-site restart and after precheck is disabled.
+func (s *BillingCacheService) ReleaseAsyncInflight(ctx context.Context, userID int64, requestID string) error {
+	if s == nil || requestID == "" || userID <= 0 {
+		return nil
+	}
+	if _, err := uuid.Parse(requestID); err != nil {
+		return err
+	}
+	cache, ok := s.cache.(InflightBalanceReservationCache)
+	if !ok {
+		return nil
+	}
+	return cache.ReleaseInflightBalance(ctx, userID, requestID)
 }
 
 // Release 立即释放预留（幂等），不论引用计数。
@@ -260,7 +296,8 @@ func (s *BillingCacheService) ReserveInflightBalance(ctx context.Context, user *
 // 开关关闭 / 简易模式 / 订阅模式 / estimate <= 0 / 缓存不支持 / 余额读取失败 / Redis 执行失败。
 // 仅当 Redis 明确判定 缓存余额 - 在途合计 < estimate（且已有在途请求）时返回 ErrInsufficientBalance。
 func (s *BillingCacheService) ReserveInflight(ctx context.Context, user *User, group *Group, subscription *UserSubscription, estimate float64) (*InflightReservation, error) {
-	return s.reserveInflight(ctx, user, group, subscription, estimate, true, true)
+	// Fixed fees must reserve their full amount, including long videos and multiple images.
+	return s.reserveInflight(ctx, user, group, subscription, estimate, true, false)
 }
 
 // inflightSubscriptionScope / inflightAPIKeyScope 是订阅 / API Key 维度在途预留的 scope 名。
@@ -385,8 +422,12 @@ type InflightEstimateRequest struct {
 	// Body is inspected in both cost precheck modes; BodyBytes keeps the legacy estimate.
 	Body        []byte
 	inputTokens *int
+	tokenPriced *bool
 	MaxTokens   int
 	Kind        InflightEstimateKind
+	// FixedOnly skips token estimation on text interfaces with no fixed price.
+	FixedOnly bool
+	ImageSize string
 	// Units 按次/按张数量（<=0 视为 1）。
 	Units int
 	// SearchCalls 叠加的搜索次数（按分组 search_price_per_1k 计）。
@@ -502,7 +543,7 @@ func inflightBillingModelCandidates(ctx context.Context, deps inflightEstimateDe
 	return primary, fallbacks, upstreamInput
 }
 
-func (d inflightEstimateDeps) rates(ctx context.Context, apiKey *APIKey) (text, image float64) {
+func (d inflightEstimateDeps) baseRate(ctx context.Context, apiKey *APIKey) float64 {
 	rate := 1.0
 	if d.cfg != nil && d.cfg.Default.RateMultiplier > 0 {
 		rate = d.cfg.Default.RateMultiplier
@@ -513,7 +554,11 @@ func (d inflightEstimateDeps) rates(ctx context.Context, apiKey *APIKey) (text, 
 			rate = d.userGroupRate(ctx, apiKey.User.ID, *apiKey.GroupID, rate)
 		}
 	}
-	return computePeakAwareMultipliers(apiKey, rate, timezone.Now())
+	return rate
+}
+
+func (d inflightEstimateDeps) rates(ctx context.Context, apiKey *APIKey) (text, image float64) {
+	return computePeakAwareMultipliers(apiKey, d.baseRate(ctx, apiKey), timezone.Now())
 }
 
 func tokenCounts(cfg config.InflightReservationConfig, bodyBytes, maxTokens int) (int, int) {
@@ -569,11 +614,18 @@ func (d inflightEstimateDeps) estimateOne(ctx context.Context, apiKey *APIKey, m
 		resolved = d.resolver.Resolve(ctx, in)
 	}
 
-	inputTokens, outputTokens := costGuardTokenCounts(d.billing, cfg, model, req.BodyBytes, req.MaxTokens)
-	if costGuardAvailable() && req.inputTokens != nil {
-		inputTokens = *req.inputTokens
+	perRequestMode := resolved != nil && (resolved.Mode == BillingModePerRequest || resolved.Mode == BillingModeImage || resolved.Mode == BillingModeVideo)
+	if req.FixedOnly && !perRequestMode {
+		if req.tokenPriced != nil && resolved != nil && resolved.Mode == BillingModeToken && resolved.BasePricing != nil {
+			*req.tokenPriced = true
+		}
+		return 0
 	}
 	tokenCost := func() float64 {
+		inputTokens, outputTokens := costGuardTokenCounts(d.billing, cfg, model, req.BodyBytes, req.MaxTokens)
+		if costGuardAvailable() && req.inputTokens != nil {
+			inputTokens = *req.inputTokens
+		}
 		var pricing *ModelPricing
 		if resolved != nil && (resolved.Mode == BillingModeToken || resolved.Mode == "") && d.resolver != nil {
 			pricingContext := inputTokens
@@ -598,30 +650,42 @@ func (d inflightEstimateDeps) estimateOne(ctx context.Context, apiKey *APIKey, m
 	}
 
 	var cost float64
-	perRequestMode := resolved != nil && (resolved.Mode == BillingModePerRequest || resolved.Mode == BillingModeImage || resolved.Mode == BillingModeVideo)
+	// Reuse settlement's media pricing order instead of comparing channel prices to catalog prices.
+	media := &OpenAIGatewayService{billingService: d.billing, resolver: d.resolver}
 	switch req.Kind {
 	case InflightEstimateImage:
-		if perRequestMode {
-			cost = maxPerRequestPrice(resolved) * float64(units) * imageRate
+		if resolved != nil && resolved.Mode == BillingModeToken &&
+			(resolved.Source == PricingSourceChannel || resolved.Source == PricingSourceGroup) &&
+			!imageCountBillingApplies(apiKey, true) {
+			// These images are settled by actual tokens, not by a fixed fee.
+			if req.tokenPriced != nil {
+				*req.tokenPriced = true
+			}
+			return 0
 		}
 		if d.billing != nil {
-			cfgImg := imagePriceConfigFromAPIKey(apiKey)
-			for _, tier := range []string{ImageBillingSize1K, ImageBillingSize2K, ImageBillingSize4K} {
-				if b := d.billing.CalculateImageCost(model, tier, units, cfgImg, imageRate); b != nil && b.ActualCost > cost {
+			tiers := []string{ImageBillingSize1K, ImageBillingSize2K, ImageBillingSize4K}
+			if tier, ok := ClassifyImageBillingTier(req.ImageSize); ok {
+				tiers = []string{tier}
+			}
+			for _, tier := range tiers {
+				if b := media.calculateOpenAIImageCost(ctx, model, apiKey, &OpenAIForwardResult{ImageCount: units, ImageSize: tier}, imageRate); b != nil && b.ActualCost > cost {
 					cost = b.ActualCost
 				}
 			}
 		}
-		if cost <= 0 {
-			cost = tokenCost()
-		}
 	case InflightEstimateVideo:
-		if perRequestMode {
-			cost = maxPerRequestPrice(resolved) * float64(units) * math.Max(textRate, imageRate)
-		}
 		if d.billing != nil {
-			if b := d.billing.CalculateVideoCost(model, req.VideoResolution, units, req.VideoDurationSeconds, videoPriceConfigFromAPIKey(apiKey), math.Max(textRate, imageRate)); b != nil && b.ActualCost > cost {
-				cost = b.ActualCost
+			videoRate := resolveVideoRateMultiplier(apiKey, d.baseRate(ctx, apiKey))
+			resolutions := []string{VideoBillingResolution480P, VideoBillingResolution720P, VideoBillingResolution1080P}
+			if resolution, ok := LookupVideoBillingResolution(req.VideoResolution); ok {
+				resolutions = []string{resolution}
+			}
+			for _, resolution := range resolutions {
+				result := &OpenAIForwardResult{VideoCount: units, VideoResolution: resolution, VideoDurationSeconds: req.VideoDurationSeconds}
+				if b := media.calculateOpenAIVideoCost(ctx, model, apiKey, result, videoRate); b != nil && b.ActualCost > cost {
+					cost = b.ActualCost
+				}
 			}
 		}
 	case InflightEstimateAudio:
@@ -671,11 +735,11 @@ func (d inflightEstimateDeps) estimate(ctx context.Context, apiKey *APIKey, req 
 		return 0, true
 	}
 	textRate, imageRate := d.rates(ctx, apiKey)
-	if textRate <= 0 && imageRate <= 0 {
+	if textRate <= 0 && imageRate <= 0 && resolveVideoRateMultiplier(apiKey, d.baseRate(ctx, apiKey)) <= 0 {
 		// 免费分组：不计费，也无需预留。
 		return 0, true
 	}
-	if costGuardAvailable() && req.Kind == InflightEstimateToken && req.Body != nil {
+	if !req.FixedOnly && costGuardAvailable() && req.Kind == InflightEstimateToken && req.Body != nil {
 		input, err := estimateCostGuardInputTokens(req.Model, req.Body)
 		if err != nil {
 			// An unknown input shape is not evidence of insufficient balance.
@@ -684,6 +748,8 @@ func (d inflightEstimateDeps) estimate(ctx context.Context, apiKey *APIKey, req 
 		req.inputTokens = &input
 	}
 	primary, fallbacks, upstreamInput := inflightBillingModelCandidates(ctx, d, apiKey, req.Model)
+	tokenPriced := false
+	req.tokenPriced = &tokenPriced
 	bestOf := func(models []string) float64 {
 		best := 0.0
 		for _, m := range models {
@@ -697,6 +763,9 @@ func (d inflightEstimateDeps) estimate(ctx context.Context, apiKey *APIKey, req 
 	// composite 分组：计费侧除非别名有显式渠道价，否则按实际转发的具体模型计费；
 	// 别名本身可能命中家族模糊价（低估），因此与候选具体模型一起取最高。
 	composite := apiKey.Group != nil && apiKey.Group.Platform == PlatformComposite
+	if best <= 0 && tokenPriced && !composite {
+		return 0, true
+	}
 	if best <= 0 || composite {
 		// 与 billableModelWithFallback 同口径：首选模型无价时回退到实际转发模型。
 		if c := bestOf(fallbacks); c > best {
@@ -710,6 +779,10 @@ func (d inflightEstimateDeps) estimate(ctx context.Context, apiKey *APIKey, req 
 		}
 	}
 	if best <= 0 {
+		if req.FixedOnly {
+			// No fixed price on this text interface: keep billing actual token usage.
+			return 0, true
+		}
 		logInflightUnpriced(req.Model, apiKey.GroupID)
 		return 0, false
 	}

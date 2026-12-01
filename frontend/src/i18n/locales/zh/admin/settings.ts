@@ -81,7 +81,7 @@ export default {
         },
         riskControl: {
           costGuardTitle: '费用预检',
-          costGuardHint: '按本次输入、最大输出和分组价格预估费用，余额不足时拒绝。仅参考同一 API Key、同模型上一笔的缓存数据，用于减少大额透支，估算可能存在误差。',
+          costGuardHint: '按次、图片按张、视频按秒等费用，在提交前按价格、数量和用户倍率检查可用余额，并预留本次额度。异步媒体任务结算成功或失败后释放预留，异常未回调最长保留 24 小时。按 Token 计费的文本请求不做费用预估。',
           costGuardEnabled: '开启费用预检',
           costGuardErrorStatusCode: '拒绝时的 HTTP 错误码（400–599）',
           costGuardErrorMessage: '拒绝时的错误信息',

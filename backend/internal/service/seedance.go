@@ -136,6 +136,7 @@ func (s *OpenAIGatewayService) forwardSeedanceWithGameplayObservation(ctx contex
 		return nil, fmt.Errorf("seedance upstream status %d", resp.StatusCode)
 	}
 	result := &OpenAIForwardResult{Model: model, BillingModel: model, UpstreamModel: upstreamModel, Duration: time.Since(started), ResponseHeaders: resp.Header.Clone()}
+	result.MediaTaskFailed = endpoint == SeedanceEndpointDelete || (endpoint == SeedanceEndpointStatus && isFailedMediaTaskStatus(gjson.GetBytes(responseBody, "status").String()))
 	if endpoint == SeedanceEndpointCreate {
 		id := strings.TrimSpace(gjson.GetBytes(responseBody, "id").String())
 		if id == "" {

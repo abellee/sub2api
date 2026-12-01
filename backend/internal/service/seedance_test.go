@@ -52,6 +52,7 @@ func TestSeedanceStatusAndDelete(t *testing.T) {
 			result, err := svc.ForwardSeedance(context.Background(), c, seedanceTestAccount(), SeedanceEndpointStatus, "seedance:task-1", nil)
 			require.NoError(t, err)
 			require.JSONEq(t, body, w.Body.String())
+			require.Equal(t, isFailedMediaTaskStatus(status), result.MediaTaskFailed)
 			require.Equal(t, "/api/v3/contents/generations/tasks/task-1", upstream.request.URL.Path)
 			if status == "succeeded" {
 				require.Equal(t, 12345, result.Usage.OutputTokens)

@@ -40,7 +40,7 @@ func (*costGuardDisabledCache) ReserveInflightBalance(context.Context, int64, st
 	panic("disabled precheck requests must never reserve a balance")
 }
 
-func TestTextRequestsSkipCostPrecheckRegardlessOfSettings(t *testing.T) {
+func TestTextRequestsCheckOnlyFixedPrices(t *testing.T) {
 	for _, enabled := range []bool{false, true} {
 		t.Run(fmt.Sprintf("enabled=%t", enabled), func(t *testing.T) {
 			var repo service.SettingRepository = costGuardDisabledSettingRepo{}
@@ -50,19 +50,24 @@ func TestTextRequestsSkipCostPrecheckRegardlessOfSettings(t *testing.T) {
 			guard := service.NewCostGuardService(service.NewSettingService(repo, nil))
 			t.Cleanup(guard.Stop)
 			require.NoError(t, guard.Start(context.Background()))
-			cache := &costGuardDisabledCache{newHandlerInflightCache(1)}
+			cache := newHandlerInflightCache(1)
 			cfg := &config.Config{}
 			cfg.Billing.InflightReservation = config.InflightReservationConfig{Enabled: true, FailClosedOnUnpriced: true}
 			billing := service.NewBillingCacheService(cache, nil, nil, nil, nil, nil, cfg, nil)
 			t.Cleanup(billing.Stop)
 			key := &service.APIKey{ID: 2, User: &service.User{ID: 2}}
-			for _, priced := range []bool{false, true} {
-				estimator := &countingEstimator{cost: 100, priced: priced}
+			for _, cost := range []float64{0, 100} {
+				estimator := &countingEstimator{cost: cost, priced: true}
 				c := newInflightTestGinContext()
 				done, err := reserveInflightBalance(c, billing, estimator, key, nil, tokenInflightEstimate("gpt-6-astra", []byte(`{"input":"hello"}`)))
-				require.NoError(t, err)
+				if enabled && cost > 0 {
+					require.ErrorIs(t, err, service.ErrInsufficientBalance)
+				} else {
+					require.NoError(t, err)
+				}
 				done()
-				require.Zero(t, estimator.calls, "text requests must not tokenize or estimate cost")
+				require.Equal(t, 1, estimator.calls)
+				require.True(t, estimator.fixedOnly)
 				require.Nil(t, service.InflightReservationFromContext(c.Request.Context()))
 				require.Zero(t, cache.count())
 			}

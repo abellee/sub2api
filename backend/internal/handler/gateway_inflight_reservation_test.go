@@ -34,13 +34,15 @@ func TestTokenInflightEstimatePreservesInputBody(t *testing.T) {
 }
 
 type countingEstimator struct {
-	calls  int
-	cost   float64
-	priced bool
+	calls     int
+	cost      float64
+	priced    bool
+	fixedOnly bool
 }
 
-func (e *countingEstimator) EstimateInflightReservation(context.Context, *service.APIKey, service.InflightEstimateRequest) (float64, bool) {
+func (e *countingEstimator) EstimateInflightReservation(_ context.Context, _ *service.APIKey, req service.InflightEstimateRequest) (float64, bool) {
 	e.calls++
+	e.fixedOnly = req.FixedOnly
 	return e.cost, e.priced
 }
 

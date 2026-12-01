@@ -17,6 +17,9 @@ func (h *RelayHandler) resultToken(id string) string {
 }
 
 func (h *RelayHandler) writeAccepted(w http.ResponseWriter, task *Task, duplicate bool) {
+	if task.ReservationID != "" {
+		w.Header().Set(HeaderReservationID, task.ReservationID)
+	}
 	w.Header().Set("Location", "/relay/tasks/"+task.ID)
 	w.Header().Set("Retry-After", "3")
 	out := map[string]any{"task_id": task.ID, "upstream_task_id": task.UpstreamTaskID, "status": task.Status, "poll_url": "/relay/tasks/" + task.ID, "duplicated": duplicate}

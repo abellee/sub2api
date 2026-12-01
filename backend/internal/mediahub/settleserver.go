@@ -33,6 +33,7 @@ type settleEvent struct {
 	UpstreamEndpoint string         `json:"upstream_endpoint"`
 	Event            string         `json:"event"`
 	TaskID           string         `json:"task_id"`
+	ReservationID    string         `json:"reservation_id,omitempty"`
 	UpstreamTaskID   string         `json:"upstream_task_id"`
 	SchemaID         string         `json:"schema_id"`
 	Model            string         `json:"model"`
@@ -168,6 +169,7 @@ func (s *SettleServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	req := SettleRequest{
 		TaskID:           ev.TaskID,
+		ReservationID:    ev.ReservationID,
 		RequestID:        "media_task_settle:" + ev.TaskID,
 		UserID:           parseID(ev.UserID),
 		APIKeyID:         parseID(ev.KeyID),

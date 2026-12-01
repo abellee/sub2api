@@ -79,9 +79,9 @@ func reserveInflightBalanceCtx(
 	subscription *service.UserSubscription,
 	req service.InflightEstimateRequest,
 ) (context.Context, func(), error) {
-	// Text requests use actual upstream usage for billing, without a cost precheck.
+	// Text interfaces may have fixed pricing; token-priced models still skip estimation.
 	if req.Kind == service.InflightEstimateToken {
-		return ctx, inflightNoop, nil
+		req.FixedOnly = true
 	}
 	if billing == nil || estimator == nil || apiKey == nil || apiKey.User == nil || (!billing.InflightReservationEnabled() && !billing.CostGuardAvailable()) {
 		return ctx, inflightNoop, nil
@@ -135,7 +135,7 @@ func grokMediaInflightEstimate(endpoint service.GrokMediaEndpoint, model string,
 	}
 	switch endpoint {
 	case service.GrokMediaEndpointImagesGenerations, service.GrokMediaEndpointImagesEdits:
-		return service.InflightEstimateRequest{Model: model, BodyBytes: len(body), Kind: service.InflightEstimateImage, Units: info.N}
+		return service.InflightEstimateRequest{Model: model, BodyBytes: len(body), Kind: service.InflightEstimateImage, Units: info.N, ImageSize: gjson.GetBytes(body, "size").String()}
 	default:
 		return service.InflightEstimateRequest{
 			Model:                model,

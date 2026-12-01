@@ -389,6 +389,7 @@ func (s *OpenAIGatewayService) SelectMediaVideoRequestAccount(
 // first observes a completed video URL. Status may omit model/duration; we fall
 // back to this snapshot, then defaults.
 type GrokVideoPendingBilling struct {
+	ReservationID        string `json:"reservation_id,omitempty"`
 	Model                string `json:"model"`
 	BillingModel         string `json:"billing_model,omitempty"`
 	UpstreamModel        string `json:"upstream_model,omitempty"`
@@ -811,7 +812,17 @@ func (s *OpenAIGatewayService) forwardGrokMediaWithGameplayObservation(
 		VideoCount:           usage.VideoCount,
 		VideoResolution:      usage.VideoResolution,
 		VideoDurationSeconds: usage.VideoDurationSeconds,
+		MediaTaskFailed:      endpoint == GrokMediaEndpointVideoStatus && isFailedMediaTaskStatus(gjson.GetBytes(respBody, "status").String()),
 	}, nil
+}
+
+func isFailedMediaTaskStatus(status string) bool {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "failed", "expired", "error", "cancelled", "canceled":
+		return true
+	default:
+		return false
+	}
 }
 
 func (s *OpenAIGatewayService) forwardGrokMediaVideoContent(

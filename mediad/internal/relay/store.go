@@ -61,6 +61,7 @@ type Task struct {
 	LastCallbackAt    *time.Time `json:"last_callback_at,omitempty"`
 	LastCallbackError string     `json:"last_callback_error,omitempty"`
 	IdempotencyKey    string     `json:"idempotency_key,omitempty"`
+	ReservationID     string     `json:"reservation_id,omitempty"`
 }
 
 // Usage 是一次成功生成的计费用量。价格换算在 sub2api 侧。

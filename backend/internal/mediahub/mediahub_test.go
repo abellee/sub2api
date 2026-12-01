@@ -30,6 +30,9 @@ func TestForwardSignsAndParsesUsage(t *testing.T) {
 		gotUser = r.Header.Get(HeaderUserID)
 		gotCred = r.Header.Get(HeaderCredential)
 		gotUpstream = r.Header.Get(HeaderUpstreamURL)
+		if r.Header.Get(HeaderReservationID) != "reservation-2" {
+			t.Error("missing reservation header")
+		}
 		if r.Header.Get("X-Media-Inbound-Endpoint") != "/v1/images/generations/async" {
 			t.Error("missing inbound path")
 		}
@@ -54,6 +57,7 @@ func TestForwardSignsAndParsesUsage(t *testing.T) {
 		UserID:          42,
 		KeyID:           7,
 		GroupID:         3,
+		ReservationID:   "reservation-2",
 	})
 	if err != nil {
 		t.Fatalf("Forward: %v", err)
@@ -81,6 +85,7 @@ func TestSettleServerVerifiesAndDedups(t *testing.T) {
 	srv := NewSettleServer(func() string { return "cb-secret" }, sink, time.Minute)
 
 	callbackBody := []byte(`{"event":"task.completed","task_id":"mtask_1","inbound_endpoint":"/v1/images/edits/async","upstream_endpoint":"/provider/v1/images/edits","user_id":"42","key_id":"7","group_id":"3","model":"mj-v8.2","status":"succeeded","created_at":"2026-11-08T10:00:00.125Z","completed_at":"2026-11-08T10:00:12.875Z","usage":{"quantity":4,"unit":"image"}}`)
+	callbackBody = []byte(strings.Replace(string(callbackBody), `"task_id":"mtask_1"`, `"task_id":"mtask_1","reservation_id":"reservation-2"`, 1))
 	post := func(sig string) *httptest.ResponseRecorder {
 		ts := fmt.Sprintf("%d", time.Now().Unix())
 		req := httptest.NewRequest("POST", "/internal/media/settle", strings.NewReader(string(callbackBody)))
@@ -104,6 +109,9 @@ func TestSettleServerVerifiesAndDedups(t *testing.T) {
 	}
 	if settled[0].Duration != 12750*time.Millisecond {
 		t.Fatalf("callback duration = %v", settled[0].Duration)
+	}
+	if settled[0].ReservationID != "reservation-2" {
+		t.Fatal("callback lost reservation")
 	}
 
 	// 重复回调:不重复结算,返回 already_settled。

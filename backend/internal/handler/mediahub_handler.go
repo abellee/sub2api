@@ -87,6 +87,20 @@ type MediaHubRelayHandler struct {
 type mediaHubSettleChain struct{ h *MediaHubRelayHandler }
 
 func (c *mediaHubSettleChain) Settle(req mediahub.SettleRequest) error {
+	if err := c.settle(req); err != nil {
+		return err
+	}
+	if c.h.oai != nil {
+		ctx := req.Ctx
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		return c.h.oai.billingCacheService.ReleaseAsyncInflight(ctx, req.UserID, req.ReservationID)
+	}
+	return nil
+}
+
+func (c *mediaHubSettleChain) settle(req mediahub.SettleRequest) error {
 	ctx := req.Ctx
 	if ctx == nil {
 		ctx = context.Background()
@@ -241,7 +255,8 @@ func (h *MediaHubRelayHandler) Relay(c *gin.Context) {
 		inflightDone, inflightErr := reserveInflightBalance(c, h.oai.billingCacheService, h.oai.gatewayService,
 			apiKey, subscription, inflightEstimate(binding, model, metadata))
 		if inflightErr != nil {
-			c.JSON(http.StatusPaymentRequired, gin.H{"error": gin.H{"type": "insufficient_balance", "message": "insufficient balance for media generation"}})
+			status, code, message, _ := billingErrorDetails(inflightErr)
+			c.JSON(status, gin.H{"error": gin.H{"type": code, "message": message}})
 			return
 		}
 		defer inflightDone()
@@ -257,6 +272,8 @@ func (h *MediaHubRelayHandler) Relay(c *gin.Context) {
 
 	ctx, cancel := context.WithTimeout(c.Request.Context(), h.cfg.ForwardTimeout)
 	defer cancel()
+	reservation := service.InflightReservationFromContext(c.Request.Context())
+	reservationID := reservation.KeepForAsync()
 
 	resp, err := mediahub.Forward(ctx, h.client, mediahub.ForwardInput{
 		MediadBaseURL:   h.cfg.MediadBaseURL,
@@ -274,15 +291,23 @@ func (h *MediaHubRelayHandler) Relay(c *gin.Context) {
 		KeyID:           apiKey.ID,
 		GroupID:         gid,
 		IdempotencyKey:  c.GetHeader("X-Idempotency-Key"),
+		ReservationID:   reservationID,
 	})
 	if err != nil {
 		h.transportFailure(c, "submitting media request", "", err)
 		return
 	}
 	if resp.StatusCode >= 400 {
+		reservation.Release()
 		copyMediaTaskQueryHeaders(c, resp.Header)
 		h.directMediaError(c, resp.StatusCode, resp.Body, "")
 		return
+	}
+	// Old media services and duplicate submissions do not own this request's hold.
+	if resp.StatusCode != http.StatusAccepted {
+		defer reservation.Release()
+	} else if resp.Header.Get(mediahub.HeaderReservationID) != reservationID {
+		reservation.Release()
 	}
 	if resp.StatusCode == http.StatusAccepted {
 		var accepted map[string]any
@@ -413,13 +438,10 @@ func (h *MediaHubRelayHandler) deletedTaskResponse(c *gin.Context, userID int64,
 func inflightEstimate(binding mediahub.Binding, model string, body []byte) service.InflightEstimateRequest {
 	switch strings.ToLower(strings.TrimSpace(binding.EstimateKind)) {
 	case "video":
-		duration := int(gjson.GetBytes(body, "duration").Int())
-		if duration <= 0 {
-			duration = 5
-		}
+		duration := int(math.Ceil(gjson.GetBytes(body, "duration").Float()))
 		return service.InflightEstimateRequest{
 			Model: model, Kind: service.InflightEstimateVideo,
-			Units: 1, VideoDurationSeconds: duration,
+			Units: 1, VideoDurationSeconds: duration, VideoResolution: gjson.GetBytes(body, "resolution").String(),
 		}
 	case "token":
 		return service.InflightEstimateRequest{
@@ -434,7 +456,11 @@ func inflightEstimate(binding mediahub.Binding, model string, body []byte) servi
 		if units <= 0 {
 			units = 1
 		}
-		return service.InflightEstimateRequest{Model: model, Kind: service.InflightEstimateImage, Units: units}
+		size := gjson.GetBytes(body, "size").String()
+		if size == "" {
+			size = gjson.GetBytes(body, "generationConfig.imageConfig.imageSize").String()
+		}
+		return service.InflightEstimateRequest{Model: model, Kind: service.InflightEstimateImage, Units: units, ImageSize: size}
 	}
 }
 

@@ -65,8 +65,12 @@ var (
 		end
 		redis.call('ZADD', KEYS[1], tonumber(ARGV[2]), ARGV[3])
 		redis.call('HSET', KEYS[2], ARGV[3], ARGV[4])
-		redis.call('PEXPIRE', KEYS[1], ARGV[6])
-		redis.call('PEXPIRE', KEYS[2], ARGV[6])
+		if redis.call('PTTL', KEYS[1]) < tonumber(ARGV[6]) then
+			redis.call('PEXPIRE', KEYS[1], ARGV[6])
+		end
+		if redis.call('PTTL', KEYS[2]) < tonumber(ARGV[6]) then
+			redis.call('PEXPIRE', KEYS[2], ARGV[6])
+		end
 		return {1, tostring(sum), count}
 	`)
 

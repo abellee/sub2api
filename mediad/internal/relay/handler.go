@@ -26,6 +26,7 @@ const (
 	HeaderUpstreamURL    = "X-Media-Upstream-URL"
 	HeaderSchemaVersion  = "X-Media-Schema-Version"
 	HeaderIdempotencyKey = "X-Media-Idempotency-Key"
+	HeaderReservationID  = "X-Media-Reservation-Id"
 	HeaderProtocol       = "X-Media-Protocol"
 	HeaderModel          = "X-Media-Model"
 	HeaderUserID         = "X-Sub2API-User-Id"
@@ -151,6 +152,7 @@ func (h *RelayHandler) handleCreate(w http.ResponseWriter, r *http.Request) {
 	}()
 	task := &Task{ID: id, Schema: schema, SchemaID: schema.ID, SchemaVersion: schema.Version, Request: assembled, RequestData: ref, Model: in.Model, UserID: in.UserID, KeyID: in.KeyID, GroupID: in.GroupID, UpstreamURL: in.UpstreamURL, Credential: in.Credential, Status: StatusQueued, CreatedAt: h.now(), CallbackState: CallbackPending}
 	task.InboundEndpoint = endpointPath(firstNonEmpty(r.Header.Get("X-Media-Inbound-Endpoint"), in.ClientPath))
+	task.ReservationID = r.Header.Get(HeaderReservationID)
 	task.UpstreamEndpoint = endpointPath(assembled.URL)
 	task.Parameters = map[string]any{}
 	for _, k := range []string{"duration", "resolution", "size", "n"} {

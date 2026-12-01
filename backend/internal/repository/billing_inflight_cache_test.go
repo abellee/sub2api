@@ -40,6 +40,26 @@ func inflightCount(t *testing.T, cache *billingCache, userID int64) int64 {
 	return n
 }
 
+func TestInflightReservation_ShortRequestDoesNotExpireAsyncHold(t *testing.T) {
+	_, cache, _ := newInflightTestEnv(t, true, 60)
+	ctx := context.Background()
+	allowed, _, err := cache.ReserveInflightBalance(ctx, 2, "long", 1, 10, time.Minute)
+	require.NoError(t, err)
+	require.True(t, allowed)
+	alive, err := cache.RenewInflightBalance(ctx, 2, "long", 24*time.Hour)
+	require.NoError(t, err)
+	require.True(t, alive)
+	allowed, _, err = cache.ReserveInflightBalance(ctx, 2, "short", 1, 10, time.Minute)
+	require.NoError(t, err)
+	require.True(t, allowed)
+	zkey, hkey := billingInflightKeys(2)
+	for _, key := range []string{zkey, hkey} {
+		ttl, err := cache.rdb.PTTL(ctx, key).Result()
+		require.NoError(t, err)
+		require.Greater(t, ttl, 23*time.Hour)
+	}
+}
+
 func TestInflightReservation_ConcurrentAdmitsOnlyWhatBalanceCovers(t *testing.T) {
 	_, cache, svc := newInflightTestEnv(t, true, 60)
 	ctx := context.Background()

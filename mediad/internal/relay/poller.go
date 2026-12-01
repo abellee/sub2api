@@ -540,6 +540,7 @@ func BuildCallbackPayload(task *Task) ([]byte, error) {
 		"inbound_endpoint":  task.InboundEndpoint,
 		"upstream_endpoint": task.UpstreamEndpoint,
 		"task_id":           task.ID,
+		"reservation_id":    task.ReservationID,
 		"upstream_task_id":  task.UpstreamTaskID,
 		"schema_id":         task.SchemaID,
 		"model":             task.Model,

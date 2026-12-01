@@ -21,6 +21,7 @@ const (
 	HeaderUpstreamURL    = "X-Media-Upstream-URL"
 	HeaderSchemaVersion  = "X-Media-Schema-Version"
 	HeaderIdempotencyKey = "X-Media-Idempotency-Key"
+	HeaderReservationID  = "X-Media-Reservation-Id"
 	HeaderModel          = "X-Media-Model"
 	HeaderUserID         = "X-Sub2API-User-Id"
 	HeaderKeyID          = "X-Sub2API-Key-Id"
@@ -62,7 +63,8 @@ type SettleRequest struct {
 	InboundEndpoint  string
 	UpstreamEndpoint string
 	// TaskID 是 mediad 内部任务号(异步);同步请求为空。
-	TaskID string
+	TaskID        string
+	ReservationID string
 	// RequestID 用作幂等键(usage 记录 request_id),形如 media_task_settle:{task_id}。
 	RequestID string
 	// APIKeyID/UserID/GroupID 标识归属。

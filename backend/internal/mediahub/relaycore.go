@@ -46,6 +46,7 @@ type ForwardInput struct {
 	GroupID int64
 	// IdempotencyKey 防止换号重试重复创建付费任务。
 	IdempotencyKey string
+	ReservationID  string
 }
 
 // ForwardResponse 是 mediad 的响应。
@@ -86,6 +87,9 @@ func Forward(ctx context.Context, client *http.Client, in ForwardInput) (*Forwar
 	req.Header.Set(HeaderCredential, in.Credential)
 	req.Header.Set(HeaderUserID, strconv.FormatInt(in.UserID, 10))
 	req.Header.Set(HeaderKeyID, strconv.FormatInt(in.KeyID, 10))
+	if in.ReservationID != "" {
+		req.Header.Set(HeaderReservationID, in.ReservationID)
+	}
 	if in.GroupID > 0 {
 		req.Header.Set(HeaderGroupID, strconv.FormatInt(in.GroupID, 10))
 	}
