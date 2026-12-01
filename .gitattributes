@@ -20,3 +20,8 @@ backend/migrations/*.sql text eol=lf
 
 # Dockerfile
 Dockerfile text eol=lf
+
+# 主站入口配置和部署检查脚本
+deploy/openresty/* text eol=lf
+deploy/ops/install-login-defense.py text eol=lf
+deploy/tests/test_openresty_login_defense.py text eol=lf
