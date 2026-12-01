@@ -10,7 +10,7 @@ require (
 	entgo.io/ent v0.14.5
 	github.com/DATA-DOG/go-sqlmock v1.5.2
 	github.com/MoeForge/moego v0.1.0-alpha.1
-	github.com/Wei-Shaw/sub2api/audit-sdk v0.0.0-20261130095155-ded4a8bc8bce
+	github.com/Wei-Shaw/sub2api/audit-sdk v0.0.0-20261201090104-46994d459f35
 	github.com/Wei-Shaw/sub2api/cost-guard-sdk v0.0.0
 	github.com/alibabacloud-go/captcha-20230305 v1.1.3
 	github.com/alibabacloud-go/darabonba-openapi/v2 v2.1.13
