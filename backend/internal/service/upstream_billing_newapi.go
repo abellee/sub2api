@@ -60,7 +60,7 @@ func (s *UpstreamBillingProbeService) fetchNewAPIBilling(ctx context.Context, ac
 		if resp == nil || resp.Body == nil {
 			return errors.New("empty_response")
 		}
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		reply.status, reply.retryAfter = resp.StatusCode, retryAfter(resp.Header, now)
 		if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed {
 			return errBillingUnsupported
