@@ -369,6 +369,7 @@ export default {
     reloginRequired: 'Session expired. Please log in again.',
     turnstileExpired: 'Verification expired, please try again',
     turnstileFailed: 'Verification failed, please try again',
+    turnstileNetworkHint: 'If the Cloudflare verification widget does not appear here, enable your VPN or proxy and refresh the page.',
     captchaVerified: 'Verification completed',
     captchaLoading: 'Loading verification…',
     captchaClickToVerify: 'Click to complete verification',

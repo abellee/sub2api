@@ -368,6 +368,7 @@ export default {
     reloginRequired: '会话已过期，请重新登录。',
     turnstileExpired: '验证已过期，请重试',
     turnstileFailed: '验证失败，请重试',
+    turnstileNetworkHint: '如果这里没有显示 Cloudflare 验证器，请开启魔法上网后刷新页面。',
     captchaVerified: '验证已完成',
     captchaLoading: '正在加载验证码…',
     captchaClickToVerify: '点击完成人机验证',

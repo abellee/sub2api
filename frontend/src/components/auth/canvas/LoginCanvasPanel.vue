@@ -72,6 +72,7 @@
       <div v-if="captchaEnabled">
         <TurnstileWidget
           ref="turnstileRef"
+          show-network-hint
           :turnstile-enabled="turnstileEnabled"
           :turnstile-site-key="turnstileSiteKey"
           :tencent-enabled="tencentCaptchaEnabled"

@@ -230,6 +230,7 @@
       <div v-if="captchaEnabled" data-testid="registration-turnstile">
         <TurnstileWidget
           ref="turnstileRef"
+          show-network-hint
           :turnstile-enabled="turnstileEnabled"
           :turnstile-site-key="turnstileSiteKey"
           :tencent-enabled="tencentCaptchaEnabled"

@@ -1,12 +1,19 @@
 <template>
-  <TurnstileWidget
-    v-if="turnstileEnabled && turnstileSiteKey"
-    ref="turnstileRef"
-    :site-key="turnstileSiteKey"
-    @verify="(token) => emit('verify', token, '')"
-    @expire="emit('expire')"
-    @error="emit('error')"
-  />
+  <div v-if="turnstileEnabled && turnstileSiteKey" class="space-y-2">
+    <TurnstileWidget
+      ref="turnstileRef"
+      :site-key="turnstileSiteKey"
+      @verify="(token) => emit('verify', token, '')"
+      @expire="emit('expire')"
+      @error="emit('error')"
+    />
+    <p v-if="showNetworkHint" data-testid="turnstile-network-hint" class="flex items-start gap-2 text-xs leading-5 text-amber-700 dark:text-amber-300">
+      <svg class="turnstile-hint-arrow h-7 w-7 shrink-0" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M27 26H21C14 26 9 21 9 14V5M3 11l6-6 6 6" />
+      </svg>
+      <span>{{ t('auth.turnstileNetworkHint') }}</span>
+    </p>
+  </div>
   <TencentCaptchaGate
     v-else-if="tencentEnabled && tencentAppId"
     ref="tencentRef"
@@ -27,6 +34,7 @@
 
 <script setup lang="ts">
 import { ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import TurnstileWidget from '@/components/TurnstileWidget.vue'
 import TencentCaptchaGate from '@/components/TencentCaptchaGate.vue'
 import AliyunCaptchaWidget from '@/components/AliyunCaptchaWidget.vue'
@@ -40,6 +48,7 @@ export interface ActionCaptchaResult {
 
 const props = defineProps<{
   siteKey?: string
+  showNetworkHint?: boolean
   turnstileEnabled: boolean
   turnstileSiteKey: string
   tencentEnabled: boolean
@@ -50,6 +59,8 @@ const props = defineProps<{
   aliyunPrefix?: string
   aliyunRegion?: string
 }>()
+
+const { t } = useI18n()
 
 const emit = defineEmits<{
   verify: [tokenOrTicket: string, randstr: string]
@@ -95,3 +106,18 @@ async function verifyAction(): Promise<ActionCaptchaResult | null> {
 
 defineExpose({ reset, verifyAction })
 </script>
+
+<style scoped>
+.turnstile-hint-arrow {
+  animation: turnstile-hint-nudge 1.5s ease-in-out infinite;
+}
+
+@keyframes turnstile-hint-nudge {
+  0%, 100% { transform: translateY(3px); }
+  50% { transform: translateY(-2px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .turnstile-hint-arrow { animation: none; }
+}
+</style>

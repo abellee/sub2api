@@ -296,4 +296,32 @@ describe('AuthCanvasView active form agreements', () => {
     expect(wrapper.find('.ac-pane').element.contains(rendered[0])).toBe(true)
     expect(wrapper.find('button[type="submit"]').attributes('disabled')).toBeUndefined()
   })
+
+  it.each(['/login', '/register'])('keeps the network hint visible on %s when Cloudflare fails to load', async path => {
+    currentRoute.path = path
+    getPublicSettingsMock.mockResolvedValue({
+      ...publicSettings,
+      turnstile_enabled: true,
+      turnstile_site_key: 'test-site-key'
+    })
+    const wrapper = mountForms(true)
+    await flushPromises()
+    const hint = wrapper.get('[data-testid="turnstile-network-hint"]')
+    expect(hint.text()).toBe('auth.turnstileNetworkHint')
+    expect(hint.get('svg').attributes('aria-hidden')).toBe('true')
+
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    document.head.querySelector('script[src*="turnstile"]')!.dispatchEvent(new Event('error'))
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="turnstile-network-hint"]').isVisible()).toBe(true)
+    expect(wrapper.find('button[type="submit"]').attributes('disabled')).toBeDefined()
+    vi.restoreAllMocks()
+  })
+
+  it('does not show a Cloudflare network hint when Cloudflare is disabled', async () => {
+    const wrapper = mountForms(true)
+    await flushPromises()
+    expect(wrapper.find('[data-testid="turnstile-network-hint"]').exists()).toBe(false)
+  })
 })
