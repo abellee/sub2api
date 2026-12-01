@@ -1131,6 +1131,7 @@ export interface TempUnschedulableStatus {
 }
 
 export interface UpstreamBillingData {
+  source?: 'newapi'
   object: 'sub2api.key_billing'
   schema_version: 1
   billing_scope: 'token'

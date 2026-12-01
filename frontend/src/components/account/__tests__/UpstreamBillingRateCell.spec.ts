@@ -68,6 +68,23 @@ describe('UpstreamBillingRateCell', () => {
     vi.useRealTimers()
   })
 
+  it('labels new-api ratios without claiming a peak-rate setting', async () => {
+    const wrapper = mount(UpstreamBillingRateCell, { props: {
+      account: makeAccount({ extra: { upstream_billing_probe: {
+        status: 'ok',
+        data: { ...billingData, source: 'newapi', peak_rate_enabled: false, group_rate_multiplier: 0.15, resolved_rate_multiplier: 0.15, effective_rate_multiplier: 0.15 },
+        received_at: '2026-07-13T00:00:00Z', fresh_until: '2026-07-14T00:00:00Z',
+        last_attempt_at: '2026-07-13T00:00:00Z', next_probe_at: '2026-07-13T01:00:00Z'
+      } } }), now: Date.now()
+    } })
+    expect(wrapper.get('[data-testid="upstream-billing-rate"]').text()).toBe('0.15x')
+    await wrapper.get('[data-testid="upstream-billing-details"]').trigger('mouseenter')
+    await flushPromises()
+    expect(document.body.textContent).toContain('admin.accounts.upstreamBilling.newapiGroupRate:0.15')
+    expect(document.body.textContent).not.toContain('admin.accounts.upstreamBilling.noPeakRate')
+    wrapper.unmount()
+  })
+
   it('recomputes the current effective rate and keeps the icon-only probe action', async () => {
     const wrapper = mount(UpstreamBillingRateCell, {
       props: {

@@ -12,11 +12,11 @@
       </template>
       <div class="space-y-1">
         <template v-if="hasEffectiveRate && data">
-          <p>{{ t('admin.accounts.upstreamBilling.groupRate', { value: data.group_rate_multiplier }) }}</p>
+          <p>{{ t(data.source === 'newapi' ? 'admin.accounts.upstreamBilling.newapiGroupRate' : 'admin.accounts.upstreamBilling.groupRate', { value: data.group_rate_multiplier }) }}</p>
           <p v-if="data.user_rate_multiplier != null">
             {{ t('admin.accounts.upstreamBilling.userRate', { value: data.user_rate_multiplier }) }}
           </p>
-          <p>
+          <p v-if="data.source !== 'newapi'">
             {{
               data.peak_rate_enabled
                 ? t('admin.accounts.upstreamBilling.peakRate', {
@@ -43,6 +43,9 @@
           </p>
         </template>
         <p v-else>{{ statusLabel || '-' }}</p>
+        <p v-if="snapshot?.status === 'failed' && account.credentials?.upstream_billing_provider === 'newapi'" data-testid="newapi-probe-error">
+          {{ t(snapshot.last_error === 'newapi_auto_group_unsupported' ? 'admin.accounts.upstreamBilling.newapiAutoGroupUnsupported' : 'admin.accounts.upstreamBilling.newapiProbeFailed') }}
+        </p>
         <p
           v-if="probeEnabled && globalProbeEnabled !== false && nextProbeAt"
           data-testid="upstream-billing-next-probe"

@@ -257,6 +257,15 @@ export default {
         }
       },
       upstreamBilling: {
+        provider: '上游倍率接口',
+        newapiHint: '填写上游控制台的用户 ID 和访问令牌，读取当前 API Key 分组的适用倍率。访问令牌仅用于读取；选择自动分组的 Key 暂不支持。保存后可点“立即探测上游倍率”。',
+        newapiUserId: 'new-api 用户 ID',
+        newapiAccessToken: 'new-api 控制台访问令牌',
+        newapiTokenSaved: '已保存，留空保持不变',
+        newapiCredentialsRequired: '请填写有效的用户 ID 和控制台访问令牌；更换上游地址、代理或用户 ID 后需重新填写令牌。',
+        newapiGroupRate: 'new-api 适用分组倍率：{value}x',
+        newapiAutoGroupUnsupported: '此 Key 使用自动分组，无法确定统一倍率；请在上游改为固定分组后重试。',
+        newapiProbeFailed: '请检查控制台令牌、用户 ID、Key 归属和接口读取权限；原账号倍率未修改。',
         autoSyncGroup: '自动同步上游分组名称与备注',
         autoSyncGroupHint: '成功探测后，上游提供的名称和描述会覆盖本地名称与备注。账号倍率由单独的开关控制。',
         syncGroup: '同步上游分组名称与备注',

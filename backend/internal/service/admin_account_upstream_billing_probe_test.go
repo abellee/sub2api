@@ -255,6 +255,9 @@ func TestUpdateAccountInvalidatesProbeSnapshotWhenUpstreamIdentityChanges(t *tes
 		input       *UpdateAccountInput
 		wantEnabled bool
 	}{
+		{name: "billing provider", input: &UpdateAccountInput{Credentials: map[string]any{"upstream_billing_provider": "newapi"}}, wantEnabled: true},
+		{name: "newapi user", input: &UpdateAccountInput{Credentials: map[string]any{"upstream_billing_user_id": "42"}}, wantEnabled: true},
+		{name: "newapi access token", input: &UpdateAccountInput{Credentials: map[string]any{"upstream_billing_access_token": "new-token"}}, wantEnabled: true},
 		{
 			name:        "api key",
 			input:       &UpdateAccountInput{Credentials: map[string]any{"api_key": "sk-new"}},

@@ -14,13 +14,14 @@ func TestRedactCredentials_NilInput(t *testing.T) {
 
 func TestRedactCredentials_StripsSensitiveKeysAndReportsStatus(t *testing.T) {
 	in := map[string]any{
-		"refresh_token":         "rt-secret",
-		"access_token":          "at-secret",
-		"api_key":               "sk-secret",
-		"aws_secret_access_key": "aws-secret",
-		"service_account_json":  map[string]any{"private_key": "..."},
-		"private_key":           "raw-key",
-		"agent_private_key":     "agent-key-secret",
+		"refresh_token":                 "rt-secret",
+		"access_token":                  "at-secret",
+		"api_key":                       "sk-secret",
+		"upstream_billing_access_token": "newapi-dashboard-secret",
+		"aws_secret_access_key":         "aws-secret",
+		"service_account_json":          map[string]any{"private_key": "..."},
+		"private_key":                   "raw-key",
+		"agent_private_key":             "agent-key-secret",
 		// 非敏感
 		"base_url":      "https://api.example.com",
 		"model_mapping": map[string]any{"foo": "bar"},
@@ -33,6 +34,8 @@ func TestRedactCredentials_StripsSensitiveKeysAndReportsStatus(t *testing.T) {
 	require.NotContains(t, out, "refresh_token")
 	require.NotContains(t, out, "access_token")
 	require.NotContains(t, out, "api_key")
+	require.NotContains(t, out, "upstream_billing_access_token")
+	require.True(t, status["has_upstream_billing_access_token"])
 	require.NotContains(t, out, "aws_secret_access_key")
 	require.NotContains(t, out, "service_account_json")
 	require.NotContains(t, out, "private_key")

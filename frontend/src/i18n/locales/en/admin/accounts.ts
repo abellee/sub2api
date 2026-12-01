@@ -411,6 +411,15 @@ export default {
         }
       },
       upstreamBilling: {
+        provider: 'Upstream billing API',
+        newapiHint: 'Enter the upstream dashboard user ID and access token to read the applicable ratio for this API key’s group. The token is used only for reads. Auto-group keys are not supported. Save, then probe the upstream rate.',
+        newapiUserId: 'new-api user ID',
+        newapiAccessToken: 'new-api dashboard access token',
+        newapiTokenSaved: 'Saved; leave blank to keep',
+        newapiCredentialsRequired: 'Enter a valid user ID and dashboard access token. Re-enter the token after changing the upstream URL, proxy, or user ID.',
+        newapiGroupRate: 'new-api applicable group ratio: {value}x',
+        newapiAutoGroupUnsupported: 'This key uses automatic groups and has no single ratio. Select a fixed group upstream and retry.',
+        newapiProbeFailed: 'Check the dashboard token, user ID, key ownership, and read permissions. The account ratio was not changed.',
         autoSyncGroup: 'Auto-sync upstream group name and notes',
         autoSyncGroupHint: 'A successful probe replaces the local name and notes with any text the upstream provides. Account rate sync is controlled separately.',
         syncGroup: 'Sync upstream group name and notes',

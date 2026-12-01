@@ -177,6 +177,7 @@ type upstreamBillingProbeResponse struct {
 	EffectiveRateMultiplier *float64 `json:"effective_rate_multiplier"`
 	Timezone                *string  `json:"timezone"`
 	ObservedAt              string   `json:"observed_at"`
+	Source                  string   `json:"source,omitempty"`
 }
 
 // GetUpstreamBillingProbeSettings returns defaults when the setting is absent.
@@ -669,6 +670,9 @@ func (s *UpstreamBillingProbeService) fetchBilling(ctx context.Context, account 
 		}
 		proxyURL = account.Proxy.URL()
 	}
+	if account.GetCredential("upstream_billing_provider") == "newapi" {
+		return s.fetchNewAPIBilling(ctx, account, normalizedBaseURL, proxyURL, now)
+	}
 	probeURL := buildOpenAIEndpointURL(normalizedBaseURL, "/v1/sub2api/billing")
 	probeCtx, cancel := context.WithTimeout(ctx, upstreamBillingProbeRequestTimeout)
 	defer cancel()
@@ -946,6 +950,9 @@ func parseUpstreamBillingProbeResponse(body []byte) (map[string]any, error) {
 		"peak_rate_enabled":         *response.PeakRateEnabled,
 		"effective_rate_multiplier": *response.EffectiveRateMultiplier,
 		"observed_at":               observedAt.UTC().Format(time.RFC3339Nano),
+	}
+	if response.Source == "newapi" {
+		data["source"] = response.Source
 	}
 	if response.UserRateMultiplier != nil {
 		data["user_rate_multiplier"] = *response.UserRateMultiplier

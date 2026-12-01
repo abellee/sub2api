@@ -1947,6 +1947,25 @@
         :type="account.type"
       />
 
+      <div v-if="account.type === 'apikey'" class="space-y-3 rounded-lg border border-gray-200 p-4 dark:border-dark-600">
+        <label for="upstream-billing-provider" class="input-label">{{ t('admin.accounts.upstreamBilling.provider') }}</label>
+        <select id="upstream-billing-provider" v-model="upstreamBillingProvider" class="input" data-testid="upstream-billing-provider">
+          <option value="sub2api">Sub2API</option>
+          <option value="newapi">new-api</option>
+        </select>
+        <template v-if="upstreamBillingProvider === 'newapi'">
+          <p class="input-hint">{{ t('admin.accounts.upstreamBilling.newapiHint') }}</p>
+          <div>
+            <label for="upstream-billing-user-id" class="input-label">{{ t('admin.accounts.upstreamBilling.newapiUserId') }}</label>
+            <input id="upstream-billing-user-id" v-model="upstreamBillingUserId" class="input" type="text" inputmode="numeric" autocomplete="off" data-testid="upstream-billing-user-id" />
+          </div>
+          <div>
+            <label for="upstream-billing-access-token" class="input-label">{{ t('admin.accounts.upstreamBilling.newapiAccessToken') }}</label>
+            <input id="upstream-billing-access-token" v-model="upstreamBillingAccessToken" class="input" type="password" autocomplete="new-password" :placeholder="account.credentials_status?.has_upstream_billing_access_token ? t('admin.accounts.upstreamBilling.newapiTokenSaved') : ''" data-testid="upstream-billing-access-token" />
+          </div>
+        </template>
+      </div>
+
       <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <div>
           <label class="input-label">{{ t('admin.accounts.concurrency') }}</label>
@@ -4122,6 +4141,9 @@ function setUpstreamGroupSync(enabled: boolean) {
 }
 const upstreamBillingAutoProbeEnabled = ref(false)
 const upstreamBillingRateSyncEnabled = ref(false)
+const upstreamBillingProvider = ref('sub2api')
+const upstreamBillingUserId = ref('')
+const upstreamBillingAccessToken = ref('')
 const mixedScheduling = ref(false) // For antigravity accounts: enable mixed scheduling
 // 上游ID：直接上游声明请求标识的响应头名，留空不记录。
 const upstreamRequestIdHeader = ref('')
@@ -4671,6 +4693,9 @@ const syncFormFromAccount = (newAccount: Account | null) => {
 
   // Load intercept warmup requests setting (applies to all account types)
   const credentials = newAccount.credentials as Record<string, unknown> | undefined
+  upstreamBillingProvider.value = credentials?.upstream_billing_provider === 'newapi' ? 'newapi' : 'sub2api'
+  upstreamBillingUserId.value = String(credentials?.upstream_billing_user_id ?? '')
+  upstreamBillingAccessToken.value = ''
   interceptWarmupRequests.value = credentials?.intercept_warmup_requests === true
   autoPauseOnExpired.value = newAccount.auto_pause_on_expired === true
   editVertexProjectId.value = ''
@@ -5744,6 +5769,23 @@ const handleSubmit = async () => {
       const newCredentials: Record<string, unknown> = {
         ...currentCredentials,
         base_url: newBaseUrl
+      }
+      if (upstreamBillingProvider.value === 'newapi') {
+        const userId = upstreamBillingUserId.value.trim()
+        const token = upstreamBillingAccessToken.value.trim()
+        const hasSavedToken = props.account.credentials_status?.has_upstream_billing_access_token ?? Boolean(currentCredentials.upstream_billing_access_token)
+        const connectionChanged = newBaseUrl !== String(currentCredentials.base_url || defaultBaseUrl.value) || form.proxy_id !== props.account.proxy_id || userId !== String(currentCredentials.upstream_billing_user_id ?? '')
+        if (!/^[1-9]\d*$/.test(userId) || !Number.isSafeInteger(Number(userId)) || (!token && (!hasSavedToken || connectionChanged))) {
+          appStore.showError(t('admin.accounts.upstreamBilling.newapiCredentialsRequired'))
+          return
+        }
+        newCredentials.upstream_billing_provider = 'newapi'
+        newCredentials.upstream_billing_user_id = userId
+        if (token) newCredentials.upstream_billing_access_token = token
+      } else if (currentCredentials.upstream_billing_provider === 'newapi') {
+        delete newCredentials.upstream_billing_provider
+        delete newCredentials.upstream_billing_user_id
+        newCredentials.upstream_billing_access_token = ''
       }
 
       // 国产供应商：模式与协议写入凭据（决定额度/余额探测与转发端点/格式）。

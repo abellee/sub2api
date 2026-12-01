@@ -1339,6 +1339,56 @@ describe('EditAccountModal', () => {
     )
   })
 
+  it('saves new-api dashboard credentials separately from the model API key', async () => {
+    updateAccountMock.mockReset()
+    const account = buildAccount()
+    updateAccountMock.mockResolvedValue(account)
+    const wrapper = mountModal(account)
+    await wrapper.get('[data-testid="upstream-billing-provider"]').setValue('newapi')
+    await wrapper.get('[data-testid="upstream-billing-user-id"]').setValue('42')
+    await wrapper.get('[data-testid="upstream-billing-access-token"]').setValue('dashboard-secret')
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    const credentials = updateAccountMock.mock.calls[0]?.[1]?.credentials
+    expect(credentials.upstream_billing_provider).toBe('newapi')
+    expect(credentials.upstream_billing_user_id).toBe('42')
+    expect(credentials.upstream_billing_access_token).toBe('dashboard-secret')
+    expect(credentials.api_key).toBe('sk-test')
+  })
+
+  it('retains the saved new-api token on ordinary edits and clears it when switching providers', async () => {
+    updateAccountMock.mockReset()
+    const account = buildAccount()
+    Object.assign(account.credentials, { upstream_billing_provider: 'newapi', upstream_billing_user_id: '42' })
+    account.credentials_status = { has_api_key: true, has_upstream_billing_access_token: true }
+    updateAccountMock.mockResolvedValue(account)
+    const wrapper = mountModal(account)
+    expect((wrapper.get('[data-testid="upstream-billing-access-token"]').element as HTMLInputElement).value).toBe('')
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    expect(updateAccountMock.mock.calls[0]?.[1]?.credentials).not.toHaveProperty('upstream_billing_access_token')
+    updateAccountMock.mockClear()
+    await wrapper.get('[data-testid="upstream-billing-provider"]').setValue('sub2api')
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    expect(updateAccountMock.mock.calls[0]?.[1]?.credentials.upstream_billing_access_token).toBe('')
+    expect(updateAccountMock.mock.calls[0]?.[1]?.credentials).not.toHaveProperty('upstream_billing_provider')
+  })
+
+  it('requires a new-api token for initial setup and after changing the user', async () => {
+    updateAccountMock.mockReset()
+    const account = buildAccount()
+    const wrapper = mountModal(account)
+    await wrapper.get('[data-testid="upstream-billing-provider"]').setValue('newapi')
+    await wrapper.get('[data-testid="upstream-billing-user-id"]').setValue('42')
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    expect(updateAccountMock).not.toHaveBeenCalled()
+    wrapper.unmount()
+    Object.assign(account.credentials, { upstream_billing_provider: 'newapi', upstream_billing_user_id: '42' })
+    account.credentials_status = { has_api_key: true, has_upstream_billing_access_token: true }
+    const existing = mountModal(account)
+    await existing.get('[data-testid="upstream-billing-user-id"]').setValue('43')
+    await existing.get('form#edit-account-form').trigger('submit.prevent')
+    expect(updateAccountMock).not.toHaveBeenCalled()
+  })
+
   it('exposes the upstream billing auto-probe toggle for non-OpenAI API-key accounts', async () => {
     // 探测已放宽到全部 API-key 平台：grok 账号同样能开启并保存。
     const account = buildAccount()
