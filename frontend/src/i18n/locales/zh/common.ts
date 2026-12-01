@@ -119,6 +119,7 @@ export default {
       shopEmpty: '暂无上架商品，敬请期待。',
     },
     pointsAdmin: {
+      todayCheckInCount: '今日签到人数', yesterdayCheckInCount: '昨日签到人数',
       description: '设置每日签到奖励，积分充值请在用户管理的充值窗口操作。',
       range: '分别设置第 1～7 天的奖励，每天为 1 至 2,000,000 的整数积分。',
       multiplierLabel: '第 {day} 天奖励倍数', dailyTotal: '实际奖励：{points} 积分',

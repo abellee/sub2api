@@ -90,6 +90,31 @@ func TestDailyCheckInConcurrentFirstGrant(t *testing.T) {
 	require.EqualValues(t, 1, total)
 }
 
+func TestCheckInStatsRetainsYesterdayAndResetsAtBeijingMidnight(t *testing.T) {
+	st := storetest.Open(t)
+	now := time.Date(2026, 12, 31, 16, 0, 0, 0, time.UTC) // Beijing Jan 1.
+	stats, err := st.GetCheckInStats(now)
+	require.NoError(t, err)
+	require.Equal(t, store.CheckInStats{}, stats)
+	_, _, _, err = st.ClaimDailyCheckIn(3, now.Add(-24*time.Hour-time.Nanosecond))
+	require.NoError(t, err)
+	_, _, _, err = st.ClaimDailyCheckIn(2, now.Add(-time.Nanosecond))
+	require.NoError(t, err)
+	stats, err = st.GetCheckInStats(now)
+	require.NoError(t, err)
+	require.Equal(t, store.CheckInStats{YesterdayCheckInCount: 1}, stats)
+	for _, userID := range []int64{2, 3, 2} {
+		_, _, _, err = st.ClaimDailyCheckIn(userID, now)
+		require.NoError(t, err)
+	}
+	stats, err = st.GetCheckInStats(now.In(time.FixedZone("UTC-5", -5*60*60)))
+	require.NoError(t, err)
+	require.Equal(t, store.CheckInStats{TodayCheckInCount: 2, YesterdayCheckInCount: 1}, stats)
+	stats, err = st.GetCheckInStats(now.Add(24 * time.Hour))
+	require.NoError(t, err)
+	require.Equal(t, store.CheckInStats{YesterdayCheckInCount: 2}, stats)
+}
+
 func TestDailyCheckInMultipliersAndHistoricalRewards(t *testing.T) {
 	st := storetest.Open(t)
 	settings := store.PointsSettings{DailyCheckInRewards: []int64{10, 25, 12, 40, 15, 7, 2000000}, DailyCheckInMultipliers: []int{1, 2, 3, 4, 5, 9, 10}}

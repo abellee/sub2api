@@ -56,6 +56,11 @@ export interface PointsSettings {
   daily_checkin_multipliers?: number[]
 }
 
+export interface PointsSettingsOverview extends PointsSettings {
+  today_checkin_count?: number
+  yesterday_checkin_count?: number
+}
+
 export function fetchCheckInStatus(): Promise<CheckInStatus> {
   return unwrap(client.http.get('/v1/me/points/check-in'))
 }
@@ -64,7 +69,7 @@ export function claimDailyCheckIn(): Promise<CheckInResult> {
   return unwrap(client.http.post('/v1/me/points/check-in'))
 }
 
-export function fetchPointsSettings(): Promise<PointsSettings> {
+export function fetchPointsSettings(): Promise<PointsSettingsOverview> {
   return unwrap(client.http.get('/v1/admin/points/settings'))
 }
 

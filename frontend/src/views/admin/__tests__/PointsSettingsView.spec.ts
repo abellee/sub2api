@@ -16,6 +16,23 @@ const rewards = [15, 12, 30, 18, 50, 7, 9]
 beforeEach(() => { vi.clearAllMocks(); api.fetchPointsSettings.mockResolvedValue({ daily_checkin_rewards: rewards }); api.savePointsSettings.mockResolvedValue({ daily_checkin_rewards: rewards }) })
 const render = () => mount(PointsSettingsView, { global: { stubs: { AppLayout: { template: '<div><slot /></div>' } } } })
 
+it('shows today and yesterday check-in attendance, including zero', async () => {
+  api.fetchPointsSettings.mockResolvedValueOnce({ daily_checkin_rewards: rewards, today_checkin_count: 1234, yesterday_checkin_count: 0 })
+  const wrapper = render()
+  await flushPromises()
+  expect(wrapper.get('[data-test="today-checkin-count"]').text()).toBe('1,234')
+  expect(wrapper.get('[data-test="yesterday-checkin-count"]').text()).toBe('0')
+  expect(wrapper.text()).toContain('common.pointsAdmin.todayCheckInCount')
+  expect(wrapper.text()).toContain('common.pointsAdmin.yesterdayCheckInCount')
+})
+
+it('shows unavailable counts as a dash when the server does not return statistics', async () => {
+  const wrapper = render()
+  await flushPromises()
+  expect(wrapper.get('[data-test="today-checkin-count"]').text()).toBe('—')
+  expect(wrapper.get('[data-test="yesterday-checkin-count"]').text()).toBe('—')
+})
+
 it('loads and saves all seven independent rewards and previews their sum', async () => {
   const wrapper = render()
   await flushPromises()

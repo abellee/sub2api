@@ -83,6 +83,8 @@ func TestPointsCheckInSettingsAndAdminRecharge(t *testing.T) {
 	settings = mustJSON(t, e.req(t, "GET", "/v1/admin/points/settings", admin, nil))
 	require.EqualValues(t, 7, settings["daily_checkin_rewards"].([]any)[5])
 	require.EqualValues(t, 10, settings["daily_checkin_multipliers"].([]any)[6])
+	require.EqualValues(t, 0, settings["today_checkin_count"])
+	require.EqualValues(t, 0, settings["yesterday_checkin_count"])
 	status := mustJSON(t, e.req(t, "GET", "/v1/me/points/check-in?user_id=999", user, nil))
 	require.Equal(t, false, status["claimed"])
 	require.EqualValues(t, 60, status["today_reward"])
@@ -99,6 +101,9 @@ func TestPointsCheckInSettingsAndAdminRecharge(t *testing.T) {
 		require.Equal(t, i == 0, data["granted"])
 		require.Equal(t, "130", data["points"].(map[string]any)["balance"])
 	}
+	settings = mustJSON(t, e.req(t, "GET", "/v1/admin/points/settings", admin, nil))
+	require.EqualValues(t, 1, settings["today_checkin_count"], "duplicate check-ins and admin grants must not increase attendance")
+	require.EqualValues(t, 0, settings["yesterday_checkin_count"])
 	data = mustJSON(t, e.req(t, "GET", "/v1/admin/users/2/points", admin, nil))
 	require.Equal(t, "130", data["balance"])
 	data = mustJSON(t, e.req(t, "GET", "/v1/me/points/transactions", user, nil))

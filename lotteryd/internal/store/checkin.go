@@ -16,6 +16,25 @@ type PointsSettings struct {
 	DailyCheckInMultipliers []int   `json:"daily_checkin_multipliers"`
 }
 
+type CheckInStats struct {
+	TodayCheckInCount     int64 `json:"today_checkin_count"`
+	YesterdayCheckInCount int64 `json:"yesterday_checkin_count"`
+}
+
+func (s *Store) GetCheckInStats(now time.Time) (CheckInStats, error) {
+	local := now.In(beijing)
+	today, yesterday := local.Format(time.DateOnly), local.AddDate(0, 0, -1).Format(time.DateOnly)
+	var stats CheckInStats
+	// The reference stores the Beijing check-in date, including historical grants.
+	err := s.db.QueryRow(`SELECT
+		COUNT(DISTINCT user_id) FILTER (WHERE split_part(ref_id, ':', 2)=$1),
+		COUNT(DISTINCT user_id) FILTER (WHERE split_part(ref_id, ':', 2)=$2)
+		FROM points_transactions WHERE kind='grant' AND ref_type='daily_checkin'
+		AND split_part(ref_id, ':', 2) IN ($1,$2)`, today, yesterday).
+		Scan(&stats.TodayCheckInCount, &stats.YesterdayCheckInCount)
+	return stats, err
+}
+
 func (settings *PointsSettings) Normalize() {
 	if settings.DailyCheckInMultipliers == nil {
 		settings.DailyCheckInMultipliers = []int{1, 1, 1, 1, 1, 1, 1}

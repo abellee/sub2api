@@ -12,6 +12,8 @@ const { t, locale } = useI18n()
 const appStore = useAppStore()
 const rewards = ref<number[]>([])
 const multipliers = ref<number[]>([])
+const todayCheckInCount = ref<number>()
+const yesterdayCheckInCount = ref<number>()
 const multiplierOptions = computed(() => Array.from({ length: 10 }, (_, index) => ({ value: index + 1, label: t(`common.checkIn.multiplierLabels.${index + 1}`) })))
 const loaded = ref(false)
 const loading = ref(false)
@@ -30,6 +32,8 @@ async function load() {
   loadError.value = false
   try {
     const settings = await fetchPointsSettings()
+    todayCheckInCount.value = settings.today_checkin_count
+    yesterdayCheckInCount.value = settings.yesterday_checkin_count
     rewards.value = [...settings.daily_checkin_rewards]
     multipliers.value = [...(settings.daily_checkin_multipliers ?? Array<number>(7).fill(1))]
     if (!valid.value) throw new Error('Invalid check-in rewards')
@@ -61,6 +65,16 @@ onMounted(load)
       <div v-if="loading" role="status" class="card p-6">{{ t('common.loading') }}</div>
       <div v-else-if="loadError" role="alert" class="card space-y-4 p-6"><p>{{ t('common.pointsAdmin.loadError') }}</p><button type="button" class="btn btn-secondary" @click="load">{{ t('common.tryAgain') }}</button></div>
       <form v-else-if="loaded" class="card space-y-6 p-6" @submit.prevent="save">
+        <dl class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div class="rounded-xl bg-gray-50 p-4 dark:bg-dark-800">
+            <dt class="text-sm text-gray-500 dark:text-gray-400">{{ t('common.pointsAdmin.todayCheckInCount') }}</dt>
+            <dd class="mt-2 text-2xl font-semibold tabular-nums" data-test="today-checkin-count">{{ todayCheckInCount == null ? '—' : format(todayCheckInCount) }}</dd>
+          </div>
+          <div class="rounded-xl bg-gray-50 p-4 dark:bg-dark-800">
+            <dt class="text-sm text-gray-500 dark:text-gray-400">{{ t('common.pointsAdmin.yesterdayCheckInCount') }}</dt>
+            <dd class="mt-2 text-2xl font-semibold tabular-nums" data-test="yesterday-checkin-count">{{ yesterdayCheckInCount == null ? '—' : format(yesterdayCheckInCount) }}</dd>
+          </div>
+        </dl>
         <div><h2 class="text-base font-medium">{{ t('common.checkIn.title') }}</h2><p class="mt-2 text-sm text-gray-500 dark:text-gray-400">{{ t('common.checkIn.rules') }}</p></div>
         <div><div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"><div v-for="(_, index) in rewards" :key="index"><label :for="`daily-checkin-points-${index + 1}`" class="input-label">{{ t('common.checkIn.day', { day: index + 1 }) }}</label><div class="flex items-center gap-2"><input :id="`daily-checkin-points-${index + 1}`" v-model.number="rewards[index]" type="number" min="1" max="2000000" step="1" required class="input min-w-0 flex-1" :disabled="saving" /><Select :id="`daily-checkin-multiplier-${index + 1}`" v-model="multipliers[index]" :options="multiplierOptions" :aria-label="t('common.pointsAdmin.multiplierLabel', { day: index + 1 })" :searchable="false" :disabled="saving" class="w-28 flex-shrink-0" /></div><p v-if="valid" class="mt-2 text-xs text-gray-500 dark:text-gray-400">{{ t('common.pointsAdmin.dailyTotal', { points: format(rewards[index] * multipliers[index]) }) }}</p></div></div><p class="mt-3 text-xs text-gray-500 dark:text-gray-400">{{ t('common.pointsAdmin.range') }}</p></div>
         <div v-if="valid" class="rounded-xl bg-gray-50 p-4 text-sm dark:bg-dark-800">{{ t('common.pointsAdmin.cycleTotal', { points: format(cycleTotal) }) }}</div>

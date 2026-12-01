@@ -43,7 +43,15 @@ func (s *Server) handleGetPointsSettings(w http.ResponseWriter, r *http.Request,
 		internalError(w, err)
 		return
 	}
-	ok(w, settings)
+	stats, err := s.App.Store.GetCheckInStats(time.Now())
+	if err != nil {
+		internalError(w, err)
+		return
+	}
+	ok(w, struct {
+		store.PointsSettings
+		store.CheckInStats
+	}{settings, stats})
 }
 
 func (s *Server) handleSavePointsSettings(w http.ResponseWriter, r *http.Request, _ *Claims) {

@@ -119,6 +119,7 @@ export default {
       shopEmpty: 'No products available yet.',
     },
     pointsAdmin: {
+      todayCheckInCount: 'Today’s check-ins', yesterdayCheckInCount: 'Yesterday’s check-ins',
       description: 'Configure daily check-in rewards. Recharge points from the user management recharge dialog.',
       range: 'Set each day’s reward separately, from 1 to 2,000,000 whole points per day.',
       multiplierLabel: 'Day {day} reward multiplier', dailyTotal: 'Final reward: {points} points',
