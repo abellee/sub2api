@@ -74,7 +74,7 @@ func TestExtractGrokVideoBillingFromStatusBodyPrefersUpstreamParams(t *testing.T
 	body := []byte(`{
 		"status":"done",
 		"model":"grok-imagine-video-1.5",
-		"video":{"url":"https://vidgen.x.ai/signed.mp4","duration":12,"respect_moderation":true}
+		"video":{"url":"https://vidgen.x.ai/signed.mp4","duration":30,"respect_moderation":true}
 	}`)
 	result := ExtractGrokVideoBillingFromStatusBody(body, pending, "req-1")
 	require.NotNil(t, result)
@@ -83,7 +83,7 @@ func TestExtractGrokVideoBillingFromStatusBodyPrefersUpstreamParams(t *testing.T
 	// Resolution is not in official status response — use create-time request.
 	require.Equal(t, VideoBillingResolution720P, result.VideoResolution)
 	// Duration prefers official video.duration.
-	require.Equal(t, 12, result.VideoDurationSeconds)
+	require.Equal(t, 30, result.VideoDurationSeconds)
 }
 
 func TestExtractGrokVideoBillingFromStatusBodyFallsBackToPending(t *testing.T) {

@@ -2810,6 +2810,53 @@ func newOpenAIImageChannelPricingResolverForTest(t *testing.T, groupID int64, mo
 	return NewModelPricingResolver(cs, NewBillingService(&config.Config{}, nil))
 }
 
+func TestOpenAIGatewayServiceRecordUsage_VideoKeepsActualLongDuration(t *testing.T) {
+	for _, tc := range []struct {
+		model      string
+		resolution string
+		seconds    int
+		price      float64
+	}{
+		{"muse-video", "720p", 60, 0.03},
+		{"omni-1.2-flash", "720p", 15, 0.1},
+		{"seedance-2.5", "480p", 30, 0.6},
+		{"seedance-2.5", "720p", 30, 0.6},
+	} {
+		t.Run(tc.model+"/"+tc.resolution, func(t *testing.T) {
+			groupID := int64(170)
+			cache := newEmptyChannelCache()
+			cache.pricingByGroupModel[channelModelKey{groupID: groupID, model: tc.model}] = &ChannelModelPricing{
+				BillingMode: BillingModeVideo,
+				Intervals: []PricingInterval{{
+					TierLabel: tc.resolution, PerRequestPrice: &tc.price,
+				}},
+			}
+			cache.channelByGroupID[groupID] = &Channel{ID: 34, Status: StatusActive}
+			cache.loadedAt = time.Now()
+			channels := &ChannelService{}
+			channels.cache.Store(cache)
+			logs := &openAIRecordUsageLogRepoStub{inserted: true}
+			users := &openAIRecordUsageUserRepoStub{}
+			svc := newOpenAIRecordUsageServiceForTest(logs, users, &openAIRecordUsageSubRepoStub{}, nil)
+			svc.resolver = NewModelPricingResolver(channels, svc.billingService)
+			err := svc.RecordUsage(context.Background(), &OpenAIRecordUsageInput{
+				Result: &OpenAIForwardResult{
+					RequestID: "media_task_settle:mtask_long_video", Model: tc.model, BillingModel: tc.model,
+					VideoCount: 1, VideoDurationSeconds: tc.seconds, VideoResolution: tc.resolution,
+				},
+				APIKey: &APIKey{ID: 2, GroupID: &groupID, Group: &Group{ID: groupID, Platform: PlatformOpenAI, RateMultiplier: 1}},
+				User:   &User{ID: 2}, Account: &Account{ID: 1234, Platform: PlatformOpenAI},
+			})
+			require.NoError(t, err)
+			require.NotNil(t, logs.lastLog)
+			require.Equal(t, tc.seconds, *logs.lastLog.VideoDurationSeconds)
+			require.Equal(t, string(BillingModeVideo), *logs.lastLog.BillingMode)
+			require.InDelta(t, tc.price*float64(tc.seconds), logs.lastLog.TotalCost, 1e-10)
+			require.InDelta(t, tc.price*float64(tc.seconds), logs.lastLog.ActualCost, 1e-10)
+		})
+	}
+}
+
 func newOpenAITokenImageChannelPricingResolverForTest(t *testing.T, groupID int64, model string) *ModelPricingResolver {
 	t.Helper()
 	inputPrice := 3e-6

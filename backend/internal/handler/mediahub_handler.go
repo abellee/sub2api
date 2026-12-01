@@ -609,10 +609,6 @@ func mediaHubUsageResult(req mediahub.SettleRequest) (*service.OpenAIForwardResu
 	case mediahub.UnitToken:
 		result.Usage = service.OpenAIUsage{OutputTokens: int(math.Ceil(q))}
 	case mediahub.UnitSecond:
-		// 复用主站现有时长范围，超范围不静默按 15 秒少收。
-		if q > service.VideoBillingMaxDurationSeconds {
-			return nil, errors.New("mediahub: video duration exceeds current main-site billing range")
-		}
 		result.VideoCount = 1
 		result.VideoDurationSeconds = int(math.Ceil(q))
 		resolution, _ := req.Parameters["resolution"].(string)

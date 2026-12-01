@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -23,14 +24,26 @@ func TestMediaHubVideoUsesMainSiteVideoFields(t *testing.T) {
 	if r.VideoCount != 1 || r.VideoDurationSeconds != 10 || r.VideoResolution != "720p" || r.ImageCount != 0 || r.RequestID != req.RequestID {
 		t.Fatalf("video billing mapping=%+v", r)
 	}
-	req.Usage.Quantity = 20
-	if _, err := mediaHubUsageResult(req); err == nil {
-		t.Fatal("must not silently clamp long videos to Grok's 15 second billing range")
+	for _, seconds := range []int{20, 30, 60, 120} {
+		req.Usage.Quantity = float64(seconds)
+		r, err = mediaHubUsageResult(req)
+		if err != nil || r.VideoDurationSeconds != seconds {
+			t.Fatalf("actual video duration %d was rejected or truncated: %+v %v", seconds, r, err)
+		}
 	}
 	req.Usage = &mediahub.Usage{Unit: mediahub.UnitImage, Quantity: 3}
 	r, err = mediaHubUsageResult(req)
 	if err != nil || r.ImageCount != 3 || !r.ImageEndpoint || r.VideoCount != 0 {
 		t.Fatalf("image billing mapping=%+v %v", r, err)
+	}
+}
+
+func TestMediaHubVideoRejectsInvalidUsage(t *testing.T) {
+	for _, quantity := range []float64{0, -1, math.NaN(), math.Inf(1), math.Inf(-1), float64(math.MaxInt32) + 1} {
+		_, err := mediaHubUsageResult(mediahub.SettleRequest{Usage: &mediahub.Usage{Unit: mediahub.UnitSecond, Quantity: quantity}})
+		if err == nil {
+			t.Fatalf("invalid duration accepted: %v", quantity)
+		}
 	}
 }
 
