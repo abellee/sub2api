@@ -14,20 +14,21 @@ from audit_sdk import main, restore
 
 
 class PrivateSDKRestoreTest(unittest.TestCase):
-    def test_cli_restores_all_six_secret_parts(self):
+    def test_cli_restores_all_secret_parts(self):
         commit, archive, expected = self.fixture()
         encoded = self.encoded(commit, archive)
-        size = (len(encoded) + 5) // 6
-        parts = {'AUDIT_SDK_BUNDLE' if i == 0 else f'AUDIT_SDK_BUNDLE_PART{i + 1}':
-                 encoded[i * size:(i + 1) * size] for i in range(6)}
-        with tempfile.TemporaryDirectory() as directory:
-            target = Path(directory) / 'sdk'
-            with patch('audit_sdk.sys.argv', ['audit_sdk.py', 'restore']), \
-                 patch('audit_sdk.expected_commit', return_value=expected), \
-                 patch('audit_sdk.SDK_PATH', str(target)), \
-                 patch.dict('os.environ', parts, clear=True):
-                main()
-            self.assertIn('module test.example/sdk', (target / 'go.mod').read_text())
+        for count in (6, 7):
+            with self.subTest(parts=count), tempfile.TemporaryDirectory() as directory:
+                size = (len(encoded) + count - 1) // count
+                parts = {'AUDIT_SDK_BUNDLE' if i == 0 else f'AUDIT_SDK_BUNDLE_PART{i + 1}':
+                         encoded[i * size:(i + 1) * size] for i in range(count)}
+                target = Path(directory) / 'sdk'
+                with patch('audit_sdk.sys.argv', ['audit_sdk.py', 'restore']), \
+                     patch('audit_sdk.expected_commit', return_value=expected), \
+                     patch('audit_sdk.SDK_PATH', str(target)), \
+                     patch.dict('os.environ', parts, clear=True):
+                    main()
+                self.assertIn('module test.example/sdk', (target / 'go.mod').read_text())
 
     def fixture(self):
         with tempfile.TemporaryDirectory() as directory:
