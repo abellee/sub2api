@@ -3,17 +3,20 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import AdminAffiliateRecordsTable from '../AdminAffiliateRecordsTable.vue'
 
-const { listInviteRecords, listRebateRecords, listTransferRecords, getUserOverview } = vi.hoisted(() => ({
+const { listInviteRecords, listRebateRecords, listTransferRecords, getUserOverview, getUserById } = vi.hoisted(() => ({
   listInviteRecords: vi.fn(),
   listRebateRecords: vi.fn(),
   listTransferRecords: vi.fn(),
   getUserOverview: vi.fn(),
+  getUserById: vi.fn(),
 }))
 
 vi.mock('@/api/admin/affiliates', () => {
   const affiliatesAPI = { listInviteRecords, listRebateRecords, listTransferRecords, getUserOverview }
   return { affiliatesAPI, default: affiliatesAPI }
 })
+
+vi.mock('@/api/admin/users', () => ({ default: { getById: getUserById } }))
 
 vi.mock('@/stores/app', () => ({
   useAppStore: () => ({ showError: vi.fn(), showSuccess: vi.fn() }),
@@ -64,7 +67,7 @@ function mountTable(type: 'invites' | 'rebates' | 'transfers') {
         Pagination: true,
         Icon: true,
         OrderStatusBadge: true,
-        BaseDialog: true,
+        BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /></div>' },
         AffiliateOfflineWithdrawDialog: WithdrawDialogStub,
       },
     },
@@ -78,7 +81,73 @@ function page<T>(items: T[]) {
 describe('AdminAffiliateRecordsTable', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    getUserById.mockResolvedValue({ notes: '' })
     localStorage.clear()
+  })
+
+  it.each([
+    { invited: 3, rebated: 1, expected: '33.33%', notes: '重点客户\n保留换行 <b>原文</b>' },
+    { invited: 6, rebated: 1, expected: '16.67%', notes: '' },
+    { invited: 4, rebated: 1, expected: '25.00%', notes: null },
+    { invited: 2, rebated: 2, expected: '100.00%', notes: undefined },
+    { invited: 0, rebated: 0, expected: '0.00%', notes: '备注' },
+  ])('shows conversion as $rebated / $invited and the selected user notes', async ({ invited, rebated, expected, notes }) => {
+    listInviteRecords.mockResolvedValue(page([{
+      inviter_id: 2,
+      inviter_email: 'inviter@example.com',
+      inviter_username: 'inviter',
+      invitee_id: 3,
+      invitee_email: 'invitee@example.com',
+      invitee_username: 'invitee',
+      aff_code: 'AFFTEST',
+      total_rebate: 0,
+      created_at: '2026-12-03T00:00:00Z',
+    }]))
+    getUserOverview.mockResolvedValue({
+      user_id: 2, email: 'inviter@example.com', username: 'inviter', aff_code: 'AFFTEST',
+      rebate_rate_percent: 20, invited_count: invited, rebated_invitee_count: rebated,
+      available_quota: 0, history_quota: 0,
+    })
+    getUserById.mockResolvedValue({ notes })
+    const wrapper = mountTable('invites')
+    await flushPromises()
+    await wrapper.get('[data-test="cell-inviter"] button').trigger('click')
+    await flushPromises()
+    expect(getUserOverview).toHaveBeenCalledWith(2)
+    expect(getUserById).toHaveBeenCalledWith(2, true)
+    expect(wrapper.get('[data-test="affiliate-conversion-rate"]').text()).toContain(expected)
+    const displayedNotes = wrapper.get('[data-test="affiliate-user-notes"]')
+    expect(displayedNotes.element.textContent).toBe(notes || '-')
+    expect(displayedNotes.classes()).toContain('whitespace-pre-wrap')
+    expect(displayedNotes.find('b').exists()).toBe(false)
+  })
+
+  it('keeps notes attached to the most recently selected user when requests finish out of order', async () => {
+    listInviteRecords.mockResolvedValue(page([{
+      inviter_id: 2, inviter_email: 'inviter@example.com', inviter_username: 'inviter',
+      invitee_id: 3, invitee_email: 'invitee@example.com', invitee_username: 'invitee',
+      aff_code: 'AFFTEST', total_rebate: 0, created_at: '2026-12-03T00:00:00Z',
+    }]))
+    const overview = (userId: number) => ({
+      user_id: userId, email: `user${userId}@example.com`, username: '', aff_code: 'AFFTEST',
+      rebate_rate_percent: 20, invited_count: 1, rebated_invitee_count: 0, available_quota: 0, history_quota: 0,
+    })
+    let resolveFirstOverview!: (value: ReturnType<typeof overview>) => void
+    let resolveFirstUser!: (value: { notes: string }) => void
+    getUserOverview.mockReturnValueOnce(new Promise(resolve => { resolveFirstOverview = resolve }))
+      .mockResolvedValueOnce(overview(3))
+    getUserById.mockReturnValueOnce(new Promise(resolve => { resolveFirstUser = resolve }))
+      .mockResolvedValueOnce({ notes: '第二个用户备注' })
+    const wrapper = mountTable('invites')
+    await flushPromises()
+    await wrapper.get('[data-test="cell-inviter"] button').trigger('click')
+    await wrapper.get('[data-test="cell-invitee"] button').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-test="affiliate-user-notes"]').text()).toBe('第二个用户备注')
+    resolveFirstOverview(overview(2))
+    resolveFirstUser({ notes: '第一个用户备注' })
+    await flushPromises()
+    expect(wrapper.get('[data-test="affiliate-user-notes"]').text()).toBe('第二个用户备注')
   })
 
   it('renders non-order rebate accruals with empty order fields', async () => {

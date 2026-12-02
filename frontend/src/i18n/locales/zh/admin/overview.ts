@@ -487,6 +487,8 @@ export default {
         rebateRate: '返利比例',
         invitedCount: '邀请人数',
         rebatedInviteeCount: '已产生返利人数',
+        conversionRate: '转化率',
+        notes: '备注',
         availableQuota: '可提余额',
         historyQuota: '历史返利'
       }

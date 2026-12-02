@@ -154,12 +154,17 @@
           <div class="font-mono text-sm text-gray-900 dark:text-white">#{{ selectedOverview.user_id }}</div>
           <div class="mt-1 text-sm font-medium text-gray-900 dark:text-white">{{ selectedOverview.email || '-' }}</div>
           <div class="mt-0.5 text-sm text-gray-500 dark:text-dark-400">{{ selectedOverview.username || '-' }}</div>
+          <div class="mt-3 border-t border-gray-200 pt-3 dark:border-dark-700">
+            <div class="text-sm text-gray-500 dark:text-dark-400">{{ t('admin.affiliates.overview.notes') }}</div>
+            <p data-test="affiliate-user-notes" class="mt-1 whitespace-pre-wrap break-words text-sm text-gray-900 dark:text-white">{{ selectedUserNotes || '-' }}</p>
+          </div>
         </div>
         <div class="grid gap-3 sm:grid-cols-2">
           <OverviewStat :label="t('admin.affiliates.overview.affCode')" :value="selectedOverview.aff_code || '-'" mono />
           <OverviewStat :label="t('admin.affiliates.overview.rebateRate')" :value="formatPercent(selectedOverview.rebate_rate_percent)" />
           <OverviewStat :label="t('admin.affiliates.overview.invitedCount')" :value="String(selectedOverview.invited_count)" />
           <OverviewStat :label="t('admin.affiliates.overview.rebatedInviteeCount')" :value="String(selectedOverview.rebated_invitee_count)" />
+          <OverviewStat data-test="affiliate-conversion-rate" :label="t('admin.affiliates.overview.conversionRate')" :value="overviewConversionRate" />
           <OverviewStat :label="t('admin.affiliates.overview.availableQuota')" :value="'$' + formatAmount(selectedOverview.available_quota)" />
           <OverviewStat :label="t('admin.affiliates.overview.historyQuota')" :value="'$' + formatAmount(selectedOverview.history_quota)" />
         </div>
@@ -182,6 +187,7 @@ import AffiliateOfflineWithdrawDialog from './AffiliateOfflineWithdrawDialog.vue
 import type { Column } from '@/components/common/types'
 import { useAppStore } from '@/stores/app'
 import { affiliatesAPI, type AffiliateInviteRecord, type AffiliateRebateRecord, type AffiliateTransferRecord, type AffiliateUserOverview, type ListAffiliateRecordsParams } from '@/api/admin/affiliates'
+import usersAPI from '@/api/admin/users'
 import type { PaginatedResponse } from '@/types'
 import { extractI18nErrorMessage } from '@/utils/apiError'
 import { formatDateTime as formatDisplayDateTime } from '@/utils/format'
@@ -202,6 +208,15 @@ const pagination = reactive({ page: 1, page_size: 20, total: 0 })
 const overviewDialog = ref(false)
 const overviewLoading = ref(false)
 const selectedOverview = ref<AffiliateUserOverview | null>(null)
+const selectedUserNotes = ref('')
+let overviewRequest = 0
+const overviewConversionRate = computed(() => {
+  const overview = selectedOverview.value
+  const rate = overview && overview.invited_count > 0
+    ? overview.rebated_invitee_count / overview.invited_count * 100
+    : 0
+  return `${rate.toFixed(2)}%`
+})
 const withdrawDialog = ref(false)
 let debounceTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -359,16 +374,25 @@ function formatDateTime(value: string | null | undefined): string {
 
 async function openUserOverview(userId: number) {
   if (!userId) return
+  const request = ++overviewRequest
   overviewDialog.value = true
   overviewLoading.value = true
   selectedOverview.value = null
+  selectedUserNotes.value = ''
   try {
-    selectedOverview.value = await affiliatesAPI.getUserOverview(userId)
+    const [overview, user] = await Promise.all([
+      affiliatesAPI.getUserOverview(userId),
+      usersAPI.getById(userId, true),
+    ])
+    if (request !== overviewRequest) return
+    selectedOverview.value = overview
+    selectedUserNotes.value = user.notes || ''
   } catch (error) {
+    if (request !== overviewRequest) return
     overviewDialog.value = false
     appStore.showError(extractI18nErrorMessage(error, t, 'admin.affiliates.errors', t('common.error')))
   } finally {
-    overviewLoading.value = false
+    if (request === overviewRequest) overviewLoading.value = false
   }
 }
 

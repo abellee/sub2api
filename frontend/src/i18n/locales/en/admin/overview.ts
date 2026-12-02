@@ -487,6 +487,8 @@ export default {
         rebateRate: 'Rebate Rate',
         invitedCount: 'Invited Users',
         rebatedInviteeCount: 'Rebated Invitees',
+        conversionRate: 'Conversion Rate',
+        notes: 'Notes',
         availableQuota: 'Available Quota',
         historyQuota: 'Historical Rebate'
       }
