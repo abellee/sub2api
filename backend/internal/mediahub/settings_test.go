@@ -88,8 +88,8 @@ func TestSyncWaitSettingsDefaultValidationAndRestart(t *testing.T) {
 	if store.Active().SyncWaitSeconds != 90 || store.Desired().SyncWaitSeconds != 180 || view["restart_required"] != true {
 		t.Fatal("saved wait must apply only after restart", view)
 	}
-	pending := view["pending_fields"].([]string)
-	if len(pending) != 1 || pending[0] != "sync_wait_seconds" {
+	pending, ok := view["pending_fields"].([]string)
+	if !ok || len(pending) != 1 || pending[0] != "sync_wait_seconds" {
 		t.Fatal("incorrect pending fields", pending)
 	}
 	reopened, err := OpenSettings(path, settingsFixture(root))
