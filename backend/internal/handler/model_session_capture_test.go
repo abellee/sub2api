@@ -5,6 +5,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -17,6 +18,11 @@ import (
 )
 
 func TestModelSessionCaptureLeavesBusinessStatusHeadersAndBodyUnchanged(t *testing.T) {
+	t.Setenv("AUDIT_SDK_STORAGE", "sqlite")
+	if dsn := os.Getenv("TEST_POSTGRES_DSN"); dsn != "" {
+		t.Setenv("AUDIT_SDK_STORAGE", "postgres")
+		t.Setenv("AUDIT_SDK_POSTGRES_DSN", dsn)
+	}
 	for _, scenario := range []struct {
 		name        string
 		status      int
@@ -75,7 +81,7 @@ func TestModelSessionCaptureLeavesBusinessStatusHeadersAndBodyUnchanged(t *testi
 			// Backup admission is asynchronous; a clean shutdown commits its
 			// queue before another instance reopens the durable events.
 			client.Close()
-			queue, err := auditcore.OpenSDKQueue(filepath.Join(dir, "pending"), 1<<20)
+			queue, err := auditcore.OpenSDKStorage(context.Background(), filepath.Join(dir, "pending"), 1<<20)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -84,7 +90,10 @@ func TestModelSessionCaptureLeavesBusinessStatusHeadersAndBodyUnchanged(t *testi
 					t.Error(err)
 				}
 			})
-			items, _ := queue.Items(0)
+			items, err := queue.Items(4096)
+			if err != nil {
+				t.Fatal(err)
+			}
 			var end auditcore.Event
 			var response auditcore.Event
 			var body []byte

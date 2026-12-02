@@ -17,7 +17,7 @@ class PrivateSDKRestoreTest(unittest.TestCase):
     def test_cli_restores_all_secret_parts(self):
         commit, archive, expected = self.fixture()
         encoded = self.encoded(commit, archive)
-        for count in (6, 7):
+        for count in (6, 7, 9):
             with self.subTest(parts=count), tempfile.TemporaryDirectory() as directory:
                 size = (len(encoded) + count - 1) // count
                 parts = {'AUDIT_SDK_BUNDLE' if i == 0 else f'AUDIT_SDK_BUNDLE_PART{i + 1}':

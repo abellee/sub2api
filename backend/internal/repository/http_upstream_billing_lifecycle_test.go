@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -64,6 +65,11 @@ func (w *lifecycleDisconnectedWriter) WriteString(s string) (int, error) {
 // upstream. Only the persistence boundary is replaced: closing an attempt must
 // not cancel the detached stream before its final usage reaches billing.
 func TestHTTPUpstreamForwardDrainsUsageAfterClientDisconnect(t *testing.T) {
+	t.Setenv("AUDIT_SDK_STORAGE", "sqlite")
+	if dsn := os.Getenv("TEST_POSTGRES_DSN"); dsn != "" {
+		t.Setenv("AUDIT_SDK_STORAGE", "postgres")
+		t.Setenv("AUDIT_SDK_POSTGRES_DSN", dsn)
+	}
 	gin.SetMode(gin.TestMode)
 	clientCtx, disconnect := context.WithCancel(t.Context())
 	defer disconnect()

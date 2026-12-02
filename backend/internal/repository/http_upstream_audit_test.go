@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -17,6 +18,11 @@ import (
 )
 
 func TestHTTPUpstreamAuditPreservesRetryStreamAndCopies(t *testing.T) {
+	t.Setenv("AUDIT_SDK_STORAGE", "sqlite")
+	if dsn := os.Getenv("TEST_POSTGRES_DSN"); dsn != "" {
+		t.Setenv("AUDIT_SDK_STORAGE", "postgres")
+		t.Setenv("AUDIT_SDK_POSTGRES_DSN", dsn)
+	}
 	relay := httptest.NewServer(auditrpc.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(503) }), false))
 	defer relay.Close()
 	dir := t.TempDir()
@@ -91,7 +97,7 @@ func TestHTTPUpstreamAuditPreservesRetryStreamAndCopies(t *testing.T) {
 	if err := client.Shutdown(shutdown); err != nil {
 		t.Fatal(err)
 	}
-	queue, err := auditcore.OpenSDKQueue(filepath.Join(dir, "pending"), 8<<20)
+	queue, err := auditcore.OpenSDKStorage(context.Background(), filepath.Join(dir, "pending"), 8<<20)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +106,7 @@ func TestHTTPUpstreamAuditPreservesRetryStreamAndCopies(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	items, err := queue.Items(0)
+	items, err := queue.Items(4096)
 	if err != nil {
 		t.Fatal(err)
 	}
