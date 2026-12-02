@@ -38,14 +38,14 @@ func clientRequestedUsageFields(c *gin.Context, mapping service.ChannelMappingRe
 	return mapping.ToUsageFields(clientRequestedModel(c, fallbackModel), upstreamModel)
 }
 
-func runContentModeration(c *gin.Context, reqLog *zap.Logger, svc *service.ContentModerationService, apiKey *service.APIKey, subject middleware2.AuthSubject, protocol string, model string, body []byte) *service.ContentModerationDecision {
+func runContentModerationWithInput(c *gin.Context, reqLog *zap.Logger, svc *service.ContentModerationService, input service.ContentModerationCheckInput) *service.ContentModerationDecision {
 	if svc == nil || c == nil || c.Request == nil {
 		return nil
 	}
-	input := buildContentModerationInput(c, apiKey, subject, protocol, model, body)
 	if reqLog != nil {
-		reqLog.Info("content_moderation.gateway_check_start",
+		reqLog.Debug("content_moderation.gateway_check_start",
 			zap.String("request_id", input.RequestID),
+			zap.Int64("account_id", input.AccountID),
 			zap.Int64("user_id", input.UserID),
 			zap.Int64("api_key_id", input.APIKeyID),
 			zap.String("api_key_name", input.APIKeyName),
@@ -55,7 +55,7 @@ func runContentModeration(c *gin.Context, reqLog *zap.Logger, svc *service.Conte
 			zap.String("provider", input.Provider),
 			zap.String("protocol", input.Protocol),
 			zap.String("model", input.Model),
-			zap.Int("body_bytes", len(body)),
+			zap.Int("body_bytes", len(input.Body)),
 		)
 	}
 	decision, err := svc.Check(c.Request.Context(), input)
@@ -69,8 +69,13 @@ func runContentModeration(c *gin.Context, reqLog *zap.Logger, svc *service.Conte
 		emitGatewayEvent(c, "request.safety_blocked", 0)
 	}
 	if reqLog != nil && decision != nil {
-		reqLog.Info("content_moderation.gateway_check_done",
+		logFn := reqLog.Debug
+		if decision.Blocked || decision.Flagged {
+			logFn = reqLog.Info
+		}
+		logFn("content_moderation.gateway_check_done",
 			zap.String("request_id", input.RequestID),
+			zap.Int64("account_id", input.AccountID),
 			zap.Bool("allowed", decision.Allowed),
 			zap.Bool("blocked", decision.Blocked),
 			zap.Bool("flagged", decision.Flagged),

@@ -644,6 +644,9 @@ func (h *GatewayHandler) GeminiV1BetaModels(c *gin.Context) {
 			}
 		}
 		account := selection.Account
+		if rejectSelectedAccountIfModerated(c, account.ID, selectionReleaseFunc(selection), googleSecurityAuditError) {
+			return
+		}
 		setOpsSelectedAccount(c, account.ID, account.Platform)
 
 		// 检测账号切换：如果粘性会话绑定的账号与当前选择的账号不同，清除 thoughtSignature
@@ -907,7 +910,7 @@ func parseGeminiModelAction(rest string) (model string, action string, err error
 }
 
 func (h *GatewayHandler) handleGeminiFailoverExhausted(c *gin.Context, failoverErr *service.UpstreamFailoverError) {
-	status, _, message := failoverClientResponse(c, h.errorPassthroughService, failoverErr, service.PlatformGemini)
+	status, _, message := failoverClientResponse(c, h.errorPassthroughService, failoverErr, service.PlatformGemini, h.cfg)
 	googleErrorWithType(c, status, "", "", message)
 }
 

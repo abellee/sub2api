@@ -241,6 +241,9 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 			}
 		}
 		account := selection.Account
+		if rejectSelectedAccountIfModerated(c, account.ID, selectionReleaseFunc(selection), h.openAISecurityAuditError) {
+			return
+		}
 		setOpsSelectedAccount(c, account.ID, account.Platform)
 
 		// 4. Acquire account concurrency slot
@@ -447,7 +450,7 @@ func (h *GatewayHandler) chatCompletionsErrorResponse(c *gin.Context, status int
 
 // handleCCFailoverExhausted writes a failover-exhausted error in CC format.
 func (h *GatewayHandler) handleCCFailoverExhausted(c *gin.Context, lastErr *service.UpstreamFailoverError, streamStarted bool) {
-	status, errType, message := failoverClientResponse(c, h.errorPassthroughService, lastErr, service.PlatformAnthropic)
+	status, errType, message := failoverClientResponse(c, h.errorPassthroughService, lastErr, service.PlatformAnthropic, h.cfg)
 	if streamStarted {
 		service.MarkOpsStreamError(c, errType, message, status)
 		c.SSEvent("error", gin.H{"error": gin.H{"type": errType, "message": message}})

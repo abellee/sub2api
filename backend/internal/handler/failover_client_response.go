@@ -3,12 +3,13 @@ package handler
 import (
 	"net/http"
 
+	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 )
 
 // Only the final attempt selects the message rule; rules never change its HTTP status.
-func failoverClientResponse(c *gin.Context, rules *service.ErrorPassthroughService, failure *service.UpstreamFailoverError, platform string) (int, string, string) {
+func failoverClientResponse(c *gin.Context, rules *service.ErrorPassthroughService, failure *service.UpstreamFailoverError, platform string, cfg *config.Config) (int, string, string) {
 	status := http.StatusBadGateway
 	message := "Upstream request failed"
 	errType := "upstream_error"
@@ -20,7 +21,7 @@ func failoverClientResponse(c *gin.Context, rules *service.ErrorPassthroughServi
 	} else if failure.IsCredentialFailure() {
 		status, _ = credentialFailoverClientResponse(failure)
 	}
-	copyFailoverRetryAfter(c, failure.ResponseHeaders)
+	applyRateLimitRetryAfter(c, failure, cfg)
 	service.SetOpsUpstreamError(c, failure.StatusCode, service.SanitizeUpstreamErrorMessage(service.ExtractUpstreamErrorMessage(failure.ResponseBody)), "")
 	if c != nil && c.Request != nil {
 		platform = resolveOpsPlatform(c.Request.Context(), getOpsAPIKey(c), platform)

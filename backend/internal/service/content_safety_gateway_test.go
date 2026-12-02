@@ -288,7 +288,7 @@ func TestContentSafetyGatewayWebSocketSplitRefusal(t *testing.T) {
 	account := &Account{ID: 33, Platform: PlatformGrok, Type: AccountTypeAPIKey, Credentials: map[string]any{"api_key": "fake", "base_url": "https://api.x.ai"}}
 	payload := []byte(`{"type":"response.create","model":"grok-4.5","input":"hello","stream":true}`)
 	var packets [][]byte
-	result, err := svc.proxyOpenAIWSHTTPBridgeTurn(context.Background(), c, account, "fake", payload, len(payload), "grok-4.5", "", "", "", "", 1, func(data []byte) error { packets = append(packets, append([]byte(nil), data...)); return nil })
+	result, err := svc.proxyOpenAIWSHTTPBridgeTurn(context.Background(), c, account, "fake", payload, len(payload), "grok-4.5", "", "", "", "", 1, nil, func(data []byte) error { packets = append(packets, append([]byte(nil), data...)); return nil })
 	require.ErrorIs(t, err, errContentSafetyRejected)
 	require.Nil(t, result)
 	require.Len(t, billing.commands, 1)

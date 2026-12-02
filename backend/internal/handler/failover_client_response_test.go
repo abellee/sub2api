@@ -62,7 +62,11 @@ func TestFinalFailoverResponseUsesOnlyRuleMessageAndFinalStatus(t *testing.T) {
 				require.Equal(t, message, gjson.GetBytes(rec.Body.Bytes(), "error.message").String())
 				require.NotContains(t, rec.Body.String(), "must-not-")
 				require.NotContains(t, rec.Body.String(), "private_")
-				require.Equal(t, "20", rec.Header().Get("Retry-After"))
+				if status == http.StatusTooManyRequests {
+					require.Equal(t, "20", rec.Header().Get("Retry-After"))
+				} else {
+					require.Empty(t, rec.Header().Get("Retry-After"))
+				}
 				require.Equal(t, true, c.GetBool(service.OpsSkipPassthroughKey))
 			})
 		}
