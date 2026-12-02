@@ -7,7 +7,37 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
 )
+
+func TestMediaAdminSyncWaitAppliesAfterRestart(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "settings.json")
+	defaults := DefaultMediaHubSettings()
+	defaults.Enabled = true
+	defaults.MediadBaseURL = "http://media.example"
+	defaults.RelaySecret = "relay-private"
+	defaults.CallbackSecret = "callback-private"
+	defaults.StorePath = filepath.Join(root, "bindings.json")
+	h, err := NewMediaHubController(path, defaults, &OpenAIGatewayHandler{})
+	require.NoError(t, err)
+	require.Equal(t, 90*time.Second, h.relay.cfg.SyncWait)
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodPut, "/admin/media-service/config", strings.NewReader(`{"sync_wait_seconds":180}`))
+	c.Request.Header.Set("Content-Type", "application/json")
+	h.putConfig(c)
+	require.Equal(t, http.StatusOK, w.Code)
+	require.Equal(t, int64(180), gjson.Get(w.Body.String(), "data.settings.sync_wait_seconds").Int())
+	require.True(t, gjson.Get(w.Body.String(), "data.restart_required").Bool())
+	require.Equal(t, 90*time.Second, h.relay.cfg.SyncWait)
+	restarted, err := NewMediaHubController(path, defaults, &OpenAIGatewayHandler{})
+	require.NoError(t, err)
+	require.Equal(t, 180*time.Second, restarted.relay.cfg.SyncWait)
+}
 
 func TestMediaAdminConfigAndAgent(t *testing.T) {
 	var calls int

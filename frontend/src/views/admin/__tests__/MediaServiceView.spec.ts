@@ -6,7 +6,7 @@ const api = vi.hoisted(() => ({ config: vi.fn(), saveConfig: vi.fn(), agent: vi.
 vi.mock('@/api/admin/mediaService', () => ({ mediaServiceAPI: api }))
 vi.mock('vue-i18n', async (importOriginal) => ({ ...(await importOriginal<typeof import('vue-i18n')>()), useI18n: () => ({ t: (key: string) => key }) }))
 
-const view = { settings: { mediad_base_url: 'http://127.0.0.1:18090', management_token_configured: true, relay_secret_configured: true, callback_secret_configured: true }, active: {}, restart_required: false, pending_fields: [] }
+const view = { settings: { mediad_base_url: 'http://127.0.0.1:18090', sync_wait_seconds: 90, management_token_configured: true, relay_secret_configured: true, callback_secret_configured: true }, active: {}, restart_required: false, pending_fields: [] }
 enableAutoUnmount(afterEach)
 function mountView() { return mount(MediaServiceView, { global: { stubs: { AppLayout: { template: '<main><slot /></main>' } } } }) }
 
@@ -33,11 +33,24 @@ describe('Media service administration', () => {
     const wrapper = mountView(); await flushPromises()
     expect(wrapper.find('[data-testid="main-storage_root"]').exists()).toBe(false)
     const infos = wrapper.findAll('[data-testid="setting-info"]')
-    expect(infos).toHaveLength(8)
+    expect(infos).toHaveLength(9)
     await infos[1].trigger('mouseenter'); await flushPromises()
     expect(document.body.textContent).toContain('mediaService.help.mediad_base_url')
     expect((document.querySelectorAll('[role="tooltip"]')[1] as HTMLElement).style.display).not.toBe('none')
     wrapper.unmount()
+  })
+  it('saves the image synchronous wait and shows that a main-site restart is required', async () => {
+    api.saveConfig.mockResolvedValue({ ...view, settings: { ...view.settings, sync_wait_seconds: 180 }, restart_required: true, pending_fields: ['sync_wait_seconds'] })
+    const wrapper = mountView(); await flushPromises()
+    const input = wrapper.get('[data-testid="main-sync_wait_seconds"]')
+    expect((input.element as HTMLInputElement).value).toBe('90')
+    expect(input.attributes('min')).toBe('1')
+    expect(input.attributes('max')).toBe('86400')
+    await input.setValue(180)
+    await wrapper.get('form').trigger('submit'); await flushPromises()
+    expect(api.saveConfig).toHaveBeenCalledWith(expect.objectContaining({ sync_wait_seconds: 180 }))
+    expect(wrapper.get('[data-testid="main-restart"]').text()).toContain('mediaService.fields.sync_wait_seconds')
+    expect((input.element as HTMLInputElement).value).toBe('180')
   })
   it('queries download records with an explicit user ID', async () => {
     const wrapper = mountView(); await flushPromises()

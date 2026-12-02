@@ -11,6 +11,8 @@ import (
 	"sync"
 )
 
+const DefaultSyncWaitSeconds = 90
+
 // Settings contains main-site settings; provider accounts and prices remain in their existing pages.
 type Settings struct {
 	Enabled           bool   `json:"enabled"`
@@ -20,6 +22,7 @@ type Settings struct {
 	CallbackSecret    string `json:"callback_secret,omitempty"`
 	StorePath         string `json:"bindings_path"`
 	ForwardSeconds    int    `json:"forward_timeout_seconds"`
+	SyncWaitSeconds   int    `json:"sync_wait_seconds"`
 	ManagementSeconds int    `json:"management_timeout_seconds"`
 }
 
@@ -41,6 +44,7 @@ func (s Settings) Validate() error {
 		value, min, max int
 	}{
 		{"请求等待秒数", s.ForwardSeconds, 1, 86400}, {"管理接口等待秒数", s.ManagementSeconds, 1, 600},
+		{"生图同步等待秒数", s.SyncWaitSeconds, 1, 86400},
 	} {
 		if v.value < v.min || v.value > v.max {
 			return fmt.Errorf("%s须在 %d 到 %d 之间", v.name, v.min, v.max)
@@ -56,6 +60,9 @@ type SettingsStore struct {
 }
 
 func OpenSettings(path string, defaults Settings) (*SettingsStore, error) {
+	if defaults.SyncWaitSeconds == 0 {
+		defaults.SyncWaitSeconds = DefaultSyncWaitSeconds
+	}
 	b, err := os.ReadFile(path)
 	if err == nil {
 		if err = json.Unmarshal(b, &defaults); err != nil {

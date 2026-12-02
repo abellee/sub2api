@@ -27,7 +27,7 @@ type MediaHubController struct {
 
 func DefaultMediaHubSettings() mediahub.Settings {
 	c := LoadMediaHubConfig()
-	return mediahub.Settings{Enabled: c.MediadBaseURL != "" && c.RelaySecret != "" && c.CallbackSecret != "", MediadBaseURL: c.MediadBaseURL, ManagementToken: os.Getenv("MEDIAHUB_MANAGEMENT_TOKEN"), RelaySecret: c.RelaySecret, CallbackSecret: c.CallbackSecret, StorePath: c.StorePath, ForwardSeconds: int(c.ForwardTimeout / time.Second), ManagementSeconds: 30}
+	return mediahub.Settings{Enabled: c.MediadBaseURL != "" && c.RelaySecret != "" && c.CallbackSecret != "", MediadBaseURL: c.MediadBaseURL, ManagementToken: os.Getenv("MEDIAHUB_MANAGEMENT_TOKEN"), RelaySecret: c.RelaySecret, CallbackSecret: c.CallbackSecret, StorePath: c.StorePath, ForwardSeconds: int(c.ForwardTimeout / time.Second), SyncWaitSeconds: mediahub.DefaultSyncWaitSeconds, ManagementSeconds: 30}
 }
 
 func NewMediaHubController(path string, defaults mediahub.Settings, oai *OpenAIGatewayHandler, links ...*mediahub.ResultLinkStore) (*MediaHubController, error) {
@@ -45,7 +45,7 @@ func NewMediaHubController(path string, defaults mediahub.Settings, oai *OpenAIG
 		h.links = links[0]
 	}
 	if s.Enabled && oai != nil {
-		h.relay, err = newMediaHubRelay(oai, MediaHubConfig{MediadBaseURL: s.MediadBaseURL, RelaySecret: s.RelaySecret, CallbackSecret: s.CallbackSecret, StorePath: s.StorePath, ForwardTimeout: time.Duration(s.ForwardSeconds) * time.Second})
+		h.relay, err = newMediaHubRelay(oai, MediaHubConfig{MediadBaseURL: s.MediadBaseURL, RelaySecret: s.RelaySecret, CallbackSecret: s.CallbackSecret, StorePath: s.StorePath, ForwardTimeout: time.Duration(s.ForwardSeconds) * time.Second, SyncWait: time.Duration(s.SyncWaitSeconds) * time.Second})
 		if err != nil {
 			return nil, err
 		}

@@ -28,6 +28,52 @@ func mediaWaitResponse(code int, body string) *http.Response {
 	return &http.Response{StatusCode: code, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(body))}
 }
 
+func TestMediaConfiguredSyncWait(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		wait    time.Duration
+		elapsed time.Duration
+		status  int
+	}{
+		{"default", 0, 90 * time.Second, http.StatusAccepted},
+		{"shorter", 15 * time.Second, 15 * time.Second, http.StatusAccepted},
+		{"longer_returns_image_after_90_seconds", 180 * time.Second, 135 * time.Second, http.StatusOK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				const result = `{"data":[{"url":"https://media.example/image.png"}]}`
+				calls := 0
+				h := &MediaHubRelayHandler{cfg: MediaHubConfig{MediadBaseURL: "http://media.example", ForwardTimeout: 15 * time.Minute, SyncWait: tc.wait}, client: &http.Client{Transport: mediaWaitTransport(func(r *http.Request) (*http.Response, error) {
+					calls++
+					require.Equal(t, http.MethodGet, r.Method)
+					select {
+					case <-time.After(130 * time.Second):
+						return mediaWaitResponse(http.StatusOK, result), nil
+					case <-r.Context().Done():
+						return nil, r.Context().Err()
+					}
+				})}}
+				w := httptest.NewRecorder()
+				c, _ := gin.CreateTestContext(w)
+				c.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", nil)
+				c.Set(mediaProtocolKey, "openai")
+				started := time.Now()
+				c.Set(mediaRequestStartedKey, started)
+				time.Sleep(5 * time.Second)
+				h.finishStandard(c, &mediahub.ForwardResponse{StatusCode: http.StatusAccepted, Body: []byte(`{"task_id":"mtask_configured"}`)}, nil, 2, 7, 3)
+				require.Equal(t, tc.elapsed, time.Since(started), "submission time must count toward the configured wait")
+				require.Equal(t, tc.status, w.Code)
+				require.Equal(t, 1, calls)
+				if tc.status == http.StatusOK {
+					require.JSONEq(t, result, w.Body.String())
+				} else {
+					require.Equal(t, "/v1/images/tasks/mtask_configured", gjson.Get(w.Body.String(), "poll_url").String())
+				}
+			})
+		})
+	}
+}
+
 func TestMediaLongGenerationContinuesThroughPollingWithoutResubmit(t *testing.T) {
 	bindings, err := mediahub.NewBindingStore(filepath.Join(t.TempDir(), "bindings.json"))
 	require.NoError(t, err)

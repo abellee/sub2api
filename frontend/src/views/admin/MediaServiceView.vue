@@ -127,7 +127,7 @@ const numeric = (key: string, max: number): Field => ({ key, type: 'number', max
 const secret = (key: string): Field => ({ key, type: 'password' })
 const mainFields: Field[] = [
   { key: 'enabled', type: 'checkbox' }, { key: 'mediad_base_url', type: 'url' }, secret('management_token'), secret('relay_secret'), secret('callback_secret'),
-  { key: 'bindings_path' }, numeric('forward_timeout_seconds', 86400), numeric('management_timeout_seconds', 600)
+  { key: 'bindings_path' }, numeric('forward_timeout_seconds', 86400), numeric('sync_wait_seconds', 86400), numeric('management_timeout_seconds', 600)
 ]
 const runtimeFields: Field[] = [
   { key: 'listen' }, { key: 'data_dir' }, { key: 'result_dir' }, { key: 'download_base_url', type: 'url' }, numeric('max_file_mib', 10240), numeric('max_sync_seconds', 86400), { key: 'max_concurrent', type: 'number' }, { key: 'memory_limit_mib', type: 'number', min: 0 },

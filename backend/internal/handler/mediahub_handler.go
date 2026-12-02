@@ -42,8 +42,10 @@ type MediaHubConfig struct {
 	CallbackSecret string
 	// StorePath 是分组绑定存储文件(MEDIAHUB_STORE_PATH,默认 ./data/mediahub_bindings.json)。
 	StorePath string
-	// ForwardTimeout 是同步等待 mediad 的上限(MEDIAHUB_FORWARD_TIMEOUT_SECONDS,默认 900)。
+	// ForwardTimeout 是 mediad 通信及结果传输的上限(MEDIAHUB_FORWARD_TIMEOUT_SECONDS,默认 900)。
 	ForwardTimeout time.Duration
+	// SyncWait 是非流式生图返回任务号前的等待时长，未设置时为 90 秒。
+	SyncWait time.Duration
 }
 
 // LoadMediaHubConfig 从环境变量装配配置。

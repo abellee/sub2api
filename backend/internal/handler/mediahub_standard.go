@@ -24,7 +24,6 @@ import (
 const mediaProtocolKey = "mediahub.standard_protocol"
 const mediaModelKey = "mediahub.standard_model"
 const mediaRequestStartedKey = "mediahub.request_started"
-const mediaSyncWait = 90 * time.Second
 
 var errMediaSyncWait = errors.New("media synchronous wait elapsed")
 
@@ -234,7 +233,10 @@ func (h *MediaHubRelayHandler) finishStandard(c *gin.Context, accepted *mediahub
 	// timer at response headers so a large image download keeps its full timeout.
 	var stopWait func()
 	if !stream {
-		wait := mediaSyncWait
+		wait := h.cfg.SyncWait
+		if wait <= 0 {
+			wait = time.Duration(mediahub.DefaultSyncWaitSeconds) * time.Second
+		}
 		if started := c.GetTime(mediaRequestStartedKey); !started.IsZero() {
 			wait -= time.Since(started)
 		}

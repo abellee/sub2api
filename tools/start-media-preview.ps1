@@ -13,7 +13,7 @@ if (!(Test-Path -LiteralPath $mainFile)) {
   @{
     enabled = $false; mediad_base_url = 'http://127.0.0.1:18090'
     management_token = New-PreviewSecret; relay_secret = New-PreviewSecret; callback_secret = New-PreviewSecret
-    bindings_path = (Join-Path $previewDir 'bindings.json'); forward_timeout_seconds = 900; management_timeout_seconds = 30
+    bindings_path = (Join-Path $previewDir 'bindings.json'); forward_timeout_seconds = 900; sync_wait_seconds = 90; management_timeout_seconds = 30
   } | ConvertTo-Json | Set-Content -LiteralPath $mainFile -Encoding utf8NoBOM
 }
 $previewSettings = Get-Content -LiteralPath $mainFile -Raw | ConvertFrom-Json

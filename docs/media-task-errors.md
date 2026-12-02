@@ -14,8 +14,8 @@ SLA 使用 `ops_error_log_metrics.is_sla_sample` 统一判定。普通请求仍�
 
 ## 长任务与连接取消
 
-非流式生图从主站开始处理请求起，最多同步等待 90 秒。已被媒体服务接收、但仍未开始返回结果时，主站返回 HTTP 202，包含 `task_id`、`poll_url`、`poll_interval_seconds`、`query_expires_at`，并设置 `Location`、`X-Task-Id`、`Retry-After: 3`。沿用原任务号，后台继续生成和结算；调用端必须查询 `poll_url`，不能重新发送生成请求。外部调用端需支持这一返回方式。
+非流式生图从主站开始处理请求起，默认最多同步等待 90 秒。管理员可在“媒体服务 → 主站连接与记录 → 生图同步等待时长（秒）”设置 `sync_wait_seconds`（1–86400 秒），保存后重启主站生效。旧配置未包含此项时仍为 90 秒。此项应不超过“主站请求等待上限”，调用端和代理也需支持相应时长。已被媒体服务接收、但仍未开始返回结果时，主站返回 HTTP 202，包含 `task_id`、`poll_url`、`poll_interval_seconds`、`query_expires_at`，并设置 `Location`、`X-Task-Id`、`Retry-After: 3`。沿用原任务号，后台继续生成和结算；调用端必须查询 `poll_url`，不能重新发送生成请求。外部调用端需支持这一返回方式。
 
 例如先收到 `{"task_id":"mtask_example","status":"processing","poll_url":"/v1/images/tasks/mtask_example","poll_interval_seconds":3}`，再携带原 API Key 每隔至少 3 秒 GET 此地址。处理期间 `status=processing`，成功后 `status=completed`，图片地址在 `result.data[].url`；失败、过期及查询限流继续按接口状态码处理。
 
-90 秒计时仅控制等待结果响应头，不截断已经开始传输的图片。SSE 仍使用心跳和原超时。媒体服务通信本身失败仍走现有错误日志和规则；客户端主动断开时使用既有 499 处理，不再伪装成上游 502，也不取消已经接收的生成任务。此次改动不回写历史错误记录。
+同步等待计时仅控制等待结果响应头，不截断已经开始传输的图片。SSE 仍使用心跳和原超时，主动异步请求仍直接返回任务号。媒体服务通信本身失败仍走现有错误日志和规则；客户端主动断开时使用既有 499 处理，不再伪装成上游 502，也不取消已经接收的生成任务。此次改动不回写历史错误记录。
