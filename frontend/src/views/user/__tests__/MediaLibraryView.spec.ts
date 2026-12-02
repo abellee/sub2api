@@ -45,6 +45,18 @@ function reachBottom() {
 }
 
 describe('user media library', () => {
+  it('previews proxy files and shows provider expiry instead of a local countdown', async () => {
+    await open([{ ...file(0), remote: true, expires_at: null }, { ...file(1), remote: true, expires_at: null }])
+    expect(wrapper.get('.library-hint').text()).toBe('链接有效期由上游决定，请及时下载保存。')
+    expect(wrapper.findAll('.card-countdown').every(card => card.text().includes('有效期跟随上游'))).toBe(true)
+    expect(wrapper.text()).not.toContain('长期保存')
+    await wrapper.get('[data-media-id="mf0"] .card-preview').trigger('click')
+    expect(document.querySelector('.library-lightbox img')?.getAttribute('src')).toBe('/download/0')
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await flushPromises()
+    await wrapper.get('[data-media-id="mf1"] .card-preview').trigger('click')
+    expect(document.querySelector('.library-lightbox video[controls]')?.getAttribute('src')).toContain('/download/1')
+  })
   it.each([0, 30])('warns about disk cleanup with retention set to %s minutes', async (minutes) => {
     vi.mocked(mediaLibraryAPI.retention).mockResolvedValue({ file_retention_minutes: minutes, disk_usage_threshold_percent: 85 })
     await open([])

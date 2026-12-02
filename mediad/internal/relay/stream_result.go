@@ -6,13 +6,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"sort"
 	"time"
 )
 
-// Every result image goes from the saved file to the client through a small buffer.
-func (h *RelayHandler) streamImageResult(w http.ResponseWriter, r *http.Request, files []*os.File, format string, out map[string]any) {
+// Local and upstream images use the same small encoding buffer.
+func (h *RelayHandler) streamImageResult(w http.ResponseWriter, r *http.Request, files []io.Reader, format string, out map[string]any) {
 	items, _ := out["data"].([]map[string]any)
 	stream := format == "openai_sse" || format == "openai_edit_sse"
 	controller := http.NewResponseController(w)

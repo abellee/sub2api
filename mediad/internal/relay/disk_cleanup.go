@@ -119,7 +119,7 @@ func diskCleanupEligible(task *Task) bool {
 }
 
 func imageFile(file ResultFile) bool {
-	return strings.HasPrefix(strings.ToLower(file.ContentType), "image/")
+	return !file.Remote && strings.HasPrefix(strings.ToLower(file.ContentType), "image/")
 }
 
 func (s *MemoryStore) deleteDiskImage(root string, event FileDeletionEvent) error {

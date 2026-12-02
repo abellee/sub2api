@@ -55,7 +55,12 @@ func (s *ResultLinkStore) Prepare(ctx context.Context, req SettleRequest, base s
 	defer func() { _ = tx.Rollback() }()
 	for _, file := range req.Files {
 		sum, err := hex.DecodeString(file.SHA256)
-		if err != nil || len(sum) != sha256.Size || file.Size <= 0 || !safeResultID.MatchString(file.ID) {
+		validMetadata := err == nil && len(sum) == sha256.Size && file.Size > 0
+		if file.Remote {
+			// No content hash exists until bytes are fetched; zero means unknown size.
+			validMetadata = file.SHA256 == "" && file.Size >= 0
+		}
+		if !validMetadata || !safeResultID.MatchString(file.ID) {
 			return errors.New("invalid media result metadata")
 		}
 		ref, err := url.Parse(file.DownloadURL)

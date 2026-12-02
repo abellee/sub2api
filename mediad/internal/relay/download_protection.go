@@ -33,7 +33,11 @@ func (s *MemoryStore) openDownloads(root string, task *Task, metas []ResultFile)
 			}
 			return nil, nil, os.ErrNotExist
 		}
-		f, err := os.Open(filepath.Join(root, task.ID, meta.ID))
+		name := meta.ID
+		if meta.Remote {
+			name += ".remote"
+		}
+		f, err := os.Open(filepath.Join(root, task.ID, name))
 		if err != nil {
 			for _, opened := range files {
 				opened.Close()

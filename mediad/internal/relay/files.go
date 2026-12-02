@@ -11,7 +11,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"log"
 	"mime"
 	"net/http"
 	"net/url"
@@ -21,8 +20,9 @@ import (
 	"strings"
 )
 
-// ResultFile points to retained files on the media service; the main site stores only download metadata.
+// ResultFile describes a retained file or a private mapping to an upstream file.
 type ResultFile struct {
+	Remote      bool   `json:"remote,omitempty"`
 	DownloadURL string `json:"download_url,omitempty"`
 	ID          string `json:"file_id"`
 	Path        string `json:"path"`
@@ -107,6 +107,10 @@ func (h *RelayHandler) handleDownload(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			defer release()
+			if meta.Remote {
+				h.serveRemoteFile(w, r, task, meta, files[0], true)
+				return
+			}
 			info, err := files[0].Stat()
 			if err != nil {
 				http.NotFound(w, r)
@@ -135,7 +139,7 @@ type ResultStager struct {
 	Client   *http.Client
 }
 
-// Stage 只读取 schema 声明的结果字段，按确定顺序落盘，重试复用已有文件。
+// Stage saves URL mappings; inline results and existing local files remain local.
 func (s *ResultStager) Stage(ctx context.Context, task *Task) ([]ResultFile, error) {
 	refs := []string{}
 	collectResultRefs(task.Result, "", &refs)
@@ -148,13 +152,25 @@ func (s *ResultStager) Stage(ctx context.Context, task *Task) ([]ResultFile, err
 		path := filepath.Join(s.Root, task.ID, id)
 		var meta ResultFile
 		if buf, err := os.ReadFile(path + ".json"); err == nil && json.Unmarshal(buf, &meta) == nil {
+			if meta.Remote {
+				path += ".remote"
+			}
 			if f, err := os.Open(path); err == nil {
-				h := sha256.New()
-				n, readErr := io.Copy(h, f)
-				f.Close()
-				if readErr == nil && n == meta.Size && hex.EncodeToString(h.Sum(nil)) == meta.SHA256 {
-					files = append(files, meta)
-					continue
+				if meta.Remote {
+					_, err := readRemoteFile(f)
+					f.Close()
+					if err == nil {
+						files = append(files, meta)
+						continue
+					}
+				} else {
+					h := sha256.New()
+					n, readErr := io.Copy(h, f)
+					f.Close()
+					if readErr == nil && n == meta.Size && hex.EncodeToString(h.Sum(nil)) == meta.SHA256 {
+						files = append(files, meta)
+						continue
+					}
 				}
 			}
 		}
@@ -217,65 +233,7 @@ func (s *ResultStager) save(ctx context.Context, task *Task, id, ref string) (Re
 		ct = strings.TrimSuffix(strings.TrimPrefix(parts[0], "data:"), ";base64")
 		reader = io.NopCloser(base64.NewDecoder(base64.StdEncoding, strings.NewReader(parts[1])))
 	} else {
-		u, err := url.Parse(ref)
-		if err != nil {
-			return ResultFile{}, err
-		}
-		if !u.IsAbs() {
-			base, err := url.Parse(task.UpstreamURL)
-			if err != nil {
-				return ResultFile{}, err
-			}
-			u = base.ResolveReference(u)
-		}
-		if u.Scheme != "http" && u.Scheme != "https" {
-			return ResultFile{}, fmt.Errorf("invalid result URL scheme")
-		}
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
-		if err != nil {
-			return ResultFile{}, err
-		}
-		// 同一上游的受保护文件接口复用凭证，第三方 CDN 不携带上游密钥。
-		if base, err := url.Parse(task.UpstreamURL); err == nil && base.Scheme == u.Scheme && base.Host == u.Host && task.Schema != nil {
-			for name, tmpl := range task.Schema.Request.Credential {
-				req.Header.Set(name, renderTaskTemplate(tmpl, task))
-			}
-		}
-		client := s.Client
-		if client == nil {
-			client = http.DefaultClient
-		}
-		downloadClient := *client
-		downloadClient.CheckRedirect = func(next *http.Request, via []*http.Request) error {
-			if next.URL.Scheme != req.URL.Scheme || next.URL.Host != req.URL.Host {
-				if task.Schema != nil {
-					for name := range task.Schema.Request.Credential {
-						next.Header.Del(name)
-					}
-				}
-			}
-			if client.CheckRedirect != nil {
-				return client.CheckRedirect(next, via)
-			}
-			if len(via) >= 10 {
-				return fmt.Errorf("too many download redirects")
-			}
-			return nil
-		}
-		resp, err := downloadClient.Do(req)
-		if err != nil {
-			return ResultFile{}, err
-		}
-		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			_, saveErr := s.store.recordUpstreamError(task, "download", resp, resp.Body, nil)
-			resp.Body.Close()
-			if saveErr != nil {
-				log.Printf("[mediad] persist upstream error %s (download): %v", task.ID, saveErr)
-			}
-			return ResultFile{}, fmt.Errorf("download status %d", resp.StatusCode)
-		}
-		reader = resp.Body
-		ct = strings.Split(resp.Header.Get("Content-Type"), ";")[0]
+		return s.saveRemote(ctx, task, id, ref)
 	}
 	defer reader.Close()
 	buffered := bufio.NewReader(reader)
@@ -354,6 +312,10 @@ func (h *RelayHandler) handleFile(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer release()
+		if meta.Remote {
+			h.serveRemoteFile(w, r, task, meta, files[0], false)
+			return
+		}
 		info, err := files[0].Stat()
 		if err != nil {
 			http.NotFound(w, r)

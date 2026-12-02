@@ -1,5 +1,6 @@
 export default {
   mediaLibrary: {
+    upstreamExpiry: '有效期跟随上游', upstreamRetentionHint: '链接有效期由上游决定，请及时下载保存。',
     title: '我的作品', loadMore: '加载更多',
     description: '在这里查看、预览和管理你生成的图片与视频。',
     refresh: '刷新作品', clearAll: '清空全部', filter: '作品类型', all: '全部', image: '图片', video: '视频',

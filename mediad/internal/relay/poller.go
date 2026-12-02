@@ -527,7 +527,7 @@ const CallbackEventTaskCompleted = "task.completed"
 func BuildCallbackPayload(task *Task) ([]byte, error) {
 	result := task.Result
 	if len(task.Files) > 0 {
-		// 图片本体已经暂存；通知不携带大段 base64 或临时下载地址。
+		// Files or private URL mappings are saved; callbacks carry only public metadata.
 		result = map[string]any{}
 		for _, k := range []string{"duration", "resolution", "size"} {
 			if v, ok := task.Result[k]; ok {

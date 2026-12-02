@@ -50,6 +50,7 @@ type Usage struct {
 
 // ResultFile 是微服务保存的文件说明，主站只记录下载链接和归属。
 type ResultFile struct {
+	Remote      bool   `json:"remote,omitempty"`
 	DownloadURL string `json:"download_url"`
 	ID          string `json:"file_id"`
 	Path        string `json:"path"`

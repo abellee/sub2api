@@ -2,8 +2,8 @@ package relay
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
-	"os"
 )
 
 // Standard results become readable only after the main site confirms billing.
@@ -55,20 +55,42 @@ func (h *RelayHandler) handleStandardResult(w http.ResponseWriter, r *http.Reque
 		writeError(w, 409, "result_pending", "result or settlement is pending")
 		return
 	}
-	var files []*os.File
+	var files []io.Reader
 	if format == "openai_b64_json" || format == "openai_sse" || format == "openai_edit_sse" {
 		if h.tracker.stager == nil {
 			writeError(w, 503, "storage_unavailable", "result storage unavailable")
 			return
 		}
-		var release func()
-		var err error
-		files, release, err = h.store.openDownloads(h.tracker.stager.Root, task, task.Files)
+		opened, release, err := h.store.openDownloads(h.tracker.stager.Root, task, task.Files)
 		if err != nil {
 			writeError(w, 503, "file_unavailable", "saved result unavailable")
 			return
 		}
 		defer release()
+		for i, file := range opened {
+			if !task.Files[i].Remote {
+				files = append(files, file)
+				continue
+			}
+			mapping, err := readRemoteFile(file)
+			if err != nil {
+				writeError(w, 503, "file_unavailable", "upstream file mapping unavailable")
+				return
+			}
+			s := h.tracker.resultStager()
+			resp, err := s.requestRemote(r.Context(), mapping, http.MethodGet, nil)
+			if err != nil {
+				writeError(w, 502, "file_unavailable", "upstream media file unavailable")
+				return
+			}
+			defer resp.Body.Close()
+			if resp.StatusCode != http.StatusOK {
+				s.recordDownloadError(task, resp)
+				writeError(w, 502, "file_unavailable", "upstream media file unavailable")
+				return
+			}
+			files = append(files, http.MaxBytesReader(nil, resp.Body, s.fileLimit()))
+		}
 	}
 	metadata := h.store.responseMetadata(task)
 	if format == "gemini" && len(metadata) == 0 {

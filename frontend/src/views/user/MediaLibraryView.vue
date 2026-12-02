@@ -40,14 +40,16 @@ const selected = computed(() => visible.value.find(file => file.id === selectedI
 const selectedIndex = computed(() => visible.value.findIndex(file => file.id === selectedID.value))
 const percent = computed(() => total.value ? Math.round(processed.value / total.value * 100) : deleting.value || clearLoadError.value ? 0 : 100)
 const retentionHint = computed(() => {
+  if (files.value.length && files.value.every(file => file.remote)) return t('mediaLibrary.upstreamRetentionHint')
   const hint = retentionMinutes.value === null
     ? t('mediaLibrary.retentionHint')
     : retentionMinutes.value === 0
       ? t(diskUsageThreshold.value ? 'mediaLibrary.retentionNoExpiry' : 'mediaLibrary.retentionForever')
       : t('mediaLibrary.retentionDurationHint', { minutes: retentionMinutes.value })
-  return diskUsageThreshold.value
+  const localHint = diskUsageThreshold.value
     ? `${hint}；${t('mediaLibrary.diskPressureHint', { percent: diskUsageThreshold.value })}`
     : hint
+  return files.value.some(file => file.remote) ? `${t('mediaLibrary.upstreamRetentionHint')} ${localHint}` : localHint
 })
 
 async function loadRetention() {

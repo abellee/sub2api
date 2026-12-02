@@ -36,6 +36,8 @@ func mediaLinkFixture(t *testing.T) (*mediahub.ResultLinkStore, *sql.DB) {
 		t.Fatal(err)
 	}
 	ddl := strings.ReplaceAll(strings.Split(string(raw), "COMMENT ON")[0], "TIMESTAMPTZ", "TIMESTAMP")
+	// Mirror migration 279; SQLite cannot replace a check constraint with ALTER TABLE.
+	ddl = strings.ReplaceAll(ddl, "CHECK (size_bytes > 0)", "CHECK (size_bytes >= 0)")
 	if _, err = db.Exec(ddl); err != nil {
 		t.Fatal(err)
 	}
@@ -103,6 +105,36 @@ func TestMediaHubStoresUserLinksWithoutDownloadingAndRetries(t *testing.T) {
 	var count int
 	if err := db.QueryRow(`SELECT COUNT(*) FROM media_generation_files`).Scan(&count); err != nil || count != 1 {
 		t.Fatal("retry duplicated file records")
+	}
+}
+
+func TestMediaHubRemoteFileMetadataWithoutContentHash(t *testing.T) {
+	links, _ := mediaLinkFixture(t)
+	ctx := context.Background()
+	req := mediahub.SettleRequest{UserID: 42, APIKeyID: 7, TaskID: "mtask_remote_metadata", Files: []mediahub.ResultFile{{ID: "f0000", Remote: true, DownloadURL: "https://media.example/downloads/mtask_remote_metadata/f0000.png?token=private", ContentType: "image/png"}}}
+	if err := links.Prepare(ctx, req, "https://media.example"); err != nil {
+		t.Fatal("unknown size rejected", err)
+	}
+	if err := links.MarkReady(ctx, 42, req.TaskID); err != nil {
+		t.Fatal(err)
+	}
+	items, err := links.List(ctx, 42, req.TaskID)
+	if err != nil || len(items) != 1 || items[0].SizeBytes != 0 || items[0].SHA256 != "" {
+		t.Fatal(items, err)
+	}
+	if err := links.Prepare(ctx, req, "https://media.example"); err != nil {
+		t.Fatal("retry rejected", err)
+	}
+	for _, tc := range []struct {
+		remote bool
+		size   int64
+		hash   string
+	}{{false, 0, ""}, {true, -1, ""}, {true, 0, strings.Repeat("a", 64)}} {
+		req.TaskID = "mtask_invalid_remote"
+		req.Files[0].Remote, req.Files[0].Size, req.Files[0].SHA256 = tc.remote, tc.size, tc.hash
+		if err := links.Prepare(ctx, req, "https://media.example"); err == nil {
+			t.Fatal("invalid metadata accepted", tc)
+		}
 	}
 }
 

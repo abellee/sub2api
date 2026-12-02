@@ -52,13 +52,21 @@ func TestMediaOffloadWithRealAgent(t *testing.T) {
 	release := make(chan struct{})
 	var paidCalls atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/result.png" {
+			if r.Header.Get("Authorization") != "Bearer fixture-upstream" {
+				t.Error("proxy lost upstream credentials")
+			}
+			w.Header().Set("Content-Type", "image/png")
+			http.ServeContent(w, r, "result.png", time.Time{}, bytes.NewReader(encoded.Bytes()))
+			return
+		}
 		paidCalls.Add(1)
 		raw, _ := io.ReadAll(r.Body)
 		if r.URL.Path != "/v1/images/generations" || gjson.GetBytes(raw, "model").String() != "gpt-image-2.6" || r.Header.Get("Authorization") != "Bearer fixture-upstream" {
 			t.Error("media did not assemble upstream request")
 		}
 		<-release
-		item := map[string]any{"url": "data:image/png;base64," + base64.StdEncoding.EncodeToString(encoded.Bytes())}
+		item := map[string]any{"url": "http://" + r.Host + "/result.png?token=private"}
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": []any{item, item}})
 	}))
 	defer func() {
@@ -180,6 +188,7 @@ func TestMediaOffloadWithRealAgent(t *testing.T) {
 		t.Fatal("existing task query address changed", string(raw))
 	}
 	close(release)
+	deadline = time.Now().Add(15 * time.Second)
 	for {
 		resp, err := http.Get(main.URL + pollURL)
 		if err != nil {
@@ -187,6 +196,10 @@ func TestMediaOffloadWithRealAgent(t *testing.T) {
 		}
 		raw, _ = io.ReadAll(resp.Body)
 		_ = resp.Body.Close()
+		if resp.StatusCode == http.StatusTooManyRequests && time.Now().Before(deadline) {
+			time.Sleep(3 * time.Second)
+			continue
+		}
 		if resp.StatusCode != 200 {
 			t.Fatal("existing task query failed", resp.StatusCode, string(raw))
 		}
@@ -196,7 +209,7 @@ func TestMediaOffloadWithRealAgent(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatal("task did not settle", string(raw))
 		}
-		time.Sleep(20 * time.Millisecond)
+		time.Sleep(3 * time.Second)
 	}
 	items := gjson.GetBytes(raw, "result.data").Array()
 	if len(items) != 2 {
@@ -246,5 +259,13 @@ func TestMediaOffloadWithRealAgent(t *testing.T) {
 	}
 	if mainRequests.Load() != 3 || paidCalls.Load() != 3 || bills.Load() != 3 {
 		t.Fatal("unexpected repeated gateway/paid/billing call", mainRequests.Load(), paidCalls.Load(), bills.Load())
+	}
+	if err := filepath.WalkDir(filepath.Join(dir, "media"), func(path string, entry os.DirEntry, err error) error {
+		if err == nil && !entry.IsDir() && entry.Name() == "f0000" {
+			t.Error("URL result saved a media copy", path)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
 	}
 }

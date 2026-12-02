@@ -19,6 +19,7 @@ import (
 var libraryID = regexp.MustCompile(`^mf[0-9a-f]{32}$`)
 
 type libraryFileState struct {
+	Remote    bool       `json:"remote"`
 	TaskID    string     `json:"task_id"`
 	FileID    string     `json:"file_id"`
 	Available bool       `json:"available"`
@@ -136,6 +137,7 @@ func (h *MediaHubController) listLibrary(c *gin.Context) {
 	type item struct {
 		mediahub.ResultLink
 		ExpiresAt *time.Time `json:"expires_at"`
+		Remote    bool       `json:"remote"`
 	}
 	items := []item{}
 	if len(records) > 0 {
@@ -146,7 +148,7 @@ func (h *MediaHubController) listLibrary(c *gin.Context) {
 		}
 		for i, state := range states {
 			if state.Available {
-				items = append(items, item{records[i], state.ExpiresAt})
+				items = append(items, item{records[i], state.ExpiresAt, state.Remote})
 			}
 		}
 	}

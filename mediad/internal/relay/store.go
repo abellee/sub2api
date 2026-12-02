@@ -309,8 +309,17 @@ func (s *MemoryStore) GCFiles(minutes int, root string) (int, error) {
 			return removed, fmt.Errorf("media storage root is unavailable")
 		}
 		ids := make([]string, 0, len(prev.Files))
+		var kept []ResultFile
 		for _, file := range prev.Files {
+			if file.Remote && !prev.FilesAcknowledged {
+				kept = append(kept, file)
+				continue
+			}
 			ids = append(ids, file.ID)
+		}
+		// Remote mappings follow upstream expiry and do not retain media bytes.
+		if len(ids) == 0 && len(kept) > 0 {
+			continue
 		}
 		ev := newDeletionEvent(prev, ids, time.Now().UTC(), "retention_expired")
 		if len(ids) > 0 {
@@ -318,8 +327,21 @@ func (s *MemoryStore) GCFiles(minutes int, root string) (int, error) {
 				return removed, err
 			}
 		}
-		if err := os.RemoveAll(filepath.Join(root, id)); err != nil {
-			return removed, err
+		if len(kept) == 0 {
+			if err := os.RemoveAll(filepath.Join(root, id)); err != nil {
+				return removed, err
+			}
+		} else {
+			for _, fileID := range ids {
+				if !validFileID(fileID) {
+					return removed, fmt.Errorf("invalid media file id")
+				}
+				for _, name := range []string{fileID, fileID + ".json"} {
+					if err := os.Remove(filepath.Join(root, id, name)); err != nil && !os.IsNotExist(err) {
+						return removed, err
+					}
+				}
+			}
 		}
 		ev.DeletedAt = time.Now().UTC()
 		if len(ids) > 0 {
@@ -328,8 +350,13 @@ func (s *MemoryStore) GCFiles(minutes int, root string) (int, error) {
 			}
 		}
 		task := cloneTask(prev)
-		task.FilesAcknowledged = true
-		task.FilesDeletedAt = &ev.DeletedAt
+		task.FilesAcknowledged = len(kept) == 0
+		if len(kept) == 0 {
+			task.FilesDeletedAt = &ev.DeletedAt
+		} else {
+			task.Files = kept
+			task.DeletedFileIDs = append(task.DeletedFileIDs, ids...)
+		}
 		// Raw upstream responses can also contain the expired image as base64.
 		task.Response = nil
 		task.ResponseData = nil

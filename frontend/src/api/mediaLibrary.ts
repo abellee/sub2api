@@ -8,6 +8,7 @@ export interface MediaFile {
   download_url: string
   content_type: string
   size_bytes: number
+  remote?: boolean
   created_at: string
   expires_at: string | null
 }

@@ -1,5 +1,6 @@
 export default {
   mediaLibrary: {
+    upstreamExpiry: 'Expires with provider', upstreamRetentionHint: 'Link availability depends on the provider. Download a copy in time.',
     title: 'My Creations', loadMore: 'Load more',
     description: 'View, preview and manage your generated images and videos.',
     refresh: 'Refresh creations', clearAll: 'Clear all', filter: 'Media type', all: 'All', image: 'Images', video: 'Videos',

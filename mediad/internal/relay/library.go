@@ -45,9 +45,14 @@ func (h *ManagementHandler) handleLibrary(w http.ResponseWriter, r *http.Request
 		} else if task.Status == StatusSucceeded && task.CallbackState == CallbackConfirmed && !task.FilesAcknowledged {
 			for _, file := range task.Files {
 				if file.ID == ref.FileID {
-					_, err := os.Stat(filepath.Join(h.tracker.stager.Root, task.ID, file.ID))
+					name := file.ID
+					if file.Remote {
+						name += ".remote"
+					}
+					_, err := os.Stat(filepath.Join(h.tracker.stager.Root, task.ID, name))
 					item["available"] = err == nil
-					if h.Settings != nil && task.CompletedAt != nil {
+					item["remote"] = file.Remote
+					if !file.Remote && h.Settings != nil && task.CompletedAt != nil {
 						minutes := h.Settings.FileRetentionMinutes()
 						if minutes > 0 && int64(minutes) <= int64((1<<63-1)/time.Minute) {
 							item["expires_at"] = task.CompletedAt.Add(time.Duration(minutes) * time.Minute)
@@ -83,7 +88,7 @@ func (s *MemoryStore) deleteResultFile(taskID, fileID, owner, root string) error
 	if s.fileDownloadProtected(taskID, fileID) {
 		return errDownloadProtected
 	}
-	for _, name := range []string{fileID, fileID + ".json"} {
+	for _, name := range []string{fileID, fileID + ".json", fileID + ".remote"} {
 		if err := os.Remove(filepath.Join(root, taskID, name)); err != nil && !os.IsNotExist(err) {
 			return err
 		}

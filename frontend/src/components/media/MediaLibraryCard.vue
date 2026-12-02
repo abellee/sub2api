@@ -16,6 +16,7 @@ const rows = ref(10)
 const video = computed(() => props.file.content_type.startsWith('video/'))
 const remaining = computed(() => props.file.expires_at ? Math.max(0, Math.ceil((Date.parse(props.file.expires_at) - props.now) / 1000)) : null)
 const countdown = computed(() => {
+  if (props.file.remote) return t('mediaLibrary.upstreamExpiry')
   const seconds = remaining.value
   if (seconds === null) return t('mediaLibrary.noExpiry')
   if (!seconds) return t('mediaLibrary.expired')
