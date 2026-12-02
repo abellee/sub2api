@@ -40,7 +40,22 @@ http {
         # Only this isolated listener permits a simulated proxy peer.
         set_real_ip_from 127.0.0.1;
         real_ip_header X-Test-Peer;
+        header_filter_by_lua_block {
+            ngx.header["X-Test-Error-Filter"] = "inherited"
+            if ngx.status >= 400 then ngx.header.content_length = nil end
+        }
+        body_filter_by_lua_block {
+            if ngx.status >= 400 then ngx.arg[1] = "generic error" end
+        }
         include PREFIX/ip-pzone-server.inc;
+        location /redirect { return 301 https://tokenfree.dev/; }
+        location / { content_by_lua_block { ngx.say("passed") } }
+    }
+    server {
+        listen 127.0.0.1:19991;
+        server_name tokenfree.dev;
+        set_real_ip_from 127.0.0.1;
+        real_ip_header X-Test-Peer;
         location / { content_by_lua_block { ngx.say("passed") } }
     }
 }
@@ -70,13 +85,16 @@ http {
             good = {'Origin': 'https://tokenfree.dev', 'Content-Type': 'application/json',
                     'Sec-Fetch-Site': 'same-origin'}
             cases = [
-                ('direct blocked IP', 'GET', '/?private=value', {'X-Test-Peer': '141.11.42.125'}, 302),
-                ('second blocked IP', 'POST', '/api/v1/auth/login', {'X-Test-Peer': '119.237.62.219'}, 302),
-                ('existing blocked IP', 'GET', '/', {'X-Test-Peer': '39.109.62.142'}, 302),
+                ('direct blocked IP', 'GET', '/?private=value', {'X-Test-Peer': '141.11.42.125'}, 403),
+                ('second blocked IP', 'POST', '/api/v1/auth/login', {'X-Test-Peer': '119.237.62.219'}, 403),
+                ('existing blocked IP', 'GET', '/', {'X-Test-Peer': '39.109.62.142'}, 403),
                 ('released shared exit', 'GET', '/dashboard', {'X-Test-Peer': '134.195.101.194'}, 200),
                 ('released exit through Cloudflare', 'GET', '/dashboard', {'X-Test-Peer': '162.158.1.1', 'CF-Connecting-IP': '134.195.101.194'}, 200),
-                ('trusted Cloudflare source', 'GET', '/', {'X-Test-Peer': '162.158.1.1', 'CF-Connecting-IP': '119.237.62.219'}, 302),
-                ('trusted IPv6 Cloudflare source', 'GET', '/', {'X-Test-Peer': '2606:4700::1', 'CF-Connecting-IP': '141.11.42.125'}, 302),
+                ('trusted Cloudflare source', 'GET', '/', {'X-Test-Peer': '162.158.1.1', 'CF-Connecting-IP': '119.237.62.219'}, 403),
+                ('trusted IPv6 Cloudflare source', 'GET', '/', {'X-Test-Peer': '2606:4700::1', 'CF-Connecting-IP': '141.11.42.125'}, 403),
+                ('blocked model API', 'POST', '/v1/responses', {'X-Test-Peer': '141.11.42.125'}, 403),
+                ('blocked HEAD', 'HEAD', '/', {'X-Test-Peer': '141.11.42.125'}, 403),
+                ('blocked before HTTPS redirect', 'GET', '/redirect', {'X-Test-Peer': '141.11.42.125'}, 403),
                 ('untrusted CF header', 'GET', '/', {'X-Test-Peer': '198.51.100.4', 'CF-Connecting-IP': '119.237.62.219'}, 200),
                 ('untrusted forwarded header', 'GET', '/', {'X-Test-Peer': '198.51.100.4', 'X-Forwarded-For': '119.237.62.219'}, 200),
                 ('benign Cloudflare user', 'GET', '/', {'X-Test-Peer': '162.158.1.1', 'CF-Connecting-IP': '198.51.100.4'}, 200),
@@ -96,17 +114,26 @@ http {
                 ('normal 2FA', 'POST', '/api/v1/auth/login/2fa', good, 200),
                 ('model API unaffected', 'POST', '/v1/responses', {}, 200),
             ]
-            for label, method, path, extra, expected in cases:
-                connection = http.client.HTTPConnection('127.0.0.1', 19990, timeout=5)
+            checks = 0
+            for port, label, method, path, extra, expected in [
+                (19990, *case) for case in cases
+            ] + [(19991, *case) for case in cases if 'blocked' in case[0] or 'Cloudflare source' in case[0]]:
+                connection = http.client.HTTPConnection('127.0.0.1', port, timeout=5)
                 connection.request(method, path, body='{}' if method == 'POST' else None,
                                    headers={'Host': 'tokenfree.dev', **extra})
                 response = connection.getresponse()
                 body = response.read()
                 assert response.status == expected, (label, response.status, expected, body)
-                if expected == 302:
-                    assert response.getheader('Location') == 'https://www.pornhub.com/', label
+                if expected == 403 and ('blocked' in label or 'Cloudflare source' in label):
+                    assert response.getheader('Location') is None, label
+                    assert response.getheader('Content-Type') == 'text/plain; charset=utf-8', label
+                    assert response.getheader('Cache-Control') == 'no-store', label
+                    assert response.getheader('X-Test-Error-Filter') is None, label
+                    assert body == (b'' if method == 'HEAD' else
+                                    '因违规操作已被拦截，如为误判，请联系管理员'.encode()), (label, body)
                 connection.close()
-            print(json.dumps({'isolated_checks_passed': len(cases)}))
+                checks += 1
+            print(json.dumps({'isolated_checks_passed': checks}))
         except BaseException:
             subprocess.run(docker + ['tail', '-n', '20', prefix + '/error.log'], check=False)
             raise
