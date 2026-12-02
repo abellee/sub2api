@@ -1,20 +1,46 @@
 # Audit SDK ordered asynchronous handoff
 
-Main-site v0.2.21-tokenfree.dev.2 uses SDK
-`273efdd8aed60692a8cf2853f78ab0a2f231f59c`, including ordered capture,
-bounded shutdown, resident queue indexes and background snapshot recovery.
-The SDK reuses existing Relay connection settings. New memory/index settings
-require the matching Relay and Console version; upgrading the main-site image
-does not update those services or change their saved policies.
+The main-site source pins SDK `2026.12.02.3`, commit
+`8b971cef013992f07bd9d4b5562aa1e28a873bc1`. This updates the source dependency;
+running services adopt it only after rebuilding and deploying the main site.
+The SDK reuses existing Relay connection settings and collection policies.
+Upgrading the main-site image does not update Relay or Console.
+
+Accepted capture frames now enter a local SQLite WAL queue before delivery.
+Payloads, ordering indexes and per-frame retry counts live on disk, rather
+than retaining a Go index for every pending frame. Memory intake follows the
+Relay's `sdk_intake_bytes` exactly, including values above 256 MiB; the default
+is 68 MiB only when neither the live nor cached policy supplies a value.
+Lowering the limit preserves accepted data and rejects new frames while over
+the limit. Legacy `allow` settings do not bypass this protection. SQLite page
+cache and upload payload budgets remain independently bounded. The main site's
+SQLite dependency is also upgraded to the SDK's required version.
+
+First startup migrates existing qlog data before sending queued events. Back up
+the entire spool after a clean shutdown and allow extra disk space and time
+for migration. Once migrated, the old SDK refuses to open the new queue; do
+not roll back by deleting the new database or restoring stale data over it.
+`pending/sdk-queue-v2.sqlite`, `-wal` and `-shm` belong together. Never copy or
+delete just one of these files while running. `sdk_index_persistence` remains
+syntactically compatible, but new indexes are local disk indexes reported as
+`index_backend=disk-bounded`; Redis snapshots no longer back the new queue.
+
+Queue retention and WAL checkpoints run on separate background connections.
+The 16 MiB WAL maintenance target is not a hard disk cap; blocked readers may
+delay reclamation. Ten actual delivery failures for a frame still retire and
+clean the whole request's remaining local data. See the SDK's release notes
+for [storage migration](../audit-sdk/docs/releases/sdk-2026.12.02.1.md),
+[maintenance](../audit-sdk/docs/releases/sdk-2026.12.02.2.md) and
+[Relay memory limits](../audit-sdk/docs/releases/sdk-2026.12.02.3.md).
 
 The gateway calls `CaptureRequest`, `Part`, `ObserveUpstream` and `Complete`.
 Those calls copy mutable bytes/headers, establish context and assign request
 sequence numbers synchronously. SDK channels and their receiver goroutines
 then own ordering, storage, sending, retries and confirmations. No gateway
-payload queue, disk spool or retry worker is added. A full SDK channel expands;
-the default memory policy continues to allow intake. An explicitly configured drop policy can reject new frames above the estimated
-memory limit. Existing collection
-policy, credentials, connection settings and retention are unchanged.
+payload queue, disk spool or retry worker is added. A full SDK channel expands
+within the shared memory admission budget; frames over the limit are rejected
+without blocking business requests. Existing collection policy, credentials
+and connection settings are unchanged.
 The compatible `/responses` handler refreshes its saved context after capture
 starts, so account selection and forwarding retain the newly created session.
 

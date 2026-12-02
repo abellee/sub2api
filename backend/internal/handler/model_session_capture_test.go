@@ -73,9 +73,9 @@ func TestModelSessionCaptureLeavesBusinessStatusHeadersAndBodyUnchanged(t *testi
 			}
 			w.Header().Set("X-Business", "reused-after-handler")
 			// Backup admission is asynchronous; a clean shutdown commits its
-			// journal before another queue instance reopens the durable events.
+			// queue before another instance reopens the durable events.
 			client.Close()
-			queue, err := auditcore.OpenJournalQueue(filepath.Join(dir, "pending"), 1<<20)
+			queue, err := auditcore.OpenSDKQueue(filepath.Join(dir, "pending"), 1<<20)
 			if err != nil {
 				t.Fatal(err)
 			}

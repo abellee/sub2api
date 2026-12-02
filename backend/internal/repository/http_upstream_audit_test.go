@@ -91,7 +91,7 @@ func TestHTTPUpstreamAuditPreservesRetryStreamAndCopies(t *testing.T) {
 	if err := client.Shutdown(shutdown); err != nil {
 		t.Fatal(err)
 	}
-	queue, err := auditcore.OpenJournalQueue(filepath.Join(dir, "pending"), 8<<20)
+	queue, err := auditcore.OpenSDKQueue(filepath.Join(dir, "pending"), 8<<20)
 	if err != nil {
 		t.Fatal(err)
 	}
