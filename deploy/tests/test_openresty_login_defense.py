@@ -72,7 +72,9 @@ http {
             cases = [
                 ('direct blocked IP', 'GET', '/?private=value', {'X-Test-Peer': '141.11.42.125'}, 302),
                 ('second blocked IP', 'POST', '/api/v1/auth/login', {'X-Test-Peer': '119.237.62.219'}, 302),
-                ('existing blocked IP', 'GET', '/', {'X-Test-Peer': '134.195.101.194'}, 302),
+                ('existing blocked IP', 'GET', '/', {'X-Test-Peer': '39.109.62.142'}, 302),
+                ('released shared exit', 'GET', '/dashboard', {'X-Test-Peer': '134.195.101.194'}, 200),
+                ('released exit through Cloudflare', 'GET', '/dashboard', {'X-Test-Peer': '162.158.1.1', 'CF-Connecting-IP': '134.195.101.194'}, 200),
                 ('trusted Cloudflare source', 'GET', '/', {'X-Test-Peer': '162.158.1.1', 'CF-Connecting-IP': '119.237.62.219'}, 302),
                 ('trusted IPv6 Cloudflare source', 'GET', '/', {'X-Test-Peer': '2606:4700::1', 'CF-Connecting-IP': '141.11.42.125'}, 302),
                 ('untrusted CF header', 'GET', '/', {'X-Test-Peer': '198.51.100.4', 'CF-Connecting-IP': '119.237.62.219'}, 200),
