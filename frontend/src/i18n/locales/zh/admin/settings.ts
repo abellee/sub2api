@@ -1385,10 +1385,10 @@ export default {
 
       // Match Mode
       matchMode: {
-        any: '错误码 或 关键词',
-        all: '错误码 且 关键词',
-        anyHint: '状态码匹配任一错误码，或消息包含任一关键词',
-        allHint: '状态码匹配任一错误码，且消息包含任一关键词'
+        any: '任一条件命中',
+        all: '全部条件命中',
+        anyHint: '错误码、关键词、正则中，任一类命中即可',
+        allHint: '每一类已配置的条件都须命中；同类中的多项命中一项即可'
       },
 
       // Form
@@ -1406,6 +1406,11 @@ export default {
         keywords: '关键词',
         keywordsPlaceholder: '每行一个关键词\ncontext limit\nmodel not supported',
         keywordsHint: '每行一个关键词，不区分大小写',
+        regexPatterns: '正则表达式',
+        regexPatternsPlaceholder: '每行一个表达式；可使用下方域名或邮箱示例',
+        regexPatternsHint: '每行一条，最多 20 条，每条最多 2048 字节。使用 Go 正则语法，(?i) 表示忽略大小写；检查错误正文前 8KB。通用示例也会匹配官方域名、邮箱，请按需要调整。',
+        addDomainPattern: '添加域名示例',
+        addEmailPattern: '添加邮箱示例',
         matchMode: '匹配模式',
         platforms: '适用平台',
         platformsHint: '不选择表示适用于所有平台',
@@ -1422,7 +1427,7 @@ export default {
 
       // Messages
       nameRequired: '请输入规则名称',
-      conditionsRequired: '请至少配置一个错误码或关键词',
+      conditionsRequired: '请至少配置一个错误码、关键词或正则表达式',
       ruleCreated: '规则创建成功',
       ruleUpdated: '规则更新成功',
       ruleDeleted: '规则删除成功',

@@ -26,6 +26,7 @@ type CreateErrorPassthroughRuleRequest struct {
 	Priority        int      `json:"priority"`
 	ErrorCodes      []int    `json:"error_codes"`
 	Keywords        []string `json:"keywords"`
+	RegexPatterns   []string `json:"regex_patterns"`
 	MatchMode       string   `json:"match_mode"`
 	Platforms       []string `json:"platforms"`
 	PassthroughCode *bool    `json:"passthrough_code"`
@@ -43,6 +44,7 @@ type UpdateErrorPassthroughRuleRequest struct {
 	Priority        *int     `json:"priority"`
 	ErrorCodes      []int    `json:"error_codes"`
 	Keywords        []string `json:"keywords"`
+	RegexPatterns   []string `json:"regex_patterns"`
 	MatchMode       *string  `json:"match_mode"`
 	Platforms       []string `json:"platforms"`
 	PassthroughCode *bool    `json:"passthrough_code"`
@@ -96,11 +98,12 @@ func (h *ErrorPassthroughHandler) Create(c *gin.Context) {
 	}
 
 	rule := &model.ErrorPassthroughRule{
-		Name:       req.Name,
-		Priority:   req.Priority,
-		ErrorCodes: req.ErrorCodes,
-		Keywords:   req.Keywords,
-		Platforms:  req.Platforms,
+		Name:          req.Name,
+		Priority:      req.Priority,
+		ErrorCodes:    req.ErrorCodes,
+		Keywords:      req.Keywords,
+		RegexPatterns: req.RegexPatterns,
+		Platforms:     req.Platforms,
 	}
 
 	// 设置默认值
@@ -137,6 +140,9 @@ func (h *ErrorPassthroughHandler) Create(c *gin.Context) {
 	}
 	if rule.Keywords == nil {
 		rule.Keywords = []string{}
+	}
+	if rule.RegexPatterns == nil {
+		rule.RegexPatterns = []string{}
 	}
 	if rule.Platforms == nil {
 		rule.Platforms = []string{}
@@ -189,6 +195,7 @@ func (h *ErrorPassthroughHandler) Update(c *gin.Context) {
 		Priority:        existing.Priority,
 		ErrorCodes:      existing.ErrorCodes,
 		Keywords:        existing.Keywords,
+		RegexPatterns:   existing.RegexPatterns,
 		MatchMode:       existing.MatchMode,
 		Platforms:       existing.Platforms,
 		PassthroughCode: existing.PassthroughCode,
@@ -214,6 +221,9 @@ func (h *ErrorPassthroughHandler) Update(c *gin.Context) {
 	}
 	if req.Keywords != nil {
 		rule.Keywords = req.Keywords
+	}
+	if req.RegexPatterns != nil {
+		rule.RegexPatterns = req.RegexPatterns
 	}
 	if req.MatchMode != nil {
 		rule.MatchMode = *req.MatchMode
@@ -246,6 +256,9 @@ func (h *ErrorPassthroughHandler) Update(c *gin.Context) {
 	}
 	if rule.Keywords == nil {
 		rule.Keywords = []string{}
+	}
+	if rule.RegexPatterns == nil {
+		rule.RegexPatterns = []string{}
 	}
 	if rule.Platforms == nil {
 		rule.Platforms = []string{}

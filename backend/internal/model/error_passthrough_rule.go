@@ -2,6 +2,9 @@
 package model
 
 import (
+	"fmt"
+	"regexp"
+	"strings"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/domain"
@@ -16,6 +19,7 @@ type ErrorPassthroughRule struct {
 	Priority        int       `json:"priority"`         // 优先级（数字越小优先级越高）
 	ErrorCodes      []int     `json:"error_codes"`      // 匹配的错误码列表（OR关系）
 	Keywords        []string  `json:"keywords"`         // 匹配的关键词列表（OR关系）
+	RegexPatterns   []string  `json:"regex_patterns"`   // 正则列表，任一表达式命中即可
 	MatchMode       string    `json:"match_mode"`       // "any"(任一条件) 或 "all"(所有条件)
 	Platforms       []string  `json:"platforms"`        // 适用平台列表
 	PassthroughCode bool      `json:"passthrough_code"` // 是否透传原始状态码
@@ -62,9 +66,11 @@ func (r *ErrorPassthroughRule) Validate() error {
 	if r.MatchMode != MatchModeAny && r.MatchMode != MatchModeAll {
 		return &ValidationError{Field: "match_mode", Message: "match_mode must be 'any' or 'all'"}
 	}
-	// 至少需要配置一个匹配条件（错误码或关键词）
-	if len(r.ErrorCodes) == 0 && len(r.Keywords) == 0 {
-		return &ValidationError{Field: "conditions", Message: "at least one error_code or keyword is required"}
+	if len(r.ErrorCodes) == 0 && len(r.Keywords) == 0 && len(r.RegexPatterns) == 0 {
+		return &ValidationError{Field: "conditions", Message: "at least one error_code, keyword or regex_pattern is required"}
+	}
+	if _, err := CompileErrorRegexPatterns(r.RegexPatterns); err != nil {
+		return err
 	}
 	if !r.PassthroughCode && (r.ResponseCode == nil || *r.ResponseCode <= 0) {
 		return &ValidationError{Field: "response_code", Message: "response_code is required when passthrough_code is false"}
@@ -73,6 +79,25 @@ func (r *ErrorPassthroughRule) Validate() error {
 		return &ValidationError{Field: "custom_message", Message: "custom_message is required when passthrough_body is false"}
 	}
 	return nil
+}
+
+// CompileErrorRegexPatterns validates both API input and cached rules with Go's bounded-time regex engine.
+func CompileErrorRegexPatterns(patterns []string) ([]*regexp.Regexp, error) {
+	if len(patterns) > 20 {
+		return nil, &ValidationError{Field: "regex_patterns", Message: "at most 20 expressions are allowed"}
+	}
+	compiled := make([]*regexp.Regexp, 0, len(patterns))
+	for i, pattern := range patterns {
+		if strings.TrimSpace(pattern) == "" || len(pattern) > 2048 {
+			return nil, &ValidationError{Field: "regex_patterns", Message: fmt.Sprintf("expression %d must contain 1–2048 bytes", i+1)}
+		}
+		re, err := regexp.Compile(pattern)
+		if err != nil {
+			return nil, &ValidationError{Field: "regex_patterns", Message: fmt.Sprintf("expression %d: %s", i+1, err)}
+		}
+		compiled = append(compiled, re)
+	}
+	return compiled, nil
 }
 
 // ValidationError 表示验证错误

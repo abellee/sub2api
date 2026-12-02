@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -55,6 +56,7 @@ type cachedPassthroughRule struct {
 	lowerKeywords  []string         // 预计算的小写关键词
 	lowerPlatforms []string         // 预计算的小写平台
 	errorCodeSet   map[int]struct{} // 预计算的 error code set
+	regexPatterns  []*regexp.Regexp
 }
 
 const maxBodyMatchLen = 8 << 10 // 8KB，错误信息不会在 8KB 之后才出现
@@ -237,9 +239,15 @@ func (s *ErrorPassthroughService) reloadRulesFromDB(ctx context.Context) error {
 
 // setLocalCache 设置本地缓存，预计算小写值和 set 以避免运行时重复计算
 func (s *ErrorPassthroughService) setLocalCache(rules []*model.ErrorPassthroughRule) {
-	cached := make([]*cachedPassthroughRule, len(rules))
-	for i, r := range rules {
+	cached := make([]*cachedPassthroughRule, 0, len(rules))
+	for _, r := range rules {
 		cr := &cachedPassthroughRule{ErrorPassthroughRule: r}
+		compiled, err := model.CompileErrorRegexPatterns(r.RegexPatterns)
+		if err != nil {
+			logger.LegacyPrintf("service.error_passthrough", "[ErrorPassthroughService] Skipping rule %d: %v", r.ID, err)
+			continue
+		}
+		cr.regexPatterns = compiled
 		if len(r.Keywords) > 0 {
 			cr.lowerKeywords = make([]string, len(r.Keywords))
 			for j, kw := range r.Keywords {
@@ -258,7 +266,7 @@ func (s *ErrorPassthroughService) setLocalCache(rules []*model.ErrorPassthroughR
 				cr.errorCodeSet[code] = struct{}{}
 			}
 		}
-		cached[i] = cr
+		cached = append(cached, cr)
 	}
 
 	// 按优先级排序
@@ -338,8 +346,9 @@ func (s *ErrorPassthroughService) platformMatchesCached(rule *cachedPassthroughR
 func (s *ErrorPassthroughService) ruleMatchesOptimized(rule *cachedPassthroughRule, statusCode int, body []byte, bodyLower *string, bodyLowerDone *bool) bool {
 	hasErrorCodes := len(rule.errorCodeSet) > 0
 	hasKeywords := len(rule.lowerKeywords) > 0
+	hasRegex := len(rule.regexPatterns) > 0
 
-	if !hasErrorCodes && !hasKeywords {
+	if !hasErrorCodes && !hasKeywords && !hasRegex {
 		return false
 	}
 
@@ -350,24 +359,35 @@ func (s *ErrorPassthroughService) ruleMatchesOptimized(rule *cachedPassthroughRu
 		if hasErrorCodes && !codeMatch {
 			return false
 		}
-		if hasKeywords {
-			return s.containsAnyKeywordCached(ensureBodyLower(body, bodyLower, bodyLowerDone), rule.lowerKeywords)
+		if hasKeywords && !s.containsAnyKeywordCached(ensureBodyLower(body, bodyLower, bodyLowerDone), rule.lowerKeywords) {
+			return false
+		}
+		if hasRegex && !matchesErrorRegex(rule.regexPatterns, body) {
+			return false
 		}
 		return codeMatch
 	}
 
 	// "any" 模式：任一条件满足即可，短路
-	if hasErrorCodes && hasKeywords {
-		if codeMatch {
+	if hasErrorCodes && codeMatch {
+		return true
+	}
+	if hasKeywords && s.containsAnyKeywordCached(ensureBodyLower(body, bodyLower, bodyLowerDone), rule.lowerKeywords) {
+		return true
+	}
+	return hasRegex && matchesErrorRegex(rule.regexPatterns, body)
+}
+
+func matchesErrorRegex(patterns []*regexp.Regexp, body []byte) bool {
+	if len(body) > maxBodyMatchLen {
+		body = body[:maxBodyMatchLen]
+	}
+	for _, re := range patterns {
+		if re.Match(body) {
 			return true
 		}
-		return s.containsAnyKeywordCached(ensureBodyLower(body, bodyLower, bodyLowerDone), rule.lowerKeywords)
 	}
-	// 只配置了一种条件
-	if hasKeywords {
-		return s.containsAnyKeywordCached(ensureBodyLower(body, bodyLower, bodyLowerDone), rule.lowerKeywords)
-	}
-	return codeMatch
+	return false
 }
 
 // containsIntSet 使用 map 查找替代线性扫描

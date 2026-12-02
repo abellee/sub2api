@@ -329,6 +329,16 @@ func KeywordsNotNil() predicate.ErrorPassthroughRule {
 	return predicate.ErrorPassthroughRule(sql.FieldNotNull(FieldKeywords))
 }
 
+// RegexPatternsIsNil applies the IsNil predicate on the "regex_patterns" field.
+func RegexPatternsIsNil() predicate.ErrorPassthroughRule {
+	return predicate.ErrorPassthroughRule(sql.FieldIsNull(FieldRegexPatterns))
+}
+
+// RegexPatternsNotNil applies the NotNil predicate on the "regex_patterns" field.
+func RegexPatternsNotNil() predicate.ErrorPassthroughRule {
+	return predicate.ErrorPassthroughRule(sql.FieldNotNull(FieldRegexPatterns))
+}
+
 // MatchModeEQ applies the EQ predicate on the "match_mode" field.
 func MatchModeEQ(v string) predicate.ErrorPassthroughRule {
 	return predicate.ErrorPassthroughRule(sql.FieldEQ(FieldMatchMode, v))

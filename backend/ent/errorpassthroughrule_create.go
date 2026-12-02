@@ -96,6 +96,12 @@ func (_c *ErrorPassthroughRuleCreate) SetKeywords(v []string) *ErrorPassthroughR
 	return _c
 }
 
+// SetRegexPatterns sets the "regex_patterns" field.
+func (_c *ErrorPassthroughRuleCreate) SetRegexPatterns(v []string) *ErrorPassthroughRuleCreate {
+	_c.mutation.SetRegexPatterns(v)
+	return _c
+}
+
 // SetMatchMode sets the "match_mode" field.
 func (_c *ErrorPassthroughRuleCreate) SetMatchMode(v string) *ErrorPassthroughRuleCreate {
 	_c.mutation.SetMatchMode(v)
@@ -363,6 +369,10 @@ func (_c *ErrorPassthroughRuleCreate) createSpec() (*ErrorPassthroughRule, *sqlg
 		_spec.SetField(errorpassthroughrule.FieldKeywords, field.TypeJSON, value)
 		_node.Keywords = value
 	}
+	if value, ok := _c.mutation.RegexPatterns(); ok {
+		_spec.SetField(errorpassthroughrule.FieldRegexPatterns, field.TypeJSON, value)
+		_node.RegexPatterns = value
+	}
 	if value, ok := _c.mutation.MatchMode(); ok {
 		_spec.SetField(errorpassthroughrule.FieldMatchMode, field.TypeString, value)
 		_node.MatchMode = value
@@ -534,6 +544,24 @@ func (u *ErrorPassthroughRuleUpsert) UpdateKeywords() *ErrorPassthroughRuleUpser
 // ClearKeywords clears the value of the "keywords" field.
 func (u *ErrorPassthroughRuleUpsert) ClearKeywords() *ErrorPassthroughRuleUpsert {
 	u.SetNull(errorpassthroughrule.FieldKeywords)
+	return u
+}
+
+// SetRegexPatterns sets the "regex_patterns" field.
+func (u *ErrorPassthroughRuleUpsert) SetRegexPatterns(v []string) *ErrorPassthroughRuleUpsert {
+	u.Set(errorpassthroughrule.FieldRegexPatterns, v)
+	return u
+}
+
+// UpdateRegexPatterns sets the "regex_patterns" field to the value that was provided on create.
+func (u *ErrorPassthroughRuleUpsert) UpdateRegexPatterns() *ErrorPassthroughRuleUpsert {
+	u.SetExcluded(errorpassthroughrule.FieldRegexPatterns)
+	return u
+}
+
+// ClearRegexPatterns clears the value of the "regex_patterns" field.
+func (u *ErrorPassthroughRuleUpsert) ClearRegexPatterns() *ErrorPassthroughRuleUpsert {
+	u.SetNull(errorpassthroughrule.FieldRegexPatterns)
 	return u
 }
 
@@ -810,6 +838,27 @@ func (u *ErrorPassthroughRuleUpsertOne) UpdateKeywords() *ErrorPassthroughRuleUp
 func (u *ErrorPassthroughRuleUpsertOne) ClearKeywords() *ErrorPassthroughRuleUpsertOne {
 	return u.Update(func(s *ErrorPassthroughRuleUpsert) {
 		s.ClearKeywords()
+	})
+}
+
+// SetRegexPatterns sets the "regex_patterns" field.
+func (u *ErrorPassthroughRuleUpsertOne) SetRegexPatterns(v []string) *ErrorPassthroughRuleUpsertOne {
+	return u.Update(func(s *ErrorPassthroughRuleUpsert) {
+		s.SetRegexPatterns(v)
+	})
+}
+
+// UpdateRegexPatterns sets the "regex_patterns" field to the value that was provided on create.
+func (u *ErrorPassthroughRuleUpsertOne) UpdateRegexPatterns() *ErrorPassthroughRuleUpsertOne {
+	return u.Update(func(s *ErrorPassthroughRuleUpsert) {
+		s.UpdateRegexPatterns()
+	})
+}
+
+// ClearRegexPatterns clears the value of the "regex_patterns" field.
+func (u *ErrorPassthroughRuleUpsertOne) ClearRegexPatterns() *ErrorPassthroughRuleUpsertOne {
+	return u.Update(func(s *ErrorPassthroughRuleUpsert) {
+		s.ClearRegexPatterns()
 	})
 }
 
@@ -1273,6 +1322,27 @@ func (u *ErrorPassthroughRuleUpsertBulk) UpdateKeywords() *ErrorPassthroughRuleU
 func (u *ErrorPassthroughRuleUpsertBulk) ClearKeywords() *ErrorPassthroughRuleUpsertBulk {
 	return u.Update(func(s *ErrorPassthroughRuleUpsert) {
 		s.ClearKeywords()
+	})
+}
+
+// SetRegexPatterns sets the "regex_patterns" field.
+func (u *ErrorPassthroughRuleUpsertBulk) SetRegexPatterns(v []string) *ErrorPassthroughRuleUpsertBulk {
+	return u.Update(func(s *ErrorPassthroughRuleUpsert) {
+		s.SetRegexPatterns(v)
+	})
+}
+
+// UpdateRegexPatterns sets the "regex_patterns" field to the value that was provided on create.
+func (u *ErrorPassthroughRuleUpsertBulk) UpdateRegexPatterns() *ErrorPassthroughRuleUpsertBulk {
+	return u.Update(func(s *ErrorPassthroughRuleUpsert) {
+		s.UpdateRegexPatterns()
+	})
+}
+
+// ClearRegexPatterns clears the value of the "regex_patterns" field.
+func (u *ErrorPassthroughRuleUpsertBulk) ClearRegexPatterns() *ErrorPassthroughRuleUpsertBulk {
+	return u.Update(func(s *ErrorPassthroughRuleUpsert) {
+		s.ClearRegexPatterns()
 	})
 }
 

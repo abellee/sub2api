@@ -15,6 +15,7 @@ export interface ErrorPassthroughRule {
   priority: number
   error_codes: number[]
   keywords: string[]
+  regex_patterns: string[]
   match_mode: 'any' | 'all'
   platforms: string[]
   passthrough_code: boolean
@@ -36,6 +37,7 @@ export interface CreateRuleRequest {
   priority?: number
   error_codes?: number[]
   keywords?: string[]
+  regex_patterns?: string[]
   match_mode?: 'any' | 'all'
   platforms?: string[]
   passthrough_code?: boolean
@@ -55,6 +57,7 @@ export interface UpdateRuleRequest {
   priority?: number
   error_codes?: number[]
   keywords?: string[]
+  regex_patterns?: string[]
   match_mode?: 'any' | 'all'
   platforms?: string[]
   passthrough_code?: boolean

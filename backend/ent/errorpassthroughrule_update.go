@@ -120,6 +120,24 @@ func (_u *ErrorPassthroughRuleUpdate) ClearKeywords() *ErrorPassthroughRuleUpdat
 	return _u
 }
 
+// SetRegexPatterns sets the "regex_patterns" field.
+func (_u *ErrorPassthroughRuleUpdate) SetRegexPatterns(v []string) *ErrorPassthroughRuleUpdate {
+	_u.mutation.SetRegexPatterns(v)
+	return _u
+}
+
+// AppendRegexPatterns appends value to the "regex_patterns" field.
+func (_u *ErrorPassthroughRuleUpdate) AppendRegexPatterns(v []string) *ErrorPassthroughRuleUpdate {
+	_u.mutation.AppendRegexPatterns(v)
+	return _u
+}
+
+// ClearRegexPatterns clears the value of the "regex_patterns" field.
+func (_u *ErrorPassthroughRuleUpdate) ClearRegexPatterns() *ErrorPassthroughRuleUpdate {
+	_u.mutation.ClearRegexPatterns()
+	return _u
+}
+
 // SetMatchMode sets the "match_mode" field.
 func (_u *ErrorPassthroughRuleUpdate) SetMatchMode(v string) *ErrorPassthroughRuleUpdate {
 	_u.mutation.SetMatchMode(v)
@@ -366,6 +384,17 @@ func (_u *ErrorPassthroughRuleUpdate) sqlSave(ctx context.Context) (_node int, e
 	if _u.mutation.KeywordsCleared() {
 		_spec.ClearField(errorpassthroughrule.FieldKeywords, field.TypeJSON)
 	}
+	if value, ok := _u.mutation.RegexPatterns(); ok {
+		_spec.SetField(errorpassthroughrule.FieldRegexPatterns, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedRegexPatterns(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, errorpassthroughrule.FieldRegexPatterns, value)
+		})
+	}
+	if _u.mutation.RegexPatternsCleared() {
+		_spec.ClearField(errorpassthroughrule.FieldRegexPatterns, field.TypeJSON)
+	}
 	if value, ok := _u.mutation.MatchMode(); ok {
 		_spec.SetField(errorpassthroughrule.FieldMatchMode, field.TypeString, value)
 	}
@@ -518,6 +547,24 @@ func (_u *ErrorPassthroughRuleUpdateOne) AppendKeywords(v []string) *ErrorPassth
 // ClearKeywords clears the value of the "keywords" field.
 func (_u *ErrorPassthroughRuleUpdateOne) ClearKeywords() *ErrorPassthroughRuleUpdateOne {
 	_u.mutation.ClearKeywords()
+	return _u
+}
+
+// SetRegexPatterns sets the "regex_patterns" field.
+func (_u *ErrorPassthroughRuleUpdateOne) SetRegexPatterns(v []string) *ErrorPassthroughRuleUpdateOne {
+	_u.mutation.SetRegexPatterns(v)
+	return _u
+}
+
+// AppendRegexPatterns appends value to the "regex_patterns" field.
+func (_u *ErrorPassthroughRuleUpdateOne) AppendRegexPatterns(v []string) *ErrorPassthroughRuleUpdateOne {
+	_u.mutation.AppendRegexPatterns(v)
+	return _u
+}
+
+// ClearRegexPatterns clears the value of the "regex_patterns" field.
+func (_u *ErrorPassthroughRuleUpdateOne) ClearRegexPatterns() *ErrorPassthroughRuleUpdateOne {
+	_u.mutation.ClearRegexPatterns()
 	return _u
 }
 
@@ -796,6 +843,17 @@ func (_u *ErrorPassthroughRuleUpdateOne) sqlSave(ctx context.Context) (_node *Er
 	}
 	if _u.mutation.KeywordsCleared() {
 		_spec.ClearField(errorpassthroughrule.FieldKeywords, field.TypeJSON)
+	}
+	if value, ok := _u.mutation.RegexPatterns(); ok {
+		_spec.SetField(errorpassthroughrule.FieldRegexPatterns, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedRegexPatterns(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, errorpassthroughrule.FieldRegexPatterns, value)
+		})
+	}
+	if _u.mutation.RegexPatternsCleared() {
+		_spec.ClearField(errorpassthroughrule.FieldRegexPatterns, field.TypeJSON)
 	}
 	if value, ok := _u.mutation.MatchMode(); ok {
 		_spec.SetField(errorpassthroughrule.FieldMatchMode, field.TypeString, value)

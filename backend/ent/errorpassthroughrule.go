@@ -32,6 +32,8 @@ type ErrorPassthroughRule struct {
 	ErrorCodes []int `json:"error_codes,omitempty"`
 	// Keywords holds the value of the "keywords" field.
 	Keywords []string `json:"keywords,omitempty"`
+	// RegexPatterns holds the value of the "regex_patterns" field.
+	RegexPatterns []string `json:"regex_patterns,omitempty"`
 	// MatchMode holds the value of the "match_mode" field.
 	MatchMode string `json:"match_mode,omitempty"`
 	// Platforms holds the value of the "platforms" field.
@@ -56,7 +58,7 @@ func (*ErrorPassthroughRule) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case errorpassthroughrule.FieldErrorCodes, errorpassthroughrule.FieldKeywords, errorpassthroughrule.FieldPlatforms:
+		case errorpassthroughrule.FieldErrorCodes, errorpassthroughrule.FieldKeywords, errorpassthroughrule.FieldRegexPatterns, errorpassthroughrule.FieldPlatforms:
 			values[i] = new([]byte)
 		case errorpassthroughrule.FieldEnabled, errorpassthroughrule.FieldPassthroughCode, errorpassthroughrule.FieldPassthroughBody, errorpassthroughrule.FieldSkipMonitoring:
 			values[i] = new(sql.NullBool)
@@ -131,6 +133,14 @@ func (_m *ErrorPassthroughRule) assignValues(columns []string, values []any) err
 			} else if value != nil && len(*value) > 0 {
 				if err := json.Unmarshal(*value, &_m.Keywords); err != nil {
 					return fmt.Errorf("unmarshal field keywords: %w", err)
+				}
+			}
+		case errorpassthroughrule.FieldRegexPatterns:
+			if value, ok := values[i].(*[]byte); !ok {
+				return fmt.Errorf("unexpected type %T for field regex_patterns", values[i])
+			} else if value != nil && len(*value) > 0 {
+				if err := json.Unmarshal(*value, &_m.RegexPatterns); err != nil {
+					return fmt.Errorf("unmarshal field regex_patterns: %w", err)
 				}
 			}
 		case errorpassthroughrule.FieldMatchMode:
@@ -242,6 +252,9 @@ func (_m *ErrorPassthroughRule) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("keywords=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Keywords))
+	builder.WriteString(", ")
+	builder.WriteString("regex_patterns=")
+	builder.WriteString(fmt.Sprintf("%v", _m.RegexPatterns))
 	builder.WriteString(", ")
 	builder.WriteString("match_mode=")
 	builder.WriteString(_m.MatchMode)

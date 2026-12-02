@@ -104,6 +104,9 @@
                   </span>
                 </div>
                 <div class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                  <span v-if="rule.regex_patterns?.length" class="badge badge-gray mr-1">
+                    {{ t('admin.errorPassthrough.form.regexPatterns') }} ×{{ rule.regex_patterns.length }}
+                  </span>
                   {{ t('admin.errorPassthrough.matchMode.' + rule.match_mode) }}
                 </div>
               </td>
@@ -276,6 +279,22 @@
                 :placeholder="t('admin.errorPassthrough.form.keywordsPlaceholder')"
               />
               <p class="input-hint text-xs">{{ t('admin.errorPassthrough.form.keywordsHint') }}</p>
+            </div>
+          </div>
+
+          <div class="mt-3">
+            <label class="input-label text-xs" for="error-regex-patterns">{{ t('admin.errorPassthrough.form.regexPatterns') }}</label>
+            <textarea
+              id="error-regex-patterns"
+              v-model="regexPatternsInput"
+              rows="3"
+              class="input font-mono text-xs"
+              :placeholder="t('admin.errorPassthrough.form.regexPatternsPlaceholder')"
+            />
+            <p class="input-hint text-xs">{{ t('admin.errorPassthrough.form.regexPatternsHint') }}</p>
+            <div class="mt-1 flex gap-3">
+              <button type="button" class="text-xs text-primary-600" @click="addRegexPattern(DOMAIN_PATTERN)">{{ t('admin.errorPassthrough.form.addDomainPattern') }}</button>
+              <button type="button" class="text-xs text-primary-600" @click="addRegexPattern(EMAIL_PATTERN)">{{ t('admin.errorPassthrough.form.addEmailPattern') }}</button>
             </div>
           </div>
 
@@ -466,6 +485,15 @@ const deletingRule = ref<ErrorPassthroughRule | null>(null)
 // Form inputs for arrays
 const errorCodesInput = ref('')
 const keywordsInput = ref('')
+const regexPatternsInput = ref('')
+const DOMAIN_PATTERN = String.raw`(?i)\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}\b`
+const EMAIL_PATTERN = String.raw`(?i)\b[a-z0-9._%+\-]+@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.[a-z]{2,63}\b`
+
+const addRegexPattern = (pattern: string) => {
+  const patterns = regexPatternsInput.value.split('\n').map(s => s.trim()).filter(Boolean)
+  if (!patterns.includes(pattern)) patterns.push(pattern)
+  regexPatternsInput.value = patterns.join('\n')
+}
 
 const form = reactive({
   name: '',
@@ -521,6 +549,7 @@ const resetForm = () => {
   form.description = null
   errorCodesInput.value = ''
   keywordsInput.value = ''
+  regexPatternsInput.value = ''
 }
 
 const closeFormModal = () => {
@@ -545,6 +574,7 @@ const handleEdit = (rule: ErrorPassthroughRule) => {
   form.description = rule.description
   errorCodesInput.value = rule.error_codes.join(', ')
   keywordsInput.value = rule.keywords.join('\n')
+  regexPatternsInput.value = (rule.regex_patterns ?? []).join('\n')
   showEditModal.value = true
 }
 
@@ -577,8 +607,9 @@ const handleSubmit = async () => {
 
   const errorCodes = parseErrorCodes()
   const keywords = parseKeywords()
+  const regexPatterns = regexPatternsInput.value.split('\n').map(s => s.trim()).filter(Boolean)
 
-  if (errorCodes.length === 0 && keywords.length === 0) {
+  if (errorCodes.length === 0 && keywords.length === 0 && regexPatterns.length === 0) {
     appStore.showError(t('admin.errorPassthrough.conditionsRequired'))
     return
   }
@@ -591,6 +622,7 @@ const handleSubmit = async () => {
       priority: form.priority,
       error_codes: errorCodes,
       keywords: keywords,
+      regex_patterns: regexPatterns,
       match_mode: form.match_mode,
       platforms: form.platforms,
       passthrough_code: form.passthrough_code,
@@ -612,7 +644,7 @@ const handleSubmit = async () => {
     closeFormModal()
     loadRules()
   } catch (error: any) {
-    appStore.showError(error.response?.data?.detail || t('admin.errorPassthrough.failedToSave'))
+    appStore.showError(error.response?.data?.detail || error.message || t('admin.errorPassthrough.failedToSave'))
     console.error('Error saving rule:', error)
   } finally {
     submitting.value = false

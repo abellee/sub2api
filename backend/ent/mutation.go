@@ -20758,33 +20758,35 @@ func (m *CompositeModelRouteMutation) ResetEdge(name string) error {
 // ErrorPassthroughRuleMutation represents an operation that mutates the ErrorPassthroughRule nodes in the graph.
 type ErrorPassthroughRuleMutation struct {
 	config
-	op                Op
-	typ               string
-	id                *int64
-	created_at        *time.Time
-	updated_at        *time.Time
-	name              *string
-	enabled           *bool
-	priority          *int
-	addpriority       *int
-	error_codes       *[]int
-	appenderror_codes []int
-	keywords          *[]string
-	appendkeywords    []string
-	match_mode        *string
-	platforms         *[]string
-	appendplatforms   []string
-	passthrough_code  *bool
-	response_code     *int
-	addresponse_code  *int
-	passthrough_body  *bool
-	custom_message    *string
-	skip_monitoring   *bool
-	description       *string
-	clearedFields     map[string]struct{}
-	done              bool
-	oldValue          func(context.Context) (*ErrorPassthroughRule, error)
-	predicates        []predicate.ErrorPassthroughRule
+	op                   Op
+	typ                  string
+	id                   *int64
+	created_at           *time.Time
+	updated_at           *time.Time
+	name                 *string
+	enabled              *bool
+	priority             *int
+	addpriority          *int
+	error_codes          *[]int
+	appenderror_codes    []int
+	keywords             *[]string
+	appendkeywords       []string
+	regex_patterns       *[]string
+	appendregex_patterns []string
+	match_mode           *string
+	platforms            *[]string
+	appendplatforms      []string
+	passthrough_code     *bool
+	response_code        *int
+	addresponse_code     *int
+	passthrough_body     *bool
+	custom_message       *string
+	skip_monitoring      *bool
+	description          *string
+	clearedFields        map[string]struct{}
+	done                 bool
+	oldValue             func(context.Context) (*ErrorPassthroughRule, error)
+	predicates           []predicate.ErrorPassthroughRule
 }
 
 var _ ent.Mutation = (*ErrorPassthroughRuleMutation)(nil)
@@ -21215,6 +21217,71 @@ func (m *ErrorPassthroughRuleMutation) ResetKeywords() {
 	delete(m.clearedFields, errorpassthroughrule.FieldKeywords)
 }
 
+// SetRegexPatterns sets the "regex_patterns" field.
+func (m *ErrorPassthroughRuleMutation) SetRegexPatterns(s []string) {
+	m.regex_patterns = &s
+	m.appendregex_patterns = nil
+}
+
+// RegexPatterns returns the value of the "regex_patterns" field in the mutation.
+func (m *ErrorPassthroughRuleMutation) RegexPatterns() (r []string, exists bool) {
+	v := m.regex_patterns
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRegexPatterns returns the old "regex_patterns" field's value of the ErrorPassthroughRule entity.
+// If the ErrorPassthroughRule object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ErrorPassthroughRuleMutation) OldRegexPatterns(ctx context.Context) (v []string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRegexPatterns is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRegexPatterns requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRegexPatterns: %w", err)
+	}
+	return oldValue.RegexPatterns, nil
+}
+
+// AppendRegexPatterns adds s to the "regex_patterns" field.
+func (m *ErrorPassthroughRuleMutation) AppendRegexPatterns(s []string) {
+	m.appendregex_patterns = append(m.appendregex_patterns, s...)
+}
+
+// AppendedRegexPatterns returns the list of values that were appended to the "regex_patterns" field in this mutation.
+func (m *ErrorPassthroughRuleMutation) AppendedRegexPatterns() ([]string, bool) {
+	if len(m.appendregex_patterns) == 0 {
+		return nil, false
+	}
+	return m.appendregex_patterns, true
+}
+
+// ClearRegexPatterns clears the value of the "regex_patterns" field.
+func (m *ErrorPassthroughRuleMutation) ClearRegexPatterns() {
+	m.regex_patterns = nil
+	m.appendregex_patterns = nil
+	m.clearedFields[errorpassthroughrule.FieldRegexPatterns] = struct{}{}
+}
+
+// RegexPatternsCleared returns if the "regex_patterns" field was cleared in this mutation.
+func (m *ErrorPassthroughRuleMutation) RegexPatternsCleared() bool {
+	_, ok := m.clearedFields[errorpassthroughrule.FieldRegexPatterns]
+	return ok
+}
+
+// ResetRegexPatterns resets all changes to the "regex_patterns" field.
+func (m *ErrorPassthroughRuleMutation) ResetRegexPatterns() {
+	m.regex_patterns = nil
+	m.appendregex_patterns = nil
+	delete(m.clearedFields, errorpassthroughrule.FieldRegexPatterns)
+}
+
 // SetMatchMode sets the "match_mode" field.
 func (m *ErrorPassthroughRuleMutation) SetMatchMode(s string) {
 	m.match_mode = &s
@@ -21626,7 +21693,7 @@ func (m *ErrorPassthroughRuleMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *ErrorPassthroughRuleMutation) Fields() []string {
-	fields := make([]string, 0, 15)
+	fields := make([]string, 0, 16)
 	if m.created_at != nil {
 		fields = append(fields, errorpassthroughrule.FieldCreatedAt)
 	}
@@ -21647,6 +21714,9 @@ func (m *ErrorPassthroughRuleMutation) Fields() []string {
 	}
 	if m.keywords != nil {
 		fields = append(fields, errorpassthroughrule.FieldKeywords)
+	}
+	if m.regex_patterns != nil {
+		fields = append(fields, errorpassthroughrule.FieldRegexPatterns)
 	}
 	if m.match_mode != nil {
 		fields = append(fields, errorpassthroughrule.FieldMatchMode)
@@ -21694,6 +21764,8 @@ func (m *ErrorPassthroughRuleMutation) Field(name string) (ent.Value, bool) {
 		return m.ErrorCodes()
 	case errorpassthroughrule.FieldKeywords:
 		return m.Keywords()
+	case errorpassthroughrule.FieldRegexPatterns:
+		return m.RegexPatterns()
 	case errorpassthroughrule.FieldMatchMode:
 		return m.MatchMode()
 	case errorpassthroughrule.FieldPlatforms:
@@ -21733,6 +21805,8 @@ func (m *ErrorPassthroughRuleMutation) OldField(ctx context.Context, name string
 		return m.OldErrorCodes(ctx)
 	case errorpassthroughrule.FieldKeywords:
 		return m.OldKeywords(ctx)
+	case errorpassthroughrule.FieldRegexPatterns:
+		return m.OldRegexPatterns(ctx)
 	case errorpassthroughrule.FieldMatchMode:
 		return m.OldMatchMode(ctx)
 	case errorpassthroughrule.FieldPlatforms:
@@ -21806,6 +21880,13 @@ func (m *ErrorPassthroughRuleMutation) SetField(name string, value ent.Value) er
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetKeywords(v)
+		return nil
+	case errorpassthroughrule.FieldRegexPatterns:
+		v, ok := value.([]string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRegexPatterns(v)
 		return nil
 	case errorpassthroughrule.FieldMatchMode:
 		v, ok := value.(string)
@@ -21926,6 +22007,9 @@ func (m *ErrorPassthroughRuleMutation) ClearedFields() []string {
 	if m.FieldCleared(errorpassthroughrule.FieldKeywords) {
 		fields = append(fields, errorpassthroughrule.FieldKeywords)
 	}
+	if m.FieldCleared(errorpassthroughrule.FieldRegexPatterns) {
+		fields = append(fields, errorpassthroughrule.FieldRegexPatterns)
+	}
 	if m.FieldCleared(errorpassthroughrule.FieldPlatforms) {
 		fields = append(fields, errorpassthroughrule.FieldPlatforms)
 	}
@@ -21957,6 +22041,9 @@ func (m *ErrorPassthroughRuleMutation) ClearField(name string) error {
 		return nil
 	case errorpassthroughrule.FieldKeywords:
 		m.ClearKeywords()
+		return nil
+	case errorpassthroughrule.FieldRegexPatterns:
+		m.ClearRegexPatterns()
 		return nil
 	case errorpassthroughrule.FieldPlatforms:
 		m.ClearPlatforms()
@@ -21998,6 +22085,9 @@ func (m *ErrorPassthroughRuleMutation) ResetField(name string) error {
 		return nil
 	case errorpassthroughrule.FieldKeywords:
 		m.ResetKeywords()
+		return nil
+	case errorpassthroughrule.FieldRegexPatterns:
+		m.ResetRegexPatterns()
 		return nil
 	case errorpassthroughrule.FieldMatchMode:
 		m.ResetMatchMode()

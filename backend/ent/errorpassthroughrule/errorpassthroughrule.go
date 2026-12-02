@@ -27,6 +27,8 @@ const (
 	FieldErrorCodes = "error_codes"
 	// FieldKeywords holds the string denoting the keywords field in the database.
 	FieldKeywords = "keywords"
+	// FieldRegexPatterns holds the string denoting the regex_patterns field in the database.
+	FieldRegexPatterns = "regex_patterns"
 	// FieldMatchMode holds the string denoting the match_mode field in the database.
 	FieldMatchMode = "match_mode"
 	// FieldPlatforms holds the string denoting the platforms field in the database.
@@ -57,6 +59,7 @@ var Columns = []string{
 	FieldPriority,
 	FieldErrorCodes,
 	FieldKeywords,
+	FieldRegexPatterns,
 	FieldMatchMode,
 	FieldPlatforms,
 	FieldPassthroughCode,

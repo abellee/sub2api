@@ -67,6 +67,10 @@ func (ErrorPassthroughRule) Fields() []ent.Field {
 			Optional().
 			SchemaType(map[string]string{dialect.Postgres: "jsonb"}),
 
+		field.JSON("regex_patterns", []string{}).
+			Optional().
+			SchemaType(map[string]string{dialect.Postgres: "jsonb"}),
+
 		// match_mode: 匹配模式
 		// - "any": 错误码匹配 OR 关键词匹配（任一条件满足即可）
 		// - "all": 错误码匹配 AND 关键词匹配（所有条件都必须满足）

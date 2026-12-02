@@ -63,6 +63,9 @@ func (r *errorPassthroughRepository) Create(ctx context.Context, rule *model.Err
 	if len(rule.Keywords) > 0 {
 		builder.SetKeywords(rule.Keywords)
 	}
+	if len(rule.RegexPatterns) > 0 {
+		builder.SetRegexPatterns(rule.RegexPatterns)
+	}
 	if len(rule.Platforms) > 0 {
 		builder.SetPlatforms(rule.Platforms)
 	}
@@ -104,6 +107,11 @@ func (r *errorPassthroughRepository) Update(ctx context.Context, rule *model.Err
 		builder.SetKeywords(rule.Keywords)
 	} else {
 		builder.ClearKeywords()
+	}
+	if len(rule.RegexPatterns) > 0 {
+		builder.SetRegexPatterns(rule.RegexPatterns)
+	} else {
+		builder.ClearRegexPatterns()
 	}
 	if len(rule.Platforms) > 0 {
 		builder.SetPlatforms(rule.Platforms)
@@ -147,6 +155,7 @@ func (r *errorPassthroughRepository) toModel(e *ent.ErrorPassthroughRule) *model
 		Priority:        e.Priority,
 		ErrorCodes:      e.ErrorCodes,
 		Keywords:        e.Keywords,
+		RegexPatterns:   e.RegexPatterns,
 		MatchMode:       e.MatchMode,
 		Platforms:       e.Platforms,
 		PassthroughCode: e.PassthroughCode,
@@ -172,6 +181,9 @@ func (r *errorPassthroughRepository) toModel(e *ent.ErrorPassthroughRule) *model
 	}
 	if rule.Keywords == nil {
 		rule.Keywords = []string{}
+	}
+	if rule.RegexPatterns == nil {
+		rule.RegexPatterns = []string{}
 	}
 	if rule.Platforms == nil {
 		rule.Platforms = []string{}

@@ -1,6 +1,7 @@
 # Application SSE errors are resolved by the backend; never buffer normal SSE here.
 header_filter_by_lua_block {
-    local handled = ngx.header["X-Sub2api-Error-Handled"] == "1"
+    -- Temporarily preserve HTTP 400 bodies after backend error rules.
+    local handled = ngx.header["X-Sub2api-Error-Handled"] == "1" or ngx.status == 400
     ngx.header["X-Sub2api-Error-Handled"] = nil
     local status = ngx.status
     if status < 400 or status >= 600 then return end

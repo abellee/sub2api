@@ -1391,10 +1391,10 @@ export default {
 
       // Match Mode
       matchMode: {
-        any: 'Code OR Keyword',
-        all: 'Code AND Keyword',
-        anyHint: 'Status code matches any error code, OR message contains any keyword',
-        allHint: 'Status code matches any error code, AND message contains any keyword'
+        any: 'Match any condition',
+        all: 'Match all conditions',
+        anyHint: 'Match any configured category: status codes, keywords, or regex patterns',
+        allHint: 'Match every configured category; matching one entry within each category is enough'
       },
 
       // Form
@@ -1412,6 +1412,11 @@ export default {
         keywords: 'Keywords',
         keywordsPlaceholder: 'One keyword per line\ncontext limit\nmodel not supported',
         keywordsHint: 'One keyword per line, case-insensitive',
+        regexPatterns: 'Regular expressions',
+        regexPatternsPlaceholder: 'One expression per line; use the domain or email examples below',
+        regexPatternsHint: 'Up to 20 patterns, 2048 bytes each. Uses Go regex syntax; (?i) ignores case. Matches the first 8KB of error content. Generic examples also match official domains and emails; adjust as needed.',
+        addDomainPattern: 'Add domain example',
+        addEmailPattern: 'Add email example',
         matchMode: 'Match Mode',
         platforms: 'Platforms',
         platformsHint: 'Leave empty to apply to all platforms',
@@ -1428,7 +1433,7 @@ export default {
 
       // Messages
       nameRequired: 'Please enter rule name',
-      conditionsRequired: 'Please configure at least one error code or keyword',
+      conditionsRequired: 'Please configure at least one error code, keyword, or regex pattern',
       ruleCreated: 'Rule created successfully',
       ruleUpdated: 'Rule updated successfully',
       ruleDeleted: 'Rule deleted successfully',
