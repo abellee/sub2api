@@ -52,6 +52,17 @@ type InflationMonitorResult struct {
 	ReasoningEffort string                   `json:"reasoning_effort"`
 	Samples         []InflationMonitorSample `json:"samples"`
 }
+
+// Recalculate retained rounds from their saved usage without rewriting history.
+func (r *InflationMonitorResult) recalculateRates() {
+	for i := range r.Samples {
+		sample := &r.Samples[i]
+		if sample.Error == "" && sample.OutputTokens != nil && sample.TextTokens > 0 {
+			sample.Rate = accountInflationRate(sample.OutputTokens, sample.ReasoningTokens, sample.TextTokens)
+		}
+	}
+}
+
 type InflationMonitorHistory struct {
 	GroupID         int64                    `json:"group_id"`
 	Aggregation     string                   `json:"aggregation"`
@@ -344,6 +355,7 @@ func (s *InflationMonitorService) Statuses(ctx context.Context) ([]InflationMoni
 			if err = json.Unmarshal(raw, &result); err != nil {
 				return nil, err
 			}
+			result.recalculateRates()
 			item.Rate = InflationAggregate(result.Samples, p.Aggregation)
 			item.MeasuredAt = &result.MeasuredAt
 		}
@@ -451,8 +463,10 @@ func (s *InflationMonitorService) probeAccount(ctx context.Context, id int64, p 
 		sample.Error = "缺少输出用量或正文分词失败，未计入统计"
 		return sample
 	}
-	rate := (float64(*r.OutputTokens)/float64(r.TokenCount) - 1) * 100
-	sample.Rate = &rate
+	sample.Rate = accountInflationRate(r.OutputTokens, r.ReasoningTokens, r.TokenCount)
+	if sample.Rate == nil {
+		sample.Error = "输出用量与推理用量不一致，未计入统计"
+	}
 	return sample
 }
 func InflationAggregate(samples []InflationMonitorSample, mode string) *float64 {
@@ -504,6 +518,7 @@ func (s *InflationMonitorService) Summaries(ctx context.Context, userID int64) (
 			if err = json.Unmarshal(raw, &r); err != nil {
 				return nil, err
 			}
+			r.recalculateRates()
 			item.Rate = InflationAggregate(r.Samples, p.Aggregation)
 			item.MeasuredAt = &r.MeasuredAt
 		}
@@ -536,6 +551,7 @@ func (s *InflationMonitorService) History(ctx context.Context, userID, keyID int
 		if err = json.Unmarshal(raw, &r); err != nil {
 			return nil, err
 		}
+		r.recalculateRates()
 		for i := range r.Samples {
 			r.Samples[i].AccountID = 0
 		}

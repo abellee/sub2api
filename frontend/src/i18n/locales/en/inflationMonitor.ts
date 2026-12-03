@@ -37,7 +37,7 @@ export default {
     "sample": "Sample",
     "failed": "Failed or insufficient data",
     "retry": "Retry",
-    "formula": "Inflation = (reported output tokens / reference tokenizer count of the visible answer − 1) × 100%. 0% means equal; 100% means twice as many reported tokens. Reported output includes reasoning, so differences do not prove overreporting. Non-GPT models use a reference tokenizer; compare results with care.",
+    "formula": "Inflation = (reported output tokens minus known reasoning tokens, divided by the reference token count of the answer − 1) × 100%. 0% means equal; 100% means twice as many tokens after deduction. Unreported reasoning usage cannot be deducted. Non-GPT models use a reference tokenizer, so differences do not prove overreporting.",
     "aggregateHelp": "Mean is the arithmetic average of valid account rates in a round. Median is the middle sorted rate, or the average of the two middle rates for even sample counts. Failed or incomplete samples are excluded. Changing this setting recalculates all 24 retained rounds.",
     "candleHelp": "Each candle is one round. Open is the previous valid statistic; close is this round’s selected mean or median. High and low include valid samples and both endpoints. First open equals close; rounds without valid samples are gaps. Color indicates inflation severity, not price direction.",
     "defaultPrompt": "请用中文写一段约300字的短文，介绍雨天散步的感受。全文仅用中文，不夹杂英文。直接输出正文，不要思考过程，也不要调用工具。",

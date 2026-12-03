@@ -75,12 +75,14 @@ func TestInflationMonitorUserHistoryRequiresOwnedKeyAndRedactsAccounts(t *testin
 	require.ErrorIs(t, err, sql.ErrNoRows)
 	mock.ExpectQuery("SELECT p.group_id,p.config.*k.user_id=\\$2").WithArgs(int64(89), int64(2)).WillReturnRows(sqlmock.NewRows([]string{"group_id", "config"}).AddRow(27, mustInflationJSON(plan)))
 	rate := 5.0
-	saved := InflationMonitorResult{Samples: []InflationMonitorSample{{AccountID: 233, Rate: &rate}}}
+	output, reasoning := 787, 453
+	saved := InflationMonitorResult{Samples: []InflationMonitorSample{{AccountID: 233, Rate: &rate, OutputTokens: &output, ReasoningTokens: &reasoning, TextTokens: 249}}}
 	mock.ExpectQuery("SELECT result FROM.*LIMIT 24").WithArgs(int64(27)).WillReturnRows(sqlmock.NewRows([]string{"result"}).AddRow(mustInflationJSON(saved)))
 	result, err := s.History(context.Background(), 2, 89)
 	require.NoError(t, err)
 	require.Equal(t, "median", result.Aggregation)
 	require.Zero(t, result.Results[0].Samples[0].AccountID)
+	require.InDelta(t, 34.136546, *result.Results[0].Samples[0].Rate, .000001)
 	require.NotContains(t, mustInflationJSON(result), "account_id")
 	require.NoError(t, mock.ExpectationsWereMet())
 }
@@ -109,10 +111,12 @@ func TestInflationMonitorSummaryUsesLatestRoundAndCurrentStatistic(t *testing.T)
 	a, b, c := 0.0, 20.0, 100.0
 	p := InflationMonitorPlan{Aggregation: "median", YellowThreshold: 5, RedThreshold: 15}
 	r := InflationMonitorResult{MeasuredAt: time.Now(), Samples: []InflationMonitorSample{{Rate: &a}, {Rate: &b}, {Rate: &c}}}
+	output, reasoning := 220, 100
+	r.Samples[1] = InflationMonitorSample{Rate: &c, OutputTokens: &output, ReasoningTokens: &reasoning, TextTokens: 100}
 	mock.ExpectQuery(regexp.QuoteMeta("SELECT p.group_id,p.config,r.result FROM inflation_monitor_plans")).WithArgs(int64(2)).WillReturnRows(sqlmock.NewRows([]string{"group_id", "config", "result"}).AddRow(27, mustInflationJSON(p), mustInflationJSON(r)))
 	items, err := s.Summaries(context.Background(), 2)
 	require.NoError(t, err)
-	require.Equal(t, 20.0, *items[0].Rate)
+	require.InDelta(t, 20.0, *items[0].Rate, .000001)
 	require.Equal(t, 15.0, items[0].RedThreshold)
 	require.NoError(t, mock.ExpectationsWereMet())
 	require.False(t, strings.Contains(mustInflationJSON(items), "account_id"))
@@ -230,11 +234,13 @@ func TestInflationMonitorStatusesIncludeRunningAndSelectedStatistic(t *testing.T
 	p := InflationMonitorPlan{GroupID: 27, Aggregation: "median", YellowThreshold: 10, RedThreshold: 30}
 	a, b, c := 0.0, 20.0, 100.0
 	r := InflationMonitorResult{MeasuredAt: time.Now(), Samples: []InflationMonitorSample{{Rate: &a}, {Rate: &b}, {Rate: &c}}}
+	output, reasoning := 220, 100
+	r.Samples[1] = InflationMonitorSample{Rate: &c, OutputTokens: &output, ReasoningTokens: &reasoning, TextTokens: 100}
 	mock.ExpectQuery("SELECT p.group_id,p.config,r.result,COALESCE").WillReturnRows(sqlmock.NewRows([]string{"group_id", "config", "result", "running"}).AddRow(27, mustInflationJSON(p), mustInflationJSON(r), true).AddRow(32, mustInflationJSON(p), nil, false))
 	items, err := s.Statuses(context.Background())
 	require.NoError(t, err)
 	require.True(t, items[0].Running)
-	require.Equal(t, 20.0, *items[0].Rate)
+	require.InDelta(t, 20.0, *items[0].Rate, .000001)
 	require.NotNil(t, items[0].MeasuredAt)
 	require.False(t, items[1].Running)
 	require.Nil(t, items[1].Rate)

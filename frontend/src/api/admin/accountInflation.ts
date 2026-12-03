@@ -30,7 +30,9 @@ export interface InflationEvent {
 
 export function inflationRate(measurement: InflationMeasurement): number | null {
   if (measurement.error || measurement.token_count <= 0 || measurement.output_tokens === null) return null
-  return (measurement.output_tokens / measurement.token_count - 1) * 100
+  const reasoning = measurement.reasoning_tokens ?? 0
+  if (reasoning < 0 || reasoning > measurement.output_tokens || measurement.output_tokens < 0) return null
+  return ((measurement.output_tokens - reasoning) / measurement.token_count - 1) * 100
 }
 
 export interface InflationProbeOptions {

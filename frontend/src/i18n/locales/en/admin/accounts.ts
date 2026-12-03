@@ -32,7 +32,7 @@ export default {
         englishPrompt: "English prompt",
         defaultPrompt: "Write a short Chinese essay of about 300 characters describing a walk in the rain. Write entirely in Chinese, without English words. Output only the essay, without reasoning or tool calls.",
         defaultEnglishPrompt: "Write a short essay of about 300 words describing how it feels to walk in the rain. Write entirely in English, without Chinese characters or other languages. Output only the essay, without reasoning or tool calls.",
-        formula: "Inflation = (reported output tokens / tokenizer count − 1) × 100%. Only visible answer text is tokenized; reasoning is shown separately and remains in the reported total. For non-GPT models this tokenizer is a reference, so a difference alone does not prove overreporting. Reasoning text is tokenized separately and does not change the answer inflation rate; summaries may be incomplete. Chat/Gemini usage is normalized to total output.",
+        formula: "Inflation = (reported output tokens minus known reasoning tokens, divided by the reference token count of the answer − 1) × 100%. Total output and reasoning usage are shown separately. Unreported reasoning usage cannot be deducted. Non-GPT models use a reference tokenizer, so differences do not prove overreporting. Reasoning text or summaries are for reference and are not used to estimate reasoning usage.",
         rate: "Inflation",
         ready: "Ready. Start the check to continue.",
         unavailable: "Unavailable",

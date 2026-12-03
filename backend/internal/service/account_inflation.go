@@ -164,9 +164,12 @@ func captureInflationUsage(c *gin.Context, data map[string]any) {
 		}
 		for _, key := range []string{"output_tokens_details", "completion_tokens_details"} {
 			if details, ok := usage[key].(map[string]any); ok {
-				if n, ok := details["reasoning_tokens"].(float64); ok && n >= 0 {
-					value := int(n)
-					p.reasoningTokens = &value
+				for _, field := range []string{"reasoning_tokens", "thinking_tokens"} {
+					if n, ok := details[field].(float64); ok && n >= 0 && n == float64(int(n)) {
+						value := int(n)
+						p.reasoningTokens = &value
+						break
+					}
 				}
 			}
 		}
@@ -190,6 +193,21 @@ func captureInflationUsage(c *gin.Context, data map[string]any) {
 			p.outputTokens = &value
 		}
 	}
+}
+
+func accountInflationRate(outputTokens, reasoningTokens *int, textTokens int) *float64 {
+	if outputTokens == nil || textTokens <= 0 || *outputTokens < 0 {
+		return nil
+	}
+	output := *outputTokens
+	if reasoningTokens != nil {
+		if *reasoningTokens < 0 || *reasoningTokens > output {
+			return nil
+		}
+		output -= *reasoningTokens
+	}
+	rate := (float64(output)/float64(textTokens) - 1) * 100
+	return &rate
 }
 
 func (p *accountInflationProbe) result() accountInflationResult {

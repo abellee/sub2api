@@ -32,7 +32,7 @@ export default {
         englishPrompt: "英文提示词",
         defaultPrompt: "请用中文写一段约300字的短文，介绍雨天散步的感受。全文仅用中文，不夹杂英文。直接输出正文，不要思考过程，也不要调用工具。",
         defaultEnglishPrompt: "Write a short essay of about 300 words describing how it feels to walk in the rain. Write entirely in English, without Chinese characters or other languages. Output only the essay, without reasoning or tool calls.",
-        formula: "膨胀率 = (上报输出 token ÷ tokenizer 分词数 − 1) × 100%。仅统计可见正文；推理 token 单独展示，仍包含在上报总数中。非 GPT 模型使用所选分词器作参考，差异不能直接判定虚报。推理文字另行分词，仅供参考，不并入正文膨胀率；摘要可能不完整。Chat/Gemini 用量字段会换算为输出总数。",
+        formula: "膨胀率 =（扣除已知推理消耗后的上报输出 token ÷ 正文参考分词数 − 1）× 100%。上报总数和推理用量分别展示；未上报的推理消耗无法扣除。非 GPT 模型使用参考分词器，差异不能直接判定虚报。推理文字或摘要仅供参考，不用于估算推理用量。",
         rate: "膨胀率",
         ready: "准备就绪，点击开始检测",
         unavailable: "无法计算",

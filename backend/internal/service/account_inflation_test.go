@@ -69,6 +69,57 @@ func TestAccountInflationMissingUsageAndLimits(t *testing.T) {
 	require.NotEmpty(t, p.result().Error)
 }
 
+func TestAccountInflationThinkingUsage(t *testing.T) {
+	c, rec := newTestContext()
+	p := &accountInflationProbe{encoding: "o200k_base"}
+	c.Set(accountInflationKey, p)
+	stream := `data: {"type":"message_start","message":{"usage":{"output_tokens":1}}}
+
+data: {"type":"content_block_start","content_block":{"type":"thinking","thinking":""}}
+
+data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"Hello world"}}
+
+data: {"type":"message_delta","usage":{"output_tokens":4,"output_tokens_details":{"thinking_tokens":2}}}
+
+data: {"type":"message_stop"}
+
+`
+	svc := &AccountTestService{}
+	require.NoError(t, svc.processClaudeStream(c, strings.NewReader(stream)))
+	r := p.result()
+	require.Equal(t, 4, *r.OutputTokens)
+	require.Equal(t, 2, *r.ReasoningTokens)
+	require.Zero(t, p.reasoning.Len())
+	require.Equal(t, 0.0, *accountInflationRate(r.OutputTokens, r.ReasoningTokens, r.TokenCount))
+	require.Contains(t, rec.Body.String(), `"reasoning_tokens":2`)
+
+	// Alternate names describe the same usage and must not be added together.
+	captureInflationUsage(c, map[string]any{"usage": map[string]any{"completion_tokens_details": map[string]any{"reasoning_tokens": float64(1), "thinking_tokens": float64(2)}}})
+	require.Equal(t, 1, *p.reasoningTokens)
+	for _, invalid := range []float64{-1, 1.5} {
+		captureInflationUsage(c, map[string]any{"usage": map[string]any{"output_tokens_details": map[string]any{"thinking_tokens": invalid}}})
+		require.Equal(t, 1, *p.reasoningTokens)
+	}
+}
+
+func TestAccountInflationRateExcludesReportedReasoning(t *testing.T) {
+	output, thinking := 787, 453
+	require.InDelta(t, 34.136546, *accountInflationRate(&output, &thinking, 249), .000001)
+	output, thinking = 426, 81
+	require.InDelta(t, 28.731343, *accountInflationRate(&output, &thinking, 268), .000001)
+	require.InDelta(t, 58.955224, *accountInflationRate(&output, nil, 268), .000001)
+	thinking = 0
+	require.Equal(t, *accountInflationRate(&output, nil, 268), *accountInflationRate(&output, &thinking, 268))
+	thinking = 427
+	require.Nil(t, accountInflationRate(&output, &thinking, 268))
+	thinking = -1
+	require.Nil(t, accountInflationRate(&output, &thinking, 268))
+	require.Nil(t, accountInflationRate(nil, nil, 268))
+	require.Nil(t, accountInflationRate(&output, nil, 0))
+	output = 0
+	require.Equal(t, -100.0, *accountInflationRate(&output, nil, 268))
+}
+
 func TestAccountInflationSharedPrompt(t *testing.T) {
 	c, _ := newTestContext()
 	c.Set(accountInflationKey, &accountInflationProbe{prompt: "Same prompt 中文"})
