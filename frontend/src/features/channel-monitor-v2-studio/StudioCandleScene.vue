@@ -32,7 +32,7 @@
       <div v-else class="track-groups">
         <section v-for="section in trackSections" :key="section.platform" class="track-brand-section" :aria-label="section.label">
           <header class="track-brand-heading"><StudioBrandIcon :platform="section.icon" size="sm" /><span>{{ section.label }}</span></header>
-          <button v-for="track in section.tracks" :key="track.card.key" type="button" class="candle-track" :class="{ selected: selectedKey === track.card.key }" :aria-pressed="selectedKey === track.card.key" :style="{ '--brand': track.color }" @pointerenter="selectTrack(track.card.key)" @pointerleave="scheduleClear('track')" @focus="selectTrack(track.card.key, 'keyboard')" @blur="clearSelection('keyboard')" @click="selectTrack(track.card.key)">
+          <button v-for="track in section.tracks" :key="track.card.key" type="button" class="candle-track" :class="{ selected: pinnedKey === track.card.key, highlighted: selectedKey === track.card.key }" :aria-pressed="pinnedKey === track.card.key" @pointerenter="selectTrack(track.card.key)" @pointerleave="scheduleClear('track')" @focus="selectTrack(track.card.key, 'keyboard')" @blur="clearSelection('keyboard')" @click="pinTrack(track.card.key)">
             <StudioBrandIcon :platform="track.card.platform" size="md" />
             <span class="track-copy"><strong>{{ track.card.label }}</strong><small>{{ track.card.rateLabel }}</small></span>
           </button>
@@ -57,7 +57,7 @@ import { formatMonitorMs, formatMonitorPercent } from '@/features/channel-monito
 import { cacheTone, formatStudioSplitCacheRate, metricTextClass, studioSuccessTone, studioTtftTone, type StudioThresholds } from './studioFormat'
 import StudioBrandIcon from './StudioBrandIcon.vue'
 import StudioCacheClientsPanel from './StudioCacheClientsPanel.vue'
-import { studioCandleTracks } from './studioCandles'
+import { pickStudioCandleRow, studioCandleTracks, type StudioProjectedRow } from './studioCandles'
 import type { StudioGroupCard } from './useStudioGroupCards'
 
 const props = defineProps<{ cards: StudioGroupCard[]; coverage: MonitorCoverage | null; loading: boolean; range: MonitorRange; thresholds?: StudioThresholds | null }>()
@@ -68,7 +68,9 @@ const host = ref<HTMLElement>()
 const expanded = ref(false)
 const unavailable = ref(false)
 const isolate = ref(false)
-const selectedKey = ref('')
+const pinnedKey = ref('')
+const hoveredKey = ref('')
+const selectedKey = computed(() => hoveredKey.value || pinnedKey.value)
 const selectedIndex = ref(0)
 const intervalActive = ref(false)
 const selectionSource = ref<'track' | 'candle' | 'keyboard' | null>(null)
@@ -99,6 +101,7 @@ let sceneDepth = 0
 let sceneCenter = new Vector3()
 let labelPoints: { key: string; text: string; point: Vector3; trackKey?: string }[] = []
 let pickTargets: Mesh[] = []
+let projectedRows: StudioProjectedRow[] = []
 let selectionLine: Line | undefined
 const scene = new Scene()
 const objects = new Group()
@@ -115,6 +118,20 @@ function render() {
   if (!renderer || !camera || !host.value) return
   renderer.render(scene, camera)
   const { width, height } = host.value.getBoundingClientRect()
+  const project = (point: Vector3) => {
+    const p = point.project(camera!)
+    return { x: (p.x + 1) * width / 2, y: (1 - p.y) * height / 2, depth: p.z }
+  }
+  const visible = isolate.value && selectedTrack.value ? [selectedTrack.value] : tracks.value
+  projectedRows = visible.map((track, lane) => ({
+    key: track.card.key,
+    samples: track.slots.map((slot, index) => {
+      const x = xAt(index, track.slots.length), z = -lane * 1.1
+      const low = project(new Vector3(x, slot.candle ? slot.candle.low / 25 : -.1, z))
+      const high = project(new Vector3(x, slot.candle ? slot.candle.high / 25 : -.1, z))
+      return { index, low, high, depth: low.depth }
+    }).filter(sample => sample.depth >= -1 && sample.depth <= 1),
+  }))
   labels.value = labelPoints.flatMap(label => {
     const point = label.point.clone().project(camera!)
     if (point.z < -1 || point.z > 1 || Math.abs(point.x) > .98 || Math.abs(point.y) > .98) return []
@@ -132,6 +149,7 @@ function clear() {
   objects.clear()
   labelPoints = []
   pickTargets = []
+  projectedRows = []
   selectionLine = undefined
 }
 function line(points: Vector3[], color: string, opacity: number) {
@@ -230,7 +248,7 @@ function cancelClear() { clearTimeout(clearTimer) }
 function clearSelection(source?: typeof selectionSource.value) {
   if (source && source !== selectionSource.value) return
   cancelClear()
-  selectedKey.value = ''; selectionSource.value = null; intervalActive.value = false
+  hoveredKey.value = ''; selectionSource.value = null; intervalActive.value = false
 }
 function scheduleClear(source?: typeof selectionSource.value) {
   cancelClear()
@@ -239,25 +257,31 @@ function scheduleClear(source?: typeof selectionSource.value) {
 }
 function selectTrack(key: string, source: 'track' | 'keyboard' = 'track') {
   cancelClear()
-  selectedKey.value = key
+  hoveredKey.value = key
   selectionSource.value = source
   intervalActive.value = false
   let last = -1
   tracks.value.find(track => track.card.key === key)?.slots.forEach((slot, index) => { if (slot.candle) last = index })
   selectedIndex.value = Math.max(0, last)
 }
+function pinTrack(key: string) {
+  pinnedKey.value = key
+  selectTrack(key)
+}
 function hit(event: PointerEvent) {
   if (!host.value || !camera) return
   const box = host.value.getBoundingClientRect()
+  const row = pickStudioCandleRow({ x: event.clientX - box.left, y: event.clientY - box.top }, projectedRows, hoveredKey.value)
+  if (row?.key === hoveredKey.value) return row
   raycaster.setFromCamera(new Vector2((event.clientX - box.left) / box.width * 2 - 1, -(event.clientY - box.top) / box.height * 2 + 1), camera)
-  return raycaster.intersectObjects(pickTargets, false)[0]?.object.userData as { key: string; index: number } | undefined
+  return (raycaster.intersectObjects(pickTargets, false)[0]?.object.userData as { key: string; index: number } | undefined) || row
 }
 function onPointerMove(event: PointerEvent) {
   if (interacting || event.buttons) return
   const item = hit(event)
   if (item) {
     cancelClear()
-    selectedKey.value = item.key; selectedIndex.value = item.index
+    hoveredKey.value = item.key; selectedIndex.value = item.index
     selectionSource.value = 'candle'; intervalActive.value = true
   } else { clearSelection('candle') }
 }
@@ -267,7 +291,7 @@ function onPointerUp(event: PointerEvent) {
   if (!pointerStart || Math.hypot(event.clientX - pointerStart.x, event.clientY - pointerStart.y) > 5) { pointerStart = null; return }
   pointerStart = null
   const item = hit(event)
-  if (item) { cancelClear(); selectedKey.value = item.key; selectedIndex.value = item.index; selectionSource.value = 'candle'; intervalActive.value = true }
+  if (item) { cancelClear(); pinnedKey.value = item.key; hoveredKey.value = item.key; selectedIndex.value = item.index; selectionSource.value = 'candle'; intervalActive.value = true }
 }
 function onKeydown(event: KeyboardEvent) {
   if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return
@@ -320,7 +344,8 @@ async function init() {
   } else { rebuild(); resize() }
 }
 watch([() => props.cards, () => props.coverage], () => {
-  if (selectedKey.value && !selectedTrack.value) clearSelection()
+  if (pinnedKey.value && !tracks.value.some(track => track.card.key === pinnedKey.value)) pinnedKey.value = ''
+  if (hoveredKey.value && !tracks.value.some(track => track.card.key === hoveredKey.value)) clearSelection()
   selectedIndex.value = Math.max(0, Math.min(selectedIndex.value, (selectedTrack.value?.slots.length || 1) - 1))
   void init()
 }, { immediate: true })
@@ -338,7 +363,7 @@ onBeforeUnmount(() => { cancelClear(); dispose(); document.removeEventListener('
 :global(.dark .monitor-candle-scene){--scene-ink:#e7edf9;--scene-muted:#9ba8c0;--scene-bg:var(--tf-console-surface,#11182a)}
 .scene-expanded{position:fixed;inset:0;z-index:90;height:100dvh!important;min-height:0;background:var(--scene-bg)}
 .candle-stage{position:relative;min-width:0;min-height:0}.candle-tracks{display:flex;flex-direction:column;min-width:0;min-height:0;padding:14px 0 0 20px}.candle-tracks-heading{display:flex;justify-content:space-between;margin:0 10px 12px;font-size:11px;color:var(--scene-muted)}.track-loading{display:grid;gap:12px;padding:8px}.track-groups{flex:1;min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:#8797b555 transparent}.track-brand-section{margin-bottom:20px}.track-brand-heading{display:flex;align-items:center;gap:8px;margin:6px 8px 8px;font-size:11px;font-weight:600;color:var(--scene-muted)}
-.candle-track{display:flex;gap:11px;align-items:center;width:100%;padding:10px 8px;text-align:left;border-radius:8px;opacity:.65}.candle-track.selected{background:color-mix(in srgb,var(--brand) 7%,transparent);opacity:1}.candle-track:hover{opacity:1}.track-copy{display:grid;gap:4px;min-width:0}.track-copy strong{font-size:11px;font-weight:500;line-height:1.55;overflow-wrap:anywhere}.track-copy small{color:var(--scene-muted);font-size:10px}.track-client-details{height:250px;flex-shrink:0;overflow:auto;scrollbar-width:thin;scrollbar-color:#8797b555 transparent}
+.candle-track{display:flex;gap:11px;align-items:center;width:100%;padding:10px 8px;text-align:left;border-radius:8px;opacity:.65}.candle-track.selected,.candle-track.highlighted,.candle-track:hover{background:#8797b514;opacity:1}.candle-track.selected{box-shadow:inset 2px 0 0 #8797b588}.track-copy{display:grid;gap:4px;min-width:0}.track-copy strong{font-size:11px;font-weight:500;line-height:1.55;overflow-wrap:anywhere}.track-copy small{color:var(--scene-muted);font-size:10px}.track-client-details{height:250px;flex-shrink:0;overflow:auto;scrollbar-width:thin;scrollbar-color:#8797b555 transparent}
 .candle-tools{position:absolute;inset:12px 12px auto;display:flex;align-items:center;justify-content:space-between;gap:12px;z-index:3;font-size:11px}.candle-tools>div{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}.candle-tools button{border-radius:8px;padding:6px 9px;color:var(--scene-muted)}.candle-tools button:hover{background:#8797b512}.candle-tools button[aria-pressed=true]{color:var(--scene-ink);background:#4d7bfa15}.candle-score-label{white-space:nowrap;color:var(--scene-muted)}
 .candle-host,.candle-labels{position:absolute;inset:46px 0 32px;outline-offset:-3px}.candle-host{touch-action:none;cursor:grab}.candle-host:active{cursor:grabbing}.candle-host :deep(canvas){display:block;width:100%;height:100%}.candle-labels{pointer-events:none;overflow:hidden}.candle-labels span{position:absolute;transform:translate(-50%,-50%);white-space:nowrap;font-size:10px;color:var(--scene-muted);text-shadow:0 1px 5px var(--scene-bg)}.candle-labels .label-selected{padding:3px 6px;max-width:210px;white-space:normal;color:var(--scene-ink);font-weight:600}
 .candle-scene-message{position:absolute;inset:45% 20px auto;text-align:center;color:var(--scene-muted);font-size:13px}.candle-help{position:absolute;bottom:8px;left:20px;right:20px;font-size:10px;text-align:center;color:var(--scene-muted);pointer-events:none}.candle-skeleton{position:absolute;inset:80px 10% 80px;display:flex;align-items:flex-end;justify-content:center;gap:5%;opacity:.5}.candle-skeleton>*{flex:1}
