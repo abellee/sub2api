@@ -150,7 +150,8 @@ describe('StudioStatusFaces', () => {
     expect(tooltip?.textContent).toContain('channelMonitorV2.matrix.scoreLine')
     expect(tooltip?.textContent).toContain('channelMonitorV2.metrics.successRateValue')
     expect(tooltip?.textContent).toContain('channelMonitorV2.metrics.ttftValue')
-    expect(tooltip?.textContent).toContain('channelMonitorV2.metrics.cacheRateValue')
+    expect(tooltip?.textContent).toContain('channelMonitorV2.metrics.syncCacheRate')
+    expect(tooltip?.textContent).toContain('channelMonitorV2.metrics.streamCacheRate')
     wrapper.unmount()
   })
 

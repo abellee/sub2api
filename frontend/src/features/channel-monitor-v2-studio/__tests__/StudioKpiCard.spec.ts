@@ -36,6 +36,17 @@ const base = {
 }
 
 describe('StudioKpiCard', () => {
+  it('shows independent cache rates, including zero and missing samples', async () => {
+    const cacheMetrics = { sync_cache_rate: 0, stream_cache_rate: 0.875 } as import('@/api/channelMonitorV2').MonitorMetric
+    const wrapper = mount(StudioKpiCard, { props: { ...base, cacheMetrics } })
+    const labels = wrapper.findAll('.studio-kpi-metric-label').map(node => node.text())
+    expect(labels).toContain('channelMonitorV2.metrics.syncCacheRate')
+    expect(labels).toContain('channelMonitorV2.metrics.streamCacheRate')
+    expect(wrapper.findAll('dd').map(node => node.text())).toEqual(['98.2%', '400ms', '0.00%', '87.5%'])
+    await wrapper.setProps({ cacheMetrics: { ...cacheMetrics, sync_cache_rate: null, stream_cache_rate: null } })
+    expect(wrapper.findAll('dd').map(node => node.text()).slice(-2)).toEqual(['—', '—'])
+  })
+
   it('renders group name, brand tag, logo, and metrics with status top-right', () => {
     const wrapper = mount(StudioKpiCard, {
       props: { ...base },

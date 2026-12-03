@@ -5,7 +5,7 @@ import {
   formatMonitorTokensPerSecond,
   healthModeScore,
 } from '@/features/channel-monitor-v2/monitorFormat'
-import { formatStudioCacheRate, formatStudioErrorRate, formatStudioSuccessRate, formatStudioTtft } from './studioFormat'
+import { formatStudioSplitCacheRate, formatStudioErrorRate, formatStudioSuccessRate, formatStudioTtft } from './studioFormat'
 
 type Translate = (key: string, params?: Record<string, unknown>) => string
 
@@ -88,7 +88,8 @@ export function bucketTooltipLines(
     lines.push(t('channelMonitorV2.metrics.tpsValue', { value: formatMonitorTokensPerSecond(metrics.tpm) }))
   }
   lines.push(
-    t('channelMonitorV2.metrics.cacheRateValue', { value: formatStudioCacheRate(metrics, bucket.health) }),
+    `${t('channelMonitorV2.metrics.syncCacheRate')} ${formatStudioSplitCacheRate(metrics.sync_cache_rate)}`,
+    `${t('channelMonitorV2.metrics.streamCacheRate')} ${formatStudioSplitCacheRate(metrics.stream_cache_rate)}`,
     t('channelMonitorV2.metrics.errorRateValue', { value: formatStudioErrorRate(metrics, bucket.health) }),
   )
   if (options.showThroughput) {

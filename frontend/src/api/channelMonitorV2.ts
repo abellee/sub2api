@@ -43,6 +43,8 @@ export interface MonitorMetric {
   error_rate: number
   /** True successes / requests. Kept for users after volume redaction. */
   success_rate?: number
+  sync_cache_rate?: number | null
+  stream_cache_rate?: number | null
   cache_rate: number
   cache_rate_numerator: number
   cache_rate_denominator: number

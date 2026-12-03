@@ -16,6 +16,8 @@
         :ttft="card.ttft"
         :cache-label="card.cacheLabel"
         :cache-rate="card.cacheRate"
+        :cache-metrics="card.metrics"
+        :cache-thresholds="healthThresholds"
         :status-heading="card.statusHeading"
         :status-label="card.statusLabel"
         :title="card.title"

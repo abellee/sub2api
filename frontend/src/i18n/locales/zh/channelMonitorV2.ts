@@ -44,6 +44,8 @@ export default {
       ttft: '首 TOKEN',
       ttftP50: '首 TOKEN P50',
       durationP50: '请求时长 P50',
+      syncCacheRate: '同步缓存率',
+      streamCacheRate: '流式缓存率',
       cacheRate: '缓存率',
       cacheDetail: '读缓存占比',
       successRate: '成功率',

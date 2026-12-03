@@ -501,3 +501,17 @@ func TestChannelMonitorV2CatalogFilterClearsMultiSelectDimensions(t *testing.T) 
 	require.Equal(t, []int64{3, 4}, configuredChannelMonitorV2GroupIDs(catalog, cfg))
 	require.Equal(t, []int64{3}, configuredChannelMonitorV2GroupIDs(filter, cfg))
 }
+
+func TestChannelMonitorV2SplitCacheRatesWeightTokens(t *testing.T) {
+	acc := newMetricAccumulator()
+	require.Nil(t, acc.metric(1, false).SyncCacheRate)
+	require.Nil(t, acc.metric(1, false).StreamCacheRate)
+	acc.addFact(channelMonitorV2Fact{SyncCacheRead: 0, SyncCacheTotal: 100})
+	require.Equal(t, 0.0, *acc.metric(1, false).SyncCacheRate)
+	require.Nil(t, acc.metric(1, false).StreamCacheRate)
+	acc.addFact(channelMonitorV2Fact{SyncCacheRead: 300, SyncCacheTotal: 900, StreamCacheRead: 20, StreamCacheTotal: 100})
+	acc.addFact(channelMonitorV2Fact{StreamCacheRead: 780, StreamCacheTotal: 900})
+	metric := acc.metric(1, false)
+	require.InDelta(t, 0.3, *metric.SyncCacheRate, 0.000001)
+	require.InDelta(t, 0.8, *metric.StreamCacheRate, 0.000001)
+}

@@ -58,7 +58,15 @@
           {{ ttft }}
         </dd>
       </div>
-      <div>
+      <div v-if="cacheMetrics" class="space-y-1.5">
+        <div v-for="mode in cacheModes" :key="mode.key">
+          <dt class="studio-kpi-metric-label text-[10px] font-semibold text-gray-400">{{ mode.label }}</dt>
+          <dd class="mt-0.5 text-[13px] font-semibold tabular-nums leading-tight" :class="metricTextClass(cacheTone(mode.rate, cacheThresholds))">
+            {{ formatStudioSplitCacheRate(mode.rate) }}
+          </dd>
+        </div>
+      </div>
+      <div v-else>
         <dt class="studio-kpi-metric-label text-[10px] font-semibold text-gray-400">{{ cacheLabel }}</dt>
         <dd class="mt-0.5 text-[13px] font-semibold tabular-nums leading-tight" :class="cacheClass">
           {{ cacheRate }}
@@ -80,13 +88,14 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { MonitorCoverage } from '@/api/channelMonitorV2'
+import { useI18n } from 'vue-i18n'
+import type { MonitorCoverage, MonitorMetric } from '@/api/channelMonitorV2'
 import type { GroupPlatform } from '@/types'
 import StudioBrandIcon from './StudioBrandIcon.vue'
 import StudioSparkChart from './StudioSparkChart.vue'
 import { studioBrandFill, studioBrandIsInk } from './studioBrand'
 import type { StudioBucketPoint } from './studioBuckets'
-import { metricTextClass, type StudioAccent, type StudioTone } from './studioFormat'
+import { cacheTone, formatStudioSplitCacheRate, metricTextClass, type StudioAccent, type StudioTone, type StudioThresholds } from './studioFormat'
 
 const props = withDefaults(
   defineProps<{
@@ -99,6 +108,8 @@ const props = withDefaults(
     ttft: string
     cacheLabel: string
     cacheRate: string
+    cacheMetrics?: MonitorMetric
+    cacheThresholds?: StudioThresholds | null
     statusHeading: string
     statusLabel: string
     state?: StudioTone
@@ -121,6 +132,12 @@ const props = withDefaults(
     joined: false,
   },
 )
+
+const { t } = useI18n()
+const cacheModes = computed(() => [
+  { key: 'sync', label: t('channelMonitorV2.metrics.syncCacheRate'), rate: props.cacheMetrics?.sync_cache_rate },
+  { key: 'stream', label: t('channelMonitorV2.metrics.streamCacheRate'), rate: props.cacheMetrics?.stream_cache_rate },
+])
 
 const brandColor = computed(() => studioBrandFill(props.platform))
 const inkBrand = computed(() => studioBrandIsInk(props.platform))

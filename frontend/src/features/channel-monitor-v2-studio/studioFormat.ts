@@ -669,6 +669,10 @@ export function formatStudioErrorRate(
   return formatMonitorPercent(metrics.error_rate)
 }
 
+export function formatStudioSplitCacheRate(rate?: number | null): string {
+  return rate == null || !Number.isFinite(rate) ? '—' : formatMonitorPercent(rate)
+}
+
 export function formatStudioCacheRate(
   metrics?: MonitorMetric | null,
   health?: MonitorHealth | null,

@@ -89,6 +89,8 @@ type ChannelMonitorV2Filter struct {
 }
 
 type ChannelMonitorV2Metric struct {
+	SyncCacheRate            *float64                `json:"sync_cache_rate"`
+	StreamCacheRate          *float64                `json:"stream_cache_rate"`
 	SuccessRequests          int64                   `json:"success_requests"`
 	ErrorRequests            int64                   `json:"error_requests"`
 	RequestCount             int64                   `json:"request_count"`
