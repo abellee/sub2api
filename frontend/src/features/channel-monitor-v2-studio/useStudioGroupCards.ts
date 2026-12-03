@@ -73,6 +73,7 @@ export function useStudioGroupCards(options: {
   enabled?: Ref<boolean> | ComputedRef<boolean>
   reportError?: boolean
   autoRefresh?: boolean
+  candles?: boolean
 }) {
   const { range, reportError = true, autoRefresh = true } = options
   const enabled = options.enabled ?? computed(() => true)
@@ -180,7 +181,7 @@ export function useStudioGroupCards(options: {
 
   async function loadMetrics(signal?: AbortSignal, id = sequence) {
     const snapshotPromise = api.getSnapshot(emptyFilter.value, isAdmin.value, signal)
-    const matrixPromise = api.getMatrix(emptyFilter.value, 'platform_group', isAdmin.value, signal)
+    const matrixPromise = api.getMatrix(emptyFilter.value, 'platform_group', isAdmin.value, signal, options.candles)
     const ratesPromise = loadGroupRates(signal)
     const [nextSnapshot, nextMatrix] = await Promise.all([snapshotPromise, matrixPromise])
     await ratesPromise

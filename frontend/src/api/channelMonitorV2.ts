@@ -160,6 +160,16 @@ export interface MonitorMatrixBucket {
   bucket_start: string
   metrics: MonitorMetric
   health: MonitorHealth
+  candle?: MonitorCandle
+}
+
+export interface MonitorCandle {
+  open: number
+  high: number
+  low: number
+  close: number
+  sample_seconds: number
+  low_sample: boolean
 }
 
 export interface MonitorMatrixRow {
@@ -261,8 +271,8 @@ export async function getSnapshot(filter: MonitorFilter, admin = false, signal?:
   const { data } = await apiClient.get<MonitorSnapshot>(`${base(admin)}/snapshot`, requestConfig(filter, signal))
   return data
 }
-export async function getMatrix(filter: MonitorFilter, groupBy: MonitorMatrixGroupBy, admin = false, signal?: AbortSignal) {
-  const { data } = await apiClient.get<MonitorMatrixResponse>(`${base(admin)}/matrix`, requestConfig(filter, signal, { group_by: groupBy }))
+export async function getMatrix(filter: MonitorFilter, groupBy: MonitorMatrixGroupBy, admin = false, signal?: AbortSignal, candles = false) {
+  const { data } = await apiClient.get<MonitorMatrixResponse>(`${base(admin)}/matrix`, requestConfig(filter, signal, { group_by: groupBy, ...(candles ? { candles: true } : {}) }))
   return data
 }
 export async function getCacheClients(filter: MonitorFilter, admin = false, signal?: AbortSignal) {
