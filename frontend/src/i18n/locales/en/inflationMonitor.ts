@@ -1,5 +1,13 @@
 export default {
   "inflationMonitor": {
+    "degree": "Inflation severity",
+    "none": "None",
+    "mild": "Mild",
+    "caution": "Use with caution",
+    "severe": "Severe",
+    "noneThreshold": "No inflation upper limit (%)",
+    "mildThreshold": "Mild upper limit (%)",
+    "cautionThreshold": "Caution upper limit (%)",
     "title": "Token inflation",
     "description": "Probe selected accounts with a shared prompt and retain the latest 24 rounds per group. Enabling probes incurs upstream request costs.",
     "addGroup": "Add group",
@@ -17,7 +25,7 @@ export default {
     "median": "Median",
     "yellow": "Yellow threshold (%)",
     "red": "Red threshold (%)",
-    "thresholdHint": "Green below yellow; yellow at or above yellow; red at or above red.",
+    "thresholdHint": "Gray below the no-inflation limit; green below the mild limit; orange below the caution limit; red at or above the caution limit. Limits must increase in order.",
     "enabled": "Enable scheduled probes",
     "save": "Save settings",
     "saved": "Probe settings saved",

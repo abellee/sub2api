@@ -27,6 +27,10 @@ func TestInflationMonitorStatistics(t *testing.T) {
 func TestInflationMonitorPlanValidation(t *testing.T) {
 	base := InflationMonitorPlan{GroupID: 27, Enabled: true, IntervalMinutes: 60, AccountIDs: []int64{1}, Model: "gpt-test", Prompt: DefaultInflationPrompt, Encoding: "o200k_base", Aggregation: "mean", YellowThreshold: 10, RedThreshold: 30}
 	require.NoError(t, validateInflationPlan(base))
+	validNone := 2.0
+	base.NoInflationThreshold = &validNone
+	require.NoError(t, validateInflationPlan(base))
+	require.Equal(t, validNone, base.noInflationThreshold())
 	for _, mutate := range []func(*InflationMonitorPlan){
 		func(p *InflationMonitorPlan) { p.IntervalMinutes = 0 },
 		func(p *InflationMonitorPlan) { p.IntervalMinutes = 1441 },
@@ -37,6 +41,10 @@ func TestInflationMonitorPlanValidation(t *testing.T) {
 		func(p *InflationMonitorPlan) { p.Aggregation = "last" },
 		func(p *InflationMonitorPlan) { p.RedThreshold = p.YellowThreshold },
 		func(p *InflationMonitorPlan) { p.YellowThreshold = math.NaN() },
+		func(p *InflationMonitorPlan) { n := -1.0; p.NoInflationThreshold = &n },
+		func(p *InflationMonitorPlan) { n := p.YellowThreshold; p.NoInflationThreshold = &n },
+		func(p *InflationMonitorPlan) { n := math.NaN(); p.NoInflationThreshold = &n },
+		func(p *InflationMonitorPlan) { n := math.Inf(1); p.NoInflationThreshold = &n },
 	} {
 		p := base
 		mutate(&p)
@@ -81,6 +89,7 @@ func TestInflationMonitorUserHistoryRequiresOwnedKeyAndRedactsAccounts(t *testin
 	result, err := s.History(context.Background(), 2, 89)
 	require.NoError(t, err)
 	require.Equal(t, "median", result.Aggregation)
+	require.Equal(t, 1.0, result.NoInflationThreshold)
 	require.Zero(t, result.Results[0].Samples[0].AccountID)
 	require.InDelta(t, 34.136546, *result.Results[0].Samples[0].Rate, .000001)
 	require.NotContains(t, mustInflationJSON(result), "account_id")
@@ -109,7 +118,8 @@ func TestInflationMonitorSummaryUsesLatestRoundAndCurrentStatistic(t *testing.T)
 	defer func() { _ = db.Close() }()
 	s := NewInflationMonitorService(db, nil)
 	a, b, c := 0.0, 20.0, 100.0
-	p := InflationMonitorPlan{Aggregation: "median", YellowThreshold: 5, RedThreshold: 15}
+	none := 2.0
+	p := InflationMonitorPlan{Aggregation: "median", NoInflationThreshold: &none, YellowThreshold: 5, RedThreshold: 15}
 	r := InflationMonitorResult{MeasuredAt: time.Now(), Samples: []InflationMonitorSample{{Rate: &a}, {Rate: &b}, {Rate: &c}}}
 	output, reasoning := 220, 100
 	r.Samples[1] = InflationMonitorSample{Rate: &c, OutputTokens: &output, ReasoningTokens: &reasoning, TextTokens: 100}
@@ -118,6 +128,7 @@ func TestInflationMonitorSummaryUsesLatestRoundAndCurrentStatistic(t *testing.T)
 	require.NoError(t, err)
 	require.InDelta(t, 20.0, *items[0].Rate, .000001)
 	require.Equal(t, 15.0, items[0].RedThreshold)
+	require.Equal(t, none, items[0].NoInflationThreshold)
 	require.NoError(t, mock.ExpectationsWereMet())
 	require.False(t, strings.Contains(mustInflationJSON(items), "account_id"))
 }

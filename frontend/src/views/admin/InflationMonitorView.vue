@@ -18,7 +18,7 @@
               <span class="badge shrink-0" :class="isRunning(plan.group_id) ? 'badge-primary' : plan.enabled ? 'badge-success' : 'badge-gray'">{{ isRunning(plan.group_id) ? t('inflationMonitor.running') : plan.enabled ? t('inflationMonitor.scheduled') : t('inflationMonitor.paused') }}</span>
             </header>
             <div class="flex items-end justify-between gap-3">
-              <div><p class="text-xs text-gray-500">{{ t('inflationMonitor.latest') }} · {{ t(`inflationMonitor.${plan.aggregation}`) }}</p><p class="mt-1 text-2xl font-semibold tabular-nums" :class="rateClass(plan)">{{ formatRate(statusByGroup.get(plan.group_id)?.rate) }}</p></div>
+              <div><p class="text-xs text-gray-500">{{ t('inflationMonitor.latest') }} · {{ t(`inflationMonitor.${plan.aggregation}`) }}</p><p class="mt-1 text-2xl font-semibold tabular-nums" :class="rateClass(plan)">{{ formatRate(statusByGroup.get(plan.group_id)?.rate) }} <span class="text-sm">{{ t(`inflationMonitor.${inflationLevel({ ...plan, rate: statusByGroup.get(plan.group_id)?.rate ?? null })}`) }}</span></p></div>
               <span class="text-right text-xs text-gray-500">{{ formatTime(statusByGroup.get(plan.group_id)?.measured_at) }}</span>
             </div>
             <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
@@ -27,7 +27,7 @@
               <dt class="text-gray-500">{{ t('inflationMonitor.model') }}</dt><dd class="break-words text-right">{{ plan.model }}</dd>
               <dt class="text-gray-500">{{ t('inflationMonitor.effort') }}</dt><dd class="text-right">{{ plan.reasoning_effort || t('inflationMonitor.defaultEffort') }}</dd>
             </dl>
-            <p class="text-xs"><span class="text-amber-600 dark:text-amber-400">{{ t('inflationMonitor.yellow') }} {{ plan.yellow_threshold }}</span><span class="ml-3 text-red-600 dark:text-red-400">{{ t('inflationMonitor.red') }} {{ plan.red_threshold }}</span></p>
+            <p class="flex flex-wrap gap-x-3 gap-y-1 text-xs"><span class="text-gray-500">{{ t('inflationMonitor.noneThreshold') }} &lt; {{ plan.no_inflation_threshold ?? inflationNoneThreshold(plan.yellow_threshold) }}%</span><span class="text-green-600 dark:text-green-400">{{ t('inflationMonitor.mildThreshold') }} &lt; {{ plan.yellow_threshold }}%</span><span class="text-orange-600 dark:text-orange-400">{{ t('inflationMonitor.cautionThreshold') }} &lt; {{ plan.red_threshold }}%</span><span class="text-red-600 dark:text-red-400">{{ t('inflationMonitor.severe') }} ≥ {{ plan.red_threshold }}%</span></p>
             <footer class="mt-auto flex flex-wrap items-center gap-2 border-t border-gray-100 pt-4 dark:border-dark-700">
               <button class="btn btn-secondary btn-sm" :disabled="saving || isRunning(plan.group_id)" data-test="edit-plan" @click="editPlan(plan)">{{ t('common.edit') }}</button>
               <button class="btn btn-primary btn-sm" :disabled="isRunning(plan.group_id) || saving || !plan.account_ids.length" data-test="run-now" @click="runNow(plan)">{{ isRunning(plan.group_id) ? t('inflationMonitor.running') : t('inflationMonitor.runNow') }}</button>
@@ -49,8 +49,9 @@
               <label class="block">{{ t('inflationMonitor.effort') }}<select v-model="draft.reasoning_effort" class="input mt-1"><option value="">{{ t('inflationMonitor.defaultEffort') }}</option><option v-for="effort in ['none', 'minimal', 'low', 'medium', 'high', 'xhigh']" :key="effort" :value="effort">{{ effort }}</option></select></label>
               <label class="block">{{ t('inflationMonitor.encoding') }}<select v-model="draft.encoding" class="input mt-1"><option>o200k_base</option><option>cl100k_base</option></select></label>
               <label class="block">{{ t('inflationMonitor.aggregation') }}<select v-model="draft.aggregation" class="input mt-1"><option value="mean">{{ t('inflationMonitor.mean') }}</option><option value="median">{{ t('inflationMonitor.median') }}</option></select></label>
-              <label class="block">{{ t('inflationMonitor.yellow') }}<input v-model.number="draft.yellow_threshold" class="input mt-1" type="number" min="0" step="any" /></label>
-              <label class="block">{{ t('inflationMonitor.red') }}<input v-model.number="draft.red_threshold" class="input mt-1" type="number" min="0" step="any" /></label>
+              <label class="block">{{ t('inflationMonitor.noneThreshold') }}<input v-model.number="draft.no_inflation_threshold" class="input mt-1" type="number" min="0" step="any" /></label>
+              <label class="block">{{ t('inflationMonitor.mildThreshold') }}<input v-model.number="draft.yellow_threshold" class="input mt-1" type="number" min="0" step="any" /></label>
+              <label class="block">{{ t('inflationMonitor.cautionThreshold') }}<input v-model.number="draft.red_threshold" class="input mt-1" type="number" min="0" step="any" /></label>
             </div>
             <p class="text-xs text-gray-500">{{ t('inflationMonitor.thresholdHint') }} {{ t('inflationMonitor.effortHint') }}</p>
             <label class="block">{{ t('inflationMonitor.prompt') }}<textarea v-model="draft.prompt" class="input mt-1" rows="3" required /></label>
@@ -75,7 +76,7 @@ import AppLayout from '@/components/layout/AppLayout.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import { groupsAPI } from '@/api/admin/groups'
 import { accountsAPI } from '@/api/admin/accounts'
-import { inflationMonitorAPI, inflationTone, type InflationPlan, type InflationStatus } from '@/api/inflationMonitor'
+import { inflationMonitorAPI, inflationLevel, inflationNoneThreshold, inflationTone, type InflationPlan, type InflationStatus } from '@/api/inflationMonitor'
 import type { AdminGroup } from '@/types'
 import { useAppStore } from '@/stores/app'
 import { extractApiErrorMessage } from '@/utils/apiError'
@@ -95,8 +96,8 @@ const isRunning = (id: number) => pendingRuns.value.has(id) || statusByGroup.val
 const formatRate = (rate?: number | null) => rate == null ? t('inflationMonitor.notMeasured') : `${rate.toFixed(1)}%`
 const formatTime = (value?: string | null) => value ? new Date(value).toLocaleString(locale.value) : '—'
 function rateClass(plan: InflationPlan) {
-  const tone = inflationTone(statusByGroup.value.get(plan.group_id)?.rate ?? null, plan.yellow_threshold, plan.red_threshold)
-  return { healthy: 'text-green-600 dark:text-green-400', warning: 'text-amber-600 dark:text-amber-400', critical: 'text-red-600 dark:text-red-400', unknown: 'text-gray-400' }[tone]
+  const tone = inflationTone(statusByGroup.value.get(plan.group_id)?.rate ?? null, plan.yellow_threshold, plan.red_threshold, plan.no_inflation_threshold)
+  return { none: 'text-gray-400', healthy: 'text-green-600 dark:text-green-400', warning: 'text-orange-600 dark:text-orange-400', critical: 'text-red-600 dark:text-red-400', unknown: 'text-gray-400' }[tone]
 }
 let pollTimer: ReturnType<typeof setTimeout> | undefined
 let disposed = false
@@ -140,18 +141,18 @@ async function load() {
 }
 function addGroup() {
   if (!addGroupId.value) return
-  draft.value = { group_id: addGroupId.value, enabled: false, interval_minutes: 60, account_ids: [], model: '', prompt: t('inflationMonitor.defaultPrompt'), encoding: 'o200k_base', reasoning_effort: '', aggregation: 'mean', yellow_threshold: 10, red_threshold: 30 }
+  draft.value = { group_id: addGroupId.value, enabled: false, interval_minutes: 60, account_ids: [], model: '', prompt: t('inflationMonitor.defaultPrompt'), encoding: 'o200k_base', reasoning_effort: '', aggregation: 'mean', no_inflation_threshold: 1, yellow_threshold: 10, red_threshold: 30 }
   void loadAccounts(addGroupId.value); addGroupId.value = 0
 }
 function editPlan(plan: InflationPlan) {
-  draft.value = { ...plan, account_ids: [...plan.account_ids] }
+  draft.value = { ...plan, no_inflation_threshold: plan.no_inflation_threshold ?? inflationNoneThreshold(plan.yellow_threshold), account_ids: [...plan.account_ids] }
   void loadAccounts(plan.group_id)
 }
 function closeEditor() { if (!saving.value) draft.value = null }
 async function save() {
   const plan = draft.value
   if (!plan || saving.value) return
-  if (!plan.model.trim() || !plan.prompt.trim() || !Number.isInteger(plan.interval_minutes) || plan.interval_minutes < 1 || plan.interval_minutes > 1440 || !Number.isFinite(plan.yellow_threshold) || !Number.isFinite(plan.red_threshold) || plan.yellow_threshold < 0 || plan.red_threshold <= plan.yellow_threshold || (plan.enabled && !plan.account_ids.length)) {
+  if (!plan.model.trim() || !plan.prompt.trim() || !Number.isInteger(plan.interval_minutes) || plan.interval_minutes < 1 || plan.interval_minutes > 1440 || !Number.isFinite(plan.no_inflation_threshold) || plan.no_inflation_threshold! < 0 || plan.no_inflation_threshold! >= plan.yellow_threshold || !Number.isFinite(plan.yellow_threshold) || !Number.isFinite(plan.red_threshold) || plan.yellow_threshold < 0 || plan.red_threshold <= plan.yellow_threshold || (plan.enabled && !plan.account_ids.length)) {
     app.showError(t('inflationMonitor.invalid')); return
   }
   const next = plans.value.some(p => p.group_id === plan.group_id) ? plans.value.map(p => p.group_id === plan.group_id ? plan : p) : [...plans.value, plan]

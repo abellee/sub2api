@@ -23,17 +23,18 @@ import (
 const DefaultInflationPrompt = "请用中文写一段约300字的短文，介绍雨天散步的感受。全文仅用中文，不夹杂英文。直接输出正文，不要思考过程，也不要调用工具。"
 
 type InflationMonitorPlan struct {
-	GroupID         int64   `json:"group_id"`
-	Enabled         bool    `json:"enabled"`
-	IntervalMinutes int     `json:"interval_minutes"`
-	AccountIDs      []int64 `json:"account_ids"`
-	Model           string  `json:"model"`
-	Prompt          string  `json:"prompt"`
-	Encoding        string  `json:"encoding"`
-	ReasoningEffort string  `json:"reasoning_effort"`
-	Aggregation     string  `json:"aggregation"`
-	YellowThreshold float64 `json:"yellow_threshold"`
-	RedThreshold    float64 `json:"red_threshold"`
+	GroupID              int64    `json:"group_id"`
+	Enabled              bool     `json:"enabled"`
+	IntervalMinutes      int      `json:"interval_minutes"`
+	AccountIDs           []int64  `json:"account_ids"`
+	Model                string   `json:"model"`
+	Prompt               string   `json:"prompt"`
+	Encoding             string   `json:"encoding"`
+	ReasoningEffort      string   `json:"reasoning_effort"`
+	Aggregation          string   `json:"aggregation"`
+	NoInflationThreshold *float64 `json:"no_inflation_threshold,omitempty"`
+	YellowThreshold      float64  `json:"yellow_threshold"`
+	RedThreshold         float64  `json:"red_threshold"`
 }
 type InflationMonitorSample struct {
 	AccountID       int64    `json:"account_id,omitempty"`
@@ -64,19 +65,21 @@ func (r *InflationMonitorResult) recalculateRates() {
 }
 
 type InflationMonitorHistory struct {
-	GroupID         int64                    `json:"group_id"`
-	Aggregation     string                   `json:"aggregation"`
-	YellowThreshold float64                  `json:"yellow_threshold"`
-	RedThreshold    float64                  `json:"red_threshold"`
-	Results         []InflationMonitorResult `json:"results"`
+	GroupID              int64                    `json:"group_id"`
+	Aggregation          string                   `json:"aggregation"`
+	NoInflationThreshold float64                  `json:"no_inflation_threshold"`
+	YellowThreshold      float64                  `json:"yellow_threshold"`
+	RedThreshold         float64                  `json:"red_threshold"`
+	Results              []InflationMonitorResult `json:"results"`
 }
 type InflationMonitorSummary struct {
-	GroupID         int64      `json:"group_id"`
-	Rate            *float64   `json:"rate"`
-	Aggregation     string     `json:"aggregation"`
-	YellowThreshold float64    `json:"yellow_threshold"`
-	RedThreshold    float64    `json:"red_threshold"`
-	MeasuredAt      *time.Time `json:"measured_at"`
+	GroupID              int64      `json:"group_id"`
+	Rate                 *float64   `json:"rate"`
+	Aggregation          string     `json:"aggregation"`
+	NoInflationThreshold float64    `json:"no_inflation_threshold"`
+	YellowThreshold      float64    `json:"yellow_threshold"`
+	RedThreshold         float64    `json:"red_threshold"`
+	MeasuredAt           *time.Time `json:"measured_at"`
 }
 
 type InflationMonitorStatus struct {
@@ -154,6 +157,13 @@ func (s *InflationMonitorService) Plans(ctx context.Context) ([]InflationMonitor
 	}
 	return plans, rows.Err()
 }
+func (p InflationMonitorPlan) noInflationThreshold() float64 {
+	if p.NoInflationThreshold != nil {
+		return *p.NoInflationThreshold
+	}
+	return math.Min(1, p.YellowThreshold/2)
+}
+
 func validateInflationPlan(p InflationMonitorPlan) error {
 	if p.GroupID <= 0 || p.IntervalMinutes < 1 || p.IntervalMinutes > 1440 {
 		return fmt.Errorf("分组无效，检测间隔须为 1–1440 分钟")
@@ -171,7 +181,10 @@ func validateInflationPlan(p InflationMonitorPlan) error {
 		return fmt.Errorf("请选择平均值或中位数")
 	}
 	if math.IsNaN(p.YellowThreshold) || math.IsInf(p.YellowThreshold, 0) || math.IsNaN(p.RedThreshold) || math.IsInf(p.RedThreshold, 0) || p.YellowThreshold < 0 || p.RedThreshold <= p.YellowThreshold {
-		return fmt.Errorf("黄灯阈值须不小于 0，红灯阈值须大于黄灯阈值")
+		return fmt.Errorf("轻微上限须不小于 0，慎用上限须大于轻微上限")
+	}
+	if p.NoInflationThreshold != nil && (math.IsNaN(*p.NoInflationThreshold) || math.IsInf(*p.NoInflationThreshold, 0) || *p.NoInflationThreshold < 0 || *p.NoInflationThreshold >= p.YellowThreshold) {
+		return fmt.Errorf("无膨胀上限须不小于 0，且小于轻微上限")
 	}
 	switch p.ReasoningEffort {
 	case "", "none", "minimal", "low", "medium", "high", "xhigh":
@@ -349,7 +362,7 @@ func (s *InflationMonitorService) Statuses(ctx context.Context) ([]InflationMoni
 		if err = json.Unmarshal(config, &p); err != nil {
 			return nil, err
 		}
-		item := InflationMonitorStatus{InflationMonitorSummary: InflationMonitorSummary{GroupID: id, Aggregation: p.Aggregation, YellowThreshold: p.YellowThreshold, RedThreshold: p.RedThreshold}, Running: running}
+		item := InflationMonitorStatus{InflationMonitorSummary: InflationMonitorSummary{GroupID: id, Aggregation: p.Aggregation, NoInflationThreshold: p.noInflationThreshold(), YellowThreshold: p.YellowThreshold, RedThreshold: p.RedThreshold}, Running: running}
 		if len(raw) > 0 {
 			var result InflationMonitorResult
 			if err = json.Unmarshal(raw, &result); err != nil {
@@ -512,7 +525,7 @@ func (s *InflationMonitorService) Summaries(ctx context.Context, userID int64) (
 		if err = json.Unmarshal(config, &p); err != nil {
 			return nil, err
 		}
-		item := InflationMonitorSummary{GroupID: id, Aggregation: p.Aggregation, YellowThreshold: p.YellowThreshold, RedThreshold: p.RedThreshold}
+		item := InflationMonitorSummary{GroupID: id, Aggregation: p.Aggregation, NoInflationThreshold: p.noInflationThreshold(), YellowThreshold: p.YellowThreshold, RedThreshold: p.RedThreshold}
 		if len(raw) > 0 {
 			var r InflationMonitorResult
 			if err = json.Unmarshal(raw, &r); err != nil {
@@ -537,7 +550,7 @@ func (s *InflationMonitorService) History(ctx context.Context, userID, keyID int
 	if err = json.Unmarshal(raw, &p); err != nil {
 		return nil, err
 	}
-	result := &InflationMonitorHistory{GroupID: groupID, Aggregation: p.Aggregation, YellowThreshold: p.YellowThreshold, RedThreshold: p.RedThreshold, Results: []InflationMonitorResult{}}
+	result := &InflationMonitorHistory{GroupID: groupID, Aggregation: p.Aggregation, NoInflationThreshold: p.noInflationThreshold(), YellowThreshold: p.YellowThreshold, RedThreshold: p.RedThreshold, Results: []InflationMonitorResult{}}
 	rows, err := s.db.QueryContext(ctx, `SELECT result FROM(SELECT id,result FROM inflation_monitor_results WHERE group_id=$1 ORDER BY id DESC LIMIT 24)t ORDER BY id`, groupID)
 	if err != nil {
 		return nil, err

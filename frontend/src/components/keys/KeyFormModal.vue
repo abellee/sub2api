@@ -129,7 +129,7 @@
                           {{ option.recommendationReason }}
                         </p>
                       </div>
-                      <!-- 底部：标签(左) | 膨胀率与模型价格入口(右) -->
+                      <!-- 底部：标签(左) | 膨胀程度与模型价格入口(右) -->
                       <GroupUsageTierProgress :entries="option.usageTiers ?? []" />
                       <div class="group-row-footer">
                         <div class="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
@@ -160,10 +160,10 @@
                           <span
                             v-if="option.inflationSummary"
                             class="group-inflation-tag"
-                            :class="inflationTone(option.inflationSummary.rate, option.inflationSummary.yellow_threshold, option.inflationSummary.red_threshold)"
+                            :class="inflationTone(option.inflationSummary.rate, option.inflationSummary.yellow_threshold, option.inflationSummary.red_threshold, option.inflationSummary.no_inflation_threshold)"
                           >
-                            {{ t('inflationMonitor.rate') }}
-                            {{ option.inflationSummary.rate === null ? t('inflationMonitor.notMeasured') : `${option.inflationSummary.rate.toFixed(1)}%` }}
+                            {{ t('inflationMonitor.degree') }}
+                            {{ t(`inflationMonitor.${inflationLevel(option.inflationSummary)}`) }}
                           </span>
                           <button
                             type="button"
@@ -657,7 +657,7 @@ import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import type { ApiKey, SubscriptionType, GroupPlatform } from '@/types'
 import { GROUP_PLATFORM_OPTIONS } from '@/constants/platforms'
 import type { GroupCategory, GroupRecommendation, GroupTag } from '@/api/groups'
-import { inflationTone, type InflationSummary } from '@/api/inflationMonitor'
+import { inflationLevel, inflationTone, type InflationSummary } from '@/api/inflationMonitor'
 import GroupModelPricingModal from '@/components/keys/GroupModelPricingModal.vue'
 import GroupUsageTierProgress from '@/components/keys/GroupUsageTierProgress.vue'
 import type { GroupUsageTierProgress as UsageTierProgress } from '@/types/usageTiers'
@@ -1057,9 +1057,9 @@ const recommendationStarEmoji = (rating: number | undefined, index: number) => {
 .group-cap-tag { display: inline-flex; flex: none; align-items: center; padding: 2px 7px; border-radius: 6px; background: var(--key-form-haze); color: var(--tf-console-active-ink); font-size: 10px; font-weight: 500; white-space: nowrap; }
 .group-inflation-tag { padding: 2px 7px; border-radius: 6px; background: var(--key-form-haze); font-size: 10px; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .group-inflation-tag.healthy { color: #16a34a; }
-.group-inflation-tag.warning { color: #d97706; }
+.group-inflation-tag.warning { color: #ea580c; }
 .group-inflation-tag.critical { color: #e5484d; }
-.group-inflation-tag.unknown { color: var(--key-form-muted); }
+.group-inflation-tag.none,.group-inflation-tag.unknown { color: var(--key-form-muted); }
 .group-pricing-link { display: inline-flex; align-items: center; gap: 4px; border-radius: 6px; padding: 4px 6px; color: var(--key-form-muted); font-size: 12px; font-weight: 500; white-space: nowrap; }
 .group-pricing-link:hover { color: var(--tf-console-active-ink); background: var(--key-form-haze); }
 .group-custom-tag { display: inline-flex; flex: none; align-items: center; padding: 2px 7px; border-radius: 6px; background: var(--key-form-haze); color: var(--key-form-muted); font-size: 10px; font-weight: 500; white-space: nowrap; cursor: help; }

@@ -1,5 +1,13 @@
 export default {
   "inflationMonitor": {
+    "degree": "膨胀程度",
+    "none": "无",
+    "mild": "轻微",
+    "caution": "慎用",
+    "severe": "严重",
+    "noneThreshold": "无膨胀上限（%）",
+    "mildThreshold": "轻微上限（%）",
+    "cautionThreshold": "慎用上限（%）",
     "title": "膨胀检测",
     "description": "定时对所选账号发送统一提示词，每组保留最近 24 轮。启用后会产生上游请求费用。",
     "addGroup": "添加检测分组",
@@ -17,7 +25,7 @@ export default {
     "median": "中位数",
     "yellow": "黄灯阈值（%）",
     "red": "红灯阈值（%）",
-    "thresholdHint": "低于黄灯线为绿色；达到黄灯线为黄色；达到红灯线为红色。",
+    "thresholdHint": "低于无膨胀上限为灰色；达到该值且低于轻微上限为绿色；达到轻微上限且低于慎用上限为橙色；达到慎用上限为红色。三条上限须依次递增。",
     "enabled": "启用定时检测",
     "save": "保存检测设置",
     "saved": "检测设置已保存",

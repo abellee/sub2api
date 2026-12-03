@@ -10,6 +10,7 @@ export interface InflationPlan {
   encoding: string
   reasoning_effort: string
   aggregation: InflationAggregation
+  no_inflation_threshold?: number
   yellow_threshold: number
   red_threshold: number
 }
@@ -33,6 +34,7 @@ export interface InflationSummary {
   group_id: number
   rate: number | null
   aggregation: InflationAggregation
+  no_inflation_threshold?: number
   yellow_threshold: number
   red_threshold: number
   measured_at: string | null
@@ -44,7 +46,7 @@ export interface InflationHistory extends Omit<InflationSummary, 'rate' | 'measu
 export const inflationMonitorAPI = {
   async runNow(groupId: number) { await apiClient.post(`/admin/inflation-monitor/${groupId}/run`) },
   async statuses(signal?: AbortSignal) { return (await apiClient.get<InflationStatus[]>('/admin/inflation-monitor/status', { signal })).data },
-  async plans() { return (await apiClient.get<InflationPlan[]>('/admin/inflation-monitor')).data },
+  async plans() { return (await apiClient.get<InflationPlan[]>('/admin/inflation-monitor')).data.map(plan => ({ ...plan, no_inflation_threshold: plan.no_inflation_threshold ?? inflationNoneThreshold(plan.yellow_threshold) })) },
   async save(plans: InflationPlan[]) { await apiClient.put('/admin/inflation-monitor', plans) },
   async summaries(signal?: AbortSignal) { return (await apiClient.get<InflationSummary[]>('/inflation-monitor', { signal })).data },
   async history(keyId: number, signal?: AbortSignal) { return (await apiClient.get<InflationHistory>(`/keys/${keyId}/inflation-monitor`, { signal })).data },
@@ -56,8 +58,12 @@ export function inflationAggregate(samples: InflationSample[], mode: InflationAg
   const middle = Math.floor(values.length / 2)
   return values.length % 2 ? values[middle]! : (values[middle - 1]! + values[middle]!) / 2
 }
-export function inflationTone(rate: number | null, yellow: number, red: number): 'unknown' | 'healthy' | 'warning' | 'critical' {
-  return rate === null ? 'unknown' : rate >= red ? 'critical' : rate >= yellow ? 'warning' : 'healthy'
+export const inflationNoneThreshold = (yellow: number) => Math.min(1, yellow / 2)
+export function inflationTone(rate: number | null, yellow: number, red: number, none = inflationNoneThreshold(yellow)): 'unknown' | 'none' | 'healthy' | 'warning' | 'critical' {
+  return rate === null || !Number.isFinite(rate) ? 'unknown' : rate < none ? 'none' : rate < yellow ? 'healthy' : rate < red ? 'warning' : 'critical'
+}
+export function inflationLevel(summary: Pick<InflationSummary, 'rate' | 'yellow_threshold' | 'red_threshold' | 'no_inflation_threshold'>) {
+  return { unknown: 'notMeasured', none: 'none', healthy: 'mild', warning: 'caution', critical: 'severe' }[inflationTone(summary.rate, summary.yellow_threshold, summary.red_threshold, summary.no_inflation_threshold)]
 }
 export function inflationCandles(history: InflationHistory) {
   let previous: number | null = null

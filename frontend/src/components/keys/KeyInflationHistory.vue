@@ -74,7 +74,7 @@ const bounds = computed(() => {
 })
 const x = (index: number) => 40 + index * 270 / 24
 const y = (value: number) => 120 - (value - bounds.value.min) / (bounds.value.max - bounds.value.min) * 100
-const tone = (value: number | null) => inflationTone(value, history.value?.yellow_threshold ?? 10, history.value?.red_threshold ?? 30)
+const tone = (value: number | null) => inflationTone(value, history.value?.yellow_threshold ?? 10, history.value?.red_threshold ?? 30, history.value?.no_inflation_threshold)
 const format = (value: number | null) => value === null ? '—' : `${value.toFixed(1)}%`
 function time(value?: string) { return value ? new Date(value).toLocaleString(locale.value, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '' }
 function candleLabel(index: number) {
@@ -91,7 +91,7 @@ onBeforeUnmount(() => controller?.abort())
 .inflation-chart text { fill: currentColor; font-size: 8px; }
 .inflation-chart [role=button] { cursor: pointer; outline: none; }
 .inflation-chart [role=button]:focus-visible { outline: 1px solid currentColor; }
-.healthy { color: #16a34a; }.warning { color: #d97706; }.critical { color: #e5484d; }.unknown { color: var(--studio-muted); }
+.healthy { color: #16a34a; }.warning { color: #ea580c; }.critical { color: #e5484d; }.none,.unknown { color: var(--studio-muted); }
 .inflation-selection { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; margin: 8px 0; }
 .inflation-settings { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 8px; margin-top: 6px; overflow-wrap: anywhere; }
 .inflation-settings dt { color: var(--studio-muted); }.inflation-settings dd { text-align: right; font-variant-numeric: tabular-nums; }

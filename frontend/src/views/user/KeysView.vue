@@ -234,7 +234,7 @@
 
           <template #after-field-group="{ row }">
             <div v-if="inflationByGroup.has(row.group_id)" class="key-card-field" data-field="inflation">
-              <dt>{{ t('inflationMonitor.rate') }}</dt>
+              <dt>{{ t('inflationMonitor.degree') }}</dt>
               <dd>
                 <KeyInflationStatusButton
                   :summary="inflationByGroup.get(row.group_id)!"

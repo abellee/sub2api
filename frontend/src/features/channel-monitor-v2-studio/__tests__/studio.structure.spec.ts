@@ -26,8 +26,9 @@ describe('channel-monitor-v2 studio structure', () => {
 
   it('keeps the full monitor independent from the route and existing embedded group cards', () => {
     const route = read('views/user/ChannelStatusV2StudioView.vue')
-    expect(route).toContain('StudioChannelMonitor')
-    expect(route).not.toContain('useStudioGroupCards')
+    expect(route).toContain('StudioGroupStatusCard')
+    expect(route).toContain('useStudioGroupCards')
+    expect(route).not.toContain('StudioChannelMonitor')
     const monitor = read('features/channel-monitor-v2-studio/StudioChannelMonitor.vue')
     expect(monitor).toContain('StudioCandleScene')
     expect(monitor).toContain('StudioMonitorToolbar')
