@@ -118,6 +118,7 @@ type ChannelMonitorV2CacheClient struct {
 	Client          string  `json:"client"`
 	RequestShare    float64 `json:"request_share"`
 	InputTokenShare float64 `json:"input_token_share"`
+	CacheRate       float64 `json:"cache_rate"`
 }
 
 type ChannelMonitorV2CacheClients struct {

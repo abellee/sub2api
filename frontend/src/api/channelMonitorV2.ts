@@ -193,6 +193,7 @@ export interface MonitorCacheClient {
   client: string
   request_share: number
   input_token_share: number
+  cache_rate?: number
 }
 
 export interface MonitorCacheClients {

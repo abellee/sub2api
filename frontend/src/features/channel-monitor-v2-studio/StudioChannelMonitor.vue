@@ -10,16 +10,7 @@
         @refresh="reload(false)"
       />
     </template>
-    <StudioCandleScene :cards="groupCards" :coverage="coverage" :loading="loading && !groupCards.length" @clients="clientGroup = $event" />
-    <StudioCacheClientsDialog
-      v-if="clientGroup?.groupId"
-      :group-id="clientGroup.groupId"
-      :group-name="clientGroup.label"
-      :platform="clientGroup.sourcePlatform || clientGroup.platform || ''"
-      :range="range"
-      initial-mode="sync"
-      @close="clientGroup = null"
-    />
+    <StudioCandleScene :cards="groupCards" :coverage="coverage" :loading="loading && !groupCards.length" :range="range" :thresholds="healthThresholds" />
   </StudioLayout>
 </template>
 
@@ -30,17 +21,14 @@ import type { MonitorRange } from '@/api/channelMonitorV2'
 import StudioLayout from '@/components/user/dashboard/studio/DashboardStudioLayout.vue'
 import StudioCandleScene from './StudioCandleScene.vue'
 import StudioMonitorToolbar from './StudioMonitorToolbar.vue'
-import StudioCacheClientsDialog from './StudioCacheClientsDialog.vue'
-import { useStudioGroupCards, type StudioGroupCard } from './useStudioGroupCards'
+import { useStudioGroupCards } from './useStudioGroupCards'
 
 const route = useRoute()
 const router = useRouter()
 const parseRange = (value: unknown): MonitorRange => ['90m', '24h', '7d', '30d'].includes(String(value)) ? value as MonitorRange : '90m'
 const range = ref<MonitorRange>(parseRange(route.query.range))
-const clientGroup = ref<StudioGroupCard | null>(null)
-const { loading, refreshing, snapshot, groupCards, coverage, bootstrapActive, bootstrapPercent, reload } = useStudioGroupCards({ range, candles: true })
+const { loading, refreshing, snapshot, groupCards, coverage, bootstrapActive, bootstrapPercent, healthThresholds, reload } = useStudioGroupCards({ range, candles: true })
 watch(range, value => {
-  clientGroup.value = null
   void router.replace({ query: { ...route.query, range: value } })
 })
 watch(() => route.query.range, value => { range.value = parseRange(value) })

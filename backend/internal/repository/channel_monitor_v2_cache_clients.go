@@ -55,19 +55,21 @@ func (r *channelMonitorV2Repository) GetCacheClients(ctx context.Context, filter
  CASE WHEN ul.request_type = 1 OR (COALESCE(ul.request_type, 0) = 0 AND ul.stream = FALSE AND ul.openai_ws_mode = FALSE) THEN 'sync'
       WHEN ul.request_type = 2 OR (COALESCE(ul.request_type, 0) = 0 AND ul.stream = TRUE AND ul.openai_ws_mode = FALSE) THEN 'stream' END AS request_type,
  COALESCE(NULLIF(ul.request_id, ''), 'usage:' || ul.id::text) AS request_id,
- ul.input_tokens + ul.cache_creation_tokens + ul.cache_read_tokens AS input_tokens
+ ul.input_tokens + ul.cache_creation_tokens + ul.cache_read_tokens AS input_tokens,
+ ul.cache_read_tokens AS cached_tokens
  FROM usage_logs ul
  LEFT JOIN groups g ON g.id = ul.group_id
  LEFT JOIN accounts a ON a.id = ul.account_id ` + where + `
  AND ` + usageLogSuccessFilterUL + `
  AND ul.input_tokens + ul.cache_creation_tokens + ul.cache_read_tokens > 0
 ), clients AS (
- SELECT request_type, client, COUNT(DISTINCT request_id) AS requests, SUM(input_tokens) AS tokens
+ SELECT request_type, client, COUNT(DISTINCT request_id) AS requests, SUM(input_tokens) AS tokens, SUM(cached_tokens) AS cached_tokens
  FROM samples WHERE request_type IS NOT NULL GROUP BY request_type, client
 )
 SELECT request_type, client,
  (requests::numeric / SUM(requests) OVER (PARTITION BY request_type))::double precision,
- (tokens::numeric / SUM(tokens) OVER (PARTITION BY request_type))::double precision
+ (tokens::numeric / SUM(tokens) OVER (PARTITION BY request_type))::double precision,
+ (cached_tokens::numeric / tokens)::double precision
 FROM clients ORDER BY request_type, requests DESC, client`
 	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -76,7 +78,7 @@ FROM clients ORDER BY request_type, requests DESC, client`
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var item service.ChannelMonitorV2CacheClient
-		if err := rows.Scan(&item.RequestType, &item.Client, &item.RequestShare, &item.InputTokenShare); err != nil {
+		if err := rows.Scan(&item.RequestType, &item.Client, &item.RequestShare, &item.InputTokenShare, &item.CacheRate); err != nil {
 			return nil, err
 		}
 		result.Items = append(result.Items, item)

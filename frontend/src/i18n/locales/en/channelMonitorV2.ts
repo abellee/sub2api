@@ -5,7 +5,7 @@ export default {
     candles: {
       title: 'Channel status 3D candlesticks', tracks: 'Group tracks', scoreAxis: 'Estimated health · 0–100',
       isolate: 'Selected only', fullscreen: 'Fullscreen', exitFullscreen: 'Exit fullscreen',
-      hint: 'Drag to rotate · Scroll to zoom · Right-drag to pan · Click a candle to select · Up/down for groups, left/right for time',
+      hint: 'Hover candles or group names for details · Drag to rotate · Scroll to zoom · Right-drag to pan',
       keyboard: '3D health candlesticks. Up/down selects a group, left/right selects time, Home and End select the first and last interval.',
       unavailable: '3D is unavailable. Use the group list and arrow keys to inspect values.',
       pending: 'No candlestick samples yet; awaiting backend aggregation',

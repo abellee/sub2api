@@ -95,11 +95,13 @@ INSERT INTO groups VALUES (2,'openai'),(3,'anthropic'),(9,'openai');`)
 	require.NoError(t, err)
 	require.Len(t, result.Items, 5)
 	want := map[string][2]float64{"sync/Codex": {2.0 / 3, .2}, "sync/Claude Code": {1.0 / 3, .8}, "stream/curl": {1.0 / 3, .2}, "stream/unknown": {1.0 / 3, .6}, "stream/other": {1.0 / 3, .2}}
+	rates := map[string]float64{"sync/Codex": .1, "sync/Claude Code": .25, "stream/curl": .5, "stream/unknown": 0, "stream/other": 0}
 	for _, item := range result.Items {
 		shares, ok := want[item.RequestType+"/"+item.Client]
 		require.True(t, ok, "unexpected or private client label: %s", item.Client)
 		require.InDelta(t, shares[0], item.RequestShare, .000001)
 		require.InDelta(t, shares[1], item.InputTokenShare, .000001)
+		require.InDelta(t, rates[item.RequestType+"/"+item.Client], item.CacheRate, .000001)
 	}
 	// Do not mix unrebuilt history into the clients behind the displayed split rates.
 	exec(`UPDATE channel_monitor_v2_watermarks SET backfill_cursor=$1`, at.Add(30*time.Minute))

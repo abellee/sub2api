@@ -5,7 +5,7 @@ export default {
     candles: {
       title: '渠道状态 3D K 线', tracks: '分组轨道', scoreAxis: '参考健康分 · 0–100',
       isolate: '仅看选中', fullscreen: '全屏', exitFullscreen: '退出全屏',
-      hint: '拖动旋转 · 滚轮缩放 · 右键拖动平移 · 点击 K 线选中 · 上下键切换分组，左右键切换时间',
+      hint: '悬停 K 线或分组名称查看明细 · 拖动旋转 · 滚轮缩放 · 右键平移',
       keyboard: '3D 健康分 K 线。上下键切换分组，左右键切换时间，Home 和 End 跳转首尾。',
       unavailable: '当前无法显示 3D 图表，可通过轨道列表和方向键查看数值。',
       pending: '该区间尚无 K 线采样，等待后端统计更新',

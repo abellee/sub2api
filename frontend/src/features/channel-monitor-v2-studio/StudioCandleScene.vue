@@ -1,40 +1,47 @@
 <template>
   <section ref="root" class="monitor-candle-scene" :class="{ 'scene-expanded': expanded }" :aria-label="t('channelMonitorV2.candles.title')">
-    <aside class="candle-tracks" :aria-label="t('channelMonitorV2.candles.tracks')">
-      <div class="candle-tracks-heading"><span>{{ t('channelMonitorV2.candles.tracks') }}</span><span>{{ tracks.length }}</span></div>
-      <div v-if="loading" class="track-loading" aria-busy="true"><Skeleton v-for="n in 8" :key="n" :height="44" /></div>
-      <button v-for="track in tracks" v-else :key="track.card.key" type="button" class="candle-track" :class="{ selected: selectedKey === track.card.key }" :aria-pressed="selectedKey === track.card.key" :style="{ '--brand': track.color }" @click="selectTrack(track.card.key)">
-        <span class="track-number">{{ String(track.number).padStart(2, '0') }}</span>
-        <span class="track-copy"><strong>{{ track.card.label }}</strong><small>{{ track.card.brandLabel }} <span>{{ track.card.rateLabel }}</span></small></span>
-      </button>
-    </aside>
     <div class="candle-stage">
       <div class="candle-tools">
         <span class="candle-score-label">{{ t('channelMonitorV2.candles.scoreAxis') }}</span>
         <div>
-          <button type="button" :aria-pressed="isolate" :disabled="!selectedTrack" @click="isolate = !isolate">{{ t('channelMonitorV2.candles.isolate') }}</button>
+          <button type="button" :aria-pressed="isolate" @click="isolate = !isolate">{{ t('channelMonitorV2.candles.isolate') }}</button>
           <button type="button" @click="resetView">{{ t('dashboard.studio.resetView') }}</button>
           <button type="button" :aria-pressed="expanded" @click="toggleFullscreen">{{ t(expanded ? 'channelMonitorV2.candles.exitFullscreen' : 'channelMonitorV2.candles.fullscreen') }}</button>
         </div>
       </div>
       <div v-if="loading" class="candle-skeleton" role="status" :aria-label="t('common.loading')" aria-busy="true"><Skeleton v-for="n in 6" :key="n" :height="38 + n * 9" /></div>
-      <div v-else ref="host" class="candle-host" role="img" tabindex="0" :aria-label="t('channelMonitorV2.candles.keyboard')" @pointermove="onPointerMove" @pointerdown="onPointerDown" @pointerup="onPointerUp" @keydown="onKeydown" />
+      <div v-else ref="host" class="candle-host" role="img" tabindex="0" :aria-label="t('channelMonitorV2.candles.keyboard')" @pointermove="onPointerMove" @pointerleave="onPlotLeave" @pointerdown="onPointerDown" @pointerup="onPointerUp" @keydown="onKeydown" @blur="clearSelection('keyboard')" />
       <div class="candle-labels" aria-hidden="true"><span v-for="label in labels" :key="label.key" :class="{ 'label-selected': label.selected }" :style="{ left: label.x + 'px', top: label.y + 'px', opacity: label.opacity }">{{ label.text }}</span></div>
       <p v-if="!loading && (unavailable || !tracks.length)" class="candle-scene-message">{{ t(unavailable ? 'channelMonitorV2.candles.unavailable' : 'channelMonitorV2.studio.groups.empty') }}</p>
       <p v-if="!loading" class="candle-help">{{ t('channelMonitorV2.candles.hint') }}</p>
-      <div v-if="selectedTrack && !loading" class="candle-readout" aria-live="polite">
-        <div class="candle-selected-heading"><span :style="{ background: selectedTrack.color }"></span><strong>{{ selectedTrack.card.label }}</strong><time>{{ selectedSlot ? formatTime(selectedSlot.start) : '—' }}</time></div>
-        <dl v-if="selectedSlot?.candle" class="candle-values"><div v-for="key in candleKeys" :key="key"><dt>{{ t(`channelMonitorV2.candles.${key}`) }}</dt><dd>{{ selectedSlot.candle[key].toFixed(1) }}</dd></div></dl>
-        <p v-else class="candle-missing">{{ t(selectedSlot?.bucket ? 'channelMonitorV2.candles.pending' : 'channelMonitorV2.matrix.noTraffic') }}</p>
-        <div v-if="selectedSlot?.bucket" class="candle-details">
-          <span>{{ t('channelMonitorV2.metrics.successRate') }} <b>{{ formatMonitorPercent(selectedSlot.bucket.metrics.success_rate ?? 1 - selectedSlot.bucket.metrics.error_rate) }}</b></span>
-          <span>{{ t('channelMonitorV2.metrics.ttft') }} <b>{{ formatMonitorMs(selectedSlot.bucket.metrics.ttft.p50_ms) }}</b></span>
-          <span>{{ t('channelMonitorV2.metrics.syncCacheRate') }} <b>{{ formatStudioSplitCacheRate(selectedSlot.bucket.metrics.sync_cache_rate) }}</b></span>
-          <span>{{ t('channelMonitorV2.metrics.streamCacheRate') }} <b>{{ formatStudioSplitCacheRate(selectedSlot.bucket.metrics.stream_cache_rate) }}</b></span>
-        </div>
-        <div class="candle-readout-footer"><span v-if="selectedSlot?.candle?.low_sample" class="candle-low-sample">{{ t('channelMonitorV2.candles.lowSample') }}</span><span v-if="selectedSlot?.candle">{{ t('channelMonitorV2.candles.sampling', { minutes: selectedSlot.candle.sample_seconds / 60 }) }}</span><button v-if="selectedTrack.card.groupId" type="button" @click="openClients">{{ t('channelMonitorV2.cacheClients.title') }}</button></div>
+      <div v-if="intervalActive && selectedTrack && !loading" class="candle-readout" aria-live="polite">
+        <div class="candle-selected-heading"><StudioBrandIcon :platform="selectedTrack.card.platform" size="sm" /><strong>{{ selectedTrack.card.label }}</strong><time>{{ selectedSlot ? formatTime(selectedSlot.start) : '—' }}</time></div>
+        <dl v-if="intervalMetrics" class="candle-details">
+          <div><dt>{{ t('channelMonitorV2.metrics.successRate') }}</dt><dd :class="metricTextClass(studioSuccessTone(intervalMetrics, selectedSlot?.bucket?.health, thresholds))">{{ formatMonitorPercent(intervalMetrics.success_rate ?? 1 - intervalMetrics.error_rate) }}</dd></div>
+          <div><dt>{{ t('channelMonitorV2.metrics.ttft') }}</dt><dd :class="metricTextClass(studioTtftTone(intervalMetrics, thresholds, selectedSlot?.bucket?.health))">{{ formatMonitorMs(intervalMetrics.ttft.p50_ms) }}</dd></div>
+          <div><dt>{{ t('channelMonitorV2.metrics.syncCacheRate') }}</dt><dd :class="metricTextClass(cacheTone(intervalMetrics.sync_cache_rate, thresholds))">{{ formatStudioSplitCacheRate(intervalMetrics.sync_cache_rate) }}</dd></div>
+          <div><dt>{{ t('channelMonitorV2.metrics.streamCacheRate') }}</dt><dd :class="metricTextClass(cacheTone(intervalMetrics.stream_cache_rate, thresholds))">{{ formatStudioSplitCacheRate(intervalMetrics.stream_cache_rate) }}</dd></div>
+        </dl>
+        <p v-else class="candle-missing">{{ t('channelMonitorV2.matrix.noTraffic') }}</p>
+        <span v-if="selectedSlot?.candle?.low_sample" class="candle-low-sample">{{ t('channelMonitorV2.candles.lowSample') }}</span>
       </div>
     </div>
+    <aside class="candle-tracks" :aria-label="t('channelMonitorV2.candles.tracks')">
+      <div class="candle-tracks-heading"><span>{{ t('channelMonitorV2.candles.tracks') }}</span><span>{{ tracks.length }}</span></div>
+      <div v-if="loading" class="track-loading" aria-busy="true"><Skeleton v-for="n in 8" :key="n" :height="44" /></div>
+      <div v-else class="track-groups">
+        <section v-for="section in trackSections" :key="section.platform" class="track-brand-section" :aria-label="section.label">
+          <header class="track-brand-heading"><StudioBrandIcon :platform="section.icon" size="sm" /><span>{{ section.label }}</span></header>
+          <button v-for="track in section.tracks" :key="track.card.key" type="button" class="candle-track" :class="{ selected: selectedKey === track.card.key }" :aria-pressed="selectedKey === track.card.key" :style="{ '--brand': track.color }" @pointerenter="selectTrack(track.card.key)" @pointerleave="scheduleClear('track')" @focus="selectTrack(track.card.key, 'keyboard')" @blur="clearSelection('keyboard')" @click="selectTrack(track.card.key)">
+            <StudioBrandIcon :platform="track.card.platform" size="md" />
+            <span class="track-copy"><strong>{{ track.card.label }}</strong><small>{{ track.card.rateLabel }}</small></span>
+          </button>
+        </section>
+      </div>
+      <div class="track-client-details" @pointerenter="cancelClear" @pointerleave="scheduleClear()">
+        <StudioCacheClientsPanel :group="selectedTrack?.card || null" :range="range" :thresholds="thresholds" />
+      </div>
+    </aside>
   </section>
 </template>
 
@@ -43,16 +50,17 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { AmbientLight, BoxGeometry, BufferGeometry, Color, DirectionalLight, EdgesGeometry, Group, Line, LineBasicMaterial, LineSegments, Mesh, MeshStandardMaterial, MOUSE, OrthographicCamera, Raycaster, Scene, Vector2, Vector3, WebGLRenderer } from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import type { MonitorCoverage } from '@/api/channelMonitorV2'
+import type { MonitorCoverage, MonitorRange } from '@/api/channelMonitorV2'
 import Skeleton from '@/components/common/Skeleton.vue'
 import { useTheme } from '@/composables/useTheme'
 import { formatMonitorMs, formatMonitorPercent } from '@/features/channel-monitor-v2/monitorFormat'
-import { formatStudioSplitCacheRate } from './studioFormat'
+import { cacheTone, formatStudioSplitCacheRate, metricTextClass, studioSuccessTone, studioTtftTone, type StudioThresholds } from './studioFormat'
+import StudioBrandIcon from './StudioBrandIcon.vue'
+import StudioCacheClientsPanel from './StudioCacheClientsPanel.vue'
 import { studioCandleTracks } from './studioCandles'
 import type { StudioGroupCard } from './useStudioGroupCards'
 
-const props = defineProps<{ cards: StudioGroupCard[]; coverage: MonitorCoverage | null; loading: boolean }>()
-const emit = defineEmits<{ clients: [card: StudioGroupCard] }>()
+const props = defineProps<{ cards: StudioGroupCard[]; coverage: MonitorCoverage | null; loading: boolean; range: MonitorRange; thresholds?: StudioThresholds | null }>()
 const { t, locale } = useI18n()
 const { isDark } = useTheme()
 const root = ref<HTMLElement>()
@@ -62,10 +70,23 @@ const unavailable = ref(false)
 const isolate = ref(false)
 const selectedKey = ref('')
 const selectedIndex = ref(0)
+const intervalActive = ref(false)
+const selectionSource = ref<'track' | 'candle' | 'keyboard' | null>(null)
+let clearTimer: ReturnType<typeof setTimeout> | undefined
 const tracks = computed(() => studioCandleTracks(props.cards, props.coverage))
 const selectedTrack = computed(() => tracks.value.find(track => track.card.key === selectedKey.value))
 const selectedSlot = computed(() => selectedTrack.value?.slots[selectedIndex.value])
-const candleKeys = ['open', 'high', 'low', 'close'] as const
+const intervalMetrics = computed(() => selectedSlot.value?.bucket?.metrics)
+const trackSections = computed(() => {
+  const sections: { platform: string; label: string; icon: StudioGroupCard['platform']; tracks: typeof tracks.value }[] = []
+  for (const track of tracks.value) {
+    const platform = track.card.sourcePlatform || track.card.platform || ''
+    let section = sections.find(item => item.platform === platform)
+    if (!section) { section = { platform, label: track.card.brandLabel, icon: track.card.platform, tracks: [] }; sections.push(section) }
+    section.tracks.push(track)
+  }
+  return sections
+})
 type Label = { key: string; text: string; x: number; y: number; selected: boolean; opacity: number }
 const labels = ref<Label[]>([])
 let renderer: WebGLRenderer | undefined
@@ -135,7 +156,7 @@ function rebuild() {
     const selected = track.card.key === selectedKey.value
     const opacity = !selectedKey.value || selected ? 1 : .16
     line([new Vector3(-6, 0, z), new Vector3(6, 0, z)], track.color, selected ? .75 : .22)
-    labelPoints.push({ key: 'track-' + track.card.key, text: selected ? `${track.number} · ${track.card.label}` : String(track.number).padStart(2, '0'), point: new Vector3(-6.25, .2, z), trackKey: track.card.key })
+    if (selected) labelPoints.push({ key: 'track-' + track.card.key, text: track.card.label, point: new Vector3(-6.25, .2, z), trackKey: track.card.key })
     const width = Math.min(.38, 7.5 / Math.max(1, track.slots.length))
     track.slots.forEach((slot, index) => {
       const x = xAt(index, track.slots.length)
@@ -205,17 +226,25 @@ function resetView() {
   controls.target.copy(sceneCenter)
   controls.update(); resize()
 }
-function selectTrack(key: string) {
+function cancelClear() { clearTimeout(clearTimer) }
+function clearSelection(source?: typeof selectionSource.value) {
+  if (source && source !== selectionSource.value) return
+  cancelClear()
+  selectedKey.value = ''; selectionSource.value = null; intervalActive.value = false
+}
+function scheduleClear(source?: typeof selectionSource.value) {
+  cancelClear()
+  const key = selectedKey.value
+  clearTimer = setTimeout(() => { if (selectedKey.value === key) clearSelection(source) }, 120)
+}
+function selectTrack(key: string, source: 'track' | 'keyboard' = 'track') {
+  cancelClear()
   selectedKey.value = key
+  selectionSource.value = source
+  intervalActive.value = false
   let last = -1
   tracks.value.find(track => track.card.key === key)?.slots.forEach((slot, index) => { if (slot.candle) last = index })
   selectedIndex.value = Math.max(0, last)
-}
-function openClients() {
-  if (!selectedTrack.value) return
-  const card = selectedTrack.value.card
-  expanded.value = false
-  emit('clients', card)
 }
 function hit(event: PointerEvent) {
   if (!host.value || !camera) return
@@ -226,25 +255,34 @@ function hit(event: PointerEvent) {
 function onPointerMove(event: PointerEvent) {
   if (interacting || event.buttons) return
   const item = hit(event)
-  if (item && item.key === selectedKey.value) selectedIndex.value = item.index
+  if (item) {
+    cancelClear()
+    selectedKey.value = item.key; selectedIndex.value = item.index
+    selectionSource.value = 'candle'; intervalActive.value = true
+  } else { clearSelection('candle') }
 }
-function onPointerDown(event: PointerEvent) { pointerStart = { x: event.clientX, y: event.clientY } }
+function onPlotLeave() { intervalActive.value = false; scheduleClear('candle') }
+function onPointerDown(event: PointerEvent) { pointerStart = { x: event.clientX, y: event.clientY }; intervalActive.value = false }
 function onPointerUp(event: PointerEvent) {
   if (!pointerStart || Math.hypot(event.clientX - pointerStart.x, event.clientY - pointerStart.y) > 5) { pointerStart = null; return }
   pointerStart = null
   const item = hit(event)
-  if (item) { selectedKey.value = item.key; selectedIndex.value = item.index }
+  if (item) { cancelClear(); selectedKey.value = item.key; selectedIndex.value = item.index; selectionSource.value = 'candle'; intervalActive.value = true }
 }
 function onKeydown(event: KeyboardEvent) {
   if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return
   event.preventDefault()
+  cancelClear()
+  if (!selectedKey.value && tracks.value.length) selectTrack(tracks.value[0].card.key, 'keyboard')
   const index = tracks.value.findIndex(track => track.card.key === selectedKey.value)
   if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
     const next = Math.min(tracks.value.length - 1, Math.max(0, index + (event.key === 'ArrowUp' ? -1 : 1)))
-    if (tracks.value[next]) selectTrack(tracks.value[next].card.key)
+    if (tracks.value[next]) selectTrack(tracks.value[next].card.key, 'keyboard')
+    intervalActive.value = true
     return
   }
   const count = selectedTrack.value?.slots.length || 1
+  selectionSource.value = 'keyboard'; intervalActive.value = true
   selectedIndex.value = Math.min(count - 1, Math.max(0, event.key === 'Home' ? 0 : event.key === 'End' ? count - 1 : selectedIndex.value + (event.key === 'ArrowRight' ? 1 : -1)))
 }
 function toggleFullscreen() { expanded.value = !expanded.value }
@@ -282,8 +320,7 @@ async function init() {
   } else { rebuild(); resize() }
 }
 watch([() => props.cards, () => props.coverage], () => {
-  const previous = selectedTrack.value
-  if (!previous && tracks.value.length) selectTrack(tracks.value[0].card.key)
+  if (selectedKey.value && !selectedTrack.value) clearSelection()
   selectedIndex.value = Math.max(0, Math.min(selectedIndex.value, (selectedTrack.value?.slots.length || 1) - 1))
   void init()
 }, { immediate: true })
@@ -293,19 +330,20 @@ watch(selectedIndex, updateSelection)
 watch(isolate, () => { rebuild(); resetView() })
 watch(expanded, () => { void nextTick(resize) })
 onMounted(() => { document.addEventListener('keydown', exitExpanded) })
-onBeforeUnmount(() => { dispose(); document.removeEventListener('keydown', exitExpanded) })
+onBeforeUnmount(() => { cancelClear(); dispose(); document.removeEventListener('keydown', exitExpanded) })
 </script>
 
 <style scoped>
-.monitor-candle-scene{--scene-ink:#25334d;--scene-muted:#78869b;--scene-bg:#f5f7fc;position:relative;display:grid;grid-template-columns:224px minmax(0,1fr);height:calc(100dvh - 112px);min-height:540px;overflow:hidden;border:1px solid #dfe5f0;border-radius:20px;background:var(--scene-bg);color:var(--scene-ink)}
-:global(.dark .monitor-candle-scene){--scene-ink:#e7edf9;--scene-muted:#9ba8c0;--scene-bg:#11182a;border-color:#2d3750}.monitor-candle-scene:fullscreen,.scene-expanded{height:100dvh!important;min-height:0;border-radius:0}.scene-expanded{position:fixed;inset:0;z-index:90}
-.candle-tracks{display:flex;flex-direction:column;overflow:auto;min-width:0;padding:16px 10px;border-right:1px solid #8797b522;scrollbar-width:thin;scrollbar-color:#8797b555 transparent}.candle-tracks-heading{display:flex;justify-content:space-between;margin:0 10px 12px;font-size:11px;color:var(--scene-muted)}.track-loading{display:grid;gap:12px;padding:8px}
-.candle-track{display:flex;gap:10px;align-items:flex-start;flex:none;width:100%;padding:12px 10px;text-align:left;border-radius:12px;border:1px solid transparent;opacity:.65}.candle-track.selected{background:color-mix(in srgb,var(--brand) 9%,transparent);border-color:color-mix(in srgb,var(--brand) 30%,transparent);opacity:1}.candle-track:hover{opacity:1;background:#8797b510}.track-number{display:grid;place-items:center;min-width:26px;height:26px;border-radius:7px;background:var(--brand);color:white;box-shadow:inset 0 0 0 1px #ffffff44;font-size:10px;font-weight:700}.track-copy{display:grid;gap:5px;min-width:0}.track-copy strong{font-size:11px;line-height:1.55;overflow-wrap:anywhere}.track-copy small{color:var(--scene-muted);font-size:10px}.track-copy small span{margin-left:5px}
-.candle-stage{position:relative;min-width:0;min-height:0;background:radial-gradient(ellipse at 60% 35%,#4d7bfa0b,transparent 65%)}.candle-tools{position:absolute;inset:16px 18px auto;display:flex;align-items:center;justify-content:space-between;gap:12px;z-index:3;font-size:11px}.candle-tools>div{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}.candle-tools button{border-radius:8px;padding:6px 9px;background:#8797b512;color:var(--scene-muted)}.candle-tools button[aria-pressed=true]{color:var(--scene-ink);background:#4d7bfa22}.candle-tools button:disabled{opacity:.4}.candle-score-label{white-space:nowrap;color:var(--scene-muted)}
-.candle-host,.candle-labels{position:absolute;inset:54px 0 182px;outline-offset:-3px}.candle-host{touch-action:none;cursor:grab}.candle-host:active{cursor:grabbing}.candle-host :deep(canvas){display:block;width:100%;height:100%}.candle-labels{pointer-events:none;overflow:hidden}.candle-labels span{position:absolute;transform:translate(-50%,-50%);white-space:nowrap;font-size:10px;color:var(--scene-muted);text-shadow:0 1px 5px var(--scene-bg)}.candle-labels .label-selected{padding:3px 6px;border-radius:6px;background:var(--scene-bg);max-width:210px;white-space:normal;color:var(--scene-ink);font-weight:600}
-.candle-scene-message{position:absolute;inset:35% 20px auto;text-align:center;color:var(--scene-muted);font-size:13px}.candle-help{position:absolute;bottom:161px;left:20px;right:20px;font-size:10px;text-align:center;color:var(--scene-muted)}.candle-skeleton{position:absolute;inset:80px 10% 230px;display:flex;align-items:flex-end;justify-content:center;gap:5%;opacity:.5}.candle-skeleton>*{flex:1}
-.candle-readout{position:absolute;bottom:14px;left:18px;right:18px;padding:12px 16px;border:1px solid #8797b522;background:color-mix(in srgb,var(--scene-bg) 92%,transparent);border-radius:14px;font-size:11px}.candle-selected-heading{display:flex;align-items:center;gap:8px}.candle-selected-heading>span{width:7px;height:7px;border-radius:50%;box-shadow:0 0 0 1px #8797b566}.candle-selected-heading strong{min-width:0;overflow-wrap:anywhere}.candle-selected-heading time{margin-left:auto;white-space:nowrap;color:var(--scene-muted);font-size:10px}.candle-values{display:flex;gap:24px;margin-top:8px}.candle-values>div{display:flex;gap:8px}.candle-values dt{color:var(--scene-muted)}.candle-values dd{font-weight:700;font-variant-numeric:tabular-nums}.candle-details{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:8px;color:var(--scene-muted);font-size:10px}.candle-details b{font-weight:500;color:var(--scene-ink)}.candle-readout-footer{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:10px;color:var(--scene-muted)}.candle-readout-footer button{margin-left:auto;text-decoration:underline;text-underline-offset:3px}.candle-low-sample{color:#d39a38}.candle-missing{margin-top:8px;color:var(--scene-muted)}
+.monitor-candle-scene{--scene-ink:#25334d;--scene-muted:#78869b;--scene-bg:var(--tf-console-surface,#f5f7fc);position:relative;display:grid;grid-template-columns:minmax(0,1fr) 292px;height:calc(100dvh - 106px);min-height:540px;color:var(--scene-ink);background:transparent}
+:global(.dark .monitor-candle-scene){--scene-ink:#e7edf9;--scene-muted:#9ba8c0;--scene-bg:var(--tf-console-surface,#11182a)}
+.scene-expanded{position:fixed;inset:0;z-index:90;height:100dvh!important;min-height:0;background:var(--scene-bg)}
+.candle-stage{position:relative;min-width:0;min-height:0}.candle-tracks{display:flex;flex-direction:column;min-width:0;min-height:0;padding:14px 0 0 20px}.candle-tracks-heading{display:flex;justify-content:space-between;margin:0 10px 12px;font-size:11px;color:var(--scene-muted)}.track-loading{display:grid;gap:12px;padding:8px}.track-groups{flex:1;min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:#8797b555 transparent}.track-brand-section{margin-bottom:20px}.track-brand-heading{display:flex;align-items:center;gap:8px;margin:6px 8px 8px;font-size:11px;font-weight:600;color:var(--scene-muted)}
+.candle-track{display:flex;gap:11px;align-items:center;width:100%;padding:10px 8px;text-align:left;border-radius:8px;opacity:.65}.candle-track.selected{background:color-mix(in srgb,var(--brand) 7%,transparent);opacity:1}.candle-track:hover{opacity:1}.track-copy{display:grid;gap:4px;min-width:0}.track-copy strong{font-size:11px;font-weight:500;line-height:1.55;overflow-wrap:anywhere}.track-copy small{color:var(--scene-muted);font-size:10px}.track-client-details{height:250px;flex-shrink:0;overflow:auto;scrollbar-width:thin;scrollbar-color:#8797b555 transparent}
+.candle-tools{position:absolute;inset:12px 12px auto;display:flex;align-items:center;justify-content:space-between;gap:12px;z-index:3;font-size:11px}.candle-tools>div{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}.candle-tools button{border-radius:8px;padding:6px 9px;color:var(--scene-muted)}.candle-tools button:hover{background:#8797b512}.candle-tools button[aria-pressed=true]{color:var(--scene-ink);background:#4d7bfa15}.candle-score-label{white-space:nowrap;color:var(--scene-muted)}
+.candle-host,.candle-labels{position:absolute;inset:46px 0 32px;outline-offset:-3px}.candle-host{touch-action:none;cursor:grab}.candle-host:active{cursor:grabbing}.candle-host :deep(canvas){display:block;width:100%;height:100%}.candle-labels{pointer-events:none;overflow:hidden}.candle-labels span{position:absolute;transform:translate(-50%,-50%);white-space:nowrap;font-size:10px;color:var(--scene-muted);text-shadow:0 1px 5px var(--scene-bg)}.candle-labels .label-selected{padding:3px 6px;max-width:210px;white-space:normal;color:var(--scene-ink);font-weight:600}
+.candle-scene-message{position:absolute;inset:45% 20px auto;text-align:center;color:var(--scene-muted);font-size:13px}.candle-help{position:absolute;bottom:8px;left:20px;right:20px;font-size:10px;text-align:center;color:var(--scene-muted);pointer-events:none}.candle-skeleton{position:absolute;inset:80px 10% 80px;display:flex;align-items:flex-end;justify-content:center;gap:5%;opacity:.5}.candle-skeleton>*{flex:1}
+.candle-readout{pointer-events:none;position:absolute;z-index:4;bottom:42px;left:18px;width:min(342px,calc(100% - 36px));padding:16px 18px;background:color-mix(in srgb,var(--scene-bg) 92%,transparent);box-shadow:0 10px 40px #17243e12;border-radius:14px;backdrop-filter:blur(16px);font-size:11px}.candle-selected-heading{display:flex;align-items:center;gap:8px}.candle-selected-heading strong{min-width:0;overflow-wrap:anywhere;font-weight:600}.candle-selected-heading time{margin-left:auto;white-space:nowrap;color:var(--scene-muted);font-size:10px}.candle-details{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 20px;margin-top:16px}.candle-details dt{font-size:10px;color:var(--scene-muted)}.candle-details dd{margin-top:5px;font-size:25px;line-height:1.15;font-weight:650;font-variant-numeric:tabular-nums;letter-spacing:-.7px}.candle-low-sample{display:block;margin-top:12px;font-size:10px;color:#d39a38}.candle-missing{margin-top:12px;color:var(--scene-muted)}
 button:focus-visible,.candle-host:focus-visible{outline:2px solid #4d7bfa;outline-offset:2px}button:disabled{cursor:default}
-@media(max-width:900px){.monitor-candle-scene{grid-template-columns:180px minmax(0,1fr)}.candle-values{gap:12px}.candle-values>div{gap:5px}.candle-tools{left:12px;right:12px;gap:4px}.candle-tools button{padding:5px 6px;font-size:10px}}
-@media(max-width:640px){.monitor-candle-scene{grid-template-columns:1fr;grid-template-rows:108px minmax(0,1fr);height:calc(100dvh - 128px);min-height:640px}.candle-tracks{flex-direction:row;gap:4px;padding:10px;border-right:0;border-bottom:1px solid #8797b522}.candle-tracks-heading{display:none}.candle-track{width:170px;padding:8px;overflow:auto}.track-number{min-width:22px;height:22px}.track-copy strong{font-size:10px}.candle-host,.candle-labels{bottom:210px}.candle-help{bottom:185px;font-size:9px;left:10px;right:10px}.candle-readout{left:10px;right:10px;bottom:10px;padding:10px}.candle-selected-heading time{font-size:9px}.candle-values{gap:12px;font-size:10px}.candle-tools{inset:10px 10px auto}.candle-score-label{font-size:10px}.candle-details{gap:6px 10px}.track-loading{display:flex}.track-loading>*{min-width:100px}}
+@media(max-width:1000px){.monitor-candle-scene{grid-template-columns:minmax(0,1fr) 250px}.candle-tracks{padding-left:12px}.candle-tools{left:8px;right:8px;gap:4px}.candle-tools button{padding:5px 6px;font-size:10px}}
+@media(max-width:640px){.monitor-candle-scene{grid-template-columns:minmax(0,1fr) 140px;height:calc(100dvh - 128px);min-height:640px}.candle-tracks{padding-left:8px}.track-brand-heading{font-size:10px;gap:5px}.candle-track{gap:6px;padding:8px 4px}.track-copy strong{font-size:10px}.track-copy small{font-size:9px}.track-client-details{height:270px;overflow-x:auto}.track-client-details :deep(.cache-clients-panel){min-width:240px}.candle-tools{flex-direction:column;align-items:flex-start;gap:6px}.candle-tools>div{gap:2px}.candle-score-label{font-size:10px}.candle-host,.candle-labels{top:72px}.candle-help{font-size:8px;left:6px;right:6px}.candle-readout{bottom:42px;left:8px;width:calc(100% - 16px);padding:12px}.candle-selected-heading{flex-wrap:wrap;gap:5px}.candle-selected-heading time{width:100%;margin-left:0}.candle-details{gap:12px 8px}.candle-details dd{font-size:20px}.candle-details dt{font-size:9px}}
 </style>

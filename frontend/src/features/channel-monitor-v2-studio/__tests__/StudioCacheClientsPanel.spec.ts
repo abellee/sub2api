@@ -1,0 +1,59 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { mount, type VueWrapper } from '@vue/test-utils'
+import { getCacheClients, type MonitorCacheClients } from '@/api/channelMonitorV2'
+import StudioCacheClientsPanel from '../StudioCacheClientsPanel.vue'
+import type { StudioGroupCard } from '../useStudioGroupCards'
+vi.mock('@/api/channelMonitorV2', () => ({ getCacheClients: vi.fn() }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ isAdmin: false }) }))
+vi.mock('vue-i18n', async (original) => ({ ...await original<typeof import('vue-i18n')>(), useI18n: () => ({ t: (key: string) => key }) }))
+const group = { groupId: 2, label: 'Selected group', platform: 'openai' } as StudioGroupCard
+const response = { coverage: {}, items: [
+  { client: 'Codex', request_type: 'sync', request_share: .75, input_token_share: .25, cache_rate: .9 },
+  { client: 'Codex', request_type: 'stream', request_share: .5, input_token_share: .5, cache_rate: .2 },
+  { client: 'unknown', request_type: 'stream', request_share: .5, input_token_share: .5, cache_rate: 0 },
+] } as MonitorCacheClients
+let wrapper: VueWrapper | undefined
+beforeEach(() => { vi.useFakeTimers(); vi.mocked(getCacheClients).mockReset() })
+afterEach(() => { wrapper?.unmount(); vi.useRealTimers() })
+const create = (selected: StudioGroupCard | null = group) => (wrapper = mount(StudioCacheClientsPanel, { props: { group: selected, range: '90m' } }))
+describe('hover client rates', () => {
+  it('does not request unselected groups or transient hovers', async () => {
+    const panel = create(null)
+    expect(panel.find('section').exists()).toBe(false)
+    await panel.setProps({ group })
+    await vi.advanceTimersByTimeAsync(100)
+    await panel.setProps({ group: null })
+    await vi.advanceTimersByTimeAsync(200)
+    expect(getCacheClients).not.toHaveBeenCalled()
+  })
+  it('joins sync and streaming cache rates by client and preserves zero versus missing', async () => {
+    vi.mocked(getCacheClients).mockResolvedValue(response)
+    const panel = create()
+    await vi.advanceTimersByTimeAsync(181)
+    const rows = panel.findAll('tbody tr')
+    expect(rows).toHaveLength(2)
+    expect(rows[0].text()).toContain('Codex')
+    expect(rows[0].findAll('td strong').map(x => x.text())).toEqual(['90.0%', '20.0%'])
+    expect(rows[1].findAll('td strong').map(x => x.text())).toEqual(['—', '0.00%'])
+    expect(rows[0].findAll('td strong')[1].classes().join(' ')).toContain('red')
+    await panel.setProps({ group: null })
+    await panel.setProps({ group })
+    await vi.advanceTimersByTimeAsync(181)
+    expect(getCacheClients).toHaveBeenCalledTimes(1)
+  })
+  it('aborts stale requests when the hovered group changes', async () => {
+    let finish!: (data: MonitorCacheClients) => void
+    vi.mocked(getCacheClients).mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const panel = create()
+    await vi.advanceTimersByTimeAsync(181)
+    const first = vi.mocked(getCacheClients).mock.calls[0][2]!
+    vi.mocked(getCacheClients).mockResolvedValueOnce({ coverage: {}, items: [] } as unknown as MonitorCacheClients)
+    await panel.setProps({ group: { ...group, groupId: 9, label: 'Next group' } })
+    await vi.advanceTimersByTimeAsync(181)
+    finish(response)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(first.aborted).toBe(true)
+    expect(panel.text()).not.toContain('Codex')
+    expect(panel.text()).toContain('Next group')
+  })
+})
