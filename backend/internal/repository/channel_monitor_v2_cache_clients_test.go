@@ -16,7 +16,7 @@ import (
 func TestChannelMonitorV2CacheClientsRejectsUnauthorizedGroupWithoutQueries(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	r := &channelMonitorV2Repository{db: db}
 	for _, allowed := range [][]int64{nil, {3}} {
 		result, err := r.GetCacheClients(context.Background(), service.ChannelMonitorV2Filter{
