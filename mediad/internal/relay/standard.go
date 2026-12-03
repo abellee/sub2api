@@ -16,7 +16,7 @@ func (h *RelayHandler) handleStandardResult(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if format == "state" {
-		writeJSON(w, 200, publicTaskView(task))
+		writeJSON(w, 200, h.publicResult(task, publicTaskView(task)))
 		return
 	}
 	if format != "openai_url" && format != "openai_b64_json" && format != "gemini" && format != "grok_video" && format != "openai_sse" && format != "openai_edit_sse" {
@@ -39,12 +39,12 @@ func (h *RelayHandler) handleStandardResult(w http.ResponseWriter, r *http.Reque
 		}
 		defer release()
 		if task.ResponseStatus >= 400 && json.Valid(task.Response) {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(task.ResponseStatus)
-			_, _ = w.Write(task.Response)
+			var out any
+			_ = json.Unmarshal(task.Response, &out)
+			writeJSON(w, task.ResponseStatus, h.publicResult(task, out))
 			return
 		}
-		writeError(w, 502, "generation_failed", task.ErrorMessage)
+		writeError(w, 502, "generation_failed", h.publicResult(task, task.ErrorMessage).(string))
 		return
 	}
 	if task.Status != StatusSucceeded || task.CallbackState != CallbackConfirmed || len(task.Files) == 0 {
@@ -113,7 +113,7 @@ func (h *RelayHandler) handleStandardResult(w http.ResponseWriter, r *http.Reque
 		if task.Usage != nil {
 			video["duration"] = task.Usage.Quantity
 		}
-		writeJSON(w, 200, map[string]any{"id": task.ID, "request_id": task.ID, "status": "done", "model": task.Model, "video": video, "video_url": video["url"], "url": video["url"]})
+		writeJSON(w, 200, h.publicResult(task, map[string]any{"id": task.ID, "request_id": task.ID, "status": "done", "model": task.Model, "video": video, "video_url": video["url"], "url": video["url"]}))
 		return
 	}
 	if format == "gemini" {
@@ -186,6 +186,7 @@ func (h *RelayHandler) handleStandardResult(w http.ResponseWriter, r *http.Reque
 			out["created"] = task.CreatedAt.Unix()
 		}
 	}
+	h.publicResult(task, out)
 	if format == "openai_b64_json" || format == "openai_sse" || format == "openai_edit_sse" {
 		h.streamImageResult(w, r, files, format, out)
 		return

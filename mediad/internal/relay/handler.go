@@ -242,7 +242,7 @@ func (h *RelayHandler) handleTaskStatus(w http.ResponseWriter, r *http.Request) 
 	if task.FilesDeletedAt != nil {
 		out["files_deleted_at"] = task.FilesDeletedAt
 	}
-	writeJSON(w, 200, out)
+	writeJSON(w, 200, h.publicResult(task, out))
 }
 
 func (h *RelayHandler) verify(r *http.Request, body []byte) error {
