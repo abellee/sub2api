@@ -372,6 +372,9 @@ export default {
 
   // Usage
   usage: {
+    distributionMetric: 'Distribution metric',
+    trend3d: 'Token usage trend. Drag to rotate, scroll to zoom, and use arrow keys to inspect each time point.',
+    trend3dUnavailable: '3D is unavailable. Use the legend and values below to inspect the data.',
     title: 'Usage Records',
     description: 'View and analyze your API usage history',
     costDetails: 'Cost Breakdown',

@@ -20,6 +20,13 @@ describe('model pie', () => {
     expect(modelSlices([model('a', 0), model('b', 0)]).map(s => s.share)).toEqual([0, 0])
   })
 
+  it('uses actual cost for spending shares without changing token amounts', () => {
+    const models = [{ ...model('a', 90), actual_cost: 1 }, { ...model('b', 10), actual_cost: 3 }]
+    expect(modelSlices(models, 'actual_cost').map(slice => slice.share)).toEqual([.25, .75])
+    expect(modelSlices(models).map(slice => slice.share)).toEqual([.9, .1])
+    expect(models.map(item => item.total_tokens)).toEqual([90, 10])
+  })
+
   it('ignores invalid token weights instead of generating invalid vertices', () => {
     const slices = modelSlices([model('a', -1), model('b', NaN), model('c', 10)])
     expect(slices.map(s => s.share)).toEqual([0, 0, 1])

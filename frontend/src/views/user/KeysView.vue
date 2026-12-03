@@ -1772,7 +1772,10 @@ const groupOptions = computed(() =>
   }))
 )
 
-const formGroupOptions = groupOptions
+const formGroupOptions = computed(() => groupOptions.value.map(option => ({
+  ...option,
+  inflationSummary: inflationByGroup.value.get(option.value)
+})))
 
 const recommendedGroupOptions = computed<GroupOption[]>(() => {
   const optionsByID = new Map(groupOptions.value.map((option) => [option.value, option]))

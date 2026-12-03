@@ -5,7 +5,7 @@
       <div class="legend-placeholder"><div v-for="row in 5" :key="row" class="legend-row"><Skeleton variant="circle" :width="8" :height="8" /><Skeleton :width="`${72 - row * 6}%`" :height="12" /><Skeleton width="22%" :height="12" /></div><div class="legend-totals"><Skeleton v-for="column in 3" :key="column" :height="42" /></div></div>
     </div>
     <div v-else-if="kind === 'trend'" class="trend-placeholder" aria-hidden="true">
-      <div class="legend-chips"><Skeleton v-for="chip in 4" :key="chip" :width="76" :height="14" /></div>
+      <div class="legend-chips"><Skeleton v-for="chip in 5" :key="chip" :width="76" :height="14" /></div>
       <div class="plot-placeholder"><div v-for="line in 5" :key="line" class="grid-line"><Skeleton :width="28" :height="10" /><span /></div></div>
       <div class="axis-placeholder"><Skeleton v-for="tick in 7" :key="tick" :width="32" :height="10" /></div>
     </div>

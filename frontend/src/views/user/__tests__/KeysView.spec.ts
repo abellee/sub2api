@@ -858,6 +858,26 @@ describe('user KeysView column settings', () => {
       expect(wrapper.find('[data-group-id="4"] [data-test="group-policy-tags"]').exists()).toBe(false)
     })
 
+    it('shows group inflation beside model pricing without selecting the group', async () => {
+      vi.mocked(inflationMonitorAPI.summaries).mockResolvedValue([
+        { group_id: 1, rate: 22, aggregation: 'median', yellow_threshold: 10, red_threshold: 20, measured_at: null },
+        { group_id: 2, rate: null, aggregation: 'mean', yellow_threshold: 10, red_threshold: 30, measured_at: null },
+        { group_id: 3, rate: 0, aggregation: 'mean', yellow_threshold: 10, red_threshold: 30, measured_at: null },
+      ])
+      const wrapper = await openCreate()
+      const card = wrapper.get('[data-group-id="1"]')
+      const badge = card.get('.group-row-footer .group-inflation-tag')
+      expect(badge.text()).toBe('inflationMonitor.rate 22.0%')
+      expect(badge.classes()).toContain('critical')
+      expect(badge.element.nextElementSibling).toBe(card.get('.group-pricing-link').element)
+      expect(badge.element.parentElement?.classList.contains('shrink-0')).toBe(true)
+      expect(wrapper.get('[data-group-id="2"] .group-inflation-tag').text()).toContain('inflationMonitor.notMeasured')
+      expect(wrapper.get('[data-group-id="3"] .group-inflation-tag').text()).toContain('0.0%')
+      expect(wrapper.find('[data-group-id="4"] .group-inflation-tag').exists()).toBe(false)
+      await card.get('.group-pricing-link').trigger('click')
+      expect(card.classes()).not.toContain('group-row-selected')
+    })
+
     it('shows custom tags beside the cap with descriptions only on hover', async () => {
       getGroupCategories.mockResolvedValue({
         categories: [], assignments: {}, group_caps: { '1': 0.8 },

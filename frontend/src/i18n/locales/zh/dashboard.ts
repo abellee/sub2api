@@ -377,6 +377,9 @@ export default {
 
   // Usage
   usage: {
+    distributionMetric: '统计方式',
+    trend3d: 'Token 使用趋势，左键拖动旋转、滚轮缩放，左右方向键查看各时间点',
+    trend3dUnavailable: '3D 暂不可用，可通过右侧图例和下方数值查看数据',
     title: '使用记录',
     description: '查看和分析您的 API 使用历史',
     costDetails: '费用明细',

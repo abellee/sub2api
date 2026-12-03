@@ -82,6 +82,18 @@ jobs:
             show && count >= 16 { exit }
           ' test-unit.log | tail -n 16 | sed ':a;N;$!ba;s/\n/%0A/g')
           echo "::error title=Go unit tests failed::${summary:-See the unit test log.}"
+      - name: Split cache rates PostgreSQL regression
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          container=$(docker run -d --rm -e POSTGRES_PASSWORD=test -p 127.0.0.1::5432 postgres:16-alpine)
+          trap 'docker rm -f "$container" >/dev/null' EXIT
+          for attempt in $(seq 1 60); do
+            if docker exec "$container" pg_isready -U postgres; then break; fi
+            sleep 1
+          done
+          port=$(docker port "$container" 5432/tcp | cut -d: -f2)
+          OPS_SLA_TEST_DSN="postgres://postgres:test@127.0.0.1:$port/postgres?sslmode=disable" go test -count=1 -run '^TestChannelMonitorV2SplitCachePostgres$' ./internal/repository
       - name: Integration tests
         working-directory: backend
         run: make test-integration

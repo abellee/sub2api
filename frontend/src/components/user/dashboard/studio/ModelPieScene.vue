@@ -4,30 +4,30 @@
       <StudioSceneBackdrop />
       <div class="stage-toolbar"><button v-if="total && !unavailable" type="button" class="reset-view" @click="resetView">{{ t('dashboard.studio.resetView') }}</button></div>
       <div ref="host" class="three-host" role="img" tabindex="0"
-        :aria-label="t('dashboard.studio.sceneLabel')" @keydown="onKeydown" />
+        :aria-label="sceneLabel || t('dashboard.studio.sceneLabel')" @keydown="onKeydown" />
       <div v-if="!total || unavailable" class="scene-empty">
         <span class="empty-orbit" aria-hidden="true"></span>
         <p>{{ unavailable ? t('dashboard.studio.noWebgl') : t('dashboard.noDataAvailable') }}</p>
       </div>
       <div v-else class="scene-caption" aria-live="polite">
-        <span>{{ active ? usageModelLabel(active.model.model, t) : t('dashboard.tokens') }}</span>
-        <strong>{{ formatTokensK(active ? active.model.total_tokens : total) }}</strong>
+        <span>{{ active ? usageModelLabel(active.model.model, t) : metricLabel }}</span>
+        <strong>{{ formatValue(active ? active.value : total) }}</strong>
         <small>{{ active ? `${(active.share * 100).toFixed(1)}%` : t('dashboard.studio.selectedRange') }}</small>
       </div>
       <p class="scene-hint">{{ t('dashboard.studio.sceneHint') }}</p>
     </div>
     <div class="model-details">
-      <div class="legend-heading"><span>{{ t('dashboard.model') }}</span><span>Token / %</span></div>
+      <div class="legend-heading"><span>{{ nameLabel || t('dashboard.model') }}</span><span>{{ metric === 'actual_cost' ? '$' : 'Token' }} / %</span></div>
       <div class="model-legend">
-        <button v-for="(slice, index) in slices" :key="slice.model.model" type="button"
+        <button v-for="(slice, index) in slices" :key="slice.model.id ?? slice.model.model" type="button"
           class="model-row" :class="{ 'is-selected': selected === index }"
           :aria-pressed="selected === index" @click="select(index)" @mouseenter="hovered = index" @mouseleave="hovered = null"
           @focus="hovered = index" @blur="hovered = null">
           <i :style="{ background: slice.color }" aria-hidden="true"></i>
           <span class="model-name" :title="usageModelLabel(slice.model.model, t)">{{ usageModelLabel(slice.model.model, t) }}</span>
-          <span class="model-amount">{{ formatTokensK(slice.model.total_tokens) }}<small>{{ (slice.share * 100).toFixed(1) }}%</small></span>
+          <span class="model-amount">{{ formatValue(slice.value) }}<small>{{ (slice.share * 100).toFixed(1) }}%</small></span>
         </button>
-        <p v-if="!slices.length" class="legend-empty">{{ t('dashboard.studio.modelsEmpty') }}</p>
+        <p v-if="!slices.length" class="legend-empty">{{ t(nameLabel ? 'dashboard.noDataAvailable' : 'dashboard.studio.modelsEmpty') }}</p>
       </div>
       <div class="model-facts" aria-live="polite">
         <span>{{ t('dashboard.requests') }}<b>{{ active ? formatNumberLocaleString(active.model.requests) : '-' }}</b></span>
@@ -46,19 +46,20 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { useTheme } from '@/composables/useTheme'
 import { usageModelLabel } from '@/utils/billingMode'
 import { formatTokensK, formatCostFixed, formatNumberLocaleString } from '@/utils/format'
-import type { ModelStat } from '@/types'
-import { createPieGeometry, modelSlices } from './modelPie'
+import { createPieGeometry, modelSlices, type PieStat } from './modelPie'
 import StudioSceneBackdrop from './StudioSceneBackdrop.vue'
 
-const props = defineProps<{ models: ModelStat[] }>()
+const props = withDefaults(defineProps<{ models: PieStat[]; metric?: 'tokens' | 'actual_cost'; nameLabel?: string; sceneLabel?: string }>(), { metric: 'tokens' })
 const { t } = useI18n()
 const { isDark } = useTheme()
 const host = ref<HTMLDivElement>()
 const unavailable = ref(false)
 const selected = ref<number | null>(null)
 const hovered = ref<number | null>(null)
-const slices = computed(() => modelSlices(props.models))
-const total = computed(() => slices.value.reduce((sum, slice) => sum + Math.max(0, slice.model.total_tokens || 0), 0))
+const slices = computed(() => modelSlices(props.models, props.metric === 'actual_cost' ? 'actual_cost' : 'total_tokens'))
+const total = computed(() => slices.value.reduce((sum, slice) => sum + slice.value, 0))
+const metricLabel = computed(() => t(props.metric === 'actual_cost' ? 'dashboard.actual' : 'dashboard.tokens'))
+const formatValue = (value: number) => props.metric === 'actual_cost' ? `$${formatCostFixed(value)}` : formatTokensK(value)
 const activeIndex = computed(() => hovered.value ?? selected.value)
 const active = computed(() => activeIndex.value === null ? null : slices.value[activeIndex.value])
 let renderer: WebGLRenderer | undefined

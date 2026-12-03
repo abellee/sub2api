@@ -115,7 +115,7 @@ vi.mock('vue-i18n', async () => {
   }
 })
 
-const simpleStub = { template: '<div><slot /></div>' }
+const simpleStub = { template: '<div><header><slot name="filters" /></header><slot /></div>' }
 const chartStub = { template: '<div />' }
 
 const usageLog = {
@@ -160,12 +160,10 @@ function mountUsageView() {
         DateRangePicker: true,
         Icon: true,
         UsageStatsCards: { name: 'UsageStatsCards', props: ['stats'], template: '<div />' },
-        UsageTable: { ...chartStub, props: ['columns'] },
+        UsageTable: { ...chartStub, props: ['columns', 'loading', 'skeletonRows'] },
         UserErrorRequestsTable: { name: 'UserErrorRequestsTable', props: ['rows', 'total', 'loading'], template: '<div />' },
-        ModelDistributionChart: chartStub,
-        GroupDistributionChart: chartStub,
-        EndpointDistributionChart: chartStub,
-        TokenUsageTrend: chartStub,
+        ModelPieScene: { name: 'ModelPieScene', props: ['models', 'metric', 'nameLabel'], template: '<div />' },
+        TokenTrendScene: chartStub,
       },
     },
   })
@@ -217,6 +215,25 @@ describe('user UsageView', () => {
     getAvailable.mockResolvedValue([{ id: 1, name: 'default' }])
   })
 
+  it('switches between three distributions without fetching again and keeps the selected metric', async () => {
+    getDashboardSnapshotV2.mockResolvedValueOnce({ trend: [], groups: [{ group_id: 7, group_name: 'Group seven', requests: 2, total_tokens: 100, cost: 1, actual_cost: 0.2 }] })
+    getStats.mockResolvedValueOnce({ total_requests: 2, endpoints: [{ endpoint: '/v1/responses', requests: 2, total_tokens: 100, cost: 1, actual_cost: 0.2 }] })
+    const wrapper = mountUsageView()
+    await flushPromises()
+    const pie = () => wrapper.getComponent({ name: 'ModelPieScene' })
+    expect(pie().props('models')[0].model).toBe('gpt-5.4')
+    const calls = getDashboardSnapshotV2.mock.calls.length
+    await wrapper.get('.distribution-metrics button:last-child').trigger('click')
+    await wrapper.get('#usage-distribution-tab-groups').trigger('click')
+    expect(pie().props()).toMatchObject({ metric: 'actual_cost', models: [{ id: 7, model: 'Group seven', total_tokens: 100, actual_cost: 0.2 }] })
+    await wrapper.get('#usage-distribution-tab-endpoints').trigger('click')
+    expect(pie().props('models')[0]).toMatchObject({ model: '/v1/responses', total_tokens: 100, actual_cost: 0.2 })
+    expect(getDashboardSnapshotV2).toHaveBeenCalledTimes(calls)
+    await wrapper.get('#usage-distribution-tab-endpoints').trigger('keydown', { key: 'ArrowRight' })
+    expect(wrapper.get('#usage-distribution-tab-models').attributes('aria-selected')).toBe('true')
+    wrapper.unmount()
+  })
+
   it('invalidates the summary when the key changes and recovers on refresh', async () => {
     const wrapper = mountUsageView()
     await flushPromises()
@@ -232,14 +249,46 @@ describe('user UsageView', () => {
     select.vm.$emit('change', 1)
     await flushPromises()
     expect(cards().exists()).toBe(false)
+    expect(wrapper.find('.usage-summary-loading').exists()).toBe(true)
 
     rejectStats(new Error('timeout'))
     await flushPromises()
     expect(wrapper.text()).toContain('usage.statsUnavailable')
+    expect(wrapper.find('.usage-summary-loading').exists()).toBe(false)
     getStats.mockResolvedValueOnce({ total_actual_cost: 0 })
     await wrapper.findAll('button').find((button) => button.text() === 'Refresh')!.trigger('click')
     await flushPromises()
     expect(cards().props('stats').total_actual_cost).toBe(0)
+    wrapper.unmount()
+  })
+
+  it('shows independent skeletons until each region has loaded', async () => {
+    let finishStats!: (value: Record<string, unknown>) => void
+    let finishFilters!: (value: Record<string, unknown>) => void
+    getStats.mockReturnValueOnce(new Promise(resolve => { finishStats = resolve }))
+    list.mockReturnValueOnce(new Promise(resolve => { finishFilters = resolve }))
+    getDashboardModels.mockReturnValueOnce(new Promise(() => {}))
+    query.mockReturnValueOnce(new Promise(() => {}))
+    const wrapper = mountUsageView()
+    await flushPromises()
+    expect(wrapper.findAll('.usage-summary-loading .card')).toHaveLength(4)
+    expect(wrapper.find('.usage-filter-loading').exists()).toBe(true)
+    expect(wrapper.find('.skeleton-model').exists()).toBe(true)
+    expect(wrapper.findComponent(UsageTable).props()).toMatchObject({ loading: true, skeletonRows: 20 })
+    expect(wrapper.get('.usage-records').attributes('aria-busy')).toBe('true')
+
+    finishStats({ total_requests: 1, total_actual_cost: .08 })
+    await flushPromises()
+    expect(wrapper.find('.usage-summary-loading').exists()).toBe(false)
+    expect(wrapper.findComponent({ name: 'UsageStatsCards' }).exists()).toBe(true)
+    expect(wrapper.find('.skeleton-model').exists()).toBe(true)
+    expect(wrapper.find('.usage-filter-loading').exists()).toBe(true)
+
+    finishFilters({ items: [], pages: 1 })
+    await flushPromises()
+    expect(wrapper.find('.usage-filter-loading').exists()).toBe(false)
+    expect(wrapper.findAllComponents(Select).length).toBeGreaterThan(1)
+    expect(wrapper.get('.usage-records').attributes('aria-busy')).toBe('true')
     wrapper.unmount()
   })
 
