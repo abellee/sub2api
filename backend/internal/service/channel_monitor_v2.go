@@ -112,6 +112,18 @@ type ChannelMonitorV2Metric struct {
 	UpstreamAttemptCount     *int64                  `json:"upstream_attempt_count,omitempty"`
 }
 
+type ChannelMonitorV2CacheClient struct {
+	RequestType     string  `json:"request_type"`
+	Client          string  `json:"client"`
+	RequestShare    float64 `json:"request_share"`
+	InputTokenShare float64 `json:"input_token_share"`
+}
+
+type ChannelMonitorV2CacheClients struct {
+	Coverage ChannelMonitorV2Coverage      `json:"coverage"`
+	Items    []ChannelMonitorV2CacheClient `json:"items"`
+}
+
 type ChannelMonitorV2Latency struct {
 	SampleCount int64    `json:"sample_count"`
 	P50Ms       *int64   `json:"p50_ms"`
@@ -304,6 +316,7 @@ type ChannelMonitorV2Repository interface {
 	GetSnapshot(ctx context.Context, filter ChannelMonitorV2Filter, config ChannelMonitorV2Config, includeAdmin bool) (*ChannelMonitorV2Snapshot, error)
 	GetModels(ctx context.Context, filter ChannelMonitorV2Filter, config ChannelMonitorV2Config, includeAdmin bool) (*ChannelMonitorV2List[ChannelMonitorV2ModelRow], error)
 	GetMatrix(ctx context.Context, filter ChannelMonitorV2Filter, config ChannelMonitorV2Config, groupBy ChannelMonitorV2GroupBy, includeAdmin bool) (*ChannelMonitorV2Matrix, error)
+	GetCacheClients(ctx context.Context, filter ChannelMonitorV2Filter, config ChannelMonitorV2Config) (*ChannelMonitorV2CacheClients, error)
 	// GetErrors loads category rates. When includeAdmin is false, implementations
 	// must omit error Details (no ops_error_logs sample scan) for privacy.
 	GetErrors(ctx context.Context, filter ChannelMonitorV2Filter, config ChannelMonitorV2Config, includeAdmin bool) (*ChannelMonitorV2List[ChannelMonitorV2ErrorRow], error)
@@ -499,6 +512,20 @@ func (s *ChannelMonitorV2Service) Snapshot(ctx context.Context, filter ChannelMo
 		redactChannelMonitorV2Snapshot(snap, s.hideThroughputForViewer(ctx, admin))
 	}
 	return snap, nil
+}
+
+func (s *ChannelMonitorV2Service) CacheClients(ctx context.Context, filter ChannelMonitorV2Filter) (*ChannelMonitorV2CacheClients, error) {
+	if len(filter.GroupIDs) != 1 || filter.GroupIDs[0] <= 0 {
+		return nil, errors.New("cache client distribution requires one group")
+	}
+	cfg, err := s.getEnabledConfig(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// Only scan a single indexed group when the distribution is opened.
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	return s.repo.GetCacheClients(ctx, filter, *cfg)
 }
 
 func (s *ChannelMonitorV2Service) Models(ctx context.Context, filter ChannelMonitorV2Filter, admin bool) (*ChannelMonitorV2List[ChannelMonitorV2ModelRow], error) {

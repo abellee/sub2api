@@ -18,6 +18,7 @@
         :cache-rate="card.cacheRate"
         :cache-metrics="card.metrics"
         :cache-thresholds="healthThresholds"
+        :show-cache-clients="Boolean(card.groupId && faceCoverage)"
         :status-heading="card.statusHeading"
         :status-label="card.statusLabel"
         :title="card.title"
@@ -29,6 +30,7 @@
         :buckets="card.buckets"
         :coverage="faceCoverage"
         :show-throughput="showThroughput"
+        @cache-clients="clientMode = $event"
       />
     </div>
     <StudioStatusFaces
@@ -38,23 +40,39 @@
       :thresholds="healthThresholds"
       :row-index="rowIndex"
     />
+    <StudioCacheClientsDialog
+      v-if="clientMode && card.groupId && faceCoverage"
+      :group-id="card.groupId"
+      :group-name="card.label"
+      :platform="card.sourcePlatform || card.platform || ''"
+      :range="clientRange"
+      :initial-mode="clientMode"
+      @close="clientMode = null"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
-import type { MonitorCoverage } from '@/api/channelMonitorV2'
+import { computed, ref } from 'vue'
+import type { MonitorCoverage, MonitorRange } from '@/api/channelMonitorV2'
 import StudioKpiCard from './StudioKpiCard.vue'
 import StudioStatusFaces from './StudioStatusFaces.vue'
+import StudioCacheClientsDialog from './StudioCacheClientsDialog.vue'
 import type { StudioGroupCard } from './useStudioGroupCards'
 import type { StudioThresholds } from './studioFormat'
 
-defineProps<{
+const props = defineProps<{
   card: StudioGroupCard
   faceCoverage: MonitorCoverage | null
   showThroughput: boolean
   healthThresholds: StudioThresholds | null
   rowIndex?: number
 }>()
+const clientMode = ref<'sync' | 'stream' | null>(null)
+const clientRange = computed<MonitorRange>(() => {
+  const seconds = props.faceCoverage?.bucket_seconds || 300
+  return seconds <= 300 ? '90m' : seconds <= 3600 ? '24h' : seconds <= 43200 ? '7d' : '30d'
+})
 </script>
 
 <style scoped>

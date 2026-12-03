@@ -36,6 +36,14 @@ const base = {
 }
 
 describe('StudioKpiCard', () => {
+  it('opens the client distribution for the chosen cache mode', async () => {
+    const cacheMetrics = { sync_cache_rate: .25, stream_cache_rate: .75 } as import('@/api/channelMonitorV2').MonitorMetric
+    const wrapper = mount(StudioKpiCard, { props: { ...base, cacheMetrics, showCacheClients: true } })
+    const buttons = wrapper.findAll('button[aria-label]')
+    expect(buttons).toHaveLength(2)
+    await buttons[1].trigger('click')
+    expect(wrapper.emitted('cache-clients')).toEqual([['stream']])
+  })
   it('shows independent cache rates, including zero and missing samples', async () => {
     const cacheMetrics = { sync_cache_rate: 0, stream_cache_rate: 0.875 } as import('@/api/channelMonitorV2').MonitorMetric
     const wrapper = mount(StudioKpiCard, { props: { ...base, cacheMetrics } })

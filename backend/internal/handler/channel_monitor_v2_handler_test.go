@@ -29,6 +29,26 @@ func TestChannelMonitorV2QueryListSupportsRepeatedAndCommaValues(t *testing.T) {
 	require.Equal(t, []string{"openai", "grok", "anthropic"}, queryList(c, "platform"))
 }
 
+func TestChannelMonitorV2CacheClientsRejectsWideQueries(t *testing.T) {
+	for _, query := range []string{"", "group_id=1,2", "group_id=-1", "group_id=2&model=test", "group_id=2&range=invalid"} {
+		recorder := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(recorder)
+		c.Request = httptest.NewRequest(http.MethodGet, "/channel-monitor-v2/cache-clients?"+query, nil)
+		h := NewChannelMonitorV2Handler(service.NewChannelMonitorV2Service(nil), nil)
+		h.CacheClients(c)
+		require.Equal(t, http.StatusBadRequest, recorder.Code, query)
+	}
+}
+
+func TestChannelMonitorV2CacheClientsRequiresViewerScope(t *testing.T) {
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	c.Request = httptest.NewRequest(http.MethodGet, "/channel-monitor-v2/cache-clients?group_id=2", nil)
+	h := NewChannelMonitorV2Handler(service.NewChannelMonitorV2Service(nil), &service.APIKeyService{})
+	h.CacheClients(c)
+	require.Equal(t, http.StatusUnauthorized, recorder.Code)
+}
+
 func TestChannelMonitorV2GroupByQueryDefaultsAndRejectsInvalid(t *testing.T) {
 	groupBy, err := service.ParseChannelMonitorV2GroupBy("")
 	require.NoError(t, err)

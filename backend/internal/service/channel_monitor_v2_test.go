@@ -76,6 +76,9 @@ func (s *channelMonitorV2RepoStub) GetErrors(_ context.Context, _ ChannelMonitor
 func (s *channelMonitorV2RepoStub) GetUsers(context.Context, ChannelMonitorV2Filter, ChannelMonitorV2Config, bool) (*ChannelMonitorV2List[ChannelMonitorV2UserRow], error) {
 	return s.users, nil
 }
+func (s *channelMonitorV2RepoStub) GetCacheClients(context.Context, ChannelMonitorV2Filter, ChannelMonitorV2Config) (*ChannelMonitorV2CacheClients, error) {
+	return &ChannelMonitorV2CacheClients{Items: []ChannelMonitorV2CacheClient{}}, nil
+}
 func (s *channelMonitorV2RepoStub) RecomputeRange(context.Context, time.Time, time.Time) error {
 	return nil
 }

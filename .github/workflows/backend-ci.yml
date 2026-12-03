@@ -93,7 +93,7 @@ jobs:
             sleep 1
           done
           port=$(docker port "$container" 5432/tcp | cut -d: -f2)
-          OPS_SLA_TEST_DSN="postgres://postgres:test@127.0.0.1:$port/postgres?sslmode=disable" go test -count=1 -run '^TestChannelMonitorV2SplitCachePostgres$' ./internal/repository
+          OPS_SLA_TEST_DSN="postgres://postgres:test@127.0.0.1:$port/postgres?sslmode=disable" go test -count=1 -run '^TestChannelMonitorV2(SplitCache|CacheClients)Postgres$' ./internal/repository
       - name: Integration tests
         working-directory: backend
         run: make test-integration

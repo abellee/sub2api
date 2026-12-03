@@ -63,6 +63,13 @@
           <dt class="studio-kpi-metric-label text-[10px] font-semibold text-gray-400">{{ mode.label }}</dt>
           <dd class="mt-0.5 text-[13px] font-semibold tabular-nums leading-tight" :class="metricTextClass(cacheTone(mode.rate, cacheThresholds))">
             {{ formatStudioSplitCacheRate(mode.rate) }}
+            <button
+              v-if="showCacheClients"
+              type="button"
+              class="ml-1 rounded px-1 text-[10px] font-medium text-gray-500 underline decoration-dotted underline-offset-2 hover:text-primary-500 focus-visible:outline focus-visible:outline-2 dark:text-dark-300"
+              :aria-label="`${mode.label} · ${t('channelMonitorV2.cacheClients.title')}`"
+              @click="emit('cache-clients', mode.key)"
+            >{{ t('channelMonitorV2.cacheClients.entry') }}</button>
           </dd>
         </div>
       </div>
@@ -110,6 +117,7 @@ const props = withDefaults(
     cacheRate: string
     cacheMetrics?: MonitorMetric
     cacheThresholds?: StudioThresholds | null
+    showCacheClients?: boolean
     statusHeading: string
     statusLabel: string
     state?: StudioTone
@@ -134,10 +142,11 @@ const props = withDefaults(
 )
 
 const { t } = useI18n()
+const emit = defineEmits<{ 'cache-clients': [mode: 'sync' | 'stream'] }>()
 const cacheModes = computed(() => [
   { key: 'sync', label: t('channelMonitorV2.metrics.syncCacheRate'), rate: props.cacheMetrics?.sync_cache_rate },
   { key: 'stream', label: t('channelMonitorV2.metrics.streamCacheRate'), rate: props.cacheMetrics?.stream_cache_rate },
-])
+] as const)
 
 const brandColor = computed(() => studioBrandFill(props.platform))
 const inkBrand = computed(() => studioBrandIsInk(props.platform))

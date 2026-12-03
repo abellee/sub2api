@@ -178,6 +178,18 @@ export interface MonitorMatrixResponse {
   items: MonitorMatrixRow[]
 }
 
+export interface MonitorCacheClient {
+  request_type: 'sync' | 'stream'
+  client: string
+  request_share: number
+  input_token_share: number
+}
+
+export interface MonitorCacheClients {
+  coverage: MonitorCoverage
+  items: MonitorCacheClient[]
+}
+
 export interface MonitorDimensions {
   platforms: Array<{ value: string; label: string; request_count: number }>
   groups: Array<{ id: number; name: string; platform?: string; request_count: number }>
@@ -251,6 +263,10 @@ export async function getSnapshot(filter: MonitorFilter, admin = false, signal?:
 }
 export async function getMatrix(filter: MonitorFilter, groupBy: MonitorMatrixGroupBy, admin = false, signal?: AbortSignal) {
   const { data } = await apiClient.get<MonitorMatrixResponse>(`${base(admin)}/matrix`, requestConfig(filter, signal, { group_by: groupBy }))
+  return data
+}
+export async function getCacheClients(filter: MonitorFilter, admin = false, signal?: AbortSignal) {
+  const { data } = await apiClient.get<MonitorCacheClients>(`${base(admin)}/cache-clients`, requestConfig(filter, signal))
   return data
 }
 export async function getModels(filter: MonitorFilter, admin = false, signal?: AbortSignal) {

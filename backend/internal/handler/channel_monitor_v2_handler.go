@@ -99,6 +99,26 @@ func (h *ChannelMonitorV2Handler) AdminMatrix(c *gin.Context)   { h.matrix(c, tr
 func (h *ChannelMonitorV2Handler) Users(c *gin.Context)         { h.users(c, false) }
 func (h *ChannelMonitorV2Handler) AdminUsers(c *gin.Context)    { h.users(c, true) }
 
+func (h *ChannelMonitorV2Handler) CacheClients(c *gin.Context) {
+	filter, ok := h.parseFilter(c)
+	if !ok {
+		return
+	}
+	if len(filter.GroupIDs) != 1 || len(filter.Models) > 0 {
+		response.BadRequest(c, "exactly one group_id and no model filter are required")
+		return
+	}
+	if !h.scopeFilter(c, &filter, channelMonitorV2IsAdmin(c)) {
+		return
+	}
+	result, err := h.service.CacheClients(c.Request.Context(), filter)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, result)
+}
+
 func (h *ChannelMonitorV2Handler) snapshot(c *gin.Context, admin bool) {
 	filter, ok := h.parseFilter(c)
 	if !ok {

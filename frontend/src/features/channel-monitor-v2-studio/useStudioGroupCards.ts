@@ -44,6 +44,7 @@ export type StudioGroupCard = {
   groupId?: number | null
   label: string
   platform: ReturnType<typeof studioPlatform>
+  sourcePlatform?: string
   brandLabel: string
   rateLabel: string
   successLabel: string
@@ -129,6 +130,7 @@ export function useStudioGroupCards(options: {
         groupId: row.group_id,
         label: groupTitle(row),
         platform: studioPlatform(row.platform),
+        sourcePlatform: row.platform,
         brandLabel: studioPlatformLabel(row.platform),
         rateLabel: formatStudioMultiplier(rate, t('channelMonitorV2.studio.groups.userRate', { n: formatStudioRateNumber(rate) })),
         successLabel: t('channelMonitorV2.metrics.successRate'),
