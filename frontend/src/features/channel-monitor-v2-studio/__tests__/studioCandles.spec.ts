@@ -49,4 +49,15 @@ describe('3D candle tracks', () => {
     expect(validStudioCandle({ ...candle, close: NaN })).toBe(false)
     expect(validStudioCandle(undefined)).toBe(false)
   })
+  it('displays real legacy summary scores without fabricating OHLC or turning no data into zero', () => {
+    const card = { key: 'group2', groupId: 2, platform: 'openai', buckets: [
+      { bucket_start: coverage.requested_start, metrics: {}, health: { score: 88 } },
+      { bucket_start: '2026-12-04T00:05:00Z', metrics: {}, health: { score: 0 } },
+    ] } as unknown as StudioGroupCard
+    const [track] = studioCandleTracks([card], coverage)
+    expect(track.slots.map(slot => slot.summaryScore)).toEqual([88, 0])
+    expect(track.slots.every(slot => slot.candle === null)).toBe(true)
+    const [missing] = studioCandleTracks([{ ...card, buckets: [] }], coverage)
+    expect(missing.slots.every(slot => slot.summaryScore === null)).toBe(true)
+  })
 })

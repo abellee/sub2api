@@ -18,6 +18,22 @@ const card = (id: number): StudioGroupCard => ({
   }],
 } as unknown as StudioGroupCard)
 describe('3D channel scene', () => {
+  it('colors available success and latency by their thresholds even when overall samples are low', async () => {
+    const data = card(2)
+    data.buckets[0].health.overall = 'unknown'
+    data.buckets[0].metrics.success_rate = .94
+    data.buckets[0].metrics.error_rate = .06
+    data.buckets[0].metrics.ttft.p50_ms = 15000
+    const wrapper = mount(StudioCandleScene, { props: { cards: [data], coverage, loading: false, range: '90m', thresholds: { warning_error_rate: .05, critical_error_rate: .2, warning_ttft_ms: 10000, critical_ttft_ms: 20000 } } })
+    await wrapper.get('.candle-host').trigger('keydown', { key: 'Home' })
+    const numbers = wrapper.findAll('.candle-details dd')
+    expect(numbers[0].text()).toBe('94.0%')
+    expect(numbers[0].classes().join(' ')).toContain('amber')
+    expect(numbers[1].text()).toBe('15.0s')
+    expect(numbers[1].classes().join(' ')).toContain('amber')
+    expect(wrapper.find('.candle-tracks .plot-client-details').exists()).toBe(false)
+    expect(wrapper.find('.candle-stage .plot-client-details').exists()).toBe(true)
+  })
   it('only selects hovered group names and removes client details after leaving', async () => {
     vi.useFakeTimers()
     const wrapper = mount(StudioCandleScene, { props: { cards: [card(9), card(2)], coverage, loading: false, range: '90m' } })

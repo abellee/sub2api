@@ -3,13 +3,20 @@
     <div class="client-panel-heading"><strong>{{ group.label }}</strong><span>{{ t('channelMonitorV2.cacheClients.title') }}</span></div>
     <div v-if="loading" class="client-panel-skeleton" role="status" aria-busy="true" :aria-label="t('common.loading')"><Skeleton v-for="row in 3" :key="row" :height="32" /></div>
     <div v-else-if="failed" class="client-panel-empty" role="alert"><p>{{ t('channelMonitorV2.cacheClients.failed') }}</p><button type="button" @click="load">{{ t('channelMonitorV2.cacheClients.retry') }}</button></div>
-    <table v-else-if="clients.length" class="client-rates-table">
-      <thead><tr><th>{{ t('channelMonitorV2.cacheClients.client') }}</th><th>{{ t('channelMonitorV2.metrics.syncCacheRate') }}</th><th>{{ t('channelMonitorV2.metrics.streamCacheRate') }}</th></tr></thead>
-      <tbody><tr v-for="client in clients" :key="client.name">
-        <th>{{ clientLabel(client.name) }}</th>
-        <td v-for="mode in modes" :key="mode"><strong :class="metricTextClass(cacheTone(client[mode]?.cache_rate, thresholds))">{{ formatStudioSplitCacheRate(client[mode]?.cache_rate) }}</strong><small v-if="client[mode]">{{ t('channelMonitorV2.cacheClients.requestShare') }} {{ formatStudioSplitCacheRate(client[mode]?.request_share) }}</small></td>
-      </tr></tbody>
-    </table>
+    <div v-else-if="clients.length" class="client-rates-chart" role="list" :aria-label="t('channelMonitorV2.cacheClients.title')">
+      <div v-for="client in clients" :key="client.name" class="client-rate-group" role="listitem">
+        <div class="client-bars">
+          <div v-for="mode in modes" :key="mode" class="client-bar-column" :title="client[mode] ? `${t('channelMonitorV2.cacheClients.requestShare')} ${formatStudioSplitCacheRate(client[mode]?.request_share)}` : ''">
+            <div class="client-bar-plot" role="img" :aria-label="`${clientLabel(client.name)} · ${t(mode === 'sync' ? 'channelMonitorV2.metrics.syncCacheRate' : 'channelMonitorV2.metrics.streamCacheRate')} ${formatStudioSplitCacheRate(client[mode]?.cache_rate)}`">
+              <div class="client-rate-bar" :class="`tone-${cacheTone(client[mode]?.cache_rate, thresholds)}`" :style="{ height: barPercent(client[mode]?.cache_rate) + '%' }"></div>
+              <strong :class="metricTextClass(cacheTone(client[mode]?.cache_rate, thresholds))" :style="{ bottom: `calc(${barPercent(client[mode]?.cache_rate)}% + 4px)` }">{{ formatStudioSplitCacheRate(client[mode]?.cache_rate) }}</strong>
+            </div>
+            <small>{{ t(mode === 'sync' ? 'channelMonitorV2.cacheClients.sync' : 'channelMonitorV2.cacheClients.stream') }}</small>
+          </div>
+        </div>
+        <span class="client-bar-name">{{ clientLabel(client.name) }}</span>
+      </div>
+    </div>
     <p v-else class="client-panel-empty">{{ t('channelMonitorV2.cacheClients.empty') }}</p>
     <p v-if="data?.coverage.coverage_complete === false" class="client-panel-note">{{ t('channelMonitorV2.cacheClients.partial') }}</p>
   </section>
@@ -28,6 +35,7 @@ const props = defineProps<{ group: StudioGroupCard | null; range: MonitorRange; 
 const { t } = useI18n()
 const auth = useAuthStore()
 const modes = ['sync', 'stream'] as const
+const barPercent = (rate?: number) => rate != null && Number.isFinite(rate) ? Math.min(100, Math.max(0, rate * 100)) : 0
 const data = ref<MonitorCacheClients | null>(null)
 const loading = ref(false)
 const failed = ref(false)
@@ -73,5 +81,5 @@ onBeforeUnmount(cancel)
 </script>
 
 <style scoped>
-.cache-clients-panel{padding:16px 6px 8px;color:var(--scene-ink);min-width:0}.client-panel-heading{display:grid;gap:5px;margin-bottom:12px;font-size:11px}.client-panel-heading strong{font-size:12px;overflow-wrap:anywhere}.client-panel-heading span{color:var(--scene-muted);font-weight:400}.client-panel-skeleton{display:grid;gap:10px}.client-rates-table{width:100%;font-size:10px;table-layout:fixed}.client-rates-table th{text-align:left;font-weight:500;overflow-wrap:anywhere}.client-rates-table thead th{padding-bottom:8px;color:var(--scene-muted);font-size:9px}.client-rates-table th:first-child{width:28%}.client-rates-table th:not(:first-child),.client-rates-table td{text-align:right}.client-rates-table td,.client-rates-table tbody th{padding:9px 0;vertical-align:top}.client-rates-table strong{display:block;font-size:14px;font-weight:600;font-variant-numeric:tabular-nums}.client-rates-table small{display:block;margin-top:3px;font-size:8px;color:var(--scene-muted);font-variant-numeric:tabular-nums}.client-panel-empty,.client-panel-note{padding:10px 0;font-size:10px;line-height:1.7;color:var(--scene-muted)}.client-panel-empty button{margin-top:6px;color:#4d7bfa}.client-panel-note{color:#c89035}
+.cache-clients-panel{padding:14px 16px 10px;color:var(--scene-ink);min-width:0;border-radius:14px;background:color-mix(in srgb,var(--scene-bg) 90%,transparent);backdrop-filter:blur(16px)}.client-panel-heading{display:flex;align-items:baseline;gap:10px;margin-bottom:10px;font-size:10px}.client-panel-heading strong{font-size:11px;overflow-wrap:anywhere}.client-panel-heading span{color:var(--scene-muted);font-weight:400;white-space:nowrap}.client-panel-skeleton{display:grid;gap:10px}.client-rates-chart{display:flex;align-items:flex-end;gap:18px;overflow-x:auto;overflow-y:hidden;padding-top:24px;scrollbar-width:thin;scrollbar-color:#8797b555 transparent}.client-rate-group{flex:1 0 102px;min-width:102px;text-align:center}.client-bars{display:flex;justify-content:center;gap:12px}.client-bar-column{width:39px;flex:none}.client-bar-plot{height:84px;position:relative}.client-rate-bar{position:absolute;bottom:0;left:8px;right:8px;border-radius:4px 4px 0 0}.tone-healthy{background:#22d3ee}.tone-warning{background:#fbbf24}.tone-critical{background:#f87171}.tone-unknown{background:#94a3b8}.client-bar-plot strong{position:absolute;left:50%;transform:translateX(-50%);font-size:11px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}.client-bar-column small{display:block;margin-top:5px;font-size:9px;color:var(--scene-muted)}.client-bar-name{display:block;margin:8px 0 3px;font-size:10px;font-weight:500;overflow-wrap:anywhere}.client-panel-empty,.client-panel-note{padding:10px 0;font-size:10px;line-height:1.7;color:var(--scene-muted)}.client-panel-empty button{margin-top:6px;color:#4d7bfa}.client-panel-note{padding-bottom:0;color:#c89035}
 </style>

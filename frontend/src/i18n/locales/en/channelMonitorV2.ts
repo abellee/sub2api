@@ -3,6 +3,7 @@ export default {
   channelMonitorV2: {
     title: 'Channel Monitor',
     candles: {
+      summaryPoints: 'Dots show interval summary scores',
       title: 'Channel status 3D candlesticks', tracks: 'Group tracks', scoreAxis: 'Estimated health · 0–100',
       isolate: 'Selected only', fullscreen: 'Fullscreen', exitFullscreen: 'Exit fullscreen',
       hint: 'Hover anywhere in a row to highlight · Click to select a group · Drag to rotate · Scroll to zoom · Right-drag to pan',
@@ -30,6 +31,7 @@ export default {
     loadFailed: 'Failed to load channel monitor',
     detailLoadFailed: 'Failed to load channel monitor details',
     cacheClients: {
+      sync: 'Sync', stream: 'Stream',
       title: 'Client distribution',
       entry: 'Clients',
       partial: 'History is still being filled. These shares reflect the covered interval only.',

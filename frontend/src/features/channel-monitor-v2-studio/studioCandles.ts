@@ -66,6 +66,7 @@ export function studioCandleTracks(cards: StudioGroupCard[], coverage: MonitorCo
         start: slot.start,
         bucket: slot.bucket as MonitorMatrixBucket | undefined,
         candle: validStudioCandle(slot.bucket?.candle) ? slot.bucket.candle : null,
+        summaryScore: slot.bucket?.health?.score != null && Number.isFinite(slot.bucket.health.score) && slot.bucket.health.score >= 0 && slot.bucket.health.score <= 100 ? slot.bucket.health.score : null,
       })),
     }))
 }

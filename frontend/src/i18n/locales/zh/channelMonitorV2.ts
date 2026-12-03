@@ -3,6 +3,7 @@ export default {
   channelMonitorV2: {
     title: '渠道监控',
     candles: {
+      summaryPoints: '圆点为区间汇总分',
       title: '渠道状态 3D K 线', tracks: '分组轨道', scoreAxis: '参考健康分 · 0–100',
       isolate: '仅看选中', fullscreen: '全屏', exitFullscreen: '退出全屏',
       hint: '悬停整行突显 · 点击分组选中 · 拖动旋转 · 滚轮缩放 · 右键平移',
@@ -30,6 +31,7 @@ export default {
     loadFailed: '渠道监控加载失败',
     detailLoadFailed: '渠道监控明细加载失败',
     cacheClients: {
+      sync: '同步', stream: '流式',
       title: '客户端分布',
       entry: '客户端',
       partial: '历史数据仍在补齐，以下占比仅反映已覆盖的时间。',
