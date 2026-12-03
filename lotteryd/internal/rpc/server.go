@@ -49,7 +49,7 @@ func NewGRPCServer(st *store.Store, token string) *grpc.Server {
 
 func (s *Server) authInterceptor() grpc.UnaryServerInterceptor {
 	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
-		if info.FullMethod == eventrpc.Method && s.token == "" {
+		if (info.FullMethod == eventrpc.Method || info.FullMethod == eventrpc.ScopeMethod) && s.token == "" {
 			return nil, status.Error(codes.Unavailable, "event receiver requires an internal token")
 		}
 		if s.token != "" {
@@ -67,6 +67,10 @@ func (s *Server) ReceiveEvent(ctx context.Context, e events.Event) error {
 		return status.Error(codes.InvalidArgument, err.Error())
 	}
 	return nil
+}
+
+func (s *Server) GetEventScope(ctx context.Context) (events.Scope, error) {
+	return s.st.GetEventScope(ctx)
 }
 
 func join(vals []string) string {

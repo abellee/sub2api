@@ -39,8 +39,10 @@ export interface EventRule {
   ends_at: string
   total_triggered: number
 }
+export interface EventScope { mode: 'all' | 'users'; user_ids: number[] }
 export interface EventSettings {
   enabled: boolean
+  scope: EventScope
   settlement_disabled: boolean
   pending: number
   failed: number
@@ -83,6 +85,9 @@ export function fetchEventSettings(): Promise<EventSettings> {
 }
 export function saveEventSettings(enabled: boolean): Promise<EventSettings> {
   return unwrap(client.http.put('/v1/admin/events/settings', { enabled }))
+}
+export function saveEventScope(scope: EventScope): Promise<EventSettings> {
+  return unwrap(client.http.put('/v1/admin/events/settings', { scope }))
 }
 export function fetchEventLogs(executions: boolean, eventType: string, status: string, page: number): Promise<EventLogPage> {
   return unwrap(client.http.get(`/v1/admin/events/${executions ? 'executions' : 'logs'}`, {

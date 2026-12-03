@@ -75,6 +75,9 @@ export default {
       loadError: '签到暂时无法使用，请稍后重试。', claimError: '暂未确认签到结果，请重试；重复点击不会重复领取。',
     },
     events: {
+      enableScope: '启用范围', allUsers: '全部用户', selectedUsers: '指定用户',
+      scopeHint: '仅发送范围内用户的事件。指定用户列表为空时，任何用户都不会启用。保存后约 1 秒内生效。',
+      scopeLimit: '最多添加 1000 个用户。',
       title: '事件配置', description: '在事件下添加多个独立触发，配置概率、次数和奖励。业务只发送事件，奖励由积分服务处理。',
       addTrigger: '添加触发', editTrigger: '编辑触发', trigger: '触发规则', triggerName: '触发名称', event: '事件',
       group: '事件分类', allEvents: '全部事件', allGroups: '全部分类', search: '搜索事件名称或编号',

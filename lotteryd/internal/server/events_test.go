@@ -5,6 +5,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestEventManagementRequiresAdministrator(t *testing.T) {
@@ -37,4 +39,27 @@ func TestEventCatalogIsAvailableToAdministratorWithoutRewardExecution(t *testing
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "billing.completed") || !strings.Contains(w.Body.String(), "shop.redeemed") {
 		t.Fatalf("catalog unavailable: %d", w.Code)
 	}
+}
+
+func TestEventScopeSettingsDoNotChangeRewardSwitch(t *testing.T) {
+	e := newTestEnv(t)
+	defer e.srv.Close()
+	token := signJWT(e.secret, 2, "admin")
+	path := "/v1/admin/events/settings"
+	data := mustJSON(t, e.req(t, "GET", path, token, nil))
+	require.Equal(t, "all", data["scope"].(map[string]any)["mode"])
+	mustJSON(t, e.req(t, "PUT", path, token, map[string]any{"enabled": false}))
+	data = mustJSON(t, e.req(t, "PUT", path, token, map[string]any{"scope": map[string]any{"mode": "users", "user_ids": []int64{2}}}))
+	require.Equal(t, false, data["enabled"])
+	require.Equal(t, []any{float64(2)}, data["scope"].(map[string]any)["user_ids"])
+	data = mustJSON(t, e.req(t, "PUT", path, token, map[string]any{"enabled": true}))
+	require.Equal(t, "users", data["scope"].(map[string]any)["mode"])
+	require.Equal(t, []any{float64(2)}, data["scope"].(map[string]any)["user_ids"])
+	for _, scope := range []map[string]any{{"mode": "invalid"}, {"mode": "users", "user_ids": []int64{0}}, {"mode": "users", "user_ids": []string{"2"}}} {
+		resp := e.req(t, "PUT", path, token, map[string]any{"scope": scope})
+		require.Equal(t, 400, resp.StatusCode)
+		resp.Body.Close()
+	}
+	data = mustJSON(t, e.req(t, "GET", path, token, nil))
+	require.Equal(t, []any{float64(2)}, data["scope"].(map[string]any)["user_ids"])
 }

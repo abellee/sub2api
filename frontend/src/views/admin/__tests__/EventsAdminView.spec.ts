@@ -5,11 +5,13 @@ import { blankEventRule, type EventRule } from '@/api/events'
 
 const api = vi.hoisted(() => ({
   fetchEventCatalog: vi.fn(), fetchEventRules: vi.fn(), fetchEventSettings: vi.fn(), fetchEventLogs: vi.fn(),
-  saveEventRule: vi.fn(), disableEventRule: vi.fn(), saveEventSettings: vi.fn(), fetchManagedItems: vi.fn(),
+  saveEventRule: vi.fn(), disableEventRule: vi.fn(), saveEventSettings: vi.fn(), saveEventScope: vi.fn(), fetchManagedItems: vi.fn(),
+  searchUsers: vi.fn(), getUserById: vi.fn(),
   showError: vi.fn(), showSuccess: vi.fn()
 }))
 vi.mock('@/api/events', async () => ({ ...await vi.importActual('@/api/events'), ...api }))
 vi.mock('@/api/pointsShop', () => ({ fetchManagedItems: api.fetchManagedItems }))
+vi.mock('@/api/admin', () => ({ adminAPI: { usage: { searchUsers: api.searchUsers }, users: { getById: api.getUserById } } }))
 vi.mock('@/stores', () => ({ useAppStore: () => api }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key, te: () => false }) }))
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot /></main>' } }))
@@ -28,7 +30,10 @@ beforeEach(() => {
   ])
   api.fetchEventRules.mockResolvedValue([first(), second()])
   api.fetchManagedItems.mockResolvedValue([{ id: 5, name: 'Gift', effect: { kind: 'grant_points', points: 10 } }])
-  api.fetchEventSettings.mockResolvedValue({ enabled: true, settlement_disabled: false, pending: 0, processed: 2, failed: 0 })
+  api.fetchEventSettings.mockResolvedValue({ enabled: true, scope: { mode: 'all', user_ids: [] }, settlement_disabled: false, pending: 0, processed: 2, failed: 0 })
+  api.saveEventScope.mockImplementation(async scope => ({ enabled: true, scope, settlement_disabled: false, pending: 0, processed: 2, failed: 0 }))
+  api.getUserById.mockResolvedValue({ id: 2, email: 'user2@example.com' })
+  api.searchUsers.mockResolvedValue([{ id: 2, email: 'user2@example.com' }])
   api.fetchEventLogs.mockResolvedValue({ items: [], total: 0, page: 1, page_size: 20 })
   api.saveEventRule.mockImplementation(async (rule: EventRule) => ({ ...rule, id: rule.id || 3, total_triggered: rule.total_triggered || 0 }))
 })
@@ -36,7 +41,7 @@ beforeEach(() => {
 it('creates another independent trigger disabled by default and converts percentage precisely', async () => {
   const wrapper = render(); await flushPromises()
   expect(wrapper.findAll('article')).toHaveLength(2)
-  await wrapper.get('main > div > div button').trigger('click')
+  await wrapper.findAll('button').find(button => button.text() === 'common.events.addTrigger')!.trigger('click')
   expect((wrapper.get('form input[type="checkbox"]').element as HTMLInputElement).checked).toBe(false)
   expect(wrapper.get('form select').findAll('option').map(option => option.attributes('value'))).toEqual(['billing.completed'])
   await wrapper.get('form input[maxlength="100"]').setValue('Third trigger')
@@ -62,7 +67,7 @@ it('edits only the selected trigger and keeps the other triggers', async () => {
 
 it('blocks invalid probabilities and requires values for added conditions', async () => {
   const wrapper = render(); await flushPromises()
-  await wrapper.get('main > div > div button').trigger('click')
+  await wrapper.findAll('button').find(button => button.text() === 'common.events.addTrigger')!.trigger('click')
   await wrapper.get('form input[maxlength="100"]').setValue('Conditional')
   for (const invalid of ['-1', '100.1']) {
     await wrapper.get('form input[step="0.0001"]').setValue(invalid)
@@ -99,4 +104,46 @@ it('does not permit configuration when loading fails and preserves the retry pat
   expect(api.saveEventRule).not.toHaveBeenCalled()
   await wrapper.get('[role="alert"] button').trigger('click'); await flushPromises()
   expect(wrapper.findAll('article')).toHaveLength(2)
+})
+
+it('searches and adds a user, persists scope and restores it when reopened', async () => {
+  vi.useFakeTimers()
+  try {
+    const wrapper = render(); await flushPromises()
+    const open = () => wrapper.findAll('button').find(button => button.text() === 'common.events.enableScope')!.trigger('click')
+    await open()
+    expect((wrapper.get('input[value="all"]').element as HTMLInputElement).checked).toBe(true)
+    await wrapper.get('input[value="users"]').setValue()
+    await wrapper.get('input[autocomplete="off"]').setValue('user2')
+    await vi.advanceTimersByTimeAsync(300); await flushPromises()
+    expect(api.searchUsers).toHaveBeenCalledWith('user2')
+    await wrapper.findAll('button').find(button => button.text().includes('user2@example.com'))!.trigger('click')
+    expect(wrapper.text()).toContain('#2')
+    await wrapper.get('form').trigger('submit'); await flushPromises()
+    expect(api.saveEventScope).toHaveBeenCalledWith({ mode: 'users', user_ids: [2] })
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    await open(); await flushPromises()
+    expect((wrapper.get('input[value="users"]').element as HTMLInputElement).checked).toBe(true)
+    expect(wrapper.text()).toContain('user2@example.com')
+    await wrapper.get('input[value="all"]').setValue()
+    await wrapper.get('form').trigger('submit'); await flushPromises()
+    expect(api.saveEventScope).toHaveBeenLastCalledWith({ mode: 'all', user_ids: [] })
+    expect(api.saveEventSettings).not.toHaveBeenCalled()
+  } finally { vi.useRealTimers() }
+})
+
+it('keeps scope edits after save failure and discards unsaved changes on cancel', async () => {
+  const wrapper = render(); await flushPromises()
+  const open = () => wrapper.findAll('button').find(button => button.text() === 'common.events.enableScope')!.trigger('click')
+  await open()
+  await wrapper.get('input[value="users"]').setValue()
+  api.saveEventScope.mockRejectedValueOnce(new Error('save failed'))
+  await wrapper.get('form').trigger('submit'); await flushPromises()
+  expect(api.saveEventScope).toHaveBeenCalledWith({ mode: 'users', user_ids: [] })
+  expect(api.showError).toHaveBeenCalledWith('save failed')
+  expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
+  expect((wrapper.get('input[value="users"]').element as HTMLInputElement).checked).toBe(true)
+  await wrapper.findAll('form button').find(button => button.text() === 'common.cancel')!.trigger('click')
+  await open()
+  expect((wrapper.get('input[value="all"]').element as HTMLInputElement).checked).toBe(true)
 })

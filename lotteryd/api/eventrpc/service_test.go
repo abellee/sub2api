@@ -22,6 +22,14 @@ type fakeEventReceiver struct {
 	mu     sync.Mutex
 	events []events.Event
 	err    error
+	scope  *events.Scope
+}
+
+func (receiver *fakeEventReceiver) GetEventScope(context.Context) (events.Scope, error) {
+	if receiver.scope != nil {
+		return *receiver.scope, nil
+	}
+	return events.AllUsersScope(), nil
 }
 
 func (receiver *fakeEventReceiver) ReceiveEvent(_ context.Context, event events.Event) error {
@@ -92,5 +100,21 @@ func TestEventRPCRejectsPayloadOver64KiBBeforeCallingReceiver(t *testing.T) {
 	defer receiver.mu.Unlock()
 	if len(receiver.events) != 0 {
 		t.Fatal("oversized payload reached receiver")
+	}
+}
+
+func TestScopedSenderOnlyEmitsSelectedUsers(t *testing.T) {
+	receiver := &fakeEventReceiver{scope: &events.Scope{Mode: "users", UserIDs: []int64{2}}}
+	connection := eventRPCConnection(t, receiver)
+	var sender eventrpc.Sender
+	for _, id := range []int64{0, 3, 2} {
+		if err := sender.Send(context.Background(), connection, events.Event{UserID: id, Data: map[string]string{"user_id": "2"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	receiver.mu.Lock()
+	defer receiver.mu.Unlock()
+	if len(receiver.events) != 1 || receiver.events[0].UserID != 2 {
+		t.Fatalf("out-of-scope events reached receiver: %+v", receiver.events)
 	}
 }

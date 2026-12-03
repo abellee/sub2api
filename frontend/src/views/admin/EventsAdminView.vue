@@ -3,11 +3,12 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
+import UserSelector from './settings/OpenAIFastPolicyUserSelector.vue'
 import { useAppStore } from '@/stores'
 import {
   blankEventRule, disableEventRule, fetchEventCatalog, fetchEventLogs, fetchEventRules,
-  fetchEventSettings, saveEventRule, saveEventSettings,
-  type EventDefinition, type EventLog, type EventRule, type EventSettings, type EventCondition
+  fetchEventSettings, saveEventRule, saveEventSettings, saveEventScope,
+  type EventDefinition, type EventLog, type EventRule, type EventSettings, type EventCondition, type EventScope
 } from '@/api/events'
 import { fetchManagedItems, type ManagedItem } from '@/api/pointsShop'
 
@@ -17,6 +18,8 @@ const catalog = ref<EventDefinition[]>([])
 const rules = ref<EventRule[]>([])
 const items = ref<ManagedItem[]>([])
 const settings = ref<EventSettings | null>(null)
+const scopeDialog = ref(false)
+const scopeForm = ref<EventScope>({ mode: 'all', user_ids: [] })
 const loading = ref(false), loadFailed = ref(false), saving = ref(false), settingsBusy = ref(false)
 const query = ref(''), group = ref(''), selectedEvent = ref('')
 const tab = ref<'rules' | 'executions' | 'events'>('rules')
@@ -115,6 +118,20 @@ async function toggleRewards() {
   catch (error) { app.showError(message(error)) }
   finally { settingsBusy.value = false }
 }
+function editScope() {
+  if (!settings.value || settingsBusy.value) return
+  scopeForm.value = { mode: settings.value.scope.mode, user_ids: [...settings.value.scope.user_ids] }
+  scopeDialog.value = true
+}
+async function saveScope() {
+  if (settingsBusy.value || scopeForm.value.user_ids.length > 1000) return
+  settingsBusy.value = true
+  try {
+    settings.value = await saveEventScope({ mode: scopeForm.value.mode, user_ids: scopeForm.value.mode === 'all' ? [] : [...scopeForm.value.user_ids] })
+    scopeDialog.value = false; app.showSuccess(t('common.saved'))
+  } catch (error) { app.showError(message(error)) }
+  finally { settingsBusy.value = false }
+}
 async function loadLogs(reset = false) {
   if (reset) logPage.value = 1
   const revision = ++logRevision
@@ -139,7 +156,10 @@ onMounted(load)
     <div class="mx-auto w-full max-w-7xl space-y-5">
       <div class="flex flex-wrap items-start justify-between gap-3">
         <div><h1 class="text-xl font-semibold">{{ t('common.events.title') }}</h1><p class="mt-1 max-w-3xl text-sm text-gray-500 dark:text-gray-400">{{ t('common.events.description') }}</p></div>
-        <button class="btn btn-primary" type="button" :disabled="loading || loadFailed || !activeEvents.length" @click="edit()">{{ t('common.events.addTrigger') }}</button>
+        <div class="flex flex-wrap gap-2">
+          <button class="btn btn-primary" type="button" :disabled="loading || loadFailed || !activeEvents.length" @click="edit()">{{ t('common.events.addTrigger') }}</button>
+          <button class="btn btn-secondary" type="button" :disabled="loading || loadFailed || !settings || settingsBusy" @click="editScope">{{ t('common.events.enableScope') }}</button>
+        </div>
       </div>
       <div v-if="loading" role="status" class="card p-6">{{ t('common.loading') }}</div>
       <div v-else-if="loadFailed" class="card space-y-3 p-6" role="alert"><p>{{ t('common.events.loadError') }}</p><button class="btn btn-secondary" @click="load">{{ t('common.tryAgain') }}</button></div>
@@ -183,6 +203,21 @@ onMounted(load)
           <div class="flex items-center justify-between gap-3 border-t border-gray-100 p-4 dark:border-dark-700"><p class="text-xs text-gray-500">{{ t('common.events.pagination', { total: logTotal, page: logPage, pages: maxLogPage }) }}</p><div class="flex gap-2"><button class="btn btn-secondary btn-sm" :disabled="logLoading || logPage <= 1" @click="turnPage(-1)">{{ t('common.events.previous') }}</button><button class="btn btn-secondary btn-sm" :disabled="logLoading || logPage >= maxLogPage" @click="turnPage(1)">{{ t('common.next') }}</button></div></div>
         </section>
       </template>
+      <BaseDialog :show="scopeDialog" :title="t('common.events.enableScope')" width="normal" :close-on-escape="!settingsBusy" @close="!settingsBusy && (scopeDialog = false)">
+        <form class="space-y-5" @submit.prevent="saveScope">
+          <fieldset :disabled="settingsBusy" class="space-y-4">
+            <legend class="sr-only">{{ t('common.events.enableScope') }}</legend>
+            <div class="flex flex-wrap gap-5">
+              <label class="flex items-center gap-2 text-sm"><input v-model="scopeForm.mode" type="radio" name="event-scope" value="all" />{{ t('common.events.allUsers') }}</label>
+              <label class="flex items-center gap-2 text-sm"><input v-model="scopeForm.mode" type="radio" name="event-scope" value="users" />{{ t('common.events.selectedUsers') }}</label>
+            </div>
+            <UserSelector v-if="scopeForm.mode === 'users'" v-model="scopeForm.user_ids" />
+            <p class="text-sm text-gray-500">{{ t('common.events.scopeHint') }}</p>
+            <p v-if="scopeForm.user_ids.length > 1000" role="alert" class="text-sm text-red-600">{{ t('common.events.scopeLimit') }}</p>
+          </fieldset>
+          <div class="flex justify-end gap-3"><button class="btn btn-secondary" type="button" :disabled="settingsBusy" @click="scopeDialog = false">{{ t('common.cancel') }}</button><button class="btn btn-primary" type="submit" :disabled="settingsBusy || scopeForm.user_ids.length > 1000">{{ settingsBusy ? t('common.saving') : t('common.save') }}</button></div>
+        </form>
+      </BaseDialog>
       <BaseDialog :show="dialog" :title="form.id ? t('common.events.editTrigger') : t('common.events.addTrigger')" width="medium-wide" :close-on-escape="!saving" @close="!saving && (dialog = false)">
         <form class="event-rule-form space-y-5" @submit.prevent="save">
           <div class="grid gap-4 sm:grid-cols-2"><label><span class="input-label">{{ t('common.events.triggerName') }}</span><input v-model="form.name" class="input" maxlength="100" required :disabled="saving" /></label><label><span class="input-label">{{ t('common.events.event') }}</span><select v-model="form.event_type" class="input" required :disabled="saving" @change="changeEvent"><option v-for="event in activeEvents" :key="event.code" :value="event.code">{{ event.name }}</option></select></label></div>

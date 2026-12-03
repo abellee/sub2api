@@ -93,14 +93,27 @@ func (s *Server) handleEventSettings(w http.ResponseWriter, r *http.Request, _ *
 	w.Header().Set("Cache-Control", "no-store")
 	if r.Method == http.MethodPut {
 		var body struct {
-			Enabled bool `json:"enabled"`
+			Enabled *bool         `json:"enabled"`
+			Scope   *events.Scope `json:"scope"`
 		}
 		if !decodeShopBody(w, r, &body) {
 			return
 		}
-		if err := s.App.Store.SetState("gameplay_rewards_enabled", strconv.FormatBool(body.Enabled)); err != nil {
-			internalError(w, err)
-			return
+		if body.Scope != nil {
+			if err := body.Scope.Validate(); err != nil {
+				fail(w, 400, 400, err.Error())
+				return
+			}
+			if err := s.App.Store.SetEventScope(r.Context(), *body.Scope); err != nil {
+				internalError(w, err)
+				return
+			}
+		}
+		if body.Enabled != nil {
+			if err := s.App.Store.SetState("gameplay_rewards_enabled", strconv.FormatBool(*body.Enabled)); err != nil {
+				internalError(w, err)
+				return
+			}
 		}
 	}
 	enabled, err := s.App.Store.GetState("gameplay_rewards_enabled")
@@ -114,6 +127,12 @@ func (s *Server) handleEventSettings(w http.ResponseWriter, r *http.Request, _ *
 		return
 	}
 	stats["enabled"] = enabled == "true"
+	scope, err := s.App.Store.GetEventScope(r.Context())
+	if err != nil {
+		internalError(w, err)
+		return
+	}
+	stats["scope"] = scope
 	stats["settlement_disabled"] = s.App.Cfg.DisableSettlement
 	stats["sender_mode"] = "best_effort"
 	ok(w, stats)

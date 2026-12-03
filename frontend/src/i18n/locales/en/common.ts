@@ -75,6 +75,9 @@ export default {
       loadError: 'Check-in is temporarily unavailable. Please try again later.', claimError: 'Unable to confirm the result. Retry safely without duplicate rewards.',
     },
     events: {
+      enableScope: 'Enable scope', allUsers: 'All users', selectedUsers: 'Selected users',
+      scopeHint: 'Only events from users in scope are sent. An empty selected list enables no users. Changes take effect within about one second.',
+      scopeLimit: 'Select up to 1000 users.',
       title: 'Events', description: 'Add independent triggers with probabilities, limits and rewards. Business flows only send events; the points service executes rewards.',
       addTrigger: 'Add trigger', editTrigger: 'Edit trigger', trigger: 'Trigger', triggerName: 'Trigger name', event: 'Event',
       group: 'Event group', allEvents: 'All events', allGroups: 'All groups', search: 'Search event names or codes',

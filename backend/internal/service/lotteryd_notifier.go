@@ -29,6 +29,7 @@ type LotterydNotifier struct {
 	mu     sync.Mutex
 	conn   *grpc.ClientConn
 	events *events.Dispatcher
+	sender eventrpc.Sender
 }
 
 func (n *LotterydNotifier) StartEvents() {
@@ -46,7 +47,7 @@ func (n *LotterydNotifier) StartEvents() {
 		conn := n.conn
 		n.mu.Unlock()
 		ctx = metadata.AppendToOutgoingContext(ctx, "x-internal-token", n.token)
-		return eventrpc.Send(ctx, conn, e)
+		return n.sender.Send(ctx, conn, e)
 	})
 	events.SetSink(n.events.Submit)
 }
