@@ -17,6 +17,13 @@ beforeEach(() => { vi.useFakeTimers(); vi.mocked(getCacheClients).mockReset() })
 afterEach(() => { wrapper?.unmount(); vi.useRealTimers() })
 const create = (selected: StudioGroupCard | null = group) => (wrapper = mount(StudioCacheClientsPanel, { props: { group: selected, range: '90m' } }))
 describe('hover client rates', () => {
+  it('keeps clients beyond four available in the keyboard-scrollable chart', async () => {
+    vi.mocked(getCacheClients).mockResolvedValue({ ...response, items: Array.from({ length: 6 }, (_, index) => ({ ...response.items[0], client: `Client ${index + 1}` })) })
+    const panel = create()
+    await vi.advanceTimersByTimeAsync(181)
+    expect(panel.findAll('.client-rate-group')).toHaveLength(6)
+    expect(panel.get('.client-rates-chart').attributes('tabindex')).toBe('0')
+  })
   it('does not request unselected groups or transient hovers', async () => {
     const panel = create(null)
     expect(panel.find('section').exists()).toBe(false)

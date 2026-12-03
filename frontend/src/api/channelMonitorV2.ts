@@ -161,6 +161,7 @@ export interface MonitorMatrixBucket {
   metrics: MonitorMetric
   health: MonitorHealth
   candle?: MonitorCandle
+  sync_cache_candle?: MonitorCandle
 }
 
 export interface MonitorCandle {

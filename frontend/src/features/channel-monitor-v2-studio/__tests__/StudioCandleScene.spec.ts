@@ -18,6 +18,24 @@ const card = (id: number): StudioGroupCard => ({
   }],
 } as unknown as StudioGroupCard)
 describe('3D channel scene', () => {
+  it('clears pinned selection on blank clicks but keeps it during dragging or panel clicks', async () => {
+    const wrapper = mount(StudioCandleScene, { props: { cards: [card(2)], coverage, loading: false, range: '90m' } })
+    const group = wrapper.get('.candle-track'), plot = wrapper.get('.candle-host')
+    await group.trigger('click')
+    await wrapper.get('.plot-client-details').trigger('click')
+    expect(group.attributes('aria-pressed')).toBe('true')
+    await plot.trigger('pointerdown', { clientX: 20, clientY: 20, button: 0 })
+    await plot.trigger('pointerup', { clientX: 80, clientY: 20, button: 0 })
+    expect(group.attributes('aria-pressed')).toBe('true')
+    await plot.trigger('pointerdown', { clientX: 20, clientY: 20, button: 0 })
+    await plot.trigger('pointerup', { clientX: 20, clientY: 20, button: 0 })
+    expect(group.attributes('aria-pressed')).toBe('false')
+    expect(wrapper.find('.cache-clients-panel').exists()).toBe(false)
+    await group.trigger('click')
+    await wrapper.get('.track-groups').trigger('click')
+    expect(group.attributes('aria-pressed')).toBe('false')
+    expect(wrapper.find('.candle-readout').exists()).toBe(false)
+  })
   it('colors available success and latency by their thresholds even when overall samples are low', async () => {
     const data = card(2)
     data.buckets[0].health.overall = 'unknown'

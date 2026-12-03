@@ -2,11 +2,13 @@
 export default {
   channelMonitorV2: {
     title: 'Channel Monitor',
+    global: { title: 'Global metrics', successRate: 'Global success rate', cacheRate: 'Global cache rate', avgTtft: 'Average TTFT' },
     candles: {
-      summaryPoints: 'Dots show interval summary scores',
-      title: 'Channel status 3D candlesticks', tracks: 'Group tracks', scoreAxis: 'Estimated health · 0–100',
+      summaryPoints: 'Dots show interval summary values',
+      healthSeries: 'Health score', syncCacheSeries: 'Sync cache rate',
+      title: 'Channel status 3D candlesticks', tracks: 'Group tracks', scoreAxis: 'Health / sync cache rate (%) · 0–100',
       isolate: 'Selected only', fullscreen: 'Fullscreen', exitFullscreen: 'Exit fullscreen',
-      hint: 'Hover anywhere in a row to highlight · Click to select a group · Drag to rotate · Scroll to zoom · Right-drag to pan',
+      hint: 'Hover anywhere in a row to highlight · Click to select a group · Click blank space to clear · Drag to rotate · Scroll to zoom · Right-drag to pan',
       keyboard: '3D health candlesticks. Up/down selects a group, left/right selects time, Home and End select the first and last interval.',
       unavailable: '3D is unavailable. Use the group list and arrow keys to inspect values.',
       pending: 'No candlestick samples yet; awaiting backend aggregation',

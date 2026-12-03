@@ -10,7 +10,9 @@
         @refresh="reload(false)"
       />
     </template>
-    <StudioCandleScene :cards="groupCards" :coverage="coverage" :loading="loading && !groupCards.length" :range="range" :thresholds="healthThresholds" />
+    <StudioCandleScene :cards="groupCards" :coverage="coverage" :loading="loading && !groupCards.length" :range="range" :thresholds="healthThresholds">
+      <template #summary><StudioMonitorSummary :metrics="snapshot?.metrics" :loading="loading && !snapshot" :thresholds="healthThresholds" /></template>
+    </StudioCandleScene>
   </StudioLayout>
 </template>
 
@@ -21,6 +23,7 @@ import type { MonitorRange } from '@/api/channelMonitorV2'
 import StudioLayout from '@/components/user/dashboard/studio/DashboardStudioLayout.vue'
 import StudioCandleScene from './StudioCandleScene.vue'
 import StudioMonitorToolbar from './StudioMonitorToolbar.vue'
+import StudioMonitorSummary from './StudioMonitorSummary.vue'
 import { useStudioGroupCards } from './useStudioGroupCards'
 
 const route = useRoute()

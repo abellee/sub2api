@@ -1,10 +1,35 @@
 import { describe, expect, it } from 'vitest'
-import { pickStudioCandleRow, studioCandleTracks, validStudioCandle, type StudioProjectedRow } from '../studioCandles'
-import type { MonitorCandle, MonitorCoverage } from '@/api/channelMonitorV2'
+import { pickStudioCandleRow, studioCandleCellColor, studioCandleTracks, validStudioCandle, type StudioProjectedRow } from '../studioCandles'
+import type { MonitorCandle, MonitorCoverage, MonitorMatrixBucket } from '@/api/channelMonitorV2'
 import type { StudioGroupCard } from '../useStudioGroupCards'
 const candle: MonitorCandle = { open: 50, high: 90, low: 10, close: 70, sample_seconds: 60, low_sample: false }
 const coverage = { requested_start: '2026-12-04T00:00:00Z', requested_end: '2026-12-04T00:10:00Z', bucket_seconds: 300 } as MonitorCoverage
 describe('3D candle tracks', () => {
+  it('keeps independent sync-cache OHLC and legacy percentages, including zero and missing', () => {
+    const buckets = [
+      { bucket_start: coverage.requested_start, metrics: { sync_cache_rate: 0 }, health: {}, candle, sync_cache_candle: { ...candle, close: 30 } },
+      { bucket_start: '2026-12-04T00:05:00Z', metrics: { sync_cache_rate: .82 }, health: {} },
+    ]
+    const [track] = studioCandleTracks([{ key: 'openai:2', groupId: 2, platform: 'openai', buckets } as unknown as StudioGroupCard], coverage)
+    expect(track.slots[0].candle?.close).toBe(70)
+    expect(track.slots[0].syncCacheCandle?.close).toBe(30)
+    expect(track.slots.map(slot => slot.syncCacheScore)).toEqual([0, 82])
+    expect(track.slots[1].syncCacheCandle).toBeNull()
+    for (const rate of [null, undefined, NaN, Infinity, -.1, 1.1]) {
+      const [invalid] = studioCandleTracks([{ ...track.card, buckets: [{ ...buckets[0], metrics: { sync_cache_rate: rate }, sync_cache_candle: undefined }] } as unknown as StudioGroupCard], coverage)
+      expect(invalid.slots[0].syncCacheScore).toBeNull()
+    }
+  })
+  it('colors occupied floor intervals with the original score bands and preserves empty slots', () => {
+    const bucket = (score: number | null, count = 20) => ({ health: { score, overall: 'unknown' }, metrics: { request_count: count } }) as MonitorMatrixBucket
+    expect(studioCandleCellColor(bucket(100))).toBe('#14b8a6')
+    expect(studioCandleCellColor(bucket(50))).toBe('#fbbf24')
+    expect(studioCandleCellColor(bucket(0))).toBe('#f43f5e')
+    expect(studioCandleCellColor(bucket(null), candle)).toBe('#a3e635')
+    expect(studioCandleCellColor(bucket(null))).toBe('#94a3b8')
+    expect(studioCandleCellColor(bucket(null, 0))).toBeNull()
+    expect(studioCandleCellColor(undefined)).toBeNull()
+  })
   const row = (key: string, y: number, depth = .5): StudioProjectedRow => ({ key, samples: [
     { low: { x: 20, y: y + 20 }, high: { x: 20, y }, index: 0, depth },
     { low: { x: 100, y: y + 20 }, high: { x: 100, y }, index: 1, depth },

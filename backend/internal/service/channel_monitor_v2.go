@@ -219,10 +219,11 @@ type ChannelMonitorV2AggregationWatermark struct {
 }
 
 type ChannelMonitorV2TrendPoint struct {
-	BucketStart time.Time               `json:"bucket_start"`
-	Metrics     ChannelMonitorV2Metric  `json:"metrics"`
-	Health      ChannelMonitorV2Health  `json:"health"`
-	Candle      *ChannelMonitorV2Candle `json:"candle,omitempty"`
+	BucketStart     time.Time               `json:"bucket_start"`
+	Metrics         ChannelMonitorV2Metric  `json:"metrics"`
+	Health          ChannelMonitorV2Health  `json:"health"`
+	Candle          *ChannelMonitorV2Candle `json:"candle,omitempty"`
+	SyncCacheCandle *ChannelMonitorV2Candle `json:"sync_cache_candle,omitempty"`
 }
 
 type ChannelMonitorV2Candle struct {
