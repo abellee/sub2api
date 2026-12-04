@@ -1,0 +1,34 @@
+package handler
+
+import (
+	"crypto/subtle"
+	"encoding/json"
+	"io"
+	"net/http"
+
+	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
+	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/gin-gonic/gin"
+)
+
+func (h *UsageHandler) RecordEffect(token string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Header("Cache-Control", "no-store")
+		if token == "" || subtle.ConstantTimeCompare([]byte(c.GetHeader("X-Internal-Token")), []byte(token)) != 1 {
+			response.Unauthorized(c, "Invalid internal token")
+			return
+		}
+		decoder := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, 64*1024))
+		decoder.DisallowUnknownFields()
+		var receipt service.UsageEffectWrite
+		if err := decoder.Decode(&receipt); err != nil || decoder.Decode(new(any)) != io.EOF {
+			response.BadRequest(c, "Invalid usage effect receipt")
+			return
+		}
+		if err := h.usageService.RecordEffect(c.Request.Context(), &receipt); err != nil {
+			response.ErrorFrom(c, err)
+			return
+		}
+		response.Success(c, gin.H{"recorded": true})
+	}
+}

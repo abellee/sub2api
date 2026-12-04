@@ -201,6 +201,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("PUT /v1/admin/points/products/{id}", s.requireAdmin(s.handleSaveShopProduct))
 	mux.Handle("PUT /v1/admin/points/products/{id}/status", s.requireAdmin(s.handleShopProductStatus))
 	mux.Handle("GET /v1/points/shop", s.requireUser(s.handleShopProducts))
+	mux.Handle("POST /v1/points/items/metadata", s.requireUser(s.handleUsageItemMetadata))
 
 	// 任务模块（用户侧）。
 	mux.Handle("GET /v1/tasks", s.requireUser(s.handleListTasks))

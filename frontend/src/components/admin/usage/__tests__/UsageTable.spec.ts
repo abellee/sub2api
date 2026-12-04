@@ -1,3 +1,6 @@
+const effectApiMocks = vi.hoisted(() => ({ fetchUsageItemMetadata: vi.fn() }))
+vi.mock('@/api/usageEffects', () => effectApiMocks)
+
 const ipGeoMocks = vi.hoisted(() => ({
   getEntry: vi.fn(() => ({ status: 'idle' as const })),
   fetchOne: vi.fn(),
@@ -1357,5 +1360,31 @@ describe('admin UsageTable username column', () => {
     expect(wrapper.get('[data-request-id="req-with-username"]').text()).toBe('Alice')
     expect(wrapper.get('[data-request-id="req-empty-username"]').text()).toBe('-')
     expect(wrapper.get('[data-request-id="req-no-user"]').text()).toBe('-')
+  })
+})
+
+
+describe('persisted effect details', () => {
+  it('batches item metadata and shows saved before/after costs without recalculation', async () => {
+    effectApiMocks.fetchUsageItemMetadata.mockResolvedValue([{ id: 7, name: 'Discount', cover_asset: 'cover', active_asset: 'active' }])
+    const effect = { effect_id: 'cost', event_id: 'event', kind: 'cost' as const, item_id: 7, value: '8折', cost_before: '0.10000000', cost_after: '0.08000000' }
+    const row = { ...baseImageRow, request_id: 'discounted', actual_cost: 0.08, effects: [effect] }
+    const wrapper = mount(UsageTable, {
+      props: { data: [row, { ...row, request_id: 'discounted-2' }], columns: [] },
+      global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } },
+    })
+    await flushPromises()
+    expect(effectApiMocks.fetchUsageItemMetadata).toHaveBeenCalledTimes(1)
+    expect(effectApiMocks.fetchUsageItemMetadata).toHaveBeenCalledWith([7])
+    const triggers = wrapper.findAll('.group.relative')
+    await triggers[triggers.length - 1].trigger('mouseenter')
+    await nextTick()
+    const detail = wrapper.get('[data-testid="usage-effect-details"]')
+    expect(detail.text()).toContain('$0.10000000')
+    expect(detail.text()).toContain('$0.08000000')
+    expect(detail.text()).toContain('8折')
+    expect(wrapper.text()).toContain('$0.080000')
+    expect(row.actual_cost).toBe(0.08)
+    wrapper.unmount()
   })
 })

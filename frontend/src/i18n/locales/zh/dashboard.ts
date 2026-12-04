@@ -377,6 +377,11 @@ export default {
 
   // Usage
   usage: {
+    effectsTitle: '事件奖励与道具效果',
+    effectPoints: '积分',
+    effectItemFallback: '道具 #{id}',
+    effectCostBefore: '道具生效前费用',
+    effectCostAfter: '道具生效后费用',
     distributionMetric: '统计方式',
     trend3d: 'Token 使用趋势，左键拖动旋转、滚轮缩放，左右方向键查看各时间点',
     trend3dUnavailable: '3D 暂不可用，可通过右侧图例和下方数值查看数据',

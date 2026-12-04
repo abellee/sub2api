@@ -1873,6 +1873,8 @@ export type ImageSizeSource = 'output' | 'input' | 'default' | 'legacy'
 export type ImageSizeBreakdown = Record<string, number>
 
 export interface UsageLog {
+	/** Persisted results only; the UI never calculates or executes item effects. */
+	effects?: import('@/api/usageEffects').UsageEffect[]
   id: number
   user_id: number
   api_key_id: number

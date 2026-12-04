@@ -612,14 +612,15 @@ type BatchUpdateRedeemCodesRequest struct {
 
 // UsageLog 是普通用户接口使用的 usage log DTO（不包含管理员字段）。
 type UsageLog struct {
-	SearchCount int     `json:"search_count"`
-	SearchCost  float64 `json:"search_cost"`
-	ID          int64   `json:"id"`
-	UserID      int64   `json:"user_id"`
-	APIKeyID    int64   `json:"api_key_id"`
-	AccountID   int64   `json:"account_id"`
-	RequestID   string  `json:"request_id"`
-	Model       string  `json:"model"`
+	SearchCount int                   `json:"search_count"`
+	SearchCost  float64               `json:"search_cost"`
+	ID          int64                 `json:"id"`
+	UserID      int64                 `json:"user_id"`
+	APIKeyID    int64                 `json:"api_key_id"`
+	AccountID   int64                 `json:"account_id"`
+	RequestID   string                `json:"request_id"`
+	Effects     []service.UsageEffect `json:"effects,omitempty"`
+	Model       string                `json:"model"`
 	// ResponseModel is the final model that actually answered the request. It is
 	// only populated for regular users when the record's channel enables
 	// features_config.expose_response_model and it differs from Model. The

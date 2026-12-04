@@ -266,6 +266,7 @@
             <div v-if="showAccountBilling && row.account_rate_multiplier != null" class="mt-0.5 text-[11px] text-orange-500 dark:text-orange-400">
               A ${{ accountBilled(row).toFixed(6) }}
             </div>
+            <UsageEffectBadges v-if="row.effects?.length" :effects="row.effects" :items="effectItems" />
           </div>
         </template>
 
@@ -562,6 +563,18 @@
             <span class="text-gray-400">{{ t('usage.userBilled') }}</span>
             <span class="font-semibold text-green-400">${{ tooltipData?.actual_cost?.toFixed(8) || '0.00000000' }}</span>
           </div>
+          <div v-if="tooltipData?.effects?.length" class="space-y-2 border-t border-gray-700 pt-2" data-testid="usage-effect-details">
+            <div class="text-xs font-semibold text-gray-300">{{ t('usage.effectsTitle') }}</div>
+            <div v-for="effect in tooltipData.effects" :key="effect.effect_id">
+              <UsageEffectBadges :effects="[effect]" :items="effectItems" />
+              <div v-if="effect.kind === 'cost'" class="mt-1 flex items-center justify-between gap-4">
+                <span class="text-gray-400">{{ t('usage.effectCostBefore') }}</span><span>${{ effect.cost_before }}</span>
+              </div>
+              <div v-if="effect.kind === 'cost'" class="flex items-center justify-between gap-4">
+                <span class="text-gray-400">{{ t('usage.effectCostAfter') }}</span><span class="text-green-400">${{ effect.cost_after }}</span>
+              </div>
+            </div>
+          </div>
           <!-- Account billing (separated from user billing) -->
           <template v-if="showAccountBilling">
             <div class="flex items-center justify-between gap-6 border-t border-gray-700 pt-1.5">
@@ -680,6 +693,8 @@ function accountBilled(row: { total_cost?: number | null; account_stats_cost?: n
 }
 
 
+import UsageEffectBadges from '@/components/usage/UsageEffectBadges.vue'
+import { fetchUsageItemMetadata, type UsageItemMetadata } from '@/api/usageEffects'
 import DataTable from '@/components/common/DataTable.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import IpGeoCell from '@/components/common/IpGeoCell.vue'
@@ -768,6 +783,23 @@ const emit = defineEmits<{
 }>()
 const { t } = useI18n()
 const appStore = useAppStore()
+const effectItems = ref<Record<number, UsageItemMetadata>>({})
+let effectItemRevision = 0
+watch(() => [...new Set(props.data.flatMap(row => row.effects?.map(effect => effect.item_id).filter((id): id is number => !!id) || []))].sort((a, b) => a - b).join(','), async (key) => {
+  const revision = ++effectItemRevision
+  effectItems.value = {}
+  if (!key) return
+  const ids = key.split(',').map(Number)
+  try {
+    const batches = []
+    for (let i = 0; i < ids.length; i += 1000) batches.push(fetchUsageItemMetadata(ids.slice(i, i + 1000)))
+    const items = (await Promise.all(batches)).flat()
+    if (revision === effectItemRevision) effectItems.value = Object.fromEntries(items.map(item => [item.id, item]))
+  } catch {
+    // Keep the stored result visible with its item ID when metadata is unavailable.
+  }
+}, { immediate: true })
+onUnmounted(() => { effectItemRevision++ })
 const copiedRequestId = ref<string | null>(null)
 const showAccountBilling = props.showAccountBilling
 const showUpstreamEndpoint = props.showUpstreamEndpoint

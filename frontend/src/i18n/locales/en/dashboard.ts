@@ -372,6 +372,11 @@ export default {
 
   // Usage
   usage: {
+    effectsTitle: 'Event rewards and item effects',
+    effectPoints: 'Points',
+    effectItemFallback: 'Item #{id}',
+    effectCostBefore: 'Cost before item effect',
+    effectCostAfter: 'Cost after item effect',
     distributionMetric: 'Distribution metric',
     trend3d: 'Token usage trend. Drag to rotate, scroll to zoom, and use arrow keys to inspect each time point.',
     trend3dUnavailable: '3D is unavailable. Use the legend and values below to inspect the data.',
