@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import Decimal from 'decimal.js'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import PointsAssetPreview from './PointsAssetPreview.vue'
 import { fetchInventory, changeInventory, type InventoryPage, type InventoryItem, type InventoryChange } from '@/api/inventory'
@@ -23,6 +24,10 @@ const title = computed(() => props.admin ? t('common.inventory.manageTitle', { u
 const validQuantity = (value: number, max = 1_000_000) => Number.isInteger(value) && value >= 1 && value <= max
 const canGrant = computed(() => catalog.value.some(item => item.id === grantItem.value) && validQuantity(grantQuantity.value))
 const maxPage = computed(() => Math.max(1, Math.ceil((result.value?.total || 0) / 20)))
+function formatCredit(value?: string) {
+  if (!value) return '—'
+  try { return new Decimal(value).toFixed(2) } catch { return '—' }
+}
 
 async function load(withCatalog = false) {
   const current = ++revision
@@ -109,13 +114,13 @@ function close() { if (!busy.value) emit('close') }
         <div class="inventory-grid" role="group" :aria-label="t('common.inventory.title')">
           <article v-for="item in result!.items" :key="item.id" :data-item-id="item.id" class="inventory-slot" :class="{ 'is-selected': selectedId === item.id, 'is-disabled': item.status !== 'active' }">
             <button type="button" class="inventory-slot-button" :aria-pressed="selectedId === item.id" :aria-label="`${item.name} ×${item.quantity}`" :disabled="busy || !!pending" @click="selectedId = item.id; deleting = null">
-              <div class="inventory-art"><PointsAssetPreview :asset="item.active_asset || item.cover_asset" /><strong class="inventory-quantity">×{{ item.quantity }}</strong></div>
+              <div class="inventory-art"><PointsAssetPreview :asset="item.cover_asset" /><strong class="inventory-quantity">×{{ item.quantity }}</strong></div>
               <span class="inventory-name">{{ item.name }}</span>
             </button>
           </article>
         </div>
         <section v-if="selectedItem" class="inventory-details" :aria-label="selectedItem.name" data-testid="inventory-item-details">
-          <div class="flex items-start justify-between gap-3"><div class="min-w-0"><h4 class="break-words font-semibold">{{ selectedItem.name }}</h4><p v-if="selectedItem.description" class="mt-2 whitespace-pre-wrap break-words text-sm text-gray-500">{{ selectedItem.description }}</p><p v-if="selectedItem.remaining_credit !== undefined" class="mt-3 text-sm">{{ t('common.inventory.credit', { remaining: selectedItem.remaining_credit, initial: selectedItem.initial_credit }) }}</p><p v-if="selectedItem.status !== 'active'" class="mt-2 text-xs text-amber-600">{{ t('common.disabled') }}</p></div><button v-if="admin" type="button" class="btn btn-secondary btn-sm shrink-0 text-red-600" :disabled="busy || !!pending" :aria-label="t('common.inventory.deleteItem', { name: selectedItem.name })" @click="deleting = selectedItem; deleteQuantity = 1">{{ t('common.delete') }}</button></div>
+          <div class="flex items-start justify-between gap-3"><div class="min-w-0"><h4 class="break-words font-semibold">{{ selectedItem.name }}</h4><p v-if="selectedItem.description" class="mt-2 whitespace-pre-wrap break-words text-sm text-gray-500">{{ selectedItem.description }}</p><p v-if="selectedItem.remaining_credit !== undefined" class="mt-3 text-sm">{{ t('common.inventory.credit', { remaining: formatCredit(selectedItem.remaining_credit), initial: formatCredit(selectedItem.initial_credit) }) }}</p><p v-if="selectedItem.status !== 'active'" class="mt-2 text-xs text-amber-600">{{ t('common.disabled') }}</p></div><button v-if="admin" type="button" class="btn btn-secondary btn-sm shrink-0 text-red-600" :disabled="busy || !!pending" :aria-label="t('common.inventory.deleteItem', { name: selectedItem.name })" @click="deleting = selectedItem; deleteQuantity = 1">{{ t('common.delete') }}</button></div>
           <form v-if="admin && deleting?.id === selectedItem.id && !pending" class="mt-4 space-y-3 border-t border-gray-200 pt-3 dark:border-dark-700" @submit.prevent="prepareDelete"><p class="text-xs text-gray-500">{{ t('common.inventory.deleteHint') }}</p><div class="flex items-end gap-2"><label class="min-w-0 flex-1"><span class="input-label">{{ t('common.inventory.deleteQuantity') }}</span><input v-model.number="deleteQuantity" type="number" class="input" min="1" :max="Math.min(selectedItem.quantity, 1000000)" step="1" required data-testid="delete-quantity" /></label><button type="button" class="btn btn-secondary" @click="deleting = null">{{ t('common.cancel') }}</button><button type="submit" class="btn btn-danger" :disabled="!validQuantity(deleteQuantity, Math.min(selectedItem.quantity, 1000000))">{{ t('common.delete') }}</button></div></form>
         </section>
       </div>
@@ -125,5 +130,21 @@ function close() { if (!busy.value) emit('close') }
 </template>
 
 <style scoped>
-.inventory-backpack{display:grid;gap:18px}.inventory-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:10px;align-content:start;padding:12px;border:1px solid var(--tf-console-line,#e5e7eb);border-radius:16px;background:var(--studio-haze,#f3f4f6)}.inventory-slot{min-width:0}.inventory-slot-button{display:flex;flex-direction:column;width:100%;gap:7px;border-radius:12px;text-align:center}.inventory-art{position:relative;display:block;aspect-ratio:1;width:100%;padding:12px;border:1px solid var(--tf-console-line,#d1d5db);border-radius:12px;background:var(--tf-console-surface,#fff);box-shadow:inset 0 1px 0 #ffffff26;transition:border-color .15s,box-shadow .15s}.inventory-slot-button:hover .inventory-art{border-color:var(--tf-console-active-ink,#6366f1)}.is-selected .inventory-art{border-color:var(--tf-console-active-ink,#6366f1);box-shadow:0 0 0 2px color-mix(in srgb,var(--tf-console-active-ink,#6366f1) 24%,transparent)}.inventory-slot-button:focus-visible{outline:2px solid var(--tf-console-active-ink,#6366f1);outline-offset:3px}.inventory-quantity{position:absolute;right:5px;bottom:5px;padding:1px 5px;border-radius:5px;background:#111827c4;color:white;font-size:12px;line-height:18px;font-variant-numeric:tabular-nums}.inventory-name{display:-webkit-box;overflow:hidden;-webkit-line-clamp:2;-webkit-box-orient:vertical;min-height:32px;font-size:12px;line-height:16px;overflow-wrap:anywhere}.is-disabled .inventory-art{opacity:.55}.inventory-details{padding:16px;border:1px solid var(--tf-console-line,#e5e7eb);border-radius:12px;background:var(--tf-console-surface,#fff)}
+.inventory-backpack { display: grid; gap: 20px; }
+.inventory-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-content: start; }
+.inventory-slot { min-width: 0; }
+.inventory-slot-button { display: flex; flex-direction: column; width: 100%; height: 100%; overflow: hidden; border: 1px solid var(--tf-console-line, #e5e7eb); border-radius: 14px; background: var(--tf-console-surface, #fff); text-align: left; transition: border-color .15s, box-shadow .15s; }
+.inventory-art { position: relative; width: 100%; aspect-ratio: 4 / 3; background: var(--studio-haze, #f6f7f9); }
+.inventory-art :deep(.points-asset-preview) { position: absolute; inset: 0; }
+.inventory-art :deep(img) { object-fit: contain; }
+.inventory-slot-button:hover { border-color: var(--tf-console-active-ink, #6366f1); }
+.is-selected .inventory-slot-button { border-color: var(--tf-console-active-ink, #6366f1); box-shadow: 0 0 0 2px color-mix(in srgb, var(--tf-console-active-ink, #6366f1) 16%, transparent); }
+.inventory-slot-button:focus-visible { outline: 2px solid var(--tf-console-active-ink, #6366f1); outline-offset: 3px; }
+.inventory-quantity { position: absolute; right: 9px; bottom: 9px; padding: 2px 8px; border-radius: 6px; background: #111827bf; color: white; font-size: 12px; line-height: 20px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.inventory-name { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; margin: 11px 12px 13px; font-size: 13px; line-height: 20px; font-weight: 500; overflow-wrap: anywhere; }
+.is-disabled .inventory-art { opacity: .55; }
+.inventory-details { padding: 18px 0 0; border-top: 1px solid var(--tf-console-line, #e5e7eb); }
+@media (max-width: 540px) {
+  .inventory-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+}
 </style>
