@@ -131,15 +131,21 @@ function close() { if (!busy.value) emit('close') }
 </template>
 
 <style scoped>
-.inventory-backpack { display: grid; gap: 20px; }
-.inventory-grid { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
-.inventory-slot { display: flex; flex-direction: column; flex: none; width: min-content; max-width: 100%; min-width: 0; background: transparent; }
-.inventory-art { position: relative; width: max-content; max-width: 100%; }
-.inventory-art :deep(.points-asset-preview) { width: max-content; max-width: 100%; height: auto; }
-.inventory-art :deep(img) { display: block; width: auto; max-width: min(160px, 100%); height: auto; object-fit: contain; }
-.inventory-quantity { position: absolute; right: 6px; bottom: 6px; padding: 2px 6px; border-radius: 6px; background: #111827bf; color: white; font-size: 12px; line-height: 20px; font-weight: 500; font-variant-numeric: tabular-nums; }
-.inventory-caption { display: grid; gap: 5px; width: 100%; min-width: 0; padding: 10px 0 0; }
-.inventory-credit { color: var(--studio-muted, #6b7280); font-size: 12px; line-height: 20px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.inventory-name { margin: 0; font-size: 13px; line-height: 20px; font-weight: 500; overflow-wrap: anywhere; }
+.inventory-backpack { display: grid; gap: 16px; }
+.inventory-grid { display: grid; grid-template-columns: repeat(auto-fill, 104px); gap: 18px 14px; align-items: start; }
+.inventory-slot { display: flex; flex-direction: column; width: 104px; min-width: 0; background: transparent; }
+.inventory-art { position: relative; width: 104px; height: 104px; overflow: hidden; border: 1px solid var(--key-form-line, var(--tf-console-line, #dbe1f1)); border-radius: 10px; background: transparent; transition: border-color .15s; }
+.inventory-slot:hover .inventory-art { border-color: var(--tf-console-active-ink, #536eff); }
+.inventory-art :deep(.points-asset-preview) { width: 100%; height: 100%; }
+.inventory-art :deep(img) { display: block; width: 100%; height: 100%; object-fit: contain; }
+.inventory-quantity { position: absolute; right: 4px; bottom: 4px; padding: 0 5px; border-radius: 4px; background: var(--key-form-field, #eef1fc); color: var(--key-form-ink, #29334b); font-size: 11px; line-height: 18px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.inventory-caption { display: grid; gap: 3px; width: 100%; min-width: 0; padding-top: 7px; text-align: center; }
+.inventory-credit { color: var(--key-form-muted, #6c7a97); font-size: 10px; line-height: 16px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.inventory-name { margin: 0; color: var(--key-form-ink, #29334b); font-size: 12px; line-height: 18px; font-weight: 500; overflow-wrap: anywhere; }
 .is-disabled .inventory-art { opacity: .55; }
+@media (max-width: 540px) {
+  .inventory-grid { grid-template-columns: repeat(auto-fill, 88px); gap: 16px 12px; }
+  .inventory-slot, .inventory-art { width: 88px; }
+  .inventory-art { height: 88px; }
+}
 </style>
