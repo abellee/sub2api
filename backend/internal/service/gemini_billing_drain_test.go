@@ -34,7 +34,7 @@ func (u *geminiDrainHTTPUpstream) Do(req *http.Request, _ string, _ int64, _ int
 // generating, and its final usage arrives only after the cancellation.
 func TestGeminiBillingDrain_CollectsLateUsageAfterClientCancel(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	for _, protocol := range []string{"chat", "messages", "native"} {
+	for _, protocol := range []string{"chat", "responses", "messages", "native"} {
 		t.Run(protocol, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
@@ -66,6 +66,9 @@ func TestGeminiBillingDrain_CollectsLateUsageAfterClientCancel(t *testing.T) {
 			switch protocol {
 			case "chat":
 				result, err = svc.ForwardAsChatCompletions(ctx, c, geminiVertexAPIKeyTestAccount(""), body)
+			case "responses":
+				body = []byte(`{"model":"gemini-3-flash-preview","stream":true,"input":"hi"}`)
+				result, err = svc.ForwardAsResponses(ctx, c, geminiVertexAPIKeyTestAccount(""), body)
 			case "messages":
 				result, err = svc.Forward(ctx, c, geminiVertexAPIKeyTestAccount(""), body)
 			case "native":

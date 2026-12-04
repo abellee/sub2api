@@ -108,6 +108,16 @@ var geminiSingleCheckForwarders = []struct {
 	forward func(t *testing.T, svc *GeminiMessagesCompatService, account *Account) (error, *gin.Context)
 }{
 	{
+		name: "responses_compat",
+		forward: func(t *testing.T, svc *GeminiMessagesCompatService, account *Account) (error, *gin.Context) {
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			body := []byte(`{"model":"gemini-2.5-flash","input":"hi"}`)
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", bytes.NewReader(body))
+			_, err := svc.ForwardAsResponses(context.Background(), c, account, body)
+			return err, c
+		},
+	},
+	{
 		name: "native",
 		forward: func(t *testing.T, svc *GeminiMessagesCompatService, account *Account) (error, *gin.Context) {
 			c, _ := newGeminiNativeTestContext(t)

@@ -24,11 +24,17 @@ type compatStreamUsageUpstream struct {
 	service.HTTPUpstream
 	response *http.Response
 	calls    int
+	lastURL  string
 }
 
-func (u *compatStreamUsageUpstream) DoWithTLS(*http.Request, string, int64, int, *tlsfingerprint.Profile) (*http.Response, error) {
+func (u *compatStreamUsageUpstream) Do(req *http.Request, _ string, _ int64, _ int) (*http.Response, error) {
 	u.calls++
+	u.lastURL = req.URL.String()
 	return u.response, nil
+}
+
+func (u *compatStreamUsageUpstream) DoWithTLS(req *http.Request, proxy string, id int64, concurrency int, _ *tlsfingerprint.Profile) (*http.Response, error) {
+	return u.Do(req, proxy, id, concurrency)
 }
 
 type compatStreamUsageBillingRepo struct {
@@ -67,17 +73,21 @@ type compatStreamUsageRun struct {
 
 // runCompatStreamUsageHandler 经 GatewayHandler 转发一次流式请求；上游写完 upstreamStream 后，
 // closeUpstream 为 false 时保持连接不再发送数据。
-func runCompatStreamUsageHandler(t *testing.T, endpoint, upstreamStream string, closeUpstream bool) compatStreamUsageRun {
+func runCompatStreamUsageHandler(t *testing.T, endpoint, upstreamStream string, closeUpstream bool, platforms ...string) compatStreamUsageRun {
 	t.Helper()
 	cfg := &config.Config{Gateway: config.GatewayConfig{StreamDataIntervalTimeout: 1}}
 	groupID := int64(9300)
 	group := &service.Group{ID: groupID, Hydrated: true, Platform: service.PlatformAnthropic, Status: service.StatusActive, RateMultiplier: 1}
+	if len(platforms) > 0 {
+		group.Platform = platforms[0]
+	}
 	account := &service.Account{
 		ID: 9301, Platform: service.PlatformAnthropic, Type: service.AccountTypeAPIKey,
 		Status: service.StatusActive, Schedulable: true, Concurrency: 1,
 		Credentials:   map[string]any{"api_key": "test-key"},
 		AccountGroups: []service.AccountGroup{{AccountID: 9301, GroupID: groupID}},
 	}
+	account.Platform = group.Platform
 	snapshot := service.NewSchedulerSnapshotService(&fakeSchedulerCache{accounts: []*service.Account{account}}, nil, nil, nil, nil)
 	run := compatStreamUsageRun{
 		rec:         httptest.NewRecorder(),
@@ -106,12 +116,16 @@ func runCompatStreamUsageHandler(t *testing.T, endpoint, upstreamStream string, 
 	)
 	h := &GatewayHandler{
 		gatewayService: gw, billingCacheService: billingCache, cfg: cfg, maxAccountSwitches: 1,
-		concurrencyHelper: NewConcurrencyHelper(service.NewConcurrencyService(&fakeConcurrencyCache{}), SSEPingFormatClaude, 0),
+		geminiCompatService: service.NewGeminiMessagesCompatService(nil, nil, nil, nil, nil, nil, run.upstream, nil, cfg),
+		concurrencyHelper:   NewConcurrencyHelper(service.NewConcurrencyService(&fakeConcurrencyCache{}), SSEPingFormatClaude, 0),
 	}
 
 	body := `{"model":"claude-sonnet-4.5","stream":true,"input":"hello"}`
 	if endpoint == "chat/completions" {
 		body = `{"model":"claude-sonnet-4.5","stream":true,"messages":[{"role":"user","content":"hello"}]}`
+	}
+	if group.Platform == service.PlatformGemini {
+		body = strings.ReplaceAll(body, "claude-sonnet-4.5", "gemini-2.5-pro")
 	}
 	c, _ := gin.CreateTestContext(run.rec)
 	c.Request = httptest.NewRequest(http.MethodPost, "/v1/"+endpoint, bytes.NewBufferString(body))
@@ -126,6 +140,26 @@ func runCompatStreamUsageHandler(t *testing.T, endpoint, upstreamStream string, 
 		h.Responses(c)
 	}
 	return run
+}
+
+func TestGatewayResponses_GeminiNativeCacheRecordedOnce(t *testing.T) {
+	const stream = `data: {"candidates":[{"content":{"role":"model","parts":[{"text":"hello"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":100,"cachedContentTokenCount":80,"candidatesTokenCount":7}}` + "\n\n"
+	run := runCompatStreamUsageHandler(t, "responses", stream, true, service.PlatformGemini)
+	require.Equal(t, 1, run.upstream.calls)
+	require.Contains(t, run.upstream.lastURL, "/models/gemini-2.5-pro:streamGenerateContent")
+	require.Contains(t, run.rec.Body.String(), "event: response.completed")
+	require.Contains(t, run.rec.Body.String(), `"cached_tokens":80`)
+	run.billingRepo.mu.Lock()
+	defer run.billingRepo.mu.Unlock()
+	require.Len(t, run.billingRepo.commands, 1)
+	require.Equal(t, 20, run.billingRepo.commands[0].InputTokens)
+	require.Equal(t, 7, run.billingRepo.commands[0].OutputTokens)
+	require.Len(t, run.usageRepo.created, 1)
+	usage := <-run.usageRepo.created
+	require.Equal(t, 80, usage.CacheReadTokens)
+	require.Equal(t, 20, usage.InputTokens)
+	require.NotNil(t, usage.UpstreamEndpoint)
+	require.Equal(t, EndpointGeminiModels, *usage.UpstreamEndpoint)
 }
 
 // compatStreamUsageMarkers 返回成功收尾与终止错误的标记。
