@@ -21,9 +21,11 @@ const { t } = useI18n()
     <template #content>
       <div v-if="grant" data-testid="item-grant-result">
         <p class="mt-2 text-lg font-semibold text-primary-600 dark:text-primary-300">{{ grant.name }} <span class="tabular-nums">×{{ grant.quantity }}</span></p>
-        <p v-if="grant.description" class="mt-2 break-words text-sm text-gray-500 dark:text-dark-400">{{ grant.description }}</p>
-        <div class="mt-4" data-testid="item-grant-properties"><ItemProperties :item="grant" /></div>
-        <div class="mt-3 text-left"><ItemUsageScopeSummary :scope="grant.usage_scope" /></div>
+        <div class="mt-2 max-h-[min(40dvh,20rem)] overflow-y-auto overscroll-contain pr-2" tabindex="0" role="region" :aria-label="t('common.inventory.detailsTitle')" data-testid="item-grant-attributes">
+          <p v-if="grant.description" class="break-words text-sm text-gray-500 dark:text-dark-400">{{ grant.description }}</p>
+          <div class="mt-4" data-testid="item-grant-properties"><ItemProperties :item="grant" /></div>
+          <div class="mt-3 text-left"><ItemUsageScopeSummary :scope="grant.usage_scope" /></div>
+        </div>
         <div class="mt-4 rounded-xl bg-primary-50 px-4 py-3 text-sm text-primary-800 dark:bg-primary-900/30 dark:text-primary-200">
           <p>{{ t(preview ? 'common.inventory.receivedPreviewHint' : 'common.inventory.receivedHint') }}</p>
         </div>

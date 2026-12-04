@@ -189,9 +189,11 @@ function close() { if (!busy.value && !detailItem.value && pending.value?.operat
   <BaseDialog :show="show && !!detailItem" :title="t('common.inventory.detailsTitle')" width="normal" :z-index="2150" :show-close-button="false" @close="detailKey = null">
     <div v-if="detailItem" class="space-y-4" data-testid="item-details-dialog">
       <div class="flex items-center gap-4"><div class="h-20 w-20 shrink-0"><PointsAssetPreview :asset="itemCover(detailItem)" /></div><div class="min-w-0"><h4 class="break-words font-semibold">{{ detailItem.name }} ×{{ detailItem.quantity }}</h4><p class="mt-1 text-sm text-gray-500">{{ t(detailItem.expired ? 'common.inventory.expired' : detailItem.status !== 'active' ? 'common.disabled' : 'common.inventory.usable') }}</p></div></div>
-      <p v-if="detailItem.description" class="whitespace-pre-wrap break-words text-sm text-gray-500">{{ detailItem.description }}</p>
-      <ItemProperties :item="detailItem" />
-      <section class="space-y-2"><h4 class="text-sm font-medium">{{ t('common.inventory.usageScope') }}</h4><ItemUsageScopeSummary :scope="detailItem.usage_scope" /></section>
+      <div class="max-h-[min(40dvh,20rem)] space-y-4 overflow-y-auto overscroll-contain pr-2" tabindex="0" role="region" :aria-label="t('common.inventory.detailsTitle')" data-testid="item-details-attributes">
+        <p v-if="detailItem.description" class="whitespace-pre-wrap break-words text-sm text-gray-500">{{ detailItem.description }}</p>
+        <ItemProperties :item="detailItem" />
+        <section class="space-y-2"><h4 class="text-sm font-medium">{{ t('common.inventory.usageScope') }}</h4><ItemUsageScopeSummary :scope="detailItem.usage_scope" /></section>
+      </div>
     </div>
     <template #footer><button type="button" class="btn btn-primary" data-testid="close-item-details" @click="detailKey = null">{{ t('common.close') }}</button></template>
   </BaseDialog>
