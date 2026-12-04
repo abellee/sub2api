@@ -9,6 +9,8 @@ import { formatValue } from '../../api/lottery'
 defineProps<{
   win: WinnerRecord | null
   onLotteryPage: boolean
+  show?: boolean
+  title?: string
 }>()
 const emit = defineEmits<{ (e: 'close', id: number): void; (e: 'view', id: number): void }>()
 
@@ -61,7 +63,7 @@ const frontConfetti = buildConfetti(80, 1)
 <template>
   <transition name="lottery-win">
     <div
-      v-if="win"
+      v-if="win || show"
       class="fixed inset-0 z-[2100]"
       role="dialog"
       aria-modal="true"
@@ -74,9 +76,10 @@ const frontConfetti = buildConfetti(80, 1)
       </div>
 
       <div class="relative z-10 flex h-full items-center justify-center px-4">
-        <div class="card w-full max-w-sm p-6 text-center shadow-glass">
+        <div class="card max-h-[calc(100dvh-2rem)] w-full max-w-sm overflow-y-auto p-6 text-center shadow-glass">
           <div class="win-stage" aria-hidden="true">
             <div class="win-glow"></div>
+            <slot name="art">
             <svg class="win-svg" data-testid="lottery-win-svg" viewBox="0 0 160 160" fill="none">
               <defs>
                 <linearGradient id="lw-cup" x1="48" y1="38" x2="112" y2="108" gradientUnits="userSpaceOnUse">
@@ -112,9 +115,12 @@ const frontConfetti = buildConfetti(80, 1)
               <circle class="anim-spark anim-spark-delay" cx="126" cy="36" r="2.4" fill="#ddd6fe" />
               <circle class="anim-spark anim-spark-late" cx="128" cy="70" r="2" fill="#fb7185" />
             </svg>
+            </slot>
           </div>
 
-          <h3 id="lottery-win-title" class="mt-1 text-lg font-bold text-gray-900 dark:text-white">恭喜你中奖了</h3>
+          <h3 id="lottery-win-title" class="mt-1 text-lg font-bold text-gray-900 dark:text-white">{{ title || '恭喜你中奖了' }}</h3>
+          <slot name="content">
+          <template v-if="win">
           <p v-if="win.activity_name" class="mt-1 text-sm text-gray-500 dark:text-dark-400">{{ win.activity_name }}</p>
           <p class="mt-2 text-base font-semibold text-primary-600 dark:text-primary-300">{{ win.prize_name }}</p>
           <div class="mt-3 rounded-xl bg-primary-50 px-4 py-3 dark:bg-primary-900/30">
@@ -128,8 +134,12 @@ const frontConfetti = buildConfetti(80, 1)
               </code>
             </template>
           </div>
+          </template>
+          </slot>
 
           <div class="mt-5 flex justify-center gap-3">
+            <slot name="actions">
+            <template v-if="win">
             <button
               v-if="!onLotteryPage"
               type="button"
@@ -148,6 +158,8 @@ const frontConfetti = buildConfetti(80, 1)
             >
               关闭
             </button>
+            </template>
+            </slot>
           </div>
         </div>
       </div>

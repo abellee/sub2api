@@ -60,6 +60,11 @@ export default {
 	    points: 'Points',
 	    items: 'Items',
     inventory: {
+      usageScope: 'Usage scope', scopeHint: 'Select multiple values. Empty means unrestricted. Match any value within each field and all selected fields together.',
+      searchModels: 'Search eligible models', searchGroups: 'Search eligible groups', unrestrictedScope: 'Usage scope: unrestricted',
+      expiryTime: 'Expires at',
+      receivedTitle: 'You received an item!', receivedHint: 'Added to My items', receivedPreviewHint: 'Preview only. No items are granted.',
+      permanent: 'No expiry', viewItems: 'View my items', previewReceived: 'Preview reward',
       expiresAt: 'Expires: {time}',
       title: 'My items', manage: 'Manage items', manageTitle: 'Items for {user}', quantity: 'Quantity', total: '{count} usable items', expired: 'Expired', empty: 'No items yet.',
       grant: 'Gift items', noEnabledItems: 'No enabled items available.', catalogError: 'Unable to load available gifts.',

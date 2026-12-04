@@ -11,6 +11,7 @@ import (
 
 	"lotteryd/internal/app"
 	"lotteryd/internal/lottery"
+	"lotteryd/internal/store"
 )
 
 // ---- WebSocket 实时推送 ----
@@ -30,26 +31,28 @@ const (
 )
 
 type wsOutMessage struct {
-	Type     string              `json:"type"` // lottery_prompt | task_prompt | lottery_win | pong
-	Activity *app.ActivityView   `json:"activity,omitempty"`
-	Task     *app.TaskPromptView `json:"task,omitempty"`
-	Winner   *lottery.Winner     `json:"winner,omitempty"`
+	Type      string              `json:"type"` // lottery_prompt | task_prompt | lottery_win | item_granted | pong
+	Activity  *app.ActivityView   `json:"activity,omitempty"`
+	Task      *app.TaskPromptView `json:"task,omitempty"`
+	Winner    *lottery.Winner     `json:"winner,omitempty"`
+	ItemGrant *store.ItemGrant    `json:"item_grant,omitempty"`
 }
 
 type wsClient struct {
-	mu          sync.Mutex
-	closed      bool
-	conn        *websocket.Conn
-	userID      int64
-	bearer      string
-	email       string
-	role        string
-	regAt       *time.Time
-	send        chan wsOutMessage
-	lastIDs     map[int64]bool // 已推送过的活动 ID
-	lastTaskIDs map[int64]bool // 已推送过的任务 ID
-	lastWinIDs  map[int64]bool // 已见过的中奖 ID。连接后先记下存量，只推之后的新中奖。
-	winsReady   bool
+	mu           sync.Mutex
+	closed       bool
+	conn         *websocket.Conn
+	userID       int64
+	bearer       string
+	email        string
+	role         string
+	regAt        *time.Time
+	send         chan wsOutMessage
+	lastIDs      map[int64]bool // 已推送过的活动 ID
+	lastTaskIDs  map[int64]bool // 已推送过的任务 ID
+	lastWinIDs   map[int64]bool // 已见过的中奖 ID。连接后先记下存量，只推之后的新中奖。
+	winsReady    bool
+	lastGrantIDs map[int64]bool
 }
 
 type wsHub struct {
@@ -79,6 +82,9 @@ func (h *wsHub) Run(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
+		case <-h.sv.App.Store.ItemGrantChanges():
+			h.broadcastItemGrants(ctx)
+			continue
 		case <-h.wake:
 		case <-ticker.C:
 		}
@@ -160,12 +166,16 @@ func (h *wsHub) pushGroup(ctx context.Context, clients []*wsClient) {
 	activities, _ := h.sv.App.EligibilityListExcluding(usageCtx, first.userID, first.email, first.regAt, commonSeen(clients, false))
 	tasks, _ := h.sv.App.TaskPromptListExcluding(ctx, first.userID, first.email, first.role, first.regAt, commonSeen(clients, true))
 	wins, winErr := h.sv.App.MyWinnings(first.userID)
+	grants, grantErr := h.sv.App.Store.RecentItemGrants(ctx, first.userID)
 	for _, c := range clients {
 		if !h.sendLottery(c, activities) || !h.sendTasks(c, tasks) {
 			continue
 		}
 		if winErr == nil {
 			h.sendWins(c, wins)
+		}
+		if grantErr == nil {
+			h.sendItemGrants(c, grants)
 		}
 	}
 }

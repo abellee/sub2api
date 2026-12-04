@@ -38,7 +38,8 @@ func TestItemExpiryMigrationPreservesLegacyPartialCreditAndCanRestart(t *testing
 	s := &Store{db: db}
 	id, err := s.UpsertItem("legacy", "Legacy", "", "usage_credit", `{"credit":"1","min_percent":100,"exhaust_percent":10}`)
 	require.NoError(t, err)
-	require.NoError(t, s.AddUserItems(2, id, 2))
+	_, err = db.Exec(`INSERT INTO user_items(user_id,item_id,quantity,created_at,updated_at) VALUES(2,$1,2,'2026-12-01T00:00:00Z','2026-12-01T00:00:00Z')`, id)
+	require.NoError(t, err)
 	_, err = db.Exec(`INSERT INTO user_item_credit(user_id,item_id,initial_units,remaining_units,config) VALUES(2,$1,100000000,60000000,'{"credit":"1","min_percent":100,"exhaust_percent":10}')`, id)
 	require.NoError(t, err)
 	for range 2 {

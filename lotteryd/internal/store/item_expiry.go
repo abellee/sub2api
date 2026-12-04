@@ -3,9 +3,13 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"lotteryd/internal/effects"
 	"time"
 )
+
+var errItemNotApplicable = errors.New("道具不适用于本次使用范围")
 
 const itemExpirySchemaSQL = `
 CREATE TABLE IF NOT EXISTS user_item_batches (
@@ -61,10 +65,15 @@ func grantEventItems(ctx context.Context, tx *sql.Tx, uid int64, a EventAction) 
 	if _, err = tx.ExecContext(ctx, `INSERT INTO user_items(user_id,item_id,quantity,created_at,updated_at) VALUES($1,$2,$3,$4,$4) ON CONFLICT(user_id,item_id) DO UPDATE SET quantity=user_items.quantity+EXCLUDED.quantity,updated_at=EXCLUDED.updated_at`, uid, a.ItemID, a.Quantity, fmtTime(now)); err != nil {
 		return err
 	}
+	var expiresAt *time.Time
 	if duration > 0 {
-		_, err = tx.ExecContext(ctx, `INSERT INTO user_item_batches(user_id,item_id,quantity,expires_at,created_at) VALUES($1,$2,$3,$4,$5)`, uid, a.ItemID, a.Quantity, now.Add(duration), now)
+		at := now.Add(duration)
+		expiresAt = &at
+		if _, err = tx.ExecContext(ctx, `INSERT INTO user_item_batches(user_id,item_id,quantity,expires_at,created_at) VALUES($1,$2,$3,$4,$5)`, uid, a.ItemID, a.Quantity, at, now); err != nil {
+			return err
+		}
 	}
-	return err
+	return recordItemGrant(ctx, tx, uid, a.ItemID, a.Quantity, expiresAt)
 }
 
 // Every stock consumer locks the aggregate row before inspecting or changing batches.
@@ -96,14 +105,22 @@ func deductItemBatch(ctx context.Context, tx *sql.Tx, uid, itemID, batchID int64
 	return err
 }
 
-func consumeItemStock(ctx context.Context, tx *sql.Tx, uid, itemID int64, quantity int, allowCredit bool, batchID *int64) error {
+func consumeItemStock(ctx context.Context, tx *sql.Tx, uid, itemID int64, quantity int, allowCredit bool, batchID *int64, data map[string]string) error {
 	if err := lockItemStock(ctx, tx, uid, itemID); err != nil {
 		return err
 	}
 	if !allowCredit {
 		var credit bool
-		if err := tx.QueryRowContext(ctx, `SELECT kind='usage_credit' FROM items WHERE id=$1`, itemID).Scan(&credit); err != nil {
+		var raw []byte
+		if err := tx.QueryRowContext(ctx, `SELECT kind='usage_credit',usage_scope FROM items WHERE id=$1`, itemID).Scan(&credit, &raw); err != nil {
 			return err
+		}
+		var scope effects.ItemUsageScope
+		if err := json.Unmarshal(raw, &scope); err != nil {
+			return err
+		}
+		if !scope.Matches(data) {
+			return errItemNotApplicable
 		}
 		if credit {
 			return ErrInsufficientItem

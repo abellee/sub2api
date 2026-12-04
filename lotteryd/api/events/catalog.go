@@ -181,7 +181,7 @@ usage.tier_changed|消费阶梯或折扣等级改变
 balance.threshold_changed|余额积分返佣数值变化
 schedule.upcoming|订阅、Key、活动即将到期或开始`},
 	}
-	fields := strings.Fields("user_id actor_id inviter_id invitee_id group_id api_key_id account_id model platform status action resource source_id order_type provider amount pay_amount currency actual_cost total_cost input_tokens output_tokens total_tokens image_count duration_ms duration_seconds count daily_count total total_amount total_tokens_used unique_models unique_groups streak days day multiplier reward_points balance balance_after quantity item_id item_code reason http_status endpoint method previous_status expires_at registered_at subscription_id activity_id task_id batch_id event_count event_daily_count event_total stage previous_stage rate_multiplier revision concurrency rpm_limit role")
+	fields := strings.Fields("user_id actor_id inviter_id invitee_id group_id api_key_id account_id model request_type billing_mode platform status action resource source_id order_type provider amount pay_amount currency actual_cost total_cost input_tokens output_tokens total_tokens image_count duration_ms duration_seconds count daily_count total total_amount total_tokens_used unique_models unique_groups streak days day multiplier reward_points balance balance_after quantity item_id item_code reason http_status endpoint method previous_status expires_at registered_at subscription_id activity_id task_id batch_id event_count event_daily_count event_total stage previous_stage rate_multiplier revision concurrency rpm_limit role")
 	result := make([]Definition, 0, 160)
 	for _, g := range groups {
 		for _, line := range strings.Split(g.lines, "\n") {

@@ -1,4 +1,20 @@
+import type { ItemUsageScope } from './pointsShop'
 import { createDefaultLotteryClient, unwrap } from './lotteryClient'
+
+export interface ItemGrant {
+  id: number
+  user_id: number
+  item_id: number
+  name: string
+  description: string
+  cover_asset: string
+  general_animation_asset: string
+  quantity: number
+  expires_at?: string
+  created_at: string
+  usage_scope?: ItemUsageScope
+  effect?: { kind: 'none' | 'usage_credit' | 'grant_points' | 'grant_item'; credit?: string; min_percent?: number; exhaust_percent?: number; points?: number; item_name?: string; quantity?: number }
+}
 
 export interface InventoryItem {
   id: number

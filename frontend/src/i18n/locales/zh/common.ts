@@ -60,6 +60,11 @@ export default {
 	    points: '积分',
 	    items: '道具',
     inventory: {
+      usageScope: '可使用范围', scopeHint: '每项可多选，留空表示不限。同一项满足任意一个即可，不同项需要同时满足。',
+      searchModels: '搜索适用模型', searchGroups: '搜索适用分组', unrestrictedScope: '使用范围：不限',
+      expiryTime: '失效时间',
+      receivedTitle: '恭喜获得道具', receivedHint: '道具已放入「我的道具」', receivedPreviewHint: '效果预览，不会实际发放道具',
+      permanent: '长期有效', viewItems: '查看我的道具', previewReceived: '预览获得效果',
       expiresAt: '到期时间：{time}',
       title: '我的道具', manage: '道具管理', manageTitle: '{user} 的道具', quantity: '数量', total: '可用 {count} 件道具', expired: '已失效', empty: '暂无道具。',
       grant: '赠送道具', noEnabledItems: '暂无启用的道具。', catalogError: '暂时无法加载可赠送的道具。',

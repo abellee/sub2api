@@ -228,6 +228,7 @@ import { useI18n } from 'vue-i18n'
 import { adminAPI } from '@/api/admin'
 import Select, { type SelectOption } from '@/components/common/Select.vue'
 import { COMMON_ERROR_STATUS_CODES } from '@/utils/errorBadges'
+import { usageRequestTypes, usageBillingModes, usageRequestTypeLabel, usageBillingModeLabel } from '@/utils/usageFilterOptions'
 import type { SimpleApiKey, SimpleUser } from '@/api/admin/usage'
 
 type ModelValue = Record<string, any>
@@ -305,13 +306,9 @@ const modelOptions = computed<SelectOption[]>(() => [
 ])
 const groupOptions = ref<SelectOption[]>([{ value: null, label: t('admin.usage.allGroups') }])
 
-const requestTypeOptions = ref<SelectOption[]>([
-  { value: null, label: t('admin.usage.allTypes') },
-  { value: 'ws_v2', label: t('usage.ws') },
-  { value: 'live', label: t('usage.live') },
-  { value: 'stream', label: t('usage.stream') },
-  { value: 'sync', label: t('usage.sync') },
-  { value: 'cyber', label: t('usage.cyber') }
+const requestTypeOptions = computed<SelectOption[]>(() => [
+ { value: null, label: t('admin.usage.allTypes') },
+ ...usageRequestTypes.map(value => ({ value, label: usageRequestTypeLabel(value,t) }))
 ])
 
 const compactionOptions = ref<SelectOption[]>([
@@ -349,13 +346,9 @@ const statusCodeOptions = computed<SelectOption[]>(() => [
   ...COMMON_ERROR_STATUS_CODES.map((c) => ({ value: c, label: String(c) })),
 ])
 
-const billingModeOptions = ref<SelectOption[]>([
-  { value: null, label: t('admin.usage.allBillingModes') },
-  { value: 'token', label: t('admin.usage.billingModeToken') },
-  { value: 'per_request', label: t('admin.usage.billingModePerRequest') },
-  { value: 'image', label: t('admin.usage.billingModeImage') },
-  { value: 'video', label: t('admin.usage.billingModeVideo') },
-  { value: 'content_safety', label: t('admin.usage.billingModeContentSafety') }
+const billingModeOptions = computed<SelectOption[]>(() => [
+ { value: null, label: t('admin.usage.allBillingModes') },
+ ...usageBillingModes.map(value => ({ value, label: usageBillingModeLabel(value,t) }))
 ])
 
 const upstreamModelMismatchOptions = ref<SelectOption[]>([

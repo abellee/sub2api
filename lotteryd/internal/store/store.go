@@ -19,11 +19,12 @@ import (
 
 // Store wraps the PostgreSQL database.
 type Store struct {
-	db        *sql.DB
-	cache     *cache.Cache
-	revision  atomic.Uint64
-	eventMu   sync.Mutex
-	eventSubs *eventSubscriptions
+	db               *sql.DB
+	cache            *cache.Cache
+	revision         atomic.Uint64
+	eventMu          sync.Mutex
+	eventSubs        *eventSubscriptions
+	itemGrantChanges chan struct{}
 }
 
 // Open connects to the PostgreSQL database at dsn (and applies the schema).
@@ -35,7 +36,7 @@ func Open(dsn string) (*Store, error) {
 	db.SetMaxOpenConns(10)
 	db.SetMaxIdleConns(5)
 	db.SetConnMaxIdleTime(5 * time.Minute)
-	s := &Store{db: db}
+	s := &Store{db: db, itemGrantChanges: make(chan struct{}, 1)}
 	if err := s.migrate(); err != nil {
 		_ = db.Close()
 		return nil, err
@@ -78,6 +79,9 @@ func (s *Store) migrate() error {
 		return err
 	}
 	if _, err := s.db.Exec(itemExpirySchemaSQL); err != nil {
+		return err
+	}
+	if _, err := s.db.Exec(itemGrantSchemaSQL); err != nil {
 		return err
 	}
 	if err := s.initializeEventSecret(); err != nil {

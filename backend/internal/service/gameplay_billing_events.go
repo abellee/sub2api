@@ -4,9 +4,29 @@ import "lotteryd/api/events"
 
 func billingEventData(cmd *UsageBillingCommand, p *postUsageBillingParams) map[string]string {
 	data := map[string]string{"api_key_id": events.S(cmd.APIKeyID), "account_id": events.S(cmd.AccountID), "model": cmd.Model, "total_cost": events.Amount(p.Cost.TotalCost), "actual_cost": events.Amount(p.Cost.ActualCost), "input_tokens": events.S(cmd.InputTokens), "output_tokens": events.S(cmd.OutputTokens), "image_count": events.S(cmd.ImageCount), "platform": p.Platform, "source_id": cmd.RequestID}
+	if usage := p.GameplayUsage; usage != nil {
+		data["model"] = usage.RequestedModel
+		if data["model"] == "" {
+			data["model"] = usage.Model
+		}
+		data["request_type"] = usage.EffectiveRequestType().String()
+		if usage.BillingMode != nil && *usage.BillingMode != "" {
+			data["billing_mode"] = *usage.BillingMode
+		} else if usage.ImageCount > 0 {
+			data["billing_mode"] = "image"
+		} else {
+			data["billing_mode"] = "token"
+		}
+		if usage.GroupID != nil {
+			data["group_id"] = events.S(*usage.GroupID)
+		}
+	}
 	data["usage_credit_cost"] = events.Amount(cmd.BalanceCost + cmd.SubscriptionCost)
 	if p.APIKey.GroupID != nil {
 		data["group_id"] = events.S(*p.APIKey.GroupID)
+	}
+	if p.GameplayUsage != nil && p.GameplayUsage.GroupID != nil {
+		data["group_id"] = events.S(*p.GameplayUsage.GroupID)
 	}
 	if cmd.SubscriptionID != nil {
 		data["subscription_id"] = events.S(*cmd.SubscriptionID)

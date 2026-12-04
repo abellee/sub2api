@@ -1,10 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { ref } from 'vue'
+import { createPinia, setActivePinia } from 'pinia'
+import { useAuthStore } from '@/stores/auth'
+import ItemGrantModal from '@/components/user/ItemGrantModal.vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
 const mocks = vi.hoisted(() => ({
   lotteryCheck: vi.fn(), taskCheck: vi.fn(), sync: vi.fn(), enqueueWin: vi.fn(), refreshMenu: vi.fn(),
+  refreshItems: vi.fn(), openResource: vi.fn(),
 }))
 vi.mock('@/api/lotteryClient', () => ({ createDefaultLotteryClient: () => ({ wsURL: 'ws://localhost' }) }))
 vi.mock('@/composables/useLotteryPrompt', () => ({
@@ -18,6 +22,8 @@ vi.mock('@/composables/useLotteryWinPrompt', () => ({
   useLotteryWinPrompt: () => ({ current: ref(null), sync: mocks.sync, enqueue: mocks.enqueueWin, acknowledge: vi.fn() }),
 }))
 vi.mock('@/composables/useMenuStatus', () => ({ refreshMenuStatus: mocks.refreshMenu }))
+vi.mock('@/composables/useUserItems', () => ({ refreshUserItems: mocks.refreshItems }))
+vi.mock('@/composables/userResourceEvents', () => ({ openUserResource: mocks.openResource }))
 
 import LotteryPromptHost from '../LotteryPromptHost.vue'
 
@@ -44,12 +50,14 @@ describe('lottery prompt polling', () => {
   async function mountHost() {
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: { template: '<div />' } }] })
     wrapper = mount(LotteryPromptHost, {
-      global: { plugins: [router], stubs: { LotteryWinModal: true, LotteryPromptModal: true, TaskPromptModal: true } },
+      global: { plugins: [router], stubs: { LotteryWinModal: true, LotteryPromptModal: true, TaskPromptModal: true, ItemGrantModal: true } },
     })
     await flushPromises()
   }
 
   beforeEach(() => {
+    setActivePinia(createPinia())
+    useAuthStore().user = { id: 2 } as never
     vi.useFakeTimers()
     vi.clearAllMocks()
     mocks.lotteryCheck.mockResolvedValue(null)
@@ -89,6 +97,23 @@ describe('lottery prompt polling', () => {
     expect(mocks.refreshMenu).toHaveBeenCalledTimes(2)
     await vi.advanceTimersByTimeAsync(180_000)
     expect(mocks.sync).toHaveBeenCalledOnce()
+  })
+
+  it('queues received-item pushes once, refreshes inventory and opens My items', async () => {
+    await mountHost()
+    sockets[0]!.open(); await flushPromises()
+    const grant = { id: 1, user_id: 2, item_id: 7, name: 'Shield', description: '', cover_asset: 'cover', general_animation_asset: 'general', quantity: 1, created_at: new Date().toISOString() }
+    sockets[0]!.message({ type: 'item_granted', item_grant: grant })
+    sockets[0]!.message({ type: 'item_granted', item_grant: grant })
+    await flushPromises()
+    expect(mocks.refreshItems).toHaveBeenCalledTimes(1)
+    expect(mocks.refreshItems).toHaveBeenCalledWith(true)
+    expect(wrapper!.getComponent(ItemGrantModal).props('grant')).toEqual(grant)
+    wrapper!.getComponent(ItemGrantModal).vm.$emit('view'); await flushPromises()
+    expect(mocks.openResource).toHaveBeenCalledWith('items')
+    expect(wrapper!.getComponent(ItemGrantModal).props('grant')).toBeNull()
+    sockets[0]!.message({ type: 'item_granted', item_grant: grant }); await flushPromises()
+    expect(wrapper!.getComponent(ItemGrantModal).props('grant')).toBeNull()
   })
 
   it('checks once per minute while disconnected and catches up on connection', async () => {

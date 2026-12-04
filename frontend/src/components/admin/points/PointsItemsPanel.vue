@@ -2,15 +2,22 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores'
-import { fetchManagedItems, saveManagedItem, type ManagedItem, type AssetSlot } from '@/api/pointsShop'
+import { fetchManagedItems, saveManagedItem, type ManagedItem, type AssetSlot, type ItemUsageScope } from '@/api/pointsShop'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import PointsAssetUpload from './PointsAssetUpload.vue'
 import PointsAssetPreview from '@/components/user/PointsAssetPreview.vue'
+import ItemUsageScopeFields from './ItemUsageScopeFields.vue'
+import ItemGrantModal from '@/components/user/ItemGrantModal.vue'
+import type { ItemGrant } from '@/api/inventory'
 import '@/styles/key-dialog.css'
 
 const { t } = useI18n()
 const app = useAppStore()
 const items = ref<ManagedItem[]>([])
+const previewGrant = ref<ItemGrant | null>(null)
+function previewReceived(item: ManagedItem) {
+  previewGrant.value = { id: item.id, user_id: 0, item_id: item.id, name: item.name, description: item.description, cover_asset: item.cover_asset, general_animation_asset: item.general_animation_asset || '', quantity: 1, created_at: new Date().toISOString(), usage_scope: item.usage_scope, effect: item.effect ? { ...item.effect, item_name: items.value.find(target => target.id === item.effect?.item_id)?.name } : undefined }
+}
 const loading = ref(false), failed = ref(false), saving = ref(false), open = ref(false)
 const revision = ref(0)
 const busy = reactive<Record<string, boolean>>({})
@@ -20,6 +27,8 @@ const effectKind = ref<'none' | 'grant_points' | 'grant_item' | 'usage_credit'>(
 const effectPoints = ref(10), effectItemID = ref(0), effectQuantity = ref(1)
 const credit = ref('1'), minPercent = ref(50), exhaustPercent = ref(10)
 let originalEffect = ''
+let originalScope = '{}'
+const usageScope = ref<ItemUsageScope>({})
 const slots: { slot: AssetSlot; field: 'cover_asset' | 'active_asset' | 'expired_asset' | 'animation_asset' | 'general_animation_asset'; label: string }[] = [
   { slot: 'cover', field: 'cover_asset', label: 'cover' }, { slot: 'active', field: 'active_asset', label: 'active' }, { slot: 'expired', field: 'expired_asset', label: 'expired' }, { slot: 'animation', field: 'animation_asset', label: 'animation' }, { slot: 'animation', field: 'general_animation_asset', label: 'generalAnimation' }
 ]
@@ -34,6 +43,9 @@ async function load() {
 }
 function edit(item?: ManagedItem) {
   Object.assign(form, blank(), item); Object.keys(busy).forEach(key => delete busy[key]); revision.value++; open.value = true
+  usageScope.value = JSON.parse(JSON.stringify(item?.usage_scope || {}))
+  originalScope = JSON.stringify(usageScope.value)
+  form.usage_scope = item?.usage_scope
   form.effect = item?.effect ? { ...item.effect } : undefined
   effectKind.value = item?.effect?.kind || 'none'; effectPoints.value = item?.effect?.points || 10
   effectItemID.value = item?.effect?.item_id || 0; effectQuantity.value = item?.effect?.quantity || 1
@@ -51,6 +63,7 @@ async function save() {
   saving.value = true
   try {
     const value = { ...form, name: form.name.trim(), description: form.description.trim() }
+    if (originalScope !== JSON.stringify(usageScope.value)) value.usage_scope = usageScope.value
     if (originalEffect !== JSON.stringify(effectValue())) value.effect = effectValue()
     await saveManagedItem(value); open.value = false; app.showSuccess(t('common.saved')); await load()
   }
@@ -62,12 +75,13 @@ onMounted(load)
 
 <template>
   <section class="space-y-5">
+    <ItemGrantModal :grant="previewGrant" preview @close="previewGrant = null" />
     <div class="flex flex-wrap items-center justify-between gap-3"><div><h2 class="text-base font-semibold">{{ t('common.pointsCatalog.items') }}</h2><p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ t('common.pointsCatalog.itemHint') }}</p></div><button type="button" class="btn btn-primary" @click="edit()">{{ t('common.pointsCatalog.addItem') }}</button></div>
     <div v-if="loading" role="status">{{ t('common.loading') }}</div>
     <div v-else-if="failed" class="card space-y-3 p-5" role="alert"><p>{{ t('common.pointsCatalog.loadError') }}</p><button class="btn btn-secondary" type="button" @click="load">{{ t('common.tryAgain') }}</button></div>
     <p v-else-if="!items.length" class="card p-6 text-sm text-gray-500">{{ t('common.pointsCatalog.noItems') }}</p>
     <div v-else class="grid gap-4 sm:grid-cols-2">
-      <article v-for="item in items" :key="item.id" class="card flex items-start gap-4 p-5"><div class="h-16 w-16 flex-shrink-0"><PointsAssetPreview :asset="item.cover_asset" /></div><div class="min-w-0 flex-1"><h3 class="break-words font-medium">{{ item.name }}</h3><p class="mt-1 break-all text-xs text-gray-500">{{ item.code }}</p><p class="mt-2 break-words text-sm text-gray-500 dark:text-gray-400">{{ item.description }}</p><button type="button" class="btn btn-secondary btn-sm mt-3" @click="edit(item)">{{ t('common.edit') }}</button></div></article>
+      <article v-for="item in items" :key="item.id" class="card flex items-start gap-4 p-5"><div class="h-16 w-16 flex-shrink-0"><PointsAssetPreview :asset="item.cover_asset" /></div><div class="min-w-0 flex-1"><h3 class="break-words font-medium">{{ item.name }}</h3><p class="mt-1 break-all text-xs text-gray-500">{{ item.code }}</p><p class="mt-2 break-words text-sm text-gray-500 dark:text-gray-400">{{ item.description }}</p><div class="mt-3 flex flex-wrap gap-2"><button type="button" class="btn btn-secondary btn-sm" @click="edit(item)">{{ t('common.edit') }}</button><button type="button" class="btn btn-secondary btn-sm" data-testid="preview-item-received" @click="previewReceived(item)">{{ t('common.inventory.previewReceived') }}</button></div></div></article>
     </div>
     <BaseDialog :show="open" :title="form.id ? t('common.pointsCatalog.editItem') : t('common.pointsCatalog.addItem')" width="medium-wide" @close="!saving && !uploading && (open = false)">
       <form :key="revision" class="key-dialog space-y-5" @submit.prevent="save">
@@ -84,6 +98,7 @@ onMounted(load)
           <div v-if="effectKind === 'grant_points'"><label for="item-effect-points" class="input-label">{{ t('common.events.effectPoints') }}</label><input id="item-effect-points" v-model.number="effectPoints" class="input" type="number" min="1" max="1000000000000" step="1" required :disabled="saving" /></div>
           <div v-if="effectKind === 'grant_item'" class="grid gap-3 sm:grid-cols-2"><div><label for="item-effect-target" class="input-label">{{ t('common.events.effectItem') }}</label><select id="item-effect-target" v-model.number="effectItemID" class="input" required :disabled="saving"><option :value="0" disabled>{{ t('common.pointsCatalog.selectItem') }}</option><option v-for="target in items" :key="target.id" :value="target.id">{{ target.name }}</option></select></div><div><label for="item-effect-quantity" class="input-label">{{ t('common.events.effectQuantity') }}</label><input id="item-effect-quantity" v-model.number="effectQuantity" class="input" type="number" min="1" max="1000000" step="1" required :disabled="saving" /></div></div>
         </div>
+        <ItemUsageScopeFields v-if="open" v-model="usageScope" :disabled="saving" />
         <div class="grid gap-4 sm:grid-cols-2"><PointsAssetUpload v-for="slot in slots" :key="slot.field" v-model="form[slot.field]" :data-field="slot.field" :asset-slot="slot.slot" :label="t('common.pointsCatalog.' + slot.label)" :disabled="saving" @busy="busy[slot.field] = $event" /></div>
         <div class="flex justify-end gap-3"><button class="btn btn-secondary" type="button" :disabled="saving || uploading" @click="open = false">{{ t('common.cancel') }}</button><button class="btn btn-primary" type="submit" :disabled="!valid || saving || uploading">{{ saving ? t('common.saving') : t('common.save') }}</button></div>
       </form>

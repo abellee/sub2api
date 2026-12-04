@@ -664,7 +664,16 @@ func (s *Store) ProcessNextEvent(ctx context.Context) (_ bool, err error) {
 	if err != nil {
 		return true, err
 	}
-	return true, tx.Commit()
+	if err = tx.Commit(); err != nil {
+		return true, err
+	}
+	for _, r := range rules {
+		if triggered[r.ID] && (r.Action.Kind == "grant_item" || (r.ResolvedAction != nil && r.ResolvedAction.Kind == "grant_item")) {
+			s.notifyItemGrants()
+			break
+		}
+	}
+	return true, nil
 }
 func mustEventJSON(e events.Event) []byte { raw, _ := json.Marshal(e); return raw }
 
@@ -742,7 +751,7 @@ func (s *Store) applyEventRule(ctx context.Context, tx *sql.Tx, e events.Event, 
 				return rollbackErr
 			}
 			status, reason = "failed", err.Error()
-			if errors.Is(err, errCreditNotSelected) || errors.Is(err, errCreditNotApplicable) {
+			if errors.Is(err, errCreditNotSelected) || errors.Is(err, errCreditNotApplicable) || errors.Is(err, errItemNotApplicable) {
 				status = "skipped"
 			}
 			if len(reason) > 500 {
@@ -774,14 +783,22 @@ func (s *Store) applyEventAction(ctx context.Context, tx *sql.Tx, e events.Event
 	a := r.Action
 	if a.Kind == "item_effect" {
 		var id int64
-		if err := tx.QueryRowContext(ctx, `SELECT id FROM items WHERE id=$1 AND status='active'`, a.ItemID).Scan(&id); err != nil {
+		var scopeJSON []byte
+		if err := tx.QueryRowContext(ctx, `SELECT id,usage_scope FROM items WHERE id=$1 AND status='active'`, a.ItemID).Scan(&id, &scopeJSON); err != nil {
 			return 0, 0, err
+		}
+		var scope effects.ItemUsageScope
+		if err := json.Unmarshal(scopeJSON, &scope); err != nil {
+			return 0, 0, err
+		}
+		if !scope.Matches(e.Data) {
+			return 0, 0, errItemNotApplicable
 		}
 		if isCreditRule(r) {
 			return s.reserveUsageCredit(ctx, tx, e, r, uid)
 		}
 		if a.ConsumeItem {
-			if err := consumeItemStock(ctx, tx, uid, a.ItemID, a.Quantity, false, nil); err != nil {
+			if err := consumeItemStock(ctx, tx, uid, a.ItemID, a.Quantity, false, nil, e.Data); err != nil {
 				return 0, 0, err
 			}
 			if _, err := tx.ExecContext(ctx, `INSERT INTO item_usage_records(user_id,item_id,quantity,ref_type,ref_id,note,ext_json,created_at) VALUES($1,$2,$3,'gameplay_event',$4,$5,'{}',$6)`, uid, a.ItemID, a.Quantity, eventActionRef(e.ID, r), r.Name, fmtTime(time.Now())); err != nil {

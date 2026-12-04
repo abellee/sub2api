@@ -228,8 +228,11 @@ func (s *Store) ChangeInventory(ctx context.Context, adminID, userID int64, c In
 			return false, fmt.Errorf("%w: 只能赠送已启用的道具", ErrInvalidShopData)
 		}
 		err = tx.QueryRowContext(ctx, `INSERT INTO user_items(user_id,item_id,quantity,created_at,updated_at) VALUES($1,$2,$3,$4,$4) ON CONFLICT(user_id,item_id) DO UPDATE SET quantity=user_items.quantity+EXCLUDED.quantity,updated_at=EXCLUDED.updated_at WHERE user_items.quantity<=2147483647-EXCLUDED.quantity RETURNING quantity`, userID, c.ItemID, c.Quantity, now).Scan(&after)
+		if err == nil {
+			err = recordItemGrant(ctx, tx, userID, c.ItemID, c.Quantity, nil)
+		}
 	} else {
-		err = consumeItemStock(ctx, tx, userID, c.ItemID, c.Quantity, true, c.BatchID)
+		err = consumeItemStock(ctx, tx, userID, c.ItemID, c.Quantity, true, c.BatchID, nil)
 		if err == nil {
 			err = tx.QueryRowContext(ctx, availableItemStockSQL+`SELECT COALESCE(SUM(quantity),0) FROM available WHERE quantity>0`, userID, c.ItemID).Scan(&after)
 		}
@@ -253,6 +256,7 @@ func (s *Store) ChangeInventory(ctx context.Context, adminID, userID int64, c In
 		return false, err
 	}
 	if c.Operation == "grant" {
+		s.notifyItemGrants()
 		events.Publish("item.granted", userID, "admin:"+c.RequestID, map[string]string{"item_id": events.S(c.ItemID), "quantity": events.S(c.Quantity)})
 	}
 	return true, nil

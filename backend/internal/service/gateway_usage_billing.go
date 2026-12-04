@@ -75,6 +75,7 @@ type usageLogBestEffortWriter interface {
 
 // postUsageBillingParams 统一扣费所需的参数
 type postUsageBillingParams struct {
+	GameplayUsage         *UsageLog
 	Cost                  *CostBreakdown
 	User                  *User
 	APIKey                *APIKey
@@ -373,6 +374,7 @@ func applyUsageBilling(ctx context.Context, requestID string, usageLog *UsageLog
 		costGuardObserveUsage(p.APIKey, usageLog)
 	}
 
+	p.GameplayUsage = usageLog
 	cmd := buildUsageBillingCommand(requestID, usageLog, p)
 	if cmd == nil || cmd.RequestID == "" || repo == nil {
 		if p.SimpleModeKeyRateLimitOnly {

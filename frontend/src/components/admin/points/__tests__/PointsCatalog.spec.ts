@@ -4,7 +4,7 @@ import { ref } from 'vue'
 import PointsItemsPanel from '../PointsItemsPanel.vue'
 import PointsProductsPanel from '../PointsProductsPanel.vue'
 
-const api = vi.hoisted(() => ({ fetchManagedItems: vi.fn(), fetchShopProducts: vi.fn(), saveManagedItem: vi.fn(), saveShopProduct: vi.fn(), setShopProductStatus: vi.fn(), showError: vi.fn(), showSuccess: vi.fn() }))
+const api = vi.hoisted(() => ({ fetchItemUsageOptions: vi.fn(), fetchManagedItems: vi.fn(), fetchShopProducts: vi.fn(), saveManagedItem: vi.fn(), saveShopProduct: vi.fn(), setShopProductStatus: vi.fn(), showError: vi.fn(), showSuccess: vi.fn() }))
 vi.mock('@/api/pointsShop', () => api)
 vi.mock('@/stores', () => ({ useAppStore: () => api }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key, locale: ref('en') }) }))
@@ -17,7 +17,24 @@ const global = { stubs: {
 const item = { id: 2, code: 'gift', name: 'Gift', description: 'A gift', cover_asset: 'a', active_asset: 'b', expired_asset: 'c', animation_asset: 'd' }
 const product = { id: 5, kind: 'custom' as const, item_id: null, icon_asset: 'icon', name: 'Custom gift', description: 'A gift', price: '100', status: 'draft' as const, sort_order: 0 }
 enableAutoUnmount(afterEach)
-beforeEach(() => { vi.clearAllMocks(); api.fetchManagedItems.mockResolvedValue([item]); api.fetchShopProducts.mockResolvedValue([product]); api.saveManagedItem.mockResolvedValue(item); api.saveShopProduct.mockResolvedValue(product); api.setShopProductStatus.mockResolvedValue({ saved: true }) })
+beforeEach(() => { vi.clearAllMocks(); api.fetchItemUsageOptions.mockResolvedValue({ models: ['neon', 'flash'], groups: [{ id: 174, name: 'Gemini Ultra' }, { id: 175, name: 'Gemini Flash' }] }); api.fetchManagedItems.mockResolvedValue([item]); api.fetchShopProducts.mockResolvedValue([product]); api.saveManagedItem.mockResolvedValue(item); api.saveShopProduct.mockResolvedValue(product); api.setShopProductStatus.mockResolvedValue({ saved: true }) })
+
+it('saves and restores multi-select scope in every dimension using the usage filter options', async () => {
+  const wrapper = mount(PointsItemsPanel, { global }); await flushPromises()
+  await wrapper.get('article button').trigger('click'); await flushPromises()
+  expect(wrapper.findAll('[data-scope="request_types"]')).toHaveLength(5)
+  expect(wrapper.findAll('[data-scope="billing_modes"]')).toHaveLength(5)
+  for (const [field, values] of Object.entries({ models: ['neon', 'flash'], request_types: ['stream', 'sync'], billing_modes: ['token', 'image'], group_ids: ['174', '175'] })) {
+    for (const value of values) await wrapper.get(`input[data-scope="${field}"][value="${value}"]`).setValue(true)
+  }
+  await wrapper.get('form').trigger('submit'); await flushPromises()
+  const scope = { models: ['neon', 'flash'], request_types: ['stream', 'sync'], billing_modes: ['token', 'image'], group_ids: [174, 175] }
+  expect(api.saveManagedItem).toHaveBeenLastCalledWith(expect.objectContaining({ usage_scope: scope }))
+  api.fetchManagedItems.mockResolvedValue([{ ...item, usage_scope: scope }])
+  const restored = mount(PointsItemsPanel, { global }); await flushPromises()
+  await restored.get('article button').trigger('click'); await flushPromises()
+  expect(restored.findAll('[data-testid="item-usage-scope"] input[type="checkbox"]').filter(input => (input.element as HTMLInputElement).checked)).toHaveLength(8)
+})
 
 it('requires all four artwork assets before a new item can be saved', async () => {
   const wrapper = mount(PointsItemsPanel, { global })
@@ -39,9 +56,20 @@ it('saves a separate optional general animation and does not carry it into anoth
   await wrapper.get('[data-field="general_animation_asset"]').trigger('click')
   await wrapper.get('form').trigger('submit'); await flushPromises()
   expect(api.saveManagedItem).toHaveBeenLastCalledWith(expect.objectContaining({ id: 2, animation_asset: 'd', general_animation_asset: 'animation-asset' }))
-  await wrapper.findAll('article button')[1]!.trigger('click')
+  await wrapper.findAll('article')[1]!.get('button').trigger('click')
   await wrapper.get('form').trigger('submit'); await flushPromises()
   expect(api.saveManagedItem).toHaveBeenLastCalledWith(expect.objectContaining({ id: 3, general_animation_asset: '' }))
+})
+
+it('previews the received animation and properties without issuing a grant or save', async () => {
+  api.fetchManagedItems.mockResolvedValue([{ ...item, general_animation_asset: 'general', effect: { kind: 'usage_credit', credit: '1', min_percent: 10, exhaust_percent: 5 } }])
+  const wrapper = mount(PointsItemsPanel, { global }); await flushPromises()
+  await wrapper.get('[data-testid="preview-item-received"]').trigger('click')
+  expect(wrapper.get('[data-testid="item-grant-result"]').text()).toContain('Gift')
+  expect(wrapper.get('[data-testid="item-grant-properties"]').text()).toContain('$1.00')
+  expect(wrapper.findAll('[data-testid="item-grant-close"]')).toHaveLength(1)
+  expect(wrapper.find('[data-testid="item-grant-view"]').exists()).toBe(false)
+  expect(api.saveManagedItem).not.toHaveBeenCalled()
 })
 
 it('changes publication status using a dedicated call', async () => {
