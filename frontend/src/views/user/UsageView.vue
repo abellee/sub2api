@@ -1006,7 +1006,6 @@ onUnmounted(() => {
 .usage-records :deep(.table-wrapper), .usage-records :deep(.data-table-card) { font-size: 12px; border-color: var(--tf-console-line); }
 .usage-records :deep(th) { text-transform: none; letter-spacing: 0; font-size: 11px; font-weight: 500; color: var(--studio-ink); }
 .usage-records :deep(td .text-sm) { font-size: 12px; }
-.usage-records :deep(tbody tr:nth-child(even)) { --tf-console-table-row: color-mix(in srgb, var(--usage-surface) 96%, var(--studio-ink)); background-color: var(--tf-console-table-row); }
 .usage-records :deep(tbody tr:hover) { --tf-console-table-row: var(--tf-console-table-hover); background-color: var(--tf-console-table-row); }
 .usage-records :deep(tbody tr:hover > td) { background: var(--tf-console-table-hover); }
 .usage-records :deep(.data-table-card) { border-radius: 12px; margin: 8px 12px; padding: 12px; box-shadow: 0 2px 8px color-mix(in srgb, var(--studio-ink) 5%, transparent); }
