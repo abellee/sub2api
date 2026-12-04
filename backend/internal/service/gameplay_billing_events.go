@@ -18,12 +18,10 @@ func emitBillingEvent(kind string, cmd *UsageBillingCommand, p *postUsageBilling
 		return
 	}
 	data := billingEventData(cmd, p)
-	if kind == "billing.calculated" {
-		settled := result != nil && result.Applied
-		data["billing_settled"] = events.S(settled)
-		if !settled {
-			data["usage_credit_cost"] = "0"
-		}
+	settled := result != nil && result.Applied
+	data["billing_settled"] = events.S(settled)
+	if !settled {
+		data["usage_credit_cost"] = "0"
 	}
 	ref := cmd.RequestID + ":" + events.S(cmd.APIKeyID)
 	if result != nil && result.NewBalance != nil {

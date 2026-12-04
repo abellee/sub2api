@@ -180,7 +180,7 @@ func (r EventRule) Validate() error {
 	}
 	switch r.Action.Kind {
 	case "usage_credit":
-		if !usageCreditEvent(r.EventType) || r.Recipient != "user" || r.Action.CreditConfig.Validate() != nil {
+		if r.Recipient != "user" || r.Action.CreditConfig.Validate() != nil {
 			return ErrInvalidEventRule
 		}
 	case "grant_points":
@@ -246,8 +246,8 @@ func (s *Store) SaveEventRule(ctx context.Context, r EventRule) (EventRule, erro
 				return r, ErrInvalidEventRule
 			}
 			a.Kind = kind
-			if kind == "usage_credit" && (!usageCreditEvent(r.EventType) || r.Recipient != "user" || r.Action.Quantity != 1 || !r.Action.ConsumeItem) {
-				return r, fmt.Errorf("%w: 消费抵扣仅支持费用计算完成或用量结算完成、当前用户、数量 1、消耗道具", ErrInvalidEventRule)
+			if kind == "usage_credit" && (r.Recipient != "user" || r.Action.Quantity != 1 || !r.Action.ConsumeItem) {
+				return r, fmt.Errorf("%w: 消费抵扣要求当前用户、数量 1、消耗道具", ErrInvalidEventRule)
 			}
 			copy := r
 			copy.Action = a
@@ -645,7 +645,7 @@ func (s *Store) applyEventRule(ctx context.Context, tx *sql.Tx, e events.Event, 
 				return rollbackErr
 			}
 			status, reason = "failed", err.Error()
-			if errors.Is(err, errCreditNotSelected) {
+			if errors.Is(err, errCreditNotSelected) || errors.Is(err, errCreditNotApplicable) {
 				status = "skipped"
 			}
 			if len(reason) > 500 {

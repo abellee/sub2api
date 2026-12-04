@@ -32,7 +32,7 @@ func creditEvent(t *testing.T, st *store.Store, id, request, amount string) {
 	t.Helper()
 	e := gameplayEvent(id)
 	e.Type = "billing.completed"
-	e.Data = map[string]string{"api_key_id": "3", "source_id": request, "actual_cost": amount}
+	e.Data = map[string]string{"api_key_id": "3", "source_id": request, "actual_cost": amount, "usage_credit_cost": amount, "billing_settled": "true"}
 	receiveGameplayEvent(t, st, e)
 }
 func TestUsageCreditSelectsBestPersistsAndRetriesOnce(t *testing.T) {
@@ -207,11 +207,43 @@ func TestUsageCreditDoesNotReserveForUnchargedSimpleMode(t *testing.T) {
 	id := creditRule(t, st, "credit", "1", 50)
 	e := gameplayEvent("simple-mode")
 	e.Type = "billing.completed"
-	e.Data = map[string]string{"api_key_id": "3", "source_id": "request", "actual_cost": "0.12713218000000001", "usage_credit_cost": "0"}
+	e.Data = map[string]string{"api_key_id": "3", "source_id": "request", "actual_cost": "0.12713218000000001", "usage_credit_cost": "0", "billing_settled": "true"}
 	receiveGameplayEvent(t, st, e)
 	drainGameplayEvents(t, st)
 	r, err := st.NextUsageCredit(context.Background())
 	require.NoError(t, err)
 	require.Nil(t, r)
 	require.Equal(t, int64(1), gameplayInventory(t, st, id))
+}
+
+func TestUsageCreditConfigurationAcceptsAnyActiveEventAndChecksRuntimeData(t *testing.T) {
+	st := storetest.Open(t)
+	ctx := context.Background()
+	id := creditRule(t, st, "any-event-shield", "1", 100)
+	rules, err := st.ListEventRules(ctx)
+	require.NoError(t, err)
+	r := rules[0]
+	r.EventType = "user.logged_in"
+	_, err = st.SaveEventRule(ctx, r)
+	require.NoError(t, err)
+	e := gameplayEvent("login-without-charge")
+	e.Type = "user.logged_in"
+	receiveGameplayEvent(t, st, e)
+	drainGameplayEvents(t, st)
+	job, err := st.NextUsageCredit(ctx)
+	require.NoError(t, err)
+	require.Nil(t, job)
+	require.Equal(t, int64(1), gameplayInventory(t, st, id))
+	page, err := st.EventLogs(ctx, "user.logged_in", "skipped", 1, 20, true)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), page.Total)
+	e.ID = "login-with-charge"
+	e.Data = map[string]string{"api_key_id": "3", "source_id": "any-event-request", "actual_cost": "0.2", "usage_credit_cost": "0.2", "billing_settled": "true"}
+	receiveGameplayEvent(t, st, e)
+	drainGameplayEvents(t, st)
+	job, err = st.NextUsageCredit(ctx)
+	require.NoError(t, err)
+	require.NotNil(t, job)
+	require.Equal(t, "0.20000000", job.Amount)
+	require.Equal(t, "0.80000000", job.RemainingCredit)
 }

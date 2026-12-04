@@ -195,18 +195,17 @@ it('lists existing items with unavailable reasons instead of hiding them, and re
   await wrapper.get('form select:has(option[value="item_effect"])').setValue('item_effect')
   const itemSelect = wrapper.get('form select:has(option[value="7"])')
   expect(itemSelect.text()).toContain('Credit item')
-  expect(itemSelect.text()).toContain('common.events.creditEventOnly')
-  expect(itemSelect.get('option[value="7"]').attributes('disabled')).toBeDefined()
+  expect(itemSelect.get('option[value="7"]').attributes('disabled')).toBeUndefined()
   expect(itemSelect.get('option[value="8"]').text()).toContain('common.events.noEffect')
   expect(itemSelect.get('option[value="9"]').attributes('disabled')).toBeDefined()
-  for (const eventType of ['billing.calculated', 'billing.completed']) {
+  for (const eventType of ['user.logged_in', 'billing.calculated', 'billing.completed']) {
     await wrapper.get('form select').setValue(eventType)
     expect(wrapper.get('form select:has(option[value="7"])').get('option[value="7"]').attributes('disabled')).toBeUndefined()
     await wrapper.get('form select:has(option[value="7"])').setValue('7')
     await wrapper.get('form input[maxlength="100"]').setValue('Token shield')
     await wrapper.get('form').trigger('submit'); await flushPromises()
     expect(api.saveEventRule).toHaveBeenLastCalledWith(expect.objectContaining({ event_type: eventType, action: expect.objectContaining({ item_id: 7, quantity: 1, consume_item: true }) }))
-    if (eventType === 'billing.calculated') {
+    if (eventType !== 'billing.completed') {
       await wrapper.findAll('button').find(button => button.text() === 'common.events.addTrigger')!.trigger('click'); await flushPromises()
       await wrapper.get('form select:has(option[value="item_effect"])').setValue('item_effect')
     }

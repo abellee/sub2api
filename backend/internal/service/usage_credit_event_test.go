@@ -18,21 +18,23 @@ func TestUsageCreditEventUsesActuallyChargedAmount(t *testing.T) {
 	require.Equal(t, "0", data["usage_credit_cost"])
 }
 
-func TestCalculatedCreditRequiresSuccessfulBillingResult(t *testing.T) {
+func TestCreditSnapshotRequiresSuccessfulBillingResult(t *testing.T) {
 	defer events.SetSink(nil)
 	p := &postUsageBillingParams{Cost: &CostBreakdown{ActualCost: 0.2}, APIKey: &APIKey{ID: 3}}
 	cmd := &UsageBillingCommand{UserID: 2, APIKeyID: 3, RequestID: "shield", BalanceCost: 0.2}
-	for _, result := range []*UsageBillingApplyResult{nil, {Applied: false}, {Applied: true}} {
-		var got events.Event
-		events.SetSink(func(e events.Event) { got = e })
-		emitBillingEvent("billing.calculated", cmd, p, result)
-		require.Equal(t, "billing.calculated", got.Type)
-		if result != nil && result.Applied {
-			require.Equal(t, "true", got.Data["billing_settled"])
-			require.Equal(t, "0.2", got.Data["usage_credit_cost"])
-		} else {
-			require.Equal(t, "false", got.Data["billing_settled"])
-			require.Equal(t, "0", got.Data["usage_credit_cost"])
+	for _, kind := range []string{"billing.calculated", "billing.completed", "custom.event"} {
+		for _, result := range []*UsageBillingApplyResult{nil, {Applied: false}, {Applied: true}} {
+			var got events.Event
+			events.SetSink(func(e events.Event) { got = e })
+			emitBillingEvent(kind, cmd, p, result)
+			require.Equal(t, kind, got.Type)
+			if result != nil && result.Applied {
+				require.Equal(t, "true", got.Data["billing_settled"])
+				require.Equal(t, "0.2", got.Data["usage_credit_cost"])
+			} else {
+				require.Equal(t, "false", got.Data["billing_settled"])
+				require.Equal(t, "0", got.Data["usage_credit_cost"])
+			}
 		}
 	}
 }

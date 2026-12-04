@@ -17,6 +17,7 @@ import (
 )
 
 var errCreditNotSelected = errors.New("该笔消费已选择其他道具或道具数量不足")
+var errCreditNotApplicable = errors.New("该事件没有可抵扣的已结算单笔消费")
 
 const usageCreditSchemaSQL = `
 CREATE TABLE IF NOT EXISTS user_item_credit (
@@ -36,10 +37,6 @@ CREATE TABLE IF NOT EXISTS usage_credit_jobs (
 CREATE UNIQUE INDEX IF NOT EXISTS usage_credit_jobs_event_rule ON usage_credit_jobs(event_id,rule_id);
 CREATE INDEX IF NOT EXISTS usage_credit_jobs_pending ON usage_credit_jobs(available_at) WHERE status='pending';
 `
-
-func usageCreditEvent(kind string) bool {
-	return kind == "billing.calculated" || kind == "billing.completed"
-}
 
 func isCreditRule(r EventRule) bool {
 	return r.Action.Kind == "item_effect" && r.ResolvedAction != nil && r.ResolvedAction.Kind == "usage_credit"
@@ -95,18 +92,18 @@ func usageCreditCharge(e events.Event) (int64, error) {
 func creditInitial(r EventRule) int64 { n, _ := effects.Units(r.ResolvedAction.Credit); return n }
 
 func (s *Store) reserveUsageCredit(ctx context.Context, tx *sql.Tx, e events.Event, r EventRule, uid int64) (int64, int64, error) {
-	if !usageCreditEvent(e.Type) || r.Recipient != "user" || uid != e.UserID || r.Action.Quantity != 1 || !r.Action.ConsumeItem {
+	if r.Recipient != "user" || uid != e.UserID || r.Action.Quantity != 1 || !r.Action.ConsumeItem {
 		return 0, 0, errors.New("抵扣仅支持当前用户的单笔扣费")
 	}
-	// Older producers emit calculated before billing commits. Never spend an item on that snapshot.
-	if e.Type == "billing.calculated" && e.Data["billing_settled"] != "true" {
-		return 0, 0, fmt.Errorf("%w: 等待单笔费用结算成功", errCreditNotSelected)
+	// Eligibility depends on the supplied charge, never the event name.
+	if e.Data["billing_settled"] != "true" || e.Data["usage_credit_cost"] == "" {
+		return 0, 0, errCreditNotApplicable
 	}
 	charge, err := usageCreditCharge(e)
 	keyID, _ := strconv.ParseInt(e.Data["api_key_id"], 10, 64)
 	requestID := e.Data["source_id"]
 	if err != nil || charge <= 0 || keyID <= 0 || requestID == "" || len(requestID) > 200 || len(e.ID) > 200 {
-		return 0, 0, errors.New("事件缺少有效单笔消费")
+		return 0, 0, errCreditNotApplicable
 	}
 	var exists bool
 	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM usage_credit_jobs WHERE user_id=$1 AND api_key_id=$2 AND request_id=$3)`, uid, keyID, requestID).Scan(&exists); err != nil {
