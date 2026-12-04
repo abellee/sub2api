@@ -60,12 +60,13 @@ export default {
 	    points: 'Points',
 	    items: 'Items',
     inventory: {
+      expiresAt: 'Expires: {time}',
       title: 'My items', manage: 'Manage items', manageTitle: 'Items for {user}', quantity: 'Quantity', total: '{count} usable items', expired: 'Expired', empty: 'No items yet.',
       grant: 'Gift items', noEnabledItems: 'No enabled items available.', catalogError: 'Unable to load available gifts.',
       confirmGrant: 'Gift “{name}” ×{quantity}?', confirmDelete: 'Delete “{name}” ×{quantity}?',
       granted: 'Items gifted.', deleted: 'Items deleted.', deleteItem: 'Delete {name}', deleteQuantity: 'Quantity to delete',
       discardItem: 'Discard {name}', confirmDiscard: 'Discard {quantity} expired “{name}” items? This cannot be undone.', discarded: 'Expired items discarded.',
-      deleteHint: 'Unused units are removed first. Deleting all units also removes unused credit. Applied or pending deductions are retained.',
+      deleteHint: 'Remove items from the selected batch, taking unused units first. Deleting all units in the batch also removes unused credit. Applied or pending deductions are retained.',
       credit: 'Current unit: ${remaining} / ${initial} remaining', retryHint: 'Retry confirmation safely. This operation will not run twice.'
     },
     resourceComingSoon: "Don't panic... We're working on it!!!",
@@ -83,6 +84,8 @@ export default {
       loadError: 'Check-in is temporarily unavailable. Please try again later.', claimError: 'Unable to confirm the result. Retry safely without duplicate rewards.',
     },
     events: {
+      validityDuration: 'Validity duration', validityUnit: 'Duration unit', validityUnits: { minute: 'minutes', hour: 'hours', day: 'days' },
+      validityHint: '0 means no expiry. Expiry is fixed when received. Eligible items expiring soonest are used first.', validitySummary: 'Valid for {duration} {unit}',
       enableScope: 'Enable scope', allUsers: 'All users', selectedUsers: 'Selected users',
       scopeHint: 'Only events from users in scope are sent. An empty selected list enables no users. Changes take effect within about one second.',
       scopeLimit: 'Select up to 1000 users.',

@@ -60,12 +60,13 @@ export default {
 	    points: '积分',
 	    items: '道具',
     inventory: {
+      expiresAt: '到期时间：{time}',
       title: '我的道具', manage: '道具管理', manageTitle: '{user} 的道具', quantity: '数量', total: '可用 {count} 件道具', expired: '已失效', empty: '暂无道具。',
       grant: '赠送道具', noEnabledItems: '暂无启用的道具。', catalogError: '暂时无法加载可赠送的道具。',
       confirmGrant: '确认赠送「{name}」×{quantity}？', confirmDelete: '确认删除「{name}」×{quantity}？',
       granted: '赠送完成。', deleted: '删除完成。', deleteItem: '删除{name}', deleteQuantity: '删除数量',
       discardItem: '丢弃{name}', confirmDiscard: '确认丢弃「{name}」×{quantity} 件失效道具？丢弃后无法恢复。', discarded: '已丢弃失效道具。',
-      deleteHint: '优先删除未使用的道具；全部删除时，一并清除该件尚未使用的抵扣额度。已生效或已进入处理的抵扣不会撤销。',
+      deleteHint: '删除所选批次的道具，优先删除该批次未使用的道具；全部删除时，一并清除该件尚未使用的抵扣额度。已生效或已进入处理的抵扣不会撤销。',
       credit: '当前一件剩余 ${remaining} / ${initial}', retryHint: '可重试确认，同一次操作不会重复执行。'
     },
     resourceComingSoon: '别慌别慌。。。在做了在做了！！！',
@@ -83,6 +84,8 @@ export default {
       loadError: '签到暂时无法使用，请稍后重试。', claimError: '暂未确认签到结果，请重试；重复点击不会重复领取。',
     },
     events: {
+      validityDuration: '有效时长', validityUnit: '时长单位', validityUnits: { minute: '分钟', hour: '小时', day: '天' },
+      validityHint: '0 表示长期有效。领取时确定到期时间；使用时优先消耗符合条件且最早到期的道具。', validitySummary: '有效 {duration} {unit}',
       enableScope: '启用范围', allUsers: '全部用户', selectedUsers: '指定用户',
       scopeHint: '仅发送范围内用户的事件。指定用户列表为空时，任何用户都不会启用。保存后约 1 秒内生效。',
       scopeLimit: '最多添加 1000 个用户。',

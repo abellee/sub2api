@@ -13,6 +13,26 @@ const global = { stubs: {
   PointsAssetPreview: { props: ['asset', 'animation'], template: '<div data-testid="item-icon" :data-animation="animation">{{ asset }}</div>' }
 } }
 enableAutoUnmount(afterEach)
+
+it('shows separate expiry batches and refreshes to expired state when the deadline passes', async () => {
+  vi.useFakeTimers()
+  try {
+    const expiresAt = new Date(Date.now() + 2000).toISOString()
+    api.fetchInventory.mockResolvedValueOnce({ ...page, items: [{ ...item, batch_id: 10, expires_at: expiresAt }, { ...item, batch_id: 11, expires_at: new Date(Date.now() + 60000).toISOString() }], total: 2, total_quantity: 6 })
+    const wrapper = mount(UserItemsModal, { props: { show: true, userId: 2 }, global }); await flushPromises()
+    expect(wrapper.findAll('[data-testid="item-expires-at"]')).toHaveLength(2)
+    expect(wrapper.findAll('[data-item-id="7"]')).toHaveLength(2)
+    api.fetchInventory.mockResolvedValueOnce({ ...page, items: [{ ...item, expired: true }, { ...item, batch_id: 11, expires_at: new Date(Date.now() + 60000).toISOString() }], total: 2 })
+    await vi.advanceTimersByTimeAsync(2200); await flushPromises()
+    expect(api.fetchInventory).toHaveBeenCalledTimes(2)
+    expect(wrapper.get('[data-expired="true"]').text()).toContain('common.inventory.expired')
+    expect(wrapper.get('[data-expired="true"] [data-testid="item-icon"]').text()).toBe('expired')
+    expect(wrapper.get('[data-expired="true"] [data-testid="discard-item"]').exists()).toBe(true)
+    await wrapper.setProps({ show: false })
+    await vi.advanceTimersByTimeAsync(65000)
+    expect(api.fetchInventory).toHaveBeenCalledTimes(2)
+  } finally { vi.useRealTimers() }
+})
 beforeEach(() => {
   vi.clearAllMocks()
   api.fetchInventory.mockResolvedValue(page)
@@ -65,6 +85,17 @@ it('deletes only the selected quantity after confirmation', async () => {
   expect(api.changeInventory).not.toHaveBeenCalled()
   await wrapper.get('[data-testid="confirm-inventory"]').trigger('click'); await flushPromises()
   expect(api.changeInventory).toHaveBeenCalledWith(2, expect.objectContaining({ operation: 'delete', item_id: 7, quantity: 2 }))
+})
+
+it('deletes the chosen batch when two batches contain the same item', async () => {
+  api.fetchInventory.mockResolvedValue({ ...page, items: [{ ...item, batch_id: 10 }, { ...item, batch_id: 11 }], total: 2, total_quantity: 6 })
+  const wrapper = mount(UserItemsModal, { props: { show: true, userId: 2, admin: true }, global }); await flushPromises()
+  await wrapper.findAll('[data-item-id="7"]')[1]!.get('button').trigger('click')
+  expect(wrapper.findAll('[data-testid="delete-quantity"]')).toHaveLength(1)
+  await wrapper.get('[data-testid="delete-quantity"]').setValue('2')
+  await wrapper.findAll('[data-item-id="7"]')[1]!.get('form').trigger('submit')
+  await wrapper.get('[data-testid="confirm-inventory"]').trigger('click'); await flushPromises()
+  expect(api.changeInventory).toHaveBeenCalledWith(2, expect.objectContaining({ operation: 'delete', item_id: 7, batch_id: 11, quantity: 2 }))
 })
 
 it('handles empty inventory and load failures without showing stale data', async () => {

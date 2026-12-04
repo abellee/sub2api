@@ -2,6 +2,8 @@ import { createDefaultLotteryClient, unwrap } from './lotteryClient'
 
 export interface InventoryItem {
   id: number
+  batch_id?: number
+  expires_at?: string
   name: string
   description: string
   cover_asset: string
@@ -27,6 +29,7 @@ export interface InventoryChange {
   item_id: number
   quantity: number
   operation: 'grant' | 'delete'
+  batch_id?: number
 }
 export interface InventoryDiscard {
   request_id: string

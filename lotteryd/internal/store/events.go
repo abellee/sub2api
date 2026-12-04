@@ -101,11 +101,13 @@ type EventCondition struct {
 }
 type EventAction struct {
 	effects.CreditConfig
-	Kind        string `json:"kind"`
-	Points      int64  `json:"points"`
-	ItemID      int64  `json:"item_id"`
-	Quantity    int    `json:"quantity"`
-	ConsumeItem bool   `json:"consume_item"`
+	Kind             string `json:"kind"`
+	Points           int64  `json:"points"`
+	ItemID           int64  `json:"item_id"`
+	Quantity         int    `json:"quantity"`
+	ConsumeItem      bool   `json:"consume_item"`
+	ValidityDuration int64  `json:"validity_duration,omitempty"`
+	ValidityUnit     string `json:"validity_unit,omitempty"`
 }
 type EventRule struct {
 	ID              int64             `json:"id"`
@@ -246,6 +248,9 @@ func (r EventRule) Validate() error {
 	}
 	if !starts.IsZero() && !ends.IsZero() && !starts.Before(ends) {
 		return ErrInvalidEventRule
+	}
+	if _, err := itemValidity(r.Action); err != nil {
+		return err
 	}
 	switch r.Action.Kind {
 	case "usage_credit":
@@ -776,15 +781,10 @@ func (s *Store) applyEventAction(ctx context.Context, tx *sql.Tx, e events.Event
 			return s.reserveUsageCredit(ctx, tx, e, r, uid)
 		}
 		if a.ConsumeItem {
-			res, err := tx.ExecContext(ctx, `UPDATE user_items SET quantity=quantity-$3,updated_at=$4 WHERE user_id=$1 AND item_id=$2 AND quantity >= $3 AND NOT EXISTS(SELECT 1 FROM items WHERE id=$2 AND kind='usage_credit')`, uid, a.ItemID, a.Quantity, fmtTime(time.Now()))
-			if err != nil {
+			if err := consumeItemStock(ctx, tx, uid, a.ItemID, a.Quantity, false, nil); err != nil {
 				return 0, 0, err
 			}
-			n, _ := res.RowsAffected()
-			if n != 1 {
-				return 0, 0, ErrInsufficientItem
-			}
-			if _, err = tx.ExecContext(ctx, `INSERT INTO item_usage_records(user_id,item_id,quantity,ref_type,ref_id,note,ext_json,created_at) VALUES($1,$2,$3,'gameplay_event',$4,$5,'{}',$6)`, uid, a.ItemID, a.Quantity, eventActionRef(e.ID, r), r.Name, fmtTime(time.Now())); err != nil {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO item_usage_records(user_id,item_id,quantity,ref_type,ref_id,note,ext_json,created_at) VALUES($1,$2,$3,'gameplay_event',$4,$5,'{}',$6)`, uid, a.ItemID, a.Quantity, eventActionRef(e.ID, r), r.Name, fmtTime(time.Now())); err != nil {
 				return 0, 0, err
 			}
 		}
@@ -814,7 +814,7 @@ func (s *Store) applyEventAction(ctx context.Context, tx *sql.Tx, e events.Event
 		if err := tx.QueryRowContext(ctx, `SELECT id FROM items WHERE id=$1 AND status='active'`, a.ItemID).Scan(&id); err != nil {
 			return 0, 0, err
 		}
-		_, err := tx.ExecContext(ctx, `INSERT INTO user_items(user_id,item_id,quantity,created_at,updated_at) VALUES($1,$2,$3,$4,$4) ON CONFLICT(user_id,item_id) DO UPDATE SET quantity=user_items.quantity+EXCLUDED.quantity,updated_at=EXCLUDED.updated_at`, uid, a.ItemID, a.Quantity, fmtTime(time.Now()))
+		err := grantEventItems(ctx, tx, uid, a)
 		return int64(a.Quantity), a.ItemID, err
 	}
 	return 0, 0, errors.New("不支持的事件动作")

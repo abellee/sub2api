@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Decimal from 'decimal.js'
 import BaseDialog from '@/components/common/BaseDialog.vue'
@@ -18,7 +18,7 @@ const loading = ref(false), loadError = ref(false), catalogError = ref(false), b
 const page = ref(1), grantItem = ref(0), grantQuantity = ref(1), deleteQuantity = ref(1)
 const deleting = ref<InventoryItem | null>(null)
 const hovered = ref<string | null>(null), focused = ref<string | null>(null)
-const itemKey = (item: InventoryItem) => `${item.id}:${!!item.expired}`
+const itemKey = (item: InventoryItem) => `${item.id}:${!!item.expired}:${item.batch_id || 0}`
 const itemCover = (item: InventoryItem) => item.expired ? item.expired_asset || item.cover_asset : item.cover_asset
 const itemAnimation = (item: InventoryItem) => item.expired ? item.animation_asset : item.general_animation_asset
 const playing = (item: InventoryItem) => !!itemAnimation(item) && (hovered.value === itemKey(item) || focused.value === itemKey(item))
@@ -27,6 +27,15 @@ const confirmPanel = ref<HTMLElement | null>(null)
 const confirmKeys = { grant: 'common.inventory.confirmGrant', delete: 'common.inventory.confirmDelete', discard: 'common.inventory.confirmDiscard' }
 const successKeys = { grant: 'common.inventory.granted', delete: 'common.inventory.deleted', discard: 'common.inventory.discarded' }
 let revision = 0
+let expiryTimer: ReturnType<typeof setTimeout> | undefined
+watch([() => props.show, result], () => {
+  clearTimeout(expiryTimer)
+  if (!props.show || !result.value) return
+  const expiries = result.value.items.filter(item => !item.expired && item.expires_at).map(item => Date.parse(item.expires_at!)).filter(Number.isFinite)
+  if (expiries.length) expiryTimer = setTimeout(() => { void load() }, Math.min(2147483647, Math.max(1000, Math.min(...expiries) - Date.now() + 100)))
+})
+onBeforeUnmount(() => clearTimeout(expiryTimer))
+const expiryLabel = (value: string) => t('common.inventory.expiresAt', { time: new Date(value).toLocaleString() })
 const title = computed(() => props.admin ? t('common.inventory.manageTitle', { user: props.userLabel || `#${props.userId}` }) : t('common.inventory.title'))
 const validQuantity = (value: number, max = 1_000_000) => Number.isInteger(value) && value >= 1 && value <= max
 const canGrant = computed(() => catalog.value.some(item => item.id === grantItem.value) && validQuantity(grantQuantity.value))
@@ -74,7 +83,7 @@ function prepareGrant() {
 }
 function prepareDelete() {
   if (!deleting.value || !validQuantity(deleteQuantity.value, Math.min(deleting.value.quantity, 1_000_000)) || busy.value || pending.value) return
-  pending.value = { operation: 'delete', item_id: deleting.value.id, quantity: deleteQuantity.value, name: deleting.value.name, request_id: crypto.randomUUID() }
+  pending.value = { operation: 'delete', item_id: deleting.value.id, quantity: deleteQuantity.value, ...(deleting.value.batch_id !== undefined ? { batch_id: deleting.value.batch_id } : {}), name: deleting.value.name, request_id: crypto.randomUUID() }
   mutationError.value = ''; success.value = ''
 }
 async function prepareDiscard(item: InventoryItem) {
@@ -89,7 +98,7 @@ async function confirm() {
   busy.value = true; mutationError.value = ''
   const change = pending.value, current = revision
   try {
-    const body = { request_id: change.request_id, item_id: change.item_id, quantity: change.quantity }
+    const body = { request_id: change.request_id, item_id: change.item_id, quantity: change.quantity, ...(change.batch_id !== undefined ? { batch_id: change.batch_id } : {}) }
     if (change.operation === 'discard') await discardInventory(body)
     else await changeInventory(props.userId, { ...body, operation: change.operation })
     if (current !== revision) return
@@ -136,10 +145,11 @@ function close() { if (!busy.value) emit('close') }
             <div class="inventory-caption">
               <h4 class="inventory-name">{{ item.name }}</h4>
               <p v-if="item.remaining_credit !== undefined" class="inventory-credit" :aria-label="t('common.inventory.credit', { remaining: formatCredit(item.remaining_credit), initial: formatCredit(item.initial_credit) })">${{ formatCredit(item.remaining_credit) }} / ${{ formatCredit(item.initial_credit) }}</p>
+              <p v-if="item.expires_at" class="inventory-credit" data-testid="item-expires-at">{{ expiryLabel(item.expires_at) }}</p>
               <div v-if="item.expired" class="inventory-expired"><span>{{ t('common.inventory.expired') }}</span><button v-if="!admin" type="button" class="inventory-discard" :disabled="busy || !!pending" :aria-label="t('common.inventory.discardItem', { name: item.name })" :title="t('common.inventory.discardItem', { name: item.name })" data-testid="discard-item" @click="prepareDiscard(item)"><Icon name="trash" size="sm" /></button></div>
               <p v-else-if="item.status !== 'active'" class="mt-1 text-xs text-amber-600">{{ t('common.disabled') }}</p>
               <button v-if="admin && !item.expired" type="button" class="btn btn-secondary btn-sm mt-3 text-red-600" :disabled="busy || !!pending" :aria-label="t('common.inventory.deleteItem', { name: item.name })" @click="deleting = item; deleteQuantity = 1">{{ t('common.delete') }}</button>
-              <form v-if="admin && !item.expired && deleting?.id === item.id && !pending" class="mt-3 space-y-3 border-t border-gray-200 pt-3 dark:border-dark-700" @submit.prevent="prepareDelete">
+              <form v-if="admin && !item.expired && deleting && itemKey(deleting) === itemKey(item) && !pending" class="mt-3 space-y-3 border-t border-gray-200 pt-3 dark:border-dark-700" @submit.prevent="prepareDelete">
                 <p class="text-xs text-gray-500">{{ t('common.inventory.deleteHint') }}</p>
                 <label class="block"><span class="input-label">{{ t('common.inventory.deleteQuantity') }}</span><input v-model.number="deleteQuantity" type="number" class="input" min="1" :max="Math.min(item.quantity, 1000000)" step="1" required data-testid="delete-quantity" /></label>
                 <div class="flex flex-wrap gap-2"><button type="button" class="btn btn-secondary btn-sm" @click="deleting = null">{{ t('common.cancel') }}</button><button type="submit" class="btn btn-danger btn-sm" :disabled="!validQuantity(deleteQuantity, Math.min(item.quantity, 1000000))">{{ t('common.delete') }}</button></div>
