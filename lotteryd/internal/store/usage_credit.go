@@ -37,6 +37,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS usage_credit_jobs_event_rule ON usage_credit_j
 CREATE INDEX IF NOT EXISTS usage_credit_jobs_pending ON usage_credit_jobs(available_at) WHERE status='pending';
 `
 
+func usageCreditEvent(kind string) bool {
+	return kind == "billing.calculated" || kind == "billing.completed"
+}
+
 func isCreditRule(r EventRule) bool {
 	return r.Action.Kind == "item_effect" && r.ResolvedAction != nil && r.ResolvedAction.Kind == "usage_credit"
 }
@@ -91,8 +95,12 @@ func usageCreditCharge(e events.Event) (int64, error) {
 func creditInitial(r EventRule) int64 { n, _ := effects.Units(r.ResolvedAction.Credit); return n }
 
 func (s *Store) reserveUsageCredit(ctx context.Context, tx *sql.Tx, e events.Event, r EventRule, uid int64) (int64, int64, error) {
-	if e.Type != "billing.completed" || r.Recipient != "user" || uid != e.UserID || r.Action.Quantity != 1 || !r.Action.ConsumeItem {
+	if !usageCreditEvent(e.Type) || r.Recipient != "user" || uid != e.UserID || r.Action.Quantity != 1 || !r.Action.ConsumeItem {
 		return 0, 0, errors.New("抵扣仅支持当前用户的单笔扣费")
+	}
+	// Older producers emit calculated before billing commits. Never spend an item on that snapshot.
+	if e.Type == "billing.calculated" && e.Data["billing_settled"] != "true" {
+		return 0, 0, fmt.Errorf("%w: 等待单笔费用结算成功", errCreditNotSelected)
 	}
 	charge, err := usageCreditCharge(e)
 	keyID, _ := strconv.ParseInt(e.Data["api_key_id"], 10, 64)

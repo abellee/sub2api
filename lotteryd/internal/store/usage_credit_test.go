@@ -82,6 +82,49 @@ func TestUsageCreditSelectsBestPersistsAndRetriesOnce(t *testing.T) {
 	require.Equal(t, "0.00000000", next.RemainingCredit)
 	require.Zero(t, gameplayInventory(t, st, large))
 }
+
+func TestCalculatedUsageCreditWaitsForSettledSnapshotAndDeduplicatesCompletedEvent(t *testing.T) {
+	st := storetest.Open(t)
+	ctx := context.Background()
+	id := creditRule(t, st, "shield", "1", 100)
+	rules, err := st.ListEventRules(ctx)
+	require.NoError(t, err)
+	calculated := rules[0]
+	calculated.ID = 0
+	calculated.EventType = "billing.calculated"
+	calculated.Name = "calculated shield"
+	_, err = st.SaveEventRule(ctx, calculated)
+	require.NoError(t, err)
+	for _, settled := range []string{"", "false", "true"} {
+		e := gameplayEvent("calculated-shield-" + settled)
+		e.Type = "billing.calculated"
+		e.Data = map[string]string{"api_key_id": "3", "source_id": "shield-request", "actual_cost": "0.2", "usage_credit_cost": "0.2"}
+		if settled != "" {
+			e.Data["billing_settled"] = settled
+		}
+		receiveGameplayEvent(t, st, e)
+		drainGameplayEvents(t, st)
+		job, err := st.NextUsageCredit(ctx)
+		require.NoError(t, err)
+		if settled != "true" {
+			require.Nil(t, job)
+			continue
+		}
+		require.NotNil(t, job)
+		require.Equal(t, id, job.ItemID)
+		require.Equal(t, "0.20000000", job.Amount)
+		require.NoError(t, st.FinishUsageCredit(ctx, job.EffectID, nil))
+	}
+	creditEvent(t, st, "completed-after-calculated", "shield-request", "0.2")
+	drainGameplayEvents(t, st)
+	job, err := st.NextUsageCredit(ctx)
+	require.NoError(t, err)
+	require.Nil(t, job)
+	inventory, err := st.Inventory(ctx, 2, 1, 20)
+	require.NoError(t, err)
+	require.Equal(t, "0.80000000", *inventory.Items[0].RemainingCredit)
+	require.Equal(t, 1, inventory.Items[0].Quantity)
+}
 func TestUsageCreditConcurrentReservationsCannotOverspend(t *testing.T) {
 	st := storetest.Open(t)
 	id := creditRule(t, st, "credit", "1", 50)

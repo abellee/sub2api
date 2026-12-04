@@ -385,14 +385,16 @@ func applyUsageBilling(ctx context.Context, requestID string, usageLog *UsageLog
 	}
 
 	applyCtx, cancelApply := detachedBillingContext(ctx)
-	emitBillingEvent("billing.calculated", cmd, p, nil)
 	result, err := repo.Apply(applyCtx, cmd)
 	cancelApply()
+	// Cost effects need the committed charge; failed or duplicate calculations carry no spendable amount.
 	if err != nil {
+		emitBillingEvent("billing.calculated", cmd, p, nil)
 		emitBillingEvent("billing.failed", cmd, p, nil)
 		return false, err
 	}
 
+	emitBillingEvent("billing.calculated", cmd, p, result)
 	if result == nil || !result.Applied {
 		deps.deferredService.ScheduleLastUsedUpdate(p.Account.ID)
 		return false, nil

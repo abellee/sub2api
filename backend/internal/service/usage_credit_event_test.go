@@ -1,7 +1,10 @@
 package service
 
 import (
+	"context"
+	"errors"
 	"github.com/stretchr/testify/require"
+	"lotteryd/api/events"
 	"testing"
 )
 
@@ -13,4 +16,57 @@ func TestUsageCreditEventUsesActuallyChargedAmount(t *testing.T) {
 	cmd.BalanceCost = 0
 	data = billingEventData(cmd, p)
 	require.Equal(t, "0", data["usage_credit_cost"])
+}
+
+func TestCalculatedCreditRequiresSuccessfulBillingResult(t *testing.T) {
+	defer events.SetSink(nil)
+	p := &postUsageBillingParams{Cost: &CostBreakdown{ActualCost: 0.2}, APIKey: &APIKey{ID: 3}}
+	cmd := &UsageBillingCommand{UserID: 2, APIKeyID: 3, RequestID: "shield", BalanceCost: 0.2}
+	for _, result := range []*UsageBillingApplyResult{nil, {Applied: false}, {Applied: true}} {
+		var got events.Event
+		events.SetSink(func(e events.Event) { got = e })
+		emitBillingEvent("billing.calculated", cmd, p, result)
+		require.Equal(t, "billing.calculated", got.Type)
+		if result != nil && result.Applied {
+			require.Equal(t, "true", got.Data["billing_settled"])
+			require.Equal(t, "0.2", got.Data["usage_credit_cost"])
+		} else {
+			require.Equal(t, "false", got.Data["billing_settled"])
+			require.Equal(t, "0", got.Data["usage_credit_cost"])
+		}
+	}
+}
+
+type calculatedEventBillingRepo struct {
+	UsageBillingRepository
+	applying func()
+	result   *UsageBillingApplyResult
+	err      error
+}
+
+func (r *calculatedEventBillingRepo) Apply(context.Context, *UsageBillingCommand) (*UsageBillingApplyResult, error) {
+	r.applying()
+	return r.result, r.err
+}
+
+func TestCalculatedEventIsPublishedOnlyAfterBillingReturns(t *testing.T) {
+	defer events.SetSink(nil)
+	for _, failed := range []bool{false, true} {
+		emitted := []events.Event{}
+		events.SetSink(func(e events.Event) { emitted = append(emitted, e) })
+		repo := &calculatedEventBillingRepo{result: &UsageBillingApplyResult{Applied: true}, applying: func() { require.Empty(t, emitted) }}
+		if failed {
+			repo.err = errors.New("billing failed")
+		}
+		p := &postUsageBillingParams{Cost: &CostBreakdown{ActualCost: 0.2}, User: &User{ID: 2}, APIKey: &APIKey{ID: 3}, Account: &Account{ID: 1}, SimpleModeKeyRateLimitOnly: true}
+		_, err := applyUsageBilling(context.Background(), "shield", nil, p, &billingDeps{deferredService: &DeferredService{}}, repo)
+		if failed {
+			require.Error(t, err)
+		} else {
+			require.NoError(t, err)
+		}
+		require.NotEmpty(t, emitted)
+		require.Equal(t, "billing.calculated", emitted[0].Type)
+		require.Equal(t, events.S(!failed), emitted[0].Data["billing_settled"])
+	}
 }

@@ -185,7 +185,8 @@ it('lists existing items with unavailable reasons instead of hiding them, and re
   ])
   api.fetchEventCatalog.mockResolvedValue([
     { code: 'user.logged_in', name: 'Login', group: 'User', status: 'active', fields: [] },
-    { code: 'billing.completed', name: 'Billing', group: 'Billing', status: 'active', fields: [] }
+    { code: 'billing.completed', name: 'Billing', group: 'Billing', status: 'active', fields: [] },
+    { code: 'billing.calculated', name: 'Cost calculated', group: 'Billing', status: 'active', fields: [] }
   ])
   const wrapper = render(); await flushPromises()
   await wrapper.findAll('button').find(button => button.text() === 'common.events.addTrigger')!.trigger('click'); await flushPromises()
@@ -198,6 +199,16 @@ it('lists existing items with unavailable reasons instead of hiding them, and re
   expect(itemSelect.get('option[value="7"]').attributes('disabled')).toBeDefined()
   expect(itemSelect.get('option[value="8"]').text()).toContain('common.events.noEffect')
   expect(itemSelect.get('option[value="9"]').attributes('disabled')).toBeDefined()
-  await wrapper.get('form select').setValue('billing.completed')
-  expect(itemSelect.get('option[value="7"]').attributes('disabled')).toBeUndefined()
+  for (const eventType of ['billing.calculated', 'billing.completed']) {
+    await wrapper.get('form select').setValue(eventType)
+    expect(wrapper.get('form select:has(option[value="7"])').get('option[value="7"]').attributes('disabled')).toBeUndefined()
+    await wrapper.get('form select:has(option[value="7"])').setValue('7')
+    await wrapper.get('form input[maxlength="100"]').setValue('Token shield')
+    await wrapper.get('form').trigger('submit'); await flushPromises()
+    expect(api.saveEventRule).toHaveBeenLastCalledWith(expect.objectContaining({ event_type: eventType, action: expect.objectContaining({ item_id: 7, quantity: 1, consume_item: true }) }))
+    if (eventType === 'billing.calculated') {
+      await wrapper.findAll('button').find(button => button.text() === 'common.events.addTrigger')!.trigger('click'); await flushPromises()
+      await wrapper.get('form select:has(option[value="item_effect"])').setValue('item_effect')
+    }
+  }
 })

@@ -43,7 +43,7 @@ function itemUnavailableReason(item: ManagedItem): string {
   if (item.status && item.status !== 'active') return t('common.disabled')
   if (form.action.kind === 'item_effect') {
     if (!item.effect || item.effect.kind === 'none') return t('common.events.noEffect')
-    if (item.effect.kind === 'usage_credit' && form.event_type !== 'billing.completed') return t('common.events.creditEventOnly')
+    if (item.effect.kind === 'usage_credit' && !['billing.calculated', 'billing.completed'].includes(form.event_type)) return t('common.events.creditEventOnly')
   }
   return ''
 }
