@@ -60,8 +60,9 @@ export default {
 	    points: 'Points',
 	    items: 'Items',
     inventory: {
+      addDeductionLimit: 'Add time window',
       deductionLimit: 'Deduction limit within a time window', limitDuration: 'Window length', limitUnit: 'Time unit', limitUnits: { hour: 'hours', day: 'days' }, limitAmount: 'Window deduction limit (USD)',
-      deductionLimitHint: 'The item total decreases and never resets with the window. Keep the original trigger probability and random deduction rules, then cap the result at the remaining window allowance. Pause at the limit and resume as capacity becomes available until the item total is exhausted. Shared by all copies per user over the last N hours or days. Disabled means unlimited.',
+      deductionLimitHint: 'Add multiple windows. All limits apply together; deductions are capped at the smallest remaining allowance. The item total decreases and never resets with the window. Keep the original trigger probability and random deduction rules, then cap the result at the remaining window allowance. Pause at the limit and resume as capacity becomes available until the item total is exhausted. Shared by all copies per user over the last N hours or days. Disabled means unlimited.',
       invalidDeductionLimit: 'Use an integer duration up to 3650 days and a limit of $0.00000001–$1000000 with at most 8 decimal places.',
       deductionLimitSummary: 'At most ${amount} deducted over the last {duration} {unit} (all copies combined)',
       useMode: 'Use mode', passiveMode: 'Passive', activeMode: 'Active', use: 'Use', using: 'In use', activated: 'Enabled. Applies when an eligible event occurs.',

@@ -10,19 +10,23 @@ import (
 )
 
 type ItemUsageScope struct {
-	Models            []string            `json:"models,omitempty"`
-	RequestTypes      []string            `json:"request_types,omitempty"`
-	BillingModes      []string            `json:"billing_modes,omitempty"`
-	GroupIDs          []int64             `json:"group_ids,omitempty"`
-	TimeWindow        *ItemTimeWindow     `json:"time_window,omitempty"`
-	CacheRateBelow    *float64            `json:"cache_rate_below,omitempty"`
-	FirstTokenAboveMS *int64              `json:"first_token_above_ms,omitempty"`
-	DeductionLimit    *ItemDeductionLimit `json:"deduction_limit,omitempty"`
+	Models            []string             `json:"models,omitempty"`
+	RequestTypes      []string             `json:"request_types,omitempty"`
+	BillingModes      []string             `json:"billing_modes,omitempty"`
+	GroupIDs          []int64              `json:"group_ids,omitempty"`
+	TimeWindow        *ItemTimeWindow      `json:"time_window,omitempty"`
+	CacheRateBelow    *float64             `json:"cache_rate_below,omitempty"`
+	FirstTokenAboveMS *int64               `json:"first_token_above_ms,omitempty"`
+	DeductionLimit    *ItemDeductionLimit  `json:"deduction_limit,omitempty"`
+	DeductionLimits   []ItemDeductionLimit `json:"deduction_limits,omitempty"`
 }
 
 func (s ItemUsageScope) Validate() error {
-	if s.DeductionLimit != nil {
-		if err := s.DeductionLimit.Validate(); err != nil {
+	if len(s.EffectiveDeductionLimits()) > 20 {
+		return errors.New("抵扣时间窗口最多 20 条")
+	}
+	for _, limit := range s.EffectiveDeductionLimits() {
+		if err := limit.Validate(); err != nil {
 			return err
 		}
 	}
@@ -66,6 +70,16 @@ func (s ItemUsageScope) Validate() error {
 			return invalid
 		}
 		seen[id] = true
+	}
+	return nil
+}
+
+func (s ItemUsageScope) EffectiveDeductionLimits() []ItemDeductionLimit {
+	if s.DeductionLimits != nil {
+		return s.DeductionLimits
+	}
+	if s.DeductionLimit != nil {
+		return []ItemDeductionLimit{*s.DeductionLimit}
 	}
 	return nil
 }

@@ -282,3 +282,13 @@ it('enables active items, keeps the request on failure, and disables In use', as
   expect(wrapper.get('[data-testid="activate-item"]').attributes('disabled')).toBeDefined()
   expect(api.changeInventory).not.toHaveBeenCalled()
 })
+
+it('shows every deduction window in item details', async () => {
+  api.fetchInventory.mockResolvedValue({ ...page, items: [{ ...item, usage_scope: { deduction_limits: [{ duration: 5, unit: 'hour', amount: '1' }, { duration: 12, unit: 'hour', amount: '2' }] } }] })
+  const wrapper = mount(UserItemsModal, { props: { show: true, userId: 2 }, global }); await flushPromises()
+  await wrapper.get('[data-testid="item-details"]').trigger('click')
+  const rows = wrapper.findAll('[data-testid="item-limit-summary"]')
+  expect(rows).toHaveLength(2)
+  expect(rows[0]!.text()).toContain('"duration":5')
+  expect(rows[1]!.text()).toContain('"duration":12')
+})

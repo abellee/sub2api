@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { fetchItemUsageOptions, type ItemUsageScope, type ItemDeductionLimit } from '@/api/pointsShop'
-import { isItemDeductionLimitValid } from '@/utils/itemTimeWindow'
+import { isItemDeductionLimitValid, itemDeductionLimits } from '@/utils/itemTimeWindow'
 import { usageRequestTypes, usageBillingModes, usageRequestTypeLabel, usageBillingModeLabel } from '@/utils/usageFilterOptions'
 import ItemTimeWindowFields from './ItemTimeWindowFields.vue'
 
@@ -33,14 +33,17 @@ function setMetric(field: 'cache_rate_below' | 'first_token_above_ms', value?: n
   else scope[field] = value
   emit('update:modelValue', scope)
 }
-function setLimit(value?: ItemDeductionLimit) {
+const limits = computed(() => itemDeductionLimits(props.modelValue))
+function setLimits(value: ItemDeductionLimit[]) {
   const scope = { ...props.modelValue }
-  if (value) scope.deduction_limit = value
-  else delete scope.deduction_limit
+  delete scope.deduction_limit
+  if (value.length) scope.deduction_limits = value
+  else delete scope.deduction_limits
   emit('update:modelValue', scope)
 }
-function updateLimit(value: Partial<ItemDeductionLimit>) {
-  if (props.modelValue.deduction_limit) setLimit({ ...props.modelValue.deduction_limit, ...value })
+function addLimit() { if (limits.value.length < 20) setLimits([...limits.value, { duration: 1, unit: 'hour', amount: '1' }]) }
+function updateLimit(index: number, value: Partial<ItemDeductionLimit>) {
+  setLimits(limits.value.map((limit, i) => i === index ? { ...limit, ...value } : limit))
 }
 onMounted(load)
 </script>
@@ -62,15 +65,18 @@ onMounted(load)
       <div><label class="flex items-center gap-2 text-sm"><input type="checkbox" data-testid="enable-first-token" :checked="modelValue.first_token_above_ms !== undefined" :disabled="disabled" @change="setMetric('first_token_above_ms', ($event.target as HTMLInputElement).checked ? 1000 : undefined)" />{{ t('common.inventory.firstTokenAbove') }}</label><input v-if="modelValue.first_token_above_ms !== undefined" class="input mt-2" data-testid="first-token-above" type="number" min="0" max="2147483.647" step="0.001" :value="modelValue.first_token_above_ms / 1000" :disabled="disabled" :aria-label="t('common.inventory.firstTokenAbove')" @input="setMetric('first_token_above_ms', ($event.target as HTMLInputElement).value === '' ? NaN : Math.round(Number(($event.target as HTMLInputElement).value) * 1000))" /></div>
     </div>
     <p class="text-xs text-gray-500">{{ t('common.inventory.metricHint') }}</p>
-    <section v-if="credit || modelValue.deduction_limit" class="space-y-3 border-t border-gray-200 pt-4 dark:border-dark-700" data-testid="item-deduction-limit">
-      <label class="flex items-center gap-2 text-sm"><input type="checkbox" data-testid="enable-deduction-limit" :checked="!!modelValue.deduction_limit" :disabled="disabled" @change="setLimit(($event.target as HTMLInputElement).checked ? { duration: 1, unit: 'hour', amount: '1' } : undefined)" />{{ t('common.inventory.deductionLimit') }}</label>
-      <div v-if="modelValue.deduction_limit" class="grid gap-3 sm:grid-cols-3">
-        <label><span class="input-label">{{ t('common.inventory.limitDuration') }}</span><input class="input" data-testid="deduction-limit-duration" type="number" min="1" :max="modelValue.deduction_limit.unit === 'hour' ? 87600 : 3650" step="1" :value="modelValue.deduction_limit.duration" :disabled="disabled" @input="updateLimit({ duration: Number(($event.target as HTMLInputElement).value) })" /></label>
-        <label><span class="input-label">{{ t('common.inventory.limitUnit') }}</span><select class="input" data-testid="deduction-limit-unit" :value="modelValue.deduction_limit.unit" :disabled="disabled" @change="updateLimit({ unit: ($event.target as HTMLSelectElement).value as 'hour' | 'day' })"><option value="hour">{{ t('common.inventory.limitUnits.hour') }}</option><option value="day">{{ t('common.inventory.limitUnits.day') }}</option></select></label>
-        <label><span class="input-label">{{ t('common.inventory.limitAmount') }}</span><input class="input" data-testid="deduction-limit-amount" type="text" inputmode="decimal" :value="modelValue.deduction_limit.amount" :disabled="disabled" @input="updateLimit({ amount: ($event.target as HTMLInputElement).value })" /></label>
+    <section v-if="credit || limits.length" class="space-y-3 border-t border-gray-200 pt-4 dark:border-dark-700" data-testid="item-deduction-limit">
+      <label class="flex items-center gap-2 text-sm"><input type="checkbox" data-testid="enable-deduction-limit" :checked="!!limits.length" :disabled="disabled" @change="($event.target as HTMLInputElement).checked ? addLimit() : setLimits([])" />{{ t('common.inventory.deductionLimit') }}</label>
+      <div v-for="(limit, index) in limits" :key="index" class="space-y-2 rounded-lg border border-gray-200 p-3 dark:border-dark-700" data-testid="deduction-limit-row"><div class="grid gap-3 sm:grid-cols-3">
+        <label><span class="input-label">{{ t('common.inventory.limitDuration') }}</span><input class="input" data-testid="deduction-limit-duration" type="number" min="1" :max="limit.unit === 'hour' ? 87600 : 3650" step="1" :value="limit.duration" :disabled="disabled" @input="updateLimit(index, { duration: Number(($event.target as HTMLInputElement).value) })" /></label>
+        <label><span class="input-label">{{ t('common.inventory.limitUnit') }}</span><select class="input" data-testid="deduction-limit-unit" :value="limit.unit" :disabled="disabled" @change="updateLimit(index, { unit: ($event.target as HTMLSelectElement).value as 'hour' | 'day' })"><option value="hour">{{ t('common.inventory.limitUnits.hour') }}</option><option value="day">{{ t('common.inventory.limitUnits.day') }}</option></select></label>
+        <label><span class="input-label">{{ t('common.inventory.limitAmount') }}</span><input class="input" data-testid="deduction-limit-amount" type="text" inputmode="decimal" :value="limit.amount" :disabled="disabled" @input="updateLimit(index, { amount: ($event.target as HTMLInputElement).value })" /></label>
       </div>
+        <button type="button" class="text-xs text-red-600" data-testid="remove-deduction-limit" :disabled="disabled" @click="setLimits(limits.filter((_, i) => i !== index))">{{ t('common.delete') }}</button>
+      </div>
+      <button v-if="limits.length" type="button" class="btn btn-secondary btn-sm" data-testid="add-deduction-limit" :disabled="disabled || limits.length >= 20" @click="addLimit">{{ t('common.inventory.addDeductionLimit') }}</button>
       <p class="text-xs text-gray-500">{{ t('common.inventory.deductionLimitHint') }}</p>
-      <p v-if="!isItemDeductionLimitValid(modelValue.deduction_limit)" role="alert" class="text-xs text-red-600">{{ t('common.inventory.invalidDeductionLimit') }}</p>
+      <p v-if="!limits.every(isItemDeductionLimitValid)" role="alert" class="text-xs text-red-600">{{ t('common.inventory.invalidDeductionLimit') }}</p>
     </section>
     <ItemTimeWindowFields :model-value="modelValue.time_window" :disabled="disabled" @update:model-value="emit('update:modelValue', { ...modelValue, time_window: $event })" />
   </section>

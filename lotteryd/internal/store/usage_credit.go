@@ -82,8 +82,8 @@ func (s *Store) rankCreditRules(ctx context.Context, tx *sql.Tx, e events.Event,
 			if err = json.Unmarshal(raw, &scope); err != nil {
 				return err
 			}
-			if scope.DeductionLimit != nil {
-				budget, err := creditWindowRemaining(ctx, tx, e.UserID, r.Action.ItemID, *scope.DeductionLimit)
+			for _, limit := range scope.EffectiveDeductionLimits() {
+				budget, err := creditWindowRemaining(ctx, tx, e.UserID, r.Action.ItemID, limit)
 				if err != nil {
 					return err
 				}
@@ -145,7 +145,7 @@ func creditWindowRemaining(ctx context.Context, tx *sql.Tx, uid, itemID int64, l
 	return remaining, err
 }
 
-func (s *Store) reserveUsageCredit(ctx context.Context, tx *sql.Tx, e events.Event, r EventRule, uid int64, limit *effects.ItemDeductionLimit) (int64, int64, error) {
+func (s *Store) reserveUsageCredit(ctx context.Context, tx *sql.Tx, e events.Event, r EventRule, uid int64, limits []effects.ItemDeductionLimit) (int64, int64, error) {
 	if r.Recipient != "user" || uid != e.UserID || r.Action.Quantity != 1 || !r.Action.ConsumeItem {
 		return 0, 0, errors.New("抵扣仅支持当前用户的单笔扣费")
 	}
@@ -177,11 +177,12 @@ func (s *Store) reserveUsageCredit(ctx context.Context, tx *sql.Tx, e events.Eve
 		return 0, 0, err
 	}
 	budget := charge
-	if limit != nil {
-		budget, err = creditWindowRemaining(ctx, tx, uid, r.Action.ItemID, *limit)
+	for _, limit := range limits {
+		windowBudget, err := creditWindowRemaining(ctx, tx, uid, r.Action.ItemID, limit)
 		if err != nil {
 			return 0, 0, err
 		}
+		budget = min(budget, windowBudget)
 		if budget == 0 {
 			return 0, 0, errCreditWindowLimited
 		}

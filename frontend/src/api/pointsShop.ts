@@ -4,7 +4,7 @@ import { createDefaultLotteryClient, unwrap } from './lotteryClient'
 
 export interface ItemTimeWindow { mode: 'daily' | 'date' | 'date_range'; start_time: string; end_time: string; start_date?: string; end_date?: string }
 export interface ItemDeductionLimit { amount: string; duration: number; unit: 'hour' | 'day' }
-export interface ItemUsageScope { models?: string[]; request_types?: string[]; billing_modes?: string[]; group_ids?: number[]; time_window?: ItemTimeWindow | null; cache_rate_below?: number; first_token_above_ms?: number; deduction_limit?: ItemDeductionLimit }
+export interface ItemUsageScope { models?: string[]; request_types?: string[]; billing_modes?: string[]; group_ids?: number[]; time_window?: ItemTimeWindow | null; cache_rate_below?: number; first_token_above_ms?: number; deduction_limit?: ItemDeductionLimit; deduction_limits?: ItemDeductionLimit[] }
 
 export interface ManagedItem {
   id: number

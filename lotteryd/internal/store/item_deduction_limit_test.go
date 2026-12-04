@@ -27,6 +27,54 @@ func setDeductionLimit(t *testing.T, st *store.Store, id int64, amount string, d
 	require.NoError(t, tx.Commit())
 }
 
+func setDeductionLimits(t *testing.T, st *store.Store, id int64, limits []effects.ItemDeductionLimit) {
+	t.Helper()
+	scope := effects.ItemUsageScope{DeductionLimits: limits}
+	require.NoError(t, scope.Validate())
+	raw, err := json.Marshal(scope)
+	require.NoError(t, err)
+	tx, err := st.Begin()
+	require.NoError(t, err)
+	_, err = tx.Exec(`UPDATE items SET usage_scope=$2 WHERE id=$1`, id, raw)
+	require.NoError(t, err)
+	require.NoError(t, tx.Commit())
+}
+
+func TestFiveAndTwelveHourLimitsApplyTogetherAndReleaseIndependently(t *testing.T) {
+	st := storetest.Open(t)
+	ctx := context.Background()
+	id := creditRule(t, st, "stacked-windows", "50", 100)
+	setDeductionLimits(t, st, id, []effects.ItemDeductionLimit{{Amount: "1", Duration: 5, Unit: "hour"}, {Amount: "2", Duration: 12, Unit: "hour"}})
+	reserve := func(request string, want string) {
+		creditEvent(t, st, request, request, "20")
+		drainGameplayEvents(t, st)
+		job, err := st.NextUsageCredit(ctx)
+		require.NoError(t, err)
+		if want == "" {
+			require.Nil(t, job)
+			return
+		}
+		require.NotNil(t, job)
+		require.Equal(t, want, job.Amount)
+		require.NoError(t, st.FinishUsageCredit(ctx, job.EffectID, nil))
+	}
+	reserve("stacked-first", "1.00000000")
+	reserve("stacked-short-blocked", "")
+	// At hour 5 the first short window has released; the 12-hour window has $1 left.
+	setItemSQL(t, st, id, `UPDATE usage_credit_jobs SET created_at=clock_timestamp()-INTERVAL '5 hours 1 minute' WHERE (payload->>'item_id')::bigint=$1`)
+	reserve("stacked-second", "1.00000000")
+	// At hour 10 both short windows have released, but the longer window still contains $2.
+	setItemSQL(t, st, id, `UPDATE usage_credit_jobs SET created_at=clock_timestamp()-CASE WHEN request_id='stacked-first' THEN INTERVAL '10 hours 2 minutes' ELSE INTERVAL '5 hours 1 minute' END WHERE (payload->>'item_id')::bigint=$1`)
+	reserve("stacked-long-blocked", "")
+	// At hour 12 the oldest $1 leaves the long window, enabling another deduction.
+	setItemSQL(t, st, id, `UPDATE usage_credit_jobs SET created_at=clock_timestamp()-CASE WHEN request_id='stacked-first' THEN INTERVAL '12 hours 2 minutes' ELSE INTERVAL '7 hours 1 minute' END WHERE (payload->>'item_id')::bigint=$1`)
+	reserve("stacked-resumed", "1.00000000")
+	page, err := st.Inventory(ctx, 2, 1, 20)
+	require.NoError(t, err)
+	require.Equal(t, "47.00000000", *page.Items[0].RemainingCredit)
+	require.Len(t, page.Items[0].UsageScope.DeductionLimits, 2)
+}
+
 func TestRollingDeductionLimitClipsCountsPendingRetriesAndRestoresAfterLookback(t *testing.T) {
 	for _, unit := range []string{"hour", "day"} {
 		t.Run(unit, func(t *testing.T) {
@@ -160,7 +208,7 @@ func TestConcurrentDeductionReservationsStayWithinWindowLimit(t *testing.T) {
 	st := storetest.Open(t)
 	ctx := context.Background()
 	id := creditRule(t, st, "concurrent-window", "1", 100)
-	setDeductionLimit(t, st, id, "0.10000001", 1, "hour")
+	setDeductionLimits(t, st, id, []effects.ItemDeductionLimit{{Amount: "0.2", Duration: 1, Unit: "hour"}, {Amount: "0.10000001", Duration: 1, Unit: "day"}})
 	for i := range 20 {
 		creditEvent(t, st, fmt.Sprintf("window-%d", i), fmt.Sprintf("window-%d", i), "0.02")
 	}

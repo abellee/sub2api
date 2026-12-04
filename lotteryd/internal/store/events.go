@@ -813,7 +813,7 @@ func (s *Store) applyEventAction(ctx context.Context, tx *sql.Tx, e events.Event
 			}
 		}
 		if isCreditRule(r) {
-			return s.reserveUsageCredit(ctx, tx, e, r, uid, scope.DeductionLimit)
+			return s.reserveUsageCredit(ctx, tx, e, r, uid, scope.EffectiveDeductionLimits())
 		}
 		if a.ConsumeItem {
 			if err := consumeItemStock(ctx, tx, uid, a.ItemID, a.Quantity, false, nil, e.Data, e.OccurredAt); err != nil {

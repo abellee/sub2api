@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
+import { itemDeductionLimits } from '@/utils/itemTimeWindow'
 import type { ItemUsageScope } from '@/api/pointsShop'
 import { usageRequestTypeLabel, usageBillingModeLabel } from '@/utils/usageFilterOptions'
 defineProps<{ scope?: ItemUsageScope }>()
@@ -16,6 +17,6 @@ const { t } = useI18n()
     <p v-else>{{ t('common.inventory.availableTime') }}：{{ t('common.inventory.anyTime') }}</p>
     <p v-if="scope?.cache_rate_below !== undefined">{{ t('common.inventory.cacheRateBelow') }}：{{ scope.cache_rate_below }}%</p>
     <p v-if="scope?.first_token_above_ms !== undefined">{{ t('common.inventory.firstTokenAbove') }}：{{ scope.first_token_above_ms / 1000 }}</p>
-    <p v-if="scope?.deduction_limit" data-testid="item-limit-summary">{{ t('common.inventory.deductionLimitSummary', { duration: scope.deduction_limit.duration, unit: t('common.inventory.limitUnits.' + scope.deduction_limit.unit), amount: scope.deduction_limit.amount }) }}</p>
+    <p v-for="(limit, index) in itemDeductionLimits(scope)" :key="index" data-testid="item-limit-summary">{{ t('common.inventory.deductionLimitSummary', { duration: limit.duration, unit: t('common.inventory.limitUnits.' + limit.unit), amount: limit.amount }) }}</p>
   </div>
 </template>

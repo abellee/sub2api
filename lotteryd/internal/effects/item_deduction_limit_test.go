@@ -18,3 +18,23 @@ func TestItemDeductionLimitValidation(t *testing.T) {
 	limit.Unit = "day"
 	require.Equal(t, 48*time.Hour, limit.Window())
 }
+
+func TestMultipleDeductionLimitsAndLegacyCompatibility(t *testing.T) {
+	legacy := ItemDeductionLimit{Amount: "1", Duration: 5, Unit: "hour"}
+	limits := []ItemDeductionLimit{legacy, {Amount: "2", Duration: 12, Unit: "hour"}}
+	scope := ItemUsageScope{DeductionLimits: limits}
+	require.NoError(t, scope.Validate())
+	require.Equal(t, limits, scope.EffectiveDeductionLimits())
+	require.Equal(t, []ItemDeductionLimit{legacy}, (ItemUsageScope{DeductionLimit: &legacy}).EffectiveDeductionLimits())
+	scope.DeductionLimit = &legacy
+	require.Len(t, scope.EffectiveDeductionLimits(), 2)
+	scope.DeductionLimits = []ItemDeductionLimit{}
+	require.Empty(t, scope.EffectiveDeductionLimits())
+	scope.DeductionLimits = make([]ItemDeductionLimit, 21)
+	for i := range scope.DeductionLimits {
+		scope.DeductionLimits[i] = legacy
+	}
+	require.Error(t, scope.Validate())
+	scope.DeductionLimits = []ItemDeductionLimit{{Amount: "1", Duration: 0, Unit: "hour"}}
+	require.Error(t, scope.Validate())
+}

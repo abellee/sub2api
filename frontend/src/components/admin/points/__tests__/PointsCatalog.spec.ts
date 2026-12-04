@@ -218,7 +218,7 @@ it.each(['hour', 'day'])('saves and restores a rolling deduction limit in %s uni
   }
   await wrapper.get('[data-testid="deduction-limit-unit"]').setValue(unit)
   await wrapper.get('form').trigger('submit'); await flushPromises()
-  const usage_scope = { deduction_limit: { duration: 2, unit, amount: '0.10000001' } }
+  const usage_scope = { deduction_limits: [{ duration: 2, unit, amount: '0.10000001' }] }
   expect(api.saveManagedItem).toHaveBeenLastCalledWith(expect.objectContaining({ usage_scope }))
   api.fetchManagedItems.mockResolvedValue([{ ...item, usage_scope, effect: { kind: 'usage_credit', credit: '1', min_percent: 100, exhaust_percent: 10 } }])
   const restored = mount(PointsItemsPanel, { global }); await flushPromises()
@@ -229,4 +229,28 @@ it.each(['hour', 'day'])('saves and restores a rolling deduction limit in %s uni
   await restored.get('[data-testid="enable-deduction-limit"]').setValue(false)
   await restored.get('form').trigger('submit'); await flushPromises()
   expect(api.saveManagedItem).toHaveBeenLastCalledWith(expect.objectContaining({ usage_scope: {} }))
+})
+
+it('loads an old single window and adds, edits, restores and removes stacked windows', async () => {
+  api.fetchManagedItems.mockResolvedValue([{ ...item, usage_scope: { deduction_limit: { duration: 5, unit: 'hour', amount: '1' } }, effect: { kind: 'usage_credit', credit: '50', min_percent: 100, exhaust_percent: 10 } }])
+  const wrapper = mount(PointsItemsPanel, { global }); await flushPromises()
+  await wrapper.get('article button').trigger('click'); await flushPromises()
+  expect(wrapper.findAll('[data-testid="deduction-limit-row"]')).toHaveLength(1)
+  await wrapper.get('[data-testid="add-deduction-limit"]').trigger('click')
+  const second = wrapper.findAll('[data-testid="deduction-limit-row"]')[1]!
+  await second.get('[data-testid="deduction-limit-duration"]').setValue('12')
+  await second.get('[data-testid="deduction-limit-amount"]').setValue('0')
+  await wrapper.get('form').trigger('submit'); expect(api.saveManagedItem).not.toHaveBeenCalled()
+  await second.get('[data-testid="deduction-limit-amount"]').setValue('2')
+  await wrapper.get('form').trigger('submit'); await flushPromises()
+  const saved = api.saveManagedItem.mock.calls[0]![0]
+  expect(saved.usage_scope).toEqual({ deduction_limits: [{ duration: 5, unit: 'hour', amount: '1' }, { duration: 12, unit: 'hour', amount: '2' }] })
+  api.fetchManagedItems.mockResolvedValue([saved])
+  const restored = mount(PointsItemsPanel, { global }); await flushPromises()
+  await restored.get('article button').trigger('click'); await flushPromises()
+  expect(restored.findAll('[data-testid="deduction-limit-row"]')).toHaveLength(2)
+  await restored.findAll('[data-testid="remove-deduction-limit"]')[0]!.trigger('click')
+  expect((restored.get('[data-testid="deduction-limit-duration"]').element as HTMLInputElement).value).toBe('12')
+  await restored.get('form').trigger('submit'); await flushPromises()
+  expect(api.saveManagedItem).toHaveBeenLastCalledWith(expect.objectContaining({ usage_scope: { deduction_limits: [{ duration: 12, unit: 'hour', amount: '2' }] } }))
 })
