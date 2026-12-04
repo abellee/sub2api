@@ -132,17 +132,14 @@ function close() { if (!busy.value) emit('close') }
 
 <style scoped>
 .inventory-backpack { display: grid; gap: 20px; }
-.inventory-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-content: start; }
-.inventory-slot { min-width: 0; display: flex; flex-direction: column; width: 100%; height: 100%; overflow: hidden; border: 1px solid var(--tf-console-line, #e5e7eb); border-radius: 14px; background: var(--tf-console-surface, #fff); text-align: left; }
-.inventory-art { position: relative; width: 100%; aspect-ratio: 4 / 3; background: var(--studio-haze, #f6f7f9); }
-.inventory-art :deep(.points-asset-preview) { position: absolute; inset: 0; }
-.inventory-art :deep(img) { object-fit: contain; }
-.inventory-quantity { position: absolute; right: 9px; bottom: 9px; padding: 2px 8px; border-radius: 6px; background: #111827bf; color: white; font-size: 12px; line-height: 20px; font-weight: 500; font-variant-numeric: tabular-nums; }
-.inventory-caption { display: grid; gap: 5px; padding: 12px; }
+.inventory-grid { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
+.inventory-slot { display: flex; flex-direction: column; flex: none; width: min-content; max-width: 100%; min-width: 0; background: transparent; }
+.inventory-art { position: relative; width: max-content; max-width: 100%; }
+.inventory-art :deep(.points-asset-preview) { width: max-content; max-width: 100%; height: auto; }
+.inventory-art :deep(img) { display: block; width: auto; max-width: min(160px, 100%); height: auto; object-fit: contain; }
+.inventory-quantity { position: absolute; right: 6px; bottom: 6px; padding: 2px 6px; border-radius: 6px; background: #111827bf; color: white; font-size: 12px; line-height: 20px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.inventory-caption { display: grid; gap: 5px; width: 100%; min-width: 0; padding: 10px 0 0; }
 .inventory-credit { color: var(--studio-muted, #6b7280); font-size: 12px; line-height: 20px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .inventory-name { margin: 0; font-size: 13px; line-height: 20px; font-weight: 500; overflow-wrap: anywhere; }
 .is-disabled .inventory-art { opacity: .55; }
-@media (max-width: 540px) {
-  .inventory-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-}
 </style>
