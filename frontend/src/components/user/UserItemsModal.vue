@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Decimal from 'decimal.js'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
 import PointsAssetPreview from './PointsAssetPreview.vue'
-import { fetchInventory, changeInventory, discardInventory, type InventoryPage, type InventoryItem, type InventoryChange } from '@/api/inventory'
+import ItemProperties from './ItemProperties.vue'
+import ItemUsageScopeSummary from './ItemUsageScopeSummary.vue'
+import { fetchInventory, changeInventory, discardInventory, activateInventory, type InventoryActivation, type InventoryPage, type InventoryItem, type InventoryChange } from '@/api/inventory'
 import { fetchManagedItems, type ManagedItem } from '@/api/pointsShop'
 import { updateUserItems } from '@/composables/useUserItems'
 import '@/styles/key-dialog.css'
@@ -23,7 +25,12 @@ const itemCover = (item: InventoryItem) => item.expired ? item.expired_asset || 
 const itemAnimation = (item: InventoryItem) => item.expired ? item.animation_asset : item.general_animation_asset
 const playing = (item: InventoryItem) => !!itemAnimation(item) && (hovered.value === itemKey(item) || focused.value === itemKey(item))
 const pending = ref<(Omit<InventoryChange, 'operation'> & { operation: InventoryChange['operation'] | 'discard'; name: string }) | null>(null)
-const confirmPanel = ref<HTMLElement | null>(null)
+const detailKey = ref<string | null>(null)
+const activationRequests = new Map<string, InventoryActivation>()
+const activationError = ref('')
+const detailItem = computed(() => result.value?.items.find(item => itemKey(item) === detailKey.value) ?? null)
+watch(result, () => { if (!detailItem.value) detailKey.value = null })
+function cancelPending() { if (!busy.value) { pending.value = null; mutationError.value = '' } }
 const confirmKeys = { grant: 'common.inventory.confirmGrant', delete: 'common.inventory.confirmDelete', discard: 'common.inventory.confirmDiscard' }
 const successKeys = { grant: 'common.inventory.granted', delete: 'common.inventory.deleted', discard: 'common.inventory.discarded' }
 let revision = 0
@@ -69,11 +76,28 @@ async function load(withCatalog = false) {
   loading.value = false
 }
 watch(() => [props.show, props.userId, props.admin] as const, ([show]) => {
-  revision++; result.value = null; catalog.value = []; pending.value = null; deleting.value = null
+  revision++; result.value = null; catalog.value = []; pending.value = null; deleting.value = null; detailKey.value = null
   hovered.value = null; focused.value = null
   mutationError.value = ''; success.value = ''; grantItem.value = 0; grantQuantity.value = 1; page.value = 1
+  activationError.value = ''
   if (show && props.userId > 0) void load(true)
 }, { immediate: true })
+
+async function activate(item: InventoryItem) {
+  if (props.admin || item.expired || item.using || item.use_mode !== 'active' || item.status !== 'active' || busy.value || pending.value) return
+  const key = `${props.userId}:${itemKey(item)}`
+  const request = activationRequests.get(key) || { request_id: crypto.randomUUID(), item_id: item.id, batch_id: item.batch_id || 0 }
+  activationRequests.set(key, request)
+  busy.value = true; activationError.value = ''; success.value = ''
+  const current = revision
+  try {
+    await activateInventory(request)
+    activationRequests.delete(key)
+    if (current === revision) { success.value = t('common.inventory.activated'); await load() }
+  } catch (error) {
+    if (current === revision) activationError.value = error instanceof Error ? error.message : t('common.error')
+  } finally { busy.value = false }
+}
 
 function prepareGrant() {
   if (!canGrant.value || busy.value || pending.value) return
@@ -86,12 +110,10 @@ function prepareDelete() {
   pending.value = { operation: 'delete', item_id: deleting.value.id, quantity: deleteQuantity.value, ...(deleting.value.batch_id !== undefined ? { batch_id: deleting.value.batch_id } : {}), name: deleting.value.name, request_id: crypto.randomUUID() }
   mutationError.value = ''; success.value = ''
 }
-async function prepareDiscard(item: InventoryItem) {
+function prepareDiscard(item: InventoryItem) {
   if (props.admin || !item.expired || !Number.isSafeInteger(item.quantity) || item.quantity < 1 || busy.value || pending.value) return
   pending.value = { operation: 'discard', item_id: item.id, quantity: item.quantity, name: item.name, request_id: crypto.randomUUID() }
   deleting.value = null; mutationError.value = ''; success.value = ''
-  await nextTick()
-  confirmPanel.value?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
 }
 async function confirm() {
   if (!pending.value || busy.value) return
@@ -109,13 +131,14 @@ async function confirm() {
     if (current === revision) mutationError.value = error instanceof Error ? error.message : t('common.error')
   } finally { busy.value = false }
 }
-function close() { if (!busy.value) emit('close') }
+function close() { if (!busy.value && !detailItem.value && pending.value?.operation !== 'discard') emit('close') }
 </script>
 
 <template>
-  <BaseDialog :show="show" :title="title" width="medium-wide" :close-on-escape="!busy" :close-on-click-outside="!busy" :show-close-button="!busy" @close="close">
+  <BaseDialog :show="show" :title="title" width="medium-wide" :close-on-escape="!busy && !detailItem && pending?.operation !== 'discard'" :close-on-click-outside="!busy && !detailItem && pending?.operation !== 'discard'" :show-close-button="!busy" @close="close">
     <div class="key-dialog space-y-5" data-testid="inventory-modal">
       <p v-if="success" role="status" class="text-sm text-green-600 dark:text-green-400">{{ success }}</p>
+      <p v-if="activationError" role="alert" class="text-sm text-red-600">{{ activationError }}</p>
       <section v-if="admin" class="space-y-3 rounded-xl border border-gray-200 p-4 dark:border-dark-700" data-testid="inventory-grant">
         <h4 class="font-medium">{{ t('common.inventory.grant') }}</h4>
         <div v-if="catalogError" role="alert" class="text-sm"><p>{{ t('common.inventory.catalogError') }}</p><button type="button" class="btn btn-secondary btn-sm mt-2" :disabled="busy || loading || !!pending" @click="load(true)">{{ t('common.tryAgain') }}</button></div>
@@ -126,7 +149,7 @@ function close() { if (!busy.value) emit('close') }
         </form>
         <p v-if="!loading && !catalogError && !catalog.length" class="text-sm text-gray-500">{{ t('common.inventory.noEnabledItems') }}</p>
       </section>
-      <section v-if="pending" ref="confirmPanel" class="space-y-3 rounded-xl border p-4" :class="pending.operation !== 'grant' ? 'border-red-300 dark:border-red-900' : 'border-primary-200 dark:border-primary-900'" data-testid="inventory-confirm">
+      <section v-if="pending && pending.operation !== 'discard'" class="space-y-3 rounded-xl border p-4" :class="pending.operation !== 'grant' ? 'border-red-300 dark:border-red-900' : 'border-primary-200 dark:border-primary-900'" data-testid="inventory-confirm">
         <p class="text-sm">{{ t(confirmKeys[pending.operation], { name: pending.name, quantity: pending.quantity }) }}</p>
         <p v-if="mutationError" role="alert" class="break-words text-sm text-red-600">{{ mutationError }} · {{ t('common.inventory.retryHint') }}</p>
         <div class="flex justify-end gap-2"><button type="button" class="btn btn-secondary" :disabled="busy" @click="pending = null; mutationError = ''">{{ t('common.cancel') }}</button><button type="button" class="btn" :class="pending.operation !== 'grant' ? 'btn-danger' : 'btn-primary'" data-testid="confirm-inventory" :disabled="busy" @click="confirm">{{ busy ? t('common.saving') : t('common.confirm') }}</button></div>
@@ -148,7 +171,9 @@ function close() { if (!busy.value) emit('close') }
               <p v-if="item.expires_at" class="inventory-credit" data-testid="item-expires-at">{{ expiryLabel(item.expires_at) }}</p>
               <div v-if="item.expired" class="inventory-expired"><span>{{ t('common.inventory.expired') }}</span><button v-if="!admin" type="button" class="inventory-discard" :disabled="busy || !!pending" :aria-label="t('common.inventory.discardItem', { name: item.name })" :title="t('common.inventory.discardItem', { name: item.name })" data-testid="discard-item" @click="prepareDiscard(item)"><Icon name="trash" size="sm" /></button></div>
               <p v-else-if="item.status !== 'active'" class="mt-1 text-xs text-amber-600">{{ t('common.disabled') }}</p>
-              <button v-if="admin && !item.expired" type="button" class="btn btn-secondary btn-sm mt-3 text-red-600" :disabled="busy || !!pending" :aria-label="t('common.inventory.deleteItem', { name: item.name })" @click="deleting = item; deleteQuantity = 1">{{ t('common.delete') }}</button>
+              <button type="button" class="text-xs text-primary-600 hover:underline dark:text-primary-300" data-testid="item-details" :disabled="busy || !!pending" :aria-label="t('common.inventory.viewItemDetails', { name: item.name })" @click="detailKey = itemKey(item)">{{ t('common.inventory.details') }}</button>
+              <button v-if="!admin && !item.expired && item.use_mode === 'active'" type="button" class="btn btn-primary btn-sm mt-2" data-testid="activate-item" :disabled="busy || !!pending || item.using || item.status !== 'active' || !item.effect || item.effect.kind === 'none'" @click="activate(item)">{{ t(item.using ? 'common.inventory.using' : 'common.inventory.use') }}</button>
+              <button v-if="admin && !item.expired" type="button" class="btn btn-secondary btn-sm mt-3 text-red-600" data-testid="admin-delete-item" :disabled="busy || !!pending" :aria-label="t('common.inventory.deleteItem', { name: item.name })" @click="deleting = item; deleteQuantity = 1">{{ t('common.delete') }}</button>
               <form v-if="admin && !item.expired && deleting && itemKey(deleting) === itemKey(item) && !pending" class="mt-3 space-y-3 border-t border-gray-200 pt-3 dark:border-dark-700" @submit.prevent="prepareDelete">
                 <p class="text-xs text-gray-500">{{ t('common.inventory.deleteHint') }}</p>
                 <label class="block"><span class="input-label">{{ t('common.inventory.deleteQuantity') }}</span><input v-model.number="deleteQuantity" type="number" class="input" min="1" :max="Math.min(item.quantity, 1000000)" step="1" required data-testid="delete-quantity" /></label>
@@ -159,6 +184,22 @@ function close() { if (!busy.value) emit('close') }
         </div>
       </div>
       <div v-if="!loadError && maxPage > 1" class="flex items-center justify-center gap-4"><button type="button" class="btn btn-secondary btn-sm" :disabled="page <= 1 || loading || busy || !!pending" @click="page--; load()">{{ t('common.events.previous') }}</button><span class="text-xs">{{ page }} / {{ maxPage }}</span><button type="button" class="btn btn-secondary btn-sm" :disabled="page >= maxPage || loading || busy || !!pending" @click="page++; load()">{{ t('common.next') }}</button></div>
+    </div>
+  </BaseDialog>
+  <BaseDialog :show="show && !!detailItem" :title="t('common.inventory.detailsTitle')" width="normal" :z-index="2150" :show-close-button="false" @close="detailKey = null">
+    <div v-if="detailItem" class="space-y-4" data-testid="item-details-dialog">
+      <div class="flex items-center gap-4"><div class="h-20 w-20 shrink-0"><PointsAssetPreview :asset="itemCover(detailItem)" /></div><div class="min-w-0"><h4 class="break-words font-semibold">{{ detailItem.name }} ×{{ detailItem.quantity }}</h4><p class="mt-1 text-sm text-gray-500">{{ t(detailItem.expired ? 'common.inventory.expired' : detailItem.status !== 'active' ? 'common.disabled' : 'common.inventory.usable') }}</p></div></div>
+      <p v-if="detailItem.description" class="whitespace-pre-wrap break-words text-sm text-gray-500">{{ detailItem.description }}</p>
+      <ItemProperties :item="detailItem" />
+      <section class="space-y-2"><h4 class="text-sm font-medium">{{ t('common.inventory.usageScope') }}</h4><ItemUsageScopeSummary :scope="detailItem.usage_scope" /></section>
+    </div>
+    <template #footer><button type="button" class="btn btn-primary" data-testid="close-item-details" @click="detailKey = null">{{ t('common.close') }}</button></template>
+  </BaseDialog>
+  <BaseDialog :show="show && pending?.operation === 'discard'" :title="t('common.inventory.discardTitle')" width="narrow" :z-index="2200" :close-on-escape="!busy" :close-on-click-outside="!busy" :show-close-button="false" @close="cancelPending">
+    <div v-if="pending?.operation === 'discard'" class="space-y-3" data-testid="inventory-confirm">
+      <p class="text-sm">{{ t(confirmKeys.discard, { name: pending.name, quantity: pending.quantity }) }}</p>
+      <p v-if="mutationError" role="alert" class="break-words text-sm text-red-600">{{ mutationError }} · {{ t('common.inventory.retryHint') }}</p>
+      <div class="flex justify-end gap-2"><button type="button" class="btn btn-secondary" :disabled="busy" @click="cancelPending">{{ t('common.cancel') }}</button><button type="button" class="btn btn-danger" data-testid="confirm-inventory" :disabled="busy" @click="confirm">{{ busy ? t('common.saving') : t('common.confirm') }}</button></div>
     </div>
   </BaseDialog>
 </template>

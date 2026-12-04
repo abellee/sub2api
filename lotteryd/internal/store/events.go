@@ -751,7 +751,7 @@ func (s *Store) applyEventRule(ctx context.Context, tx *sql.Tx, e events.Event, 
 				return rollbackErr
 			}
 			status, reason = "failed", err.Error()
-			if errors.Is(err, errCreditNotSelected) || errors.Is(err, errCreditNotApplicable) || errors.Is(err, errItemNotApplicable) {
+			if errors.Is(err, errCreditNotSelected) || errors.Is(err, errCreditNotApplicable) || errors.Is(err, errItemNotApplicable) || errors.Is(err, errItemNotActivated) {
 				status = "skipped"
 			}
 			if len(reason) > 500 {
@@ -784,21 +784,36 @@ func (s *Store) applyEventAction(ctx context.Context, tx *sql.Tx, e events.Event
 	if a.Kind == "item_effect" {
 		var id int64
 		var scopeJSON []byte
-		if err := tx.QueryRowContext(ctx, `SELECT id,usage_scope FROM items WHERE id=$1 AND status='active'`, a.ItemID).Scan(&id, &scopeJSON); err != nil {
+		var useMode string
+		if err := tx.QueryRowContext(ctx, `SELECT id,usage_scope,use_mode FROM items WHERE id=$1 AND status='active'`, a.ItemID).Scan(&id, &scopeJSON, &useMode); err != nil {
 			return 0, 0, err
 		}
 		var scope effects.ItemUsageScope
 		if err := json.Unmarshal(scopeJSON, &scope); err != nil {
 			return 0, 0, err
 		}
-		if !scope.Matches(e.Data) {
+		if !scope.MatchesAt(e.Data, e.OccurredAt) {
 			return 0, 0, errItemNotApplicable
+		}
+		if useMode == "active" {
+			if err := lockItemStock(ctx, tx, uid, a.ItemID); err != nil {
+				if errors.Is(err, ErrInsufficientItem) {
+					return 0, 0, errItemNotActivated
+				}
+				return 0, 0, err
+			}
+			if _, err := firstItemStock(ctx, tx, uid, a.ItemID, true, e.OccurredAt); err != nil {
+				if errors.Is(err, ErrInsufficientItem) {
+					return 0, 0, errItemNotActivated
+				}
+				return 0, 0, err
+			}
 		}
 		if isCreditRule(r) {
 			return s.reserveUsageCredit(ctx, tx, e, r, uid)
 		}
 		if a.ConsumeItem {
-			if err := consumeItemStock(ctx, tx, uid, a.ItemID, a.Quantity, false, nil, e.Data); err != nil {
+			if err := consumeItemStock(ctx, tx, uid, a.ItemID, a.Quantity, false, nil, e.Data, e.OccurredAt); err != nil {
 				return 0, 0, err
 			}
 			if _, err := tx.ExecContext(ctx, `INSERT INTO item_usage_records(user_id,item_id,quantity,ref_type,ref_id,note,ext_json,created_at) VALUES($1,$2,$3,'gameplay_event',$4,$5,'{}',$6)`, uid, a.ItemID, a.Quantity, eventActionRef(e.ID, r), r.Name, fmtTime(time.Now())); err != nil {

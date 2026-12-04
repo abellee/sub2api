@@ -2,20 +2,36 @@ package effects
 
 import (
 	"errors"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type ItemUsageScope struct {
-	Models       []string `json:"models,omitempty"`
-	RequestTypes []string `json:"request_types,omitempty"`
-	BillingModes []string `json:"billing_modes,omitempty"`
-	GroupIDs     []int64  `json:"group_ids,omitempty"`
+	Models            []string        `json:"models,omitempty"`
+	RequestTypes      []string        `json:"request_types,omitempty"`
+	BillingModes      []string        `json:"billing_modes,omitempty"`
+	GroupIDs          []int64         `json:"group_ids,omitempty"`
+	TimeWindow        *ItemTimeWindow `json:"time_window,omitempty"`
+	CacheRateBelow    *float64        `json:"cache_rate_below,omitempty"`
+	FirstTokenAboveMS *int64          `json:"first_token_above_ms,omitempty"`
 }
 
 func (s ItemUsageScope) Validate() error {
+	if s.TimeWindow != nil {
+		if err := s.TimeWindow.Validate(); err != nil {
+			return err
+		}
+	}
 	invalid := errors.New("道具使用范围无效")
+	if s.CacheRateBelow != nil && (math.IsNaN(*s.CacheRateBelow) || math.IsInf(*s.CacheRateBelow, 0) || *s.CacheRateBelow < 0 || *s.CacheRateBelow > 100) {
+		return invalid
+	}
+	if s.FirstTokenAboveMS != nil && (*s.FirstTokenAboveMS < 0 || *s.FirstTokenAboveMS > math.MaxInt32) {
+		return invalid
+	}
 	if len(s.Models) > 200 || len(s.RequestTypes) > 5 || len(s.BillingModes) > 5 || len(s.GroupIDs) > 1000 {
 		return invalid
 	}
@@ -50,6 +66,36 @@ func (s ItemUsageScope) Validate() error {
 
 // Missing facts cannot satisfy a restriction. Empty dimensions mean unrestricted.
 func (s ItemUsageScope) Matches(data map[string]string) bool {
+	return s.MatchesAt(data, time.Now())
+}
+
+func (s ItemUsageScope) MatchesAt(data map[string]string, at time.Time) bool {
+	if s.TimeWindow != nil && !s.TimeWindow.Matches(at) {
+		return false
+	}
+	if s.CacheRateBelow != nil {
+		counts := make([]float64, 3)
+		for i, key := range []string{"input_tokens", "cache_creation_tokens", "cache_read_tokens"} {
+			n, err := strconv.ParseInt(data[key], 10, 64)
+			if err != nil || n < 0 {
+				return false
+			}
+			counts[i] = float64(n)
+		}
+		rate := 0.0
+		if total := counts[0] + counts[1] + counts[2]; total > 0 {
+			rate = counts[2] / total * 100
+		}
+		if !(rate < *s.CacheRateBelow) {
+			return false
+		}
+	}
+	if s.FirstTokenAboveMS != nil {
+		n, err := strconv.ParseInt(data["first_token_ms"], 10, 64)
+		if err != nil || n < 0 || n <= *s.FirstTokenAboveMS {
+			return false
+		}
+	}
 	if len(s.Models) > 0 && !slices.Contains(s.Models, data["model"]) {
 		return false
 	}

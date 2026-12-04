@@ -86,26 +86,36 @@ func lockItemStock(ctx context.Context, tx *sql.Tx, uid, itemID int64) error {
 	return err
 }
 
-func firstItemStock(ctx context.Context, tx *sql.Tx, uid, itemID int64) (itemStock, error) {
+func firstItemStock(ctx context.Context, tx *sql.Tx, uid, itemID int64, requireActivation bool, at time.Time) (itemStock, error) {
 	var stock itemStock
-	err := tx.QueryRowContext(ctx, availableItemStockSQL+`SELECT batch_id,quantity,expires_at FROM available WHERE quantity>0 ORDER BY expires_at NULLS LAST,batch_id LIMIT 1`, uid, itemID).Scan(&stock.BatchID, &stock.Quantity, &stock.ExpiresAt)
+	err := tx.QueryRowContext(ctx, availableItemStockSQL+`SELECT a.batch_id,CASE WHEN $3 AND i.use_mode='active' THEN 1 ELSE a.quantity END,a.expires_at FROM available a JOIN items i ON i.id=$2 WHERE a.quantity>0 AND (NOT $3 OR i.use_mode='passive' OR EXISTS(SELECT 1 FROM user_item_activations v WHERE v.user_id=$1 AND v.item_id=$2 AND v.batch_id=a.batch_id AND v.activated_at<=$4)) ORDER BY a.expires_at NULLS LAST,a.batch_id LIMIT 1`, uid, itemID, requireActivation, at).Scan(&stock.BatchID, &stock.Quantity, &stock.ExpiresAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return stock, ErrInsufficientItem
 	}
 	return stock, err
 }
 
-func deductItemBatch(ctx context.Context, tx *sql.Tx, uid, itemID, batchID int64, quantity int) error {
+func deductItemBatch(ctx context.Context, tx *sql.Tx, uid, itemID, batchID int64, quantity int, consumeActivation bool) error {
 	if batchID > 0 {
 		if _, err := tx.ExecContext(ctx, `UPDATE user_item_batches SET quantity=quantity-$2 WHERE id=$1`, batchID, quantity); err != nil {
 			return err
 		}
 	}
 	_, err := tx.ExecContext(ctx, `UPDATE user_items SET quantity=quantity-$3,updated_at=$4 WHERE user_id=$1 AND item_id=$2`, uid, itemID, quantity, fmtTime(time.Now()))
+	if err != nil {
+		return err
+	}
+	if quantity > 0 {
+		if consumeActivation {
+			_, err = tx.ExecContext(ctx, `DELETE FROM user_item_activations WHERE user_id=$1 AND item_id=$2 AND batch_id=$3`, uid, itemID, batchID)
+		} else {
+			_, err = tx.ExecContext(ctx, availableItemStockSQL+`DELETE FROM user_item_activations v WHERE v.user_id=$1 AND v.item_id=$2 AND NOT EXISTS(SELECT 1 FROM available a WHERE a.batch_id=v.batch_id AND a.quantity>0)`, uid, itemID)
+		}
+	}
 	return err
 }
 
-func consumeItemStock(ctx context.Context, tx *sql.Tx, uid, itemID int64, quantity int, allowCredit bool, batchID *int64, data map[string]string) error {
+func consumeItemStock(ctx context.Context, tx *sql.Tx, uid, itemID int64, quantity int, allowCredit bool, batchID *int64, data map[string]string, at time.Time) error {
 	if err := lockItemStock(ctx, tx, uid, itemID); err != nil {
 		return err
 	}
@@ -119,7 +129,7 @@ func consumeItemStock(ctx context.Context, tx *sql.Tx, uid, itemID int64, quanti
 		if err := json.Unmarshal(raw, &scope); err != nil {
 			return err
 		}
-		if !scope.Matches(data) {
+		if !scope.MatchesAt(data, at) {
 			return errItemNotApplicable
 		}
 		if credit {
@@ -130,7 +140,7 @@ func consumeItemStock(ctx context.Context, tx *sql.Tx, uid, itemID int64, quanti
 		var stock itemStock
 		var err error
 		if batchID == nil {
-			stock, err = firstItemStock(ctx, tx, uid, itemID)
+			stock, err = firstItemStock(ctx, tx, uid, itemID, !allowCredit, at)
 		} else {
 			err = tx.QueryRowContext(ctx, availableItemStockSQL+`SELECT batch_id,quantity,expires_at FROM available WHERE batch_id=$3 AND quantity>0`, uid, itemID, *batchID).Scan(&stock.BatchID, &stock.Quantity, &stock.ExpiresAt)
 			if errors.Is(err, sql.ErrNoRows) {
@@ -141,7 +151,7 @@ func consumeItemStock(ctx context.Context, tx *sql.Tx, uid, itemID int64, quanti
 			return err
 		}
 		n := min(stock.Quantity, quantity)
-		if err = deductItemBatch(ctx, tx, uid, itemID, stock.BatchID, n); err != nil {
+		if err = deductItemBatch(ctx, tx, uid, itemID, stock.BatchID, n, !allowCredit); err != nil {
 			return err
 		}
 		quantity -= n

@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sync"
@@ -11,6 +12,43 @@ import (
 	"lotteryd/internal/store"
 	"lotteryd/internal/store/storetest"
 )
+
+func TestInventoryDetailsExposeEffectivePartialCreditPropertiesAndScope(t *testing.T) {
+	st := storetest.Open(t)
+	ctx := context.Background()
+	id := creditRule(t, st, "detail-credit", "1", 100)
+	creditEvent(t, st, "detail-partial", "detail-partial", "0.2")
+	drainGameplayEvents(t, st)
+	_, err := st.UpsertItem("detail-credit", "Credit", "Description", "usage_credit", `{"credit":"2","min_percent":25,"exhaust_percent":20}`)
+	require.NoError(t, err)
+	tx, err := st.Begin()
+	require.NoError(t, err)
+	_, err = tx.Exec(`UPDATE items SET usage_scope='{"models":["neon"],"time_window":{"mode":"daily","start_time":"09:00","end_time":"18:00"}}' WHERE id=$1`, id)
+	require.NoError(t, err)
+	require.NoError(t, tx.Commit())
+	page, err := st.Inventory(ctx, 2, 1, 20)
+	require.NoError(t, err)
+	require.Len(t, page.Items, 1)
+	it := page.Items[0]
+	require.Equal(t, "1.00000000", *it.InitialCredit)
+	require.Equal(t, "0.80000000", *it.RemainingCredit)
+	require.Equal(t, "1", it.Effect.Credit)
+	require.Equal(t, 100, it.Effect.MinPercent)
+	require.Equal(t, 10, it.Effect.ExhaustPercent)
+	require.Equal(t, []string{"neon"}, it.UsageScope.Models)
+	require.Equal(t, "09:00", it.UsageScope.TimeWindow.StartTime)
+	raw, err := json.Marshal(it)
+	require.NoError(t, err)
+	require.NotContains(t, string(raw), "params_json")
+	require.NotContains(t, string(raw), "config")
+	box, err := st.UpsertItem("detail-box", "Box", "", "grant_item", fmt.Sprintf(`{"item_id":%d,"quantity":2}`, id))
+	require.NoError(t, err)
+	require.NoError(t, st.AddUserItems(2, box, 1))
+	page, err = st.Inventory(ctx, 2, 1, 20)
+	require.NoError(t, err)
+	require.Equal(t, "Credit", page.Items[0].Effect.ItemName)
+	require.Equal(t, 2, page.Items[0].Effect.Quantity)
+}
 
 func TestInventoryAdminChangesAreAtomicIdempotentAndAuditLogged(t *testing.T) {
 	st := storetest.Open(t)

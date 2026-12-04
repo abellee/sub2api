@@ -6,11 +6,17 @@ import PointsProductsPanel from '../PointsProductsPanel.vue'
 
 const api = vi.hoisted(() => ({ fetchItemUsageOptions: vi.fn(), fetchManagedItems: vi.fn(), fetchShopProducts: vi.fn(), saveManagedItem: vi.fn(), saveShopProduct: vi.fn(), setShopProductStatus: vi.fn(), showError: vi.fn(), showSuccess: vi.fn() }))
 vi.mock('@/api/pointsShop', () => api)
+vi.mock('@/composables/useTheme', () => ({ useTheme: () => ({ isDark: ref(false) }) }))
 vi.mock('@/stores', () => ({ useAppStore: () => api }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key, locale: ref('en') }) }))
 vi.mock('@/components/user/PointsAssetPreview.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('../PointsAssetUpload.vue', () => ({ default: { props: ['assetSlot', 'modelValue'], emits: ['update:modelValue', 'busy'], template: '<button type="button" :data-slot="assetSlot" @click="$emit(\'update:modelValue\', assetSlot + \'-asset\')">upload</button>' } }))
 const global = { stubs: {
+  AConfigProvider: { template: '<div><slot /></div>' },
+  ASelect: { props: ['value', 'options'], emits: ['change'], template: '<div><button type="button" v-for="o in options" :key="o.value" :data-value="o.value" @click="$emit(\'change\',o.value)">{{ o.label }}</button></div>' },
+  ADatePicker: { props: ['value'], emits: ['change'], template: '<div />' },
+  ARangePicker: { props: ['value'], emits: ['change'], template: '<div />' },
+  ATimePicker: { props: ['value'], emits: ['change'], template: '<div />' },
   BaseDialog: { props: ['show'], template: '<div v-if="show" role="dialog"><slot /></div>' },
   Select: { props: ['modelValue', 'options', 'id'], emits: ['update:modelValue'], template: '<div :id="id"><button type="button" v-for="o in options" :key="o.value" :data-value="o.value" @click="$emit(\'update:modelValue\',o.value)">{{ o.label }}</button></div>' }
 } }
@@ -34,6 +40,47 @@ it('saves and restores multi-select scope in every dimension using the usage fil
   const restored = mount(PointsItemsPanel, { global }); await flushPromises()
   await restored.get('article button').trigger('click'); await flushPromises()
   expect(restored.findAll('[data-testid="item-usage-scope"] input[type="checkbox"]').filter(input => (input.element as HTMLInputElement).checked)).toHaveLength(8)
+})
+
+it('has an All option for each dimension, clears specific selections and saves unrestricted fields', async () => {
+  const wrapper = mount(PointsItemsPanel, { global }); await flushPromises()
+  await wrapper.get('article button').trigger('click'); await flushPromises()
+  for (const [field, value] of Object.entries({ models: 'neon', request_types: 'stream', billing_modes: 'token', group_ids: '174' })) {
+    expect((wrapper.get(`[data-scope-all="${field}"]`).element as HTMLInputElement).checked).toBe(true)
+    await wrapper.get(`[data-scope="${field}"][value="${value}"]`).setValue(true)
+    expect((wrapper.get(`[data-scope-all="${field}"]`).element as HTMLInputElement).checked).toBe(false)
+    await wrapper.get(`[data-scope-all="${field}"]`).setValue(true)
+    expect((wrapper.get(`[data-scope="${field}"][value="${value}"]`).element as HTMLInputElement).checked).toBe(false)
+  }
+  await wrapper.get('form').trigger('submit'); await flushPromises()
+  expect(api.saveManagedItem).toHaveBeenLastCalledWith(expect.objectContaining({ usage_scope: { models: [], request_types: [], billing_modes: [], group_ids: [] } }))
+})
+
+it.each(['daily', 'date', 'date_range'])('saves and restores a %s time window for the whole item', async mode => {
+  const wrapper = mount(PointsItemsPanel, { global }); await flushPromises()
+  await wrapper.get('article button').trigger('click'); await flushPromises()
+  await wrapper.get(`[data-testid="item-time-mode"] [data-value="${mode}"]`).trigger('click')
+  if (mode !== 'daily') {
+    await wrapper.get('form').trigger('submit'); expect(api.saveManagedItem).not.toHaveBeenCalled()
+    if (mode === 'date') wrapper.getComponent('[data-testid="item-time-date"]').vm.$emit('change', '2026-12-05')
+    else wrapper.getComponent('[data-testid="item-time-dates"]').vm.$emit('change', ['2026-12-05', '2026-12-07'], ['2026-12-05', '2026-12-07'])
+    await flushPromises()
+  }
+  wrapper.getComponent('[data-testid="item-time-start"]').vm.$emit('change', '10:00')
+  await flushPromises()
+  wrapper.getComponent('[data-testid="item-time-end"]').vm.$emit('change', '18:00')
+  await flushPromises()
+  await wrapper.get('form').trigger('submit'); await flushPromises()
+  const window = { mode, start_time: '10:00', end_time: '18:00', ...(mode !== 'daily' ? { start_date: '2026-12-05' } : {}), ...(mode === 'date_range' ? { end_date: '2026-12-07' } : {}) }
+  expect(api.saveManagedItem).toHaveBeenLastCalledWith(expect.objectContaining({ usage_scope: { time_window: window } }))
+  api.fetchManagedItems.mockResolvedValue([{ ...item, usage_scope: { time_window: window } }])
+  const reopened = mount(PointsItemsPanel, { global }); await flushPromises()
+  await reopened.get('article button').trigger('click'); await flushPromises()
+  expect(reopened.getComponent('[data-testid="item-time-mode"]').props('value')).toBe(mode)
+  expect(reopened.getComponent('[data-testid="item-time-start"]').props('value')).toBe('10:00')
+  await reopened.get('[data-testid="item-time-mode"] [data-value=""]').trigger('click')
+  await reopened.get('form').trigger('submit'); await flushPromises()
+  expect(api.saveManagedItem).toHaveBeenLastCalledWith(expect.objectContaining({ usage_scope: { time_window: null } }))
 })
 
 it('requires all four artwork assets before a new item can be saved', async () => {
@@ -132,4 +179,28 @@ it('preserves configured usage credit when only the name changes', async () => {
   await wrapper.get('#item-name').setValue('Updated credit')
   await wrapper.get('form').trigger('submit'); await flushPromises()
   expect(api.saveManagedItem).toHaveBeenCalledWith(expect.objectContaining({ name: 'Updated credit', effect }))
+})
+
+it('validates, saves and restores cache and first-token restrictions with active mode', async () => {
+  const wrapper = mount(PointsItemsPanel, { global }); await flushPromises()
+  await wrapper.get('article button').trigger('click'); await flushPromises()
+  await wrapper.get('#item-use-mode').setValue('active')
+  await wrapper.get('[data-testid="enable-cache-rate"]').setValue(true)
+  await wrapper.get('[data-testid="enable-first-token"]').setValue(true)
+  await wrapper.get('[data-testid="cache-rate-below"]').setValue('101')
+  await wrapper.get('form').trigger('submit'); expect(api.saveManagedItem).not.toHaveBeenCalled()
+  await wrapper.get('[data-testid="cache-rate-below"]').setValue('35.5')
+  await wrapper.get('[data-testid="first-token-above"]').setValue('2.125')
+  await wrapper.get('form').trigger('submit'); await flushPromises()
+  const usage_scope = { cache_rate_below: 35.5, first_token_above_ms: 2125 }
+  expect(api.saveManagedItem).toHaveBeenLastCalledWith(expect.objectContaining({ use_mode: 'active', usage_scope }))
+  api.fetchManagedItems.mockResolvedValue([{ ...item, use_mode: 'active', usage_scope }])
+  const restored = mount(PointsItemsPanel, { global }); await flushPromises()
+  await restored.get('article button').trigger('click'); await flushPromises()
+  expect((restored.get('#item-use-mode').element as HTMLSelectElement).value).toBe('active')
+  expect((restored.get('[data-testid="first-token-above"]').element as HTMLInputElement).value).toBe('2.125')
+  await restored.get('[data-testid="enable-cache-rate"]').setValue(false)
+  await restored.get('[data-testid="enable-first-token"]').setValue(false)
+  await restored.get('form').trigger('submit'); await flushPromises()
+  expect(api.saveManagedItem).toHaveBeenLastCalledWith(expect.objectContaining({ usage_scope: {} }))
 })

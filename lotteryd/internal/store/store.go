@@ -81,6 +81,9 @@ func (s *Store) migrate() error {
 	if _, err := s.db.Exec(itemExpirySchemaSQL); err != nil {
 		return err
 	}
+	if _, err := s.db.Exec(itemActivationSchemaSQL); err != nil {
+		return err
+	}
 	if _, err := s.db.Exec(itemGrantSchemaSQL); err != nil {
 		return err
 	}

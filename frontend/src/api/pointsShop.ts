@@ -2,7 +2,8 @@ import { getModelStats } from './admin/dashboard'
 import { list as listGroups } from './admin/groups'
 import { createDefaultLotteryClient, unwrap } from './lotteryClient'
 
-export interface ItemUsageScope { models?: string[]; request_types?: string[]; billing_modes?: string[]; group_ids?: number[] }
+export interface ItemTimeWindow { mode: 'daily' | 'date' | 'date_range'; start_time: string; end_time: string; start_date?: string; end_date?: string }
+export interface ItemUsageScope { models?: string[]; request_types?: string[]; billing_modes?: string[]; group_ids?: number[]; time_window?: ItemTimeWindow | null; cache_rate_below?: number; first_token_above_ms?: number }
 
 export interface ManagedItem {
   id: number
@@ -16,6 +17,7 @@ export interface ManagedItem {
   animation_asset: string
   general_animation_asset?: string
   usage_scope?: ItemUsageScope
+  use_mode?: 'passive' | 'active'
   effect?: { kind: 'none' | 'grant_points' | 'grant_item' | 'usage_credit'; credit?: string; min_percent?: number; exhaust_percent?: number; points?: number; item_id?: number; quantity?: number }
 }
 export interface ShopProduct {

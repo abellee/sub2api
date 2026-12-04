@@ -63,7 +63,7 @@ func (s *Store) rankCreditRules(ctx context.Context, tx *sql.Tx, e events.Event,
 		if !isCreditRule(r) {
 			continue
 		}
-		stock, err := firstItemStock(ctx, tx, e.UserID, r.Action.ItemID)
+		stock, err := firstItemStock(ctx, tx, e.UserID, r.Action.ItemID, true, e.OccurredAt)
 		if err != nil && !errors.Is(err, ErrInsufficientItem) {
 			return err
 		}
@@ -144,7 +144,7 @@ func (s *Store) reserveUsageCredit(ctx context.Context, tx *sql.Tx, e events.Eve
 	if err = lockItemStock(ctx, tx, uid, r.Action.ItemID); err != nil {
 		return 0, 0, err
 	}
-	stock, err := firstItemStock(ctx, tx, uid, r.Action.ItemID)
+	stock, err := firstItemStock(ctx, tx, uid, r.Action.ItemID, true, e.OccurredAt)
 	if errors.Is(err, ErrInsufficientItem) {
 		return 0, 0, errCreditNotSelected
 	}
@@ -191,7 +191,7 @@ func (s *Store) reserveUsageCredit(ctx context.Context, tx *sql.Tx, e events.Eve
 			return 0, 0, err
 		}
 	}
-	if err = deductItemBatch(ctx, tx, uid, r.Action.ItemID, stock.BatchID, consumed); err != nil {
+	if err = deductItemBatch(ctx, tx, uid, r.Action.ItemID, stock.BatchID, consumed, true); err != nil {
 		return 0, 0, err
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO item_usage_records(user_id,item_id,quantity,ref_type,ref_id,note,ext_json,created_at) VALUES($1,$2,$3,'usage_credit',$4,$5,$6,$7)`, uid, r.Action.ItemID, consumed, request.EffectID, r.Name, string(payload), fmtTime(time.Now()))

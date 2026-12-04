@@ -29,6 +29,7 @@ type ItemGrant struct {
 	Quantity              int                    `json:"quantity"`
 	ExpiresAt             *time.Time             `json:"expires_at,omitempty"`
 	CreatedAt             time.Time              `json:"created_at"`
+	UseMode               string                 `json:"use_mode"`
 	Effect                *ItemGrantEffect       `json:"effect,omitempty"`
 	UsageScope            effects.ItemUsageScope `json:"usage_scope"`
 }
@@ -43,6 +44,17 @@ type ItemGrantEffect struct {
 	Quantity       int    `json:"quantity,omitempty"`
 }
 
+func itemEffectDetails(kind, params, itemName string) (*ItemGrantEffect, error) {
+	if kind != "usage_credit" && kind != "grant_points" && kind != "grant_item" {
+		return nil, nil
+	}
+	var a EventAction
+	if err := json.Unmarshal([]byte(params), &a); err != nil {
+		return nil, err
+	}
+	return &ItemGrantEffect{Kind: kind, Credit: a.Credit, MinPercent: a.MinPercent, ExhaustPercent: a.ExhaustPercent, Points: a.Points, Quantity: a.Quantity, ItemName: itemName}, nil
+}
+
 func recordItemGrant(ctx context.Context, tx *sql.Tx, uid, itemID int64, quantity int, expiresAt *time.Time) error {
 	_, err := tx.ExecContext(ctx, `INSERT INTO item_grants(user_id,item_id,quantity,expires_at) VALUES($1,$2,$3,$4)`, uid, itemID, quantity, expiresAt)
 	return err
@@ -50,7 +62,7 @@ func recordItemGrant(ctx context.Context, tx *sql.Tx, uid, itemID int64, quantit
 
 // Match the lottery popup's recent window when a browser reconnects; never replay old stock.
 func (s *Store) RecentItemGrants(ctx context.Context, uid int64) ([]ItemGrant, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT g.id,g.user_id,g.item_id,i.name,i.description,i.cover_asset,i.general_animation_asset,g.quantity,g.expires_at,g.created_at,i.kind,i.params_json,COALESCE(target.name,''),i.usage_scope FROM item_grants g JOIN items i ON i.id=g.item_id LEFT JOIN items target ON i.kind='grant_item' AND target.id::text=(i.params_json::jsonb)->>'item_id' WHERE g.user_id=$1 AND g.created_at>=NOW()-INTERVAL '15 minutes' AND (g.expires_at IS NULL OR g.expires_at>NOW()) ORDER BY g.created_at,g.id`, uid)
+	rows, err := s.db.QueryContext(ctx, `SELECT g.id,g.user_id,g.item_id,i.name,i.description,i.cover_asset,i.general_animation_asset,g.quantity,g.expires_at,g.created_at,i.kind,i.params_json,COALESCE(target.name,''),i.usage_scope,i.use_mode FROM item_grants g JOIN items i ON i.id=g.item_id LEFT JOIN items target ON i.kind='grant_item' AND target.id::text=(i.params_json::jsonb)->>'item_id' WHERE g.user_id=$1 AND g.created_at>=NOW()-INTERVAL '15 minutes' AND (g.expires_at IS NULL OR g.expires_at>NOW()) ORDER BY g.created_at,g.id`, uid)
 	if err != nil {
 		return nil, err
 	}
@@ -60,18 +72,14 @@ func (s *Store) RecentItemGrants(ctx context.Context, uid int64) ([]ItemGrant, e
 		var g ItemGrant
 		var kind, params, itemName string
 		var scope []byte
-		if err = rows.Scan(&g.ID, &g.UserID, &g.ItemID, &g.Name, &g.Description, &g.CoverAsset, &g.GeneralAnimationAsset, &g.Quantity, &g.ExpiresAt, &g.CreatedAt, &kind, &params, &itemName, &scope); err != nil {
+		if err = rows.Scan(&g.ID, &g.UserID, &g.ItemID, &g.Name, &g.Description, &g.CoverAsset, &g.GeneralAnimationAsset, &g.Quantity, &g.ExpiresAt, &g.CreatedAt, &kind, &params, &itemName, &scope, &g.UseMode); err != nil {
 			return nil, err
 		}
 		if err = json.Unmarshal(scope, &g.UsageScope); err != nil {
 			return nil, err
 		}
-		if kind == "usage_credit" || kind == "grant_points" || kind == "grant_item" {
-			var a EventAction
-			if err = json.Unmarshal([]byte(params), &a); err != nil {
-				return nil, err
-			}
-			g.Effect = &ItemGrantEffect{Kind: kind, Credit: a.Credit, MinPercent: a.MinPercent, ExhaustPercent: a.ExhaustPercent, Points: a.Points, Quantity: a.Quantity, ItemName: itemName}
+		if g.Effect, err = itemEffectDetails(kind, params, itemName); err != nil {
+			return nil, err
 		}
 		grants = append(grants, g)
 	}

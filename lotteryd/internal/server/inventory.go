@@ -14,6 +14,31 @@ func (s *Server) handleMyInventory(w http.ResponseWriter, r *http.Request, claim
 	s.writeInventory(w, r, claims.UserID)
 }
 
+func (s *Server) handleActivateInventory(w http.ResponseWriter, r *http.Request, claims *Claims) {
+	w.Header().Set("Cache-Control", "no-store")
+	var change store.InventoryActivation
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&change); err != nil || d.Decode(new(any)) != io.EOF || !rechargeRequestID.MatchString(change.RequestID) || change.ItemID <= 0 || change.BatchID < 0 {
+		fail(w, 400, 400, "invalid inventory activation")
+		return
+	}
+	if s.App.Cfg.DisableSettlement {
+		fail(w, 403, 403, "inventory changes disabled in this environment")
+		return
+	}
+	applied, err := s.App.Store.ActivateInventory(r.Context(), claims.UserID, change)
+	if errors.Is(err, store.ErrInventoryConflict) || errors.Is(err, store.ErrInsufficientItem) {
+		fail(w, 409, 409, "道具状态已变化，请刷新后重试")
+		return
+	}
+	if err != nil {
+		shopError(w, err)
+		return
+	}
+	ok(w, map[string]bool{"applied": applied})
+}
+
 func (s *Server) handleDiscardInventory(w http.ResponseWriter, r *http.Request, claims *Claims) {
 	w.Header().Set("Cache-Control", "no-store")
 	var change store.InventoryDiscard

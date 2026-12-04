@@ -437,7 +437,7 @@ func (s *Store) UseUserItem(userID, itemID int64, quantity int, refType, refID, 
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	if err := consumeItemStock(context.Background(), tx, userID, itemID, quantity, false, nil, ext); err != nil {
+	if err := consumeItemStock(context.Background(), tx, userID, itemID, quantity, false, nil, ext, time.Now()); err != nil {
 		return err
 	}
 	extJSON, _ := json.Marshal(ext)

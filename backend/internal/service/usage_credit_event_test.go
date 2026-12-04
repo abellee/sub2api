@@ -34,6 +34,25 @@ func TestBillingEventUsesUsageDisplayFieldsForItemScope(t *testing.T) {
 	require.Equal(t, "token", data["billing_mode"])
 }
 
+func TestBillingEventCarriesCacheCountersAndOnlyKnownFirstTokenTime(t *testing.T) {
+	p := &postUsageBillingParams{Cost: &CostBreakdown{}, APIKey: &APIKey{ID: 3}}
+	cmd := &UsageBillingCommand{InputTokens: 60, CacheReadTokens: 20, CacheCreationTokens: 20}
+	data := billingEventData(cmd, p)
+	require.Equal(t, "60", data["input_tokens"])
+	require.Equal(t, "20", data["cache_read_tokens"])
+	require.Equal(t, "20", data["cache_creation_tokens"])
+	require.NotContains(t, data, "first_token_ms")
+	for _, n := range []int{-1, 0, 1200} {
+		p.GameplayUsage = &UsageLog{FirstTokenMs: &n}
+		data = billingEventData(cmd, p)
+		if n < 0 {
+			require.NotContains(t, data, "first_token_ms")
+		} else {
+			require.Equal(t, events.S(n), data["first_token_ms"])
+		}
+	}
+}
+
 func TestCreditSnapshotRequiresSuccessfulBillingResult(t *testing.T) {
 	defer events.SetSink(nil)
 	p := &postUsageBillingParams{Cost: &CostBreakdown{ActualCost: 0.2}, APIKey: &APIKey{ID: 3}}

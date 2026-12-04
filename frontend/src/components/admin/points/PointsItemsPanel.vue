@@ -9,6 +9,7 @@ import PointsAssetPreview from '@/components/user/PointsAssetPreview.vue'
 import ItemUsageScopeFields from './ItemUsageScopeFields.vue'
 import ItemGrantModal from '@/components/user/ItemGrantModal.vue'
 import type { ItemGrant } from '@/api/inventory'
+import { isItemUsageScopeValid } from '@/utils/itemTimeWindow'
 import '@/styles/key-dialog.css'
 
 const { t } = useI18n()
@@ -16,12 +17,12 @@ const app = useAppStore()
 const items = ref<ManagedItem[]>([])
 const previewGrant = ref<ItemGrant | null>(null)
 function previewReceived(item: ManagedItem) {
-  previewGrant.value = { id: item.id, user_id: 0, item_id: item.id, name: item.name, description: item.description, cover_asset: item.cover_asset, general_animation_asset: item.general_animation_asset || '', quantity: 1, created_at: new Date().toISOString(), usage_scope: item.usage_scope, effect: item.effect ? { ...item.effect, item_name: items.value.find(target => target.id === item.effect?.item_id)?.name } : undefined }
+  previewGrant.value = { id: item.id, user_id: 0, item_id: item.id, name: item.name, description: item.description, cover_asset: item.cover_asset, general_animation_asset: item.general_animation_asset || '', quantity: 1, created_at: new Date().toISOString(), usage_scope: item.usage_scope, use_mode: item.use_mode, effect: item.effect ? { ...item.effect, item_name: items.value.find(target => target.id === item.effect?.item_id)?.name } : undefined }
 }
 const loading = ref(false), failed = ref(false), saving = ref(false), open = ref(false)
 const revision = ref(0)
 const busy = reactive<Record<string, boolean>>({})
-const blank = (): ManagedItem & { general_animation_asset: string } => ({ id: 0, code: '', name: '', description: '', cover_asset: '', active_asset: '', expired_asset: '', animation_asset: '', general_animation_asset: '' })
+const blank = (): ManagedItem & { general_animation_asset: string } => ({ id: 0, code: '', name: '', description: '', cover_asset: '', active_asset: '', expired_asset: '', animation_asset: '', general_animation_asset: '', use_mode: 'passive' })
 const form = reactive(blank())
 const effectKind = ref<'none' | 'grant_points' | 'grant_item' | 'usage_credit'>('none')
 const effectPoints = ref(10), effectItemID = ref(0), effectQuantity = ref(1)
@@ -34,7 +35,7 @@ const slots: { slot: AssetSlot; field: 'cover_asset' | 'active_asset' | 'expired
 ]
 const uploading = computed(() => Object.values(busy).some(Boolean))
 const creditValid = computed(() => /^(0|[1-9][0-9]{0,6})(\.[0-9]{1,8})?$/.test(credit.value) && Number(credit.value) > 0 && Number(credit.value) <= 1_000_000 && [minPercent.value, exhaustPercent.value].every(v => Number.isInteger(v) && v >= 1 && v <= 100))
-const valid = computed(() => (effectKind.value !== 'usage_credit' || creditValid.value) && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/.test(form.code) && !!form.name.trim() && slots.every(slot => slot.field === 'general_animation_asset' || !!form[slot.field]) &&
+const valid = computed(() => isItemUsageScopeValid(usageScope.value) && (effectKind.value !== 'usage_credit' || creditValid.value) && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/.test(form.code) && !!form.name.trim() && slots.every(slot => slot.field === 'general_animation_asset' || !!form[slot.field]) &&
   (effectKind.value !== 'grant_points' || (Number.isSafeInteger(effectPoints.value) && effectPoints.value >= 1 && effectPoints.value <= 1_000_000_000_000)) &&
   (effectKind.value !== 'grant_item' || (effectItemID.value > 0 && Number.isSafeInteger(effectQuantity.value) && effectQuantity.value >= 1 && effectQuantity.value <= 1_000_000)))
 async function load() {
@@ -99,6 +100,7 @@ onMounted(load)
           <div v-if="effectKind === 'grant_item'" class="grid gap-3 sm:grid-cols-2"><div><label for="item-effect-target" class="input-label">{{ t('common.events.effectItem') }}</label><select id="item-effect-target" v-model.number="effectItemID" class="input" required :disabled="saving"><option :value="0" disabled>{{ t('common.pointsCatalog.selectItem') }}</option><option v-for="target in items" :key="target.id" :value="target.id">{{ target.name }}</option></select></div><div><label for="item-effect-quantity" class="input-label">{{ t('common.events.effectQuantity') }}</label><input id="item-effect-quantity" v-model.number="effectQuantity" class="input" type="number" min="1" max="1000000" step="1" required :disabled="saving" /></div></div>
         </div>
         <ItemUsageScopeFields v-if="open" v-model="usageScope" :disabled="saving" />
+        <div><label for="item-use-mode" class="input-label">{{ t('common.inventory.useMode') }}</label><select id="item-use-mode" v-model="form.use_mode" class="input" :disabled="saving"><option value="passive">{{ t('common.inventory.passiveMode') }}</option><option value="active">{{ t('common.inventory.activeMode') }}</option></select><p class="mt-1 text-xs text-gray-500">{{ t('common.inventory.activationHint') }}</p></div>
         <div class="grid gap-4 sm:grid-cols-2"><PointsAssetUpload v-for="slot in slots" :key="slot.field" v-model="form[slot.field]" :data-field="slot.field" :asset-slot="slot.slot" :label="t('common.pointsCatalog.' + slot.label)" :disabled="saving" @busy="busy[slot.field] = $event" /></div>
         <div class="flex justify-end gap-3"><button class="btn btn-secondary" type="button" :disabled="saving || uploading" @click="open = false">{{ t('common.cancel') }}</button><button class="btn btn-primary" type="submit" :disabled="!valid || saving || uploading">{{ saving ? t('common.saving') : t('common.save') }}</button></div>
       </form>

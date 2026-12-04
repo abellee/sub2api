@@ -2,12 +2,48 @@ package store_test
 
 import (
 	"context"
+	"encoding/json"
 	"github.com/stretchr/testify/require"
 	"lotteryd/internal/effects"
 	"lotteryd/internal/store"
 	"lotteryd/internal/store/storetest"
 	"testing"
+	"time"
 )
+
+func TestCreditTimeWindowUsesEventTimeAndFallsBackWithoutConsumingOutsideWindow(t *testing.T) {
+	st := storetest.Open(t)
+	ctx := context.Background()
+	first := creditRule(t, st, "time-first", "1", 100)
+	second := creditRule(t, st, "time-fallback", "0.1", 100)
+	zone := time.FixedZone("CST", 8*3600)
+	day := time.Now().In(zone).AddDate(0, 0, -1)
+	window := effects.ItemUsageScope{TimeWindow: &effects.ItemTimeWindow{Mode: "date", StartDate: day.Format("2006-01-02"), StartTime: "09:00", EndTime: "10:00"}}
+	raw, err := json.Marshal(window)
+	require.NoError(t, err)
+	tx, err := st.Begin()
+	require.NoError(t, err)
+	_, err = tx.Exec(`UPDATE items SET usage_scope=$2 WHERE id=$1`, first, raw)
+	require.NoError(t, err)
+	require.NoError(t, tx.Commit())
+	for i, hour := range []int{8, 9} {
+		e := gameplayEvent([]string{"time-outside", "time-inside"}[i])
+		e.Type = "billing.completed"
+		e.OccurredAt = time.Date(day.Year(), day.Month(), day.Day(), hour, 30, 0, 0, zone)
+		e.Data = map[string]string{"api_key_id": "3", "source_id": e.ID, "actual_cost": "0.01", "usage_credit_cost": "0.01", "billing_settled": "true"}
+		receiveGameplayEvent(t, st, e)
+		drainGameplayEvents(t, st)
+		job, err := st.NextUsageCredit(ctx)
+		require.NoError(t, err)
+		require.NotNil(t, job)
+		if hour == 8 {
+			require.Equal(t, second, job.ItemID)
+		} else {
+			require.Equal(t, first, job.ItemID)
+		}
+		require.NoError(t, st.FinishUsageCredit(ctx, job.EffectID, nil))
+	}
+}
 
 func TestManagedItemPersistsScopeAndOldClientsCannotSilentlyClearIt(t *testing.T) {
 	st := storetest.Open(t)
