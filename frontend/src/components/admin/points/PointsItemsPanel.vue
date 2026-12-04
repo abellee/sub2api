@@ -16,14 +16,16 @@ const revision = ref(0)
 const busy = reactive<Record<string, boolean>>({})
 const blank = (): ManagedItem => ({ id: 0, code: '', name: '', description: '', cover_asset: '', active_asset: '', expired_asset: '', animation_asset: '' })
 const form = reactive(blank())
-const effectKind = ref<'none' | 'grant_points' | 'grant_item'>('none')
+const effectKind = ref<'none' | 'grant_points' | 'grant_item' | 'usage_credit'>('none')
 const effectPoints = ref(10), effectItemID = ref(0), effectQuantity = ref(1)
+const credit = ref('1'), minPercent = ref(50), exhaustPercent = ref(10)
 let originalEffect = ''
 const slots: { slot: AssetSlot; field: 'cover_asset' | 'active_asset' | 'expired_asset' | 'animation_asset'; label: string }[] = [
   { slot: 'cover', field: 'cover_asset', label: 'cover' }, { slot: 'active', field: 'active_asset', label: 'active' }, { slot: 'expired', field: 'expired_asset', label: 'expired' }, { slot: 'animation', field: 'animation_asset', label: 'animation' }
 ]
 const uploading = computed(() => Object.values(busy).some(Boolean))
-const valid = computed(() => /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/.test(form.code) && !!form.name.trim() && slots.every(slot => !!form[slot.field]) &&
+const creditValid = computed(() => /^(0|[1-9][0-9]{0,6})(\.[0-9]{1,8})?$/.test(credit.value) && Number(credit.value) > 0 && Number(credit.value) <= 1_000_000 && [minPercent.value, exhaustPercent.value].every(v => Number.isInteger(v) && v >= 1 && v <= 100))
+const valid = computed(() => (effectKind.value !== 'usage_credit' || creditValid.value) && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/.test(form.code) && !!form.name.trim() && slots.every(slot => !!form[slot.field]) &&
   (effectKind.value !== 'grant_points' || (Number.isSafeInteger(effectPoints.value) && effectPoints.value >= 1 && effectPoints.value <= 1_000_000_000_000)) &&
   (effectKind.value !== 'grant_item' || (effectItemID.value > 0 && Number.isSafeInteger(effectQuantity.value) && effectQuantity.value >= 1 && effectQuantity.value <= 1_000_000)))
 async function load() {
@@ -35,9 +37,11 @@ function edit(item?: ManagedItem) {
   form.effect = item?.effect ? { ...item.effect } : undefined
   effectKind.value = item?.effect?.kind || 'none'; effectPoints.value = item?.effect?.points || 10
   effectItemID.value = item?.effect?.item_id || 0; effectQuantity.value = item?.effect?.quantity || 1
+  credit.value = item?.effect?.credit || '1'; minPercent.value = item?.effect?.min_percent ?? 50; exhaustPercent.value = item?.effect?.exhaust_percent ?? 10
   originalEffect = JSON.stringify(effectValue())
 }
 function effectValue(): NonNullable<ManagedItem['effect']> {
+  if (effectKind.value === 'usage_credit') return { kind: 'usage_credit', credit: credit.value, min_percent: minPercent.value, exhaust_percent: exhaustPercent.value }
   if (effectKind.value === 'grant_points') return { kind: 'grant_points', points: effectPoints.value }
   if (effectKind.value === 'grant_item') return { kind: 'grant_item', item_id: effectItemID.value, quantity: effectQuantity.value }
   return { kind: 'none' }
@@ -71,7 +75,12 @@ onMounted(load)
         <div><label for="item-name" class="input-label">{{ t('common.name') }}</label><input id="item-name" v-model="form.name" class="input" maxlength="100" required :disabled="saving" /></div>
         <div><label for="item-description" class="input-label">{{ t('common.pointsCatalog.description') }}</label><textarea id="item-description" v-model="form.description" class="input" rows="2" maxlength="2000" :disabled="saving"></textarea></div>
         <div class="space-y-3 rounded-xl border border-gray-200 p-4 dark:border-dark-700">
-          <div><label for="item-effect" class="input-label">{{ t('common.events.itemEffect') }}</label><select id="item-effect" v-model="effectKind" class="input" :disabled="saving"><option value="none">{{ t('common.events.noEffect') }}</option><option value="grant_points">{{ t('common.events.actions.grant_points') }}</option><option value="grant_item">{{ t('common.events.actions.grant_item') }}</option></select><p class="mt-1 text-xs text-gray-500">{{ t('common.events.effectHint') }}</p></div>
+          <div><label for="item-effect" class="input-label">{{ t('common.events.itemEffect') }}</label><select id="item-effect" v-model="effectKind" class="input" :disabled="saving"><option value="none">{{ t('common.events.noEffect') }}</option><option value="grant_points">{{ t('common.events.actions.grant_points') }}</option><option value="grant_item">{{ t('common.events.actions.grant_item') }}</option><option value="usage_credit">{{ t('common.events.usageCredit') }}</option></select><p class="mt-1 text-xs text-gray-500">{{ t('common.events.effectHint') }}</p></div>
+          <div v-if="effectKind === 'usage_credit'" class="space-y-3">
+            <div><label for="item-credit" class="input-label">{{ t('common.events.creditAmount') }}</label><input id="item-credit" v-model="credit" class="input" type="text" inputmode="decimal" required :disabled="saving" /></div>
+            <div class="grid gap-3 sm:grid-cols-2"><div><label for="item-credit-min" class="input-label">{{ t('common.events.creditMinPercent') }}</label><input id="item-credit-min" v-model.number="minPercent" class="input" type="number" min="1" max="100" step="1" required :disabled="saving" /></div><div><label for="item-credit-tail" class="input-label">{{ t('common.events.creditExhaustPercent') }}</label><input id="item-credit-tail" v-model.number="exhaustPercent" class="input" type="number" min="1" max="100" step="1" required :disabled="saving" /></div></div>
+            <p class="text-xs text-gray-500">{{ t('common.events.creditHint') }}</p>
+          </div>
           <div v-if="effectKind === 'grant_points'"><label for="item-effect-points" class="input-label">{{ t('common.events.effectPoints') }}</label><input id="item-effect-points" v-model.number="effectPoints" class="input" type="number" min="1" max="1000000000000" step="1" required :disabled="saving" /></div>
           <div v-if="effectKind === 'grant_item'" class="grid gap-3 sm:grid-cols-2"><div><label for="item-effect-target" class="input-label">{{ t('common.events.effectItem') }}</label><select id="item-effect-target" v-model.number="effectItemID" class="input" required :disabled="saving"><option :value="0" disabled>{{ t('common.pointsCatalog.selectItem') }}</option><option v-for="target in items" :key="target.id" :value="target.id">{{ target.name }}</option></select></div><div><label for="item-effect-quantity" class="input-label">{{ t('common.events.effectQuantity') }}</label><input id="item-effect-quantity" v-model.number="effectQuantity" class="input" type="number" min="1" max="1000000" step="1" required :disabled="saving" /></div></div>
         </div>

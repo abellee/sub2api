@@ -4,6 +4,7 @@ import "lotteryd/api/events"
 
 func billingEventData(cmd *UsageBillingCommand, p *postUsageBillingParams) map[string]string {
 	data := map[string]string{"api_key_id": events.S(cmd.APIKeyID), "account_id": events.S(cmd.AccountID), "model": cmd.Model, "total_cost": events.Amount(p.Cost.TotalCost), "actual_cost": events.Amount(p.Cost.ActualCost), "input_tokens": events.S(cmd.InputTokens), "output_tokens": events.S(cmd.OutputTokens), "image_count": events.S(cmd.ImageCount), "platform": p.Platform, "source_id": cmd.RequestID}
+	data["usage_credit_cost"] = events.Amount(cmd.BalanceCost + cmd.SubscriptionCost)
 	if p.APIKey.GroupID != nil {
 		data["group_id"] = events.S(*p.APIKey.GroupID)
 	}

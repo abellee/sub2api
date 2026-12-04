@@ -60,6 +60,8 @@ type UsageService struct {
 	userRepo             UserRepository
 	entClient            *dbent.Client
 	authCacheInvalidator APIKeyAuthCacheInvalidator
+	billingCache         *BillingCacheService
+	subscriptions        *SubscriptionService
 }
 
 // NewUsageService 创建使用统计服务实例

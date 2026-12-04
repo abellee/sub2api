@@ -376,6 +376,7 @@ export default {
     effectPoints: 'Points',
     effectItemFallback: 'Item #{id}',
     effectCostBefore: 'Cost before item effect',
+    effectRemainingCredit: 'Remaining item credit',
     effectCostAfter: 'Cost after item effect',
     distributionMetric: 'Distribution metric',
     trend3d: 'Token usage trend. Drag to rotate, scroll to zoom, and use arrow keys to inspect each time point.',

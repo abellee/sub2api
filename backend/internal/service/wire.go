@@ -19,6 +19,13 @@ import (
 	"go.uber.org/zap"
 )
 
+func ProvideUsageService(repo UsageLogRepository, users UserRepository, ent *dbent.Client, auth APIKeyAuthCacheInvalidator, cache *BillingCacheService, subscriptions *SubscriptionService) *UsageService {
+	s := NewUsageService(repo, users, ent, auth)
+	s.billingCache = cache
+	s.subscriptions = subscriptions
+	return s
+}
+
 func ProvideContentSafetyBillingService(cfg *config.Config, billing UsageBillingRepository, usage UsageLogRepository, cache *BillingCacheService, apiKeys *APIKeyService) (*ContentSafetyBillingService, error) {
 	dir := os.Getenv("DATA_DIR")
 	if dir == "" {
@@ -914,7 +921,7 @@ var ProviderSet = wire.NewSet(
 	NewProxyService,
 	NewRedeemService,
 	NewPromoService,
-	NewUsageService,
+	ProvideUsageService,
 	NewDashboardService,
 	ProvidePricingService,
 	NewBillingService,

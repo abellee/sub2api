@@ -62,3 +62,34 @@ it('uses the selected item without trusting client-supplied item display fields'
   await wrapper.get('form').trigger('submit'); await flushPromises()
   expect(api.saveShopProduct).toHaveBeenCalledWith(expect.objectContaining({ kind: 'item', item_id: 2, price: '50', name: '', description: '', icon_asset: '' }))
 })
+
+
+it('configures usage credit with safe defaults and rejects invalid percentages', async () => {
+  const wrapper = mount(PointsItemsPanel, { global })
+  await flushPromises()
+  await wrapper.get('article button').trigger('click')
+  await wrapper.get('#item-effect').setValue('usage_credit')
+  expect((wrapper.get('#item-credit-min').element as HTMLInputElement).value).toBe('50')
+  expect((wrapper.get('#item-credit-tail').element as HTMLInputElement).value).toBe('10')
+  await wrapper.get('#item-credit').setValue('2.50')
+  await wrapper.get('#item-credit-min').setValue('0')
+  await wrapper.get('form').trigger('submit'); expect(api.saveManagedItem).not.toHaveBeenCalled()
+  await wrapper.get('#item-credit-min').setValue('50')
+  await wrapper.get('#item-credit').setValue('0.000000001')
+  await wrapper.get('form').trigger('submit'); expect(api.saveManagedItem).not.toHaveBeenCalled()
+  await wrapper.get('#item-credit').setValue('2.50')
+  await wrapper.get('form').trigger('submit'); await flushPromises()
+  expect(api.saveManagedItem).toHaveBeenCalledWith(expect.objectContaining({ effect: { kind: 'usage_credit', credit: '2.50', min_percent: 50, exhaust_percent: 10 } }))
+})
+
+it('preserves configured usage credit when only the name changes', async () => {
+  const effect = { kind: 'usage_credit', credit: '3.00000000', min_percent: 70, exhaust_percent: 20 }
+  api.fetchManagedItems.mockResolvedValue([{ ...item, effect }])
+  const wrapper = mount(PointsItemsPanel, { global }); await flushPromises()
+  await wrapper.get('article button').trigger('click')
+  expect((wrapper.get('#item-credit').element as HTMLInputElement).value).toBe('3.00000000')
+  expect((wrapper.get('#item-credit-min').element as HTMLInputElement).value).toBe('70')
+  await wrapper.get('#item-name').setValue('Updated credit')
+  await wrapper.get('form').trigger('submit'); await flushPromises()
+  expect(api.saveManagedItem).toHaveBeenCalledWith(expect.objectContaining({ name: 'Updated credit', effect }))
+})

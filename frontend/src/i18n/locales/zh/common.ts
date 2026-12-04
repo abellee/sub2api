@@ -96,13 +96,14 @@ export default {
       conditions: '筛选条件', addCondition: '添加条件', removeCondition: '移除条件', conditionsHint: '全部条件都满足后再判断概率。没有条件则适用于此事件的所有用户；字段缺失时不匹配。',
       field: '字段', operator: '比较方式', value: '条件值',
       operators: { eq: '等于', ne: '不等于', in: '属于（逗号分隔）', contains: '包含', gt: '大于', gte: '大于等于', lt: '小于', lte: '小于等于' },
-      limits: '次数和间隔', limitsHint: '次数上限和冷却填 0 表示不限。次数统计成功执行；“每 N 次”按该用户累计收到的此类事件计算。',
+      limits: '次数和间隔', limitsHint: '次数上限和冷却填 0 表示不限。次数统计成功执行，待完成的抵扣也先占用次数；“每 N 次”按该用户累计收到的此类事件计算。',
       limitsLabels: { user_limit: '每人总次数', daily_limit: '每人每天次数（北京时间）', total_limit: '所有人总次数', cooldown_seconds: '每人冷却时间（秒）', every_n: '每 N 次事件判断一次' },
       limitSummary: '每人 {user} · 每天 {daily} · 总计 {total} · 已触发 {count}', startsAt: '开始时间（可选）', endsAt: '结束时间（可选）',
       time: '时间', user: '用户编号', details: '详情', reason: '原因', refresh: '刷新', previous: '上一页', pagination: '共 {total} 条 · 第 {page}/{pages} 页',
       disable: '停用触发', disableConfirm: '停用“{name}”？已发放的奖励不受影响。',
       statuses: { pending: '待处理', processed: '已处理', failed: '失败', applied: '已执行', not_matched: '条件不满足', missed: '未命中概率', limited: '次数限制或冷却中', skipped: '已跳过' },
       fields: { user_id: '用户编号', actor_id: '操作人编号', inviter_id: '邀请人编号', invitee_id: '被邀请人编号', group_id: '分组编号', api_key_id: 'API Key 编号', account_id: '上游账号编号', model: '模型', platform: '平台', status: '结果状态', action: '操作类型', resource: '资源', amount: '金额', pay_amount: '实付金额', currency: '币种', actual_cost: '实际费用', total_cost: '标准费用', input_tokens: '输入 Token', output_tokens: '输出 Token', total_tokens: '总 Token', count: '次数', daily_count: '当天次数', total_amount: '累计金额', total_tokens_used: '累计 Token', unique_models: '模型种类数', unique_groups: '分组种类数', streak: '连续次数或天数', days: '天数', day: '签到天数', multiplier: '倍率', reward_points: '获得积分', balance: '余额', balance_after: '变动后余额', quantity: '数量', item_id: '道具编号', reason: '原因', http_status: 'HTTP 状态', endpoint: '接口路径', method: '请求方法', event_count: '此事件累计次数', event_daily_count: '此事件当天次数', event_total: '此事件累计数值' },
+      usageCredit: '消费抵扣', creditAmount: '每件抵扣额度（美元）', creditMinPercent: '随机抵扣最低比例（%）', creditExhaustPercent: '尾额直接抵扣阈值（%）', creditHint: '每次取剩余额度与该笔费用的较小值，再随机抵扣指定比例至 100%。剩余达到尾额阈值后直接抵扣上限；额度用完才消耗 1 件。已开始使用的道具保持原额度与比例，新配置用于下一件。', creditRuleHint: '同一笔只使用一件符合条件、可抵扣额度最大的道具；额度用完才消耗该件。',
       itemEffect: '道具效果', noEffect: '不绑定效果', effectHint: '事件可调用这里绑定的效果。仅修改效果，不改变已有素材。', effectPoints: '效果发放的积分', effectItem: '效果发放的道具', effectQuantity: '效果发放的数量'
     },
     pointsCatalog: {

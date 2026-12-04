@@ -264,6 +264,12 @@ func (s *DashboardAggregationService) runScheduledAggregation() {
 		return
 	}
 
+	if dirty, ok := s.repo.(interface{ RefreshUsageCreditStats(context.Context) error }); ok {
+		if err := dirty.RefreshUsageCreditStats(ctx); err != nil {
+			logger.LegacyPrintf("service.dashboard_aggregation", "usage credit statistics refresh failed: %v", err)
+			return
+		}
+	}
 	updateErr := s.repo.UpdateAggregationWatermark(ctx, now)
 	if updateErr != nil {
 		logger.LegacyPrintf("service.dashboard_aggregation", "[DashboardAggregation] 更新水位失败: %v", updateErr)

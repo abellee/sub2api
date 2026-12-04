@@ -44,6 +44,7 @@ type Config struct {
 	BackfillDays int
 	// DisableSettlement 为真时，仍会开奖并记下中奖者，但不发放奖品，也不做任务结算。
 	DisableSettlement bool
+	InternalToken     string
 }
 
 // App is the application core.

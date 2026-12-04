@@ -425,7 +425,7 @@ func (s *Store) UseUserItem(userID, itemID int64, quantity int, refType, refID, 
 
 	res, err := tx.Exec(
 		`UPDATE user_items SET quantity = quantity - $1, updated_at = $2
-		 WHERE user_id = $3 AND item_id = $4 AND quantity >= $1`,
+		 WHERE user_id = $3 AND item_id = $4 AND quantity >= $1 AND NOT EXISTS(SELECT 1 FROM items WHERE id=$4 AND kind='usage_credit')`,
 		quantity, fmtTime(time.Now().UTC()), userID, itemID,
 	)
 	if err != nil {

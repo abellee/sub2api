@@ -8,6 +8,7 @@ export interface UsageEffect {
   value: string
   cost_before?: string
   cost_after?: string
+  remaining_credit?: string
 }
 
 export interface UsageItemMetadata {

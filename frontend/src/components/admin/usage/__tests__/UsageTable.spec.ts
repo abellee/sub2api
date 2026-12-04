@@ -1367,7 +1367,7 @@ describe('admin UsageTable username column', () => {
 describe('persisted effect details', () => {
   it('batches item metadata and shows saved before/after costs without recalculation', async () => {
     effectApiMocks.fetchUsageItemMetadata.mockResolvedValue([{ id: 7, name: 'Discount', cover_asset: 'cover', active_asset: 'active' }])
-    const effect = { effect_id: 'cost', event_id: 'event', kind: 'cost' as const, item_id: 7, value: '8折', cost_before: '0.10000000', cost_after: '0.08000000' }
+    const effect = { effect_id: 'cost', event_id: 'event', kind: 'cost' as const, item_id: 7, value: '-$0.02', cost_before: '0.10000000', cost_after: '0.08000000', remaining_credit: '0.98000000' }
     const row = { ...baseImageRow, request_id: 'discounted', actual_cost: 0.08, effects: [effect] }
     const wrapper = mount(UsageTable, {
       props: { data: [row, { ...row, request_id: 'discounted-2' }], columns: [] },
@@ -1382,7 +1382,8 @@ describe('persisted effect details', () => {
     const detail = wrapper.get('[data-testid="usage-effect-details"]')
     expect(detail.text()).toContain('$0.10000000')
     expect(detail.text()).toContain('$0.08000000')
-    expect(detail.text()).toContain('8折')
+    expect(detail.text()).toContain('-$0.02')
+    expect(detail.text()).toContain('$0.98000000')
     expect(wrapper.text()).toContain('$0.080000')
     expect(row.actual_cost).toBe(0.08)
     wrapper.unmount()

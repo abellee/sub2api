@@ -147,3 +147,17 @@ it('keeps scope edits after save failure and discards unsaved changes on cancel'
   await open()
   expect((wrapper.get('input[value="all"]').element as HTMLInputElement).checked).toBe(true)
 })
+
+
+it('requires one owned credit item for the current user and locks those fields', async () => {
+  api.fetchManagedItems.mockResolvedValue([{ id: 7, name: 'Credit', effect: { kind: 'usage_credit', credit: '1', min_percent: 50, exhaust_percent: 10 } }])
+  const rule = first(); rule.action = { kind: 'item_effect', item_id: 7, quantity: 1, points: 0, consume_item: true }
+  api.fetchEventRules.mockResolvedValue([rule])
+  const wrapper = render(); await flushPromises()
+  await wrapper.get('article button').trigger('click'); await flushPromises()
+  expect(wrapper.get('form input[max="1000000"]').attributes('disabled')).toBeDefined()
+  expect(wrapper.findAll('form input[type="checkbox"]').at(-1)!.attributes('disabled')).toBeDefined()
+  expect(wrapper.text()).toContain('common.events.creditRuleHint')
+  await wrapper.get('form').trigger('submit'); await flushPromises()
+  expect(api.saveEventRule).toHaveBeenCalledWith(expect.objectContaining({ recipient: 'user', action: expect.objectContaining({ item_id: 7, quantity: 1, consume_item: true }) }))
+})

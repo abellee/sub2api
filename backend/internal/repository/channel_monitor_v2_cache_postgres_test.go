@@ -35,7 +35,7 @@ func TestChannelMonitorV2SplitCachePostgres(t *testing.T) {
 	exec(`CREATE TABLE groups(id bigint PRIMARY KEY, name text);
 CREATE TABLE accounts(id bigint PRIMARY KEY);
 CREATE TABLE usage_logs(id bigserial PRIMARY KEY, request_id text, user_id bigint DEFAULT 2,
-group_id bigint, account_id bigint, created_at timestamptz NOT NULL, actual_cost numeric DEFAULT 1,
+group_id bigint, account_id bigint, created_at timestamptz NOT NULL, actual_cost numeric DEFAULT 1, total_cost numeric DEFAULT 0,
 request_type smallint, stream boolean DEFAULT FALSE, openai_ws_mode boolean DEFAULT FALSE,
 input_tokens bigint DEFAULT 0, output_tokens bigint DEFAULT 0, cache_creation_tokens bigint DEFAULT 0,
 cache_read_tokens bigint DEFAULT 0, first_token_ms bigint, duration_ms bigint);`)

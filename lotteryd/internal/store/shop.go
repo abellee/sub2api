@@ -75,7 +75,7 @@ func (s *Store) ListManagedItems() ([]ManagedItem, error) {
 		if err := rows.Scan(&it.ID, &it.Code, &it.Name, &it.Description, &it.CoverAsset, &it.ActiveAsset, &it.ExpiredAsset, &it.AnimationAsset, &kind, &params); err != nil {
 			return nil, err
 		}
-		if kind == "grant_points" || kind == "grant_item" {
+		if kind == "grant_points" || kind == "grant_item" || kind == "usage_credit" {
 			var effect EventAction
 			if err := json.Unmarshal([]byte(params), &effect); err != nil {
 				return nil, err
@@ -147,11 +147,25 @@ func (s *Store) SaveManagedItem(it ManagedItem) (ManagedItem, error) {
 		if err = tx.QueryRow(`SELECT kind FROM items WHERE id=$1 FOR UPDATE`, it.ID).Scan(&existingKind); err != nil {
 			return it, err
 		}
-		if existingKind != "" && existingKind != "grant_points" && existingKind != "grant_item" {
+		if existingKind != "" && existingKind != "grant_points" && existingKind != "grant_item" && existingKind != "usage_credit" {
 			return it, fmt.Errorf("%w: item effect is managed by another handler", ErrInvalidShopData)
 		}
 		effect := *it.Effect
+		if existingKind == "usage_credit" && effect.Kind != "usage_credit" {
+			var active bool
+			if err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM user_items WHERE item_id=$1 AND quantity>0)`, it.ID).Scan(&active); err != nil {
+				return it, err
+			}
+			if active {
+				return it, fmt.Errorf("%w: 已发放的抵扣道具不能改成其他效果", ErrInvalidShopData)
+			}
+		}
 		switch effect.Kind {
+		case "usage_credit":
+			if err = effect.CreditConfig.Validate(); err != nil {
+				return it, fmt.Errorf("%w: %v", ErrInvalidShopData, err)
+			}
+			effect = EventAction{Kind: "usage_credit", CreditConfig: effect.CreditConfig}
 		case "none":
 			effect = EventAction{}
 		case "grant_points":

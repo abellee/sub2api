@@ -573,6 +573,7 @@
               <div v-if="effect.kind === 'cost'" class="flex items-center justify-between gap-4">
                 <span class="text-gray-400">{{ t('usage.effectCostAfter') }}</span><span class="text-green-400">${{ effect.cost_after }}</span>
               </div>
+              <div v-if="effect.remaining_credit !== undefined" class="flex items-center justify-between gap-4"><span class="text-gray-400">{{ t('usage.effectRemainingCredit') }}</span><span>${{ effect.remaining_credit }}</span></div>
             </div>
           </div>
           <!-- Account billing (separated from user billing) -->

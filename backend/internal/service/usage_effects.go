@@ -11,13 +11,14 @@ import (
 
 // UsageEffect stores an executed result. Reading records never runs an effect.
 type UsageEffect struct {
-	EffectID   string  `json:"effect_id"`
-	EventID    string  `json:"event_id"`
-	Kind       string  `json:"kind"` // points, item, cost
-	ItemID     int64   `json:"item_id,omitempty"`
-	Value      string  `json:"value"` // awarded quantity or the effect's display value, e.g. 8折
-	CostBefore *string `json:"cost_before,omitempty"`
-	CostAfter  *string `json:"cost_after,omitempty"`
+	EffectID        string  `json:"effect_id"`
+	EventID         string  `json:"event_id"`
+	Kind            string  `json:"kind"` // points, item, cost
+	ItemID          int64   `json:"item_id,omitempty"`
+	Value           string  `json:"value"` // awarded quantity or the effect's display value, e.g. 8折
+	CostBefore      *string `json:"cost_before,omitempty"`
+	CostAfter       *string `json:"cost_after,omitempty"`
+	RemainingCredit *string `json:"remaining_credit,omitempty"`
 }
 
 type UsageEffectWrite struct {
@@ -35,6 +36,9 @@ var (
 )
 
 func (w *UsageEffectWrite) Validate() error {
+	if w.RemainingCredit != nil {
+		return ErrUsageEffectInvalid
+	}
 	if w.UserID <= 0 || w.APIKeyID <= 0 || strings.TrimSpace(w.RequestID) == "" || len(w.RequestID) > 200 ||
 		strings.TrimSpace(w.EffectID) == "" || len(w.EffectID) > 200 || strings.TrimSpace(w.EventID) == "" || len(w.EventID) > 200 ||
 		strings.TrimSpace(w.Value) == "" || !utf8.ValidString(w.Value) || utf8.RuneCountInString(w.Value) > 100 || w.ItemID < 0 {

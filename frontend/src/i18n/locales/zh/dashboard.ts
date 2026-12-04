@@ -381,6 +381,7 @@ export default {
     effectPoints: '积分',
     effectItemFallback: '道具 #{id}',
     effectCostBefore: '道具生效前费用',
+    effectRemainingCredit: '该件道具剩余额度',
     effectCostAfter: '道具生效后费用',
     distributionMetric: '统计方式',
     trend3d: 'Token 使用趋势，左键拖动旋转、滚轮缩放，左右方向键查看各时间点',

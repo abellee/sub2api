@@ -32,3 +32,25 @@ func (h *UsageHandler) RecordEffect(token string) gin.HandlerFunc {
 		response.Success(c, gin.H{"recorded": true})
 	}
 }
+
+func (h *UsageHandler) ApplyUsageCredit(token string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Header("Cache-Control", "no-store")
+		if token == "" || subtle.ConstantTimeCompare([]byte(c.GetHeader("X-Internal-Token")), []byte(token)) != 1 {
+			response.Unauthorized(c, "Invalid internal token")
+			return
+		}
+		decoder := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, 64*1024))
+		decoder.DisallowUnknownFields()
+		var request service.UsageCreditRequest
+		if err := decoder.Decode(&request); err != nil || decoder.Decode(new(any)) != io.EOF {
+			response.BadRequest(c, "Invalid usage credit")
+			return
+		}
+		if err := h.usageService.ApplyUsageCredit(c.Request.Context(), &request); err != nil {
+			response.ErrorFrom(c, err)
+			return
+		}
+		response.Success(c, gin.H{"applied": true})
+	}
+}
