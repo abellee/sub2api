@@ -115,6 +115,7 @@ jobs:
           retention-days: 1
 
   build-binaries:
+    environment: private-audit-sdk
     needs: [prepare, build-frontend]
     runs-on: ubuntu-latest
     strategy:

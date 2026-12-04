@@ -17,6 +17,7 @@ permissions:
 
 jobs:
   release:
+    environment: private-audit-sdk
     name: Publish appcatalogd image
     runs-on: ubuntu-latest
     steps:

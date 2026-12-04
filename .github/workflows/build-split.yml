@@ -29,6 +29,7 @@ jobs:
           python3 -m pip install -r .github/release-tools/requirements-release.txt
           python3 -B -m unittest discover -s deploy/tests -p 'test_split_deployment.py' -v
   build:
+    environment: private-audit-sdk
     needs: validate
     strategy:
       fail-fast: false

@@ -12,6 +12,7 @@ permissions:
 
 jobs:
   backend-security:
+    environment: private-audit-sdk
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

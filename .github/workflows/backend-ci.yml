@@ -24,6 +24,7 @@ jobs:
           /bin/sh deploy/test-caddyfile-cache.sh
 
   test:
+    environment: private-audit-sdk
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -129,6 +130,7 @@ jobs:
           node --test frontend/creative-docs/reference-content.test.mjs
 
   golangci-lint:
+    environment: private-audit-sdk
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
