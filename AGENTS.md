@@ -10,6 +10,6 @@
 - 发布测试只允许使用用户 2 的身份、API Key 和任务，不得查询或借用其他用户的任务作为发布样本。
 - 用户 2 没有适用样本时，记录该项未验证，不得自动换其他用户。历史发布脚本复用前也必须遵守此规则。
 
-# 下次主站发布待办
+# Passkey 部署状态
 
-- Passkey 四域名配置已准备，尚未启用。下次发布须同时按 `docs/passkey-deployment.md` 应用 `deploy/passkey.tokenfree.yaml`，不能只部署代码；服务器暂存于 `/root/sub2api-passkey-pending-20261204/`。新旧实例切换完成后再启用后台开关。
+- 已于 2026-12-05 随 `0.2.27-tokenfree.dev.8` 应用四域名配置并启用。后续发布保留当前配置；不要重新覆盖服务器暂存的旧配置。调整或回退按 `docs/passkey-deployment.md` 执行。
