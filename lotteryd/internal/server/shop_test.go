@@ -68,6 +68,16 @@ func TestPointsShopUploadCreateEditPublishAndHide(t *testing.T) {
 	require.Positive(t, id)
 	data = mustJSON(t, e.req(t, "GET", "/v1/admin/points/items", admin, nil))
 	require.Len(t, data["items"], 1)
+	// Existing items do not need a general animation; configured assets are validated and round-trip.
+	item["general_animation_asset"] = "missing-animation"
+	respInvalid := e.req(t, "PUT", "/v1/admin/points/items/"+strconv.FormatInt(id, 10), admin, item)
+	require.Equal(t, 400, respInvalid.StatusCode)
+	respInvalid.Body.Close()
+	item["general_animation_asset"] = animation
+	data = mustJSON(t, e.req(t, "PUT", "/v1/admin/points/items/"+strconv.FormatInt(id, 10), admin, item))
+	require.Equal(t, animation, data["general_animation_asset"])
+	data = mustJSON(t, e.req(t, "GET", "/v1/admin/points/items", admin, nil))
+	require.Equal(t, animation, data["items"].([]any)[0].(map[string]any)["general_animation_asset"])
 	missing := map[string]any{"code": "missing", "name": "Missing", "cover_asset": cover}
 	resp := e.req(t, "POST", "/v1/admin/points/items", admin, missing)
 	require.Equal(t, 400, resp.StatusCode)

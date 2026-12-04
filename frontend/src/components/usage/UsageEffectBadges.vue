@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
+import Decimal from 'decimal.js'
 import pointsIcon from '@/assets/icons/points-image-color.svg'
 import { pointsAssetURL } from '@/api/pointsShop'
 import type { UsageEffect, UsageItemMetadata } from '@/api/usageEffects'
@@ -9,6 +10,11 @@ const { t } = useI18n()
 
 function itemAsset(effect: UsageEffect, items: Record<number, UsageItemMetadata>) {
   const item = effect.item_id ? items[effect.item_id] : undefined
+  if (effect.kind === 'cost' && effect.remaining_credit !== undefined) {
+    try {
+      if (new Decimal(effect.remaining_credit).isZero()) return item?.expired_asset || item?.active_asset || item?.cover_asset
+    } catch { /* Older receipts may not contain a valid remaining amount. */ }
+  }
   return item?.active_asset || item?.cover_asset
 }
 </script>

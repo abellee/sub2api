@@ -16,6 +16,11 @@ const result = ref<InventoryPage | null>(null), catalog = ref<ManagedItem[]>([])
 const loading = ref(false), loadError = ref(false), catalogError = ref(false), busy = ref(false), mutationError = ref(''), success = ref('')
 const page = ref(1), grantItem = ref(0), grantQuantity = ref(1), deleteQuantity = ref(1)
 const deleting = ref<InventoryItem | null>(null)
+const hovered = ref<string | null>(null), focused = ref<string | null>(null)
+const itemKey = (item: InventoryItem) => `${item.id}:${!!item.expired}`
+const itemCover = (item: InventoryItem) => item.expired ? item.expired_asset || item.cover_asset : item.cover_asset
+const itemAnimation = (item: InventoryItem) => item.expired ? item.animation_asset : item.general_animation_asset
+const playing = (item: InventoryItem) => !!itemAnimation(item) && (hovered.value === itemKey(item) || focused.value === itemKey(item))
 const pending = ref<(InventoryChange & { name: string }) | null>(null)
 let revision = 0
 const title = computed(() => props.admin ? t('common.inventory.manageTitle', { user: props.userLabel || `#${props.userId}` }) : t('common.inventory.title'))
@@ -30,6 +35,7 @@ function formatCredit(value?: string) {
 async function load(withCatalog = false) {
   const current = ++revision
   loading.value = true; loadError.value = false
+  hovered.value = null; focused.value = null
   const userID = props.userId, admin = props.admin
   const results = await Promise.allSettled([
     fetchInventory(userID, admin, page.value),
@@ -51,6 +57,7 @@ async function load(withCatalog = false) {
 }
 watch(() => [props.show, props.userId, props.admin] as const, ([show]) => {
   revision++; result.value = null; catalog.value = []; pending.value = null; deleting.value = null
+  hovered.value = null; focused.value = null
   mutationError.value = ''; success.value = ''; grantItem.value = 0; grantQuantity.value = 1; page.value = 1
   if (show && props.userId > 0) void load(true)
 }, { immediate: true })
@@ -109,14 +116,18 @@ function close() { if (!busy.value) emit('close') }
       <p v-else-if="!result?.items.length" class="py-10 text-center text-sm text-gray-500">{{ t('common.inventory.empty') }}</p>
       <div v-else class="inventory-backpack">
         <div class="inventory-grid" role="group" :aria-label="t('common.inventory.title')">
-          <article v-for="item in result!.items" :key="item.id" :data-item-id="item.id" class="inventory-slot" :class="{ 'is-disabled': item.status !== 'active' }" :title="item.description">
-            <div class="inventory-art"><PointsAssetPreview :asset="item.cover_asset" /><strong class="inventory-quantity">×{{ item.quantity }}</strong></div>
+          <article v-for="item in result!.items" :key="itemKey(item)" :data-item-id="item.id" :data-expired="!!item.expired" class="inventory-slot" :class="{ 'is-disabled': item.status !== 'active' && !item.expired }" :title="item.description">
+            <div class="inventory-art" tabindex="0" role="img" :aria-label="item.name + (item.expired ? ` · ${t('common.inventory.expired')}` : '')" @mouseenter="hovered = itemKey(item)" @mouseleave="hovered = null" @focus="focused = itemKey(item)" @blur="focused = null">
+              <PointsAssetPreview :asset="playing(item) ? itemAnimation(item)! : itemCover(item)" :animation="playing(item)" :fallback-asset="itemCover(item)" />
+              <strong class="inventory-quantity">×{{ item.quantity }}</strong>
+            </div>
             <div class="inventory-caption">
               <h4 class="inventory-name">{{ item.name }}</h4>
               <p v-if="item.remaining_credit !== undefined" class="inventory-credit" :aria-label="t('common.inventory.credit', { remaining: formatCredit(item.remaining_credit), initial: formatCredit(item.initial_credit) })">${{ formatCredit(item.remaining_credit) }} / ${{ formatCredit(item.initial_credit) }}</p>
-              <p v-if="item.status !== 'active'" class="mt-1 text-xs text-amber-600">{{ t('common.disabled') }}</p>
-              <button v-if="admin" type="button" class="btn btn-secondary btn-sm mt-3 text-red-600" :disabled="busy || !!pending" :aria-label="t('common.inventory.deleteItem', { name: item.name })" @click="deleting = item; deleteQuantity = 1">{{ t('common.delete') }}</button>
-              <form v-if="admin && deleting?.id === item.id && !pending" class="mt-3 space-y-3 border-t border-gray-200 pt-3 dark:border-dark-700" @submit.prevent="prepareDelete">
+              <p v-if="item.expired" class="inventory-expired">{{ t('common.inventory.expired') }}</p>
+              <p v-else-if="item.status !== 'active'" class="mt-1 text-xs text-amber-600">{{ t('common.disabled') }}</p>
+              <button v-if="admin && !item.expired" type="button" class="btn btn-secondary btn-sm mt-3 text-red-600" :disabled="busy || !!pending" :aria-label="t('common.inventory.deleteItem', { name: item.name })" @click="deleting = item; deleteQuantity = 1">{{ t('common.delete') }}</button>
+              <form v-if="admin && !item.expired && deleting?.id === item.id && !pending" class="mt-3 space-y-3 border-t border-gray-200 pt-3 dark:border-dark-700" @submit.prevent="prepareDelete">
                 <p class="text-xs text-gray-500">{{ t('common.inventory.deleteHint') }}</p>
                 <label class="block"><span class="input-label">{{ t('common.inventory.deleteQuantity') }}</span><input v-model.number="deleteQuantity" type="number" class="input" min="1" :max="Math.min(item.quantity, 1000000)" step="1" required data-testid="delete-quantity" /></label>
                 <div class="flex flex-wrap gap-2"><button type="button" class="btn btn-secondary btn-sm" @click="deleting = null">{{ t('common.cancel') }}</button><button type="submit" class="btn btn-danger btn-sm" :disabled="!validQuantity(deleteQuantity, Math.min(item.quantity, 1000000))">{{ t('common.delete') }}</button></div>
@@ -136,6 +147,8 @@ function close() { if (!busy.value) emit('close') }
 .inventory-slot { display: flex; flex-direction: column; width: 104px; min-width: 0; background: transparent; }
 .inventory-art { position: relative; width: 104px; height: 104px; overflow: hidden; border: 1px solid var(--key-form-line, var(--tf-console-line, #dbe1f1)); border-radius: 10px; background: transparent; transition: border-color .15s; }
 .inventory-slot:hover .inventory-art { border-color: var(--tf-console-active-ink, #536eff); }
+.inventory-art:focus-visible { outline: 2px solid var(--tf-console-active-ink, #536eff); outline-offset: 2px; }
+.inventory-expired { color: var(--key-form-muted, #6c7a97); font-size: 10px; line-height: 16px; }
 .inventory-art :deep(.points-asset-preview) { width: 100%; height: 100%; }
 .inventory-art :deep(img) { display: block; width: 100%; height: 100%; object-fit: contain; }
 .inventory-quantity { position: absolute; right: 4px; bottom: 4px; padding: 0 5px; border-radius: 4px; background: var(--key-form-field, #eef1fc); color: var(--key-form-ink, #29334b); font-size: 11px; line-height: 18px; font-weight: 500; font-variant-numeric: tabular-nums; }

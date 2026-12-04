@@ -19,20 +19,32 @@ CREATE TABLE IF NOT EXISTS inventory_admin_changes (
  quantity_after INTEGER NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS inventory_admin_changes_user ON inventory_admin_changes(user_id,created_at DESC);
+CREATE INDEX IF NOT EXISTS item_usage_inventory ON item_usage_records(user_id,item_id) INCLUDE(quantity) WHERE quantity>0;
 `
+
+// Consumed units remain visible separately from usable stock, including historical consumption.
+const inventoryStockSQL = `WITH stock AS (
+ SELECT item_id,quantity::bigint AS quantity,false AS expired FROM user_items WHERE user_id=$1 AND quantity>0
+ UNION ALL
+ SELECT item_id,SUM(quantity),true FROM item_usage_records WHERE user_id=$1 AND quantity>0 GROUP BY item_id
+) `
 
 var ErrInventoryConflict = errors.New("inventory change conflicts with an existing request")
 
 type InventoryItem struct {
-	ID              int64   `json:"id"`
-	Name            string  `json:"name"`
-	Description     string  `json:"description"`
-	CoverAsset      string  `json:"cover_asset"`
-	ActiveAsset     string  `json:"active_asset"`
-	Status          string  `json:"status"`
-	Quantity        int     `json:"quantity"`
-	RemainingCredit *string `json:"remaining_credit,omitempty"`
-	InitialCredit   *string `json:"initial_credit,omitempty"`
+	ID                    int64   `json:"id"`
+	Name                  string  `json:"name"`
+	Description           string  `json:"description"`
+	CoverAsset            string  `json:"cover_asset"`
+	ActiveAsset           string  `json:"active_asset"`
+	ExpiredAsset          string  `json:"expired_asset"`
+	AnimationAsset        string  `json:"animation_asset"`
+	GeneralAnimationAsset string  `json:"general_animation_asset"`
+	Expired               bool    `json:"expired"`
+	Status                string  `json:"status"`
+	Quantity              int     `json:"quantity"`
+	RemainingCredit       *string `json:"remaining_credit,omitempty"`
+	InitialCredit         *string `json:"initial_credit,omitempty"`
 }
 type InventoryPage struct {
 	Items         []InventoryItem `json:"items"`
@@ -52,11 +64,11 @@ func (s *Store) Inventory(ctx context.Context, userID int64, page, size int) (In
 		return out, err
 	}
 	defer tx.Rollback()
-	err = tx.QueryRowContext(ctx, `SELECT COUNT(*),COALESCE(SUM(quantity),0) FROM user_items WHERE user_id=$1 AND quantity>0`, userID).Scan(&out.Total, &out.TotalQuantity)
+	err = tx.QueryRowContext(ctx, inventoryStockSQL+`SELECT COUNT(*),COALESCE(SUM(quantity) FILTER(WHERE NOT expired),0) FROM stock JOIN items i ON i.id=stock.item_id`, userID).Scan(&out.Total, &out.TotalQuantity)
 	if err != nil {
 		return out, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT i.id,i.name,i.description,i.cover_asset,i.active_asset,i.status,u.quantity,i.kind,i.params_json,c.initial_units,c.remaining_units FROM user_items u JOIN items i ON i.id=u.item_id LEFT JOIN user_item_credit c ON c.user_id=u.user_id AND c.item_id=u.item_id WHERE u.user_id=$1 AND u.quantity>0 ORDER BY i.id DESC LIMIT $2 OFFSET $3`, userID, size, (page-1)*size)
+	rows, err := tx.QueryContext(ctx, inventoryStockSQL+`SELECT i.id,i.name,i.description,i.cover_asset,i.active_asset,i.expired_asset,i.animation_asset,i.general_animation_asset,i.status,u.quantity,u.expired,i.kind,i.params_json,c.initial_units,c.remaining_units FROM stock u JOIN items i ON i.id=u.item_id LEFT JOIN user_item_credit c ON c.user_id=$1 AND c.item_id=u.item_id AND NOT u.expired ORDER BY i.id DESC,u.expired LIMIT $2 OFFSET $3`, userID, size, (page-1)*size)
 	if err != nil {
 		return out, err
 	}
@@ -64,7 +76,7 @@ func (s *Store) Inventory(ctx context.Context, userID int64, page, size int) (In
 		var it InventoryItem
 		var kind, params string
 		var initial, remaining sql.NullInt64
-		if err = rows.Scan(&it.ID, &it.Name, &it.Description, &it.CoverAsset, &it.ActiveAsset, &it.Status, &it.Quantity, &kind, &params, &initial, &remaining); err != nil {
+		if err = rows.Scan(&it.ID, &it.Name, &it.Description, &it.CoverAsset, &it.ActiveAsset, &it.ExpiredAsset, &it.AnimationAsset, &it.GeneralAnimationAsset, &it.Status, &it.Quantity, &it.Expired, &kind, &params, &initial, &remaining); err != nil {
 			rows.Close()
 			return out, err
 		}
@@ -87,6 +99,10 @@ func (s *Store) Inventory(ctx context.Context, userID int64, page, size int) (In
 				amount := effects.Money(n)
 				it.InitialCredit = &amount
 				it.RemainingCredit = &amount
+			}
+			if it.Expired {
+				zero := effects.Money(0)
+				it.RemainingCredit = &zero
 			}
 		}
 		out.Items = append(out.Items, it)

@@ -60,7 +60,7 @@ export default {
 	    points: 'Points',
 	    items: 'Items',
     inventory: {
-      title: 'My items', manage: 'Manage items', manageTitle: 'Items for {user}', quantity: 'Quantity', total: '{count} items', empty: 'No items yet.',
+      title: 'My items', manage: 'Manage items', manageTitle: 'Items for {user}', quantity: 'Quantity', total: '{count} usable items', expired: 'Expired', empty: 'No items yet.',
       grant: 'Gift items', noEnabledItems: 'No enabled items available.', catalogError: 'Unable to load available gifts.',
       confirmGrant: 'Gift “{name}” ×{quantity}?', confirmDelete: 'Delete “{name}” ×{quantity}?',
       granted: 'Items gifted.', deleted: 'Items deleted.', deleteItem: 'Delete {name}', deleteQuantity: 'Quantity to delete',
@@ -115,9 +115,9 @@ export default {
     },
     pointsCatalog: {
       items: 'Items', products: 'Shop products', addItem: 'Add item', editItem: 'Edit item',
-      itemHint: 'Upload cover, active, expired and animation artwork for each item.',
+      itemHint: 'Configure cover, active and expired artwork plus an effect animation. Optionally upload a general animation for hovering over usable items.',
       code: 'Item code', codeHint: 'Use letters, digits, underscores or hyphens. The code cannot change after creation.', description: 'Description',
-      cover: 'Cover SVG', active: 'Active SVG', expired: 'Expired SVG', animation: 'Animation',
+      cover: 'Cover SVG', active: 'Active SVG', expired: 'Expired SVG', animation: 'Effect animation (expired)', generalAnimation: 'General animation (usable, optional)',
       svgHint: 'SVG, up to 2 MB.', animationHint: 'SVG / Lottie JSON / .lottie, up to 8 MB; SVG up to 2 MB.',
       iconHint: 'SVG / PNG / JPG, up to 8 MB; SVG up to 2 MB.',
       icon: 'Product icon', invalidFile: 'Check the file format and size.', uploadError: 'Upload failed. Please retry.',

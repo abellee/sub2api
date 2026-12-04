@@ -10,6 +10,7 @@ export interface ManagedItem {
   active_asset: string
   expired_asset: string
   animation_asset: string
+  general_animation_asset?: string
   effect?: { kind: 'none' | 'grant_points' | 'grant_item' | 'usage_credit'; credit?: string; min_percent?: number; exhaust_percent?: number; points?: number; item_id?: number; quantity?: number }
 }
 export interface ShopProduct {

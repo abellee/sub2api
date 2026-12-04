@@ -16,6 +16,7 @@ export interface UsageItemMetadata {
   name: string
   cover_asset: string
   active_asset: string
+  expired_asset?: string
 }
 
 const client = createDefaultLotteryClient()

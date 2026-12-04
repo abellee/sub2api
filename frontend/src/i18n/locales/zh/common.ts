@@ -60,7 +60,7 @@ export default {
 	    points: '积分',
 	    items: '道具',
     inventory: {
-      title: '我的道具', manage: '道具管理', manageTitle: '{user} 的道具', quantity: '数量', total: '共 {count} 件道具', empty: '暂无道具。',
+      title: '我的道具', manage: '道具管理', manageTitle: '{user} 的道具', quantity: '数量', total: '可用 {count} 件道具', expired: '已失效', empty: '暂无道具。',
       grant: '赠送道具', noEnabledItems: '暂无启用的道具。', catalogError: '暂时无法加载可赠送的道具。',
       confirmGrant: '确认赠送「{name}」×{quantity}？', confirmDelete: '确认删除「{name}」×{quantity}？',
       granted: '赠送完成。', deleted: '删除完成。', deleteItem: '删除{name}', deleteQuantity: '删除数量',
@@ -115,9 +115,9 @@ export default {
     },
     pointsCatalog: {
       items: '道具管理', products: '商城商品', addItem: '添加道具', editItem: '编辑道具',
-      itemHint: '为每个道具上传封面、使用中、失效和动画四份素材。',
+      itemHint: '配置封面、使用中、失效图和效果动画；可另上传通用动画，有效道具悬停时播放。',
       code: '道具编号', codeHint: '使用字母、数字、下划线或短横线，创建后不可修改。', description: '简介',
-      cover: '封面 SVG', active: '使用中 SVG', expired: '失效 SVG', animation: '动画文件',
+      cover: '封面 SVG', active: '使用中 SVG', expired: '失效 SVG', animation: '效果动画（失效时）', generalAnimation: '通用动画（有效时，可选）',
       svgHint: 'SVG，最大 2 MB。', animationHint: 'SVG / Lottie JSON / .lottie，最大 8 MB；SVG 最大 2 MB。',
       iconHint: 'SVG / PNG / JPG，最大 8 MB；SVG 最大 2 MB。',
       icon: '商品图标', invalidFile: '请上传支持的文件格式，并检查文件大小。', uploadError: '文件上传失败，请重试。',

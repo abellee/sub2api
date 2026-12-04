@@ -6,11 +6,11 @@ const api = vi.hoisted(() => ({ fetchInventory: vi.fn(), changeInventory: vi.fn(
 vi.mock('@/api/inventory', () => api)
 vi.mock('@/api/pointsShop', () => ({ fetchManagedItems: api.fetchManagedItems }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string, values?: Record<string, unknown>) => key + (values ? JSON.stringify(values) : '') }) }))
-const item = { id: 7, name: 'Credit', description: 'Discount', cover_asset: 'cover', active_asset: 'active', status: 'active', quantity: 3, initial_credit: '1.00000000', remaining_credit: '0.80000000' }
+const item = { id: 7, name: 'Credit', description: 'Discount', cover_asset: 'cover', active_asset: 'active', expired_asset: 'expired', animation_asset: 'effect-animation', general_animation_asset: 'general-animation', status: 'active', quantity: 3, initial_credit: '1.00000000', remaining_credit: '0.80000000' }
 const page = { items: [item], total: 1, total_quantity: 3, page: 1, page_size: 20 }
 const global = { stubs: {
   BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /></div>' },
-  PointsAssetPreview: { props: ['asset'], template: '<div data-testid="item-icon">{{ asset }}</div>' }
+  PointsAssetPreview: { props: ['asset', 'animation'], template: '<div data-testid="item-icon" :data-animation="animation">{{ asset }}</div>' }
 } }
 enableAutoUnmount(afterEach)
 beforeEach(() => {
@@ -124,4 +124,47 @@ it('omits the amount row for items without a monetary allowance', async () => {
   const wrapper = mount(UserItemsModal, { props: { show: true, userId: 2 }, global }); await flushPromises()
   expect(wrapper.get('.inventory-name').text()).toBe('Credit')
   expect(wrapper.find('.inventory-credit').exists()).toBe(false)
+})
+
+it('separates usable and expired stacks and never deletes usable items from an expired card', async () => {
+  api.fetchInventory.mockResolvedValue({ ...page, items: [item, { ...item, expired: true, quantity: 5, remaining_credit: '0.00000000' }], total: 2 })
+  const wrapper = mount(UserItemsModal, { props: { show: true, userId: 2, admin: true }, global }); await flushPromises()
+  const active = wrapper.get('[data-item-id="7"][data-expired="false"]')
+  const expired = wrapper.get('[data-item-id="7"][data-expired="true"]')
+  expect(active.get('[data-testid="item-icon"]').text()).toBe('cover')
+  expect(active.get('.inventory-quantity').text()).toBe('×3')
+  expect(expired.get('[data-testid="item-icon"]').text()).toBe('expired')
+  expect(expired.get('.inventory-quantity').text()).toBe('×5')
+  expect(expired.get('.inventory-credit').text()).toBe('$0.00 / $1.00')
+  expect(expired.text()).toContain('common.inventory.expired')
+  expect(expired.find('button').exists()).toBe(false)
+  await active.get('button').trigger('click')
+  expect(active.find('form').exists()).toBe(true)
+  expect(expired.find('form').exists()).toBe(false)
+})
+
+it('plays the general or effect animation on hover and keyboard focus, then restores the correct artwork', async () => {
+  api.fetchInventory.mockResolvedValue({ ...page, items: [item, { ...item, expired: true, quantity: 2 }], total: 2 })
+  const wrapper = mount(UserItemsModal, { props: { show: true, userId: 2 }, global }); await flushPromises()
+  for (const [state, animation, cover] of [[false, 'general-animation', 'cover'], [true, 'effect-animation', 'expired']] as const) {
+    const card = wrapper.get(`[data-expired="${state}"]`)
+    const art = card.get('.inventory-art')
+    await art.trigger('mouseenter')
+    expect(card.get('[data-testid="item-icon"]').text()).toBe(animation)
+    expect(card.get('[data-testid="item-icon"]').attributes('data-animation')).toBe('true')
+    await art.trigger('mouseleave')
+    expect(card.get('[data-testid="item-icon"]').text()).toBe(cover)
+    await art.trigger('focus')
+    expect(card.get('[data-testid="item-icon"]').text()).toBe(animation)
+    await art.trigger('blur')
+    expect(card.get('[data-testid="item-icon"]').text()).toBe(cover)
+  }
+})
+
+it('keeps the original cover when an existing item has no general animation configured', async () => {
+  api.fetchInventory.mockResolvedValue({ ...page, items: [{ ...item, general_animation_asset: '' }] })
+  const wrapper = mount(UserItemsModal, { props: { show: true, userId: 2 }, global }); await flushPromises()
+  await wrapper.get('.inventory-art').trigger('mouseenter')
+  expect(wrapper.get('[data-testid="item-icon"]').text()).toBe('cover')
+  expect(wrapper.get('[data-testid="item-icon"]').attributes('data-animation')).toBe('false')
 })

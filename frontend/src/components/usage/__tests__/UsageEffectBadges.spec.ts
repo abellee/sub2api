@@ -30,4 +30,21 @@ describe('recorded usage effects', () => {
     expect(wrapper.text()).toContain('8折')
     expect(wrapper.find('img').exists()).toBe(false)
   })
+
+  it('uses expired artwork only for the receipt that exhausted the allowance', () => {
+    const remaining = ['0.50000000', '0.00000000', '0.00000001', undefined, 'invalid']
+    const wrapper = mount(UsageEffectBadges, { props: {
+      effects: remaining.map((remaining_credit, index) => ({ effect_id: String(index), event_id: 'e', kind: 'cost' as const, item_id: 7, value: '-0.1', remaining_credit })),
+      items: { 7: { id: 7, name: 'Shield', cover_asset: 'cover', active_asset: 'active', expired_asset: 'expired' } }
+    } })
+    expect(wrapper.findAll('img').map(img => img.attributes('src'))).toEqual(['/assets/active', '/assets/expired', '/assets/active', '/assets/active', '/assets/active'])
+  })
+
+  it('falls back to existing artwork when no expired artwork was configured', () => {
+    const wrapper = mount(UsageEffectBadges, { props: {
+      effects: [{ effect_id: 'cost', event_id: 'e', kind: 'cost', item_id: 7, value: '-0.1', remaining_credit: '0' }],
+      items: { 7: { id: 7, name: 'Shield', cover_asset: 'cover', active_asset: '' } }
+    } })
+    expect(wrapper.get('img').attributes('src')).toBe('/assets/cover')
+  })
 })

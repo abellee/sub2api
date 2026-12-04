@@ -14,18 +14,18 @@ const items = ref<ManagedItem[]>([])
 const loading = ref(false), failed = ref(false), saving = ref(false), open = ref(false)
 const revision = ref(0)
 const busy = reactive<Record<string, boolean>>({})
-const blank = (): ManagedItem => ({ id: 0, code: '', name: '', description: '', cover_asset: '', active_asset: '', expired_asset: '', animation_asset: '' })
+const blank = (): ManagedItem & { general_animation_asset: string } => ({ id: 0, code: '', name: '', description: '', cover_asset: '', active_asset: '', expired_asset: '', animation_asset: '', general_animation_asset: '' })
 const form = reactive(blank())
 const effectKind = ref<'none' | 'grant_points' | 'grant_item' | 'usage_credit'>('none')
 const effectPoints = ref(10), effectItemID = ref(0), effectQuantity = ref(1)
 const credit = ref('1'), minPercent = ref(50), exhaustPercent = ref(10)
 let originalEffect = ''
-const slots: { slot: AssetSlot; field: 'cover_asset' | 'active_asset' | 'expired_asset' | 'animation_asset'; label: string }[] = [
-  { slot: 'cover', field: 'cover_asset', label: 'cover' }, { slot: 'active', field: 'active_asset', label: 'active' }, { slot: 'expired', field: 'expired_asset', label: 'expired' }, { slot: 'animation', field: 'animation_asset', label: 'animation' }
+const slots: { slot: AssetSlot; field: 'cover_asset' | 'active_asset' | 'expired_asset' | 'animation_asset' | 'general_animation_asset'; label: string }[] = [
+  { slot: 'cover', field: 'cover_asset', label: 'cover' }, { slot: 'active', field: 'active_asset', label: 'active' }, { slot: 'expired', field: 'expired_asset', label: 'expired' }, { slot: 'animation', field: 'animation_asset', label: 'animation' }, { slot: 'animation', field: 'general_animation_asset', label: 'generalAnimation' }
 ]
 const uploading = computed(() => Object.values(busy).some(Boolean))
 const creditValid = computed(() => /^(0|[1-9][0-9]{0,6})(\.[0-9]{1,8})?$/.test(credit.value) && Number(credit.value) > 0 && Number(credit.value) <= 1_000_000 && [minPercent.value, exhaustPercent.value].every(v => Number.isInteger(v) && v >= 1 && v <= 100))
-const valid = computed(() => (effectKind.value !== 'usage_credit' || creditValid.value) && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/.test(form.code) && !!form.name.trim() && slots.every(slot => !!form[slot.field]) &&
+const valid = computed(() => (effectKind.value !== 'usage_credit' || creditValid.value) && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/.test(form.code) && !!form.name.trim() && slots.every(slot => slot.field === 'general_animation_asset' || !!form[slot.field]) &&
   (effectKind.value !== 'grant_points' || (Number.isSafeInteger(effectPoints.value) && effectPoints.value >= 1 && effectPoints.value <= 1_000_000_000_000)) &&
   (effectKind.value !== 'grant_item' || (effectItemID.value > 0 && Number.isSafeInteger(effectQuantity.value) && effectQuantity.value >= 1 && effectQuantity.value <= 1_000_000)))
 async function load() {
@@ -33,7 +33,7 @@ async function load() {
   try { items.value = await fetchManagedItems() } catch { failed.value = true } finally { loading.value = false }
 }
 function edit(item?: ManagedItem) {
-  Object.assign(form, item ?? blank()); Object.keys(busy).forEach(key => delete busy[key]); revision.value++; open.value = true
+  Object.assign(form, blank(), item); Object.keys(busy).forEach(key => delete busy[key]); revision.value++; open.value = true
   form.effect = item?.effect ? { ...item.effect } : undefined
   effectKind.value = item?.effect?.kind || 'none'; effectPoints.value = item?.effect?.points || 10
   effectItemID.value = item?.effect?.item_id || 0; effectQuantity.value = item?.effect?.quantity || 1
@@ -84,7 +84,7 @@ onMounted(load)
           <div v-if="effectKind === 'grant_points'"><label for="item-effect-points" class="input-label">{{ t('common.events.effectPoints') }}</label><input id="item-effect-points" v-model.number="effectPoints" class="input" type="number" min="1" max="1000000000000" step="1" required :disabled="saving" /></div>
           <div v-if="effectKind === 'grant_item'" class="grid gap-3 sm:grid-cols-2"><div><label for="item-effect-target" class="input-label">{{ t('common.events.effectItem') }}</label><select id="item-effect-target" v-model.number="effectItemID" class="input" required :disabled="saving"><option :value="0" disabled>{{ t('common.pointsCatalog.selectItem') }}</option><option v-for="target in items" :key="target.id" :value="target.id">{{ target.name }}</option></select></div><div><label for="item-effect-quantity" class="input-label">{{ t('common.events.effectQuantity') }}</label><input id="item-effect-quantity" v-model.number="effectQuantity" class="input" type="number" min="1" max="1000000" step="1" required :disabled="saving" /></div></div>
         </div>
-        <div class="grid gap-4 sm:grid-cols-2"><PointsAssetUpload v-for="slot in slots" :key="slot.slot" v-model="form[slot.field]" :asset-slot="slot.slot" :label="t('common.pointsCatalog.' + slot.label)" :disabled="saving" @busy="busy[slot.slot] = $event" /></div>
+        <div class="grid gap-4 sm:grid-cols-2"><PointsAssetUpload v-for="slot in slots" :key="slot.field" v-model="form[slot.field]" :data-field="slot.field" :asset-slot="slot.slot" :label="t('common.pointsCatalog.' + slot.label)" :disabled="saving" @busy="busy[slot.field] = $event" /></div>
         <div class="flex justify-end gap-3"><button class="btn btn-secondary" type="button" :disabled="saving || uploading" @click="open = false">{{ t('common.cancel') }}</button><button class="btn btn-primary" type="submit" :disabled="!valid || saving || uploading">{{ saving ? t('common.saving') : t('common.save') }}</button></div>
       </form>
     </BaseDialog>

@@ -6,6 +6,10 @@ export interface InventoryItem {
   description: string
   cover_asset: string
   active_asset: string
+  expired_asset?: string
+  animation_asset?: string
+  general_animation_asset?: string
+  expired?: boolean
   status: string
   quantity: number
   initial_credit?: string

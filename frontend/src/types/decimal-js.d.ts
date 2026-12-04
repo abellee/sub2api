@@ -2,6 +2,7 @@ declare module 'decimal.js' {
   class Decimal {
     constructor(value: Decimal.Value)
     isFinite(): boolean
+    isZero(): boolean
     mul(value: Decimal.Value): Decimal
     toFixed(decimalPlaces?: number): string
     toNumber(): number

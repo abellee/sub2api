@@ -27,9 +27,21 @@ it('requires all four artwork assets before a new item can be saved', async () =
   expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined()
   for (const slot of ['cover', 'active', 'expired']) await wrapper.get(`[data-slot="${slot}"]`).trigger('click')
   await wrapper.get('form').trigger('submit'); expect(api.saveManagedItem).not.toHaveBeenCalled()
-  await wrapper.get('[data-slot="animation"]').trigger('click')
+  await wrapper.get('[data-field="animation_asset"]').trigger('click')
   await wrapper.get('form').trigger('submit'); await flushPromises()
   expect(api.saveManagedItem).toHaveBeenCalledWith(expect.objectContaining({ code: 'new-gift', cover_asset: 'cover-asset', active_asset: 'active-asset', expired_asset: 'expired-asset', animation_asset: 'animation-asset' }))
+})
+
+it('saves a separate optional general animation and does not carry it into another item', async () => {
+  api.fetchManagedItems.mockResolvedValue([{ ...item, general_animation_asset: 'existing-general' }, { ...item, id: 3 }])
+  const wrapper = mount(PointsItemsPanel, { global }); await flushPromises()
+  await wrapper.findAll('article button')[0]!.trigger('click')
+  await wrapper.get('[data-field="general_animation_asset"]').trigger('click')
+  await wrapper.get('form').trigger('submit'); await flushPromises()
+  expect(api.saveManagedItem).toHaveBeenLastCalledWith(expect.objectContaining({ id: 2, animation_asset: 'd', general_animation_asset: 'animation-asset' }))
+  await wrapper.findAll('article button')[1]!.trigger('click')
+  await wrapper.get('form').trigger('submit'); await flushPromises()
+  expect(api.saveManagedItem).toHaveBeenLastCalledWith(expect.objectContaining({ id: 3, general_animation_asset: '' }))
 })
 
 it('changes publication status using a dedicated call', async () => {
