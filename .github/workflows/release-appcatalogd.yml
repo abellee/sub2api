@@ -38,6 +38,7 @@ jobs:
           AUDIT_SDK_BUNDLE_PART7: ${{ secrets[format('AUDIT_SDK_{0}_PART7', steps.audit-sdk.outputs.commit)] }}
           AUDIT_SDK_BUNDLE_PART8: ${{ secrets[format('AUDIT_SDK_{0}_PART8', steps.audit-sdk.outputs.commit)] }}
           AUDIT_SDK_BUNDLE_PART9: ${{ secrets[format('AUDIT_SDK_{0}_PART9', steps.audit-sdk.outputs.commit)] }}
+          AUDIT_SDK_BUNDLE_PART10: ${{ secrets[format('AUDIT_SDK_{0}_PART10', steps.audit-sdk.outputs.commit)] }}
         run: python3 .github/release-tools/audit_sdk.py restore
 
       - name: Set up QEMU

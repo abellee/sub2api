@@ -15,8 +15,8 @@ import tempfile
 
 SDK_PATH = 'backend/audit-sdk'
 MAX_PAYLOAD = 2 * 1024 * 1024
-# Nine 46 KiB parts leave room for GitHub's secret encryption overhead.
-MAX_ENCODED = 414 * 1024
+# Ten 46 KiB parts leave room for GitHub's secret encryption overhead.
+MAX_ENCODED = 460 * 1024
 
 
 def expected_commit():
@@ -86,7 +86,7 @@ def main():
             output.write('commit=' + expected + '\n')
     else:
         restore(''.join(os.environ.get(name, '') for name in
-                        ('AUDIT_SDK_BUNDLE', 'AUDIT_SDK_BUNDLE_PART2', 'AUDIT_SDK_BUNDLE_PART3', 'AUDIT_SDK_BUNDLE_PART4', 'AUDIT_SDK_BUNDLE_PART5', 'AUDIT_SDK_BUNDLE_PART6', 'AUDIT_SDK_BUNDLE_PART7', 'AUDIT_SDK_BUNDLE_PART8', 'AUDIT_SDK_BUNDLE_PART9')), expected, SDK_PATH)
+                        ('AUDIT_SDK_BUNDLE', 'AUDIT_SDK_BUNDLE_PART2', 'AUDIT_SDK_BUNDLE_PART3', 'AUDIT_SDK_BUNDLE_PART4', 'AUDIT_SDK_BUNDLE_PART5', 'AUDIT_SDK_BUNDLE_PART6', 'AUDIT_SDK_BUNDLE_PART7', 'AUDIT_SDK_BUNDLE_PART8', 'AUDIT_SDK_BUNDLE_PART9', 'AUDIT_SDK_BUNDLE_PART10')), expected, SDK_PATH)
 
 
 if __name__ == '__main__':
