@@ -60,7 +60,7 @@ export default {
 	    points: '积分',
 	    items: '道具',
     inventory: {
-      deductionLimit: '限定时间内抵扣限额', limitDuration: '最近时长', limitUnit: '时间单位', limitUnits: { hour: '小时', day: '天' }, limitAmount: '累计抵扣上限（美元）',
+      deductionLimit: '时间窗口内抵扣限额', limitDuration: '窗口长度', limitUnit: '时间单位', limitUnits: { hour: '小时', day: '天' }, limitAmount: '窗口内抵扣上限（美元）',
       deductionLimitHint: '总额度持续扣减，不随时段重置。仍按原触发概率和随机抵扣规则计算，实际抵扣不超过时段剩余限额；达到上限后暂停，额度释放后继续，直到总额度用完。同一用户的同种道具按最近 N 小时或 N 天合计。未开启则不限。',
       invalidDeductionLimit: '请填写整数时长（最长 3650 天），抵扣上限须为 0.00000001～1000000 美元，最多 8 位小数。',
       deductionLimitSummary: '最近 {duration} {unit}累计最多抵扣 ${amount}（同种道具合计）',
