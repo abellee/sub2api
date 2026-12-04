@@ -510,15 +510,6 @@ func (s *GeminiMessagesCompatService) buildGeminiChatCompletionsUpstreamRequestF
 	}
 }
 
-func (s *GeminiMessagesCompatService) handleChatCompletionsNonStreamingResponseFromGemini(
-	c *gin.Context,
-	resp *http.Response,
-	originalModel string,
-	isOAuth bool,
-) (*ClaudeUsage, error) {
-	return s.handleOpenAINonStreamingResponseFromGemini(c, resp, originalModel, isOAuth, nil)
-}
-
 func (s *GeminiMessagesCompatService) handleOpenAINonStreamingResponseFromGemini(
 	c *gin.Context,
 	resp *http.Response,
