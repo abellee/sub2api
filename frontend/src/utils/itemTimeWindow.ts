@@ -1,7 +1,14 @@
-import type { ItemTimeWindow, ItemUsageScope } from '@/api/pointsShop'
+import type { ItemTimeWindow, ItemUsageScope, ItemDeductionLimit } from '@/api/pointsShop'
+
+export function isItemDeductionLimitValid(limit?: ItemDeductionLimit): boolean {
+  if (!limit) return true
+  return ['hour', 'day'].includes(limit.unit) && Number.isInteger(limit.duration) && limit.duration >= 1 &&
+    limit.duration <= (limit.unit === 'hour' ? 87600 : 3650) &&
+    /^(0|[1-9][0-9]{0,6})(\.[0-9]{1,8})?$/.test(limit.amount) && Number(limit.amount) > 0 && Number(limit.amount) <= 1_000_000
+}
 
 export function isItemUsageScopeValid(scope: ItemUsageScope): boolean {
-  return isItemTimeWindowValid(scope.time_window) &&
+  return isItemTimeWindowValid(scope.time_window) && isItemDeductionLimitValid(scope.deduction_limit) &&
     (scope.cache_rate_below === undefined || (Number.isFinite(scope.cache_rate_below) && scope.cache_rate_below >= 0 && scope.cache_rate_below <= 100)) &&
     (scope.first_token_above_ms === undefined || (Number.isInteger(scope.first_token_above_ms) && scope.first_token_above_ms >= 0 && scope.first_token_above_ms <= 2147483647))
 }

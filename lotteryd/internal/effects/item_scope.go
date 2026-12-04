@@ -10,16 +10,22 @@ import (
 )
 
 type ItemUsageScope struct {
-	Models            []string        `json:"models,omitempty"`
-	RequestTypes      []string        `json:"request_types,omitempty"`
-	BillingModes      []string        `json:"billing_modes,omitempty"`
-	GroupIDs          []int64         `json:"group_ids,omitempty"`
-	TimeWindow        *ItemTimeWindow `json:"time_window,omitempty"`
-	CacheRateBelow    *float64        `json:"cache_rate_below,omitempty"`
-	FirstTokenAboveMS *int64          `json:"first_token_above_ms,omitempty"`
+	Models            []string            `json:"models,omitempty"`
+	RequestTypes      []string            `json:"request_types,omitempty"`
+	BillingModes      []string            `json:"billing_modes,omitempty"`
+	GroupIDs          []int64             `json:"group_ids,omitempty"`
+	TimeWindow        *ItemTimeWindow     `json:"time_window,omitempty"`
+	CacheRateBelow    *float64            `json:"cache_rate_below,omitempty"`
+	FirstTokenAboveMS *int64              `json:"first_token_above_ms,omitempty"`
+	DeductionLimit    *ItemDeductionLimit `json:"deduction_limit,omitempty"`
 }
 
 func (s ItemUsageScope) Validate() error {
+	if s.DeductionLimit != nil {
+		if err := s.DeductionLimit.Validate(); err != nil {
+			return err
+		}
+	}
 	if s.TimeWindow != nil {
 		if err := s.TimeWindow.Validate(); err != nil {
 			return err

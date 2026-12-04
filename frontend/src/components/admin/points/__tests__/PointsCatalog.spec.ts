@@ -204,3 +204,29 @@ it('validates, saves and restores cache and first-token restrictions with active
   await restored.get('form').trigger('submit'); await flushPromises()
   expect(api.saveManagedItem).toHaveBeenLastCalledWith(expect.objectContaining({ usage_scope: {} }))
 })
+
+it.each(['hour', 'day'])('saves and restores a rolling deduction limit in %s units and can remove it', async unit => {
+  const wrapper = mount(PointsItemsPanel, { global }); await flushPromises()
+  await wrapper.get('article button').trigger('click'); await flushPromises()
+  await wrapper.get('#item-effect').setValue('usage_credit')
+  await wrapper.get('[data-testid="enable-deduction-limit"]').setValue(true)
+  for (const [field, invalid] of [['duration', '0'], ['duration', '1.5'], ['amount', '0'], ['amount', '0.000000001']]) {
+    await wrapper.get('[data-testid="deduction-limit-' + field + '"]').setValue(invalid)
+    await wrapper.get('form').trigger('submit'); expect(api.saveManagedItem).not.toHaveBeenCalled()
+    await wrapper.get('[data-testid="deduction-limit-duration"]').setValue('2')
+    await wrapper.get('[data-testid="deduction-limit-amount"]').setValue('0.10000001')
+  }
+  await wrapper.get('[data-testid="deduction-limit-unit"]').setValue(unit)
+  await wrapper.get('form').trigger('submit'); await flushPromises()
+  const usage_scope = { deduction_limit: { duration: 2, unit, amount: '0.10000001' } }
+  expect(api.saveManagedItem).toHaveBeenLastCalledWith(expect.objectContaining({ usage_scope }))
+  api.fetchManagedItems.mockResolvedValue([{ ...item, usage_scope, effect: { kind: 'usage_credit', credit: '1', min_percent: 100, exhaust_percent: 10 } }])
+  const restored = mount(PointsItemsPanel, { global }); await flushPromises()
+  await restored.get('article button').trigger('click'); await flushPromises()
+  expect((restored.get('[data-testid="deduction-limit-duration"]').element as HTMLInputElement).value).toBe('2')
+  expect((restored.get('[data-testid="deduction-limit-unit"]').element as HTMLSelectElement).value).toBe(unit)
+  expect((restored.get('[data-testid="deduction-limit-amount"]').element as HTMLInputElement).value).toBe('0.10000001')
+  await restored.get('[data-testid="enable-deduction-limit"]').setValue(false)
+  await restored.get('form').trigger('submit'); await flushPromises()
+  expect(api.saveManagedItem).toHaveBeenLastCalledWith(expect.objectContaining({ usage_scope: {} }))
+})

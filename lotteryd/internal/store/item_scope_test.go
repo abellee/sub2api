@@ -48,7 +48,7 @@ func TestCreditTimeWindowUsesEventTimeAndFallsBackWithoutConsumingOutsideWindow(
 func TestManagedItemPersistsScopeAndOldClientsCannotSilentlyClearIt(t *testing.T) {
 	st := storetest.Open(t)
 	require.NoError(t, st.SavePointsAsset(store.PointsAsset{ID: "scope-art", Kind: "svg", MIME: "image/svg+xml", Data: []byte(`<svg/>`)}, 2))
-	scope := &effects.ItemUsageScope{Models: []string{"neon", "flash"}, RequestTypes: []string{"sync", "stream"}, BillingModes: []string{"token", "image"}, GroupIDs: []int64{174, 175}}
+	scope := &effects.ItemUsageScope{DeductionLimit: &effects.ItemDeductionLimit{Amount: "0.10000001", Duration: 2, Unit: "day"}, Models: []string{"neon", "flash"}, RequestTypes: []string{"sync", "stream"}, BillingModes: []string{"token", "image"}, GroupIDs: []int64{174, 175}}
 	it, err := st.SaveManagedItem(store.ManagedItem{Code: "scope-save", Name: "Scoped", CoverAsset: "scope-art", ActiveAsset: "scope-art", ExpiredAsset: "scope-art", AnimationAsset: "scope-art", UsageScope: scope})
 	require.NoError(t, err)
 	items, err := st.ListManagedItems()

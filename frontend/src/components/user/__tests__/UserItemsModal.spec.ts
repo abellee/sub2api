@@ -53,11 +53,13 @@ it('shows the current user inventory, artwork, quantity and remaining credit wit
 
 it('opens complete item details with exact credit, effect properties, scope and expiry', async () => {
   const expiresAt = '2026-12-06T10:00:00+08:00'
-  api.fetchInventory.mockResolvedValue({ ...page, items: [{ ...item, expires_at: expiresAt, remaining_credit: '0.00000001', effect: { kind: 'usage_credit', credit: '1', min_percent: 10, exhaust_percent: 5 }, usage_scope: { models: ['neon'], request_types: ['stream'], billing_modes: ['token'], group_ids: [174], time_window: { mode: 'daily', start_time: '09:00', end_time: '18:00' } } }] })
+  api.fetchInventory.mockResolvedValue({ ...page, items: [{ ...item, expires_at: expiresAt, remaining_credit: '0.00000001', effect: { kind: 'usage_credit', credit: '1', min_percent: 10, exhaust_percent: 5 }, usage_scope: { models: ['neon'], request_types: ['stream'], billing_modes: ['token'], group_ids: [174], deduction_limit: { duration: 2, unit: 'day', amount: '0.15' }, time_window: { mode: 'daily', start_time: '09:00', end_time: '18:00' } } }] })
   const wrapper = mount(UserItemsModal, { props: { show: true, userId: 2 }, global }); await flushPromises()
   expect(wrapper.find('[data-testid="item-details-dialog"]').exists()).toBe(false)
   await wrapper.get('[data-testid="item-details"]').trigger('click')
   const dialog = wrapper.get('[data-testid="item-details-dialog"]')
+  expect(dialog.get('[data-testid="item-limit-summary"]').text()).toContain('"duration":2')
+  expect(dialog.get('[data-testid="item-limit-summary"]').text()).toContain('"amount":"0.15"')
   for (const text of ['Credit', 'Discount', '×3', '$0.00000001', '10%', '5%', 'neon', 'usage.stream', '#174', '09:00', '18:00', new Date(expiresAt).toLocaleString()]) expect(dialog.text()).toContain(text)
   expect(api.fetchManagedItems).not.toHaveBeenCalled()
   await wrapper.get('[data-testid="close-item-details"]').trigger('click')

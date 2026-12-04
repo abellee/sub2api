@@ -60,6 +60,10 @@ export default {
 	    points: 'Points',
 	    items: 'Items',
     inventory: {
+      deductionLimit: 'Deduction limit within a time window', limitDuration: 'Lookback duration', limitUnit: 'Time unit', limitUnits: { hour: 'hours', day: 'days' }, limitAmount: 'Total deduction limit (USD)',
+      deductionLimitHint: 'Total over the last N hours or days, shared by all copies of this item per user. Deductions pause at the limit and resume as capacity becomes available. Disabled means unlimited.',
+      invalidDeductionLimit: 'Use an integer duration up to 3650 days and a limit of $0.00000001–$1000000 with at most 8 decimal places.',
+      deductionLimitSummary: 'At most ${amount} deducted over the last {duration} {unit} (all copies combined)',
       useMode: 'Use mode', passiveMode: 'Passive', activeMode: 'Active', use: 'Use', using: 'In use', activated: 'Enabled. Applies when an eligible event occurs.',
       activationHint: 'Passive items apply automatically through events. Active items must be enabled in My Items. One unit stays enabled until consumed or expired.',
       cacheRateBelow: 'Cache rate below (%)', firstTokenAbove: 'First token above (seconds)', metricHint: 'Enable either condition. Cache rate follows usage records. All enabled conditions must match; missing measurements do not qualify.',

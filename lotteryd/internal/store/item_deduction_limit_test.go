@@ -1,0 +1,206 @@
+package store_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"github.com/stretchr/testify/require"
+	"lotteryd/internal/effects"
+	"lotteryd/internal/store"
+	"lotteryd/internal/store/storetest"
+	"sync"
+	"testing"
+	"time"
+)
+
+func setDeductionLimit(t *testing.T, st *store.Store, id int64, amount string, duration int64, unit string) {
+	t.Helper()
+	limit := effects.ItemDeductionLimit{Amount: amount, Duration: duration, Unit: unit}
+	require.NoError(t, limit.Validate())
+	raw, err := json.Marshal(limit)
+	require.NoError(t, err)
+	tx, err := st.Begin()
+	require.NoError(t, err)
+	_, err = tx.Exec(`UPDATE items SET usage_scope=jsonb_set(usage_scope,'{deduction_limit}',$2::jsonb) WHERE id=$1`, id, raw)
+	require.NoError(t, err)
+	require.NoError(t, tx.Commit())
+}
+
+func TestRollingDeductionLimitClipsCountsPendingRetriesAndRestoresAfterLookback(t *testing.T) {
+	for _, unit := range []string{"hour", "day"} {
+		t.Run(unit, func(t *testing.T) {
+			st := storetest.Open(t)
+			ctx := context.Background()
+			id := creditRule(t, st, "rolling-credit", "1", 100)
+			setDeductionLimit(t, st, id, "0.3", 2, unit)
+			creditEvent(t, st, "window-first", "window-first", "0.2")
+			drainGameplayEvents(t, st)
+			first, err := st.NextUsageCredit(ctx)
+			require.NoError(t, err)
+			require.NotNil(t, first)
+			require.Equal(t, "0.20000000", first.Amount)
+			require.NoError(t, st.FinishUsageCredit(ctx, first.EffectID, errors.New("retry later")))
+			// Keep the pending retry out of this test's job reads; it must still occupy quota.
+			tx, err := st.Begin()
+			require.NoError(t, err)
+			_, err = tx.Exec(`UPDATE usage_credit_jobs SET available_at=NOW()+INTERVAL '1 day' WHERE effect_id=$1`, first.EffectID)
+			require.NoError(t, err)
+			require.NoError(t, tx.Commit())
+			creditEvent(t, st, "window-second", "window-second", "0.2")
+			drainGameplayEvents(t, st)
+			second, err := st.NextUsageCredit(ctx)
+			require.NoError(t, err)
+			require.NotNil(t, second)
+			require.Equal(t, "0.10000000", second.Amount)
+			require.NoError(t, st.FinishUsageCredit(ctx, second.EffectID, nil))
+			// Retrying another event for the same charge cannot reserve more.
+			creditEvent(t, st, "window-duplicate", "window-second", "0.2")
+			drainGameplayEvents(t, st)
+			e := gameplayEvent("window-blocked-old-event")
+			e.Type = "billing.completed"
+			e.OccurredAt = time.Now().Add(-30 * 24 * time.Hour)
+			e.Data = map[string]string{"api_key_id": "3", "source_id": e.ID, "actual_cost": "0.2", "usage_credit_cost": "0.2", "billing_settled": "true"}
+			receiveGameplayEvent(t, st, e)
+			drainGameplayEvents(t, st)
+			job, err := st.NextUsageCredit(ctx)
+			require.NoError(t, err)
+			require.Nil(t, job)
+			logs, err := st.EventLogs(ctx, "billing.completed", "limited", 1, 20, true)
+			require.NoError(t, err)
+			require.EqualValues(t, 1, logs.Total)
+			page, err := st.Inventory(ctx, 2, 1, 20)
+			require.NoError(t, err)
+			require.Equal(t, "0.70000000", *page.Items[0].RemainingCredit)
+			// The same 36-hour-old deduction remains inside 2 days, but outside 2 hours.
+			tx, err = st.Begin()
+			require.NoError(t, err)
+			_, err = tx.Exec(`UPDATE usage_credit_jobs SET created_at=clock_timestamp()-INTERVAL '36 hours' WHERE (payload->>'item_id')::bigint=$1`, id)
+			require.NoError(t, err)
+			require.NoError(t, tx.Commit())
+			creditEvent(t, st, "window-36-hours", "window-36-hours", "0.2")
+			drainGameplayEvents(t, st)
+			job, err = st.NextUsageCredit(ctx)
+			require.NoError(t, err)
+			if unit == "hour" {
+				require.NotNil(t, job)
+				require.Equal(t, "0.20000000", job.Amount)
+				require.NoError(t, st.FinishUsageCredit(ctx, job.EffectID, nil))
+			} else {
+				require.Nil(t, job)
+			}
+			if unit == "day" {
+				tx, err = st.Begin()
+				require.NoError(t, err)
+				_, err = tx.Exec(`UPDATE usage_credit_jobs SET created_at=clock_timestamp()-INTERVAL '49 hours' WHERE (payload->>'item_id')::bigint=$1`, id)
+				require.NoError(t, err)
+				require.NoError(t, tx.Commit())
+				creditEvent(t, st, "window-restored", "window-restored", "0.2")
+				drainGameplayEvents(t, st)
+				job, err = st.NextUsageCredit(ctx)
+				require.NoError(t, err)
+				require.NotNil(t, job)
+				require.Equal(t, "0.20000000", job.Amount)
+			}
+		})
+	}
+}
+
+func TestDeductionLimitSharedByCopiesForPassiveAndActiveItems(t *testing.T) {
+	for _, active := range []bool{false, true} {
+		t.Run(fmt.Sprint(active), func(t *testing.T) {
+			st := storetest.Open(t)
+			ctx := context.Background()
+			id := creditRule(t, st, "shared-limit", "0.1", 100)
+			require.NoError(t, st.AddUserItems(2, id, 2))
+			setDeductionLimit(t, st, id, "0.25", 1, "day")
+			if active {
+				setItemSQL(t, st, id, `UPDATE items SET use_mode='active' WHERE id=$1`)
+			}
+			for i, amount := range []string{"0.10000000", "0.10000000", "0.05000000"} {
+				if active {
+					_, err := st.ActivateInventory(ctx, 2, store.InventoryActivation{RequestID: fmt.Sprintf("12345678-1234-1234-1234-%012d", i), ItemID: id})
+					require.NoError(t, err)
+				}
+				creditEvent(t, st, fmt.Sprint(i), fmt.Sprint(i), "1")
+				drainGameplayEvents(t, st)
+				job, err := st.NextUsageCredit(ctx)
+				require.NoError(t, err)
+				require.NotNil(t, job)
+				require.Equal(t, amount, job.Amount)
+				require.NoError(t, st.FinishUsageCredit(ctx, job.EffectID, nil))
+			}
+			require.NoError(t, st.AddUserItems(2, id, 1))
+			creditEvent(t, st, "extra-copy", "extra-copy", "1")
+			drainGameplayEvents(t, st)
+			job, err := st.NextUsageCredit(ctx)
+			require.NoError(t, err)
+			require.Nil(t, job)
+			page, err := st.Inventory(ctx, 2, 1, 20)
+			require.NoError(t, err)
+			for _, it := range page.Items {
+				if !it.Expired {
+					require.Equal(t, 2, it.Quantity)
+					require.Equal(t, "0.05000000", *it.RemainingCredit)
+					require.Equal(t, active, it.Using)
+				}
+			}
+			fallback := creditRule(t, st, "window-fallback", "0.02", 100)
+			creditEvent(t, st, "fallback", "fallback", "1")
+			drainGameplayEvents(t, st)
+			job, err = st.NextUsageCredit(ctx)
+			require.NoError(t, err)
+			require.NotNil(t, job)
+			require.Equal(t, fallback, job.ItemID)
+		})
+	}
+}
+
+func TestConcurrentDeductionReservationsStayWithinWindowLimit(t *testing.T) {
+	st := storetest.Open(t)
+	ctx := context.Background()
+	id := creditRule(t, st, "concurrent-window", "1", 100)
+	setDeductionLimit(t, st, id, "0.10000001", 1, "hour")
+	for i := range 20 {
+		creditEvent(t, st, fmt.Sprintf("window-%d", i), fmt.Sprintf("window-%d", i), "0.02")
+	}
+	var wg sync.WaitGroup
+	errs := make(chan error, 4)
+	for range 4 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				worked, err := st.ProcessNextEvent(ctx)
+				if err != nil {
+					errs <- err
+					return
+				}
+				if !worked {
+					return
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		require.NoError(t, err)
+	}
+	var sum int64
+	for {
+		job, err := st.NextUsageCredit(ctx)
+		require.NoError(t, err)
+		if job == nil {
+			break
+		}
+		n, err := effects.Units(job.Amount)
+		require.NoError(t, err)
+		sum += n
+		require.NoError(t, st.FinishUsageCredit(ctx, job.EffectID, nil))
+	}
+	require.EqualValues(t, 10000001, sum)
+	page, err := st.Inventory(ctx, 2, 1, 20)
+	require.NoError(t, err)
+	require.Equal(t, "0.89999999", *page.Items[0].RemainingCredit)
+}
