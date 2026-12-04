@@ -176,15 +176,15 @@ func (s *Store) reserveUsageCredit(ctx context.Context, tx *sql.Tx, e events.Eve
 	if err != nil {
 		return 0, 0, err
 	}
+	budget := charge
 	if limit != nil {
-		budget, err := creditWindowRemaining(ctx, tx, uid, r.Action.ItemID, *limit)
+		budget, err = creditWindowRemaining(ctx, tx, uid, r.Action.ItemID, *limit)
 		if err != nil {
 			return 0, 0, err
 		}
 		if budget == 0 {
 			return 0, 0, errCreditWindowLimited
 		}
-		charge = min(charge, budget)
 	}
 	cfg := r.ResolvedAction.CreditConfig
 	if err = cfg.Validate(); err != nil {
@@ -207,6 +207,8 @@ func (s *Store) reserveUsageCredit(ctx context.Context, tx *sql.Tx, e events.Eve
 	if err != nil {
 		return 0, 0, err
 	}
+	// Cap the result without changing the original random deduction range.
+	amount = min(amount, budget)
 	remaining -= amount
 	sum := sha256.Sum256([]byte(fmt.Sprintf("%d/%d/%s", uid, keyID, requestID)))
 	request := effects.CreditRequest{EffectID: "usage-credit/" + hex.EncodeToString(sum[:]), EventID: e.ID, UserID: uid, APIKeyID: keyID, RequestID: requestID, ItemID: r.Action.ItemID, Amount: effects.Money(amount), RemainingCredit: effects.Money(remaining)}

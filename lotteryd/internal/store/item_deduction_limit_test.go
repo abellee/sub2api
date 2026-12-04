@@ -204,3 +204,54 @@ func TestConcurrentDeductionReservationsStayWithinWindowLimit(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "0.89999999", *page.Items[0].RemainingCredit)
 }
+
+func TestWindowLimitPreservesRandomRulesAndConsumesOneTotalAcrossWindows(t *testing.T) {
+	st := storetest.Open(t)
+	ctx := context.Background()
+	id := creditRule(t, st, "total-across-windows", "50", 50)
+	setDeductionLimit(t, st, id, "5", 1, "hour")
+	rules, err := st.ListEventRules(ctx)
+	require.NoError(t, err)
+	rule := rules[0]
+	rule.Probability = 0
+	_, err = st.SaveEventRule(ctx, rule)
+	require.NoError(t, err)
+	creditEvent(t, st, "window-missed", "window-missed", "20")
+	drainGameplayEvents(t, st)
+	job, err := st.NextUsageCredit(ctx)
+	require.NoError(t, err)
+	require.Nil(t, job)
+	require.EqualValues(t, 1, gameplayInventory(t, st, id))
+	rule.Probability = 1000000
+	_, err = st.SaveEventRule(ctx, rule)
+	require.NoError(t, err)
+	for i := range 10 {
+		// The original 50% minimum yields at least $5; apply the $5 window cap afterward.
+		request := fmt.Sprintf("total-window-%d", i)
+		creditEvent(t, st, request, request, "20")
+		drainGameplayEvents(t, st)
+		job, err = st.NextUsageCredit(ctx)
+		require.NoError(t, err)
+		require.NotNil(t, job)
+		require.Equal(t, "5.00000000", job.Amount)
+		require.Equal(t, effects.Money(int64(45-5*i)*100000000), job.RemainingCredit)
+		require.NoError(t, st.FinishUsageCredit(ctx, job.EffectID, nil))
+		if i < 9 {
+			require.EqualValues(t, 1, gameplayInventory(t, st, id))
+		}
+		blocked := request + "-blocked"
+		creditEvent(t, st, blocked, blocked, "20")
+		drainGameplayEvents(t, st)
+		job, err = st.NextUsageCredit(ctx)
+		require.NoError(t, err)
+		require.Nil(t, job)
+		// Move only the window history; the item's remaining total must persist.
+		setItemSQL(t, st, id, `UPDATE usage_credit_jobs SET created_at=clock_timestamp()-INTERVAL '2 hours' WHERE (payload->>'item_id')::bigint=$1`)
+	}
+	require.Zero(t, gameplayInventory(t, st, id))
+	creditEvent(t, st, "total-exhausted", "total-exhausted", "20")
+	drainGameplayEvents(t, st)
+	job, err = st.NextUsageCredit(ctx)
+	require.NoError(t, err)
+	require.Nil(t, job)
+}
