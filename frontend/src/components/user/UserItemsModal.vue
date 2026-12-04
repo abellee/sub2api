@@ -16,8 +16,6 @@ const result = ref<InventoryPage | null>(null), catalog = ref<ManagedItem[]>([])
 const loading = ref(false), loadError = ref(false), catalogError = ref(false), busy = ref(false), mutationError = ref(''), success = ref('')
 const page = ref(1), grantItem = ref(0), grantQuantity = ref(1), deleteQuantity = ref(1)
 const deleting = ref<InventoryItem | null>(null)
-const selectedId = ref<number | null>(null)
-const selectedItem = computed(() => result.value?.items.find(item => item.id === selectedId.value) ?? null)
 const pending = ref<(InventoryChange & { name: string }) | null>(null)
 let revision = 0
 const title = computed(() => props.admin ? t('common.inventory.manageTitle', { user: props.userLabel || `#${props.userId}` }) : t('common.inventory.title'))
@@ -42,7 +40,6 @@ async function load(withCatalog = false) {
   if (inventory.status === 'fulfilled') {
     result.value = inventory.value
     updateUserItems(inventory.value.total_quantity, userID)
-    if (!inventory.value.items.some(item => item.id === selectedId.value)) selectedId.value = inventory.value.items[0]?.id ?? null
     if (!inventory.value.items.length && page.value > 1) { page.value = Math.max(1, Math.ceil(inventory.value.total / 20)); await load(false); return }
   } else { result.value = null; loadError.value = true }
   if (withCatalog && admin) {
@@ -53,7 +50,7 @@ async function load(withCatalog = false) {
   loading.value = false
 }
 watch(() => [props.show, props.userId, props.admin] as const, ([show]) => {
-  revision++; result.value = null; catalog.value = []; pending.value = null; deleting.value = null; selectedId.value = null
+  revision++; result.value = null; catalog.value = []; pending.value = null; deleting.value = null
   mutationError.value = ''; success.value = ''; grantItem.value = 0; grantQuantity.value = 1; page.value = 1
   if (show && props.userId > 0) void load(true)
 }, { immediate: true })
@@ -112,17 +109,21 @@ function close() { if (!busy.value) emit('close') }
       <p v-else-if="!result?.items.length" class="py-10 text-center text-sm text-gray-500">{{ t('common.inventory.empty') }}</p>
       <div v-else class="inventory-backpack">
         <div class="inventory-grid" role="group" :aria-label="t('common.inventory.title')">
-          <article v-for="item in result!.items" :key="item.id" :data-item-id="item.id" class="inventory-slot" :class="{ 'is-selected': selectedId === item.id, 'is-disabled': item.status !== 'active' }">
-            <button type="button" class="inventory-slot-button" :aria-pressed="selectedId === item.id" :aria-label="`${item.name} ×${item.quantity}`" :disabled="busy || !!pending" @click="selectedId = item.id; deleting = null">
-              <div class="inventory-art"><PointsAssetPreview :asset="item.cover_asset" /><strong class="inventory-quantity">×{{ item.quantity }}</strong></div>
-              <span class="inventory-name">{{ item.name }}</span>
-            </button>
+          <article v-for="item in result!.items" :key="item.id" :data-item-id="item.id" class="inventory-slot" :class="{ 'is-disabled': item.status !== 'active' }" :title="item.description">
+            <div class="inventory-art"><PointsAssetPreview :asset="item.cover_asset" /><strong class="inventory-quantity">×{{ item.quantity }}</strong></div>
+            <div class="inventory-caption">
+              <h4 class="inventory-name">{{ item.name }}</h4>
+              <p v-if="item.remaining_credit !== undefined" class="inventory-credit" :aria-label="t('common.inventory.credit', { remaining: formatCredit(item.remaining_credit), initial: formatCredit(item.initial_credit) })">${{ formatCredit(item.remaining_credit) }} / ${{ formatCredit(item.initial_credit) }}</p>
+              <p v-if="item.status !== 'active'" class="mt-1 text-xs text-amber-600">{{ t('common.disabled') }}</p>
+              <button v-if="admin" type="button" class="btn btn-secondary btn-sm mt-3 text-red-600" :disabled="busy || !!pending" :aria-label="t('common.inventory.deleteItem', { name: item.name })" @click="deleting = item; deleteQuantity = 1">{{ t('common.delete') }}</button>
+              <form v-if="admin && deleting?.id === item.id && !pending" class="mt-3 space-y-3 border-t border-gray-200 pt-3 dark:border-dark-700" @submit.prevent="prepareDelete">
+                <p class="text-xs text-gray-500">{{ t('common.inventory.deleteHint') }}</p>
+                <label class="block"><span class="input-label">{{ t('common.inventory.deleteQuantity') }}</span><input v-model.number="deleteQuantity" type="number" class="input" min="1" :max="Math.min(item.quantity, 1000000)" step="1" required data-testid="delete-quantity" /></label>
+                <div class="flex flex-wrap gap-2"><button type="button" class="btn btn-secondary btn-sm" @click="deleting = null">{{ t('common.cancel') }}</button><button type="submit" class="btn btn-danger btn-sm" :disabled="!validQuantity(deleteQuantity, Math.min(item.quantity, 1000000))">{{ t('common.delete') }}</button></div>
+              </form>
+            </div>
           </article>
         </div>
-        <section v-if="selectedItem" class="inventory-details" :aria-label="selectedItem.name" data-testid="inventory-item-details">
-          <div class="flex items-start justify-between gap-3"><div class="min-w-0"><h4 class="break-words font-semibold">{{ selectedItem.name }}</h4><p v-if="selectedItem.description" class="mt-2 whitespace-pre-wrap break-words text-sm text-gray-500">{{ selectedItem.description }}</p><p v-if="selectedItem.remaining_credit !== undefined" class="mt-3 text-sm">{{ t('common.inventory.credit', { remaining: formatCredit(selectedItem.remaining_credit), initial: formatCredit(selectedItem.initial_credit) }) }}</p><p v-if="selectedItem.status !== 'active'" class="mt-2 text-xs text-amber-600">{{ t('common.disabled') }}</p></div><button v-if="admin" type="button" class="btn btn-secondary btn-sm shrink-0 text-red-600" :disabled="busy || !!pending" :aria-label="t('common.inventory.deleteItem', { name: selectedItem.name })" @click="deleting = selectedItem; deleteQuantity = 1">{{ t('common.delete') }}</button></div>
-          <form v-if="admin && deleting?.id === selectedItem.id && !pending" class="mt-4 space-y-3 border-t border-gray-200 pt-3 dark:border-dark-700" @submit.prevent="prepareDelete"><p class="text-xs text-gray-500">{{ t('common.inventory.deleteHint') }}</p><div class="flex items-end gap-2"><label class="min-w-0 flex-1"><span class="input-label">{{ t('common.inventory.deleteQuantity') }}</span><input v-model.number="deleteQuantity" type="number" class="input" min="1" :max="Math.min(selectedItem.quantity, 1000000)" step="1" required data-testid="delete-quantity" /></label><button type="button" class="btn btn-secondary" @click="deleting = null">{{ t('common.cancel') }}</button><button type="submit" class="btn btn-danger" :disabled="!validQuantity(deleteQuantity, Math.min(selectedItem.quantity, 1000000))">{{ t('common.delete') }}</button></div></form>
-        </section>
       </div>
       <div v-if="!loadError && maxPage > 1" class="flex items-center justify-center gap-4"><button type="button" class="btn btn-secondary btn-sm" :disabled="page <= 1 || loading || busy || !!pending" @click="page--; load()">{{ t('common.events.previous') }}</button><span class="text-xs">{{ page }} / {{ maxPage }}</span><button type="button" class="btn btn-secondary btn-sm" :disabled="page >= maxPage || loading || busy || !!pending" @click="page++; load()">{{ t('common.next') }}</button></div>
     </div>
@@ -132,18 +133,15 @@ function close() { if (!busy.value) emit('close') }
 <style scoped>
 .inventory-backpack { display: grid; gap: 20px; }
 .inventory-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-content: start; }
-.inventory-slot { min-width: 0; }
-.inventory-slot-button { display: flex; flex-direction: column; width: 100%; height: 100%; overflow: hidden; border: 1px solid var(--tf-console-line, #e5e7eb); border-radius: 14px; background: var(--tf-console-surface, #fff); text-align: left; transition: border-color .15s, box-shadow .15s; }
+.inventory-slot { min-width: 0; display: flex; flex-direction: column; width: 100%; height: 100%; overflow: hidden; border: 1px solid var(--tf-console-line, #e5e7eb); border-radius: 14px; background: var(--tf-console-surface, #fff); text-align: left; }
 .inventory-art { position: relative; width: 100%; aspect-ratio: 4 / 3; background: var(--studio-haze, #f6f7f9); }
 .inventory-art :deep(.points-asset-preview) { position: absolute; inset: 0; }
 .inventory-art :deep(img) { object-fit: contain; }
-.inventory-slot-button:hover { border-color: var(--tf-console-active-ink, #6366f1); }
-.is-selected .inventory-slot-button { border-color: var(--tf-console-active-ink, #6366f1); box-shadow: 0 0 0 2px color-mix(in srgb, var(--tf-console-active-ink, #6366f1) 16%, transparent); }
-.inventory-slot-button:focus-visible { outline: 2px solid var(--tf-console-active-ink, #6366f1); outline-offset: 3px; }
 .inventory-quantity { position: absolute; right: 9px; bottom: 9px; padding: 2px 8px; border-radius: 6px; background: #111827bf; color: white; font-size: 12px; line-height: 20px; font-weight: 500; font-variant-numeric: tabular-nums; }
-.inventory-name { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; margin: 11px 12px 13px; font-size: 13px; line-height: 20px; font-weight: 500; overflow-wrap: anywhere; }
+.inventory-caption { display: grid; gap: 5px; padding: 12px; }
+.inventory-credit { color: var(--studio-muted, #6b7280); font-size: 12px; line-height: 20px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.inventory-name { margin: 0; font-size: 13px; line-height: 20px; font-weight: 500; overflow-wrap: anywhere; }
 .is-disabled .inventory-art { opacity: .55; }
-.inventory-details { padding: 18px 0 0; border-top: 1px solid var(--tf-console-line, #e5e7eb); }
 @media (max-width: 540px) {
   .inventory-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 }
