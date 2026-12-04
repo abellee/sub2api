@@ -13,6 +13,35 @@ import (
 func (s *Server) handleMyInventory(w http.ResponseWriter, r *http.Request, claims *Claims) {
 	s.writeInventory(w, r, claims.UserID)
 }
+
+func (s *Server) handleDiscardInventory(w http.ResponseWriter, r *http.Request, claims *Claims) {
+	w.Header().Set("Cache-Control", "no-store")
+	var change store.InventoryDiscard
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&change); err != nil || d.Decode(new(any)) != io.EOF || !rechargeRequestID.MatchString(change.RequestID) || change.ItemID <= 0 || change.Quantity < 1 || change.Quantity > 9007199254740991 {
+		fail(w, 400, 400, "invalid inventory discard")
+		return
+	}
+	if s.App.Cfg.DisableSettlement {
+		fail(w, 403, 403, "inventory changes disabled in this environment")
+		return
+	}
+	applied, err := s.App.Store.DiscardInventory(r.Context(), claims.UserID, change)
+	if errors.Is(err, store.ErrInventoryConflict) {
+		fail(w, 409, 409, err.Error())
+		return
+	}
+	if errors.Is(err, store.ErrInsufficientItem) {
+		fail(w, 409, 409, "失效道具数量已变化，请刷新后重试")
+		return
+	}
+	if err != nil {
+		shopError(w, err)
+		return
+	}
+	ok(w, map[string]bool{"applied": applied})
+}
 func (s *Server) handleAdminInventory(w http.ResponseWriter, r *http.Request, _ *Claims) {
 	userID, valid := s.pointsTarget(w, r)
 	if !valid {

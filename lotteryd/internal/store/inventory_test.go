@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"testing"
@@ -221,4 +222,86 @@ func TestInventoryRestoresHistoricalConsumedItemsButNotAdminDeletions(t *testing
 	require.Equal(t, 3, page.Items[0].Quantity)
 	require.Nil(t, page.Items[0].RemainingCredit)
 	require.Zero(t, page.TotalQuantity)
+}
+
+func TestDiscardExpiredInventoryIsConcurrentIdempotentAndPreservesHistory(t *testing.T) {
+	st := storetest.Open(t)
+	ctx := context.Background()
+	id, err := st.UpsertItem("gift", "Gift", "", "", "{}")
+	require.NoError(t, err)
+	require.NoError(t, st.AddUserItems(2, id, 5))
+	c := store.InventoryDiscard{RequestID: "12345678-1234-1234-1234-123456789010", ItemID: id, Quantity: 3}
+	_, err = st.DiscardInventory(ctx, 2, c)
+	require.ErrorIs(t, err, store.ErrInsufficientItem)
+	require.NoError(t, st.UseUserItem(2, id, 3, "test", "expired", "", nil))
+	var wg sync.WaitGroup
+	errs, applied := make(chan error, 8), make(chan bool, 8)
+	for range 8 {
+		wg.Add(1)
+		go func() { defer wg.Done(); ok, err := st.DiscardInventory(ctx, 2, c); errs <- err; applied <- ok }()
+	}
+	wg.Wait()
+	close(errs)
+	close(applied)
+	for err := range errs {
+		require.NoError(t, err)
+	}
+	count := 0
+	for ok := range applied {
+		if ok {
+			count++
+		}
+	}
+	require.Equal(t, 1, count)
+	page, err := st.Inventory(ctx, 2, 1, 20)
+	require.NoError(t, err)
+	require.Len(t, page.Items, 1)
+	require.False(t, page.Items[0].Expired)
+	require.Equal(t, int64(2), page.TotalQuantity)
+	conflict := c
+	conflict.Quantity = 2
+	_, err = st.DiscardInventory(ctx, 2, conflict)
+	require.ErrorIs(t, err, store.ErrInventoryConflict)
+	_, err = st.DiscardInventory(ctx, 3, c)
+	require.ErrorIs(t, err, store.ErrInsufficientItem)
+
+	// New expiration is visible, and retrying the previous discard cannot hide it.
+	require.NoError(t, st.UseUserItem(2, id, 1, "test", "new-expired", "", nil))
+	ok, err := st.DiscardInventory(ctx, 2, c)
+	require.NoError(t, err)
+	require.False(t, ok)
+	page, err = st.Inventory(ctx, 2, 1, 20)
+	require.NoError(t, err)
+	require.Len(t, page.Items, 2)
+	require.True(t, page.Items[1].Expired)
+	require.Equal(t, 1, page.Items[1].Quantity)
+	for i := range 2 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, err := st.DiscardInventory(ctx, 2, store.InventoryDiscard{RequestID: fmt.Sprintf("12345678-1234-1234-1234-12345678902%d", i), ItemID: id, Quantity: 1})
+			if err != nil && !errors.Is(err, store.ErrInsufficientItem) {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	page, err = st.Inventory(ctx, 2, 1, 20)
+	require.NoError(t, err)
+	require.Len(t, page.Items, 1)
+	require.Equal(t, int64(1), page.Total)
+	require.Equal(t, int64(1), page.TotalQuantity)
+	tx, err := st.Begin()
+	require.NoError(t, err)
+	var consumed, discarded int64
+	require.NoError(t, tx.QueryRow(`SELECT SUM(quantity) FROM item_usage_records WHERE user_id=2 AND item_id=$1`, id).Scan(&consumed))
+	require.NoError(t, tx.QueryRow(`SELECT SUM(quantity) FROM inventory_discards WHERE user_id=2 AND item_id=$1`, id).Scan(&discarded))
+	require.Equal(t, int64(4), consumed)
+	require.Equal(t, consumed, discarded)
+	require.NoError(t, tx.Rollback())
+	for _, quantity := range []int64{0, -1, 9007199254740992} {
+		c.Quantity = quantity
+		_, err = st.DiscardInventory(ctx, 2, c)
+		require.ErrorIs(t, err, store.ErrInvalidShopData)
+	}
 }

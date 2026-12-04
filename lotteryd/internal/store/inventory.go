@@ -20,13 +20,22 @@ CREATE TABLE IF NOT EXISTS inventory_admin_changes (
 );
 CREATE INDEX IF NOT EXISTS inventory_admin_changes_user ON inventory_admin_changes(user_id,created_at DESC);
 CREATE INDEX IF NOT EXISTS item_usage_inventory ON item_usage_records(user_id,item_id) INCLUDE(quantity) WHERE quantity>0;
+CREATE TABLE IF NOT EXISTS inventory_discards (
+ user_id BIGINT NOT NULL, request_id TEXT NOT NULL, item_id BIGINT NOT NULL REFERENCES items(id),
+ quantity BIGINT NOT NULL CHECK(quantity>0), created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+ PRIMARY KEY(user_id,request_id)
+);
+CREATE INDEX IF NOT EXISTS inventory_discards_items ON inventory_discards(user_id,item_id) INCLUDE(quantity);
 `
 
 // Consumed units remain visible separately from usable stock, including historical consumption.
 const inventoryStockSQL = `WITH stock AS (
  SELECT item_id,quantity::bigint AS quantity,false AS expired FROM user_items WHERE user_id=$1 AND quantity>0
  UNION ALL
- SELECT item_id,SUM(quantity),true FROM item_usage_records WHERE user_id=$1 AND quantity>0 GROUP BY item_id
+ SELECT used.item_id,used.quantity-COALESCE(d.quantity,0),true
+ FROM (SELECT item_id,SUM(quantity) AS quantity FROM item_usage_records WHERE user_id=$1 AND quantity>0 GROUP BY item_id) used
+ LEFT JOIN (SELECT item_id,SUM(quantity) AS quantity FROM inventory_discards WHERE user_id=$1 GROUP BY item_id) d ON d.item_id=used.item_id
+ WHERE used.quantity>COALESCE(d.quantity,0)
 ) `
 
 var ErrInventoryConflict = errors.New("inventory change conflicts with an existing request")
@@ -120,6 +129,49 @@ type InventoryChange struct {
 	ItemID    int64  `json:"item_id"`
 	Quantity  int    `json:"quantity"`
 	Operation string `json:"operation"`
+}
+
+type InventoryDiscard struct {
+	RequestID string `json:"request_id"`
+	ItemID    int64  `json:"item_id"`
+	Quantity  int64  `json:"quantity"`
+}
+
+// Discard only the confirmed expired quantity; preserve consumption receipts and newly expired units.
+func (s *Store) DiscardInventory(ctx context.Context, userID int64, c InventoryDiscard) (bool, error) {
+	if userID <= 0 || c.ItemID <= 0 || c.Quantity < 1 || c.Quantity > 9007199254740991 || len(c.RequestID) != 36 {
+		return false, ErrInvalidShopData
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(7214,hashtext($1::bigint::text))`, userID); err != nil {
+		return false, err
+	}
+	var itemID, quantity int64
+	err = tx.QueryRowContext(ctx, `SELECT item_id,quantity FROM inventory_discards WHERE user_id=$1 AND request_id=$2`, userID, c.RequestID).Scan(&itemID, &quantity)
+	if err == nil {
+		if itemID != c.ItemID || quantity != c.Quantity {
+			return false, ErrInventoryConflict
+		}
+		return false, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return false, err
+	}
+	err = tx.QueryRowContext(ctx, inventoryStockSQL+`SELECT quantity FROM stock WHERE item_id=$2 AND expired`, userID, c.ItemID).Scan(&quantity)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && quantity < c.Quantity) {
+		return false, ErrInsufficientItem
+	}
+	if err != nil {
+		return false, err
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO inventory_discards(user_id,request_id,item_id,quantity) VALUES($1,$2,$3,$4)`, userID, c.RequestID, c.ItemID, c.Quantity); err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
 }
 
 // The same user lock as credit selection prevents deleting/resetting a unit being reserved.

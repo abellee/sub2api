@@ -64,6 +64,7 @@ export default {
       grant: '赠送道具', noEnabledItems: '暂无启用的道具。', catalogError: '暂时无法加载可赠送的道具。',
       confirmGrant: '确认赠送「{name}」×{quantity}？', confirmDelete: '确认删除「{name}」×{quantity}？',
       granted: '赠送完成。', deleted: '删除完成。', deleteItem: '删除{name}', deleteQuantity: '删除数量',
+      discardItem: '丢弃{name}', confirmDiscard: '确认丢弃「{name}」×{quantity} 件失效道具？丢弃后无法恢复。', discarded: '已丢弃失效道具。',
       deleteHint: '优先删除未使用的道具；全部删除时，一并清除该件尚未使用的抵扣额度。已生效或已进入处理的抵扣不会撤销。',
       credit: '当前一件剩余 ${remaining} / ${initial}', retryHint: '可重试确认，同一次操作不会重复执行。'
     },

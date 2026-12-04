@@ -195,6 +195,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/points/assets/{id}", s.handlePointsAsset)
 	mux.Handle("GET /v1/admin/points/items", s.requireAdmin(s.handleManagedItems))
 	mux.Handle("GET /v1/me/items", s.requireUser(s.handleMyInventory))
+	mux.Handle("POST /v1/me/items/discard", s.requireUser(s.handleDiscardInventory))
 	mux.Handle("GET /v1/admin/users/{userID}/items", s.requireAdmin(s.handleAdminInventory))
 	mux.Handle("POST /v1/admin/users/{userID}/items", s.requireAdmin(s.handleChangeInventory))
 	mux.Handle("POST /v1/admin/points/items", s.requireAdmin(s.handleSaveManagedItem))

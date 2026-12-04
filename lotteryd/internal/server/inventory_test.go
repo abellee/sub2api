@@ -14,9 +14,9 @@ import (
 
 func TestInventoryRoutesRequireOwnerOrAdminAndStrictInput(t *testing.T) {
 	h := New(nil, "inventory-test", "test").Handler()
-	for _, route := range []struct{ method, path string }{{"GET", "/v1/me/items"}, {"GET", "/v1/admin/users/2/items"}, {"POST", "/v1/admin/users/2/items"}} {
+	for _, route := range []struct{ method, path string }{{"GET", "/v1/me/items"}, {"POST", "/v1/me/items/discard"}, {"GET", "/v1/admin/users/2/items"}, {"POST", "/v1/admin/users/2/items"}} {
 		for _, role := range []string{"", "user"} {
-			if role == "user" && route.path == "/v1/me/items" {
+			if role == "user" && strings.HasPrefix(route.path, "/v1/me/items") {
 				continue
 			}
 			r := httptest.NewRequest(route.method, route.path, nil)
@@ -39,6 +39,49 @@ func TestInventoryRoutesRequireOwnerOrAdminAndStrictInput(t *testing.T) {
 		h.ServeHTTP(w, r)
 		require.Equal(t, 400, w.Code)
 	}
+}
+
+func TestDiscardInventoryOnlyAffectsOwnerExpiredStock(t *testing.T) {
+	e := newTestEnv(t)
+	defer e.srv.Close()
+	user := signJWT(e.secret, 2, "user")
+	id, err := e.app.Store.UpsertItem("gift", "Gift", "", "", "{}")
+	require.NoError(t, err)
+	for _, userID := range []int64{2, 3} {
+		require.NoError(t, e.app.Store.AddUserItems(userID, id, 3))
+		require.NoError(t, e.app.Store.UseUserItem(userID, id, 2, "test", "expired", "", nil))
+	}
+	for _, body := range []string{`{}`, `{} {}`, `{"request_id":"bad","item_id":1,"quantity":1}`, `{"request_id":"12345678-1234-1234-1234-123456789010","item_id":1,"quantity":0}`, `{"request_id":"12345678-1234-1234-1234-123456789010","item_id":1,"quantity":1,"user_id":3}`} {
+		r, err := http.NewRequest("POST", e.srv.URL+"/v1/me/items/discard", strings.NewReader(body))
+		require.NoError(t, err)
+		r.Header.Set("Authorization", "Bearer "+user)
+		resp, err := e.srv.Client().Do(r)
+		require.NoError(t, err)
+		require.Equal(t, 400, resp.StatusCode)
+		resp.Body.Close()
+	}
+	body := map[string]any{"request_id": "12345678-1234-1234-1234-123456789010", "item_id": id, "quantity": 2}
+	for i := range 2 {
+		data := mustJSON(t, e.req(t, "POST", "/v1/me/items/discard?user_id=3", user, body))
+		require.Equal(t, i == 0, data["applied"])
+	}
+	data := mustJSON(t, e.req(t, "GET", "/v1/me/items", user, nil))
+	require.Len(t, data["items"], 1)
+	require.EqualValues(t, 1, data["total_quantity"])
+	data = mustJSON(t, e.req(t, "GET", "/v1/me/items", signJWT(e.secret, 3, "user"), nil))
+	require.Len(t, data["items"], 2)
+	body["quantity"] = 1
+	resp := e.req(t, "POST", "/v1/me/items/discard", user, body)
+	require.Equal(t, 409, resp.StatusCode)
+	resp.Body.Close()
+	body["request_id"] = "12345678-1234-1234-1234-123456789011"
+	resp = e.req(t, "POST", "/v1/me/items/discard", user, body)
+	require.Equal(t, 409, resp.StatusCode)
+	resp.Body.Close()
+	e.app.Cfg.DisableSettlement = true
+	resp = e.req(t, "POST", "/v1/me/items/discard", user, body)
+	require.Equal(t, 403, resp.StatusCode)
+	resp.Body.Close()
 }
 
 func TestInventoryGiftDeleteAndEnabledCatalog(t *testing.T) {

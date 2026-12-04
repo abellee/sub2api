@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import UserItemsModal from '../UserItemsModal.vue'
 
-const api = vi.hoisted(() => ({ fetchInventory: vi.fn(), changeInventory: vi.fn(), fetchManagedItems: vi.fn() }))
+const api = vi.hoisted(() => ({ fetchInventory: vi.fn(), changeInventory: vi.fn(), discardInventory: vi.fn(), fetchManagedItems: vi.fn() }))
 vi.mock('@/api/inventory', () => api)
 vi.mock('@/api/pointsShop', () => ({ fetchManagedItems: api.fetchManagedItems }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string, values?: Record<string, unknown>) => key + (values ? JSON.stringify(values) : '') }) }))
@@ -18,6 +18,7 @@ beforeEach(() => {
   api.fetchInventory.mockResolvedValue(page)
   api.fetchManagedItems.mockResolvedValue([{ ...item }, { id: 8, name: 'Disabled', status: 'disabled' }])
   api.changeInventory.mockResolvedValue({ applied: true })
+  api.discardInventory.mockResolvedValue({ applied: true })
 })
 
 it('shows the current user inventory, artwork, quantity and remaining credit without admin controls', async () => {
@@ -167,4 +168,42 @@ it('keeps the original cover when an existing item has no general animation conf
   await wrapper.get('.inventory-art').trigger('mouseenter')
   expect(wrapper.get('[data-testid="item-icon"]').text()).toBe('cover')
   expect(wrapper.get('[data-testid="item-icon"]').attributes('data-animation')).toBe('false')
+})
+
+it('discards only an expired stack after a second confirmation and refreshes inventory', async () => {
+  api.fetchInventory.mockResolvedValueOnce({ ...page, items: [item, { ...item, expired: true, quantity: 5 }], total: 2 })
+  const wrapper = mount(UserItemsModal, { props: { show: true, userId: 2 }, global }); await flushPromises()
+  expect(wrapper.get('[data-expired="false"]').find('[data-testid="discard-item"]').exists()).toBe(false)
+  const trash = wrapper.get('[data-expired="true"] [data-testid="discard-item"]')
+  expect(trash.attributes('aria-label')).toContain('common.inventory.discardItem')
+  await trash.trigger('click')
+  expect(api.discardInventory).not.toHaveBeenCalled()
+  expect(wrapper.get('[data-testid="inventory-confirm"]').text()).toContain('common.inventory.confirmDiscard{"name":"Credit","quantity":5}')
+  await wrapper.get('[data-testid="inventory-confirm"] button').trigger('click')
+  expect(wrapper.find('[data-testid="inventory-confirm"]').exists()).toBe(false)
+  expect(api.discardInventory).not.toHaveBeenCalled()
+  await trash.trigger('click')
+  await wrapper.get('[data-testid="confirm-inventory"]').trigger('click'); await flushPromises()
+  expect(api.discardInventory).toHaveBeenCalledWith({ request_id: expect.any(String), item_id: 7, quantity: 5 })
+  expect(api.changeInventory).not.toHaveBeenCalled()
+  expect(wrapper.find('[data-expired="true"]').exists()).toBe(false)
+  expect(wrapper.get('[data-expired="false"] .inventory-quantity').text()).toBe('×3')
+  expect(wrapper.text()).toContain('common.inventory.discarded')
+})
+
+it('blocks duplicate confirmation while discarding and retries the original request after a failure', async () => {
+  api.fetchInventory.mockResolvedValue({ ...page, items: [{ ...item, expired: true }], total_quantity: 0 })
+  let reject!: (error: Error) => void
+  api.discardInventory.mockReturnValueOnce(new Promise((_, r) => { reject = r }))
+  const wrapper = mount(UserItemsModal, { props: { show: true, userId: 2 }, global }); await flushPromises()
+  await wrapper.get('[data-testid="discard-item"]').trigger('click')
+  await wrapper.get('[data-testid="confirm-inventory"]').trigger('click')
+  await wrapper.get('[data-testid="confirm-inventory"]').trigger('click')
+  expect(api.discardInventory).toHaveBeenCalledTimes(1)
+  expect(wrapper.get('[data-testid="discard-item"]').attributes('disabled')).toBeDefined()
+  reject(new Error('offline')); await flushPromises()
+  expect(wrapper.text()).toContain('offline')
+  const first = api.discardInventory.mock.calls[0]
+  await wrapper.get('[data-testid="confirm-inventory"]').trigger('click'); await flushPromises()
+  expect(api.discardInventory.mock.calls[1]).toEqual(first)
 })

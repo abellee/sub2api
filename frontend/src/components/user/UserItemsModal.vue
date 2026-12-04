@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Decimal from 'decimal.js'
 import BaseDialog from '@/components/common/BaseDialog.vue'
+import Icon from '@/components/icons/Icon.vue'
 import PointsAssetPreview from './PointsAssetPreview.vue'
-import { fetchInventory, changeInventory, type InventoryPage, type InventoryItem, type InventoryChange } from '@/api/inventory'
+import { fetchInventory, changeInventory, discardInventory, type InventoryPage, type InventoryItem, type InventoryChange } from '@/api/inventory'
 import { fetchManagedItems, type ManagedItem } from '@/api/pointsShop'
 import { updateUserItems } from '@/composables/useUserItems'
 import '@/styles/key-dialog.css'
@@ -21,7 +22,10 @@ const itemKey = (item: InventoryItem) => `${item.id}:${!!item.expired}`
 const itemCover = (item: InventoryItem) => item.expired ? item.expired_asset || item.cover_asset : item.cover_asset
 const itemAnimation = (item: InventoryItem) => item.expired ? item.animation_asset : item.general_animation_asset
 const playing = (item: InventoryItem) => !!itemAnimation(item) && (hovered.value === itemKey(item) || focused.value === itemKey(item))
-const pending = ref<(InventoryChange & { name: string }) | null>(null)
+const pending = ref<(Omit<InventoryChange, 'operation'> & { operation: InventoryChange['operation'] | 'discard'; name: string }) | null>(null)
+const confirmPanel = ref<HTMLElement | null>(null)
+const confirmKeys = { grant: 'common.inventory.confirmGrant', delete: 'common.inventory.confirmDelete', discard: 'common.inventory.confirmDiscard' }
+const successKeys = { grant: 'common.inventory.granted', delete: 'common.inventory.deleted', discard: 'common.inventory.discarded' }
 let revision = 0
 const title = computed(() => props.admin ? t('common.inventory.manageTitle', { user: props.userLabel || `#${props.userId}` }) : t('common.inventory.title'))
 const validQuantity = (value: number, max = 1_000_000) => Number.isInteger(value) && value >= 1 && value <= max
@@ -73,16 +77,24 @@ function prepareDelete() {
   pending.value = { operation: 'delete', item_id: deleting.value.id, quantity: deleteQuantity.value, name: deleting.value.name, request_id: crypto.randomUUID() }
   mutationError.value = ''; success.value = ''
 }
+async function prepareDiscard(item: InventoryItem) {
+  if (props.admin || !item.expired || !Number.isSafeInteger(item.quantity) || item.quantity < 1 || busy.value || pending.value) return
+  pending.value = { operation: 'discard', item_id: item.id, quantity: item.quantity, name: item.name, request_id: crypto.randomUUID() }
+  deleting.value = null; mutationError.value = ''; success.value = ''
+  await nextTick()
+  confirmPanel.value?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
+}
 async function confirm() {
   if (!pending.value || busy.value) return
   busy.value = true; mutationError.value = ''
   const change = pending.value, current = revision
   try {
-    const body: InventoryChange = { request_id: change.request_id, item_id: change.item_id, quantity: change.quantity, operation: change.operation }
-    await changeInventory(props.userId, body)
+    const body = { request_id: change.request_id, item_id: change.item_id, quantity: change.quantity }
+    if (change.operation === 'discard') await discardInventory(body)
+    else await changeInventory(props.userId, { ...body, operation: change.operation })
     if (current !== revision) return
     pending.value = null; deleting.value = null
-    success.value = t(change.operation === 'grant' ? 'common.inventory.granted' : 'common.inventory.deleted')
+    success.value = t(successKeys[change.operation])
     await load(false)
   } catch (error) {
     if (current === revision) mutationError.value = error instanceof Error ? error.message : t('common.error')
@@ -105,10 +117,10 @@ function close() { if (!busy.value) emit('close') }
         </form>
         <p v-if="!loading && !catalogError && !catalog.length" class="text-sm text-gray-500">{{ t('common.inventory.noEnabledItems') }}</p>
       </section>
-      <section v-if="pending" class="space-y-3 rounded-xl border p-4" :class="pending.operation === 'delete' ? 'border-red-300 dark:border-red-900' : 'border-primary-200 dark:border-primary-900'" data-testid="inventory-confirm">
-        <p class="text-sm">{{ t(pending.operation === 'grant' ? 'common.inventory.confirmGrant' : 'common.inventory.confirmDelete', { name: pending.name, quantity: pending.quantity }) }}</p>
+      <section v-if="pending" ref="confirmPanel" class="space-y-3 rounded-xl border p-4" :class="pending.operation !== 'grant' ? 'border-red-300 dark:border-red-900' : 'border-primary-200 dark:border-primary-900'" data-testid="inventory-confirm">
+        <p class="text-sm">{{ t(confirmKeys[pending.operation], { name: pending.name, quantity: pending.quantity }) }}</p>
         <p v-if="mutationError" role="alert" class="break-words text-sm text-red-600">{{ mutationError }} · {{ t('common.inventory.retryHint') }}</p>
-        <div class="flex justify-end gap-2"><button type="button" class="btn btn-secondary" :disabled="busy" @click="pending = null; mutationError = ''">{{ t('common.cancel') }}</button><button type="button" class="btn" :class="pending.operation === 'delete' ? 'btn-danger' : 'btn-primary'" data-testid="confirm-inventory" :disabled="busy" @click="confirm">{{ busy ? t('common.saving') : t('common.confirm') }}</button></div>
+        <div class="flex justify-end gap-2"><button type="button" class="btn btn-secondary" :disabled="busy" @click="pending = null; mutationError = ''">{{ t('common.cancel') }}</button><button type="button" class="btn" :class="pending.operation !== 'grant' ? 'btn-danger' : 'btn-primary'" data-testid="confirm-inventory" :disabled="busy" @click="confirm">{{ busy ? t('common.saving') : t('common.confirm') }}</button></div>
       </section>
       <div class="flex items-center justify-between gap-3"><p class="text-sm text-gray-500">{{ t('common.inventory.total', { count: result?.total_quantity ?? '—' }) }}</p><button type="button" class="btn btn-secondary btn-sm" :disabled="busy || loading || !!pending" @click="load(admin)">{{ t('common.events.refresh') }}</button></div>
       <p v-if="loading" role="status" class="py-10 text-center text-sm text-gray-500">{{ t('common.loading') }}</p>
@@ -124,7 +136,7 @@ function close() { if (!busy.value) emit('close') }
             <div class="inventory-caption">
               <h4 class="inventory-name">{{ item.name }}</h4>
               <p v-if="item.remaining_credit !== undefined" class="inventory-credit" :aria-label="t('common.inventory.credit', { remaining: formatCredit(item.remaining_credit), initial: formatCredit(item.initial_credit) })">${{ formatCredit(item.remaining_credit) }} / ${{ formatCredit(item.initial_credit) }}</p>
-              <p v-if="item.expired" class="inventory-expired">{{ t('common.inventory.expired') }}</p>
+              <div v-if="item.expired" class="inventory-expired"><span>{{ t('common.inventory.expired') }}</span><button v-if="!admin" type="button" class="inventory-discard" :disabled="busy || !!pending" :aria-label="t('common.inventory.discardItem', { name: item.name })" :title="t('common.inventory.discardItem', { name: item.name })" data-testid="discard-item" @click="prepareDiscard(item)"><Icon name="trash" size="sm" /></button></div>
               <p v-else-if="item.status !== 'active'" class="mt-1 text-xs text-amber-600">{{ t('common.disabled') }}</p>
               <button v-if="admin && !item.expired" type="button" class="btn btn-secondary btn-sm mt-3 text-red-600" :disabled="busy || !!pending" :aria-label="t('common.inventory.deleteItem', { name: item.name })" @click="deleting = item; deleteQuantity = 1">{{ t('common.delete') }}</button>
               <form v-if="admin && !item.expired && deleting?.id === item.id && !pending" class="mt-3 space-y-3 border-t border-gray-200 pt-3 dark:border-dark-700" @submit.prevent="prepareDelete">
@@ -148,7 +160,11 @@ function close() { if (!busy.value) emit('close') }
 .inventory-art { position: relative; width: 104px; height: 104px; overflow: hidden; border: 1px solid var(--key-form-line, var(--tf-console-line, #dbe1f1)); border-radius: 10px; background: transparent; transition: border-color .15s; }
 .inventory-slot:hover .inventory-art { border-color: var(--tf-console-active-ink, #536eff); }
 .inventory-art:focus-visible { outline: 2px solid var(--tf-console-active-ink, #536eff); outline-offset: 2px; }
-.inventory-expired { color: var(--key-form-muted, #6c7a97); font-size: 10px; line-height: 16px; }
+.inventory-expired { display: flex; align-items: center; justify-content: center; gap: 4px; color: var(--key-form-muted, #6c7a97); font-size: 10px; line-height: 16px; }
+.inventory-discard { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 6px; color: inherit; }
+.inventory-discard:hover:not(:disabled) { color: #dc2626; }
+.inventory-discard:focus-visible { outline: 2px solid var(--tf-console-active-ink, #536eff); outline-offset: 1px; }
+.inventory-discard:disabled { opacity: .45; cursor: not-allowed; }
 .inventory-art :deep(.points-asset-preview) { width: 100%; height: 100%; }
 .inventory-art :deep(img) { display: block; width: 100%; height: 100%; object-fit: contain; }
 .inventory-quantity { position: absolute; right: 4px; bottom: 4px; padding: 0 5px; border-radius: 4px; background: var(--key-form-field, #eef1fc); color: var(--key-form-ink, #29334b); font-size: 11px; line-height: 18px; font-weight: 500; font-variant-numeric: tabular-nums; }

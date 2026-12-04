@@ -64,6 +64,7 @@ export default {
       grant: 'Gift items', noEnabledItems: 'No enabled items available.', catalogError: 'Unable to load available gifts.',
       confirmGrant: 'Gift “{name}” ×{quantity}?', confirmDelete: 'Delete “{name}” ×{quantity}?',
       granted: 'Items gifted.', deleted: 'Items deleted.', deleteItem: 'Delete {name}', deleteQuantity: 'Quantity to delete',
+      discardItem: 'Discard {name}', confirmDiscard: 'Discard {quantity} expired “{name}” items? This cannot be undone.', discarded: 'Expired items discarded.',
       deleteHint: 'Unused units are removed first. Deleting all units also removes unused credit. Applied or pending deductions are retained.',
       credit: 'Current unit: ${remaining} / ${initial} remaining', retryHint: 'Retry confirmation safely. This operation will not run twice.'
     },
