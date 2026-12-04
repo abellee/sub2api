@@ -102,7 +102,7 @@ func (u *passkeyUser) WebAuthnCredentials() []webauthn.Credential {
 
 type PasskeyService struct {
 	enabled  bool
-	webAuthn *webauthn.WebAuthn
+	webAuthn map[string]*webauthn.WebAuthn
 	repo     PasskeyRepository
 	sessions PasskeySessionStore
 	userRepo UserRepository
@@ -123,25 +123,30 @@ func NewPasskeyService(
 		return s, nil
 	}
 
-	instance, err := webauthn.New(&webauthn.Config{
-		RPDisplayName: cfg.WebAuthn.RPDisplayName,
-		RPID:          cfg.WebAuthn.RPID,
-		RPOrigins:     cfg.WebAuthn.RPOrigins,
-		AuthenticatorSelection: protocol.AuthenticatorSelection{
-			ResidentKey:      protocol.ResidentKeyRequirementRequired,
-			UserVerification: protocol.VerificationRequired,
-		},
-	})
-	if err != nil {
-		return nil, fmt.Errorf("initialize WebAuthn: %w", err)
+	s.webAuthn = make(map[string]*webauthn.WebAuthn)
+	for rpID, origins := range cfg.WebAuthn.RelyingParties() {
+		instance, err := webauthn.New(&webauthn.Config{
+			RPDisplayName: cfg.WebAuthn.RPDisplayName,
+			RPID:          rpID,
+			RPOrigins:     origins,
+			AuthenticatorSelection: protocol.AuthenticatorSelection{
+				ResidentKey:      protocol.ResidentKeyRequirementRequired,
+				UserVerification: protocol.VerificationRequired,
+			},
+		})
+		if err != nil {
+			return nil, fmt.Errorf("initialize WebAuthn: %w", err)
+		}
+		for _, origin := range origins {
+			s.webAuthn[origin] = instance
+		}
 	}
 	s.enabled = true
-	s.webAuthn = instance
 	return s, nil
 }
 
 func (s *PasskeyService) Enabled() bool {
-	return s != nil && s.enabled && s.webAuthn != nil
+	return s != nil && s.enabled && len(s.webAuthn) > 0
 }
 
 func (s *PasskeyService) requireEnabled() error {
@@ -149,6 +154,18 @@ func (s *PasskeyService) requireEnabled() error {
 		return ErrPasskeysDisabled
 	}
 	return nil
+}
+
+// Select only an explicitly configured browser origin; never trust Host to add RPs.
+func (s *PasskeyService) forOrigin(origin string) (*webauthn.WebAuthn, error) {
+	if err := s.requireEnabled(); err != nil {
+		return nil, err
+	}
+	instance := s.webAuthn[origin]
+	if instance == nil {
+		return nil, ErrPasskeyVerify
+	}
+	return instance, nil
 }
 
 // verifyPasskeyPassword gates credential enrollment and revocation with the
@@ -168,9 +185,10 @@ func verifyPasskeyPassword(user *User, password string) error {
 func (s *PasskeyService) BeginRegistration(
 	ctx context.Context,
 	userID int64,
-	password string,
+	password, origin string,
 ) (creation *protocol.CredentialCreation, sessionToken string, err error) {
-	if err = s.requireEnabled(); err != nil {
+	instance, err := s.forOrigin(origin)
+	if err != nil {
 		return nil, "", err
 	}
 	user, err := s.userRepo.GetByID(ctx, userID)
@@ -197,7 +215,7 @@ func (s *PasskeyService) BeginRegistration(
 		return nil, "", err
 	}
 
-	creation, session, err := s.webAuthn.BeginRegistration(
+	creation, session, err := instance.BeginRegistration(
 		waUser,
 		webauthn.WithResidentKeyRequirement(protocol.ResidentKeyRequirementRequired),
 		webauthn.WithExclusions(webauthn.Credentials(waUser.credentials).CredentialDescriptors()),
@@ -223,14 +241,15 @@ func (s *PasskeyService) FinishRegistration(
 	sessionToken, name string,
 	request *http.Request,
 ) (*PasskeyCredentialSummary, error) {
-	if err := s.requireEnabled(); err != nil {
+	instance, err := s.forOrigin(request.Header.Get("Origin"))
+	if err != nil {
 		return nil, err
 	}
 	session, err := s.sessions.Consume(ctx, sessionToken)
 	if err != nil {
 		return nil, err
 	}
-	if session == nil || session.Kind != passkeySessionRegistration || session.UserID != userID {
+	if session == nil || session.Kind != passkeySessionRegistration || session.UserID != userID || session.WebAuthn.RelyingPartyID != instance.Config.RPID {
 		return nil, ErrPasskeySession
 	}
 	user, err := s.userRepo.GetByID(ctx, userID)
@@ -245,7 +264,7 @@ func (s *PasskeyService) FinishRegistration(
 	if err != nil {
 		return nil, err
 	}
-	credential, err := s.webAuthn.FinishRegistration(waUser, session.WebAuthn, request)
+	credential, err := instance.FinishRegistration(waUser, session.WebAuthn, request)
 	if err != nil {
 		return nil, ErrPasskeyVerify
 	}
@@ -264,11 +283,13 @@ func (s *PasskeyService) FinishRegistration(
 
 func (s *PasskeyService) BeginLogin(
 	ctx context.Context,
+	origin string,
 ) (assertion *protocol.CredentialAssertion, sessionToken string, err error) {
-	if err = s.requireEnabled(); err != nil {
+	instance, err := s.forOrigin(origin)
+	if err != nil {
 		return nil, "", err
 	}
-	assertion, session, err := s.webAuthn.BeginDiscoverableLogin(
+	assertion, session, err := instance.BeginDiscoverableLogin(
 		webauthn.WithUserVerification(protocol.VerificationRequired),
 	)
 	if err != nil {
@@ -289,14 +310,15 @@ func (s *PasskeyService) FinishLogin(
 	sessionToken string,
 	request *http.Request,
 ) (*User, error) {
-	if err := s.requireEnabled(); err != nil {
+	instance, err := s.forOrigin(request.Header.Get("Origin"))
+	if err != nil {
 		return nil, err
 	}
 	session, err := s.sessions.Consume(ctx, sessionToken)
 	if err != nil {
 		return nil, err
 	}
-	if session == nil || session.Kind != passkeySessionLogin {
+	if session == nil || session.Kind != passkeySessionLogin || session.WebAuthn.RelyingPartyID != instance.Config.RPID {
 		return nil, ErrPasskeySession
 	}
 
@@ -312,7 +334,7 @@ func (s *PasskeyService) FinishLogin(
 		return s.loadWebAuthnUser(ctx, account, record.UserHandle)
 	}
 
-	validatedUser, credential, err := s.webAuthn.FinishPasskeyLogin(handler, session.WebAuthn, request)
+	validatedUser, credential, err := instance.FinishPasskeyLogin(handler, session.WebAuthn, request)
 	if err != nil {
 		return nil, ErrPasskeyVerify
 	}

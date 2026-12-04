@@ -85,6 +85,9 @@ webauthn:
   rp_display_name: "Sub2API"
   # Example / 示例: "sub2api.example.com"
   rp_id: ""
+  # Other independent login domains; each domain needs its own Passkey binding.
+  # 其他独立登录主域名；不同主域名需分别绑定，www 与主域名可共用。
+  additional_rp_ids: []
   # Example / 示例: ["https://sub2api.example.com"]
   rp_origins: []
 

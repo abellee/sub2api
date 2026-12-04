@@ -89,13 +89,13 @@ func TestPasskeyEnrollmentAndRevocationRequireAccountPassword(t *testing.T) {
 	require.NoError(t, user.SetPassword("correct-password"))
 	svc, repo := newPasskeyPwService(t, user)
 
-	_, _, err := svc.BeginRegistration(context.Background(), user.ID, "")
+	_, _, err := svc.BeginRegistration(context.Background(), user.ID, "", "https://sub2api.example.com")
 	require.ErrorIs(t, err, ErrPasswordRequired)
-	_, _, err = svc.BeginRegistration(context.Background(), user.ID, "wrong-password")
+	_, _, err = svc.BeginRegistration(context.Background(), user.ID, "wrong-password", "https://sub2api.example.com")
 	require.ErrorIs(t, err, ErrPasswordIncorrect)
 	require.False(t, repo.handleCalled)
 
-	creation, token, err := svc.BeginRegistration(context.Background(), user.ID, "correct-password")
+	creation, token, err := svc.BeginRegistration(context.Background(), user.ID, "correct-password", "https://sub2api.example.com")
 	require.NoError(t, err)
 	require.NotNil(t, creation)
 	require.Equal(t, "session-token", token)

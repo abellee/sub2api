@@ -88,7 +88,7 @@ func (h *PasskeyHandler) BeginLogin(c *gin.Context) {
 		response.ErrorFrom(c, err)
 		return
 	}
-	assertion, token, err := h.passkeys.BeginLogin(c.Request.Context())
+	assertion, token, err := h.passkeys.BeginLogin(c.Request.Context(), c.GetHeader("Origin"))
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return
@@ -133,7 +133,7 @@ func (h *PasskeyHandler) BeginRegistration(c *gin.Context) {
 		response.Unauthorized(c, "User not authenticated")
 		return
 	}
-	creation, token, err := h.passkeys.BeginRegistration(c.Request.Context(), subject.UserID, bindPasskeyPassword(c))
+	creation, token, err := h.passkeys.BeginRegistration(c.Request.Context(), subject.UserID, bindPasskeyPassword(c), c.GetHeader("Origin"))
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return

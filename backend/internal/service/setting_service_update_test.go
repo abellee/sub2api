@@ -894,6 +894,17 @@ func TestSettingService_PasskeySwitchPersistsAndDefaultsToConfigured(t *testing.
 	require.False(t, publicSettings.PasskeyEnabled)
 }
 
+func TestSettingService_PasskeyConfigurationListsBothDomains(t *testing.T) {
+	cfg := &config.Config{WebAuthn: config.WebAuthnConfig{
+		Enabled: true, RPID: "llmfree.work", AdditionalRPIDs: []string{"tokenfree.dev"},
+		RPOrigins: []string{"https://llmfree.work", "https://www.llmfree.work", "https://tokenfree.dev", "https://www.tokenfree.dev"},
+	}}
+	enabled, ids, origins := NewSettingService(nil, cfg).PasskeyConfiguration()
+	require.True(t, enabled)
+	require.Equal(t, "llmfree.work, tokenfree.dev", ids)
+	require.Equal(t, cfg.WebAuthn.RPOrigins, origins)
+}
+
 // 移除 WebAuthn 配置后，残留的 passkey_enabled="true" 不得再让 GetAllSettings
 // 报告开关开启：admin 更新门控以此为准，一旦误报为 true 会拒绝所有设置保存，
 // 而此时前端开关处于禁用态，管理员无法在 UI 里自救。

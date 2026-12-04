@@ -1,6 +1,7 @@
 package config
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -24,6 +25,36 @@ func TestValidateWebAuthnConfig(t *testing.T) {
 					RPOrigins:     []string{"https://sub2api.example.com"},
 				}
 			},
+		},
+		{
+			name: "two production domains and www aliases",
+			configure: func(cfg *Config) {
+				cfg.WebAuthn = WebAuthnConfig{
+					Enabled: true, RPDisplayName: "TokenFree", RPID: "llmfree.work",
+					AdditionalRPIDs: []string{"tokenfree.dev"},
+					RPOrigins:       []string{"https://llmfree.work", "https://www.llmfree.work", "https://tokenfree.dev", "https://www.tokenfree.dev"},
+				}
+			},
+		},
+		{
+			name: "additional domain has no allowed origin",
+			configure: func(cfg *Config) {
+				cfg.WebAuthn = WebAuthnConfig{
+					Enabled: true, RPDisplayName: "TokenFree", RPID: "llmfree.work",
+					AdditionalRPIDs: []string{"tokenfree.dev"}, RPOrigins: []string{"https://llmfree.work"},
+				}
+			},
+			wantError: "must contain an origin for relying party ID",
+		},
+		{
+			name: "additional domain cannot include scheme",
+			configure: func(cfg *Config) {
+				cfg.WebAuthn = WebAuthnConfig{
+					Enabled: true, RPDisplayName: "TokenFree", RPID: "llmfree.work",
+					AdditionalRPIDs: []string{"https://tokenfree.dev"}, RPOrigins: []string{"https://llmfree.work"},
+				}
+			},
+			wantError: "domain without scheme",
 		},
 		{
 			name: "valid localhost development origin",
@@ -101,4 +132,20 @@ func TestValidateWebAuthnConfig(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestTokenFreePasskeyDeploymentProfile(t *testing.T) {
+	raw, err := os.ReadFile("../../../deploy/passkey.tokenfree.yaml")
+	require.NoError(t, err)
+	v := viper.New()
+	v.SetConfigType("yaml")
+	require.NoError(t, v.ReadConfig(strings.NewReader(string(raw))))
+	var cfg Config
+	require.NoError(t, v.Unmarshal(&cfg))
+	require.True(t, cfg.WebAuthn.Enabled)
+	require.NoError(t, cfg.WebAuthn.validate())
+	require.Equal(t, map[string][]string{
+		"llmfree.work":  {"https://llmfree.work", "https://www.llmfree.work"},
+		"tokenfree.dev": {"https://tokenfree.dev", "https://www.tokenfree.dev"},
+	}, cfg.WebAuthn.RelyingParties())
 }

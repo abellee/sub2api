@@ -1,0 +1,13 @@
+# Merge this section into the server config when deploying the multi-domain Passkey code.
+# Do not replace the full server config with this file.
+webauthn:
+  enabled: true
+  rp_display_name: "TokenFree"
+  rp_id: "llmfree.work"
+  additional_rp_ids:
+    - "tokenfree.dev"
+  rp_origins:
+    - "https://llmfree.work"
+    - "https://www.llmfree.work"
+    - "https://tokenfree.dev"
+    - "https://www.tokenfree.dev"

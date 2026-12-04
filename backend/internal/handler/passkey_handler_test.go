@@ -150,6 +150,7 @@ func newPasskeyBeginLoginContext(body string) (*gin.Context, *httptest.ResponseR
 		strings.NewReader(body),
 	)
 	ginContext.Request.Header.Set("Content-Type", "application/json")
+	ginContext.Request.Header.Set("Origin", "https://sub2api.example.com")
 	return ginContext, recorder
 }
 
