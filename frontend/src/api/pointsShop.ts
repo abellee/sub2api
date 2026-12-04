@@ -5,6 +5,7 @@ export interface ManagedItem {
   code: string
   name: string
   description: string
+  status?: string
   cover_asset: string
   active_asset: string
   expired_asset: string
@@ -36,8 +37,9 @@ export async function uploadPointsAsset(file: File, slot: AssetSlot): Promise<{ 
 export async function fetchPointsAnimation(id: string): Promise<unknown> {
   return (await client.http.get(`/v1/points/assets/${encodeURIComponent(id)}`)).data
 }
-export async function fetchManagedItems(): Promise<ManagedItem[]> {
-  return (await unwrap<{ items: ManagedItem[] }>(client.http.get('/v1/admin/points/items'))).items
+export async function fetchManagedItems(activeOnly = false): Promise<ManagedItem[]> {
+  const request = activeOnly ? client.http.get('/v1/admin/points/items', { params: { status: 'active' } }) : client.http.get('/v1/admin/points/items')
+  return (await unwrap<{ items: ManagedItem[] }>(request)).items
 }
 export function saveManagedItem(item: ManagedItem): Promise<ManagedItem> {
   return unwrap(item.id ? client.http.put(`/v1/admin/points/items/${item.id}`, item) : client.http.post('/v1/admin/points/items', item))

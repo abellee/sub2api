@@ -50,6 +50,19 @@ func (s *Server) handleManagedItems(w http.ResponseWriter, r *http.Request, _ *C
 		internalError(w, err)
 		return
 	}
+	if status := r.URL.Query().Get("status"); status != "" {
+		if status != "active" {
+			fail(w, 400, 400, "invalid item status")
+			return
+		}
+		active := make([]store.ManagedItem, 0, len(items))
+		for _, item := range items {
+			if item.Status == "active" {
+				active = append(active, item)
+			}
+		}
+		items = active
+	}
 	ok(w, map[string]any{"items": items})
 }
 

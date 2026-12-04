@@ -78,7 +78,7 @@ func TestHTTPUpstreamForwardDrainsUsageAfterClientDisconnect(t *testing.T) {
 	audit, err := auditclient.New(auditclient.Config{RelayURL: offline.URL, Token: strings.Repeat("t", 32), SpoolDir: t.TempDir(), SpoolBytes: 8 << 20})
 	require.NoError(t, err)
 	defer audit.Close()
-	audit.SetPolicy(auditcore.Policy{Version: 1, Enabled: true})
+	audit.SetPolicy(auditcore.Policy{Version: 1, Enabled: true, Models: []string{"gpt-5.1"}})
 	clientCtx, capture := audit.CaptureRequest(clientCtx, auditcore.Meta{UserID: 1, Model: "gpt-5.1", Stream: true}, nil, nil)
 	require.NotNil(t, capture)
 	releaseUsage := make(chan struct{})

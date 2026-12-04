@@ -7,6 +7,7 @@ import UserPointsHost from '@/components/user/UserPointsHost.vue'
 
 const mocks = vi.hoisted(() => ({ balance: 286.5, simpleMode: false, logout: vi.fn(), push: vi.fn(), copy: vi.fn(), feature: vi.fn(() => false), mobile: vi.fn(), replay: vi.fn(), setTheme: vi.fn(), info: vi.fn() }))
 vi.mock('@/components/user/PointsModal.vue', () => ({ default: { props: ['show', 'userId'], emits: ['close', 'loaded'], template: '<div v-if="show" class="points-modal-stub"><button @click="$emit(\'close\')">close</button></div>' } }))
+vi.mock('@/components/user/UserItemsModal.vue', () => ({ default: { props: ['show', 'userId'], emits: ['close'], template: '<div v-if="show" class="items-modal-stub"><button @click="$emit(\'close\')">close</button></div>' } }))
 vi.mock('@/composables/usePushNotificationTour', () => ({ OPEN_USER_MENU_EVENT: 'open-user-menu', PUSH_TOUR_UNLOCK_EVENT: 'push-tour-unlock', OPEN_QQ_GROUP_EVENT: 'open-qq-group', CLOSE_QQ_GROUP_EVENT: 'close-qq-group' }))
 vi.mock('@/components/common/AnnouncementBell.vue', () => ({ default: { template: '<button aria-label="announcements" />' } }))
 vi.mock('@/components/common/SubscriptionProgressMini.vue', () => ({ default: { template: '<div />' } }))
@@ -58,7 +59,7 @@ describe('StudioAccountMenu', () => {
     await wrapper.get('.points-modal-stub button').trigger('click')
     expect(wrapper.find('.studio-checkin').exists()).toBe(true)
   })
-  it('opens the same points dialog and item notice from the balance card values', async () => {
+  it('opens points and inventory dialogs from the balance card values', async () => {
     const sidebar = render()
     const card = mount(StudioMetricChart, { props: { kind: 'balance', value: 75 }, global: { stubs: { RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } } })
     wrappers.push(card)
@@ -67,7 +68,7 @@ describe('StudioAccountMenu', () => {
     expect(sidebar.findAll('.points-modal-stub')).toHaveLength(1)
     await sidebar.find('.points-modal-stub button').trigger('click')
     await card.find('.balance-items button').trigger('click')
-    expect(mocks.info).toHaveBeenCalledWith('common.itemsComingSoon')
+    expect(sidebar.find('.items-modal-stub').exists()).toBe(true)
     expect(sidebar.find('.points-modal-stub').exists()).toBe(false)
     sidebar.unmount()
     mocks.info.mockClear()
@@ -87,7 +88,7 @@ describe('StudioAccountMenu', () => {
     await wrapper.find('.points-modal-stub button').trigger('click')
     expect(wrapper.find('.points-modal-stub').exists()).toBe(false)
     await buttons[1].trigger('click')
-    expect(mocks.info).toHaveBeenCalledWith('common.itemsComingSoon')
+    expect(wrapper.find('.items-modal-stub').exists()).toBe(true)
   })
   it.each([0, 4.99, 5, 9.99, 10, 10.01])('colors available balance at the warning thresholds: %s', amount => {
     mocks.balance = amount

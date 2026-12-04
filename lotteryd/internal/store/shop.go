@@ -53,6 +53,7 @@ type ManagedItem struct {
 	Code           string       `json:"code"`
 	Name           string       `json:"name"`
 	Description    string       `json:"description"`
+	Status         string       `json:"status,omitempty"`
 	CoverAsset     string       `json:"cover_asset"`
 	ActiveAsset    string       `json:"active_asset"`
 	ExpiredAsset   string       `json:"expired_asset"`
@@ -60,7 +61,7 @@ type ManagedItem struct {
 	Effect         *EventAction `json:"effect,omitempty"`
 }
 
-const managedItemColumns = `id,code,name,description,cover_asset,active_asset,expired_asset,animation_asset,kind,params_json`
+const managedItemColumns = `id,code,name,description,cover_asset,active_asset,expired_asset,animation_asset,kind,params_json,status`
 
 func (s *Store) ListManagedItems() ([]ManagedItem, error) {
 	rows, err := s.db.Query(`SELECT ` + managedItemColumns + ` FROM items ORDER BY id DESC`)
@@ -72,7 +73,7 @@ func (s *Store) ListManagedItems() ([]ManagedItem, error) {
 	for rows.Next() {
 		var it ManagedItem
 		var kind, params string
-		if err := rows.Scan(&it.ID, &it.Code, &it.Name, &it.Description, &it.CoverAsset, &it.ActiveAsset, &it.ExpiredAsset, &it.AnimationAsset, &kind, &params); err != nil {
+		if err := rows.Scan(&it.ID, &it.Code, &it.Name, &it.Description, &it.CoverAsset, &it.ActiveAsset, &it.ExpiredAsset, &it.AnimationAsset, &kind, &params, &it.Status); err != nil {
 			return nil, err
 		}
 		if kind == "grant_points" || kind == "grant_item" || kind == "usage_credit" {

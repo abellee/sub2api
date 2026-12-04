@@ -15,7 +15,7 @@
       </div>
       <div class="studio-points" :inert="expanded ? undefined : true" :aria-hidden="!expanded">
         <button type="button" class="studio-resource-button" :title="t('common.points')" :aria-label="`${t('common.points')}: ${pointsBalance ?? '—'}`" aria-haspopup="dialog" @click="openUserResource('points')"><img :src="pointsIcon" alt="" aria-hidden="true" /><strong>{{ pointsBalance ?? '—' }}</strong></button>
-        <button type="button" class="studio-resource-button" :title="t('common.items')" :aria-label="`${t('common.items')}: —`" @click="openUserResource('items')"><img class="studio-items-icon" :src="itemsIcon" alt="" aria-hidden="true" /><strong>—</strong></button>
+        <button type="button" class="studio-resource-button" :title="t('common.items')" :aria-label="`${t('common.items')}: —`" aria-haspopup="dialog" @click="openUserResource('items')"><img class="studio-items-icon" :src="itemsIcon" alt="" aria-hidden="true" /><strong>—</strong></button>
       </div>
       <div class="studio-identity">
         <button ref="avatarButton" type="button" class="studio-avatar" :aria-label="expanded ? t('nav.profile') : t('common.userMenu')" :aria-expanded="expanded ? undefined : dropdownOpen" @mouseenter="!expanded && openOnHover('settings', $event)" @click="expanded ? router.push('/profile') : toggleDropdown($event)"><img v-if="avatarUrl" :src="avatarUrl" alt="" /><span v-else>{{ userInitials }}</span><i v-if="lotterySocketStatus !== 'idle'" class="studio-socket" :class="socketDotClass" role="status" :title="socketDotTitle" :aria-label="socketDotTitle"></i></button>
@@ -113,10 +113,8 @@ const showOnboardingButton = computed(() => !authStore.isSimpleMode && authStore
 function formatMoney(value: number) { return `$${(Number.isFinite(value) ? value : 0).toFixed(2)}` }
 function handleResourceOpen(event: Event) {
   if (!user.value) return
-  if ((event as CustomEvent).detail === 'points') {
+  if (['points', 'items'].includes((event as CustomEvent).detail)) {
     dismissPanels()
-  } else if ((event as CustomEvent).detail === 'items') {
-    appStore.showInfo(t('common.itemsComingSoon'))
   }
 }
 function toggleDropdown(event?: Event) {

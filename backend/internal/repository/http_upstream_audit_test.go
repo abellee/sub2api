@@ -31,7 +31,7 @@ func TestHTTPUpstreamAuditPreservesRetryStreamAndCopies(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer client.Close()
-	client.SetPolicy(auditcore.Policy{Version: 1, Enabled: true})
+	client.SetPolicy(auditcore.Policy{Version: 1, Enabled: true, Models: []string{"test"}})
 	ctx, s := client.CaptureRequest(context.Background(), auditcore.Meta{UserID: 1, Model: "test"}, nil, []byte("client-input"))
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)

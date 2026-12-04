@@ -1,0 +1,33 @@
+import { createDefaultLotteryClient, unwrap } from './lotteryClient'
+
+export interface InventoryItem {
+  id: number
+  name: string
+  description: string
+  cover_asset: string
+  active_asset: string
+  status: string
+  quantity: number
+  initial_credit?: string
+  remaining_credit?: string
+}
+export interface InventoryPage {
+  items: InventoryItem[]
+  total: number
+  total_quantity: number
+  page: number
+  page_size: number
+}
+export interface InventoryChange {
+  request_id: string
+  item_id: number
+  quantity: number
+  operation: 'grant' | 'delete'
+}
+const client = createDefaultLotteryClient()
+export function fetchInventory(userID: number, admin: boolean, page = 1): Promise<InventoryPage> {
+  return unwrap(client.http.get(admin ? `/v1/admin/users/${userID}/items` : '/v1/me/items', { params: { page, page_size: 20 } }))
+}
+export function changeInventory(userID: number, change: InventoryChange): Promise<{ applied: boolean }> {
+  return unwrap(client.http.post(`/v1/admin/users/${userID}/items`, change))
+}

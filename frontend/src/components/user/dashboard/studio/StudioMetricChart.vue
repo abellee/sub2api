@@ -2,7 +2,7 @@
   <div class="metric-chart" :class="kind">
     <template v-if="kind === 'balance'">
       <div class="balance-detail balance-points"><span class="balance-label"><img :src="pointsIcon" alt="" />{{ t('common.points') }}</span><button type="button" class="balance-resource-button" :aria-label="`${t('common.points')}: ${pointsBalance}`" :title="t('common.points')" aria-haspopup="dialog" @click="openUserResource('points')"><strong>{{ pointsBalance }}</strong></button></div>
-      <div class="balance-detail balance-items"><span class="balance-label"><img :src="itemsIcon" alt="" />{{ t('common.items') }}</span><button type="button" class="balance-resource-button" :aria-label="`${t('common.items')}: —`" :title="t('common.items')" @click="openUserResource('items')"><strong>—</strong></button></div>
+      <div class="balance-detail balance-items"><span class="balance-label"><img :src="itemsIcon" alt="" />{{ t('common.items') }}</span><button type="button" class="balance-resource-button" :aria-label="`${t('common.items')}: —`" :title="t('common.items')" aria-haspopup="dialog" @click="openUserResource('items')"><strong>—</strong></button></div>
       <div class="balance-detail balance-concurrency"><span class="balance-label">{{ t('profile.concurrencyLimit') }}</span><strong>{{ concurrencyLimit == null ? '—' : concurrencyLimit.toLocaleString() }}</strong></div>
     </template>
     <template v-else-if="kind === 'cost'">

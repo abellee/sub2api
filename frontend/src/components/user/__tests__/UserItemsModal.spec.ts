@@ -1,0 +1,96 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import UserItemsModal from '../UserItemsModal.vue'
+
+const api = vi.hoisted(() => ({ fetchInventory: vi.fn(), changeInventory: vi.fn(), fetchManagedItems: vi.fn() }))
+vi.mock('@/api/inventory', () => api)
+vi.mock('@/api/pointsShop', () => ({ fetchManagedItems: api.fetchManagedItems }))
+vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string, values?: Record<string, unknown>) => key + (values ? JSON.stringify(values) : '') }) }))
+const item = { id: 7, name: 'Credit', description: 'Discount', cover_asset: 'cover', active_asset: 'active', status: 'active', quantity: 3, initial_credit: '1.00000000', remaining_credit: '0.80000000' }
+const page = { items: [item], total: 1, total_quantity: 3, page: 1, page_size: 20 }
+const global = { stubs: {
+  BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /></div>' },
+  PointsAssetPreview: { props: ['asset'], template: '<div data-testid="item-icon">{{ asset }}</div>' }
+} }
+enableAutoUnmount(afterEach)
+beforeEach(() => {
+  vi.clearAllMocks()
+  api.fetchInventory.mockResolvedValue(page)
+  api.fetchManagedItems.mockResolvedValue([{ ...item }, { id: 8, name: 'Disabled', status: 'disabled' }])
+  api.changeInventory.mockResolvedValue({ applied: true })
+})
+
+it('shows the current user inventory, artwork, quantity and remaining credit without admin controls', async () => {
+  const wrapper = mount(UserItemsModal, { props: { show: true, userId: 2 }, global }); await flushPromises()
+  expect(api.fetchInventory).toHaveBeenCalledWith(2, false, 1)
+  expect(api.fetchManagedItems).not.toHaveBeenCalled()
+  expect(wrapper.text()).toContain('Credit'); expect(wrapper.text()).toContain('×3'); expect(wrapper.text()).toContain('0.80000000')
+  expect(wrapper.get('[data-testid="item-icon"]').text()).toBe('active')
+  expect(wrapper.find('[data-testid="inventory-grant"]').exists()).toBe(false)
+  expect(wrapper.find('[data-testid="delete-quantity"]').exists()).toBe(false)
+})
+
+it('requires gift confirmation, filters disabled items, validates quantity and safely retries the same request', async () => {
+  const wrapper = mount(UserItemsModal, { props: { show: true, userId: 2, admin: true }, global }); await flushPromises()
+  expect(api.fetchManagedItems).toHaveBeenCalledWith(true)
+  expect(wrapper.get('[data-testid="grant-item"]').text()).not.toContain('Disabled')
+  await wrapper.get('[data-testid="grant-item"]').setValue('7')
+  await wrapper.get('[data-testid="grant-quantity"]').setValue('1.5')
+  await wrapper.get('[data-testid="inventory-grant"] form').trigger('submit')
+  expect(wrapper.find('[data-testid="inventory-confirm"]').exists()).toBe(false)
+  await wrapper.get('[data-testid="grant-quantity"]').setValue('5')
+  await wrapper.get('[data-testid="inventory-grant"] form').trigger('submit')
+  expect(api.changeInventory).not.toHaveBeenCalled()
+  expect(wrapper.get('[data-testid="inventory-confirm"]').text()).toContain('confirmGrant')
+  api.changeInventory.mockRejectedValueOnce(new Error('network timeout'))
+  await wrapper.get('[data-testid="confirm-inventory"]').trigger('click'); await flushPromises()
+  const first = api.changeInventory.mock.calls[0]
+  expect(first).toEqual([2, { operation: 'grant', item_id: 7, quantity: 5, request_id: expect.any(String) }])
+  expect(wrapper.text()).toContain('network timeout')
+  await wrapper.get('[data-testid="confirm-inventory"]').trigger('click'); await flushPromises()
+  expect(api.changeInventory.mock.calls[1]).toEqual(first)
+  expect(wrapper.find('[data-testid="inventory-confirm"]').exists()).toBe(false)
+  expect(wrapper.text()).toContain('common.inventory.granted')
+})
+
+it('deletes only the selected quantity after confirmation', async () => {
+  const wrapper = mount(UserItemsModal, { props: { show: true, userId: 2, admin: true }, global }); await flushPromises()
+  await wrapper.get('[data-item-id="7"] button').trigger('click')
+  await wrapper.get('[data-testid="delete-quantity"]').setValue('4')
+  await wrapper.get('[data-item-id="7"] form').trigger('submit')
+  expect(wrapper.find('[data-testid="inventory-confirm"]').exists()).toBe(false)
+  await wrapper.get('[data-testid="delete-quantity"]').setValue('2')
+  await wrapper.get('[data-item-id="7"] form').trigger('submit')
+  expect(api.changeInventory).not.toHaveBeenCalled()
+  await wrapper.get('[data-testid="confirm-inventory"]').trigger('click'); await flushPromises()
+  expect(api.changeInventory).toHaveBeenCalledWith(2, expect.objectContaining({ operation: 'delete', item_id: 7, quantity: 2 }))
+})
+
+it('handles empty inventory and load failures without showing stale data', async () => {
+  api.fetchInventory.mockResolvedValueOnce({ ...page, items: [], total: 0, total_quantity: 0 })
+  const wrapper = mount(UserItemsModal, { props: { show: true, userId: 2 }, global }); await flushPromises()
+  expect(wrapper.text()).toContain('common.inventory.empty')
+  api.fetchInventory.mockRejectedValueOnce(new Error('offline'))
+  await wrapper.setProps({ show: false }); await wrapper.setProps({ show: true }); await flushPromises()
+  expect(wrapper.find('[role="alert"]').exists()).toBe(true)
+  expect(wrapper.find('[data-item-id="7"]').exists()).toBe(false)
+})
+
+it('discards results for a user whose dialog was closed', async () => {
+  let resolve!: (data: typeof page) => void
+  api.fetchInventory.mockReturnValueOnce(new Promise(r => { resolve = r }))
+  const wrapper = mount(UserItemsModal, { props: { show: true, userId: 2 }, global })
+  await wrapper.setProps({ show: false })
+  resolve(page); await flushPromises()
+  expect(wrapper.find('[data-item-id="7"]').exists()).toBe(false)
+})
+
+it('returns directly to the last available page after inventory shrinks', async () => {
+  api.fetchInventory.mockResolvedValueOnce({ ...page, total: 21 })
+  const wrapper = mount(UserItemsModal, { props: { show: true, userId: 2 }, global }); await flushPromises()
+  api.fetchInventory.mockResolvedValueOnce({ ...page, items: [], page: 2 })
+  const next = wrapper.findAll('button').find(button => button.text() === 'common.next')!
+  await next.trigger('click'); await flushPromises()
+  expect(api.fetchInventory.mock.calls.map(call => call[2])).toEqual([1, 2, 1])
+  expect(wrapper.find('[data-item-id="7"]').exists()).toBe(true)
+})

@@ -17,6 +17,7 @@ it('uploads an actual multipart file with its artwork slot and keeps stored asse
 
 it('separates admin catalog calls from the published shop and changes status without overwriting price', async () => {
   await fetchManagedItems(); expect(client.get).toHaveBeenLastCalledWith('/v1/admin/points/items')
+  await fetchManagedItems(true); expect(client.get).toHaveBeenLastCalledWith('/v1/admin/points/items', { params: { status: 'active' } })
   await fetchShopProducts(); expect(client.get).toHaveBeenLastCalledWith('/v1/points/shop')
   await fetchShopProducts(true); expect(client.get).toHaveBeenLastCalledWith('/v1/admin/points/products')
   const item = { id: 0, code: 'gift', name: 'Gift', description: '', cover_asset: 'a', active_asset: 'b', expired_asset: 'c', animation_asset: 'd' }

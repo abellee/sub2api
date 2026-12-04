@@ -59,7 +59,14 @@ export default {
 	    balance: 'Balance',
 	    points: 'Points',
 	    items: 'Items',
-    itemsComingSoon: 'Items are not available yet',
+    inventory: {
+      title: 'My items', manage: 'Manage items', manageTitle: 'Items for {user}', quantity: 'Quantity', total: '{count} items', empty: 'No items yet.',
+      grant: 'Gift items', noEnabledItems: 'No enabled items available.', catalogError: 'Unable to load available gifts.',
+      confirmGrant: 'Gift “{name}” ×{quantity}?', confirmDelete: 'Delete “{name}” ×{quantity}?',
+      granted: 'Items gifted.', deleted: 'Items deleted.', deleteItem: 'Delete {name}', deleteQuantity: 'Quantity to delete',
+      deleteHint: 'Unused units are removed first. Deleting all units also removes unused credit. Applied or pending deductions are retained.',
+      credit: 'Current unit: ${remaining} / ${initial} remaining', retryHint: 'Retry confirmation safely. This operation will not run twice.'
+    },
     resourceComingSoon: "Don't panic... We're working on it!!!",
     checkIn: {
       title: 'Daily check-in', cycle: '7-day cycle', progress: 'Check-in progress', day: 'Day {day}',

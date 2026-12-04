@@ -755,6 +755,11 @@
                 {{ t('admin.users.pointsHistory') }}
               </button>
 
+              <button @click="itemsUser = user; closeActionMenu()" class="flex w-full items-center gap-2 px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-dark-700" data-testid="manage-user-items">
+                <img :src="itemsIcon" alt="" class="h-4 w-4" />
+                {{ t('common.inventory.manage') }}
+              </button>
+
               <div class="my-1 border-t border-gray-100 dark:border-dark-700"></div>
 
               <!-- Delete (not for admin) -->
@@ -801,6 +806,7 @@
     <UserBalanceModal :show="showBalanceModal" :user="balanceUser" :operation="balanceOperation" @close="closeBalanceModal" @success="loadUsers" />
     <UserBalanceHistoryModal :show="showBalanceHistoryModal" :user="balanceHistoryUser" @close="closeBalanceHistoryModal" @deposit="handleDepositFromHistory" @withdraw="handleWithdrawFromHistory" />
     <PointsModal v-if="pointsHistoryUser" :show="true" :user-id="pointsHistoryUser.id" admin @close="pointsHistoryUser = null" @loaded="userPoints[pointsHistoryUser.id] = $event" />
+    <UserItemsModal v-if="itemsUser" :show="true" :user-id="itemsUser.id" :user-label="itemsUser.username || itemsUser.email" admin @close="itemsUser = null" />
     <GroupReplaceModal :show="showGroupReplaceModal" :user="groupReplaceUser" :old-group="groupReplaceOldGroup" :all-groups="allGroups" @close="closeGroupReplaceModal" @success="loadUsers" />
     <UserAttributesConfigModal :show="showAttributesModal" @close="handleAttributesModalClose" />
   </AppLayout>
@@ -820,6 +826,8 @@ import { adminAPI } from '@/api/admin'
 import { fetchAdminUserPoints, type PointsSummary } from '@/api/points'
 import pointsIcon from '@/assets/icons/points-image-color.svg'
 import PointsModal from '@/components/user/PointsModal.vue'
+import UserItemsModal from '@/components/user/UserItemsModal.vue'
+import itemsIcon from '@/assets/icons/props-icon.svg'
 import type { AdminUser, AdminGroup, UserAttributeDefinition } from '@/types'
 import type { BatchUserUsageStats } from '@/api/admin/dashboard'
 import type { PlatformQuotaItem } from '@/api/admin/users'
@@ -1594,6 +1602,7 @@ const balanceOperation = ref<'add' | 'subtract'>('add')
 const showBalanceHistoryModal = ref(false)
 const balanceHistoryUser = ref<AdminUser | null>(null)
 const pointsHistoryUser = ref<AdminUser | null>(null)
+const itemsUser = ref<AdminUser | null>(null)
 const userPoints = ref<Record<number, PointsSummary>>({})
 const formatPoints = (value?: string) => value == null ? '—' : BigInt(value).toLocaleString(locale.value)
 const handlePointsHistory = (user: AdminUser) => { pointsHistoryUser.value = user }

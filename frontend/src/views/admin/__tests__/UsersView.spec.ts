@@ -163,6 +163,7 @@ const mountBulkDeleteView = () => mount(UsersView, {
       UserAllowedGroupsModal: true,
       UserBalanceModal: true,
       UserBalanceHistoryModal: true,
+      UserItemsModal: { props: { show: Boolean, userId: Number, admin: Boolean }, emits: ['close'], template: '<div v-if="show" data-testid="managed-inventory">{{ userId }}:{{ admin }}<button @click="$emit(\'close\')">close</button></div>' },
       GroupReplaceModal: true,
       Icon: true,
       Teleport: true
@@ -180,6 +181,15 @@ const getToggleStatusButton = (wrapper: ReturnType<typeof mountBulkDeleteView>, 
 }
 
 describe('admin UsersView', () => {
+  it('opens the selected user inventory from the more menu', async () => {
+    const wrapper = mountBulkDeleteView(); await flushPromises()
+    await wrapper.get('[data-test="actions-42"] .action-menu-trigger').trigger('click'); await flushPromises()
+    await wrapper.get('[data-testid="manage-user-items"]').trigger('click')
+    expect(wrapper.get('[data-testid="managed-inventory"]').text()).toContain('42:true')
+    await wrapper.get('[data-testid="managed-inventory"] button').trigger('click')
+    expect(wrapper.find('[data-testid="managed-inventory"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
   beforeEach(() => {
     vi.useRealTimers()
     localStorage.clear()
