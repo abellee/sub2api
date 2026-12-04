@@ -1000,14 +1000,16 @@ onUnmounted(() => {
 .distribution-panel :deep(.scene-caption) { left: 10px; bottom: 30px; }
 .distribution-panel :deep(.scene-caption strong) { font-size: 18px; }
 .distribution-panel :deep(.scene-caption span), .distribution-panel :deep(.scene-caption small) { font-size: 10px; }
-.usage-records { --tf-console-surface: var(--usage-surface); --tf-console-table-head: color-mix(in srgb, var(--usage-surface) 94%, #8297f5); --tf-console-table-hover: color-mix(in srgb, var(--usage-surface) 90%, #8297f5); min-width: 0; }
+.usage-records { --tf-console-surface: var(--usage-surface); --tf-console-table-head: color-mix(in srgb, var(--usage-surface) 86%, #8297f5); --tf-console-table-hover: color-mix(in srgb, var(--usage-surface) 86%, #8297f5); min-width: 0; border: 1px solid var(--tf-console-line); box-shadow: 0 8px 28px color-mix(in srgb, var(--studio-ink) 8%, transparent); }
 .usage-data-table { overflow: hidden; }
 .usage-records :deep(.card) { border-radius: 0; background: var(--usage-surface); box-shadow: none; }
 .usage-records :deep(.table-wrapper), .usage-records :deep(.data-table-card) { font-size: 12px; border-color: var(--tf-console-line); }
-.usage-records :deep(th) { text-transform: none; letter-spacing: 0; font-size: 11px; font-weight: 400; color: var(--studio-muted); }
+.usage-records :deep(th) { text-transform: none; letter-spacing: 0; font-size: 11px; font-weight: 500; color: var(--studio-ink); }
 .usage-records :deep(td .text-sm) { font-size: 12px; }
+.usage-records :deep(tbody tr:nth-child(even)) { --tf-console-table-row: color-mix(in srgb, var(--usage-surface) 96%, var(--studio-ink)); background-color: var(--tf-console-table-row); }
+.usage-records :deep(tbody tr:hover) { --tf-console-table-row: var(--tf-console-table-hover); background-color: var(--tf-console-table-row); }
 .usage-records :deep(tbody tr:hover > td) { background: var(--tf-console-table-hover); }
-.usage-records :deep(.data-table-card) { border-radius: 12px; margin: 8px 12px; padding: 12px; }
+.usage-records :deep(.data-table-card) { border-radius: 12px; margin: 8px 12px; padding: 12px; box-shadow: 0 2px 8px color-mix(in srgb, var(--studio-ink) 5%, transparent); }
 .usage-toolbar { padding: 12px 16px; }
 .usage-filter-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 16px; }
 .usage-filter-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); flex: 1 1 600px; gap: 10px; min-width: 0; }
@@ -1020,7 +1022,7 @@ onUnmounted(() => {
 .usage-tabs { display: flex; gap: 20px; padding: 0 16px; border-bottom: 1px solid var(--tf-console-line); }
 .usage-tabs .tab { padding: 8px 0; font-size: 12px; color: var(--studio-muted); }
 .usage-tabs .tab-active { color: var(--tf-console-active-ink); }
-.usage-data-table :deep(.table-wrapper) { border: 0; border-radius: 0; box-shadow: none; }
+.usage-data-table :deep(.table-wrapper) { border: 0; border-top: 1px solid var(--tf-console-line); border-radius: 0; box-shadow: none; }
 .usage-data-table :deep(th), .usage-data-table :deep(td) { padding-top: 10px; padding-bottom: 10px; }
 .usage-pagination { border-color: var(--tf-console-line); background: transparent; font-size: 12px; }
 .usage-studio button:focus-visible, .usage-charts:focus-visible { outline: 2px solid var(--tf-console-active-ink); outline-offset: 2px; }
