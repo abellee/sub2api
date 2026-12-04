@@ -15,7 +15,7 @@ func TestUsageEffectRecordingIsIdempotentAndCannotChangeBilling(t *testing.T) {
 		t.Run(scenario, func(t *testing.T) {
 			db, mock, err := sqlmock.New()
 			require.NoError(t, err)
-			defer db.Close()
+			defer func() { _ = db.Close() }()
 			repo := &usageLogRepository{db: db, sql: db}
 			receipt := &service.UsageEffectWrite{UserID: 2, APIKeyID: 3, RequestID: "request", UsageEffect: service.UsageEffect{EffectID: "event/rule", EventID: "event", Kind: "points", Value: "10"}}
 			mock.ExpectBegin()
@@ -51,7 +51,7 @@ func TestUsageEffectRecordingIsIdempotentAndCannotChangeBilling(t *testing.T) {
 func TestUsageEffectsLoadOneBatchWithoutCrossRecordLeakage(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	repo := &usageLogRepository{sql: db}
 	logs := []service.UsageLog{{ID: 2}, {ID: 3}}
 	mock.ExpectQuery("SELECT usage_log_id,payload FROM usage_log_effects").WithArgs("{2,3}").
