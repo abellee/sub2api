@@ -5,6 +5,7 @@ import BaseDialog from '@/components/common/BaseDialog.vue'
 import PointsAssetPreview from './PointsAssetPreview.vue'
 import { fetchInventory, changeInventory, type InventoryPage, type InventoryItem, type InventoryChange } from '@/api/inventory'
 import { fetchManagedItems, type ManagedItem } from '@/api/pointsShop'
+import { updateUserItems } from '@/composables/useUserItems'
 import '@/styles/key-dialog.css'
 
 const props = withDefaults(defineProps<{ show: boolean; userId: number; admin?: boolean; userLabel?: string }>(), { admin: false, userLabel: '' })
@@ -14,6 +15,8 @@ const result = ref<InventoryPage | null>(null), catalog = ref<ManagedItem[]>([])
 const loading = ref(false), loadError = ref(false), catalogError = ref(false), busy = ref(false), mutationError = ref(''), success = ref('')
 const page = ref(1), grantItem = ref(0), grantQuantity = ref(1), deleteQuantity = ref(1)
 const deleting = ref<InventoryItem | null>(null)
+const selectedId = ref<number | null>(null)
+const selectedItem = computed(() => result.value?.items.find(item => item.id === selectedId.value) ?? null)
 const pending = ref<(InventoryChange & { name: string }) | null>(null)
 let revision = 0
 const title = computed(() => props.admin ? t('common.inventory.manageTitle', { user: props.userLabel || `#${props.userId}` }) : t('common.inventory.title'))
@@ -33,6 +36,8 @@ async function load(withCatalog = false) {
   const inventory = results[0], available = results[1]
   if (inventory.status === 'fulfilled') {
     result.value = inventory.value
+    updateUserItems(inventory.value.total_quantity, userID)
+    if (!inventory.value.items.some(item => item.id === selectedId.value)) selectedId.value = inventory.value.items[0]?.id ?? null
     if (!inventory.value.items.length && page.value > 1) { page.value = Math.max(1, Math.ceil(inventory.value.total / 20)); await load(false); return }
   } else { result.value = null; loadError.value = true }
   if (withCatalog && admin) {
@@ -43,7 +48,7 @@ async function load(withCatalog = false) {
   loading.value = false
 }
 watch(() => [props.show, props.userId, props.admin] as const, ([show]) => {
-  revision++; result.value = null; catalog.value = []; pending.value = null; deleting.value = null
+  revision++; result.value = null; catalog.value = []; pending.value = null; deleting.value = null; selectedId.value = null
   mutationError.value = ''; success.value = ''; grantItem.value = 0; grantQuantity.value = 1; page.value = 1
   if (show && props.userId > 0) void load(true)
 }, { immediate: true })
@@ -100,13 +105,25 @@ function close() { if (!busy.value) emit('close') }
       <p v-if="loading" role="status" class="py-10 text-center text-sm text-gray-500">{{ t('common.loading') }}</p>
       <div v-else-if="loadError" role="alert" class="space-y-3 py-8 text-center"><p>{{ t('common.pointsCatalog.loadError') }}</p><button type="button" class="btn btn-secondary" :disabled="busy || !!pending" @click="load()">{{ t('common.tryAgain') }}</button></div>
       <p v-else-if="!result?.items.length" class="py-10 text-center text-sm text-gray-500">{{ t('common.inventory.empty') }}</p>
-      <ul v-else class="space-y-3">
-        <li v-for="item in result.items" :key="item.id" class="rounded-xl border border-gray-200 bg-gray-50/70 p-4 dark:border-dark-700 dark:bg-dark-800/70" :data-item-id="item.id">
-          <div class="flex items-start gap-3"><div class="h-14 w-14 shrink-0"><PointsAssetPreview :asset="item.active_asset || item.cover_asset" /></div><div class="min-w-0 flex-1"><h4 class="break-words font-medium">{{ item.name }} <span class="ml-1 text-sm text-gray-500">×{{ item.quantity }}</span></h4><p v-if="item.description" class="mt-1 break-words text-sm text-gray-500">{{ item.description }}</p><p v-if="item.remaining_credit !== undefined" class="mt-2 text-xs text-gray-600 dark:text-gray-300">{{ t('common.inventory.credit', { remaining: item.remaining_credit, initial: item.initial_credit }) }}</p><p v-if="item.status !== 'active'" class="mt-1 text-xs text-amber-600">{{ t('common.disabled') }}</p></div><button v-if="admin" type="button" class="btn btn-secondary btn-sm shrink-0 text-red-600" :disabled="busy || !!pending" :aria-label="t('common.inventory.deleteItem', { name: item.name })" @click="deleting = item; deleteQuantity = 1">{{ t('common.delete') }}</button></div>
-          <form v-if="admin && deleting?.id === item.id && !pending" class="mt-3 space-y-3 border-t border-gray-200 pt-3 dark:border-dark-700" @submit.prevent="prepareDelete"><p class="text-xs text-gray-500">{{ t('common.inventory.deleteHint') }}</p><div class="flex items-end gap-2"><label class="min-w-0 flex-1"><span class="input-label">{{ t('common.inventory.deleteQuantity') }}</span><input v-model.number="deleteQuantity" type="number" class="input" min="1" :max="Math.min(item.quantity, 1000000)" step="1" required data-testid="delete-quantity" /></label><button type="button" class="btn btn-secondary" @click="deleting = null">{{ t('common.cancel') }}</button><button type="submit" class="btn btn-danger" :disabled="!validQuantity(deleteQuantity, Math.min(item.quantity, 1000000))">{{ t('common.delete') }}</button></div></form>
-        </li>
-      </ul>
+      <div v-else class="inventory-backpack">
+        <div class="inventory-grid" role="group" :aria-label="t('common.inventory.title')">
+          <article v-for="item in result!.items" :key="item.id" :data-item-id="item.id" class="inventory-slot" :class="{ 'is-selected': selectedId === item.id, 'is-disabled': item.status !== 'active' }">
+            <button type="button" class="inventory-slot-button" :aria-pressed="selectedId === item.id" :aria-label="`${item.name} ×${item.quantity}`" :disabled="busy || !!pending" @click="selectedId = item.id; deleting = null">
+              <div class="inventory-art"><PointsAssetPreview :asset="item.active_asset || item.cover_asset" /><strong class="inventory-quantity">×{{ item.quantity }}</strong></div>
+              <span class="inventory-name">{{ item.name }}</span>
+            </button>
+          </article>
+        </div>
+        <section v-if="selectedItem" class="inventory-details" :aria-label="selectedItem.name" data-testid="inventory-item-details">
+          <div class="flex items-start justify-between gap-3"><div class="min-w-0"><h4 class="break-words font-semibold">{{ selectedItem.name }}</h4><p v-if="selectedItem.description" class="mt-2 whitespace-pre-wrap break-words text-sm text-gray-500">{{ selectedItem.description }}</p><p v-if="selectedItem.remaining_credit !== undefined" class="mt-3 text-sm">{{ t('common.inventory.credit', { remaining: selectedItem.remaining_credit, initial: selectedItem.initial_credit }) }}</p><p v-if="selectedItem.status !== 'active'" class="mt-2 text-xs text-amber-600">{{ t('common.disabled') }}</p></div><button v-if="admin" type="button" class="btn btn-secondary btn-sm shrink-0 text-red-600" :disabled="busy || !!pending" :aria-label="t('common.inventory.deleteItem', { name: selectedItem.name })" @click="deleting = selectedItem; deleteQuantity = 1">{{ t('common.delete') }}</button></div>
+          <form v-if="admin && deleting?.id === selectedItem.id && !pending" class="mt-4 space-y-3 border-t border-gray-200 pt-3 dark:border-dark-700" @submit.prevent="prepareDelete"><p class="text-xs text-gray-500">{{ t('common.inventory.deleteHint') }}</p><div class="flex items-end gap-2"><label class="min-w-0 flex-1"><span class="input-label">{{ t('common.inventory.deleteQuantity') }}</span><input v-model.number="deleteQuantity" type="number" class="input" min="1" :max="Math.min(selectedItem.quantity, 1000000)" step="1" required data-testid="delete-quantity" /></label><button type="button" class="btn btn-secondary" @click="deleting = null">{{ t('common.cancel') }}</button><button type="submit" class="btn btn-danger" :disabled="!validQuantity(deleteQuantity, Math.min(selectedItem.quantity, 1000000))">{{ t('common.delete') }}</button></div></form>
+        </section>
+      </div>
       <div v-if="!loadError && maxPage > 1" class="flex items-center justify-center gap-4"><button type="button" class="btn btn-secondary btn-sm" :disabled="page <= 1 || loading || busy || !!pending" @click="page--; load()">{{ t('common.events.previous') }}</button><span class="text-xs">{{ page }} / {{ maxPage }}</span><button type="button" class="btn btn-secondary btn-sm" :disabled="page >= maxPage || loading || busy || !!pending" @click="page++; load()">{{ t('common.next') }}</button></div>
     </div>
   </BaseDialog>
 </template>
+
+<style scoped>
+.inventory-backpack{display:grid;gap:18px}.inventory-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:10px;align-content:start;padding:12px;border:1px solid var(--tf-console-line,#e5e7eb);border-radius:16px;background:var(--studio-haze,#f3f4f6)}.inventory-slot{min-width:0}.inventory-slot-button{display:flex;flex-direction:column;width:100%;gap:7px;border-radius:12px;text-align:center}.inventory-art{position:relative;display:block;aspect-ratio:1;width:100%;padding:12px;border:1px solid var(--tf-console-line,#d1d5db);border-radius:12px;background:var(--tf-console-surface,#fff);box-shadow:inset 0 1px 0 #ffffff26;transition:border-color .15s,box-shadow .15s}.inventory-slot-button:hover .inventory-art{border-color:var(--tf-console-active-ink,#6366f1)}.is-selected .inventory-art{border-color:var(--tf-console-active-ink,#6366f1);box-shadow:0 0 0 2px color-mix(in srgb,var(--tf-console-active-ink,#6366f1) 24%,transparent)}.inventory-slot-button:focus-visible{outline:2px solid var(--tf-console-active-ink,#6366f1);outline-offset:3px}.inventory-quantity{position:absolute;right:5px;bottom:5px;padding:1px 5px;border-radius:5px;background:#111827c4;color:white;font-size:12px;line-height:18px;font-variant-numeric:tabular-nums}.inventory-name{display:-webkit-box;overflow:hidden;-webkit-line-clamp:2;-webkit-box-orient:vertical;min-height:32px;font-size:12px;line-height:16px;overflow-wrap:anywhere}.is-disabled .inventory-art{opacity:.55}.inventory-details{padding:16px;border:1px solid var(--tf-console-line,#e5e7eb);border-radius:12px;background:var(--tf-console-surface,#fff)}
+</style>

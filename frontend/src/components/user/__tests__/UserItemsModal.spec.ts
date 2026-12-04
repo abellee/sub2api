@@ -55,12 +55,12 @@ it('requires gift confirmation, filters disabled items, validates quantity and s
 
 it('deletes only the selected quantity after confirmation', async () => {
   const wrapper = mount(UserItemsModal, { props: { show: true, userId: 2, admin: true }, global }); await flushPromises()
-  await wrapper.get('[data-item-id="7"] button').trigger('click')
+  await wrapper.get('[data-testid="inventory-item-details"] button').trigger('click')
   await wrapper.get('[data-testid="delete-quantity"]').setValue('4')
-  await wrapper.get('[data-item-id="7"] form').trigger('submit')
+  await wrapper.get('[data-testid="inventory-item-details"] form').trigger('submit')
   expect(wrapper.find('[data-testid="inventory-confirm"]').exists()).toBe(false)
   await wrapper.get('[data-testid="delete-quantity"]').setValue('2')
-  await wrapper.get('[data-item-id="7"] form').trigger('submit')
+  await wrapper.get('[data-testid="inventory-item-details"] form').trigger('submit')
   expect(api.changeInventory).not.toHaveBeenCalled()
   await wrapper.get('[data-testid="confirm-inventory"]').trigger('click'); await flushPromises()
   expect(api.changeInventory).toHaveBeenCalledWith(2, expect.objectContaining({ operation: 'delete', item_id: 7, quantity: 2 }))
@@ -93,4 +93,17 @@ it('returns directly to the last available page after inventory shrinks', async 
   await next.trigger('click'); await flushPromises()
   expect(api.fetchInventory.mock.calls.map(call => call[2])).toEqual([1, 2, 1])
   expect(wrapper.find('[data-item-id="7"]').exists()).toBe(true)
+})
+
+it('lays items out as selectable backpack slots with stack counts and one detail panel', async () => {
+  api.fetchInventory.mockResolvedValue({ ...page, items: [item, { ...item, id: 8, name: 'Second item', description: 'Second description', quantity: 2 }], total: 2, total_quantity: 5 })
+  const wrapper = mount(UserItemsModal, { props: { show: true, userId: 2 }, global }); await flushPromises()
+  expect(wrapper.findAll('.inventory-slot')).toHaveLength(2)
+  expect(wrapper.get('[data-item-id="7"] .inventory-quantity').text()).toBe('×3')
+  expect(wrapper.get('[data-item-id="7"] button').attributes('aria-pressed')).toBe('true')
+  expect(wrapper.get('[data-testid="inventory-item-details"]').text()).toContain('0.80000000')
+  await wrapper.get('[data-item-id="8"] button').trigger('click')
+  expect(wrapper.get('[data-item-id="8"] button').attributes('aria-pressed')).toBe('true')
+  expect(wrapper.get('[data-testid="inventory-item-details"]').text()).toContain('Second description')
+  expect(wrapper.get('[data-testid="inventory-item-details"]').text()).not.toContain('Discount')
 })

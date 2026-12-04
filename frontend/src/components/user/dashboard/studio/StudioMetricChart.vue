@@ -2,7 +2,7 @@
   <div class="metric-chart" :class="kind">
     <template v-if="kind === 'balance'">
       <div class="balance-detail balance-points"><span class="balance-label"><img :src="pointsIcon" alt="" />{{ t('common.points') }}</span><button type="button" class="balance-resource-button" :aria-label="`${t('common.points')}: ${pointsBalance}`" :title="t('common.points')" aria-haspopup="dialog" @click="openUserResource('points')"><strong>{{ pointsBalance }}</strong></button></div>
-      <div class="balance-detail balance-items"><span class="balance-label"><img :src="itemsIcon" alt="" />{{ t('common.items') }}</span><button type="button" class="balance-resource-button" :aria-label="`${t('common.items')}: —`" :title="t('common.items')" aria-haspopup="dialog" @click="openUserResource('items')"><strong>—</strong></button></div>
+      <div class="balance-detail balance-items"><span class="balance-label"><img :src="itemsIcon" alt="" />{{ t('common.items') }}</span><button type="button" class="balance-resource-button" :aria-label="`${t('common.items')}: ${itemsCount}`" :title="t('common.items')" aria-haspopup="dialog" @click="openUserResource('items')"><strong>{{ itemsCount }}</strong></button></div>
       <div class="balance-detail balance-concurrency"><span class="balance-label">{{ t('profile.concurrencyLimit') }}</span><strong>{{ concurrencyLimit == null ? '—' : concurrencyLimit.toLocaleString() }}</strong></div>
     </template>
     <template v-else-if="kind === 'cost'">
@@ -22,10 +22,12 @@ import { useI18n } from 'vue-i18n'
 import pointsIcon from '@/assets/icons/points-image-color.svg'
 import itemsIcon from '@/assets/icons/props-icon.svg'
 import { openUserResource } from '@/composables/userResourceEvents'
+import { useUserItems } from '@/composables/useUserItems'
 import { useUserPoints } from '@/composables/useUserPoints'
 const props = withDefaults(defineProps<{ kind: 'balance' | 'requests' | 'cost'; value: number; reference?: number; concurrencyLimit?: number | null; points?: number[]; labels?: string[]; caption?: string }>(), { reference: 0, points: () => [], labels: () => [], caption: '' })
 const { t } = useI18n()
 const { balance: pointsBalance } = useUserPoints()
+const { count: itemsCount } = useUserItems()
 const maximum = computed(() => Math.max(props.value, props.reference, 0))
 const peak = computed(() => Math.max(0, ...props.points))
 const barWidth = computed(() => Math.min(9, 240 / (props.points.length || 1) * 0.6))

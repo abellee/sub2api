@@ -15,7 +15,7 @@
       </div>
       <div class="studio-points" :inert="expanded ? undefined : true" :aria-hidden="!expanded">
         <button type="button" class="studio-resource-button" :title="t('common.points')" :aria-label="`${t('common.points')}: ${pointsBalance ?? '—'}`" aria-haspopup="dialog" @click="openUserResource('points')"><img :src="pointsIcon" alt="" aria-hidden="true" /><strong>{{ pointsBalance ?? '—' }}</strong></button>
-        <button type="button" class="studio-resource-button" :title="t('common.items')" :aria-label="`${t('common.items')}: —`" aria-haspopup="dialog" @click="openUserResource('items')"><img class="studio-items-icon" :src="itemsIcon" alt="" aria-hidden="true" /><strong>—</strong></button>
+        <button type="button" class="studio-resource-button" :title="t('common.items')" :aria-label="`${t('common.items')}: ${itemsCount}`" aria-haspopup="dialog" @click="openUserResource('items')"><img class="studio-items-icon" :src="itemsIcon" alt="" aria-hidden="true" /><strong>{{ itemsCount }}</strong></button>
       </div>
       <div class="studio-identity">
         <button ref="avatarButton" type="button" class="studio-avatar" :aria-label="expanded ? t('nav.profile') : t('common.userMenu')" :aria-expanded="expanded ? undefined : dropdownOpen" @mouseenter="!expanded && openOnHover('settings', $event)" @click="expanded ? router.push('/profile') : toggleDropdown($event)"><img v-if="avatarUrl" :src="avatarUrl" alt="" /><span v-else>{{ userInitials }}</span><i v-if="lotterySocketStatus !== 'idle'" class="studio-socket" :class="socketDotClass" role="status" :title="socketDotTitle" :aria-label="socketDotTitle"></i></button>
@@ -56,6 +56,7 @@ import { useI18n } from 'vue-i18n'
 import { CLOSE_QQ_GROUP_EVENT, OPEN_QQ_GROUP_EVENT, OPEN_USER_MENU_EVENT, PUSH_TOUR_UNLOCK_EVENT } from '@/composables/usePushNotificationTour'
 import { useLotterySocketStatus } from '@/composables/useLotterySocketStatus'
 import { OPEN_USER_RESOURCE_EVENT, openUserResource } from '@/composables/userResourceEvents'
+import { useUserItems } from '@/composables/useUserItems'
 import { useUserPoints } from '@/composables/useUserPoints'
 import { useDailyCheckIn } from '@/composables/useDailyCheckIn'
 import { useAppStore, useAuthStore, useOnboardingStore, useRemoteWidgetsStore } from '@/stores'
@@ -94,6 +95,7 @@ const qqTrigger = ref<HTMLAnchorElement | null>(null)
 const panelAnchor = ref<HTMLElement | null>(null)
 const dropdownOpen = ref(false)
 const { balance: pointsBalance } = useUserPoints()
+const { count: itemsCount } = useUserItems()
 const { status: checkInStatus } = useDailyCheckIn()
 const dropdownLocked = ref(false)
 const communityOpen = ref<'qq' | 'telegram' | null>(null)

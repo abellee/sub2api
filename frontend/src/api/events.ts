@@ -80,6 +80,9 @@ export function saveEventRule(rule: EventRule): Promise<EventRule> {
 export function disableEventRule(id: number): Promise<{ disabled: boolean }> {
   return unwrap(client.http.delete(`/v1/admin/events/rules/${id}`))
 }
+export function deleteEventRule(id: number): Promise<{ deleted: boolean }> {
+  return unwrap(client.http.post(`/v1/admin/events/rules/${id}/delete`))
+}
 export function fetchEventSettings(): Promise<EventSettings> {
   return unwrap(client.http.get('/v1/admin/events/settings'))
 }

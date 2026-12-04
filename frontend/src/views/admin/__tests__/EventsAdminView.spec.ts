@@ -5,7 +5,7 @@ import { blankEventRule, type EventRule } from '@/api/events'
 
 const api = vi.hoisted(() => ({
   fetchEventCatalog: vi.fn(), fetchEventRules: vi.fn(), fetchEventSettings: vi.fn(), fetchEventLogs: vi.fn(),
-  saveEventRule: vi.fn(), disableEventRule: vi.fn(), saveEventSettings: vi.fn(), saveEventScope: vi.fn(), fetchManagedItems: vi.fn(),
+  saveEventRule: vi.fn(), disableEventRule: vi.fn(), deleteEventRule: vi.fn(), saveEventSettings: vi.fn(), saveEventScope: vi.fn(), fetchManagedItems: vi.fn(),
   searchUsers: vi.fn(), getUserById: vi.fn(),
   showError: vi.fn(), showSuccess: vi.fn()
 }))
@@ -34,6 +34,7 @@ beforeEach(() => {
   api.saveEventScope.mockImplementation(async scope => ({ enabled: true, scope, settlement_disabled: false, pending: 0, processed: 2, failed: 0 }))
   api.getUserById.mockResolvedValue({ id: 2, email: 'user2@example.com' })
   api.searchUsers.mockResolvedValue([{ id: 2, email: 'user2@example.com' }])
+  api.deleteEventRule.mockResolvedValue({ deleted: true })
   api.fetchEventLogs.mockResolvedValue({ items: [], total: 0, page: 1, page_size: 20 })
   api.saveEventRule.mockImplementation(async (rule: EventRule) => ({ ...rule, id: rule.id || 3, total_triggered: rule.total_triggered || 0 }))
 })
@@ -41,7 +42,7 @@ beforeEach(() => {
 it('creates another independent trigger disabled by default and converts percentage precisely', async () => {
   const wrapper = render(); await flushPromises()
   expect(wrapper.findAll('article')).toHaveLength(2)
-  await wrapper.findAll('button').find(button => button.text() === 'common.events.addTrigger')!.trigger('click')
+  await wrapper.findAll('button').find(button => button.text() === 'common.events.addTrigger')!.trigger('click'); await flushPromises()
   expect((wrapper.get('form input[type="checkbox"]').element as HTMLInputElement).checked).toBe(false)
   expect(wrapper.get('form select').findAll('option').map(option => option.attributes('value'))).toEqual(['billing.completed'])
   await wrapper.get('form input[maxlength="100"]').setValue('Third trigger')
@@ -54,7 +55,7 @@ it('creates another independent trigger disabled by default and converts percent
 
 it('edits only the selected trigger and keeps the other triggers', async () => {
   const wrapper = render(); await flushPromises()
-  await wrapper.findAll('article')[1].get('button').trigger('click')
+  await wrapper.findAll('article')[1].get('button').trigger('click'); await flushPromises()
   expect((wrapper.get('form input[maxlength="100"]').element as HTMLInputElement).value).toBe('Second trigger')
   await wrapper.get('form input[maxlength="100"]').setValue('Second edited')
   await wrapper.get('form input[step="0.0001"]').setValue('100')
@@ -67,7 +68,7 @@ it('edits only the selected trigger and keeps the other triggers', async () => {
 
 it('blocks invalid probabilities and requires values for added conditions', async () => {
   const wrapper = render(); await flushPromises()
-  await wrapper.findAll('button').find(button => button.text() === 'common.events.addTrigger')!.trigger('click')
+  await wrapper.findAll('button').find(button => button.text() === 'common.events.addTrigger')!.trigger('click'); await flushPromises()
   await wrapper.get('form input[maxlength="100"]').setValue('Conditional')
   for (const invalid of ['-1', '100.1']) {
     await wrapper.get('form input[step="0.0001"]').setValue(invalid)
@@ -160,4 +161,43 @@ it('requires one owned credit item for the current user and locks those fields',
   expect(wrapper.text()).toContain('common.events.creditRuleHint')
   await wrapper.get('form').trigger('submit'); await flushPromises()
   expect(api.saveEventRule).toHaveBeenCalledWith(expect.objectContaining({ recipient: 'user', action: expect.objectContaining({ item_id: 7, quantity: 1, consume_item: true }) }))
+})
+
+it('deletes only after confirmation, keeps the trigger on failure and removes it on success', async () => {
+  const wrapper = render(); await flushPromises()
+  await wrapper.findAll('article')[0].findAll('button').find(button => button.text() === 'common.delete')!.trigger('click')
+  expect(api.deleteEventRule).not.toHaveBeenCalled()
+  api.deleteEventRule.mockRejectedValueOnce(new Error('delete failed'))
+  await wrapper.get('[data-testid="confirm-delete-trigger"]').trigger('click'); await flushPromises()
+  expect(wrapper.findAll('article')).toHaveLength(2)
+  expect(api.showError).toHaveBeenCalledWith('delete failed')
+  await wrapper.get('[data-testid="confirm-delete-trigger"]').trigger('click'); await flushPromises()
+  expect(api.deleteEventRule).toHaveBeenLastCalledWith(1)
+  expect(wrapper.findAll('article')).toHaveLength(1)
+  expect(wrapper.text()).toContain('Second trigger')
+})
+
+it('lists existing items with unavailable reasons instead of hiding them, and reloads when opened', async () => {
+  api.fetchManagedItems.mockResolvedValue([
+    { id: 7, name: 'Credit item', status: 'active', effect: { kind: 'usage_credit' } },
+    { id: 8, name: 'Unconfigured item', status: 'active' },
+    { id: 9, name: 'Disabled item', status: 'disabled', effect: { kind: 'grant_points' } }
+  ])
+  api.fetchEventCatalog.mockResolvedValue([
+    { code: 'user.logged_in', name: 'Login', group: 'User', status: 'active', fields: [] },
+    { code: 'billing.completed', name: 'Billing', group: 'Billing', status: 'active', fields: [] }
+  ])
+  const wrapper = render(); await flushPromises()
+  await wrapper.findAll('button').find(button => button.text() === 'common.events.addTrigger')!.trigger('click'); await flushPromises()
+  expect(api.fetchManagedItems).toHaveBeenCalledTimes(2)
+  await wrapper.get('form select').setValue('user.logged_in')
+  await wrapper.get('form select:has(option[value="item_effect"])').setValue('item_effect')
+  const itemSelect = wrapper.get('form select:has(option[value="7"])')
+  expect(itemSelect.text()).toContain('Credit item')
+  expect(itemSelect.text()).toContain('common.events.creditEventOnly')
+  expect(itemSelect.get('option[value="7"]').attributes('disabled')).toBeDefined()
+  expect(itemSelect.get('option[value="8"]').text()).toContain('common.events.noEffect')
+  expect(itemSelect.get('option[value="9"]').attributes('disabled')).toBeDefined()
+  await wrapper.get('form select').setValue('billing.completed')
+  expect(itemSelect.get('option[value="7"]').attributes('disabled')).toBeUndefined()
 })

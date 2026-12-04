@@ -4,6 +4,7 @@ import { defineComponent, ref } from 'vue'
 import StudioAccountMenu from '../StudioAccountMenu.vue'
 import StudioMetricChart from '../StudioMetricChart.vue'
 import UserPointsHost from '@/components/user/UserPointsHost.vue'
+import { setUserItemsIdentity, updateUserItems } from '@/composables/useUserItems'
 
 const mocks = vi.hoisted(() => ({ balance: 286.5, simpleMode: false, logout: vi.fn(), push: vi.fn(), copy: vi.fn(), feature: vi.fn(() => false), mobile: vi.fn(), replay: vi.fn(), setTheme: vi.fn(), info: vi.fn() }))
 vi.mock('@/components/user/PointsModal.vue', () => ({ default: { props: ['show', 'userId'], emits: ['close', 'loaded'], template: '<div v-if="show" class="points-modal-stub"><button @click="$emit(\'close\')">close</button></div>' } }))
@@ -23,6 +24,7 @@ vi.mock('@/stores', () => ({
   useOnboardingStore: () => ({ replay: mocks.replay }),
   useRemoteWidgetsStore: () => ({ headerConfig: ref({ qq: { groupName: 'QQ', groupNumber: '123', qrUrl: '/qq.png' }, telegram: { groupName: 'Telegram', link: 'https://t.me/demo', qrUrl: '/tg.png' } }) })
 }))
+vi.mock('@/api/inventory', () => ({ fetchInventory: vi.fn().mockResolvedValue({ total_quantity: 0 }) }))
 vi.mock('@/composables/useLotterySocketStatus', () => ({ useLotterySocketStatus: () => ({ status: ref('idle') }) }))
 vi.mock('@/composables/useTheme', () => ({ useTheme: () => ({ isDark: ref(false), setTheme: mocks.setTheme }) }))
 vi.mock('@/composables/useClipboard', () => ({ useClipboard: () => ({ copyToClipboard: mocks.copy }) }))
@@ -42,7 +44,7 @@ function render(expanded = true) {
   return wrapper
 }
 beforeEach(() => { vi.clearAllMocks(); mocks.balance = 286.5; mocks.simpleMode = false; window.matchMedia = vi.fn().mockReturnValue({ matches: false }) })
-afterEach(() => { wrappers.forEach(wrapper => wrapper.unmount()); wrappers.length = 0 })
+afterEach(() => { wrappers.forEach(wrapper => wrapper.unmount()); wrappers.length = 0; setUserItemsIdentity(null) })
 describe('StudioAccountMenu', () => {
   it('opens the shared points dialog from the daily check-in entrance', async () => {
     const wrapper = render()
@@ -259,4 +261,18 @@ describe('StudioAccountMenu', () => {
     expect(mocks.push).toHaveBeenCalledWith('/login')
     errorLog.mockRestore()
   })
+})
+
+it('shows the same item total below the icons in the dashboard and account menu', async () => {
+  setUserItemsIdentity(2)
+  updateUserItems(15, 2)
+  const sidebar = render()
+  const card = mount(StudioMetricChart, { props: { kind: 'balance', value: 75 } })
+  wrappers.push(card)
+  expect(sidebar.findAll('.studio-resource-button')[1].get('strong').text()).toBe('15')
+  expect(card.get('.balance-items strong').text()).toBe('15')
+  updateUserItems(0, 2)
+  await sidebar.vm.$nextTick()
+  expect(sidebar.findAll('.studio-resource-button')[1].get('strong').text()).toBe('0')
+  expect(card.get('.balance-items strong').text()).toBe('0')
 })

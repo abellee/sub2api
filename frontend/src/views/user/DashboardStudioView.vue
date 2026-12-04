@@ -94,6 +94,7 @@ import DashboardStudioLayout from '@/components/user/dashboard/studio/DashboardS
 import StudioFilters from '@/components/user/dashboard/studio/StudioFilters.vue'
 import StudioRollingBalance from '@/components/user/dashboard/studio/StudioRollingBalance.vue'
 import StudioMetricChart from '@/components/user/dashboard/studio/StudioMetricChart.vue'
+import { refreshUserItems } from '@/composables/useUserItems'
 import { refreshUserPoints } from '@/composables/useUserPoints'
 import Icon from '@/components/icons/Icon.vue'
 import Skeleton from '@/components/common/Skeleton.vue'
@@ -205,7 +206,7 @@ async function loadRequestTrend() {
     if (version === requestVersion) { liveRequestTrend.value = null; requestError.value = true }
   }
 }
-function refreshAll() { void loadStats(); void loadCharts(); void loadRequestTrend(); void refreshUserPoints(true) }
+function refreshAll() { void loadStats(); void loadCharts(); void loadRequestTrend(); void refreshUserPoints(true); void refreshUserItems(true) }
 onMounted(async () => {
   if (previewRequested) {
     previewFactory.value = (await import('@/components/user/dashboard/studio/studioPreview')).createStudioPreview

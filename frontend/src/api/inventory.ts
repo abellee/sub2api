@@ -25,8 +25,8 @@ export interface InventoryChange {
   operation: 'grant' | 'delete'
 }
 const client = createDefaultLotteryClient()
-export function fetchInventory(userID: number, admin: boolean, page = 1): Promise<InventoryPage> {
-  return unwrap(client.http.get(admin ? `/v1/admin/users/${userID}/items` : '/v1/me/items', { params: { page, page_size: 20 } }))
+export function fetchInventory(userID: number, admin: boolean, page = 1, pageSize = 20): Promise<InventoryPage> {
+  return unwrap(client.http.get(admin ? `/v1/admin/users/${userID}/items` : '/v1/me/items', { params: { page, page_size: pageSize } }))
 }
 export function changeInventory(userID: number, change: InventoryChange): Promise<{ applied: boolean }> {
   return unwrap(client.http.post(`/v1/admin/users/${userID}/items`, change))

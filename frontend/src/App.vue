@@ -16,6 +16,7 @@ import { updateFavicon } from '@/utils/branding'
 import { FeatureFlags, isFeatureFlagEnabled } from '@/utils/featureFlags'
 import { resolveSiteBillingMode } from '@/utils/siteBillingMode'
 import { startMenuStatusPolling, stopMenuStatusPolling } from '@/composables/useMenuStatus'
+import { refreshUserItems, setUserItemsIdentity } from '@/composables/useUserItems'
 import { refreshUserPoints, setUserPointsIdentity } from '@/composables/useUserPoints'
 import { refreshDailyCheckIn, setDailyCheckInIdentity } from '@/composables/useDailyCheckIn'
 
@@ -31,7 +32,7 @@ const USER_REFRESH_MIN_INTERVAL_MS = 5000
 let lastUserRefreshAt = 0
 let userRefreshInFlight: Promise<unknown> | null = null
 
-watch(() => authStore.isAuthenticated ? authStore.user?.id ?? null : null, setUserPointsIdentity, { immediate: true, flush: 'sync' })
+watch(() => authStore.isAuthenticated ? authStore.user?.id ?? null : null, id => { setUserPointsIdentity(id); setUserItemsIdentity(id) }, { immediate: true, flush: 'sync' })
 watch(() => authStore.isAuthenticated ? authStore.user?.id ?? null : null, setDailyCheckInIdentity, { immediate: true, flush: 'sync' })
 
 function updateDocumentTitle() {
@@ -76,6 +77,7 @@ function onVisibilityChange() {
   if (document.visibilityState === 'visible' && authStore.isAuthenticated) {
     announcementStore.fetchAnnouncements()
     void refreshUserPoints()
+    void refreshUserItems()
     void refreshDailyCheckIn()
   }
 }
@@ -87,6 +89,7 @@ function refreshCurrentUserAfterNavigation() {
   if (now - lastUserRefreshAt < USER_REFRESH_MIN_INTERVAL_MS) return
   lastUserRefreshAt = now
   void refreshUserPoints()
+  void refreshUserItems()
 
   userRefreshInFlight = authStore.refreshUser()
     .catch((error) => {
@@ -171,6 +174,7 @@ const removeRouteAfterEach = router.afterEach(() => {
 
 onBeforeUnmount(() => {
   setUserPointsIdentity(null)
+  setUserItemsIdentity(null)
   setDailyCheckInIdentity(null)
   stopMenuStatusPolling()
   removeRouteAfterEach()

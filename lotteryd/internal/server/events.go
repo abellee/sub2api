@@ -15,6 +15,7 @@ func (s *Server) registerEvents(mux *http.ServeMux) {
 	mux.Handle("POST /v1/admin/events/rules", s.requireAdmin(s.handleSaveEventRule))
 	mux.Handle("PUT /v1/admin/events/rules/{id}", s.requireAdmin(s.handleSaveEventRule))
 	mux.Handle("DELETE /v1/admin/events/rules/{id}", s.requireAdmin(s.handleDisableEventRule))
+	mux.Handle("POST /v1/admin/events/rules/{id}/delete", s.requireAdmin(s.handleDeleteEventRule))
 	mux.Handle("GET /v1/admin/events/logs", s.requireAdmin(s.handleEventLogs))
 	mux.Handle("GET /v1/admin/events/executions", s.requireAdmin(s.handleEventLogs))
 	mux.Handle("GET /v1/admin/events/settings", s.requireAdmin(s.handleEventSettings))
@@ -78,6 +79,18 @@ func (s *Server) handleDisableEventRule(w http.ResponseWriter, r *http.Request, 
 	}
 	ok(w, map[string]bool{"disabled": true})
 }
+func (s *Server) handleDeleteEventRule(w http.ResponseWriter, r *http.Request, _ *Claims) {
+	id, valid := shopPathID(w, r)
+	if !valid {
+		return
+	}
+	if err := s.App.Store.DeleteEventRule(r.Context(), id); err != nil {
+		eventError(w, err)
+		return
+	}
+	ok(w, map[string]bool{"deleted": true})
+}
+
 func (s *Server) handleEventLogs(w http.ResponseWriter, r *http.Request, _ *Claims) {
 	w.Header().Set("Cache-Control", "no-store")
 	page, _ := strconv.Atoi(r.URL.Query().Get("page"))

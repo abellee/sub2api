@@ -6,7 +6,7 @@ import BaseDialog from '@/components/common/BaseDialog.vue'
 import UserSelector from './settings/OpenAIFastPolicyUserSelector.vue'
 import { useAppStore } from '@/stores'
 import {
-  blankEventRule, disableEventRule, fetchEventCatalog, fetchEventLogs, fetchEventRules,
+  blankEventRule, deleteEventRule, disableEventRule, fetchEventCatalog, fetchEventLogs, fetchEventRules,
   fetchEventSettings, saveEventRule, saveEventSettings, saveEventScope,
   type EventDefinition, type EventLog, type EventRule, type EventSettings, type EventCondition, type EventScope
 } from '@/api/events'
@@ -23,6 +23,8 @@ const scopeForm = ref<EventScope>({ mode: 'all', user_ids: [] })
 const loading = ref(false), loadFailed = ref(false), saving = ref(false), settingsBusy = ref(false)
 const query = ref(''), group = ref(''), selectedEvent = ref('')
 const tab = ref<'rules' | 'executions' | 'events'>('rules')
+const deleteTarget = ref<EventRule | null>(null)
+const itemsLoading = ref(false), itemsFailed = ref(false)
 const dialog = ref(false), detail = ref<EventLog | null>(null), disableTarget = ref<EventRule | null>(null)
 const form = reactive<EventRule>(blankEventRule())
 const probability = ref(100)
@@ -37,7 +39,15 @@ const visibleEvents = computed(() => catalog.value.filter(event =>
   (!query.value.trim() || `${event.name} ${event.code}`.toLowerCase().includes(query.value.trim().toLowerCase()))))
 const activeEvents = computed(() => catalog.value.filter(event => event.status === 'active'))
 const selectedDefinition = computed(() => catalog.value.find(event => event.code === form.event_type))
-const availableItems = computed(() => form.action.kind === 'item_effect' ? items.value.filter(item => item.effect && item.effect.kind !== 'none' && (item.effect.kind !== 'usage_credit' || form.event_type === 'billing.completed')) : items.value)
+function itemUnavailableReason(item: ManagedItem): string {
+  if (item.status && item.status !== 'active') return t('common.disabled')
+  if (form.action.kind === 'item_effect') {
+    if (!item.effect || item.effect.kind === 'none') return t('common.events.noEffect')
+    if (item.effect.kind === 'usage_credit' && form.event_type !== 'billing.completed') return t('common.events.creditEventOnly')
+  }
+  return ''
+}
+const availableItems = computed(() => items.value.filter(item => !itemUnavailableReason(item)))
 const creditItem = computed(() => form.action.kind === 'item_effect' && items.value.find(item => item.id === form.action.item_id)?.effect?.kind === 'usage_credit')
 watch(creditItem, value => { if (value) { form.action.quantity = 1; form.action.consume_item = true; form.recipient = 'user' } })
 const maxLogPage = computed(() => Math.max(1, Math.ceil(logTotal.value / 20)))
@@ -45,6 +55,7 @@ const operators: EventCondition['operator'][] = ['eq', 'ne', 'in', 'contains', '
 const statuses = computed(() => tab.value === 'events' ? ['pending', 'processed', 'failed'] : ['pending', 'applied', 'not_matched', 'missed', 'limited', 'skipped', 'failed'])
 const safeInteger = (value: number, min = 0, max = 1_000_000_000_000) => Number.isSafeInteger(value) && value >= min && value <= max
 const valid = computed(() => {
+  if (itemsLoading.value || itemsFailed.value) return false
   if (!form.name.trim() || !selectedDefinition.value || selectedDefinition.value.status !== 'active') return false
   if (!Number.isFinite(probability.value) || probability.value < 0 || probability.value > 100) return false
   if (![form.user_limit, form.daily_limit, form.total_limit].every(value => safeInteger(value)) || !safeInteger(form.cooldown_seconds, 0, 315360000) || !safeInteger(form.every_n, 1)) return false
@@ -87,7 +98,27 @@ function edit(rule?: EventRule, eventType = '') {
   probability.value = form.probability / 10_000
   startsAt.value = localDate(form.starts_at); endsAt.value = localDate(form.ends_at)
   dialog.value = true
+  void reloadItems()
 }
+async function reloadItems() {
+  if (itemsLoading.value) return
+  itemsLoading.value = true; itemsFailed.value = false
+  try { items.value = await fetchManagedItems() }
+  catch (error) { itemsFailed.value = true; app.showError(message(error)) }
+  finally { itemsLoading.value = false }
+}
+async function removeTrigger() {
+  if (!deleteTarget.value || saving.value) return
+  const id = deleteTarget.value.id
+  saving.value = true
+  try {
+    await deleteEventRule(id)
+    rules.value = rules.value.filter(rule => rule.id !== id)
+    deleteTarget.value = null; app.showSuccess(t('common.deleted'))
+  } catch (error) { app.showError(message(error)) }
+  finally { saving.value = false }
+}
+
 function changeEvent() { form.conditions = [] }
 function changeAction() { form.action.item_id = 0; form.action.consume_item = false }
 function addCondition() { if (form.conditions.length < 12) form.conditions.push({ field: selectedDefinition.value?.fields[0] || 'user_id', operator: 'eq', value: '' }) }
@@ -194,7 +225,7 @@ onMounted(load)
             <p v-if="!rulesFor(event.code).length" class="p-4 text-sm text-gray-400">{{ event.status === 'reserved' ? t('common.events.reservedHint') : t('common.events.noTriggers') }}</p>
             <article v-for="rule in rulesFor(event.code)" :key="rule.id" class="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 p-4 last:border-0 dark:border-dark-700">
               <div class="min-w-0 flex-1"><div class="flex flex-wrap items-center gap-2"><h3 class="break-words font-medium">{{ rule.name }}</h3><span class="rounded-full px-2 py-0.5 text-xs" :class="rule.enabled ? 'bg-green-50 text-green-700 dark:bg-green-950 dark:text-green-300' : 'bg-gray-100 text-gray-500 dark:bg-dark-700'">{{ rule.enabled ? t('common.enabled') : t('common.disabled') }}</span></div><p class="mt-1 text-sm text-gray-500">{{ rewardLabel(rule) }} · {{ t('common.events.probabilitySummary', { probability: rule.probability / 10_000 }) }}</p><p class="mt-1 text-xs text-gray-500">{{ t('common.events.limitSummary', { user: rule.user_limit || '∞', daily: rule.daily_limit || '∞', total: rule.total_limit || '∞', count: rule.total_triggered }) }}</p></div>
-              <div class="flex gap-2"><button class="btn btn-secondary btn-sm" @click="edit(rule)">{{ t('common.edit') }}</button><button v-if="rule.enabled" class="btn btn-secondary btn-sm" @click="disableTarget = rule">{{ t('common.events.disable') }}</button></div>
+              <div class="flex gap-2"><button class="btn btn-secondary btn-sm" :disabled="saving" @click="edit(rule)">{{ t('common.edit') }}</button><button v-if="rule.enabled" class="btn btn-secondary btn-sm" @click="disableTarget = rule">{{ t('common.events.disable') }}</button><button class="btn btn-secondary btn-sm text-red-600" :disabled="saving" @click="deleteTarget = rule">{{ t('common.delete') }}</button></div>
             </article>
           </section>
         </template>
@@ -227,7 +258,7 @@ onMounted(load)
           <label class="flex items-center gap-2 text-sm"><input v-model="form.enabled" type="checkbox" :disabled="saving" />{{ t('common.events.enableTrigger') }}</label>
           <div class="grid gap-4 sm:grid-cols-2"><label><span class="input-label">{{ t('common.events.probability') }}</span><input v-model.number="probability" class="input" type="number" min="0" max="100" step="0.0001" required :disabled="saving" /></label><label><span class="input-label">{{ t('common.events.recipient') }}</span><select v-model="form.recipient" class="input" :disabled="saving || creditItem"><option v-for="recipient in ['user', 'inviter', 'invitee', 'actor']" :key="recipient" :value="recipient">{{ t('common.events.recipients.' + recipient) }}</option></select></label></div>
           <p class="text-xs text-gray-500">{{ t('common.events.recipientHint') }}</p>
-          <div class="rounded-xl border border-gray-200 p-4 dark:border-dark-700"><label><span class="input-label">{{ t('common.events.reward') }}</span><select v-model="form.action.kind" class="input" :disabled="saving" @change="changeAction"><option value="grant_points">{{ t('common.events.actions.grant_points') }}</option><option value="grant_item">{{ t('common.events.actions.grant_item') }}</option><option value="item_effect">{{ t('common.events.actions.item_effect') }}</option></select></label><label v-if="form.action.kind === 'grant_points'" class="mt-4 block"><span class="input-label">{{ t('common.events.points') }}</span><input v-model.number="form.action.points" class="input" type="number" min="1" max="1000000000000" step="1" required :disabled="saving" /></label><template v-else><div class="mt-4 grid gap-4 sm:grid-cols-2"><label><span class="input-label">{{ t('common.events.item') }}</span><select v-model.number="form.action.item_id" class="input" required :disabled="saving"><option :value="0" disabled>{{ t('common.pointsCatalog.selectItem') }}</option><option v-for="item in availableItems" :key="item.id" :value="item.id">{{ item.name }}</option></select></label><label><span class="input-label">{{ t('common.events.quantity') }}</span><input v-model.number="form.action.quantity" class="input" type="number" min="1" max="1000000" step="1" required :disabled="saving || creditItem" /></label></div><template v-if="form.action.kind === 'item_effect'"><label class="mt-3 flex items-center gap-2 text-sm"><input v-model="form.action.consume_item" type="checkbox" :disabled="saving || creditItem" />{{ t('common.events.consumeItem') }}</label><p class="mt-2 text-xs text-gray-500">{{ t(creditItem ? 'common.events.creditRuleHint' : 'common.events.itemEffectHint') }}</p></template></template></div>
+          <div class="rounded-xl border border-gray-200 p-4 dark:border-dark-700"><label><span class="input-label">{{ t('common.events.reward') }}</span><select v-model="form.action.kind" class="input" :disabled="saving" @change="changeAction"><option value="grant_points">{{ t('common.events.actions.grant_points') }}</option><option value="grant_item">{{ t('common.events.actions.grant_item') }}</option><option value="item_effect">{{ t('common.events.actions.item_effect') }}</option></select></label><label v-if="form.action.kind === 'grant_points'" class="mt-4 block"><span class="input-label">{{ t('common.events.points') }}</span><input v-model.number="form.action.points" class="input" type="number" min="1" max="1000000000000" step="1" required :disabled="saving" /></label><template v-else><div class="mt-4 grid gap-4 sm:grid-cols-2"><label><span class="input-label">{{ t('common.events.item') }}</span><select v-model.number="form.action.item_id" class="input" required :disabled="saving || itemsLoading || itemsFailed"><option :value="0" disabled>{{ t('common.pointsCatalog.selectItem') }}</option><option v-for="item in items" :key="item.id" :value="item.id" :disabled="!!itemUnavailableReason(item)">{{ item.name }}{{ itemUnavailableReason(item) ? ` · ${itemUnavailableReason(item)}` : '' }}</option></select><p v-if="itemsLoading" role="status" class="mt-2 text-xs text-gray-500">{{ t('common.loading') }}</p><div v-else-if="itemsFailed" role="alert" class="mt-2 text-xs"><p>{{ t('common.events.loadError') }}</p><button type="button" class="btn btn-secondary btn-sm mt-1" @click="reloadItems">{{ t('common.tryAgain') }}</button></div><p v-else-if="!items.length" class="mt-2 text-xs text-gray-500">{{ t('common.pointsCatalog.noItems') }}</p></label><label><span class="input-label">{{ t('common.events.quantity') }}</span><input v-model.number="form.action.quantity" class="input" type="number" min="1" max="1000000" step="1" required :disabled="saving || creditItem" /></label></div><template v-if="form.action.kind === 'item_effect'"><label class="mt-3 flex items-center gap-2 text-sm"><input v-model="form.action.consume_item" type="checkbox" :disabled="saving || creditItem" />{{ t('common.events.consumeItem') }}</label><p class="mt-2 text-xs text-gray-500">{{ t(creditItem ? 'common.events.creditRuleHint' : 'common.events.itemEffectHint') }}</p></template></template></div>
           <div><div class="mb-2 flex items-center justify-between gap-2"><h3 class="font-medium">{{ t('common.events.conditions') }}</h3><button class="btn btn-secondary btn-sm" type="button" :disabled="saving || form.conditions.length >= 12" @click="addCondition">{{ t('common.events.addCondition') }}</button></div><p class="mb-3 text-xs text-gray-500">{{ t('common.events.conditionsHint') }}</p><div v-for="(condition, index) in form.conditions" :key="index" class="mb-2 grid grid-cols-[1fr_1fr_auto] gap-2 sm:grid-cols-[1fr_1fr_1fr_auto]"><select v-model="condition.field" class="input" :aria-label="t('common.events.field')" :disabled="saving"><option v-for="field in selectedDefinition?.fields || []" :key="field" :value="field">{{ fieldLabel(field) }}</option></select><select v-model="condition.operator" class="input" :aria-label="t('common.events.operator')" :disabled="saving"><option v-for="operator in operators" :key="operator" :value="operator">{{ t('common.events.operators.' + operator) }}</option></select><input v-model="condition.value" class="input col-span-2 sm:col-span-1" maxlength="1024" required :aria-label="t('common.events.value')" :disabled="saving" /><button class="btn btn-secondary col-start-3 row-start-1 sm:col-start-auto sm:row-start-auto" type="button" :aria-label="t('common.events.removeCondition')" :disabled="saving" @click="form.conditions.splice(index, 1)">×</button></div></div>
           <div><h3 class="mb-2 font-medium">{{ t('common.events.limits') }}</h3><p class="mb-3 text-xs text-gray-500">{{ t('common.events.limitsHint') }}</p><div class="grid gap-4 sm:grid-cols-2"><label v-for="field in (['user_limit', 'daily_limit', 'total_limit', 'cooldown_seconds', 'every_n'] as const)" :key="field"><span class="input-label">{{ t('common.events.limitsLabels.' + field) }}</span><input v-model.number="form[field]" class="input" type="number" :min="field === 'every_n' ? 1 : 0" :max="field === 'cooldown_seconds' ? 315360000 : 1000000000000" step="1" required :disabled="saving" /></label></div></div>
           <div class="grid gap-4 sm:grid-cols-2"><label><span class="input-label">{{ t('common.events.startsAt') }}</span><input v-model="startsAt" class="input" type="datetime-local" :disabled="saving" /></label><label><span class="input-label">{{ t('common.events.endsAt') }}</span><input v-model="endsAt" class="input" type="datetime-local" :disabled="saving" /></label></div>
@@ -235,6 +266,10 @@ onMounted(load)
         </form>
       </BaseDialog>
       <BaseDialog :show="!!disableTarget" :title="t('common.events.disable')" width="narrow" :close-on-escape="!saving" @close="!saving && (disableTarget = null)"><p>{{ t('common.events.disableConfirm', { name: disableTarget?.name }) }}</p><div class="mt-5 flex justify-end gap-3"><button class="btn btn-secondary" :disabled="saving" @click="disableTarget = null">{{ t('common.cancel') }}</button><button class="btn btn-primary" :disabled="saving" @click="disable">{{ t('common.confirm') }}</button></div></BaseDialog>
+      <BaseDialog :show="!!deleteTarget" :title="t('common.events.deleteTrigger')" :close-on-escape="!saving" @close="!saving && (deleteTarget = null)">
+        <p>{{ t('common.events.deleteConfirm', { name: deleteTarget?.name }) }}</p>
+        <div class="mt-5 flex justify-end gap-3"><button class="btn btn-secondary" :disabled="saving" @click="deleteTarget = null">{{ t('common.cancel') }}</button><button class="btn btn-danger" :disabled="saving" data-testid="confirm-delete-trigger" @click="removeTrigger">{{ saving ? t('common.saving') : t('common.delete') }}</button></div>
+      </BaseDialog>
       <BaseDialog :show="!!detail" :title="t('common.events.details')" width="medium-wide" @close="detail = null"><dl v-if="detail" class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-5 gap-y-3 text-sm"><dt class="text-gray-500">{{ t('common.events.event') }}</dt><dd>{{ eventLabel(detail.event_type) }}</dd><dt class="text-gray-500">{{ t('common.events.user') }}</dt><dd>{{ detail.user_id || '—' }}</dd><dt class="text-gray-500">{{ t('common.status') }}</dt><dd>{{ statusLabel(detail.status) }}</dd><dt v-if="detail.rule_name" class="text-gray-500">{{ t('common.events.trigger') }}</dt><dd v-if="detail.rule_name">{{ detail.rule_name }}</dd><dt v-if="detail.reason || detail.last_error" class="text-gray-500">{{ t('common.events.reason') }}</dt><dd v-if="detail.reason || detail.last_error" class="break-words">{{ detail.reason || detail.last_error }}</dd><dt v-if="detail.amount" class="text-gray-500">{{ t('common.events.reward') }}</dt><dd v-if="detail.amount">{{ detail.amount }}<span v-if="detail.item_id"> · #{{ detail.item_id }}</span></dd><template v-for="(value, field) in detail.payload?.data || {}" :key="field"><dt class="break-words text-gray-500">{{ fieldLabel(String(field)) }}</dt><dd class="whitespace-pre-wrap break-all">{{ value }}</dd></template></dl></BaseDialog>
     </div>
   </AppLayout>
