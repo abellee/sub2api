@@ -63,6 +63,27 @@ func TestEventCatalogIsAvailableToAdministratorWithoutRewardExecution(t *testing
 	}
 }
 
+func TestEventRuleMultipleEventsAndActionsRoundTripAndValidateEveryEntry(t *testing.T) {
+	e := newTestEnv(t)
+	defer e.srv.Close()
+	token := signJWT(e.secret, 2, "admin")
+	body := map[string]any{"name": "multi", "enabled": true, "event_types": []string{"announcement.read", "user.logged_in"}, "recipient": "user", "every_n": 1,
+		"actions": []map[string]any{{"kind": "grant_points", "points": 10, "probability": 123456}, {"kind": "grant_points", "points": 20, "probability": 1000000}},
+	}
+	data := mustJSON(t, e.req(t, "POST", "/v1/admin/events/rules", token, body))
+	require.Equal(t, []any{"announcement.read", "user.logged_in"}, data["event_types"])
+	require.Len(t, data["actions"], 2)
+	require.EqualValues(t, 123456, data["actions"].([]any)[0].(map[string]any)["probability"])
+	listed := mustJSON(t, e.req(t, "GET", "/v1/admin/events/rules", token, nil))
+	require.Len(t, listed["items"], 1)
+	for _, bad := range []any{[]map[string]any{}, []map[string]any{{"kind": "grant_points", "points": 1, "probability": 1000000}, {"kind": "grant_points", "points": 0, "probability": 1000000}}} {
+		body["actions"] = bad
+		resp := e.req(t, "POST", "/v1/admin/events/rules", token, body)
+		require.Equal(t, 400, resp.StatusCode)
+		resp.Body.Close()
+	}
+}
+
 func TestEventScopeSettingsDoNotChangeRewardSwitch(t *testing.T) {
 	e := newTestEnv(t)
 	defer e.srv.Close()

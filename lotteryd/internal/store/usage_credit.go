@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS usage_credit_jobs (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS usage_credit_jobs_event_rule ON usage_credit_jobs(event_id,rule_id);
 CREATE INDEX IF NOT EXISTS usage_credit_jobs_pending ON usage_credit_jobs(available_at) WHERE status='pending';
+ALTER TABLE usage_credit_jobs ADD COLUMN IF NOT EXISTS action_index INTEGER NOT NULL DEFAULT 0;
 `
 
 func isCreditRule(r EventRule) bool {
@@ -53,7 +54,7 @@ func hasCreditRules(rules []EventRule) bool {
 // Rank by available cap; conditions, probability and limits are still evaluated by applyEventRule.
 func (s *Store) rankCreditRules(ctx context.Context, tx *sql.Tx, e events.Event, rules []EventRule) error {
 	charge, _ := usageCreditCharge(e)
-	caps := map[int64]int64{}
+	caps := map[[2]int64]int64{}
 	for _, r := range rules {
 		if !isCreditRule(r) {
 			continue
@@ -63,11 +64,11 @@ func (s *Store) rankCreditRules(ctx context.Context, tx *sql.Tx, e events.Event,
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		caps[r.ID] = min(remaining, charge)
+		caps[[2]int64{r.ID, int64(r.ActionIndex)}] = min(remaining, charge)
 	}
 	sort.SliceStable(rules, func(i, j int) bool {
 		if isCreditRule(rules[i]) && isCreditRule(rules[j]) {
-			return caps[rules[i].ID] > caps[rules[j].ID]
+			return caps[[2]int64{rules[i].ID, int64(rules[i].ActionIndex)}] > caps[[2]int64{rules[j].ID, int64(rules[j].ActionIndex)}]
 		}
 		return isCreditRule(rules[i]) && !isCreditRule(rules[j])
 	})
@@ -144,7 +145,7 @@ func (s *Store) reserveUsageCredit(ctx context.Context, tx *sql.Tx, e events.Eve
 	sum := sha256.Sum256([]byte(fmt.Sprintf("%d/%d/%s", uid, keyID, requestID)))
 	request := effects.CreditRequest{EffectID: "usage-credit/" + hex.EncodeToString(sum[:]), EventID: e.ID, UserID: uid, APIKeyID: keyID, RequestID: requestID, ItemID: r.Action.ItemID, Amount: effects.Money(amount), RemainingCredit: effects.Money(remaining)}
 	payload, _ := json.Marshal(request)
-	_, err = tx.ExecContext(ctx, `INSERT INTO usage_credit_jobs(effect_id,event_id,rule_id,user_id,api_key_id,request_id,payload) VALUES($1,$2,$3,$4,$5,$6,$7)`, request.EffectID, e.ID, r.ID, uid, keyID, requestID, payload)
+	_, err = tx.ExecContext(ctx, `INSERT INTO usage_credit_jobs(effect_id,event_id,rule_id,user_id,api_key_id,request_id,payload,action_index) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, request.EffectID, e.ID, r.ID, uid, keyID, requestID, payload, r.ActionIndex)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -196,14 +197,15 @@ func (s *Store) FinishUsageCredit(ctx context.Context, id string, applyErr error
 	}
 	var eventID string
 	var ruleID int64
-	err = tx.QueryRowContext(ctx, `UPDATE usage_credit_jobs SET status=$2,last_error=$3,available_at=NOW()+LEAST(attempts,30)*INTERVAL '2 seconds',completed_at=CASE WHEN $2='applied' THEN NOW() ELSE NULL END WHERE effect_id=$1 AND status='pending' RETURNING event_id,rule_id`, id, status, reason).Scan(&eventID, &ruleID)
+	var actionIndex int
+	err = tx.QueryRowContext(ctx, `UPDATE usage_credit_jobs SET status=$2,last_error=$3,available_at=NOW()+LEAST(attempts,30)*INTERVAL '2 seconds',completed_at=CASE WHEN $2='applied' THEN NOW() ELSE NULL END WHERE effect_id=$1 AND status='pending' RETURNING event_id,rule_id,action_index`, id, status, reason).Scan(&eventID, &ruleID, &actionIndex)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE gameplay_executions SET status=$3,reason=$4 WHERE event_id=$1 AND rule_id=$2`, eventID, ruleID, status, reason); err != nil {
+	if _, err = tx.ExecContext(ctx, `UPDATE gameplay_executions SET status=$3,reason=$4 WHERE event_id=$1 AND rule_id=$2 AND action_index=$5`, eventID, ruleID, status, reason, actionIndex); err != nil {
 		return err
 	}
 	return tx.Commit()

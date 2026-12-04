@@ -25,11 +25,13 @@ export interface EventRule {
   version: number
   name: string
   event_type: string
+  event_types?: string[]
   enabled: boolean
   probability: number
   recipient: 'user' | 'inviter' | 'invitee' | 'actor'
   conditions: EventCondition[]
   action: EventAction
+  actions?: EventRuleAction[]
   user_limit: number
   daily_limit: number
   total_limit: number
@@ -39,6 +41,9 @@ export interface EventRule {
   ends_at: string
   total_triggered: number
 }
+export interface EventRuleAction extends EventAction { probability: number }
+export const ruleEvents = (rule: EventRule) => rule.event_types ?? [rule.event_type]
+export const ruleActions = (rule: EventRule): EventRuleAction[] => rule.actions ?? [{ ...rule.action, probability: rule.probability }]
 export interface EventScope { mode: 'all' | 'users'; user_ids: number[] }
 export interface EventSettings {
   enabled: boolean
@@ -56,6 +61,7 @@ export interface EventLog {
   status: string
   rule_name?: string
   rule_version?: number
+  action_index?: number
   action?: string
   reason?: string
   amount?: string

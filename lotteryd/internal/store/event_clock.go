@@ -9,7 +9,7 @@ import (
 // Clock work is separate from requests and runs only when a matching rule exists.
 func (s *Store) EmitEventClock(ctx context.Context, now time.Time) error {
 	var ages, upcoming bool
-	if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM gameplay_rules WHERE enabled AND event_type='user.age_updated'),EXISTS(SELECT 1 FROM gameplay_rules WHERE enabled AND event_type='schedule.upcoming')`).Scan(&ages, &upcoming); err != nil {
+	if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM gameplay_rules WHERE enabled AND (event_type='user.age_updated' OR config->'event_types' ? 'user.age_updated')),EXISTS(SELECT 1 FROM gameplay_rules WHERE enabled AND (event_type='schedule.upcoming' OR config->'event_types' ? 'schedule.upcoming'))`).Scan(&ages, &upcoming); err != nil {
 		return err
 	}
 	minute := now.UTC().Format("2006-01-02T15:04")

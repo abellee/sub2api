@@ -1,10 +1,58 @@
 package store
 
 import (
+	"fmt"
 	"testing"
 
 	"lotteryd/api/events"
 )
+
+func TestMultiEventActionValidationAndIndependentStableProbability(t *testing.T) {
+	r := validUnitEventRule()
+	r.EventTypes = []string{"billing.completed", "billing.calculated"}
+	r.Actions = []EventRuleAction{{EventAction: r.Action, Probability: 500000}, {EventAction: r.Action, Probability: 500000}}
+	if err := r.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	units := r.actionRules()
+	different := false
+	for i := range 100 {
+		id := fmt.Sprint(i)
+		a, b := eventHit("test", id, units[0]), eventHit("test", id, units[1])
+		if a != b {
+			different = true
+		}
+		if b != eventHit("test", id, units[1]) {
+			t.Fatal("retry changed action probability")
+		}
+	}
+	if !different {
+		t.Fatal("actions share one probability draw")
+	}
+	for name, modify := range map[string]func(*EventRule){
+		"empty events":       func(r *EventRule) { r.EventTypes = []string{} },
+		"duplicate events":   func(r *EventRule) { r.EventTypes = []string{"billing.completed", "billing.completed"} },
+		"unknown secondary":  func(r *EventRule) { r.EventTypes[1] = "unknown" },
+		"reserved secondary": func(r *EventRule) { r.EventTypes[1] = "shield.triggered" },
+		"unknown condition field": func(r *EventRule) {
+			r.Conditions = []EventCondition{{Field: "unknown_field", Operator: "gt", Value: "0"}}
+		},
+		"empty actions":                 func(r *EventRule) { r.Actions = []EventRuleAction{} },
+		"too many actions":              func(r *EventRule) { r.Actions = make([]EventRuleAction, 13) },
+		"invalid secondary probability": func(r *EventRule) { r.Actions[1].Probability = 1000001 },
+		"invalid secondary action":      func(r *EventRule) { r.Actions[1].Points = 0 },
+	} {
+		t.Run(name, func(t *testing.T) {
+			copy := r
+			copy.EventTypes = append([]string{}, r.EventTypes...)
+			copy.Actions = append([]EventRuleAction{}, r.Actions...)
+			modify(&copy)
+			if copy.Validate() == nil {
+				t.Fatal("accepted invalid multi-action rule")
+			}
+		})
+	}
+}
 
 func validUnitEventRule() EventRule {
 	return EventRule{Name: "积分奖励", EventType: "billing.completed", Recipient: "user", Probability: 1000000, EveryN: 1, Action: EventAction{Kind: "grant_points", Points: 10}}

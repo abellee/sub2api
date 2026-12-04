@@ -43,8 +43,8 @@ it('creates another independent trigger disabled by default and converts percent
   const wrapper = render(); await flushPromises()
   expect(wrapper.findAll('article')).toHaveLength(2)
   await wrapper.findAll('button').find(button => button.text() === 'common.events.addTrigger')!.trigger('click'); await flushPromises()
-  expect((wrapper.get('form input[type="checkbox"]').element as HTMLInputElement).checked).toBe(false)
-  expect(wrapper.get('form select').findAll('option').map(option => option.attributes('value'))).toEqual(['billing.completed'])
+  expect((wrapper.get('[data-testid="trigger-enabled"]').element as HTMLInputElement).checked).toBe(false)
+  expect(wrapper.findAll('input[name="trigger-events"]').map(input => input.attributes('value'))).toEqual(['billing.completed'])
   await wrapper.get('form input[maxlength="100"]').setValue('Third trigger')
   await wrapper.get('form input[step="0.0001"]').setValue('12.3456')
   await wrapper.get('form').trigger('submit'); await flushPromises()
@@ -191,7 +191,7 @@ it('lists existing items with unavailable reasons instead of hiding them, and re
   const wrapper = render(); await flushPromises()
   await wrapper.findAll('button').find(button => button.text() === 'common.events.addTrigger')!.trigger('click'); await flushPromises()
   expect(api.fetchManagedItems).toHaveBeenCalledTimes(2)
-  await wrapper.get('form select').setValue('user.logged_in')
+  await wrapper.get('input[name="trigger-events"][value="user.logged_in"]').setValue(true)
   await wrapper.get('form select:has(option[value="item_effect"])').setValue('item_effect')
   const itemSelect = wrapper.get('form select:has(option[value="7"])')
   expect(itemSelect.text()).toContain('Credit item')
@@ -199,7 +199,7 @@ it('lists existing items with unavailable reasons instead of hiding them, and re
   expect(itemSelect.get('option[value="8"]').text()).toContain('common.events.noEffect')
   expect(itemSelect.get('option[value="9"]').attributes('disabled')).toBeDefined()
   for (const eventType of ['user.logged_in', 'billing.calculated', 'billing.completed']) {
-    await wrapper.get('form select').setValue(eventType)
+    for (const input of wrapper.findAll('input[name="trigger-events"]')) await input.setValue(input.attributes('value') === eventType)
     expect(wrapper.get('form select:has(option[value="7"])').get('option[value="7"]').attributes('disabled')).toBeUndefined()
     await wrapper.get('form select:has(option[value="7"])').setValue('7')
     await wrapper.get('form input[maxlength="100"]').setValue('Token shield')
@@ -210,4 +210,69 @@ it('lists existing items with unavailable reasons instead of hiding them, and re
       await wrapper.get('form select:has(option[value="item_effect"])').setValue('item_effect')
     }
   }
+})
+
+it('selects multiple events, configures separate action probabilities and restores them when editing', async () => {
+  api.fetchEventCatalog.mockResolvedValue([
+    { code: 'billing.completed', name: 'Billing', group: 'Billing', status: 'active', fields: ['user_id', 'actual_cost'] },
+    { code: 'user.logged_in', name: 'Login', group: 'User', status: 'active', fields: ['user_id'] }
+  ])
+  const wrapper = render(); await flushPromises()
+  await wrapper.findAll('button').find(button => button.text() === 'common.events.addTrigger')!.trigger('click'); await flushPromises()
+  await wrapper.get('form input[maxlength="100"]').setValue('Multiple actions')
+  await wrapper.get('input[name="trigger-events"][value="user.logged_in"]').setValue(true)
+  await wrapper.get('[data-testid="trigger-action"] input[step="0.0001"]').setValue('12.3456')
+  await wrapper.get('[data-testid="add-action"]').trigger('click')
+  const secondAction = wrapper.findAll('[data-testid="trigger-action"]')[1]!
+  await secondAction.get('select').setValue('grant_item')
+  await secondAction.get('select:has(option[value="5"])').setValue('5')
+  await secondAction.get('input[max="1000000"]').setValue('2')
+  await secondAction.get('input[step="0.0001"]').setValue('100')
+  await wrapper.get('form').trigger('submit'); await flushPromises()
+  expect(api.saveEventRule).toHaveBeenLastCalledWith(expect.objectContaining({
+    event_types: ['billing.completed', 'user.logged_in'],
+    actions: [expect.objectContaining({ kind: 'grant_points', probability: 123456 }), expect.objectContaining({ kind: 'grant_item', item_id: 5, quantity: 2, probability: 1000000 })]
+  }))
+  const newRule = wrapper.findAll('article').find(article => article.text().includes('Multiple actions'))!
+  await newRule.get('button').trigger('click'); await flushPromises()
+  expect(wrapper.findAll('input[name="trigger-events"]').every(input => (input.element as HTMLInputElement).checked)).toBe(true)
+  expect(wrapper.findAll('[data-testid="trigger-action"]')).toHaveLength(2)
+  expect((wrapper.findAll('[data-testid="trigger-action"]')[0]!.get('input[step="0.0001"]').element as HTMLInputElement).value).toBe('12.3456')
+  await wrapper.findAll('[data-testid="remove-action"]')[1]!.trigger('click')
+  expect(wrapper.findAll('[data-testid="trigger-action"]')).toHaveLength(1)
+  expect(wrapper.get('[data-testid="remove-action"]').attributes('disabled')).toBeDefined()
+})
+
+it('blocks empty event selection and incompatible conditions without silently removing them', async () => {
+  api.fetchEventCatalog.mockResolvedValue([
+    { code: 'billing.completed', name: 'Billing', group: 'Billing', status: 'active', fields: ['user_id', 'actual_cost'] },
+    { code: 'user.logged_in', name: 'Login', group: 'User', status: 'active', fields: ['user_id'] }
+  ])
+  const wrapper = render(); await flushPromises()
+  await wrapper.findAll('button').find(button => button.text() === 'common.events.addTrigger')!.trigger('click'); await flushPromises()
+  await wrapper.get('form input[maxlength="100"]').setValue('Conditions')
+  await wrapper.findAll('form button').find(button => button.text() === 'common.events.addCondition')!.trigger('click')
+  await wrapper.get('form select[aria-label="common.events.field"]').setValue('actual_cost')
+  await wrapper.get('form input[maxlength="1024"]').setValue('1')
+  await wrapper.get('input[name="trigger-events"][value="user.logged_in"]').setValue(true)
+  expect(wrapper.get('form select[aria-label="common.events.field"]').text()).toContain('common.events.incompatibleField')
+  await wrapper.get('form').trigger('submit'); expect(api.saveEventRule).not.toHaveBeenCalled()
+  await wrapper.get('form select[aria-label="common.events.field"]').setValue('user_id')
+  for (const checkbox of wrapper.findAll('input[name="trigger-events"]')) await checkbox.setValue(false)
+  await wrapper.get('form').trigger('submit'); expect(api.saveEventRule).not.toHaveBeenCalled()
+  expect(wrapper.get('form input[maxlength="1024"]').element).toHaveProperty('value', '1')
+})
+
+it('validates probabilities on every action and clears multi-action drafts when opening a legacy rule', async () => {
+  const multi = { ...first(), event_types: ['billing.completed'], actions: [{ ...first().action, probability: 100000 }, { ...first().action, probability: 200000 }] }
+  api.fetchEventRules.mockResolvedValue([multi, second()])
+  const wrapper = render(); await flushPromises()
+  await wrapper.findAll('article')[0]!.get('button').trigger('click'); await flushPromises()
+  const input = wrapper.findAll('[data-testid="trigger-action"]')[1]!.get('input[step="0.0001"]')
+  await input.setValue('100.1'); await wrapper.get('form').trigger('submit')
+  expect(api.saveEventRule).not.toHaveBeenCalled()
+  await wrapper.findAll('form button').find(button => button.text() === 'common.cancel')!.trigger('click')
+  await wrapper.findAll('article')[1]!.get('button').trigger('click'); await flushPromises()
+  expect(wrapper.findAll('[data-testid="trigger-action"]')).toHaveLength(1)
+  expect((wrapper.get('input[step="0.0001"]').element as HTMLInputElement).value).toBe('50')
 })

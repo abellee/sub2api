@@ -52,7 +52,7 @@ func (s *Store) eventSubscriptions(ctx context.Context) (*eventSubscriptions, er
 	if s.eventSubs != nil && time.Now().Before(s.eventSubs.until) {
 		return s.eventSubs, nil
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT event_type FROM gameplay_rules WHERE enabled`)
+	rows, err := s.db.QueryContext(ctx, `SELECT event_type FROM gameplay_rules WHERE enabled UNION SELECT jsonb_array_elements_text(config->'event_types') FROM gameplay_rules WHERE enabled`)
 	if err != nil {
 		return nil, err
 	}
