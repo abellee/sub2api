@@ -21,7 +21,7 @@ func TestUsageEffectsPostgres(t *testing.T) {
 	}
 	admin, err := sql.Open("postgres", dsn)
 	require.NoError(t, err)
-	defer admin.Close()
+	defer func() { _ = admin.Close() }()
 	schema := fmt.Sprintf("usage_effects_test_%d", time.Now().UnixNano())
 	_, err = admin.Exec("CREATE SCHEMA " + schema)
 	require.NoError(t, err)
@@ -33,7 +33,7 @@ func TestUsageEffectsPostgres(t *testing.T) {
 	u.RawQuery = query.Encode()
 	db, err := sql.Open("postgres", u.String())
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	_, err = db.Exec(`CREATE TABLE usage_logs(id BIGINT PRIMARY KEY,user_id BIGINT,api_key_id BIGINT,request_id TEXT,actual_cost NUMERIC(20,8));
 INSERT INTO usage_logs VALUES(1,2,3,'request',0.08),(2,2,4,'request',0.10)`)
 	require.NoError(t, err)

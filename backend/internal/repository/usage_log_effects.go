@@ -21,7 +21,7 @@ func (r *usageLogRepository) RecordEffect(ctx context.Context, receipt *service.
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	var id int64
 	var actual string
 	err = tx.QueryRowContext(ctx, `SELECT id, actual_cost::text FROM usage_logs WHERE user_id=$1 AND api_key_id=$2 AND request_id=$3 FOR UPDATE`, receipt.UserID, receipt.APIKeyID, receipt.RequestID).Scan(&id, &actual)
@@ -74,7 +74,7 @@ func (r *usageLogRepository) loadUsageLogEffects(ctx context.Context, logs []ser
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var id int64
 		var raw []byte

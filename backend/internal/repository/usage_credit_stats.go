@@ -18,7 +18,7 @@ func (r *dashboardAggregationRepository) RefreshUsageCreditStats(ctx context.Con
 			return err
 		}
 		err = func() error {
-			defer tx.Rollback()
+			defer func() { _ = tx.Rollback() }()
 			var hour time.Time
 			if err := tx.QueryRowContext(ctx, `SELECT bucket_start FROM usage_credit_dirty_hours ORDER BY bucket_start FOR UPDATE SKIP LOCKED LIMIT 1`).Scan(&hour); err != nil {
 				return err

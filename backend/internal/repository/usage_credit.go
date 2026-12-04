@@ -19,7 +19,7 @@ func (r *usageLogRepository) ApplyUsageCredit(ctx context.Context, request *serv
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	// Lock the request identity even when a differently named effect is replayed.
 	if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,7215))`, request.RequestID+":"+decimal.NewFromInt(request.APIKeyID).String()); err != nil {
 		return nil, err

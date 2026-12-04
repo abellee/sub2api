@@ -34,7 +34,7 @@ func creditPostgres(t *testing.T) *sql.DB {
 	u.RawQuery = q.Encode()
 	db, err := sql.Open("postgres", u.String())
 	require.NoError(t, err)
-	t.Cleanup(func() { db.Close(); _, _ = admin.Exec("DROP SCHEMA " + schema + " CASCADE"); admin.Close() })
+	t.Cleanup(func() { _ = db.Close(); _, _ = admin.Exec("DROP SCHEMA " + schema + " CASCADE"); _ = admin.Close() })
 	_, err = db.Exec(`CREATE TABLE users(id BIGINT PRIMARY KEY,balance NUMERIC(20,8),updated_at TIMESTAMPTZ);
  INSERT INTO users VALUES(2,10,NOW());
  CREATE TABLE user_subscriptions(id BIGINT PRIMARY KEY,user_id BIGINT,daily_usage_usd NUMERIC(20,8),weekly_usage_usd NUMERIC(20,8),monthly_usage_usd NUMERIC(20,8),daily_window_start TIMESTAMPTZ,weekly_window_start TIMESTAMPTZ,monthly_window_start TIMESTAMPTZ,updated_at TIMESTAMPTZ);
