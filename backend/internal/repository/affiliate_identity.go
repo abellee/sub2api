@@ -41,7 +41,7 @@ func affiliateSameUserReason(ctx context.Context, client *dbent.Client, userID, 
 	if err != nil {
 		return "", err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	if !rows.Next() {
 		return "", fmt.Errorf("read affiliate identity match: %v", rows.Err())
 	}
@@ -85,7 +85,7 @@ func (r *affiliateRepository) RecordAffiliateIdentity(ctx context.Context, userI
 		for rows.Next() {
 			var pair matchedPair
 			if err := rows.Scan(&pair.inviteeID, &pair.inviterID, &pair.reason); err != nil {
-				rows.Close()
+				_ = rows.Close()
 				return err
 			}
 			pairs = append(pairs, pair)
@@ -163,13 +163,16 @@ func (r *affiliateRepository) bindInviterGuarded(ctx context.Context, userID, in
 		}
 		var count int
 		if !rows.Next() {
-			rows.Close()
+			_ = rows.Close()
 			return service.ErrUserNotFound
 		}
 		err = rows.Scan(&count)
-		rows.Close()
+		closeErr := rows.Close()
 		if err != nil {
 			return err
+		}
+		if closeErr != nil {
+			return closeErr
 		}
 		if count != 2 {
 			return service.ErrUserNotFound
@@ -188,13 +191,16 @@ func (r *affiliateRepository) bindInviterGuarded(ctx context.Context, userID, in
 		}
 		var cycle bool
 		if !rows.Next() {
-			rows.Close()
+			_ = rows.Close()
 			return fmt.Errorf("read affiliate cycle")
 		}
 		err = rows.Scan(&cycle)
-		rows.Close()
+		closeErr = rows.Close()
 		if err != nil {
 			return err
+		}
+		if closeErr != nil {
+			return closeErr
 		}
 		if cycle {
 			return service.ErrAffiliateCycle
@@ -204,13 +210,16 @@ func (r *affiliateRepository) bindInviterGuarded(ctx context.Context, userID, in
 			return err
 		}
 		if !rows.Next() {
-			rows.Close()
+			_ = rows.Close()
 			return service.ErrUserNotFound
 		}
 		err = rows.Scan(&first)
-		rows.Close()
+		closeErr = rows.Close()
 		if err != nil {
 			return err
+		}
+		if closeErr != nil {
+			return closeErr
 		}
 		result, err := client.ExecContext(ctx, `UPDATE user_affiliates SET inviter_id=$2, bound_at=NOW(), ever_bound=TRUE, updated_at=NOW()
             WHERE user_id=$1 AND inviter_id IS NULL`, userID, inviterID)
@@ -250,13 +259,16 @@ func validateAffiliateAccrual(ctx context.Context, client *dbent.Client, userID,
 	}
 	var valid bool
 	if !rows.Next() {
-		rows.Close()
+		_ = rows.Close()
 		return false, fmt.Errorf("read affiliate relationship")
 	}
 	err = rows.Scan(&valid)
-	rows.Close()
+	closeErr := rows.Close()
 	if err != nil || !valid {
 		return false, err
+	}
+	if closeErr != nil {
+		return false, closeErr
 	}
 	reason, err := affiliateSameUserReason(ctx, client, userID, inviterID)
 	if err != nil {

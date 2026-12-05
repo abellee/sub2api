@@ -20,7 +20,7 @@ func affiliateIdentityHash(secret, kind, value string) string {
 		return ""
 	}
 	mac := hmac.New(sha256.New, []byte(secret))
-	mac.Write([]byte("affiliate:" + kind + ":" + value))
+	_, _ = mac.Write([]byte("affiliate:" + kind + ":" + value))
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
