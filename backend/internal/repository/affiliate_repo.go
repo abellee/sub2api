@@ -77,41 +77,7 @@ func (r *affiliateRepository) GetAffiliateByCode(ctx context.Context, code strin
 }
 
 func (r *affiliateRepository) BindInviter(ctx context.Context, userID, inviterID int64) (bool, error) {
-	var bound bool
-	err := r.withTx(ctx, func(txCtx context.Context, txClient *dbent.Client) error {
-		if _, err := ensureUserAffiliateWithClient(txCtx, txClient, userID); err != nil {
-			return err
-		}
-		if _, err := ensureUserAffiliateWithClient(txCtx, txClient, inviterID); err != nil {
-			return err
-		}
-
-		res, err := txClient.ExecContext(txCtx,
-			"UPDATE user_affiliates SET inviter_id = $1, updated_at = NOW() WHERE user_id = $2 AND inviter_id IS NULL",
-			inviterID, userID,
-		)
-		if err != nil {
-			return fmt.Errorf("bind inviter: %w", err)
-		}
-		affected, _ := res.RowsAffected()
-		if affected == 0 {
-			bound = false
-			return nil
-		}
-
-		if _, err = txClient.ExecContext(txCtx,
-			"UPDATE user_affiliates SET aff_count = aff_count + 1, updated_at = NOW() WHERE user_id = $1",
-			inviterID,
-		); err != nil {
-			return fmt.Errorf("increment inviter aff_count: %w", err)
-		}
-		bound = true
-		return nil
-	})
-	if err != nil {
-		return false, err
-	}
-	return bound, nil
+	return r.bindInviterGuarded(ctx, userID, inviterID)
 }
 
 func (r *affiliateRepository) AccrueQuota(ctx context.Context, inviterID, inviteeUserID int64, amount float64, freezeHours int, sourceOrderID *int64) (bool, error) {
@@ -121,6 +87,10 @@ func (r *affiliateRepository) AccrueQuota(ctx context.Context, inviterID, invite
 
 	var applied bool
 	err := r.withTx(ctx, func(txCtx context.Context, txClient *dbent.Client) error {
+		valid, err := validateAffiliateAccrual(txCtx, txClient, inviteeUserID, inviterID, sourceOrderID)
+		if err != nil || !valid {
+			return err
+		}
 		// freezeHours > 0: add to frozen quota; == 0: add to available quota directly
 		var updateSQL string
 		if freezeHours > 0 {
@@ -548,83 +518,6 @@ LIMIT $2`, inviterID, limit)
 	return invitees, nil
 }
 
-func (r *affiliateRepository) ListAffiliateInviteRecords(ctx context.Context, filter service.AffiliateRecordFilter) ([]service.AffiliateInviteRecord, int64, error) {
-	client := clientFromContext(ctx, r.client)
-	where, args := buildAffiliateRecordWhere(filter, "ua.created_at", []string{
-		"inviter.email", "inviter.username", "invitee.email", "invitee.username",
-		"ua.inviter_id::text", "ua.user_id::text", "inviter_aff.aff_code",
-	})
-
-	total, err := queryAffiliateRecordCount(ctx, client, `
-SELECT COUNT(*)
-FROM user_affiliates ua
-JOIN users invitee ON invitee.id = ua.user_id
-JOIN users inviter ON inviter.id = ua.inviter_id
-JOIN user_affiliates inviter_aff ON inviter_aff.user_id = ua.inviter_id
-`+where, args...)
-	if err != nil {
-		return nil, 0, err
-	}
-
-	orderBy := buildAffiliateRecordOrderBy(filter, map[string]string{
-		"inviter":      "inviter.email",
-		"invitee":      "invitee.email",
-		"aff_code":     "inviter_aff.aff_code",
-		"total_rebate": "total_rebate",
-		"created_at":   "ua.created_at",
-	}, "ua.created_at")
-	args = append(args, filter.PageSize, (filter.Page-1)*filter.PageSize)
-	rows, err := client.QueryContext(ctx, `
-SELECT ua.inviter_id,
-       COALESCE(inviter.email, ''),
-       COALESCE(inviter.username, ''),
-       ua.user_id,
-       COALESCE(invitee.email, ''),
-       COALESCE(invitee.username, ''),
-       COALESCE(inviter_aff.aff_code, ''),
-       COALESCE(SUM(ual.amount), 0)::double precision AS total_rebate,
-       ua.created_at
-FROM user_affiliates ua
-JOIN users invitee ON invitee.id = ua.user_id
-JOIN users inviter ON inviter.id = ua.inviter_id
-JOIN user_affiliates inviter_aff ON inviter_aff.user_id = ua.inviter_id
-LEFT JOIN user_affiliate_ledger ual
-       ON ual.user_id = ua.inviter_id
-      AND ual.source_user_id = ua.user_id
-      AND ual.action = 'accrue'
-`+where+`
-GROUP BY ua.inviter_id, inviter.email, inviter.username, ua.user_id, invitee.email, invitee.username, inviter_aff.aff_code, ua.created_at
-`+orderBy+`
-LIMIT $`+fmt.Sprint(len(args)-1)+` OFFSET $`+fmt.Sprint(len(args)), args...)
-	if err != nil {
-		return nil, 0, err
-	}
-	defer func() { _ = rows.Close() }()
-
-	items := make([]service.AffiliateInviteRecord, 0)
-	for rows.Next() {
-		var item service.AffiliateInviteRecord
-		if err := rows.Scan(
-			&item.InviterID,
-			&item.InviterEmail,
-			&item.InviterUsername,
-			&item.InviteeID,
-			&item.InviteeEmail,
-			&item.InviteeUsername,
-			&item.AffCode,
-			&item.TotalRebate,
-			&item.CreatedAt,
-		); err != nil {
-			return nil, 0, err
-		}
-		items = append(items, item)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, 0, err
-	}
-	return items, total, nil
-}
-
 func (r *affiliateRepository) ListAffiliateRebateRecords(ctx context.Context, filter service.AffiliateRecordFilter) ([]service.AffiliateRebateRecord, int64, error) {
 	client := clientFromContext(ctx, r.client)
 	where, args := buildAffiliateRecordWhere(filter, "ual.created_at", []string{
@@ -966,7 +859,7 @@ SELECT user_id,
        aff_quota::double precision,
        aff_frozen_quota::double precision,
        aff_history_quota::double precision,
-       created_at,
+       COALESCE(bound_at, created_at),
        updated_at
 FROM user_affiliates
 WHERE user_id = $1`, userID)
@@ -1020,7 +913,7 @@ SELECT user_id,
        aff_quota::double precision,
        aff_frozen_quota::double precision,
        aff_history_quota::double precision,
-       created_at,
+       COALESCE(bound_at, created_at),
        updated_at
 FROM user_affiliates
 WHERE aff_code = $1

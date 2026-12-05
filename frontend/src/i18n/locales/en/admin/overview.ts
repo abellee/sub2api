@@ -422,10 +422,30 @@ export default {
     },
 
     affiliates: {
-      invitesDescription: 'View site-wide inviter and invitee relationships',
+      relationship: {
+        status: 'Status', reason: 'Reason', recordedAt: 'Recorded at', allStatuses: 'All statuses',
+        statuses: { bound: 'Established', unbound: 'Removed', blocked: 'Blocked' },
+        reasons: {
+          validated: 'Invitation checks passed', legacy: 'Existing invitation relationship', admin: 'Manually removed by an administrator',
+          same_account: 'Inviter and invitee are the same account', same_device: 'Same device identified',
+          fingerprint_ip: 'Browser fingerprint and IP both match', shared_identity: 'Shared external login identity',
+          same_user: 'Same user identified (legacy record has no further detail)', unknown: 'Reason was not recorded',
+        },
+        bind: 'Establish invitation', unbind: 'Remove invitation',
+        inviterID: 'Inviter user ID', inviteeID: 'Invitee user ID',
+        hint: 'Shared devices, matching browser fingerprints and IPs, or a shared external login identity cannot establish invitations. Only new recharges qualify; first invitation rewards are never repeated.',
+        unbindHint: 'Remove the invitation from #{inviter} to #{invitee}? Future rebates stop. Existing rebates and activity rewards are kept.',
+        bound: 'Invitation established', unbound: 'Invitation removed',
+      },
+      invitesDescription: 'View established, removed, and blocked invitations with reasons',
       rebatesDescription: 'View every affiliate rebate accrual from recharge orders, redeem codes, and admin recharges',
       transfersDescription: 'View affiliate quota transfers into balance and offline withdrawals',
       errors: {
+        AFFILIATE_SAME_USER: 'Accounts identified as the same user cannot establish invitations',
+        AFFILIATE_CYCLE: 'Invitation cycles are not allowed',
+        AFFILIATE_ALREADY_BOUND: 'This user already has an inviter; remove the current invitation first',
+        AFFILIATE_RELATIONSHIP_CHANGED: 'The invitation changed; refresh and try again',
+        USER_NOT_FOUND: 'User does not exist or is inactive or deleted',
         loadFailed: 'Failed to load affiliate records',
         AFFILIATE_QUOTA_INSUFFICIENT: 'Insufficient available affiliate quota',
         AFFILIATE_WITHDRAW_AMOUNT_INVALID: 'Invalid withdrawal amount'

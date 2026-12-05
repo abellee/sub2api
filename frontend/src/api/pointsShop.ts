@@ -1,4 +1,10 @@
+import { getModelStats } from './admin/dashboard'
+import { list as listGroups } from './admin/groups'
 import { createDefaultLotteryClient, unwrap } from './lotteryClient'
+
+export interface ItemTimeWindow { mode: 'daily' | 'date' | 'date_range'; start_time: string; end_time: string; start_date?: string; end_date?: string }
+export interface ItemDeductionLimit { amount: string; duration: number; unit: 'hour' | 'day' }
+export interface ItemUsageScope { models?: string[]; request_types?: string[]; billing_modes?: string[]; group_ids?: number[]; time_window?: ItemTimeWindow | null; cache_rate_below?: number; first_token_above_ms?: number; deduction_limit?: ItemDeductionLimit; deduction_limits?: ItemDeductionLimit[] }
 
 export interface ManagedItem {
   id: number
@@ -11,6 +17,8 @@ export interface ManagedItem {
   expired_asset: string
   animation_asset: string
   general_animation_asset?: string
+  usage_scope?: ItemUsageScope
+  use_mode?: 'passive' | 'active'
   effect?: { kind: 'none' | 'grant_points' | 'grant_item' | 'usage_credit'; credit?: string; min_percent?: number; exhaust_percent?: number; points?: number; item_id?: number; quantity?: number }
 }
 export interface ShopProduct {
@@ -53,4 +61,9 @@ export function saveShopProduct(product: ShopProduct): Promise<ShopProduct> {
 }
 export function setShopProductStatus(id: number, status: ShopProduct['status']): Promise<{ saved: boolean }> {
   return unwrap(client.http.put(`/v1/admin/points/products/${id}/status`, { status }))
+}
+
+export async function fetchItemUsageOptions(): Promise<{ models: string[]; groups: { id: number; name: string }[] }> {
+ const [modelStats, groups] = await Promise.all([getModelStats({ model_source: 'requested' }), listGroups(1, 1000)])
+ return { models: [...new Set(modelStats.models.map(item => item.model).filter(Boolean))].sort(), groups: groups.items.map(group => ({ id: group.id, name: group.name })) }
 }

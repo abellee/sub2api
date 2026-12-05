@@ -22,6 +22,13 @@ import { LOTTERY_WIN_EVENT, useLotteryWinPrompt } from '../../composables/useLot
 import LotteryPromptModal from './LotteryPromptModal.vue'
 import LotteryWinModal from './LotteryWinModal.vue'
 import TaskPromptModal from '../task/TaskPromptModal.vue'
+import ItemGrantModal from '../user/ItemGrantModal.vue'
+import AirdropHost from './AirdropHost.vue'
+import type { AirdropRun, AirdropClaim } from '@/api/airdrop'
+import { useItemGrantPrompt } from '@/composables/useItemGrantPrompt'
+import type { ItemGrant } from '@/api/inventory'
+import { refreshUserItems } from '@/composables/useUserItems'
+import { openUserResource } from '@/composables/userResourceEvents'
 
 const route = useRoute()
 const router = useRouter()
@@ -29,8 +36,14 @@ const client = createDefaultLotteryClient()
 const prompt = useLotteryPrompt(client)
 const taskPrompt = useTaskPrompt(client)
 const winPrompt = useLotteryWinPrompt(client)
+const itemPrompt = useItemGrantPrompt()
+const airdrops = ref<AirdropRun[]>([])
+const airdropServerTime = ref<string>()
+const airdropActive = ref(false)
 const onLotteryPage = computed(() => route.name === 'Lottery')
 const shownWin = computed(() => winPrompt.current.value)
+const shownGrant = computed(() => entryPopupsHeld.value || shownWin.value || airdropActive.value ? null : itemPrompt.current.value)
+function onAirdropClaimed(receipt: AirdropClaim) { if (receipt.grant_id) itemPrompt.acknowledge(receipt.grant_id) }
 
 type PromptItem =
   | { kind: 'lottery'; id: number; activity: ActivityView }
@@ -41,8 +54,13 @@ let promptCheckInFlight = false
 const current = computed(() => queue.value[0] ?? null)
 const currentActivity = computed(() => (current.value?.kind === 'lottery' ? current.value.activity : null))
 const currentTask = computed(() => (current.value?.kind === 'task' ? current.value.task : null))
-const shownActivity = computed(() => (entryPopupsHeld.value || shownWin.value ? null : currentActivity.value))
-const shownTask = computed(() => (entryPopupsHeld.value || shownWin.value ? null : currentTask.value))
+const shownActivity = computed(() => (entryPopupsHeld.value || shownWin.value || shownGrant.value ? null : currentActivity.value))
+const shownTask = computed(() => (entryPopupsHeld.value || shownWin.value || shownGrant.value ? null : currentTask.value))
+
+function onViewItems() {
+  itemPrompt.acknowledge()
+  openUserResource('items')
+}
 
 function onCloseWin(id: number) {
   winPrompt.acknowledge(id)
@@ -188,13 +206,20 @@ function wsConnect() {
         activity?: ActivityView
         task?: TaskPrompt
         winner?: WinnerRecord
+        item_grant?: ItemGrant
+        airdrops?: AirdropRun[]
+        server_time?: string
       }
-      if (msg.type === 'lottery_prompt' && msg.activity) {
+      if (msg.type === 'airdrop_state') {
+        airdrops.value = msg.airdrops || []; airdropServerTime.value = msg.server_time
+      } else if (msg.type === 'lottery_prompt' && msg.activity) {
         enqueue({ kind: 'lottery', id: msg.activity.id, activity: msg.activity })
       } else if (msg.type === 'task_prompt' && msg.task) {
         enqueue({ kind: 'task', id: msg.task.id, task: msg.task })
       } else if (msg.type === 'lottery_win' && msg.winner) {
         winPrompt.enqueue(msg.winner)
+      } else if (msg.type === 'item_granted' && msg.item_grant) {
+        if (itemPrompt.enqueue(msg.item_grant)) void refreshUserItems(true)
       }
       if (!document.hidden && ['lottery_prompt', 'task_prompt', 'lottery_win'].includes(msg.type ?? '')) {
         void refreshMenuStatus()
@@ -335,12 +360,14 @@ watch(() => route.path, () => {
 </script>
 
 <template>
+  <AirdropHost :client="client" :runs="airdrops" :server-time="airdropServerTime" @active="airdropActive = $event" @claimed="onAirdropClaimed" />
   <LotteryWinModal
     :win="shownWin"
     :on-lottery-page="onLotteryPage"
     @close="onCloseWin"
     @view="onViewWin"
   />
+  <ItemGrantModal :grant="shownGrant" @close="itemPrompt.acknowledge()" @view="onViewItems" />
   <LotteryPromptModal :activity="shownActivity" @confirm="onConfirm" @dismiss="onDismiss" />
   <TaskPromptModal :task="shownTask" @confirm="onConfirmTask" @dismiss="onDismissTask" />
 </template>

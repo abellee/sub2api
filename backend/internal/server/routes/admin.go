@@ -960,6 +960,8 @@ func registerAffiliateRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 	affiliates := admin.Group("/affiliates")
 	{
 		affiliates.GET("/invites", h.Admin.Affiliate.ListInviteRecords)
+		affiliates.POST("/invites", h.Admin.Affiliate.BindInviter)
+		affiliates.DELETE("/invites/:invitee_id", h.Admin.Affiliate.UnbindInviter)
 		affiliates.GET("/rebates", h.Admin.Affiliate.ListRebateRecords)
 		affiliates.GET("/transfers", h.Admin.Affiliate.ListTransferRecords)
 

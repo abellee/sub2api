@@ -5,6 +5,7 @@ declare module 'decimal.js' {
     isZero(): boolean
     mul(value: Decimal.Value): Decimal
     toFixed(decimalPlaces?: number): string
+    decimalPlaces(): number
     toNumber(): number
   }
 

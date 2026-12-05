@@ -14,7 +14,7 @@ import (
 
 func TestInventoryRoutesRequireOwnerOrAdminAndStrictInput(t *testing.T) {
 	h := New(nil, "inventory-test", "test").Handler()
-	for _, route := range []struct{ method, path string }{{"GET", "/v1/me/items"}, {"POST", "/v1/me/items/discard"}, {"GET", "/v1/admin/users/2/items"}, {"POST", "/v1/admin/users/2/items"}} {
+	for _, route := range []struct{ method, path string }{{"GET", "/v1/me/items"}, {"POST", "/v1/me/items/discard"}, {"POST", "/v1/me/items/activate"}, {"GET", "/v1/admin/users/2/items"}, {"POST", "/v1/admin/users/2/items"}} {
 		for _, role := range []string{"", "user"} {
 			if role == "user" && strings.HasPrefix(route.path, "/v1/me/items") {
 				continue
@@ -39,6 +39,39 @@ func TestInventoryRoutesRequireOwnerOrAdminAndStrictInput(t *testing.T) {
 		h.ServeHTTP(w, r)
 		require.Equal(t, 400, w.Code)
 	}
+}
+
+func TestActivateInventoryStrictOwnerInputAndDisabledSettlement(t *testing.T) {
+	e := newTestEnv(t)
+	defer e.srv.Close()
+	user := signJWT(e.secret, 2, "user")
+	id, err := e.app.Store.UpsertItem("enable", "Enable", "", "grant_points", `{"points":3}`)
+	require.NoError(t, err)
+	require.NoError(t, e.app.Store.AddUserItems(2, id, 1))
+	tx, err := e.app.Store.Begin()
+	require.NoError(t, err)
+	_, err = tx.Exec(`UPDATE items SET use_mode='active' WHERE id=$1`, id)
+	require.NoError(t, err)
+	require.NoError(t, tx.Commit())
+	for _, body := range []string{`{}`, `{} {}`, `{"request_id":"bad","item_id":1}`, `{"request_id":"12345678-1234-1234-1234-123456789010","item_id":1,"batch_id":-1}`, `{"request_id":"12345678-1234-1234-1234-123456789010","item_id":1,"user_id":3}`} {
+		req := httptest.NewRequest("POST", "/v1/me/items/activate", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+user)
+		w := httptest.NewRecorder()
+		New(e.app, e.secret, "test").Handler().ServeHTTP(w, req)
+		require.Equal(t, 400, w.Code)
+	}
+	body := map[string]any{"request_id": "12345678-1234-1234-1234-123456789011", "item_id": id, "batch_id": 0}
+	for i := range 2 {
+		data := mustJSON(t, e.req(t, "POST", "/v1/me/items/activate?user_id=3", user, body))
+		require.Equal(t, i == 0, data["applied"])
+	}
+	data := mustJSON(t, e.req(t, "GET", "/v1/me/items", user, nil))
+	items := data["items"].([]any)
+	require.True(t, items[0].(map[string]any)["using"].(bool))
+	e.app.Cfg.DisableSettlement = true
+	resp := e.req(t, "POST", "/v1/me/items/activate", user, body)
+	require.Equal(t, 403, resp.StatusCode)
+	resp.Body.Close()
 }
 
 func TestDiscardInventoryOnlyAffectsOwnerExpiredStock(t *testing.T) {

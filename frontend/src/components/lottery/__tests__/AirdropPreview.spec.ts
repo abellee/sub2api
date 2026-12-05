@@ -1,0 +1,58 @@
+import { expect, it, vi } from 'vitest'
+import { DOMWrapper, mount } from '@vue/test-utils'
+import AirdropPreview from '../airdrop/AirdropPreview.vue'
+import AirdropEffect from '../airdrop/AirdropEffect.vue'
+import BaseDialog from '@/components/common/BaseDialog.vue'
+vi.mock('vue-i18n', async original => ({ ...await original<typeof import('vue-i18n')>(), useI18n: () => ({ t: (key: string) => key }) }))
+
+it('previews arrival and resources, keeps the uploaded artwork, and resets when reopened', async () => {
+  const wrapper = mount(AirdropPreview, { props: { show: true, effect: 'military', lidImageUrl: '/uploaded.png' }, global: { stubs: { AirdropEffect: true, BaseDialog: { props: ['show', 'fullscreen'], template: '<div v-if="show"><slot /><slot name="footer" /></div>' } } } })
+  const open = () => wrapper.get('[data-testid="airdrop-preview-open"]')
+  const panel = wrapper.get('[data-testid="airdrop-preview-controls"]')
+  expect(panel.text()).toContain('军用补给空投')
+  expect(panel.text()).toContain('资源由 TokenFree 提供')
+  expect(panel.findAll('button')).toHaveLength(2)
+  expect(panel.text()).not.toContain('重播降落')
+  expect(wrapper.get('[data-testid="airdrop-preview-tools"]').text()).toContain('重播降落')
+  expect(open().attributes('disabled')).toBeDefined()
+  await panel.get('.airdrop-panel-dismiss').trigger('click')
+  expect(wrapper.emitted('close')).toHaveLength(1)
+  expect(wrapper.get('[role="status"]').text()).toBe('补给正在降落…')
+  expect(wrapper.getComponent(AirdropEffect).props()).toMatchObject({ fullscreen: true, lidImageUrl: '/uploaded.png' })
+  wrapper.getComponent(AirdropEffect).vm.$emit('ready'); await wrapper.vm.$nextTick()
+  expect(wrapper.get('[role="status"]').text()).toBe('补给已落地，等待开启')
+  expect(wrapper.getComponent(AirdropEffect).props('result')).toBeUndefined()
+  await open().trigger('click'); expect(wrapper.getComponent(AirdropEffect).props('result')).toBe('won')
+  expect(wrapper.get('[role="status"]').text()).toBe('资源箱已打开')
+  const scene = wrapper.getComponent(AirdropEffect).vm
+  await wrapper.findAll('button').find(button => button.text() === '全屏预览')!.trigger('click')
+  expect(wrapper.getComponent(BaseDialog).props('fullscreen')).toBe(true)
+  expect(wrapper.getComponent(AirdropEffect).vm).toBe(scene)
+  expect(wrapper.getComponent(AirdropEffect).props('result')).toBe('won')
+  expect(open().exists()).toBe(true)
+  expect(wrapper.findAll('button').some(button => button.text() === '查看空箱')).toBe(true)
+  await wrapper.findAll('button').find(button => button.text() === '退出全屏')!.trigger('click')
+  expect(wrapper.getComponent(BaseDialog).props('fullscreen')).toBe(false)
+  expect(wrapper.text()).not.toContain('中奖')
+  await wrapper.setProps({ show: false }); await wrapper.setProps({ show: true })
+  expect(wrapper.getComponent(BaseDialog).props('fullscreen')).toBe(false)
+  expect(wrapper.getComponent(AirdropEffect).props('result')).toBeUndefined()
+  expect(open().attributes('disabled')).toBeDefined()
+  wrapper.unmount()
+})
+it('shows the item reward when the lid finishes opening and preserves the scene behind it', async () => {
+  const wrapper = mount(AirdropPreview, { props: { show: true, effect: 'military' }, global: { stubs: { AirdropEffect: true, BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /><slot name="footer" /></div>' } } } })
+  wrapper.getComponent(AirdropEffect).vm.$emit('ready'); await wrapper.vm.$nextTick()
+  await wrapper.get('[data-testid="airdrop-preview-open"]').trigger('click')
+  expect(document.querySelector('[data-testid="item-grant-result"]')).toBeNull()
+  const scene = wrapper.getComponent(AirdropEffect).vm
+  wrapper.getComponent(AirdropEffect).vm.$emit('opened'); await wrapper.vm.$nextTick()
+  const body = new DOMWrapper(document.body)
+  expect(wrapper.getComponent(AirdropEffect).vm).toBe(scene)
+  expect(wrapper.emitted('close')).toBeUndefined()
+  expect(body.get('[data-testid="item-grant-result"]').text()).toContain('示例空投物资 ×1')
+  expect(body.get('[data-testid="item-grant-result"]').text()).toContain('common.inventory.receivedPreviewHint')
+  await body.get('[data-testid="item-grant-close"]').trigger('click')
+  expect(wrapper.getComponent(AirdropEffect).vm).toBe(scene)
+  wrapper.unmount()
+})

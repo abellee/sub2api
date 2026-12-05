@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
 import { mount } from '@vue/test-utils'
 import LotteryWinModal from '../LotteryWinModal.vue'
 import type { WinnerRecord } from '@/api/lottery'
@@ -35,5 +36,17 @@ describe('LotteryWinModal', () => {
     expect(wrapper.get('[data-testid="lottery-win-view"]').text()).toContain('去查看')
     await wrapper.get('[data-testid="lottery-win-close"]').trigger('click')
     expect(wrapper.emitted('close')?.[0]).toEqual([7])
+  })
+  it('holds the card top after content changes when used for received items', async () => {
+    const bounds = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ top: 120 } as DOMRect)
+    const wrapper = mount(LotteryWinModal, { props: { win: null, show: true, onLotteryPage: false, anchorTop: true, title: '道具' }, slots: { content: '<div>属性内容</div>' } })
+    await nextTick(); await nextTick()
+    const card = wrapper.get('[data-testid="lottery-win-card"]')
+    expect(card.element.parentElement?.style.paddingTop).toBe('120px')
+    bounds.mockReturnValue({ top: 80 } as DOMRect)
+    await wrapper.setProps({ title: '使用限制' })
+    expect(card.element.parentElement?.style.paddingTop).toBe('120px')
+    expect(card.element.parentElement?.style.alignItems).toBe('flex-start')
+    wrapper.unmount(); bounds.mockRestore()
   })
 })

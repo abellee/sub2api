@@ -242,12 +242,47 @@ func (h *AffiliateHandler) WithdrawQuota(c *gin.Context) {
 func (h *AffiliateHandler) ListInviteRecords(c *gin.Context) {
 	page, pageSize := response.ParsePagination(c)
 	filter := parseAffiliateRecordFilter(c, page, pageSize)
+	filter.Status = c.Query("status")
+	if filter.Status != "" && filter.Status != "bound" && filter.Status != "unbound" && filter.Status != "blocked" {
+		response.BadRequest(c, "Invalid invitation status")
+		return
+	}
 	items, total, err := h.affiliateService.AdminListInviteRecords(c.Request.Context(), filter)
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return
 	}
 	response.Paginated(c, items, total, filter.Page, filter.PageSize)
+}
+
+func (h *AffiliateHandler) BindInviter(c *gin.Context) {
+	var req struct {
+		InviteeID int64 `json:"invitee_id" binding:"required,gt=0"`
+		InviterID int64 `json:"inviter_id" binding:"required,gt=0"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "Invalid user IDs")
+		return
+	}
+	if err := h.affiliateService.AdminBindInviter(c.Request.Context(), req.InviteeID, req.InviterID); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, gin.H{"invitee_id": req.InviteeID, "inviter_id": req.InviterID})
+}
+
+func (h *AffiliateHandler) UnbindInviter(c *gin.Context) {
+	inviteeID, err := strconv.ParseInt(c.Param("invitee_id"), 10, 64)
+	inviterID, inviterErr := strconv.ParseInt(c.Query("inviter_id"), 10, 64)
+	if err != nil || inviterErr != nil || inviteeID <= 0 || inviterID <= 0 {
+		response.BadRequest(c, "Invalid user IDs")
+		return
+	}
+	if err := h.affiliateService.AdminUnbindInviter(c.Request.Context(), inviteeID, inviterID); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, gin.H{"invitee_id": inviteeID})
 }
 
 // ListRebateRecords returns every affiliate rebate accrual, with order details

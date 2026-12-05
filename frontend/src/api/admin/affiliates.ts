@@ -24,6 +24,7 @@ export interface ListAffiliateUsersParams {
 }
 
 export interface ListAffiliateRecordsParams {
+	status?: string
   page?: number
   page_size?: number
   search?: string
@@ -35,6 +36,9 @@ export interface ListAffiliateRecordsParams {
 }
 
 export interface AffiliateInviteRecord {
+	record_id: number
+	status: 'bound' | 'unbound' | 'blocked'
+	reason: string
   inviter_id: number
   inviter_email: string
   inviter_username: string
@@ -195,6 +199,7 @@ export async function batchSetRate(
 
 function recordParams(params: ListAffiliateRecordsParams = {}) {
   return {
+	status: params.status || undefined,
     page: params.page ?? 1,
     page_size: params.page_size ?? 20,
     search: params.search ?? '',
@@ -267,6 +272,12 @@ export async function withdrawUserQuota(
 }
 
 export const affiliatesAPI = {
+	async bindInviter(inviteeId: number, inviterId: number): Promise<void> {
+		await apiClient.post('/admin/affiliates/invites', { invitee_id: inviteeId, inviter_id: inviterId })
+	},
+	async unbindInviter(inviteeId: number, inviterId: number): Promise<void> {
+		await apiClient.delete(`/admin/affiliates/invites/${inviteeId}`, { params: { inviter_id: inviterId } })
+	},
   listUsers,
   lookupUsers,
   updateUserSettings,

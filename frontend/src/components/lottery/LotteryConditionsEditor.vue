@@ -16,7 +16,7 @@ const conditions = defineModel<ConditionDef[]>({ required: true })
 // 「自动叠加」模式下使用的全局默认加成比例（由父级传入当前表单值）。
 // showBonus=false 时隐藏全部加成 UI（任务等无权重概念的场景）。
 const props = withDefaults(
-  defineProps<{ autoBonusPercent?: number; showBonus?: boolean; allowHistoricalRecharge?: boolean }>(),
+  defineProps<{ autoBonusPercent?: number; showBonus?: boolean; allowHistoricalRecharge?: boolean; allowPointsSpend?: boolean }>(),
   { autoBonusPercent: 0, showBonus: true, allowHistoricalRecharge: false }
 )
 
@@ -34,6 +34,7 @@ const dimensionOptions = computed(() => [
   { value: 'token_usage', label: 'Token 消耗量' },
   { value: 'activity_days', label: '活跃度' },
   { value: 'registered_days', label: '注册时长' },
+  ...(props.allowPointsSpend ? [{ value: 'points_spend', label: '积分使用（参与扣除）' }] : []),
   ...(props.allowHistoricalRecharge ? [{ value: 'historical_recharge', label: '历史充值' }] : [])
 ])
 const tokenModeOptions = [
@@ -64,13 +65,15 @@ function onDimensionChange(c: ConditionDef, dimension: string) {
   if (dimension === 'token_usage') {
     c.window_days = c.window_days || 7
     c.mode = c.mode === 'total' ? 'total' : 'per_day'
-    c.threshold = previousDimension !== 'historical_recharge' && c.threshold && c.threshold > 0 ? c.threshold : 100_000_000
+    c.threshold = previousDimension !== 'historical_recharge' && previousDimension !== 'points_spend' && c.threshold && c.threshold > 0 ? c.threshold : 100_000_000
   } else if (dimension === 'activity_days') {
     c.window_days = c.window_days || 7
     c.min_active_days = c.min_active_days && c.min_active_days > 0 ? c.min_active_days : 1
   } else if (dimension === 'registered_days') {
     // 默认：新用户（注册 ≤ 7 天）
     if (!c.min_registered_days && !c.max_registered_days) c.max_registered_days = 7
+  } else if (dimension === 'points_spend') {
+    c.window_days = 0; c.threshold = 10; c.bonus_mode = 'none'; delete c.bonus_percent
   } else if (dimension === 'historical_recharge') {
     c.window_days = 0
     c.threshold = 10
@@ -156,6 +159,10 @@ function onDimensionChange(c: ConditionDef, dimension: string) {
             M
           </label>
         </template>
+        <template v-else-if="c.dimension === 'points_spend'">
+          <label class="flex items-center gap-1 text-xs text-gray-500 dark:text-dark-400">参与扣除<input v-model.number="c.threshold" aria-label="参与消耗积分" type="number" min="1" max="1000000000000" step="1" class="input !w-28 !px-2" />积分</label>
+          <span class="text-xs text-gray-400">报名成功时扣一次，积分不足不可参与；始终需要满足，不参与 OR 判断</span>
+        </template>
         <template v-else-if="c.dimension === 'historical_recharge'">
           <label class="flex items-center gap-1 text-xs text-gray-500 dark:text-dark-400">
             累计充值 ≥
@@ -176,14 +183,14 @@ function onDimensionChange(c: ConditionDef, dimension: string) {
             天
           </label>
         </template>
-        <LotterySelect v-if="showBonus" v-model="c.bonus_mode" :options="bonusModeOptions" class="!w-32" title="概率加成" />
-        <label v-if="showBonus && c.bonus_mode === 'manual'" class="flex items-center gap-1 text-xs text-gray-500 dark:text-dark-400">
+        <LotterySelect v-if="showBonus && c.dimension !== 'points_spend'" v-model="c.bonus_mode" :options="bonusModeOptions" class="!w-32" title="概率加成" />
+        <label v-if="showBonus && c.dimension !== 'points_spend' && c.bonus_mode === 'manual'" class="flex items-center gap-1 text-xs text-gray-500 dark:text-dark-400">
           +
           <input v-model.number="c.bonus_percent" type="number" min="0" class="input !w-20 !px-2" />
           %
         </label>
         <span
-          v-if="showBonus"
+          v-if="showBonus && c.dimension !== 'points_spend'"
           class="rounded-full px-2 py-0.5 text-xs font-semibold"
           :class="effectiveBonus(c) > 0
             ? 'bg-primary-50 text-primary-600 dark:bg-primary-900/30 dark:text-primary-300'

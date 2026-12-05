@@ -104,6 +104,16 @@ func TestActivityGroupCopyAllStagesIsPublic(t *testing.T) {
 	}
 }
 
+func TestActivityGroupCopyKeepsItemQuantitySeparateFromMoney(t *testing.T) {
+	activity := &lottery.Activity{Name: "道具奖", Prizes: []lottery.Prize{{Name: "护盾", PrizeType: lottery.PrizeItem, Value: 3, Stock: 2}}}
+	var data map[string]any
+	require.NoError(t, json.Unmarshal([]byte(activityGroupCopy(activity, lottery.StageStarted)), &data))
+	prize := data["奖品"].([]any)[0].(map[string]any)
+	require.EqualValues(t, 3, prize["每份道具数量"])
+	require.EqualValues(t, 2, prize["数量"])
+	require.NotContains(t, prize, "面额美元")
+}
+
 func TestGroupOnlyStagesBypassBrowserEligibility(t *testing.T) {
 	requests := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

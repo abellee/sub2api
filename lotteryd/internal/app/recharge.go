@@ -18,6 +18,17 @@ func needsHistoricalRecharge(conditions []lottery.ConditionDef) bool {
 // fillHistoricalRecharge caches only in the current request's usage map. Each
 // participation request reads a fresh authoritative total from the main API.
 func (ap *App) fillHistoricalRecharge(ctx context.Context, usages map[int64]*lottery.UserUsage, userID int64, email string, conditions []lottery.ConditionDef) error {
+	if lottery.ParticipationPoints(conditions) > 0 {
+		balance, err := ap.Store.GetPointsBalance(userID)
+		if err != nil {
+			return err
+		}
+		if usages[userID] == nil {
+			usages[userID] = &lottery.UserUsage{UserID: userID, Email: email}
+		}
+		usages[userID].PointsBalance = &balance.Balance
+	}
+
 	if !needsHistoricalRecharge(conditions) {
 		return nil
 	}

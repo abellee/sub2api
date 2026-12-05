@@ -3,16 +3,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import AdminAffiliateRecordsTable from '../AdminAffiliateRecordsTable.vue'
 
-const { listInviteRecords, listRebateRecords, listTransferRecords, getUserOverview, getUserById } = vi.hoisted(() => ({
+const { listInviteRecords, listRebateRecords, listTransferRecords, getUserOverview, getUserById, bindInviter, unbindInviter } = vi.hoisted(() => ({
   listInviteRecords: vi.fn(),
   listRebateRecords: vi.fn(),
   listTransferRecords: vi.fn(),
   getUserOverview: vi.fn(),
   getUserById: vi.fn(),
+  bindInviter: vi.fn(),
+  unbindInviter: vi.fn(),
 }))
 
 vi.mock('@/api/admin/affiliates', () => {
-  const affiliatesAPI = { listInviteRecords, listRebateRecords, listTransferRecords, getUserOverview }
+  const affiliatesAPI = { listInviteRecords, listRebateRecords, listTransferRecords, getUserOverview, bindInviter, unbindInviter }
   return { affiliatesAPI, default: affiliatesAPI }
 })
 
@@ -79,6 +81,72 @@ function page<T>(items: T[]) {
 }
 
 describe('AdminAffiliateRecordsTable', () => {
+  it('shows rejection and removal reasons and only lets active relationships be removed', async () => {
+    listInviteRecords.mockResolvedValue(page([
+      { record_id: -3, inviter_id: 2, invitee_id: 3, status: 'bound', reason: 'validated', total_rebate: 0 },
+      { record_id: 8, inviter_id: 2, invitee_id: 4, status: 'blocked', reason: 'fingerprint_ip', total_rebate: 0 },
+      { record_id: 9, inviter_id: 2, invitee_id: 5, status: 'unbound', reason: 'admin', total_rebate: 0 },
+      { record_id: 10, inviter_id: 2, invitee_id: 6, status: 'unbound', reason: 'same_user', total_rebate: 0 },
+    ]))
+    const wrapper = mountTable('invites')
+    await flushPromises()
+    expect(wrapper.findAll('[data-test="affiliate-unbind-open"]')).toHaveLength(1)
+    expect(wrapper.get('[data-test="row-1"]').text()).toContain('admin.affiliates.relationship.statuses.blocked')
+    expect(wrapper.get('[data-test="row-1"]').text()).toContain('admin.affiliates.relationship.reasons.fingerprint_ip')
+    expect(wrapper.get('[data-test="row-2"]').text()).toContain('admin.affiliates.relationship.reasons.admin')
+    expect(wrapper.get('[data-test="row-3"]').text()).toContain('admin.affiliates.relationship.reasons.same_user')
+    await wrapper.get('[data-test="affiliate-status-filter"]').setValue('blocked')
+    await flushPromises()
+    expect(listInviteRecords).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'blocked', page: 1 }))
+  })
+
+  it('refreshes the records after a rejected binding so its reason is visible immediately', async () => {
+    listInviteRecords.mockResolvedValueOnce(page([])).mockResolvedValue(page([
+      { record_id: 8, inviter_id: 2, invitee_id: 3, status: 'blocked', reason: 'same_device', total_rebate: 0 },
+    ]))
+    bindInviter.mockRejectedValueOnce(new Error('same user'))
+    const wrapper = mountTable('invites')
+    await flushPromises()
+    await wrapper.get('[data-test="affiliate-bind-open"]').trigger('click')
+    await wrapper.get('[data-test="affiliate-bind-inviter"]').setValue('2')
+    await wrapper.get('[data-test="affiliate-bind-invitee"]').setValue('3')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(listInviteRecords).toHaveBeenCalledTimes(2)
+    expect(wrapper.get('[data-test="row-0"]').text()).toContain('admin.affiliates.relationship.reasons.same_device')
+    expect(wrapper.find('[data-test="affiliate-unbind-open"]').exists()).toBe(false)
+  })
+  it('establishes an invitation with the correct inviter and invitee and refreshes the list', async () => {
+    listInviteRecords.mockResolvedValue(page([]))
+    bindInviter.mockResolvedValue(undefined)
+    const wrapper = mountTable('invites')
+    await flushPromises()
+    await wrapper.get('[data-test="affiliate-bind-open"]').trigger('click')
+    await wrapper.get('[data-test="affiliate-bind-inviter"]').setValue('2')
+    await wrapper.get('[data-test="affiliate-bind-invitee"]').setValue('3')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(bindInviter).toHaveBeenCalledWith(3, 2)
+    expect(listInviteRecords).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[data-test="affiliate-bind-inviter"]').exists()).toBe(false)
+  })
+
+  it('confirms removal of the displayed relationship and supplies the expected inviter', async () => {
+    listInviteRecords.mockResolvedValue(page([{
+      inviter_id: 2, inviter_email: 'a@example.com', inviter_username: '',
+      invitee_id: 3, invitee_email: 'b@example.com', invitee_username: '',
+      record_id: -3, status: 'bound', reason: 'validated', aff_code: 'CODE', total_rebate: 2, created_at: '2026-12-05T00:00:00Z',
+    }]))
+    unbindInviter.mockResolvedValue(undefined)
+    const wrapper = mountTable('invites')
+    await flushPromises()
+    await wrapper.get('[data-test="affiliate-unbind-open"]').trigger('click')
+    expect(unbindInviter).not.toHaveBeenCalled()
+    await wrapper.get('[data-test="affiliate-unbind-submit"]').trigger('click')
+    await flushPromises()
+    expect(unbindInviter).toHaveBeenCalledWith(3, 2)
+    expect(listInviteRecords).toHaveBeenCalledTimes(2)
+  })
   beforeEach(() => {
     vi.clearAllMocks()
     getUserById.mockResolvedValue({ notes: '' })
@@ -99,7 +167,7 @@ describe('AdminAffiliateRecordsTable', () => {
       invitee_id: 3,
       invitee_email: 'invitee@example.com',
       invitee_username: 'invitee',
-      aff_code: 'AFFTEST',
+      record_id: -3, status: 'bound', reason: 'validated', aff_code: 'AFFTEST',
       total_rebate: 0,
       created_at: '2026-12-03T00:00:00Z',
     }]))
@@ -126,7 +194,7 @@ describe('AdminAffiliateRecordsTable', () => {
     listInviteRecords.mockResolvedValue(page([{
       inviter_id: 2, inviter_email: 'inviter@example.com', inviter_username: 'inviter',
       invitee_id: 3, invitee_email: 'invitee@example.com', invitee_username: 'invitee',
-      aff_code: 'AFFTEST', total_rebate: 0, created_at: '2026-12-03T00:00:00Z',
+      record_id: -3, status: 'bound', reason: 'validated', aff_code: 'AFFTEST', total_rebate: 0, created_at: '2026-12-03T00:00:00Z',
     }]))
     const overview = (userId: number) => ({
       user_id: userId, email: `user${userId}@example.com`, username: '', aff_code: 'AFFTEST',

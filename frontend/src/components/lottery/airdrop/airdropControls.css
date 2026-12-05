@@ -1,0 +1,9 @@
+.airdrop-panel{width:100%;padding:18px 24px;border:1px solid #d5c6a726;border-radius:12px;background:#22291df5;color:#f3ead5;text-align:center;pointer-events:auto;box-shadow:0 12px 40px #0003}
+.airdrop-panel-title{display:block;font-size:18px;line-height:26px;font-weight:700}
+.airdrop-panel-provider{display:block;margin-top:4px;font-size:12px;color:#bab9ad}
+.airdrop-panel-status{margin:8px 0;font-size:13px;line-height:20px;color:#deddd2}
+.airdrop-panel-actions{display:flex;align-items:center;justify-content:center;gap:20px}
+.airdrop-panel-open{min-width:114px;padding:10px 24px;border:1px solid #b29b55;border-radius:5px;background:#b29b55;color:#262719;font-weight:600;transition:opacity .2s}
+.airdrop-panel-open:disabled{opacity:.45;cursor:default}
+.airdrop-panel-dismiss{font-size:13px;color:#deddd2;text-decoration:underline}
+.airdrop-panel-open:focus-visible,.airdrop-panel-dismiss:focus-visible{outline:2px solid #fef3c7;outline-offset:3px}

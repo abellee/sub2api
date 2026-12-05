@@ -67,6 +67,8 @@ func New(st *store.Store, client *sub2api.Client, cfg Config) *App {
 
 // PrizeView 用户可见的奖品信息。
 type PrizeView struct {
+	CoverAsset   string  `json:"cover_asset,omitempty"`
+	ItemID       int64   `json:"item_id,omitempty"`
 	ID           int64   `json:"id"`
 	Name         string  `json:"name"`
 	PrizeType    string  `json:"prize_type"`
@@ -114,8 +116,8 @@ func prizeViews(prizes []lottery.Prize) []PrizeView {
 	out := make([]PrizeView, 0, len(prizes))
 	for _, p := range prizes {
 		out = append(out, PrizeView{
-			ID: p.ID, Name: p.Name, PrizeType: p.PrizeType,
-			Value: p.Value, Weight: p.Weight, Stock: p.Stock, GrantedCount: p.GrantedCount,
+			ID: p.ID, Name: p.Name, PrizeType: p.PrizeType, CoverAsset: p.CoverAsset,
+			Value: p.Value, Weight: p.Weight, Stock: p.Stock, GrantedCount: p.GrantedCount, ItemID: p.ItemID,
 		})
 	}
 	return out
@@ -192,7 +194,11 @@ func (ap *App) usageWindow(ctx context.Context, maxDays int) (map[int64]*lottery
 // 右上角的抽奖可见范围不参与这里，它只决定菜单。
 func (ap *App) ListUserActivities(ctx context.Context, userID int64, email, role string, registeredAt *time.Time) ([]ActivityView, error) {
 	auth, _ := ctx.Value(userUsageKey{}).(userUsageAuth)
-	key := fmt.Sprintf("activity-views:%d:%s:%s:%s", userID, role, cache.Hash(email), cache.Hash(auth.bearer))
+	balance, err := ap.Store.GetPointsBalance(userID)
+	if err != nil {
+		return nil, err
+	}
+	key := fmt.Sprintf("activity-views:%d:%s:%s:%s:%d", userID, role, cache.Hash(email), cache.Hash(auth.bearer), balance.Balance)
 	return cache.Load(ap.Store.Cache(), ctx, key, 15*time.Second, func() ([]ActivityView, error) {
 		return ap.userActivityViews(ctx, userID, email, role, registeredAt, true)
 	})
@@ -460,6 +466,9 @@ func (ap *App) Participate(ctx context.Context, activityID, userID int64, identi
 	if !now.Before(a.DrawsAt) {
 		return nil, store.ErrNotJoinable
 	}
+	if ap.Cfg.DisableSettlement && lottery.ParticipationPoints(a.Conditions) > 0 {
+		return nil, ErrSettlementDisabled
+	}
 	removed, err := ap.Store.HasRemovedParticipant(a.ID, userID)
 	if err != nil {
 		return nil, err
@@ -504,6 +513,9 @@ func (ap *App) Participate(ctx context.Context, activityID, userID int64, identi
 	}
 	el := a.Evaluate(usages[userID], now)
 	if !el.Eligible {
+		if el.Reason == "积分不足" {
+			return nil, store.ErrInsufficientPoints
+		}
 		return nil, store.ErrNotEligible
 	}
 	// 重复参与策略（日常定时抽奖系列）
@@ -877,6 +889,9 @@ func (ap *App) GetDailyConfigs() []lottery.DailyConfig {
 // 可见范围未填时，新建按全部用户，更新保留原来的范围。
 // 保存后将可见范围、黑名单和通知设置同步到该配置尚未开奖的场次。
 func (ap *App) SaveDailyConfig(c lottery.DailyConfig) (lottery.DailyConfig, error) {
+	if err := ap.Store.ResolveLotteryPrizeSpecs(c.Prizes); err != nil {
+		return c, err
+	}
 	channels, channelErr := lottery.ResolveNotifyChannels(c.NotifyChannels)
 	if channelErr != nil {
 		return c, channelErr
@@ -1274,7 +1289,7 @@ func dailyActivityFromConfig(cfg lottery.DailyConfig, start time.Time) *lottery.
 	}
 	for _, p := range cfg.Prizes {
 		a.Prizes = append(a.Prizes, lottery.Prize{
-			Name: p.Name, PrizeType: p.PrizeType, Value: p.Value, Weight: p.Weight, Stock: p.Stock,
+			Name: p.Name, PrizeType: p.PrizeType, Value: p.Value, Weight: p.Weight, Stock: p.Stock, ItemID: p.ItemID,
 			Codes: p.Codes,
 		})
 	}
@@ -1436,8 +1451,15 @@ func (ap *App) FulfillPending(ctx context.Context, a *lottery.Activity) error {
 	}
 	for i := range ws {
 		w := &ws[i]
+		facts := map[string]string{"activity_id": events.S(a.ID), "amount": events.Amount(w.Value)}
+		if w.PrizeType == lottery.PrizeItem {
+			delete(facts, "amount")
+			facts["item_id"], facts["quantity"] = events.S(w.ItemID), events.S(int64(w.Value))
+		}
 		var code, note, errMsg string
 		switch w.PrizeType {
+		case lottery.PrizeItem:
+			err = ap.Store.FulfillLotteryItem(ctx, w.ID)
 		case lottery.PrizeBalance:
 			note = fmt.Sprintf("抽奖活动: %s +%s", a.Name, lottery.FormatValue(w.Value))
 			err = ap.Sub2API.AddBalance(ctx, w.UserID, w.Value, note)
@@ -1457,13 +1479,17 @@ func (ap *App) FulfillPending(ctx context.Context, a *lottery.Activity) error {
 			if uerr := ap.Store.UpdateWinnerFulfillment(w.ID, lottery.FulfillmentFailed, code, note, errMsg); uerr != nil {
 				return uerr
 			}
-			events.Publish("lottery.reward_failed", w.UserID, events.S(w.ID), map[string]string{"activity_id": events.S(a.ID), "amount": events.Amount(w.Value), "status": "failed"})
+			facts["status"] = "failed"
+			events.Publish("lottery.reward_failed", w.UserID, events.S(w.ID), facts)
 			continue
 		}
-		if err := ap.Store.UpdateWinnerFulfillment(w.ID, lottery.FulfillmentDone, code, note, ""); err != nil {
-			return err
+		if w.PrizeType != lottery.PrizeItem {
+			if err := ap.Store.UpdateWinnerFulfillment(w.ID, lottery.FulfillmentDone, code, note, ""); err != nil {
+				return err
+			}
 		}
-		events.Publish("lottery.reward_completed", w.UserID, events.S(w.ID), map[string]string{"activity_id": events.S(a.ID), "amount": events.Amount(w.Value), "status": "success"})
+		facts["status"] = "success"
+		events.Publish("lottery.reward_completed", w.UserID, events.S(w.ID), facts)
 		slog.Info("lotteryd fulfilled", "winner", w.ID, "type", w.PrizeType)
 	}
 	return nil

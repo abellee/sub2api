@@ -2,17 +2,37 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import UserItemsModal from '../UserItemsModal.vue'
 
-const api = vi.hoisted(() => ({ fetchInventory: vi.fn(), changeInventory: vi.fn(), discardInventory: vi.fn(), fetchManagedItems: vi.fn() }))
+const api = vi.hoisted(() => ({ fetchInventory: vi.fn(), changeInventory: vi.fn(), discardInventory: vi.fn(), activateInventory: vi.fn(), fetchManagedItems: vi.fn() }))
 vi.mock('@/api/inventory', () => api)
 vi.mock('@/api/pointsShop', () => ({ fetchManagedItems: api.fetchManagedItems }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string, values?: Record<string, unknown>) => key + (values ? JSON.stringify(values) : '') }) }))
 const item = { id: 7, name: 'Credit', description: 'Discount', cover_asset: 'cover', active_asset: 'active', expired_asset: 'expired', animation_asset: 'effect-animation', general_animation_asset: 'general-animation', status: 'active', quantity: 3, initial_credit: '1.00000000', remaining_credit: '0.80000000' }
 const page = { items: [item], total: 1, total_quantity: 3, page: 1, page_size: 20 }
 const global = { stubs: {
-  BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /></div>' },
+  BaseDialog: { props: ['show', 'title'], template: '<div v-if="show" role="dialog" :aria-label="title"><slot /><slot name="footer" /></div>' },
   PointsAssetPreview: { props: ['asset', 'animation'], template: '<div data-testid="item-icon" :data-animation="animation">{{ asset }}</div>' }
 } }
 enableAutoUnmount(afterEach)
+
+it('shows separate expiry batches and refreshes to expired state when the deadline passes', async () => {
+  vi.useFakeTimers()
+  try {
+    const expiresAt = new Date(Date.now() + 2000).toISOString()
+    api.fetchInventory.mockResolvedValueOnce({ ...page, items: [{ ...item, batch_id: 10, expires_at: expiresAt }, { ...item, batch_id: 11, expires_at: new Date(Date.now() + 60000).toISOString() }], total: 2, total_quantity: 6 })
+    const wrapper = mount(UserItemsModal, { props: { show: true, userId: 2 }, global }); await flushPromises()
+    expect(wrapper.findAll('[data-testid="item-expires-at"]')).toHaveLength(2)
+    expect(wrapper.findAll('[data-item-id="7"]')).toHaveLength(2)
+    api.fetchInventory.mockResolvedValueOnce({ ...page, items: [{ ...item, expired: true }, { ...item, batch_id: 11, expires_at: new Date(Date.now() + 60000).toISOString() }], total: 2 })
+    await vi.advanceTimersByTimeAsync(2200); await flushPromises()
+    expect(api.fetchInventory).toHaveBeenCalledTimes(2)
+    expect(wrapper.get('[data-expired="true"]').text()).toContain('common.inventory.expired')
+    expect(wrapper.get('[data-expired="true"] [data-testid="item-icon"]').text()).toBe('expired')
+    expect(wrapper.get('[data-expired="true"] [data-testid="discard-item"]').exists()).toBe(true)
+    await wrapper.setProps({ show: false })
+    await vi.advanceTimersByTimeAsync(65000)
+    expect(api.fetchInventory).toHaveBeenCalledTimes(2)
+  } finally { vi.useRealTimers() }
+})
 beforeEach(() => {
   vi.clearAllMocks()
   api.fetchInventory.mockResolvedValue(page)
@@ -29,6 +49,36 @@ it('shows the current user inventory, artwork, quantity and remaining credit wit
   expect(wrapper.get('[data-testid="item-icon"]').text()).toBe('cover')
   expect(wrapper.find('[data-testid="inventory-grant"]').exists()).toBe(false)
   expect(wrapper.find('[data-testid="delete-quantity"]').exists()).toBe(false)
+})
+
+it('opens complete item details with exact credit, effect properties, scope and expiry', async () => {
+  const expiresAt = '2026-12-06T10:00:00+08:00'
+  api.fetchInventory.mockResolvedValue({ ...page, items: [{ ...item, expires_at: expiresAt, remaining_credit: '0.00000001', effect: { kind: 'usage_credit', credit: '1', min_percent: 10, exhaust_percent: 5 }, usage_scope: { models: ['neon'], request_types: ['stream'], billing_modes: ['token'], group_ids: [174], deduction_limit: { duration: 2, unit: 'day', amount: '0.15' }, time_window: { mode: 'daily', start_time: '09:00', end_time: '18:00' } } }] })
+  const wrapper = mount(UserItemsModal, { props: { show: true, userId: 2 }, global }); await flushPromises()
+  expect(wrapper.find('[data-testid="item-details-dialog"]').exists()).toBe(false)
+  await wrapper.get('[data-testid="item-details"]').trigger('click')
+  const dialog = wrapper.get('[data-testid="item-details-dialog"]')
+  for (const text of ['Credit', 'Discount', '×3', '$0.00000001', '10%', '5%', new Date(expiresAt).toLocaleString()]) expect(dialog.text()).toContain(text)
+  expect(dialog.find('[data-testid="item-scope-summary"]').exists()).toBe(false)
+  await dialog.findAll('[role="tab"]')[1]!.trigger('click')
+  expect(dialog.find('[data-testid="item-properties"]').exists()).toBe(false)
+  expect(dialog.get('[data-testid="item-limit-summary"]').text()).toContain('"duration":2')
+  expect(dialog.get('[data-testid="item-limit-summary"]').text()).toContain('"amount":"0.15"')
+  for (const text of ['neon', 'usage.stream', '#174', '09:00', '18:00']) expect(dialog.text()).toContain(text)
+  expect(api.fetchManagedItems).not.toHaveBeenCalled()
+  await wrapper.get('[data-testid="close-item-details"]').trigger('click')
+  expect(wrapper.find('[data-testid="item-details-dialog"]').exists()).toBe(false)
+  expect(wrapper.find('[data-testid="inventory-modal"]').exists()).toBe(true)
+})
+
+it('allows viewing expired details without incorrectly calling them permanent, and clears on identity changes', async () => {
+  api.fetchInventory.mockResolvedValue({ ...page, items: [{ ...item, expired: true }] })
+  const wrapper = mount(UserItemsModal, { props: { show: true, userId: 2 }, global }); await flushPromises()
+  await wrapper.get('[data-testid="item-details"]').trigger('click')
+  expect(wrapper.get('[data-testid="item-details-dialog"]').text()).toContain('common.inventory.expired')
+  expect(wrapper.get('[data-testid="item-details-dialog"]').text()).not.toContain('common.inventory.permanent')
+  await wrapper.setProps({ show: false })
+  expect(wrapper.find('[data-testid="item-details-dialog"]').exists()).toBe(false)
 })
 
 it('requires gift confirmation, filters disabled items, validates quantity and safely retries the same request', async () => {
@@ -56,7 +106,7 @@ it('requires gift confirmation, filters disabled items, validates quantity and s
 
 it('deletes only the selected quantity after confirmation', async () => {
   const wrapper = mount(UserItemsModal, { props: { show: true, userId: 2, admin: true }, global }); await flushPromises()
-  await wrapper.get('[data-item-id="7"] button').trigger('click')
+  await wrapper.get('[data-item-id="7"] [data-testid="admin-delete-item"]').trigger('click')
   await wrapper.get('[data-testid="delete-quantity"]').setValue('4')
   await wrapper.get('[data-item-id="7"] form').trigger('submit')
   expect(wrapper.find('[data-testid="inventory-confirm"]').exists()).toBe(false)
@@ -65,6 +115,17 @@ it('deletes only the selected quantity after confirmation', async () => {
   expect(api.changeInventory).not.toHaveBeenCalled()
   await wrapper.get('[data-testid="confirm-inventory"]').trigger('click'); await flushPromises()
   expect(api.changeInventory).toHaveBeenCalledWith(2, expect.objectContaining({ operation: 'delete', item_id: 7, quantity: 2 }))
+})
+
+it('deletes the chosen batch when two batches contain the same item', async () => {
+  api.fetchInventory.mockResolvedValue({ ...page, items: [{ ...item, batch_id: 10 }, { ...item, batch_id: 11 }], total: 2, total_quantity: 6 })
+  const wrapper = mount(UserItemsModal, { props: { show: true, userId: 2, admin: true }, global }); await flushPromises()
+  await wrapper.findAll('[data-item-id="7"]')[1]!.get('[data-testid="admin-delete-item"]').trigger('click')
+  expect(wrapper.findAll('[data-testid="delete-quantity"]')).toHaveLength(1)
+  await wrapper.get('[data-testid="delete-quantity"]').setValue('2')
+  await wrapper.findAll('[data-item-id="7"]')[1]!.get('form').trigger('submit')
+  await wrapper.get('[data-testid="confirm-inventory"]').trigger('click'); await flushPromises()
+  expect(api.changeInventory).toHaveBeenCalledWith(2, expect.objectContaining({ operation: 'delete', item_id: 7, batch_id: 11, quantity: 2 }))
 })
 
 it('handles empty inventory and load failures without showing stale data', async () => {
@@ -138,8 +199,8 @@ it('separates usable and expired stacks and never deletes usable items from an e
   expect(expired.get('.inventory-quantity').text()).toBe('×5')
   expect(expired.get('.inventory-credit').text()).toBe('$0.00 / $1.00')
   expect(expired.text()).toContain('common.inventory.expired')
-  expect(expired.find('button').exists()).toBe(false)
-  await active.get('button').trigger('click')
+  expect(expired.find('[data-testid="admin-delete-item"]').exists()).toBe(false)
+  await active.get('[data-testid="admin-delete-item"]').trigger('click')
   expect(active.find('form').exists()).toBe(true)
   expect(expired.find('form').exists()).toBe(false)
 })
@@ -178,6 +239,8 @@ it('discards only an expired stack after a second confirmation and refreshes inv
   expect(trash.attributes('aria-label')).toContain('common.inventory.discardItem')
   await trash.trigger('click')
   expect(api.discardInventory).not.toHaveBeenCalled()
+  expect(wrapper.get('[role="dialog"][aria-label="common.inventory.discardTitle"] [data-testid="inventory-confirm"]').exists()).toBe(true)
+  expect(wrapper.get('[data-testid="inventory-modal"]').find('[data-testid="inventory-confirm"]').exists()).toBe(false)
   expect(wrapper.get('[data-testid="inventory-confirm"]').text()).toContain('common.inventory.confirmDiscard{"name":"Credit","quantity":5}')
   await wrapper.get('[data-testid="inventory-confirm"] button').trigger('click')
   expect(wrapper.find('[data-testid="inventory-confirm"]').exists()).toBe(false)
@@ -206,4 +269,31 @@ it('blocks duplicate confirmation while discarding and retries the original requ
   const first = api.discardInventory.mock.calls[0]
   await wrapper.get('[data-testid="confirm-inventory"]').trigger('click'); await flushPromises()
   expect(api.discardInventory.mock.calls[1]).toEqual(first)
+})
+
+it('enables active items, keeps the request on failure, and disables In use', async () => {
+  const active = { ...item, batch_id: 12, use_mode: 'active', effect: { kind: 'usage_credit', credit: '1' } }
+  api.fetchInventory.mockResolvedValue({ ...page, items: [active] })
+  api.activateInventory.mockRejectedValueOnce(new Error('network timeout')).mockResolvedValueOnce({ applied: true })
+  const wrapper = mount(UserItemsModal, { props: { show: true, userId: 2 }, global }); await flushPromises()
+  await wrapper.get('[data-testid="activate-item"]').trigger('click'); await flushPromises()
+  expect(wrapper.text()).toContain('network timeout')
+  api.fetchInventory.mockResolvedValue({ ...page, items: [{ ...active, using: true }] })
+  await wrapper.get('[data-testid="activate-item"]').trigger('click'); await flushPromises()
+  expect(api.activateInventory.mock.calls[0]).toEqual(api.activateInventory.mock.calls[1])
+  expect(api.activateInventory).toHaveBeenLastCalledWith({ request_id: expect.any(String), item_id: 7, batch_id: 12 })
+  expect(wrapper.get('[data-testid="activate-item"]').text()).toContain('common.inventory.using')
+  expect(wrapper.get('[data-testid="activate-item"]').attributes('disabled')).toBeDefined()
+  expect(api.changeInventory).not.toHaveBeenCalled()
+})
+
+it('shows every deduction window in item details', async () => {
+  api.fetchInventory.mockResolvedValue({ ...page, items: [{ ...item, usage_scope: { deduction_limits: [{ duration: 5, unit: 'hour', amount: '1' }, { duration: 12, unit: 'hour', amount: '2' }] } }] })
+  const wrapper = mount(UserItemsModal, { props: { show: true, userId: 2 }, global }); await flushPromises()
+  await wrapper.get('[data-testid="item-details"]').trigger('click')
+  await wrapper.findAll('[role="tab"]')[1]!.trigger('click')
+  const rows = wrapper.findAll('[data-testid="item-limit-summary"]')
+  expect(rows).toHaveLength(2)
+  expect(rows[0]!.text()).toContain('"duration":5')
+  expect(rows[1]!.text()).toContain('"duration":12')
 })

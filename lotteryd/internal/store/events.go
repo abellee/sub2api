@@ -101,11 +101,13 @@ type EventCondition struct {
 }
 type EventAction struct {
 	effects.CreditConfig
-	Kind        string `json:"kind"`
-	Points      int64  `json:"points"`
-	ItemID      int64  `json:"item_id"`
-	Quantity    int    `json:"quantity"`
-	ConsumeItem bool   `json:"consume_item"`
+	Kind             string `json:"kind"`
+	Points           int64  `json:"points"`
+	ItemID           int64  `json:"item_id"`
+	Quantity         int    `json:"quantity"`
+	ConsumeItem      bool   `json:"consume_item"`
+	ValidityDuration int64  `json:"validity_duration,omitempty"`
+	ValidityUnit     string `json:"validity_unit,omitempty"`
 }
 type EventRule struct {
 	ID              int64             `json:"id"`
@@ -246,6 +248,9 @@ func (r EventRule) Validate() error {
 	}
 	if !starts.IsZero() && !ends.IsZero() && !starts.Before(ends) {
 		return ErrInvalidEventRule
+	}
+	if _, err := itemValidity(r.Action); err != nil {
+		return err
 	}
 	switch r.Action.Kind {
 	case "usage_credit":
@@ -659,7 +664,16 @@ func (s *Store) ProcessNextEvent(ctx context.Context) (_ bool, err error) {
 	if err != nil {
 		return true, err
 	}
-	return true, tx.Commit()
+	if err = tx.Commit(); err != nil {
+		return true, err
+	}
+	for _, r := range rules {
+		if triggered[r.ID] && (r.Action.Kind == "grant_item" || (r.ResolvedAction != nil && r.ResolvedAction.Kind == "grant_item")) {
+			s.notifyItemGrants()
+			break
+		}
+	}
+	return true, nil
 }
 func mustEventJSON(e events.Event) []byte { raw, _ := json.Marshal(e); return raw }
 
@@ -737,8 +751,11 @@ func (s *Store) applyEventRule(ctx context.Context, tx *sql.Tx, e events.Event, 
 				return rollbackErr
 			}
 			status, reason = "failed", err.Error()
-			if errors.Is(err, errCreditNotSelected) || errors.Is(err, errCreditNotApplicable) {
+			if errors.Is(err, errCreditNotSelected) || errors.Is(err, errCreditNotApplicable) || errors.Is(err, errItemNotApplicable) || errors.Is(err, errItemNotActivated) {
 				status = "skipped"
+			}
+			if errors.Is(err, errCreditWindowLimited) {
+				status = "limited"
 			}
 			if len(reason) > 500 {
 				reason = reason[:500]
@@ -769,22 +786,40 @@ func (s *Store) applyEventAction(ctx context.Context, tx *sql.Tx, e events.Event
 	a := r.Action
 	if a.Kind == "item_effect" {
 		var id int64
-		if err := tx.QueryRowContext(ctx, `SELECT id FROM items WHERE id=$1 AND status='active'`, a.ItemID).Scan(&id); err != nil {
+		var scopeJSON []byte
+		var useMode string
+		if err := tx.QueryRowContext(ctx, `SELECT id,usage_scope,use_mode FROM items WHERE id=$1 AND status='active'`, a.ItemID).Scan(&id, &scopeJSON, &useMode); err != nil {
 			return 0, 0, err
 		}
-		if isCreditRule(r) {
-			return s.reserveUsageCredit(ctx, tx, e, r, uid)
+		var scope effects.ItemUsageScope
+		if err := json.Unmarshal(scopeJSON, &scope); err != nil {
+			return 0, 0, err
 		}
-		if a.ConsumeItem {
-			res, err := tx.ExecContext(ctx, `UPDATE user_items SET quantity=quantity-$3,updated_at=$4 WHERE user_id=$1 AND item_id=$2 AND quantity >= $3 AND NOT EXISTS(SELECT 1 FROM items WHERE id=$2 AND kind='usage_credit')`, uid, a.ItemID, a.Quantity, fmtTime(time.Now()))
-			if err != nil {
+		if !scope.MatchesAt(e.Data, e.OccurredAt) {
+			return 0, 0, errItemNotApplicable
+		}
+		if useMode == "active" {
+			if err := lockItemStock(ctx, tx, uid, a.ItemID); err != nil {
+				if errors.Is(err, ErrInsufficientItem) {
+					return 0, 0, errItemNotActivated
+				}
 				return 0, 0, err
 			}
-			n, _ := res.RowsAffected()
-			if n != 1 {
-				return 0, 0, ErrInsufficientItem
+			if _, err := firstItemStock(ctx, tx, uid, a.ItemID, true, e.OccurredAt); err != nil {
+				if errors.Is(err, ErrInsufficientItem) {
+					return 0, 0, errItemNotActivated
+				}
+				return 0, 0, err
 			}
-			if _, err = tx.ExecContext(ctx, `INSERT INTO item_usage_records(user_id,item_id,quantity,ref_type,ref_id,note,ext_json,created_at) VALUES($1,$2,$3,'gameplay_event',$4,$5,'{}',$6)`, uid, a.ItemID, a.Quantity, eventActionRef(e.ID, r), r.Name, fmtTime(time.Now())); err != nil {
+		}
+		if isCreditRule(r) {
+			return s.reserveUsageCredit(ctx, tx, e, r, uid, scope.EffectiveDeductionLimits())
+		}
+		if a.ConsumeItem {
+			if err := consumeItemStock(ctx, tx, uid, a.ItemID, a.Quantity, false, nil, e.Data, e.OccurredAt); err != nil {
+				return 0, 0, err
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT INTO item_usage_records(user_id,item_id,quantity,ref_type,ref_id,note,ext_json,created_at) VALUES($1,$2,$3,'gameplay_event',$4,$5,'{}',$6)`, uid, a.ItemID, a.Quantity, eventActionRef(e.ID, r), r.Name, fmtTime(time.Now())); err != nil {
 				return 0, 0, err
 			}
 		}
@@ -814,7 +849,7 @@ func (s *Store) applyEventAction(ctx context.Context, tx *sql.Tx, e events.Event
 		if err := tx.QueryRowContext(ctx, `SELECT id FROM items WHERE id=$1 AND status='active'`, a.ItemID).Scan(&id); err != nil {
 			return 0, 0, err
 		}
-		_, err := tx.ExecContext(ctx, `INSERT INTO user_items(user_id,item_id,quantity,created_at,updated_at) VALUES($1,$2,$3,$4,$4) ON CONFLICT(user_id,item_id) DO UPDATE SET quantity=user_items.quantity+EXCLUDED.quantity,updated_at=EXCLUDED.updated_at`, uid, a.ItemID, a.Quantity, fmtTime(time.Now()))
+		err := grantEventItems(ctx, tx, uid, a)
 		return int64(a.Quantity), a.ItemID, err
 	}
 	return 0, 0, errors.New("不支持的事件动作")

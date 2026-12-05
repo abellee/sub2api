@@ -12,6 +12,7 @@ import (
 
 // Condition dimensions.
 const (
+	DimensionPointsSpend        = "points_spend"
 	DimensionTokenUsage         = "token_usage"         // Token 消耗量
 	DimensionActiveDays         = "activity_days"       // 活跃度
 	DimensionRegisteredDays     = "registered_days"     // 注册时长
@@ -34,7 +35,8 @@ const (
 // Prize types.
 const (
 	PrizeRedeemCode = "redeem_code" // 兑换码：中奖者自行兑换
-	PrizeBalance    = "balance"     // 余额：开奖时直接入账并备注
+	PrizeItem       = "item"
+	PrizeBalance    = "balance" // 余额：开奖时直接入账并备注
 )
 
 // Fulfillment states of a winner record.
@@ -102,6 +104,10 @@ func (c ConditionDef) validate() error {
 		}
 		if c.MinRegisteredDays > 0 && c.MaxRegisteredDays > 0 && c.MinRegisteredDays > c.MaxRegisteredDays {
 			return fmt.Errorf("registered_days: min_registered_days must be <= max_registered_days")
+		}
+	case DimensionPointsSpend:
+		if math.IsNaN(c.Threshold) || math.IsInf(c.Threshold, 0) || c.Threshold < 1 || c.Threshold > 1000000000000 || math.Trunc(c.Threshold) != c.Threshold || c.BonusMode != BonusNone {
+			return fmt.Errorf("积分使用须为 1～1000000000000 的整数，且不能配置概率加成")
 		}
 	case DimensionHistoricalRecharge:
 		if c.Threshold <= 0 || math.IsNaN(c.Threshold) || math.IsInf(c.Threshold, 0) {
@@ -171,6 +177,9 @@ func (a *Activity) Validate() error {
 	if a.ConditionMatch != MatchAll && a.ConditionMatch != MatchAny {
 		return fmt.Errorf("condition_match must be all or any")
 	}
+	if len(a.Conditions) > 100 || ParticipationPoints(a.Conditions) > 1000000000000 {
+		return fmt.Errorf("参与条件或积分消耗超过上限")
+	}
 	// 无可参与条件 = 任何登录用户均可参与，不做限制。
 	if len(a.Prizes) == 0 {
 		return fmt.Errorf("at least one prize is required")
@@ -222,6 +231,8 @@ func (a *Activity) allFulfilled() bool {
 
 // Prize 奖池中的一项奖品。
 type Prize struct {
+	CoverAsset   string  `json:"cover_asset,omitempty"`
+	ItemID       int64   `json:"item_id,omitempty"`
 	ID           int64   `json:"id"`
 	ActivityID   int64   `json:"activity_id,omitempty"`
 	Name         string  `json:"name"`
@@ -236,16 +247,19 @@ type Prize struct {
 }
 
 func (p Prize) Validate() error {
-	if p.Name == "" {
+	if p.Name == "" && p.PrizeType != PrizeItem {
 		return fmt.Errorf("name is required")
 	}
-	if p.PrizeType != PrizeRedeemCode && p.PrizeType != PrizeBalance {
+	if p.PrizeType != PrizeRedeemCode && p.PrizeType != PrizeBalance && p.PrizeType != PrizeItem {
 		return fmt.Errorf("prize_type must be redeem_code or balance")
 	}
-	if p.Value <= 0 {
+	if math.IsNaN(p.Value) || math.IsInf(p.Value, 0) || p.Value <= 0 {
 		return fmt.Errorf("value must be > 0")
 	}
-	if p.Weight < 0 {
+	if p.PrizeType == PrizeItem && (p.ItemID <= 0 || p.ItemID > 9007199254740991 || p.Value > 1000000 || math.Trunc(p.Value) != p.Value) {
+		return fmt.Errorf("请选择道具，数量须为 1～1000000 的整数")
+	}
+	if math.IsNaN(p.Weight) || math.IsInf(p.Weight, 0) || p.Weight < 0 {
 		return fmt.Errorf("weight must be >= 0 (0 = equal chance)")
 	}
 	if p.Stock <= 0 {
@@ -274,6 +288,7 @@ type Participant struct {
 
 // Winner 一条中奖记录。
 type Winner struct {
+	ItemID       int64     `json:"item_id,omitempty"`
 	ID           int64     `json:"id"`
 	ActivityID   int64     `json:"activity_id"`
 	ActivityName string    `json:"activity_name,omitempty"`
@@ -300,8 +315,9 @@ type DailyToken struct {
 
 // UserUsage 评估条件所需的用户用量视图。
 type UserUsage struct {
-	UserID int64
-	Email  string
+	PointsBalance *int64
+	UserID        int64
+	Email         string
 	// Daily 按日期升序的每日总 token。
 	Daily []DailyToken
 	// RegisteredAt 账号注册时间（来自主服务；未知为 nil，注册时长条件将不满足）。
@@ -478,6 +494,7 @@ type DailyConfig struct {
 
 // PrizeSpec 日常活动配置里的奖品（无 ID，创建活动时落库生成）。
 type PrizeSpec struct {
+	ItemID    int64    `json:"item_id,omitempty"`
 	Name      string   `json:"name"`
 	PrizeType string   `json:"prize_type"` // balance | redeem_code
 	Value     float64  `json:"value"`
@@ -521,9 +538,12 @@ func (c DailyConfig) Validate() error {
 		return fmt.Errorf("daily: duration_hours must be > 0")
 	}
 	for _, p := range c.Prizes {
-		if p.Name == "" || p.Stock <= 0 {
-			return fmt.Errorf("daily: prize name and stock are required")
+		if err := (Prize{Name: p.Name, PrizeType: p.PrizeType, ItemID: p.ItemID, Value: p.Value, Weight: p.Weight, Stock: p.Stock}).Validate(); err != nil {
+			return err
 		}
+	}
+	if len(c.Conditions) > 100 || ParticipationPoints(c.Conditions) > 1000000000000 {
+		return fmt.Errorf("参与条件或积分消耗超过上限")
 	}
 	for _, cond := range c.Conditions {
 		if err := cond.validate(); err != nil {

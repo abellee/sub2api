@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -398,17 +399,30 @@ func (s *Store) AddUserItems(userID, itemID int64, quantity int) error {
 		return fmt.Errorf("quantity must be positive, got %d", quantity)
 	}
 	now := fmtTime(time.Now().UTC())
-	_, err := s.db.Exec(
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	_, err = tx.Exec(
 		`INSERT INTO user_items (user_id, item_id, quantity, created_at, updated_at)
 		 VALUES ($1, $2, $3, $4, $4)
 		 ON CONFLICT (user_id, item_id) DO UPDATE SET
 			quantity = user_items.quantity + $3, updated_at = $4`,
 		userID, itemID, quantity, now,
 	)
-	if err == nil {
-		events.Publish("item.granted", userID, "", map[string]string{"item_id": events.S(itemID), "quantity": events.S(quantity)})
+	if err != nil {
+		return err
 	}
-	return err
+	if err = recordItemGrant(context.Background(), tx, userID, itemID, quantity, nil); err != nil {
+		return err
+	}
+	if err = tx.Commit(); err != nil {
+		return err
+	}
+	s.notifyItemGrants()
+	events.Publish("item.granted", userID, "", map[string]string{"item_id": events.S(itemID), "quantity": events.S(quantity)})
+	return nil
 }
 
 // UseUserItem 消耗道具并写入使用记录（数量不足时返回 ErrInsufficientItem）。
@@ -423,16 +437,8 @@ func (s *Store) UseUserItem(userID, itemID int64, quantity int, refType, refID, 
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	res, err := tx.Exec(
-		`UPDATE user_items SET quantity = quantity - $1, updated_at = $2
-		 WHERE user_id = $3 AND item_id = $4 AND quantity >= $1 AND NOT EXISTS(SELECT 1 FROM items WHERE id=$4 AND kind='usage_credit')`,
-		quantity, fmtTime(time.Now().UTC()), userID, itemID,
-	)
-	if err != nil {
+	if err := consumeItemStock(context.Background(), tx, userID, itemID, quantity, false, nil, ext, time.Now()); err != nil {
 		return err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrInsufficientItem
 	}
 	extJSON, _ := json.Marshal(ext)
 	if _, err := tx.Exec(

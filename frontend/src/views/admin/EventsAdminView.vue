@@ -68,6 +68,7 @@ const valid = computed(() => {
   for (const action of draftActions.value) {
     if (!Number.isFinite(action.probability) || action.probability < 0 || action.probability > 100) return false
     if (creditItem(action) && (action.quantity !== 1 || !action.consume_item || form.recipient !== 'user')) return false
+    if (action.kind === 'grant_item' && !safeInteger(action.validity_duration ?? 0, 0, Math.floor(315360000 / ({ minute: 60, hour: 3600, day: 86400 }[action.validity_unit || 'minute'])))) return false
     if (action.kind === 'grant_points' && !safeInteger(action.points, 1)) return false
     if (action.kind !== 'grant_points' && (!items.value.some(item => item.id === action.item_id && !itemUnavailableReason(item, action)) || !safeInteger(action.quantity, 1, 1_000_000))) return false
   }
@@ -91,7 +92,8 @@ function rulesFor(code: string) { return rules.value.filter(rule => ruleEvents(r
 function rewardLabel(action: EventRuleAction) {
   if (action.kind === 'grant_points') return t('common.events.pointsSummary', { amount: action.points })
   const name = items.value.find(item => item.id === action.item_id)?.name || `#${action.item_id}`
-  return t(action.kind === 'grant_item' ? 'common.events.itemSummary' : 'common.events.effectSummary', { name, quantity: action.quantity })
+  const label = t(action.kind === 'grant_item' ? 'common.events.itemSummary' : 'common.events.effectSummary', { name, quantity: action.quantity })
+  return action.kind === 'grant_item' && action.validity_duration ? label + ' · ' + t('common.events.validitySummary', { duration: action.validity_duration, unit: t('common.events.validityUnits.' + action.validity_unit) }) : label
 }
 async function load() {
   loading.value = true; loadFailed.value = false
@@ -105,7 +107,7 @@ function edit(rule?: EventRule, eventType = '') {
   Object.assign(form, { ...blankEventRule(), event_types: undefined, actions: undefined }, rule ? JSON.parse(JSON.stringify(rule)) : blankEventRule(eventType || activeEvents.value[0]?.code))
   form.conditions ??= []
   eventTypes.value = [...ruleEvents(form)]
-  draftActions.value = ruleActions(form).map(action => ({ ...action, probability: action.probability / 10_000, key: ++actionKey }))
+  draftActions.value = ruleActions(form).map(action => ({ ...action, validity_duration: action.validity_duration ?? 0, validity_unit: action.validity_unit || 'minute', probability: action.probability / 10_000, key: ++actionKey }))
   startsAt.value = localDate(form.starts_at); endsAt.value = localDate(form.ends_at)
   dialog.value = true
   void reloadItems()
@@ -129,14 +131,14 @@ async function removeTrigger() {
   finally { saving.value = false }
 }
 
-function changeAction(action: EventRuleAction) { action.item_id = 0; action.consume_item = false }
-function addAction() { if (draftActions.value.length < 12) draftActions.value.push({ ...blankEventRule().action, probability: 100, key: ++actionKey }) }
+function changeAction(action: EventRuleAction) { action.item_id = 0; action.consume_item = false; action.validity_duration = 0; action.validity_unit = 'minute' }
+function addAction() { if (draftActions.value.length < 12) draftActions.value.push({ ...blankEventRule().action, validity_duration: 0, validity_unit: 'minute', probability: 100, key: ++actionKey }) }
 function addCondition() { if (form.conditions.length < 12) form.conditions.push({ field: commonFields.value[0] || '', operator: 'eq', value: '' }) }
 async function save() {
   if (!valid.value || saving.value) return
   saving.value = true
   try {
-    const actions = draftActions.value.map(action => ({ kind: action.kind, points: action.points, item_id: action.item_id, quantity: action.quantity, consume_item: action.consume_item, probability: Math.round(action.probability * 10_000) }))
+    const actions = draftActions.value.map(action => ({ kind: action.kind, points: action.points, item_id: action.item_id, quantity: action.quantity, consume_item: action.consume_item, ...(action.kind === 'grant_item' && action.validity_duration ? { validity_duration: action.validity_duration, validity_unit: action.validity_unit } : {}), probability: Math.round(action.probability * 10_000) }))
     const { probability: firstProbability, ...firstAction } = actions[0]!
     const saved = await saveEventRule({ ...form, name: form.name.trim(), event_type: eventTypes.value[0]!, event_types: [...eventTypes.value], actions, action: firstAction, probability: firstProbability,
       starts_at: startsAt.value ? new Date(startsAt.value).toISOString() : '', ends_at: endsAt.value ? new Date(endsAt.value).toISOString() : '' })
@@ -277,6 +279,10 @@ onMounted(load)
             <div class="grid gap-3 sm:grid-cols-2"><label><span class="input-label">{{ t('common.events.reward') }}</span><select v-model="action.kind" class="input" :disabled="saving" @change="changeAction(action)"><option value="grant_points">{{ t('common.events.actions.grant_points') }}</option><option value="grant_item">{{ t('common.events.actions.grant_item') }}</option><option value="item_effect">{{ t('common.events.actions.item_effect') }}</option></select></label><label><span class="input-label">{{ t('common.events.probability') }}</span><input v-model.number="action.probability" class="input" type="number" min="0" max="100" step="0.0001" required :disabled="saving" /></label></div>
             <label v-if="action.kind === 'grant_points'" class="block"><span class="input-label">{{ t('common.events.points') }}</span><input v-model.number="action.points" class="input" type="number" min="1" max="1000000000000" step="1" required :disabled="saving" /></label>
             <template v-else><div class="grid gap-4 sm:grid-cols-2"><label><span class="input-label">{{ t('common.events.item') }}</span><select v-model.number="action.item_id" class="input" required :disabled="saving || itemsLoading || itemsFailed"><option :value="0" disabled>{{ t('common.pointsCatalog.selectItem') }}</option><option v-for="item in items" :key="item.id" :value="item.id" :disabled="!!itemUnavailableReason(item, action)">{{ item.name }}{{ itemUnavailableReason(item, action) ? ` · ${itemUnavailableReason(item, action)}` : '' }}</option></select><p v-if="itemsLoading" role="status" class="mt-2 text-xs text-gray-500">{{ t('common.loading') }}</p><div v-else-if="itemsFailed" role="alert" class="mt-2 text-xs"><p>{{ t('common.events.loadError') }}</p><button type="button" class="btn btn-secondary btn-sm mt-1" @click="reloadItems">{{ t('common.tryAgain') }}</button></div><p v-else-if="!items.length" class="mt-2 text-xs text-gray-500">{{ t('common.pointsCatalog.noItems') }}</p></label><label><span class="input-label">{{ t('common.events.quantity') }}</span><input v-model.number="action.quantity" class="input" type="number" min="1" max="1000000" step="1" required :disabled="saving || creditItem(action)" /></label></div><template v-if="action.kind === 'item_effect'"><label class="mt-3 flex items-center gap-2 text-sm"><input v-model="action.consume_item" type="checkbox" :disabled="saving || creditItem(action)" />{{ t('common.events.consumeItem') }}</label><p class="mt-2 text-xs text-gray-500">{{ t(creditItem(action) ? 'common.events.creditRuleHint' : 'common.events.itemEffectHint') }}</p></template></template>
+            <div v-if="action.kind === 'grant_item'" class="space-y-2">
+              <div class="grid gap-3 sm:grid-cols-2"><label><span class="input-label">{{ t('common.events.validityDuration') }}</span><input v-model.number="action.validity_duration" data-testid="item-validity-duration" class="input" type="number" min="0" :max="Math.floor(315360000 / ({ minute: 60, hour: 3600, day: 86400 }[action.validity_unit || 'minute']))" step="1" required :disabled="saving" /></label><label><span class="input-label">{{ t('common.events.validityUnit') }}</span><select v-model="action.validity_unit" data-testid="item-validity-unit" class="input" :disabled="saving"><option v-for="unit in (['minute', 'hour', 'day'] as const)" :key="unit" :value="unit">{{ t('common.events.validityUnits.' + unit) }}</option></select></label></div>
+              <p class="text-xs text-gray-500">{{ t('common.events.validityHint') }}</p>
+            </div>
           </div></div>
           <div><div class="mb-2 flex items-center justify-between gap-2"><h3 class="font-medium">{{ t('common.events.conditions') }}</h3><button class="btn btn-secondary btn-sm" type="button" :disabled="saving || form.conditions.length >= 12 || !commonFields.length" @click="addCondition">{{ t('common.events.addCondition') }}</button></div><p class="mb-3 text-xs text-gray-500">{{ t('common.events.conditionsHint') }} {{ t('common.events.commonFieldsHint') }}</p><div v-for="(condition, index) in form.conditions" :key="index" class="mb-2 grid grid-cols-[1fr_1fr_auto] gap-2 sm:grid-cols-[1fr_1fr_1fr_auto]"><select v-model="condition.field" class="input" :aria-label="t('common.events.field')" :disabled="saving"><option v-if="!commonFields.includes(condition.field)" :value="condition.field" disabled>{{ fieldLabel(condition.field) }} · {{ t('common.events.incompatibleField') }}</option><option v-for="field in commonFields" :key="field" :value="field">{{ fieldLabel(field) }}</option></select><select v-model="condition.operator" class="input" :aria-label="t('common.events.operator')" :disabled="saving"><option v-for="operator in operators" :key="operator" :value="operator">{{ t('common.events.operators.' + operator) }}</option></select><input v-model="condition.value" class="input col-span-2 sm:col-span-1" maxlength="1024" required :aria-label="t('common.events.value')" :disabled="saving" /><button class="btn btn-secondary col-start-3 row-start-1 sm:col-start-auto sm:row-start-auto" type="button" :aria-label="t('common.events.removeCondition')" :disabled="saving" @click="form.conditions.splice(index, 1)">×</button></div></div>
           <div><h3 class="mb-2 font-medium">{{ t('common.events.limits') }}</h3><p class="mb-3 text-xs text-gray-500">{{ t('common.events.limitsHint') }}</p><div class="grid gap-4 sm:grid-cols-2"><label v-for="field in (['user_limit', 'daily_limit', 'total_limit', 'cooldown_seconds', 'every_n'] as const)" :key="field"><span class="input-label">{{ t('common.events.limitsLabels.' + field) }}</span><input v-model.number="form[field]" class="input" type="number" :min="field === 'every_n' ? 1 : 0" :max="field === 'cooldown_seconds' ? 315360000 : 1000000000000" step="1" required :disabled="saving" /></label></div></div>

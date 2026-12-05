@@ -338,6 +338,7 @@ function conditionsSummary(conditions: ConditionDef[]): string {
       if (c.dimension === 'activity_days') {
         return `${c.window_days}天活跃≥${c.min_active_days ?? 1}天`
       }
+      if (c.dimension === 'points_spend') return `参与消耗${c.threshold || 0}积分`
       if (c.dimension === 'historical_recharge') {
         return `历史累计充值≥$${Number(c.threshold || 0).toFixed(2)}`
       }
@@ -483,7 +484,9 @@ function fillForm(a: ActivityView) {
     conditions: [],
     prizes: a.prizes.map((p) => ({
       name: p.name,
+      cover_asset: p.cover_asset,
       prize_type: p.prize_type,
+      ...(p.prize_type === 'item' ? { item_id: p.item_id } : {}),
       value: p.value,
       weight: p.weight,
       stock: p.stock,
@@ -511,7 +514,9 @@ function fillForm(a: ActivityView) {
     form.value.visibilityEmails = [...(vis?.allowed_emails ?? [])]
     form.value.prizes = detail.activity.prizes.map((p) => ({
       name: p.name,
+      cover_asset: p.cover_asset,
       prize_type: p.prize_type,
+      ...(p.prize_type === 'item' ? { item_id: p.item_id } : {}),
       value: p.value,
       weight: p.weight,
       stock: p.stock,
@@ -740,6 +745,7 @@ function buildSharedParts() {
     prizes: form.value.prizes.map((p) => ({
       name: p.name,
       prize_type: p.prize_type,
+      ...(p.prize_type === 'item' ? { item_id: p.item_id } : {}),
       value: p.value,
       weight: p.weight,
       stock: p.stock,
@@ -771,11 +777,13 @@ function buildInput(): ActivityInput {
 
 function validateForm(): string {
   for (const condition of form.value.conditions) {
+    if (condition.dimension === 'points_spend' && (!Number.isSafeInteger(condition.threshold) || Number(condition.threshold) < 1 || Number(condition.threshold) > 1000000000000)) return '参与消耗积分须为 1～1000000000000 的整数'
     if (condition.dimension === 'historical_recharge' && (!Number.isFinite(condition.threshold) || Number(condition.threshold) <= 0)) {
       return '历史充值条件需填写大于 0 的累计充值金额（美元）'
     }
   }
   for (const p of form.value.prizes) {
+    if (p.prize_type === 'item' && (!p.item_id || p.value !== 1 || !Number.isSafeInteger(p.stock) || p.stock < 1)) return '请选择道具，数量须为正整数'
     if (p.prize_type === 'redeem_code' && codesCount(p) < p.stock) {
       return `奖品「${p.name}」为兑换码类型，需预填至少 ${p.stock} 个兑换码（当前 ${codesCount(p)} 个），每行一个`
     }
@@ -1133,10 +1141,10 @@ onMounted(refresh)
                          ? 'bg-amber-100 text-amber-600 dark:bg-amber-500/15 dark:text-amber-400'
                          : 'bg-primary-100 text-primary-600 dark:bg-primary-500/15 dark:text-primary-400']"
             >
-              <PrizeIcon :type="p.prize_type" class="h-3.5 w-3.5" />
+              <PrizeIcon :type="p.prize_type" :cover-asset="p.cover_asset" class="h-3.5 w-3.5" />
             </span>
             {{ p.name }}
-            <b class="font-mono text-primary-600 dark:text-primary-400">{{ formatValue(p.value) }}</b>
+            <b class="font-mono text-primary-600 dark:text-primary-400">{{ p.prize_type === 'item' ? '×' : '' }}{{ formatValue(p.value) }}</b>
             <span class="text-xs text-gray-400">{{ p.granted_count }}/{{ p.stock }}</span>
           </span>
         </div>
@@ -1531,7 +1539,7 @@ onMounted(refresh)
                 </span>
               </h3>
             </div>
-          <LotteryConditionsEditor v-model="form.conditions" :auto-bonus-percent="form.autoBonusPercent" allow-historical-recharge />
+          <LotteryConditionsEditor v-model="form.conditions" :auto-bonus-percent="form.autoBonusPercent" allow-historical-recharge allow-points-spend />
           </div>
 
           <!-- 奖池 -->

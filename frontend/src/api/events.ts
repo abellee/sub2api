@@ -19,6 +19,8 @@ export interface EventAction {
   item_id: number
   quantity: number
   consume_item: boolean
+  validity_duration?: number
+  validity_unit?: 'minute' | 'hour' | 'day'
 }
 export interface EventRule {
   id: number

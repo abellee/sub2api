@@ -37,6 +37,20 @@ func New(a *app.App, jwtSecret, version string) *Server {
 
 // RunWSHub 启动 WebSocket 推送循环（cmd/lotteryd 里放独立 goroutine）。
 func (s *Server) RunWSHub(ctx context.Context) {
+	go func() {
+		ticker := time.NewTicker(5 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if err := s.App.NotifyDueAirdrops(ctx, time.Now()); err != nil {
+					slog.Warn("airdrop notification failed", "err", err)
+				}
+			}
+		}
+	}()
 	s.wsHub.Run(ctx)
 }
 
@@ -170,6 +184,7 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", s.handleHealth)
 	s.registerEvents(mux)
+	s.registerAirdrops(mux)
 
 	// User endpoints.
 	mux.Handle("GET /v1/activities", s.requireUser(s.handleListActivities))
@@ -196,6 +211,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /v1/admin/points/items", s.requireAdmin(s.handleManagedItems))
 	mux.Handle("GET /v1/me/items", s.requireUser(s.handleMyInventory))
 	mux.Handle("POST /v1/me/items/discard", s.requireUser(s.handleDiscardInventory))
+	mux.Handle("POST /v1/me/items/activate", s.requireUser(s.handleActivateInventory))
 	mux.Handle("GET /v1/admin/users/{userID}/items", s.requireAdmin(s.handleAdminInventory))
 	mux.Handle("POST /v1/admin/users/{userID}/items", s.requireAdmin(s.handleChangeInventory))
 	mux.Handle("POST /v1/admin/points/items", s.requireAdmin(s.handleSaveManagedItem))
@@ -388,6 +404,8 @@ func mapStoreError(w http.ResponseWriter, err error) {
 		fail(w, http.StatusConflict, 409, "activity is not open for participation")
 	case errors.Is(err, store.ErrParticipantRemoved):
 		fail(w, http.StatusForbidden, 403, err.Error())
+	case errors.Is(err, store.ErrInsufficientPoints):
+		fail(w, http.StatusConflict, 409, "积分不足")
 	case errors.Is(err, store.ErrNotEligible):
 		fail(w, http.StatusForbidden, 403, "conditions not met")
 	case errors.Is(err, store.ErrNotVisible):
@@ -440,6 +458,7 @@ type activityInput struct {
 }
 
 type prizeInput struct {
+	ItemID    int64    `json:"item_id"`
 	Name      string   `json:"name"`
 	PrizeType string   `json:"prize_type"`
 	Value     float64  `json:"value"`
@@ -471,7 +490,7 @@ func (in *activityInput) toActivity() *lottery.Activity {
 	}
 	for _, p := range in.Prizes {
 		a.Prizes = append(a.Prizes, lottery.Prize{
-			Name: p.Name, PrizeType: p.PrizeType, Value: p.Value, Weight: p.Weight, Stock: p.Stock,
+			Name: p.Name, PrizeType: p.PrizeType, Value: p.Value, Weight: p.Weight, Stock: p.Stock, ItemID: p.ItemID,
 			Codes: p.Codes,
 		})
 	}
@@ -499,6 +518,10 @@ func (s *Server) handleAdminCreateActivity(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	a := in.toActivity()
+	if err := s.App.Store.ResolveLotteryPrizes(a.Prizes); err != nil {
+		shopError(w, err)
+		return
+	}
 	if err := s.App.ApplyRepeatGroup(a); err != nil {
 		mapStoreError(w, err)
 		return
@@ -538,6 +561,10 @@ func (s *Server) handleAdminUpdateActivity(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	a := in.toActivity()
+	if err := s.App.Store.ResolveLotteryPrizes(a.Prizes); err != nil {
+		shopError(w, err)
+		return
+	}
 	a.ID = id
 	if !existing.DrawnAt.IsZero() {
 		mapStoreError(w, store.ErrActivityDrawn)

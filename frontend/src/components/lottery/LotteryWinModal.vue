@@ -3,14 +3,27 @@
  * 中奖庆祝弹框：弹框内是自绘 SVG。彩带沿抛物线飞出，开始最快，之后逐渐变慢，只播一次。
  * 人已经在抽奖活动页时只保留关闭；其他页面再给一个去查看。
  */
+import { nextTick, ref, watch } from 'vue'
 import type { WinnerRecord } from '../../api/lottery'
 import { formatValue } from '../../api/lottery'
 
-defineProps<{
+const props = defineProps<{
   win: WinnerRecord | null
   onLotteryPage: boolean
+  show?: boolean
+  title?: string
+  anchorTop?: boolean
+  zIndex?: number
 }>()
 const emit = defineEmits<{ (e: 'close', id: number): void; (e: 'view', id: number): void }>()
+const card = ref<HTMLElement>()
+const top = ref<number>()
+watch(() => !!(props.win || props.show), async visible => {
+  top.value = undefined
+  if (!visible || !props.anchorTop) return
+  await nextTick()
+  if (card.value) top.value = card.value.getBoundingClientRect().top
+}, { immediate: true })
 
 const CONFETTI_COLORS = ['#f59e0b', '#f97316', '#ec4899', '#8b5cf6', '#3b82f6', '#10b981', '#f43f5e', '#eab308']
 
@@ -61,8 +74,9 @@ const frontConfetti = buildConfetti(80, 1)
 <template>
   <transition name="lottery-win">
     <div
-      v-if="win"
+      v-if="win || show"
       class="fixed inset-0 z-[2100]"
+      :style="zIndex ? { zIndex } : undefined"
       role="dialog"
       aria-modal="true"
       aria-labelledby="lottery-win-title"
@@ -73,10 +87,11 @@ const frontConfetti = buildConfetti(80, 1)
         <i v-for="piece in backConfetti" :key="piece.id" :class="piece.side" :style="piece.style"></i>
       </div>
 
-      <div class="relative z-10 flex h-full items-center justify-center px-4">
-        <div class="card w-full max-w-sm p-6 text-center shadow-glass">
+      <div class="relative z-10 flex h-full items-center justify-center px-4" :style="top !== undefined ? { alignItems: 'flex-start', paddingTop: `${top}px` } : undefined">
+        <div ref="card" class="card max-h-[calc(100dvh-2rem)] w-full max-w-sm overflow-y-auto p-6 text-center shadow-glass" :style="top !== undefined ? { maxHeight: `calc(100dvh - ${top}px - 16px)` } : undefined" data-testid="lottery-win-card">
           <div class="win-stage" aria-hidden="true">
             <div class="win-glow"></div>
+            <slot name="art">
             <svg class="win-svg" data-testid="lottery-win-svg" viewBox="0 0 160 160" fill="none">
               <defs>
                 <linearGradient id="lw-cup" x1="48" y1="38" x2="112" y2="108" gradientUnits="userSpaceOnUse">
@@ -112,15 +127,19 @@ const frontConfetti = buildConfetti(80, 1)
               <circle class="anim-spark anim-spark-delay" cx="126" cy="36" r="2.4" fill="#ddd6fe" />
               <circle class="anim-spark anim-spark-late" cx="128" cy="70" r="2" fill="#fb7185" />
             </svg>
+            </slot>
           </div>
 
-          <h3 id="lottery-win-title" class="mt-1 text-lg font-bold text-gray-900 dark:text-white">恭喜你中奖了</h3>
+          <h3 id="lottery-win-title" class="mt-1 text-lg font-bold text-gray-900 dark:text-white">{{ title || '恭喜你中奖了' }}</h3>
+          <slot name="content">
+          <template v-if="win">
           <p v-if="win.activity_name" class="mt-1 text-sm text-gray-500 dark:text-dark-400">{{ win.activity_name }}</p>
           <p class="mt-2 text-base font-semibold text-primary-600 dark:text-primary-300">{{ win.prize_name }}</p>
           <div class="mt-3 rounded-xl bg-primary-50 px-4 py-3 dark:bg-primary-900/30">
             <p v-if="win.prize_type === 'balance'" class="text-sm text-primary-800 dark:text-primary-200">
               +{{ formatValue(win.value) }} 余额已到账
             </p>
+            <p v-else-if="win.prize_type === 'item'" class="text-sm text-primary-800 dark:text-primary-200">{{ win.prize_name }} ×{{ win.value }} · {{ win.fulfillment === 'done' ? '已放入我的道具' : '等待发放' }}</p>
             <template v-else>
               <p class="text-sm text-primary-800 dark:text-primary-200">兑换码</p>
               <code class="mt-1 inline-block rounded-lg bg-white px-3 py-1.5 font-mono text-sm font-semibold text-gray-900 dark:bg-dark-900 dark:text-primary-300">
@@ -128,8 +147,12 @@ const frontConfetti = buildConfetti(80, 1)
               </code>
             </template>
           </div>
+          </template>
+          </slot>
 
           <div class="mt-5 flex justify-center gap-3">
+            <slot name="actions">
+            <template v-if="win">
             <button
               v-if="!onLotteryPage"
               type="button"
@@ -148,6 +171,8 @@ const frontConfetti = buildConfetti(80, 1)
             >
               关闭
             </button>
+            </template>
+            </slot>
           </div>
         </div>
       </div>

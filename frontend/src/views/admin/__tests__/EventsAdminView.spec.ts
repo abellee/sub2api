@@ -17,6 +17,34 @@ vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key, te: () =
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot /></main>' } }))
 
 enableAutoUnmount(afterEach)
+
+it('saves item validity in minutes, hours and days, restores it, and rejects invalid durations', async () => {
+  const wrapper = render(); await flushPromises()
+  for (const unit of ['minute', 'hour', 'day']) {
+    await wrapper.findAll('button').find(button => button.text() === 'common.events.addTrigger')!.trigger('click'); await flushPromises()
+    await wrapper.get('form input[maxlength="100"]').setValue(`Timed gift ${unit}`)
+    await wrapper.get('[data-testid="trigger-action"] select').setValue('grant_item')
+    await wrapper.get('select:has(option[value="5"])').setValue('5')
+    await wrapper.get('[data-testid="item-validity-unit"]').setValue(unit)
+    await wrapper.get('[data-testid="item-validity-duration"]').setValue('-1')
+    const calls = api.saveEventRule.mock.calls.length
+    await wrapper.get('form').trigger('submit'); await flushPromises()
+    expect(api.saveEventRule).toHaveBeenCalledTimes(calls)
+    await wrapper.get('[data-testid="item-validity-duration"]').setValue('2.5')
+    await wrapper.get('form').trigger('submit'); await flushPromises()
+    expect(api.saveEventRule).toHaveBeenCalledTimes(calls)
+    await wrapper.get('[data-testid="item-validity-duration"]').setValue('3')
+    await wrapper.get('form').trigger('submit'); await flushPromises()
+    expect(api.saveEventRule).toHaveBeenLastCalledWith(expect.objectContaining({
+      action: expect.objectContaining({ kind: 'grant_item', validity_duration: 3, validity_unit: unit }),
+      actions: [expect.objectContaining({ validity_duration: 3, validity_unit: unit })]
+    }))
+    await wrapper.findAll('article').find(article => article.text().includes(`Timed gift ${unit}`))!.get('button').trigger('click'); await flushPromises()
+    expect((wrapper.get('[data-testid="item-validity-unit"]').element as HTMLSelectElement).value).toBe(unit)
+    expect((wrapper.get('[data-testid="item-validity-duration"]').element as HTMLInputElement).value).toBe('3')
+    await wrapper.findAll('form button').find(button => button.text() === 'common.cancel')!.trigger('click')
+  }
+})
 const first = (): EventRule => ({ ...blankEventRule('billing.completed'), id: 1, name: 'First trigger', enabled: true, probability: 250000, total_triggered: 3 })
 const second = (): EventRule => ({ ...blankEventRule('billing.completed'), id: 2, name: 'Second trigger', probability: 500000 })
 const render = () => mount(EventsAdminView, { global: { stubs: {

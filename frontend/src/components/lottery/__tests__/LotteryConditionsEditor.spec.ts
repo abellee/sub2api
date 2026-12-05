@@ -65,3 +65,15 @@ describe('LotteryConditionsEditor token conditions', () => {
     wrapper.unmount()
   })
 })
+
+it('adds mandatory points spending without a probability bonus', async () => {
+  const conditions = reactive<ConditionDef[]>([{ dimension: 'token_usage', window_days: 7, mode: 'total', threshold: 100000000, bonus_mode: 'auto' }])
+  const wrapper = mount(LotteryConditionsEditor, { props: { modelValue: conditions, allowPointsSpend: true } })
+  await wrapper.findAll('.select-trigger')[0]!.trigger('click')
+  await wrapper.findAll('[role="option"]').find(o => o.text() === '积分使用（参与扣除）')!.trigger('click')
+  await wrapper.get('[aria-label="参与消耗积分"]').setValue('15')
+  expect(conditions[0]).toMatchObject({ dimension: 'points_spend', threshold: 15, bonus_mode: 'none' })
+  expect(wrapper.text()).not.toContain('实际 +')
+  expect(wrapper.text()).toContain('报名成功时扣一次')
+  wrapper.unmount()
+})

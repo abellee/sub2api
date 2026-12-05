@@ -18,6 +18,7 @@ import (
 
 var errCreditNotSelected = errors.New("该笔消费已选择其他道具或道具数量不足")
 var errCreditNotApplicable = errors.New("该事件没有可抵扣的已结算单笔消费")
+var errCreditWindowLimited = errors.New("道具在限定时间内的抵扣额度已用完")
 
 const usageCreditSchemaSQL = `
 CREATE TABLE IF NOT EXISTS user_item_credit (
@@ -37,6 +38,7 @@ CREATE TABLE IF NOT EXISTS usage_credit_jobs (
 CREATE UNIQUE INDEX IF NOT EXISTS usage_credit_jobs_event_rule ON usage_credit_jobs(event_id,rule_id);
 CREATE INDEX IF NOT EXISTS usage_credit_jobs_pending ON usage_credit_jobs(available_at) WHERE status='pending';
 ALTER TABLE usage_credit_jobs ADD COLUMN IF NOT EXISTS action_index INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS usage_credit_jobs_item_window ON usage_credit_jobs(user_id,((payload->>'item_id')::bigint),created_at);
 `
 
 func isCreditRule(r EventRule) bool {
@@ -51,24 +53,64 @@ func hasCreditRules(rules []EventRule) bool {
 	return false
 }
 
-// Rank by available cap; conditions, probability and limits are still evaluated by applyEventRule.
+// Expiring stock comes first; equal expiry retains the existing best-deduction preference.
 func (s *Store) rankCreditRules(ctx context.Context, tx *sql.Tx, e events.Event, rules []EventRule) error {
 	charge, _ := usageCreditCharge(e)
-	caps := map[[2]int64]int64{}
+	type rank struct {
+		expires time.Time
+		cap     int64
+	}
+	ranks := map[[2]int64]rank{}
 	for _, r := range rules {
 		if !isCreditRule(r) {
 			continue
 		}
-		var remaining int64
-		err := tx.QueryRowContext(ctx, `SELECT COALESCE(NULLIF(c.remaining_units,0),$3::bigint) FROM user_items u JOIN items i ON i.id=u.item_id LEFT JOIN user_item_credit c ON c.user_id=u.user_id AND c.item_id=u.item_id WHERE u.user_id=$1 AND u.item_id=$2 AND u.quantity>0 AND i.status='active'`, e.UserID, r.Action.ItemID, creditInitial(r)).Scan(&remaining)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		stock, err := firstItemStock(ctx, tx, e.UserID, r.Action.ItemID, true, e.OccurredAt)
+		if err != nil && !errors.Is(err, ErrInsufficientItem) {
 			return err
 		}
-		caps[[2]int64{r.ID, int64(r.ActionIndex)}] = min(remaining, charge)
+		value := rank{}
+		if err == nil {
+			var remaining int64
+			var raw []byte
+			err = tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT NULLIF(remaining_units,0) FROM user_item_credit WHERE user_id=$1 AND item_id=$2 AND batch_id=$3),$4::bigint),i.usage_scope FROM items i WHERE i.id=$2`, e.UserID, r.Action.ItemID, stock.BatchID, creditInitial(r)).Scan(&remaining, &raw)
+			if err != nil {
+				return err
+			}
+			value.cap = min(remaining, charge)
+			var scope effects.ItemUsageScope
+			if err = json.Unmarshal(raw, &scope); err != nil {
+				return err
+			}
+			for _, limit := range scope.EffectiveDeductionLimits() {
+				budget, err := creditWindowRemaining(ctx, tx, e.UserID, r.Action.ItemID, limit)
+				if err != nil {
+					return err
+				}
+				value.cap = min(value.cap, budget)
+			}
+			if stock.ExpiresAt.Valid {
+				value.expires = stock.ExpiresAt.Time
+			}
+		}
+		ranks[[2]int64{r.ID, int64(r.ActionIndex)}] = value
 	}
 	sort.SliceStable(rules, func(i, j int) bool {
 		if isCreditRule(rules[i]) && isCreditRule(rules[j]) {
-			return caps[[2]int64{rules[i].ID, int64(rules[i].ActionIndex)}] > caps[[2]int64{rules[j].ID, int64(rules[j].ActionIndex)}]
+			a, b := ranks[[2]int64{rules[i].ID, int64(rules[i].ActionIndex)}], ranks[[2]int64{rules[j].ID, int64(rules[j].ActionIndex)}]
+			if (a.cap > 0) != (b.cap > 0) {
+				return a.cap > 0
+			}
+			if !a.expires.Equal(b.expires) {
+				if a.expires.IsZero() {
+					return false
+				}
+				if b.expires.IsZero() {
+					return true
+				}
+				return a.expires.Before(b.expires)
+			}
+			return a.cap > b.cap
 		}
 		return isCreditRule(rules[i]) && !isCreditRule(rules[j])
 	})
@@ -92,7 +134,18 @@ func usageCreditCharge(e events.Event) (int64, error) {
 }
 func creditInitial(r EventRule) int64 { n, _ := effects.Units(r.ResolvedAction.Credit); return n }
 
-func (s *Store) reserveUsageCredit(ctx context.Context, tx *sql.Tx, e events.Event, r EventRule, uid int64) (int64, int64, error) {
+// Reservations, including retries waiting for settlement, count toward the rolling limit.
+func creditWindowRemaining(ctx context.Context, tx *sql.Tx, uid, itemID int64, limit effects.ItemDeductionLimit) (int64, error) {
+	if err := limit.Validate(); err != nil {
+		return 0, err
+	}
+	maximum, _ := effects.Units(limit.Amount)
+	var remaining int64
+	err := tx.QueryRowContext(ctx, `SELECT GREATEST(0,$4::numeric-COALESCE(SUM((payload->>'amount')::numeric*100000000),0))::bigint FROM usage_credit_jobs WHERE user_id=$1 AND (payload->>'item_id')::bigint=$2 AND created_at>statement_timestamp()-$3::bigint*INTERVAL '1 second'`, uid, itemID, int64(limit.Window()/time.Second), maximum).Scan(&remaining)
+	return remaining, err
+}
+
+func (s *Store) reserveUsageCredit(ctx context.Context, tx *sql.Tx, e events.Event, r EventRule, uid int64, limits []effects.ItemDeductionLimit) (int64, int64, error) {
 	if r.Recipient != "user" || uid != e.UserID || r.Action.Quantity != 1 || !r.Action.ConsumeItem {
 		return 0, 0, errors.New("抵扣仅支持当前用户的单笔扣费")
 	}
@@ -113,12 +166,26 @@ func (s *Store) reserveUsageCredit(ctx context.Context, tx *sql.Tx, e events.Eve
 	if exists {
 		return 0, 0, errCreditNotSelected
 	}
-	var quantity int
-	if err = tx.QueryRowContext(ctx, `SELECT quantity FROM user_items WHERE user_id=$1 AND item_id=$2 FOR UPDATE`, uid, r.Action.ItemID).Scan(&quantity); err != nil {
+	if err = lockItemStock(ctx, tx, uid, r.Action.ItemID); err != nil {
 		return 0, 0, err
 	}
-	if quantity <= 0 {
+	stock, err := firstItemStock(ctx, tx, uid, r.Action.ItemID, true, e.OccurredAt)
+	if errors.Is(err, ErrInsufficientItem) {
 		return 0, 0, errCreditNotSelected
+	}
+	if err != nil {
+		return 0, 0, err
+	}
+	budget := charge
+	for _, limit := range limits {
+		windowBudget, err := creditWindowRemaining(ctx, tx, uid, r.Action.ItemID, limit)
+		if err != nil {
+			return 0, 0, err
+		}
+		budget = min(budget, windowBudget)
+		if budget == 0 {
+			return 0, 0, errCreditWindowLimited
+		}
 	}
 	cfg := r.ResolvedAction.CreditConfig
 	if err = cfg.Validate(); err != nil {
@@ -126,12 +193,12 @@ func (s *Store) reserveUsageCredit(ctx context.Context, tx *sql.Tx, e events.Eve
 	}
 	initial := creditInitial(r)
 	raw, _ := json.Marshal(cfg)
-	_, err = tx.ExecContext(ctx, `INSERT INTO user_item_credit(user_id,item_id,initial_units,remaining_units,config) VALUES($1,$2,$3,$3,$4) ON CONFLICT DO NOTHING`, uid, r.Action.ItemID, initial, raw)
+	_, err = tx.ExecContext(ctx, `INSERT INTO user_item_credit(user_id,item_id,initial_units,remaining_units,config,batch_id) VALUES($1,$2,$3,$3,$4,$5) ON CONFLICT DO NOTHING`, uid, r.Action.ItemID, initial, raw, stock.BatchID)
 	if err != nil {
 		return 0, 0, err
 	}
 	var remaining int64
-	if err = tx.QueryRowContext(ctx, `SELECT initial_units,remaining_units,config FROM user_item_credit WHERE user_id=$1 AND item_id=$2 FOR UPDATE`, uid, r.Action.ItemID).Scan(&initial, &remaining, &raw); err != nil {
+	if err = tx.QueryRowContext(ctx, `SELECT initial_units,remaining_units,config FROM user_item_credit WHERE user_id=$1 AND item_id=$2 AND batch_id=$3 FOR UPDATE`, uid, r.Action.ItemID, stock.BatchID).Scan(&initial, &remaining, &raw); err != nil {
 		return 0, 0, err
 	}
 	if err = json.Unmarshal(raw, &cfg); err != nil {
@@ -141,26 +208,28 @@ func (s *Store) reserveUsageCredit(ctx context.Context, tx *sql.Tx, e events.Eve
 	if err != nil {
 		return 0, 0, err
 	}
+	// Cap the result without changing the original random deduction range.
+	amount = min(amount, budget)
 	remaining -= amount
 	sum := sha256.Sum256([]byte(fmt.Sprintf("%d/%d/%s", uid, keyID, requestID)))
 	request := effects.CreditRequest{EffectID: "usage-credit/" + hex.EncodeToString(sum[:]), EventID: e.ID, UserID: uid, APIKeyID: keyID, RequestID: requestID, ItemID: r.Action.ItemID, Amount: effects.Money(amount), RemainingCredit: effects.Money(remaining)}
 	payload, _ := json.Marshal(request)
-	_, err = tx.ExecContext(ctx, `INSERT INTO usage_credit_jobs(effect_id,event_id,rule_id,user_id,api_key_id,request_id,payload,action_index) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, request.EffectID, e.ID, r.ID, uid, keyID, requestID, payload, r.ActionIndex)
+	_, err = tx.ExecContext(ctx, `INSERT INTO usage_credit_jobs(effect_id,event_id,rule_id,user_id,api_key_id,request_id,payload,action_index,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,clock_timestamp())`, request.EffectID, e.ID, r.ID, uid, keyID, requestID, payload, r.ActionIndex)
 	if err != nil {
 		return 0, 0, err
 	}
 	consumed := 0
 	if remaining == 0 {
 		consumed = 1
-		if _, err = tx.ExecContext(ctx, `DELETE FROM user_item_credit WHERE user_id=$1 AND item_id=$2`, uid, r.Action.ItemID); err != nil {
+		if _, err = tx.ExecContext(ctx, `DELETE FROM user_item_credit WHERE user_id=$1 AND item_id=$2 AND batch_id=$3`, uid, r.Action.ItemID, stock.BatchID); err != nil {
 			return 0, 0, err
 		}
 	} else {
-		if _, err = tx.ExecContext(ctx, `UPDATE user_item_credit SET remaining_units=$3 WHERE user_id=$1 AND item_id=$2`, uid, r.Action.ItemID, remaining); err != nil {
+		if _, err = tx.ExecContext(ctx, `UPDATE user_item_credit SET remaining_units=$3 WHERE user_id=$1 AND item_id=$2 AND batch_id=$4`, uid, r.Action.ItemID, remaining, stock.BatchID); err != nil {
 			return 0, 0, err
 		}
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE user_items SET quantity=quantity-$3,updated_at=$4 WHERE user_id=$1 AND item_id=$2`, uid, r.Action.ItemID, consumed, fmtTime(time.Now())); err != nil {
+	if err = deductItemBatch(ctx, tx, uid, r.Action.ItemID, stock.BatchID, consumed, true); err != nil {
 		return 0, 0, err
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO item_usage_records(user_id,item_id,quantity,ref_type,ref_id,note,ext_json,created_at) VALUES($1,$2,$3,'usage_credit',$4,$5,$6,$7)`, uid, r.Action.ItemID, consumed, request.EffectID, r.Name, string(payload), fmtTime(time.Now()))

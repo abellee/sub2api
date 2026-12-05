@@ -159,7 +159,7 @@ func (ap *App) activityNotifyUserIDs(ctx context.Context, activity *lottery.Acti
 	if usages == nil {
 		usages = map[int64]*lottery.UserUsage{}
 	}
-	if activityNeedsRegistration(activity) || needsHistoricalRecharge(activity.Conditions) {
+	if activityNeedsRegistration(activity) || needsHistoricalRecharge(activity.Conditions) || lottery.ParticipationPoints(activity.Conditions) > 0 {
 		for _, user := range subscribers {
 			if user.ID <= 0 {
 				continue
@@ -255,12 +255,17 @@ func activityGroupCopy(activity *lottery.Activity, stage string) string {
 	type publicPrize struct {
 		Name  string  `json:"名称"`
 		Type  string  `json:"类型"`
-		Value float64 `json:"面额美元"`
+		Value float64 `json:"面额美元,omitempty"`
+		Items int     `json:"每份道具数量,omitempty"`
 		Stock int64   `json:"数量"`
 	}
 	prizes := make([]publicPrize, 0, len(activity.Prizes))
 	for _, prize := range activity.Prizes {
-		prizes = append(prizes, publicPrize{prize.Name, prize.PrizeType, prize.Value, prize.Stock})
+		p := publicPrize{Name: prize.Name, Type: prize.PrizeType, Value: prize.Value, Stock: prize.Stock}
+		if prize.PrizeType == lottery.PrizeItem {
+			p.Value, p.Items = 0, int(prize.Value)
+		}
+		prizes = append(prizes, p)
 	}
 	info := map[string]any{"活动名称": activity.Name, "活动说明": activity.Description, "阶段": stages[stage], "开始时间（北京时间）": activity.StartsAt.In(lottery.Beijing()).Format("2006-01-02 15:04"), "开奖时间（北京时间）": activity.DrawsAt.In(lottery.Beijing()).Format("2006-01-02 15:04"), "参与人数上限（0为不限）": activity.MaxParticipants, "条件满足方式": activity.ConditionMatch, "参与条件": activity.Conditions, "奖品": prizes}
 	data, _ := json.Marshal(info)
