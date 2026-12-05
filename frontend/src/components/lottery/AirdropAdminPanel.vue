@@ -15,14 +15,22 @@ const { isDark } = useTheme()
 const antTheme = computed(() => ({ algorithm: isDark.value ? theme.darkAlgorithm : theme.defaultAlgorithm, token: { zIndexPopupBase: 2300 } }))
 const list = ref<AirdropConfig[]>([]), items = ref<ManagedItem[]>([])
 const loading = ref(false), busy = ref(false), error = ref(''), formError = ref(''), open = ref(false), deleting = ref<AirdropConfig | null>(null)
+const itemsLoading = ref(false), itemsError = ref('')
 const blank = (): AirdropConfig => ({ id: 0, name: '', enabled: false, mode: 'daily', date: beijingToday(), start_time: '09:00', end_time: '18:00', stay_seconds: 60, notify_start: [], notify_end: [], prizes: [{ item_id: 0, name: '', quantity: 1, probability: 1000000 }] })
 const form = ref(blank())
 const probabilityTotal = computed(() => form.value.prizes.reduce((sum, p) => sum + p.probability, 0) / 10000)
-async function load() {
+async function loadAirdrops() {
   loading.value = true; error.value = ''
-  try { const [data, catalog] = await Promise.all([listAdminAirdrops(props.client), fetchManagedItems(true)]); list.value = data.airdrops; items.value = catalog }
+  try { list.value = (await listAdminAirdrops(props.client)).airdrops }
   catch (e) { error.value = e instanceof Error ? e.message : '加载失败' } finally { loading.value = false }
 }
+async function loadItems() {
+  if (itemsLoading.value) return
+  itemsLoading.value = true; itemsError.value = ''
+  try { items.value = await fetchManagedItems(true) }
+  catch (e) { itemsError.value = e instanceof Error ? e.message : '加载失败' } finally { itemsLoading.value = false }
+}
+async function load() { await Promise.all([loadAirdrops(), loadItems()]) }
 function edit(c?: AirdropConfig) { form.value = c ? JSON.parse(JSON.stringify(c)) : blank(); formError.value = ''; open.value = true }
 async function save() {
   if (!validAirdrop(form.value) || busy.value) return
@@ -46,9 +54,9 @@ onMounted(load)
 <template>
   <section class="space-y-5" data-testid="airdrop-admin">
     <div class="flex items-center justify-between gap-3"><div><h2 class="text-lg font-semibold">空投</h2><p class="mt-1 text-sm text-gray-500">时间范围内随机开启，全站显示动画。每位用户每期可点击抽奖一次。</p></div><button type="button" class="btn btn-primary" @click="edit()">新增空投</button></div>
-    <p v-if="error" role="alert" class="text-sm text-red-600">{{ error }} <button type="button" class="underline" @click="load">重试</button></p>
+    <p v-if="error" role="alert" class="text-sm text-red-600">空投列表加载失败：{{ error }} <button type="button" class="underline" @click="loadAirdrops">重试</button></p>
     <p v-if="loading" role="status">加载中…</p>
-    <p v-else-if="!list.length" class="card p-6 text-sm text-gray-500">暂无空投。</p>
+    <p v-else-if="!error && !list.length" class="card p-6 text-sm text-gray-500">暂无空投。</p>
     <article v-for="c in list" :key="c.id" class="card space-y-3 p-5">
       <div class="flex justify-between gap-3"><h3 class="font-medium">{{ c.name }}</h3><span class="text-sm" :class="c.enabled ? 'text-green-600' : 'text-gray-500'">{{ c.enabled ? '已启用' : '已停用' }}</span></div>
       <p class="text-sm text-gray-500">{{ c.mode === 'daily' ? '每天' : c.date }} {{ c.start_time }}–{{ c.end_time }} 随机开启 · 停留 {{ c.stay_seconds }} 秒 · 北京时间</p>
@@ -70,7 +78,11 @@ onMounted(load)
         <p class="text-xs text-gray-500">按北京时间随机确定开启时刻，最早时间包含、最晚时间不包含。结束早于开始表示跨午夜；开启后按停留时长结束。</p>
         <label class="block"><span class="input-label">停留时长（秒）</span><input v-model.number="form.stay_seconds" aria-label="空投停留时长" type="number" class="input" min="1" max="604800" step="1" :disabled="busy" required /></label>
         <fieldset class="space-y-3 rounded-xl border border-gray-200 p-4 dark:border-dark-700"><legend class="px-1 text-sm font-medium">通知</legend><div v-for="stage in (['notify_start', 'notify_end'] as const)" :key="stage" class="flex flex-wrap items-center gap-4 text-sm"><span>{{ stage === 'notify_start' ? '空投开始时' : '空投消失时' }}</span><label class="flex items-center gap-2"><input v-model="form[stage]" type="checkbox" value="browser" :aria-label="stage === 'notify_start' ? '开始浏览器通知' : '消失浏览器通知'" :disabled="busy" />浏览器通知</label><label class="flex items-center gap-2"><input v-model="form[stage]" type="checkbox" value="group" :aria-label="stage === 'notify_start' ? '开始群通知' : '消失群通知'" :disabled="busy" />群通知</label></div></fieldset>
-        <fieldset class="space-y-3"><legend class="mb-2 text-sm font-medium">道具与中奖概率</legend><div v-for="(p, index) in form.prizes" :key="index" class="grid items-end gap-3 rounded-xl border border-gray-200 p-3 dark:border-dark-700 sm:grid-cols-[1fr_100px_110px_auto]" data-testid="airdrop-prize-row"><label><span class="input-label">道具</span><select v-model.number="p.item_id" aria-label="空投道具" class="input" :disabled="busy" @change="p.name = items.find(i => i.id === p.item_id)?.name || ''"><option :value="0" disabled>请选择道具</option><option v-if="p.item_id && !items.some(item => item.id === p.item_id)" :value="p.item_id" disabled>{{ p.name }}（不可用）</option><option v-for="item in items" :key="item.id" :value="item.id">{{ item.name }}</option></select></label><label><span class="input-label">数量</span><input v-model.number="p.quantity" aria-label="空投道具数量" type="number" class="input" min="1" max="1000000" step="1" :disabled="busy" /></label><label><span class="input-label">概率（%）</span><input :value="p.probability / 10000" aria-label="空投中奖概率" type="number" class="input" min="0" max="100" step="0.0001" :disabled="busy" @input="p.probability = ($event.target as HTMLInputElement).value === '' ? NaN : Math.round(Number(($event.target as HTMLInputElement).value) * 10000)" /></label><button type="button" class="btn btn-secondary" :disabled="busy" @click="form.prizes.splice(index, 1)">删除</button></div>
+        <fieldset class="space-y-3"><legend class="mb-2 text-sm font-medium">道具与中奖概率</legend>
+          <p v-if="itemsLoading" role="status" class="text-sm text-gray-500">道具库加载中…</p>
+          <p v-else-if="itemsError" role="alert" class="text-sm text-red-600">道具库加载失败：{{ itemsError }} <button type="button" class="underline" :disabled="busy" @click="loadItems">重试加载道具</button></p>
+          <p v-else-if="!items.length" class="text-sm text-gray-500">暂无已启用道具，请先到道具管理中配置。</p>
+          <div v-for="(p, index) in form.prizes" :key="index" class="grid items-end gap-3 rounded-xl border border-gray-200 p-3 dark:border-dark-700 sm:grid-cols-[1fr_100px_110px_auto]" data-testid="airdrop-prize-row"><label><span class="input-label">道具</span><select v-model.number="p.item_id" aria-label="空投道具" class="input" :disabled="busy || itemsLoading" @change="p.name = items.find(i => i.id === p.item_id)?.name || ''"><option :value="0" disabled>请选择道具</option><option v-if="p.item_id && !items.some(item => item.id === p.item_id)" :value="p.item_id" disabled>{{ p.name }}（不可用）</option><option v-for="item in items" :key="item.id" :value="item.id">{{ item.name }}</option></select></label><label><span class="input-label">数量</span><input v-model.number="p.quantity" aria-label="空投道具数量" type="number" class="input" min="1" max="1000000" step="1" :disabled="busy" /></label><label><span class="input-label">概率（%）</span><input :value="p.probability / 10000" aria-label="空投中奖概率" type="number" class="input" min="0" max="100" step="0.0001" :disabled="busy" @input="p.probability = ($event.target as HTMLInputElement).value === '' ? NaN : Math.round(Number(($event.target as HTMLInputElement).value) * 10000)" /></label><button type="button" class="btn btn-secondary" :disabled="busy" @click="form.prizes.splice(index, 1)">删除</button></div>
           <button type="button" class="btn btn-secondary btn-sm" :disabled="busy || form.prizes.length >= 20" @click="form.prizes.push({ item_id: 0, name: '', quantity: 1, probability: 0 })">添加道具</button>
           <p class="text-xs" :class="probabilityTotal > 100 ? 'text-red-600' : 'text-gray-500'">概率合计 {{ probabilityTotal }}%，剩余为未中奖。每次最多获得一种道具，每位用户每期一次。</p>
         </fieldset>

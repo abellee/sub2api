@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { ref } from 'vue'
 import AirdropAdminPanel from '../AirdropAdminPanel.vue'
@@ -9,6 +9,37 @@ vi.mock('@/api/airdrop', async original => ({ ...await original<typeof import('@
 vi.mock('@/api/pointsShop', () => ({ fetchManagedItems: api.fetchManagedItems }))
 vi.mock('@/composables/useTheme', () => ({ useTheme: () => ({ isDark: ref(false) }) }))
 enableAutoUnmount(afterEach)
+beforeEach(() => vi.resetAllMocks())
+const global = { stubs: { BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /><slot name="footer" /></div>' }, AConfigProvider: { template: '<div><slot /></div>' }, ATimePicker: true, ADatePicker: true } }
+
+it('loads the item library even when the airdrop list fails', async () => {
+  api.listAdminAirdrops.mockRejectedValue(new Error('Request failed with status code 404'))
+  api.fetchManagedItems.mockResolvedValue([{ id: 7, name: 'Shield' }])
+  const wrapper = mount(AirdropAdminPanel, { props: { client: {} as LotteryClient }, global })
+  await flushPromises()
+  expect(wrapper.text()).toContain('空投列表加载失败')
+  expect(wrapper.text()).not.toContain('暂无空投。')
+  await wrapper.findAll('button').find(b => b.text() === '新增空投')!.trigger('click')
+  await wrapper.get('[aria-label="空投道具"]').setValue('7')
+  expect(wrapper.get('[aria-label="空投道具"]').element).toHaveProperty('value', '7')
+  expect(wrapper.get('[aria-label="空投道具"]').text()).toContain('Shield')
+})
+
+it('keeps the airdrop list when the item library fails and retries the library separately', async () => {
+  api.listAdminAirdrops.mockResolvedValue({ airdrops: [{ id: 1, name: 'Daily drop', enabled: true, mode: 'daily', start_time: '09:00', end_time: '18:00', stay_seconds: 60, prizes: [] }] })
+  api.fetchManagedItems.mockRejectedValueOnce(new Error('Network error')).mockResolvedValueOnce([{ id: 7, name: 'Shield' }])
+  const wrapper = mount(AirdropAdminPanel, { props: { client: {} as LotteryClient }, global })
+  await flushPromises()
+  expect(wrapper.text()).toContain('Daily drop')
+  await wrapper.findAll('button').find(b => b.text() === '新增空投')!.trigger('click')
+  expect(wrapper.get('[role="alert"]').text()).toContain('道具库加载失败')
+  await wrapper.findAll('button').find(b => b.text() === '重试加载道具')!.trigger('click')
+  await flushPromises()
+  expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  expect(wrapper.get('[aria-label="空投道具"]').text()).toContain('Shield')
+  expect(api.listAdminAirdrops).toHaveBeenCalledTimes(1)
+  expect(api.fetchManagedItems).toHaveBeenCalledTimes(2)
+})
 it('configures multiple items, chance, lifetime and independent notification channels', async () => {
   api.listAdminAirdrops.mockResolvedValue({ airdrops: [] })
   api.fetchManagedItems.mockResolvedValue([{ id: 7, name: 'Shield' }, { id: 8, name: 'Bonus' }])
