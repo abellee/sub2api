@@ -3,14 +3,14 @@ import {
   CanvasTexture, CylinderGeometry, DirectionalLight, DoubleSide, Group,
   Line, LineBasicMaterial, Mesh, MeshStandardMaterial, PerspectiveCamera,
   PCFSoftShadowMap, PlaneGeometry, Scene, SRGBColorSpace,
-  Plane, PointLight, Raycaster, SphereGeometry, TextureLoader, Vector2, Vector3, WebGLRenderer, type Material, type Texture
+  PointLight, SphereGeometry, TextureLoader, Vector2, Vector3, WebGLRenderer, type Material, type Texture
 } from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import type { AirdropPhase } from './effects'
 import { addMilitaryEnvironment } from './militaryEnvironment'
 import { loadMilitaryMaterials } from './militaryMaterials'
 import { createMilitaryFocus } from './militaryFocus'
-import { canopyPoint, CLOTH_COLS, CLOTH_ROWS, createLandingCloth, createLooseRope, LANDING_SECONDS, type ClothGrab } from './landingPhysics'
+import { canopyPoint, flutterLandedCloth, CLOTH_COLS, CLOTH_ROWS, createLandingCloth, createLooseRope, LANDING_SECONDS, OPENING_SECONDS } from './landingPhysics'
 import { paintLidArtwork } from './lidArtwork'
 import { offscreenDropHeight, setAirdropCamera } from './militaryFraming'
 
@@ -218,36 +218,14 @@ export async function createMilitaryScene(host: HTMLElement, lidImageUrl?: strin
   let phase: AirdropPhase = 'airborne', phaseAt = 0, dropHeight = 10, impactRotation = 0
   let cloth: ReturnType<typeof createLandingCloth> | undefined
   let looseRopes: ReturnType<typeof createLooseRope>[] = []
-  const raycaster = new Raycaster(), dragPlane = new Plane(new Vector3(0, 1, 0))
-  let grab: ClothGrab | undefined, reducedMotion = false, lastClothAt = 0, ropeElapsed = 0
-  const grabOrigin = new Vector3(), grabOffset = new Vector3()
-  function pointer(x: number, y: number, action: 'move' | 'down' | 'up' | 'leave') {
-    if (action === 'up' || action === 'leave') { grab = undefined; return false }
-    if (phase !== 'landed' || reducedMotion) return false
-    raycaster.setFromCamera(new Vector2(x, y), camera)
-    if (grab) {
-      const point = raycaster.ray.intersectPlane(dragPlane, new Vector3())
-      if (point) {
-        point.add(grabOffset).sub(grabOrigin).clampLength(0, 1.6).add(grabOrigin)
-        grab.x = point.x; grab.y = point.y; grab.z = point.z
-      }
-      return true
-    }
-    const hit = raycaster.intersectObject(canopyMesh)[0]
-    if (!hit || action !== 'down') return false
-    const face = hit.face!, attr = canopyGeom.getAttribute('position')
-    const vertex = [face.a, face.b, face.c].sort((a, b) => new Vector3(attr.getX(a), attr.getY(a), attr.getZ(a)).distanceToSquared(hit.point) - new Vector3(attr.getX(b), attr.getY(b), attr.getZ(b)).distanceToSquared(hit.point))[0]!
-    grabOrigin.set(attr.getX(vertex), attr.getY(vertex), attr.getZ(vertex)); grabOffset.copy(grabOrigin).sub(hit.point)
-    grab = { index: vertex, x: grabOrigin.x, y: grabOrigin.y, z: grabOrigin.z }
-    dragPlane.setFromNormalAndCoplanarPoint(camera.getWorldDirection(new Vector3()), hit.point)
-    return true
-  }
-  function updateCloth(elapsed: number, airborne: boolean, delta: number) {
+  let lastClothAt = 0, ropeElapsed = 0
+  function updateCloth(elapsed: number, airborne: boolean, delta: number, breezeTime?: number) {
     const attr = canopyGeom.getAttribute('position')
     if (!airborne && cloth) {
-      const rest = phase === 'landing' ? cloth.advanceTo(elapsed) : cloth.simulate(delta, lid.rotation.x, grab)
+      const rest = phase === 'landing' ? cloth.advanceTo(elapsed) : cloth.simulate(delta, lid.rotation.x)
       const positions = attr.array as Float32Array
       positions.set(rest)
+      if (phase === 'landed' && breezeTime !== undefined) flutterLandedCloth(positions, rest, breezeTime)
     }
     else for (let j = 0; j <= rows; j++) for (let i = 0; i <= cols; i++) {
       const p = canopyPoint(i / cols, j / rows); attr.setXYZ(j * (cols + 1) + i, p.x, p.y, p.z)
@@ -273,10 +251,8 @@ export async function createMilitaryScene(host: HTMLElement, lidImageUrl?: strin
         return createLooseRope(new Vector3(p.getX(0), p.getY(0), p.getZ(0)), new Vector3(p.getX(12), p.getY(12), p.getZ(12)))
       })
     }
-    if (value === 'won' || value === 'empty') grab = undefined
   }
   function render(now: number, reduced = false) {
-    reducedMotion = reduced
     environment.update(reduced ? 0 : now / 1000)
     const elapsed = Math.max(0, now - phaseAt)
     const delta = lastClothAt ? Math.max(0, Math.min(0.1, (now - lastClothAt) / 1000)) : 0
@@ -289,7 +265,7 @@ export async function createMilitaryScene(host: HTMLElement, lidImageUrl?: strin
     canopy.rotation.z = air ? Math.sin(now / 1400) * 0.0061 : 0
     canopy.position.y = air ? dropHeight : 0
     const result = phase === 'won' || phase === 'empty'
-    const opening = result ? (reduced ? 1 : smooth(elapsed / 1800)) : 0
+    const opening = result ? (reduced ? 1 : smooth(elapsed / (OPENING_SECONDS * 1000))) : 0
     setAirdropCamera(camera, fitScale, air ? flightProgress : 1, collapse, opening, air ? dropHeight : 0)
     lid.rotation.x = -opening * 1.9
     strapsGroup.visible = !result
@@ -301,7 +277,7 @@ export async function createMilitaryScene(host: HTMLElement, lidImageUrl?: strin
       beacon.material.emissiveIntensity = on ? (reduced ? 0.7 : 3.5) : 0.03
       beacon.light.intensity = on ? (reduced ? 0.15 : 1.1) : 0
     })
-    updateCloth(landingTime, phase === 'airborne', delta)
+    updateCloth(landingTime, phase === 'airborne', delta, reduced ? undefined : now / 1000)
     if (phase !== 'airborne' && phase !== 'landing' && !cloth?.sleeping) ropeElapsed += delta
     box.updateMatrixWorld(true); canopy.updateMatrixWorld(true)
     ropes.forEach((rope, k) => {
@@ -343,5 +319,5 @@ export async function createMilitaryScene(host: HTMLElement, lidImageUrl?: strin
     geometries.forEach(geometry => geometry.dispose()); materials.forEach(mat => mat.dispose())
     textures.forEach(map => map.dispose()); focusPass.dispose(); renderer.dispose(); renderer.forceContextLoss(); renderer.domElement.remove()
   }
-  return { setPhase, setFlightProgress: (progress: number) => { flightProgress = progress }, setDropHeight: (height: number) => { dropHeight = Math.max(0, height) }, getEntryHeight: () => { entryHeight = Math.max(10, offscreenDropHeight(camera)); return entryHeight }, pointer, render, resize, dispose, canvas: renderer.domElement }
+  return { setPhase, setFlightProgress: (progress: number) => { flightProgress = progress }, setDropHeight: (height: number) => { dropHeight = Math.max(0, height) }, getEntryHeight: () => { entryHeight = Math.max(10, offscreenDropHeight(camera)); return entryHeight }, render, resize, dispose, canvas: renderer.domElement }
 }

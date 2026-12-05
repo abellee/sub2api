@@ -33,6 +33,7 @@ type AirdropClaim struct {
 	ItemID   int64  `json:"item_id,omitempty"`
 	Name     string `json:"name,omitempty"`
 	Quantity int    `json:"quantity,omitempty"`
+	GrantID  int64  `json:"grant_id,omitempty"`
 }
 
 func (s *Store) ListAirdrops(ctx context.Context) ([]lottery.AirdropConfig, error) {
@@ -233,6 +234,10 @@ func (s *Store) ClaimAirdrop(ctx context.Context, uid, runID int64) (AirdropClai
 			return result, ErrInvalidShopData
 		}
 		if err = grantEventItems(ctx, tx, uid, EventAction{Kind: "grant_item", ItemID: p.ItemID, Quantity: p.Quantity}); err != nil {
+			return result, err
+		}
+		// Read this connection's inserted receipt, regardless of other concurrent grants.
+		if err = tx.QueryRowContext(ctx, `SELECT currval(pg_get_serial_sequence('item_grants','id'))`).Scan(&result.GrantID); err != nil {
 			return result, err
 		}
 		result.Won = true

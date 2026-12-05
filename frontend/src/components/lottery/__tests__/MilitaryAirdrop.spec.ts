@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import MilitaryAirdrop from '../airdrop/MilitaryAirdrop.vue'
+import { OPENING_SECONDS } from '../airdrop/landingPhysics'
 
 const mock = vi.hoisted(() => ({ create: vi.fn() }))
 vi.mock('../airdrop/militaryScene', () => ({ createMilitaryScene: mock.create }))
@@ -30,8 +31,18 @@ it('enters from outside the viewport, switches on contact, and disposes on remov
   expect(scene.setPhase).toHaveBeenLastCalledWith('landed', 9200)
   expect(wrapper.emitted('ready')).toHaveLength(1)
   expect(pending).toBeDefined()
-  await wrapper.setProps({ result: 'empty' }); tick(9400)
-  expect(scene.setPhase).toHaveBeenLastCalledWith('empty', 9400)
+  tick(15200)
+  expect(scene.setPhase).toHaveBeenLastCalledWith('landed', 15200)
+  expect(wrapper.emitted('ready')).toHaveLength(1)
+  await wrapper.setProps({ result: 'empty' }); tick(15400)
+  expect(scene.setPhase).toHaveBeenLastCalledWith('empty', 15400)
+  expect(wrapper.emitted('opened')).toBeUndefined()
+  tick(15200 + OPENING_SECONDS * 1000 - 1)
+  expect(wrapper.emitted('opened')).toBeUndefined()
+  tick(15200 + OPENING_SECONDS * 1000)
+  expect(wrapper.emitted('opened')).toHaveLength(1)
+  tick(21000)
+  expect(wrapper.emitted('opened')).toHaveLength(1)
   wrapper.unmount(); expect(scene.dispose).toHaveBeenCalledOnce()
   expect(pending).toBeUndefined()
 })
@@ -40,6 +51,8 @@ it('keeps claiming available if WebGL cannot be created', async () => {
   const wrapper = mount(MilitaryAirdrop); await flushPromises()
   expect(wrapper.find('.military-airdrop-fallback').exists()).toBe(true)
   expect(wrapper.emitted('ready')).toHaveLength(1)
+  await wrapper.setProps({ result: 'won' })
+  expect(wrapper.emitted('opened')).toHaveLength(1)
   wrapper.unmount()
 })
 it('disposes a scene that finishes loading after its view was closed', async () => {
@@ -50,7 +63,7 @@ it('disposes a scene that finishes loading after its view was closed', async () 
   expect(scene.dispose).toHaveBeenCalledOnce()
   expect(pending).toBeUndefined()
 })
-it('passes the uploaded image to the scene and removes cloth pointer handlers when closed', async () => {
+it('passes the uploaded image and ignores pointer input while waiting for the open button', async () => {
   const scene = { canvas: document.createElement('canvas'), render: vi.fn(), setPhase: vi.fn(), setFlightProgress: vi.fn(), setDropHeight: vi.fn(), getEntryHeight: vi.fn(() => 8), resize: vi.fn(), dispose: vi.fn(), pointer: vi.fn(() => true), revealCanopy: vi.fn() }
   mock.create.mockReturnValue(scene)
   const wrapper = mount(MilitaryAirdrop, { props: { lidImageUrl: '/assets/cover.png' } }); await flushPromises()
@@ -59,8 +72,10 @@ it('passes the uploaded image to the scene and removes cloth pointer handlers wh
   expect(mock.create).toHaveBeenLastCalledWith(host, '/assets/cover.png')
   tick(0); tick(6000); tick(9200)
   const event = new MouseEvent('pointerdown', { clientX: 50, clientY: 50, bubbles: true, cancelable: true })
-  document.dispatchEvent(event); expect(event.defaultPrevented).toBe(true)
-  expect(scene.pointer).toHaveBeenCalledWith(0, 0, 'down')
+  document.dispatchEvent(event); expect(event.defaultPrevented).toBe(false)
+  document.dispatchEvent(new MouseEvent('pointermove', { clientX: 80, clientY: 20, bubbles: true }))
+  expect(scene.pointer).not.toHaveBeenCalled()
+  expect(scene.setPhase).toHaveBeenLastCalledWith('landed', 9200)
   await wrapper.vm.$nextTick(); expect(wrapper.find('button').exists()).toBe(false)
   wrapper.unmount(); scene.pointer.mockClear()
   document.dispatchEvent(new MouseEvent('pointerdown', { clientX: 50, clientY: 50, bubbles: true }))

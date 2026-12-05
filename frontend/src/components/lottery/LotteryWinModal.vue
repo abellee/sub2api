@@ -3,16 +3,27 @@
  * 中奖庆祝弹框：弹框内是自绘 SVG。彩带沿抛物线飞出，开始最快，之后逐渐变慢，只播一次。
  * 人已经在抽奖活动页时只保留关闭；其他页面再给一个去查看。
  */
+import { nextTick, ref, watch } from 'vue'
 import type { WinnerRecord } from '../../api/lottery'
 import { formatValue } from '../../api/lottery'
 
-defineProps<{
+const props = defineProps<{
   win: WinnerRecord | null
   onLotteryPage: boolean
   show?: boolean
   title?: string
+  anchorTop?: boolean
+  zIndex?: number
 }>()
 const emit = defineEmits<{ (e: 'close', id: number): void; (e: 'view', id: number): void }>()
+const card = ref<HTMLElement>()
+const top = ref<number>()
+watch(() => !!(props.win || props.show), async visible => {
+  top.value = undefined
+  if (!visible || !props.anchorTop) return
+  await nextTick()
+  if (card.value) top.value = card.value.getBoundingClientRect().top
+}, { immediate: true })
 
 const CONFETTI_COLORS = ['#f59e0b', '#f97316', '#ec4899', '#8b5cf6', '#3b82f6', '#10b981', '#f43f5e', '#eab308']
 
@@ -65,6 +76,7 @@ const frontConfetti = buildConfetti(80, 1)
     <div
       v-if="win || show"
       class="fixed inset-0 z-[2100]"
+      :style="zIndex ? { zIndex } : undefined"
       role="dialog"
       aria-modal="true"
       aria-labelledby="lottery-win-title"
@@ -75,8 +87,8 @@ const frontConfetti = buildConfetti(80, 1)
         <i v-for="piece in backConfetti" :key="piece.id" :class="piece.side" :style="piece.style"></i>
       </div>
 
-      <div class="relative z-10 flex h-full items-center justify-center px-4">
-        <div class="card max-h-[calc(100dvh-2rem)] w-full max-w-sm overflow-y-auto p-6 text-center shadow-glass">
+      <div class="relative z-10 flex h-full items-center justify-center px-4" :style="top !== undefined ? { alignItems: 'flex-start', paddingTop: `${top}px` } : undefined">
+        <div ref="card" class="card max-h-[calc(100dvh-2rem)] w-full max-w-sm overflow-y-auto p-6 text-center shadow-glass" :style="top !== undefined ? { maxHeight: `calc(100dvh - ${top}px - 16px)` } : undefined" data-testid="lottery-win-card">
           <div class="win-stage" aria-hidden="true">
             <div class="win-glow"></div>
             <slot name="art">

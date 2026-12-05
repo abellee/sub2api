@@ -1,6 +1,6 @@
 import {
-  Box3, BufferAttribute, BufferGeometry, Color, DoubleSide, Group, IcosahedronGeometry,
-  Mesh, MeshStandardMaterial, PlaneGeometry, Vector2, Vector3, type Scene, type Texture
+  Box3, BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, Color, CylinderGeometry, DoubleSide, Group, IcosahedronGeometry,
+  ExtrudeGeometry, Mesh, MeshStandardMaterial, PlaneGeometry, Shape, SRGBColorSpace, Vector2, Vector3, type Scene, type Texture
 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
@@ -80,6 +80,71 @@ export async function addMilitaryEnvironment(scene: Scene, maps: MilitaryMateria
     rock.rotation.set(random(), random(), random()); rock.castShadow = true; stones.add(rock)
   }
   scene.add(stones)
+
+  const sign = new Group(); sign.name = 'airdrop-area-sign'
+  sign.position.set(-0.8, -0.22, 2.85); sign.rotation.set(-0.08, 0.5, -0.11)
+  sign.scale.setScalar(0.72)
+  const woodCanvas = document.createElement('canvas'); woodCanvas.width = 1024; woodCanvas.height = 400
+  const wood = woodCanvas.getContext('2d')!
+  wood.fillStyle = '#302e23'; wood.fillRect(0, 0, 1024, 400)
+  for (let i = 0; i < 1600; i++) {
+    const y = random() * 400, x = random() * 1024
+    wood.strokeStyle = random() > 0.5 ? 'rgba(142,132,99,.13)' : 'rgba(9,12,8,.32)'
+    wood.lineWidth = 0.5 + random() * 2
+    wood.beginPath(); wood.moveTo(x, y); wood.bezierCurveTo(x + 40, y - 3, x + 100, y + 4, x + 180 + random() * 200, y); wood.stroke()
+  }
+  for (const [x, y] of [[160, 300], [850, 110]]) {
+    wood.strokeStyle = '#332c21'; wood.lineWidth = 3
+    for (let ring = 1; ring <= 6; ring++) {
+      wood.beginPath(); wood.ellipse(x!, y!, ring * 10, ring * 2.5, 0.07, 0, Math.PI * 2); wood.stroke()
+    }
+  }
+  wood.save(); wood.translate(512, 208); wood.rotate(-0.018)
+  wood.textAlign = 'center'; wood.textBaseline = 'middle'
+  wood.font = 'bold 172px "Microsoft YaHei", "Noto Sans SC", sans-serif'
+  wood.filter = 'blur(2px)'; wood.globalAlpha = 0.42
+  wood.fillStyle = '#7b7c66'; wood.fillText('空投区', 0, 0)
+  wood.restore()
+  // Exposed grain and missing paint make the lettering look weathered rather than printed.
+  for (let i = 0; i < 1800; i++) {
+    wood.fillStyle = random() > 0.5 ? 'rgba(34,35,25,.7)' : 'rgba(73,73,49,.55)'
+    wood.fillRect(random() * 1024, random() * 400, 1 + random() * 18, 0.5 + random() * 3)
+  }
+  for (let i = 0; i < 90; i++) {
+    const x = 240 + random() * 550, y = 110 + random() * 190
+    wood.fillStyle = i % 2 ? '#303025' : '#353528'
+    wood.fillRect(x, y, 8 + random() * 36, 2 + random() * 9)
+  }
+  const scorch = wood.createRadialGradient(40, 320, 20, 40, 320, 500)
+  scorch.addColorStop(0, 'rgba(5,9,5,.75)'); scorch.addColorStop(1, 'rgba(5,9,5,0)')
+  wood.fillStyle = scorch; wood.fillRect(0, 0, 1024, 400)
+  for (const [x, y, length] of [[0, 48, 280], [700, 354, 324], [0, 365, 170]]) {
+    wood.strokeStyle = '#27251c'; wood.lineWidth = 3
+    wood.beginPath(); wood.moveTo(x!, y!); wood.lineTo(x! + length! * 0.65, y! - 6); wood.lineTo(x! + length!, y! - 2); wood.stroke()
+  }
+  const woodMap = new CanvasTexture(woodCanvas); woodMap.colorSpace = SRGBColorSpace; textures.push(woodMap)
+  woodMap.repeat.set(1 / 1.72, 1 / 0.68); woodMap.offset.set(0.5, 0.5)
+  const timber = new MeshStandardMaterial({ color: '#292b20', roughness: 1 })
+  const face = new MeshStandardMaterial({ color: '#aaa78b', map: woodMap, bumpMap: woodMap, bumpScale: 0.016, roughness: 1 })
+  const outline = new Shape()
+  const brokenEdge = [[-0.86, -0.34], [-0.72, -0.29], [-0.64, -0.35], [0.1, -0.34], [0.16, -0.23], [0.2, -0.34], [0.57, -0.32], [0.66, -0.14], [0.84, -0.2], [0.81, 0.03], [0.33, 0.07], [0.84, 0.11], [0.83, 0.22], [0.66, 0.32], [0.34, 0.34], [0.28, 0.26], [0.23, 0.34], [-0.58, 0.33], [-0.67, 0.2], [-0.86, 0.25]]
+  brokenEdge.forEach(([x, y], i) => { if (i === 0) outline.moveTo(x!, y!); else outline.lineTo(x!, y!) })
+  outline.closePath()
+  const boardGeometry = new ExtrudeGeometry(outline, { depth: 0.095, bevelEnabled: false })
+  const board = new Mesh(boardGeometry, [face, timber]); board.position.set(0, 1.45, -0.04)
+  board.castShadow = true; board.receiveShadow = true; sign.add(board)
+  for (const x of [-0.56, 0.58]) {
+    const post = new Mesh(new BoxGeometry(0.12, 1.6, 0.13), timber)
+    post.position.set(x, 0.72, -0.08); post.rotation.z = x < 0 ? 0.035 : -0.025
+    post.castShadow = true; post.receiveShadow = true; sign.add(post)
+    for (const y of [1.25, 1.65]) {
+      const nail = new Mesh(new CylinderGeometry(0.017, 0.02, 0.009, 7), new MeshStandardMaterial({ color: '#69412a', roughness: 0.96, metalness: 0.25 }))
+      nail.rotation.x = Math.PI / 2; nail.position.set(x, y, 0.055); sign.add(nail)
+    }
+  }
+  const brace = new Mesh(new BoxGeometry(1.32, 0.075, 0.08), timber)
+  brace.position.set(0.04, 0.72, -0.16); brace.rotation.z = -0.48; brace.castShadow = true; sign.add(brace)
+  scene.add(sign)
 
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
   const plants = await Promise.allSettled([loader.loadAsync(firUrl), loader.loadAsync(flowerUrl)])

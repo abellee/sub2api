@@ -47,7 +47,7 @@ it('saves selected recipients and an uploaded lid image, and previews without cr
   expect(api.uploadPointsAsset).toHaveBeenCalledWith(image, 'icon')
   expect(wrapper.get('[alt="箱盖内侧图片预览"]').attributes('src')).toContain('a'.repeat(64))
   await wrapper.findAll('button').find(button => button.text() === '放大预览')!.trigger('click')
-  expect(wrapper.getComponent(AirdropPreview).props()).toMatchObject({ show: true, effect: 'military', lidImageUrl: `/assets/${'a'.repeat(64)}` })
+  expect(wrapper.getComponent(AirdropPreview).props()).toMatchObject({ show: true, effect: 'military', lidImageUrl: `/assets/${'a'.repeat(64)}`, rewardItem: { id: 7, name: 'Supply' }, rewardQuantity: 1 })
   expect(api.saveAirdrop).not.toHaveBeenCalled()
   await wrapper.get('form').trigger('submit'); await flushPromises()
   expect(api.saveAirdrop).toHaveBeenCalledWith(client, expect.objectContaining({ audience: 'users', user_ids: [2], lid_image_asset: 'a'.repeat(64), notify_start: [], effect: 'military' }))

@@ -5,13 +5,13 @@ import LotteryWinModal from '@/components/lottery/LotteryWinModal.vue'
 import PointsAssetPreview from './PointsAssetPreview.vue'
 import ItemDetailsTabs from './ItemDetailsTabs.vue'
 
-defineProps<{ grant: ItemGrant | null; preview?: boolean }>()
+defineProps<{ grant: ItemGrant | null; preview?: boolean; zIndex?: number }>()
 const emit = defineEmits<{ close: []; view: [] }>()
 const { t } = useI18n()
 </script>
 
 <template>
-  <LotteryWinModal :key="grant?.id" :win="null" :show="!!grant" :on-lottery-page="false" :title="t('common.inventory.receivedTitle')">
+  <LotteryWinModal :key="grant?.id" :win="null" :show="!!grant" :on-lottery-page="false" :title="t('common.inventory.receivedTitle')" :z-index="zIndex" anchor-top>
     <template #art>
       <div v-if="grant" class="grant-art" data-testid="item-grant-animation">
         <PointsAssetPreview :asset="grant.general_animation_asset || grant.cover_asset" :animation="!!grant.general_animation_asset" :fallback-asset="grant.cover_asset" />

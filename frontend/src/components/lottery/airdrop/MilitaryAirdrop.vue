@@ -2,41 +2,23 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { AirdropPhase } from './effects'
 import type { createMilitaryScene } from './militaryScene'
-import { LANDING_SECONDS } from './landingPhysics'
+import { LANDING_SECONDS, OPENING_SECONDS, OPENING_ANIMATION_SECONDS } from './landingPhysics'
 import { AIRDROP_FLIGHT_MS, descentProgress } from './militaryFraming'
 
 const props = defineProps<{ result?: 'won' | 'empty'; fullscreen?: boolean; lidImageUrl?: string }>()
-const emit = defineEmits<{ ready: [] }>()
+const emit = defineEmits<{ ready: []; opened: [] }>()
 const host = ref<HTMLElement>(), unavailable = ref(false)
 let scene: Awaited<ReturnType<typeof createMilitaryScene>> | undefined
 let frame = 0, stopped = false, start = 0, landingAt = 0, entryHeight = 8, phase: AirdropPhase = 'airborne'
 let observer: ResizeObserver | undefined
 let motion: MediaQueryList | undefined
-let dragging = false
-function pointer(event: PointerEvent) {
-  if (!scene || !host.value) return
-  if (event.type === 'pointerup' || event.type === 'pointercancel') {
-    scene.pointer(0, 0, 'up')
-    if (dragging) { event.preventDefault(); event.stopPropagation() }
-    dragging = false; return
-  }
-  const target = event.target instanceof Element ? event.target : undefined
-  if (target?.closest('[data-testid="airdrop-fullscreen"] button, .military-airdrop button')) return
-  const dialog = target?.closest('[role="dialog"]')
-  if (dialog && !dialog.contains(host.value)) return
-  const rect = host.value.getBoundingClientRect()
-  if (rect.width <= 0 || rect.height <= 0) return
-  const x = (event.clientX - rect.left) / rect.width * 2 - 1, y = 1 - (event.clientY - rect.top) / rect.height * 2
-  if (!dragging && (Math.abs(x) > 1 || Math.abs(y) > 1)) return
-  const hit = scene.pointer(x, y, event.type === 'pointerdown' ? 'down' : 'move')
-  if (hit && event.type === 'pointerdown') dragging = true
-  if (dragging) { event.preventDefault(); event.stopPropagation() }
-}
+let opened = false
 
 function fallback() {
   unavailable.value = true
   cancelAnimationFrame(frame)
   emit('ready')
+  if (props.result && !opened) { opened = true; emit('opened') }
 }
 function draw(now: number) {
   if (!scene || stopped || unavailable.value) return
@@ -53,10 +35,16 @@ function draw(now: number) {
   }
   scene.setPhase(phase, now)
   if (!document.hidden) scene.render(now, reduced)
-  if (!(phase === 'landed' && reduced) && !(props.result && now - landingAt > 4200)) frame = requestAnimationFrame(draw)
+  if (!document.hidden && props.result && !opened && (reduced || now - landingAt >= OPENING_SECONDS * 1000)) { opened = true; emit('opened') }
+  if (!(phase === 'landed' && reduced) && !(props.result && now - landingAt > OPENING_ANIMATION_SECONDS * 1000)) frame = requestAnimationFrame(draw)
 }
 function startResult() {
-  if (!scene || unavailable.value) return
+  opened = false
+  if (unavailable.value) {
+    if (props.result) { opened = true; emit('opened') }
+    return
+  }
+  if (!scene) return
   cancelAnimationFrame(frame)
   scene.setDropHeight(0)
   landingAt = performance.now(); phase = props.result || 'landed'
@@ -84,13 +72,11 @@ onMounted(async () => {
     start = performance.now(); landingAt = start
     frame = requestAnimationFrame(draw)
     document.addEventListener('visibilitychange', refresh)
-    for (const type of ['pointermove', 'pointerdown', 'pointerup', 'pointercancel']) document.addEventListener(type, pointer as EventListener, true)
   } catch { if (!stopped) fallback() }
 })
 onBeforeUnmount(() => {
   stopped = true; cancelAnimationFrame(frame); observer?.disconnect()
   document.removeEventListener('visibilitychange', refresh)
-  for (const type of ['pointermove', 'pointerdown', 'pointerup', 'pointercancel']) document.removeEventListener(type, pointer as EventListener, true)
   scene?.canvas.removeEventListener('webglcontextlost', fallback)
   scene?.dispose()
 })

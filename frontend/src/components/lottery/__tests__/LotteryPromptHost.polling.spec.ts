@@ -4,6 +4,7 @@ import { ref } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { useAuthStore } from '@/stores/auth'
 import ItemGrantModal from '@/components/user/ItemGrantModal.vue'
+import AirdropHost from '../AirdropHost.vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
 const mocks = vi.hoisted(() => ({
@@ -158,5 +159,21 @@ describe('lottery prompt polling', () => {
     await vi.advanceTimersByTimeAsync(60_000)
     expect(mocks.sync).toHaveBeenCalledTimes(2)
     expect(mocks.lotteryCheck).toHaveBeenCalledTimes(2)
+  })
+  it('holds socket item notifications during the airdrop and suppresses only its exact receipt', async () => {
+    await mountHost()
+    sockets[0]!.open(); await flushPromises()
+    const airdrop = wrapper!.getComponent(AirdropHost)
+    airdrop.vm.$emit('active', true)
+    const grant = { id: 42, user_id: 2, item_id: 7, name: 'Shield', quantity: 1, description: '', cover_asset: 'cover', general_animation_asset: '', created_at: new Date().toISOString() }
+    sockets[0]!.message({ type: 'item_granted', item_grant: grant }); await flushPromises()
+    expect(wrapper!.getComponent(ItemGrantModal).props('grant')).toBeNull()
+    airdrop.vm.$emit('claimed', { run_id: 8, won: true, item_id: 7, quantity: 1, grant_id: 42 })
+    airdrop.vm.$emit('active', false); await flushPromises()
+    expect(wrapper!.getComponent(ItemGrantModal).props('grant')).toBeNull()
+    sockets[0]!.message({ type: 'item_granted', item_grant: grant }); await flushPromises()
+    expect(wrapper!.getComponent(ItemGrantModal).props('grant')).toBeNull()
+    sockets[0]!.message({ type: 'item_granted', item_grant: { ...grant, id: 43 } }); await flushPromises()
+    expect(wrapper!.getComponent(ItemGrantModal).props('grant')).toMatchObject({ id: 43 })
   })
 })

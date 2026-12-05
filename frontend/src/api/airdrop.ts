@@ -11,7 +11,7 @@ export interface AirdropConfig {
 }
 export interface AirdropRun { id: number; name: string; effect?: string; lid_image_asset?: string; starts_at: string; ends_at: string }
 export interface AirdropState { airdrops: AirdropRun[]; server_time: string }
-export interface AirdropClaim { run_id: number; won: boolean; item_id?: number; name?: string; quantity?: number }
+export interface AirdropClaim { run_id: number; won: boolean; item_id?: number; name?: string; quantity?: number; grant_id?: number }
 export function listAdminAirdrops(client: LotteryClient) { return unwrap<{ airdrops: AirdropConfig[] }>(client.http.get('/v1/admin/airdrops')) }
 export function saveAirdrop(client: LotteryClient, value: AirdropConfig) { return unwrap<AirdropConfig>(value.id ? client.http.put(`/v1/admin/airdrops/${value.id}`, value) : client.http.post('/v1/admin/airdrops', value)) }
 export function deleteAirdrop(client: LotteryClient, id: number) { return unwrap(client.http.delete(`/v1/admin/airdrops/${id}`)) }

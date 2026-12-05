@@ -25,7 +25,9 @@ const form = ref(blank())
 const previewKey = ref(0)
 const previewOpen = ref(false), previewEffect = ref('classic')
 const previewImage = ref(''), assetUploading = ref(false), assetError = ref('')
-function preview(effect?: string, image?: string) { previewEffect.value = resolveAirdropEffect(effect); previewImage.value = image ? pointsAssetURL(image) : ''; previewOpen.value = true }
+const previewPrize = ref<{ item_id: number; quantity: number }>()
+const previewItem = computed(() => previewPrize.value ? items.value.find(item => item.id === previewPrize.value!.item_id) : items.value[0])
+function preview(effect?: string, image?: string, prize?: { item_id: number; quantity: number }) { previewEffect.value = resolveAirdropEffect(effect); previewImage.value = image ? pointsAssetURL(image) : ''; previewPrize.value = prize; previewOpen.value = true }
 async function uploadImage(event: Event) {
   const input = event.target as HTMLInputElement, file = input.files?.[0]
   if (!file) return
@@ -88,7 +90,7 @@ onMounted(load)
       <p class="text-sm text-gray-500">特效：{{ airdropEffects.find(effect => effect.id === resolveAirdropEffect(c.effect))?.name }}</p>
       <p class="text-sm text-gray-500">投放范围：{{ c.audience === 'users' ? `指定 ${c.user_ids?.length || 0} 位用户` : '全部用户' }}</p>
       <p v-for="p in c.prizes" :key="p.item_id" class="text-sm">{{ p.name }} ×{{ p.quantity }} · {{ p.probability / 10000 }}%</p>
-      <div class="flex flex-wrap gap-2"><button type="button" class="btn btn-secondary btn-sm" @click="preview(c.effect, c.lid_image_asset)">预览特效</button><button type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="edit(c)">编辑</button><button type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="toggle(c)">{{ c.enabled ? '停用' : '启用' }}</button><button type="button" class="btn btn-secondary btn-sm text-red-600" :disabled="busy" @click="deleting = c">删除</button></div>
+      <div class="flex flex-wrap gap-2"><button type="button" class="btn btn-secondary btn-sm" @click="preview(c.effect, c.lid_image_asset, c.prizes[0])">预览特效</button><button type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="edit(c)">编辑</button><button type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="toggle(c)">{{ c.enabled ? '停用' : '启用' }}</button><button type="button" class="btn btn-secondary btn-sm text-red-600" :disabled="busy" @click="deleting = c">删除</button></div>
     </article>
     <BaseDialog :show="open" :title="form.id ? '编辑空投' : '新增空投'" width="medium-wide" :close-on-escape="!busy && !assetUploading && !previewOpen" :show-close-button="!busy && !assetUploading" @close="!busy && !assetUploading && (open = false)">
       <form class="space-y-4" data-testid="airdrop-form" @submit.prevent="save">
@@ -99,7 +101,7 @@ onMounted(load)
           <p class="text-xs text-gray-500">{{ airdropEffects.find(effect => effect.id === form.effect)?.description }}</p>
           <div v-if="open" class="mx-auto max-w-xs rounded-xl bg-gradient-to-b from-slate-600 to-stone-700 p-2" data-testid="airdrop-effect-preview"><AirdropEffect :key="`${form.effect}-${previewKey}`" :effect="form.effect" :lid-image-url="form.lid_image_asset ? pointsAssetURL(form.lid_image_asset) : ''" /></div>
           <button type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="previewKey++">重播特效</button>
-          <button type="button" class="btn btn-secondary btn-sm ml-2" @click="preview(form.effect, form.lid_image_asset)">放大预览</button>
+          <button type="button" class="btn btn-secondary btn-sm ml-2" @click="preview(form.effect, form.lid_image_asset, form.prizes[0])">放大预览</button>
         </fieldset>
         <fieldset class="space-y-3 rounded-xl border border-gray-200 p-4 dark:border-dark-700"><legend class="px-1 text-sm font-medium">箱盖内侧图片</legend><input type="file" accept="image/png,image/jpeg" aria-label="上传空投箱盖图片" :disabled="busy || assetUploading" @change="uploadImage" /><p class="text-xs text-gray-500">开箱后显示在箱盖内侧。支持 PNG、JPEG，最大 8 MB，边长不超过 4096 像素；图片会完整展示。</p><p v-if="assetUploading" role="status" class="text-sm text-gray-500">图片上传中…</p><p v-if="assetError" role="alert" class="text-sm text-red-600">{{ assetError }}</p><div v-if="form.lid_image_asset" class="flex items-center gap-3"><img :src="pointsAssetURL(form.lid_image_asset)" alt="箱盖内侧图片预览" class="h-28 max-w-full rounded-lg object-contain" /><button type="button" class="btn btn-secondary btn-sm" :disabled="busy || assetUploading" @click="form.lid_image_asset = ''; previewKey++">移除图片</button></div></fieldset>
         <fieldset class="space-y-3 rounded-xl border border-gray-200 p-4 dark:border-dark-700"><legend class="px-1 text-sm font-medium">空投接收用户</legend><label class="block"><span class="input-label">投放范围</span><select v-model="form.audience" aria-label="空投投放范围" class="input" :disabled="busy" @change="changeAudience"><option value="all">全部用户</option><option value="users">指定用户</option></select></label><AirdropAudiencePicker v-if="form.audience === 'users'" :model-value="form.user_ids || []" @update:model-value="form.user_ids = $event" :client="client" :disabled="busy" /><p v-if="form.audience === 'users'" class="text-xs text-gray-500">到投放时间后，仅所选用户会看到并可领取空投。指定用户空投仅支持浏览器通知。</p></fieldset>
@@ -127,7 +129,7 @@ onMounted(load)
         <div class="flex justify-end gap-3"><button type="button" class="btn btn-secondary" :disabled="busy || assetUploading" @click="open = false">取消</button><button type="submit" class="btn btn-primary" :disabled="busy || assetUploading || !validAirdrop(form)">{{ busy ? '保存中…' : '保存' }}</button></div>
       </form>
     </BaseDialog>
-    <AirdropPreview :show="previewOpen" :effect="previewEffect" :lid-image-url="previewImage" @close="previewOpen = false" />
+    <AirdropPreview :show="previewOpen" :effect="previewEffect" :lid-image-url="previewImage" :reward-item="previewItem" :reward-quantity="previewPrize?.quantity" @close="previewOpen = false" />
     <BaseDialog :show="!!deleting" title="删除空投" width="narrow" :show-close-button="!busy" :close-on-escape="!busy" @close="!busy && (deleting = null)"><p>确认删除「{{ deleting?.name }}」？正在展示的该空投也会停止。</p><template #footer><button type="button" class="btn btn-secondary" :disabled="busy" @click="deleting = null">取消</button><button type="button" class="btn btn-danger" :disabled="busy" @click="remove">删除</button></template></BaseDialog>
   </section>
 </template>

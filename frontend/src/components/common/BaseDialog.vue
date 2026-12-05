@@ -171,10 +171,10 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.dialog-fullscreen{padding:0;background:transparent;backdrop-filter:none;pointer-events:none}
+.dialog-fullscreen{padding:0;background:transparent;backdrop-filter:none;pointer-events:auto;touch-action:none;overscroll-behavior:contain}
 .dialog-fullscreen .modal-content{position:relative;width:100vw;max-width:none;height:100dvh;max-height:100dvh;border:0;border-radius:0;background:transparent;box-shadow:none;pointer-events:none}
 .dialog-fullscreen .modal-body{position:absolute;inset:0;overflow:hidden;padding:0;pointer-events:none}
 .dialog-fullscreen .modal-header,.dialog-fullscreen .modal-footer{position:absolute;z-index:1;border:1px solid #d5c6a735;border-radius:12px;background:#17201ad9;backdrop-filter:blur(12px);color:#f3ead5;pointer-events:auto}
 .dialog-fullscreen .modal-header{top:16px;left:50%;transform:translateX(-50%);width:min(90vw,480px);padding:10px 18px}
-.dialog-fullscreen .modal-footer{bottom:max(3vh,16px);left:50%;transform:translateX(-50%);width:min(94vw,760px);padding:12px 18px}
+.dialog-fullscreen .modal-footer{bottom:max(4vh,24px);left:50%;transform:translateX(-50%);width:min(90vw,480px);padding:0;border:0;background:transparent;backdrop-filter:none}
 </style>

@@ -24,7 +24,7 @@ import LotteryWinModal from './LotteryWinModal.vue'
 import TaskPromptModal from '../task/TaskPromptModal.vue'
 import ItemGrantModal from '../user/ItemGrantModal.vue'
 import AirdropHost from './AirdropHost.vue'
-import type { AirdropRun } from '@/api/airdrop'
+import type { AirdropRun, AirdropClaim } from '@/api/airdrop'
 import { useItemGrantPrompt } from '@/composables/useItemGrantPrompt'
 import type { ItemGrant } from '@/api/inventory'
 import { refreshUserItems } from '@/composables/useUserItems'
@@ -39,9 +39,11 @@ const winPrompt = useLotteryWinPrompt(client)
 const itemPrompt = useItemGrantPrompt()
 const airdrops = ref<AirdropRun[]>([])
 const airdropServerTime = ref<string>()
+const airdropActive = ref(false)
 const onLotteryPage = computed(() => route.name === 'Lottery')
 const shownWin = computed(() => winPrompt.current.value)
-const shownGrant = computed(() => entryPopupsHeld.value || shownWin.value ? null : itemPrompt.current.value)
+const shownGrant = computed(() => entryPopupsHeld.value || shownWin.value || airdropActive.value ? null : itemPrompt.current.value)
+function onAirdropClaimed(receipt: AirdropClaim) { if (receipt.grant_id) itemPrompt.acknowledge(receipt.grant_id) }
 
 type PromptItem =
   | { kind: 'lottery'; id: number; activity: ActivityView }
@@ -358,14 +360,14 @@ watch(() => route.path, () => {
 </script>
 
 <template>
-  <AirdropHost :client="client" :runs="airdrops" :server-time="airdropServerTime" />
+  <AirdropHost :client="client" :runs="airdrops" :server-time="airdropServerTime" @active="airdropActive = $event" @claimed="onAirdropClaimed" />
   <LotteryWinModal
     :win="shownWin"
     :on-lottery-page="onLotteryPage"
     @close="onCloseWin"
     @view="onViewWin"
   />
-  <ItemGrantModal :grant="shownGrant" @close="itemPrompt.acknowledge" @view="onViewItems" />
+  <ItemGrantModal :grant="shownGrant" @close="itemPrompt.acknowledge()" @view="onViewItems" />
   <LotteryPromptModal :activity="shownActivity" @confirm="onConfirm" @dismiss="onDismiss" />
   <TaskPromptModal :task="shownTask" @confirm="onConfirmTask" @dismiss="onDismissTask" />
 </template>
