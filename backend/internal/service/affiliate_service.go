@@ -103,6 +103,8 @@ type AffiliateRepository interface {
 	EnsureUserAffiliate(ctx context.Context, userID int64) (*AffiliateSummary, error)
 	GetAffiliateByCode(ctx context.Context, code string) (*AffiliateSummary, error)
 	BindInviter(ctx context.Context, userID, inviterID int64) (bool, error)
+	RecordAffiliateIdentity(ctx context.Context, userID int64, identity AffiliateIdentity) error
+	UnbindInviter(ctx context.Context, userID, inviterID int64) error
 	AccrueQuota(ctx context.Context, inviterID, inviteeUserID int64, amount float64, freezeHours int, sourceOrderID *int64) (bool, error)
 	GetAccruedRebateFromInvitee(ctx context.Context, inviterID, inviteeUserID int64) (float64, error)
 	ThawFrozenQuota(ctx context.Context, userID int64) (float64, error)
@@ -305,6 +307,12 @@ func (s *AffiliateService) BindInviterByCode(ctx context.Context, userID int64, 
 	if !isValidAffiliateCodeFormat(code) {
 		return ErrAffiliateCodeInvalid
 	}
+	if identity := AffiliateIdentityFromContext(ctx); identity != nil && identity.FingerprintHash == "" {
+		return infraerrors.BadRequest("AFFILIATE_IDENTITY_REQUIRED", "browser identification is required for invitation binding")
+	}
+	if err := s.RecordIdentity(ctx, userID); err != nil {
+		return err
+	}
 
 	selfSummary, err := s.repo.EnsureUserAffiliate(ctx, userID)
 	if err != nil {
@@ -329,10 +337,9 @@ func (s *AffiliateService) BindInviterByCode(ctx context.Context, userID int64, 
 	if err != nil {
 		return err
 	}
-	if !bound {
-		return ErrAffiliateAlreadyBound
+	if bound {
+		publishGameplay(ctx, "affiliate.bound", inviterSummary.UserID, gameplayValue(userID), "inviter_id", inviterSummary.UserID, "invitee_id", userID)
 	}
-	publishGameplay(ctx, "affiliate.bound", inviterSummary.UserID, gameplayValue(userID), "inviter_id", inviterSummary.UserID, "invitee_id", userID)
 	return nil
 }
 

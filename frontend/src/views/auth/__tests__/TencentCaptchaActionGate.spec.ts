@@ -189,6 +189,22 @@ describe('Tencent captcha action gate', () => {
     expect(captchaResetMock).toHaveBeenCalledOnce()
   })
 
+  it('uses the API start without captcha so identification is recorded before the redirect', async () => {
+    getPublicSettingsMock.mockResolvedValue({
+      turnstile_enabled: false, tencent_captcha_enabled: false,
+      backend_mode_enabled: false, github_oauth_enabled: true,
+    })
+    const wrapper = mountLogin()
+    await flushPromises()
+    await wrapper.get('[data-testid="oauth-start"]').trigger('click')
+    await flushPromises()
+    expect(verifyActionMock).not.toHaveBeenCalled()
+    expect(startOAuthLoginMock).toHaveBeenCalledWith(
+      { provider: 'github', params: { redirect: '/dashboard' } }, {},
+    )
+    expect(locationState.href).toBe('https://github.example/authorize')
+  })
+
   it('does not start OAuth when Tencent captcha is closed', async () => {
     verifyActionMock.mockResolvedValue(null)
     const wrapper = mountLogin()

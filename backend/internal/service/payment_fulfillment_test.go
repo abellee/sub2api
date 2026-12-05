@@ -1293,3 +1293,10 @@ func TestExecuteSubscriptionFulfillmentDoesNotDuplicateWorkAfterLegacySuccessAud
 
 var _ AffiliateRepository = (*paymentFulfillmentAffiliateRepoStub)(nil)
 var _ SettingRepository = (*paymentFulfillmentSettingRepoStub)(nil)
+
+func (r *paymentFulfillmentAffiliateRepoStub) RecordAffiliateIdentity(context.Context, int64, AffiliateIdentity) error {
+	return nil
+}
+func (r *paymentFulfillmentAffiliateRepoStub) UnbindInviter(context.Context, int64, int64) error {
+	return nil
+}

@@ -422,10 +422,22 @@ export default {
     },
 
     affiliates: {
+      relationship: {
+        bind: 'Establish invitation', unbind: 'Remove invitation',
+        inviterID: 'Inviter user ID', inviteeID: 'Invitee user ID',
+        hint: 'Shared devices, or matching browser fingerprints and IPs, cannot establish invitations. Only new recharges qualify; first invitation rewards are never repeated.',
+        unbindHint: 'Remove the invitation from #{inviter} to #{invitee}? Future rebates stop. Existing rebates and activity rewards are kept.',
+        bound: 'Invitation established', unbound: 'Invitation removed',
+      },
       invitesDescription: 'View site-wide inviter and invitee relationships',
       rebatesDescription: 'View every affiliate rebate accrual from recharge orders, redeem codes, and admin recharges',
       transfersDescription: 'View affiliate quota transfers into balance and offline withdrawals',
       errors: {
+        AFFILIATE_SAME_USER: 'Accounts identified as the same user cannot establish invitations',
+        AFFILIATE_CYCLE: 'Invitation cycles are not allowed',
+        AFFILIATE_ALREADY_BOUND: 'This user already has an inviter; remove the current invitation first',
+        AFFILIATE_RELATIONSHIP_CHANGED: 'The invitation changed; refresh and try again',
+        USER_NOT_FOUND: 'User does not exist or is inactive or deleted',
         loadFailed: 'Failed to load affiliate records',
         AFFILIATE_QUOTA_INSUFFICIENT: 'Insufficient available affiliate quota',
         AFFILIATE_WITHDRAW_AMOUNT_INVALID: 'Invalid withdrawal amount'

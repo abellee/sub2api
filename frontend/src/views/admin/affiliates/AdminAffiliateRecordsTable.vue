@@ -12,6 +12,9 @@
           <button class="btn btn-secondary px-2 md:px-3" :disabled="loading" :title="t('common.refresh')" @click="loadRecords">
             <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
           </button>
+          <button v-if="props.type === 'invites'" class="btn btn-primary ml-auto" data-test="affiliate-bind-open" @click="openBindDialog">
+            {{ t('admin.affiliates.relationship.bind') }}
+          </button>
           <button
             v-if="props.type === 'transfers'"
             type="button"
@@ -118,6 +121,11 @@
           <template #cell-created_at="{ row }">
             <span class="text-sm text-gray-700 dark:text-gray-300">{{ formatDateTime(row.created_at) }}</span>
           </template>
+          <template #cell-actions="{ row }">
+            <button class="btn btn-secondary btn-sm" :disabled="relationshipSaving" data-test="affiliate-unbind-open" @click="unbindTarget = row">
+              {{ t('admin.affiliates.relationship.unbind') }}
+            </button>
+          </template>
         </DataTable>
       </template>
 
@@ -132,6 +140,26 @@
         />
       </template>
     </TablePageLayout>
+
+    <BaseDialog :show="bindDialog" :title="t('admin.affiliates.relationship.bind')" @close="closeBindDialog">
+      <form class="space-y-4" @submit.prevent="bindRelationship">
+        <p class="text-sm text-gray-500">{{ t('admin.affiliates.relationship.hint') }}</p>
+        <label class="block text-sm">
+          {{ t('admin.affiliates.relationship.inviterID') }}
+          <input v-model="bindInviterID" class="input mt-1" type="number" min="1" step="1" required :disabled="relationshipSaving" data-test="affiliate-bind-inviter" />
+        </label>
+        <label class="block text-sm">
+          {{ t('admin.affiliates.relationship.inviteeID') }}
+          <input v-model="bindInviteeID" class="input mt-1" type="number" min="1" step="1" required :disabled="relationshipSaving" data-test="affiliate-bind-invitee" />
+        </label>
+        <button type="submit" class="btn btn-primary" :disabled="relationshipSaving" data-test="affiliate-bind-submit">{{ t('common.confirm') }}</button>
+      </form>
+    </BaseDialog>
+
+    <BaseDialog :show="!!unbindTarget" :title="t('admin.affiliates.relationship.unbind')" @close="closeUnbindDialog">
+      <p class="text-sm">{{ t('admin.affiliates.relationship.unbindHint', { inviter: unbindTarget?.inviter_id, invitee: unbindTarget?.invitee_id }) }}</p>
+      <button class="btn btn-danger mt-4" :disabled="relationshipSaving" data-test="affiliate-unbind-submit" @click="unbindRelationship">{{ t('common.confirm') }}</button>
+    </BaseDialog>
 
     <AffiliateOfflineWithdrawDialog
       v-if="props.type === 'transfers'"
@@ -218,6 +246,49 @@ const overviewConversionRate = computed(() => {
   return `${rate.toFixed(2)}%`
 })
 const withdrawDialog = ref(false)
+const bindDialog = ref(false)
+const bindInviterID = ref('')
+const bindInviteeID = ref('')
+const unbindTarget = ref<AffiliateInviteRecord | null>(null)
+const relationshipSaving = ref(false)
+
+function openBindDialog() {
+  bindInviterID.value = ''
+  bindInviteeID.value = ''
+  bindDialog.value = true
+}
+function closeBindDialog() { if (!relationshipSaving.value) bindDialog.value = false }
+function closeUnbindDialog() { if (!relationshipSaving.value) unbindTarget.value = null }
+
+async function bindRelationship() {
+  if (relationshipSaving.value) return
+  const inviter = Number(bindInviterID.value)
+  const invitee = Number(bindInviteeID.value)
+  if (!Number.isSafeInteger(inviter) || inviter <= 0 || !Number.isSafeInteger(invitee) || invitee <= 0) return
+  relationshipSaving.value = true
+  try {
+    await affiliatesAPI.bindInviter(invitee, inviter)
+    bindDialog.value = false
+    appStore.showSuccess(t('admin.affiliates.relationship.bound'))
+    await loadRecords()
+  } catch (error) {
+    appStore.showError(extractI18nErrorMessage(error, t, 'admin.affiliates.errors', t('common.error')))
+  } finally { relationshipSaving.value = false }
+}
+
+async function unbindRelationship() {
+  const target = unbindTarget.value
+  if (!target || relationshipSaving.value) return
+  relationshipSaving.value = true
+  try {
+    await affiliatesAPI.unbindInviter(target.invitee_id, target.inviter_id)
+    unbindTarget.value = null
+    appStore.showSuccess(t('admin.affiliates.relationship.unbound'))
+    await loadRecords()
+  } catch (error) {
+    appStore.showError(extractI18nErrorMessage(error, t, 'admin.affiliates.errors', t('common.error')))
+  } finally { relationshipSaving.value = false }
+}
 let debounceTimer: ReturnType<typeof setTimeout> | null = null
 
 const columns = computed<Column[]>(() => {
@@ -228,6 +299,7 @@ const columns = computed<Column[]>(() => {
       { key: 'aff_code', label: t('admin.affiliates.records.affCode'), sortable: true },
       { key: 'total_rebate', label: t('admin.affiliates.records.totalRebate'), sortable: true },
       { key: 'created_at', label: t('admin.affiliates.records.invitedAt'), sortable: true },
+      { key: 'actions', label: t('common.actions') },
     ]
   }
   if (props.type === 'rebates') {

@@ -459,3 +459,8 @@ func findSetCookieValue(cookies []*http.Cookie, name string) string {
 	}
 	return ""
 }
+
+func (r *oauthEmailAffiliateRepoStub) RecordAffiliateIdentity(context.Context, int64, service.AffiliateIdentity) error {
+	return nil
+}
+func (r *oauthEmailAffiliateRepoStub) UnbindInviter(context.Context, int64, int64) error { return nil }

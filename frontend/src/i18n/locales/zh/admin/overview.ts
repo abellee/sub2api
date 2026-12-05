@@ -422,10 +422,22 @@ export default {
     },
 
     affiliates: {
+      relationship: {
+        bind: '建立邀请关系', unbind: '解除邀请关系',
+        inviterID: '邀请人用户 ID', inviteeID: '被邀请人用户 ID',
+        hint: '同设备，或浏览器指纹与 IP 同时相同，不能建立邀请关系。建立后仅计算新充值，不重复发首次邀请奖励。',
+        unbindHint: '确定解除 #{inviter} 对 #{invitee} 的邀请关系？后续不再返利，已有返利和活动奖励保留。',
+        bound: '邀请关系已建立', unbound: '邀请关系已解除',
+      },
       invitesDescription: '查看全站邀请关系和被邀请用户累计返利',
       rebatesDescription: '查看每一笔返利入账，包括充值订单、兑换码和管理员充值产生的返利',
       transfersDescription: '查看返利额度转入余额与线下提现的流水',
       errors: {
+        AFFILIATE_SAME_USER: '识别为同一用户，不能建立邀请关系',
+        AFFILIATE_CYCLE: '不能建立循环邀请关系',
+        AFFILIATE_ALREADY_BOUND: '该用户已有邀请人，请先解除原关系',
+        AFFILIATE_RELATIONSHIP_CHANGED: '邀请关系已变化，请刷新后重试',
+        USER_NOT_FOUND: '用户不存在、已停用或已删除',
         loadFailed: '加载邀请返利记录失败',
         AFFILIATE_QUOTA_INSUFFICIENT: '可提取返利额度不足',
         AFFILIATE_WITHDRAW_AMOUNT_INVALID: '提现金额无效'

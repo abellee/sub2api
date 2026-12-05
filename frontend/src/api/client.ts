@@ -6,6 +6,7 @@
 import axios, { AxiosInstance, AxiosError, InternalAxiosRequestConfig, AxiosResponse } from 'axios'
 import type { ApiResponse } from '@/types'
 import { getLocale } from '@/i18n'
+import { getAffiliateFingerprint } from '@/utils/affiliateIdentity'
 import {
   ADMIN_UI_REQUEST_HEADER,
   USER_UI_REQUEST_HEADER,
@@ -39,7 +40,12 @@ const getUserTimezone = (): string => {
 }
 
 apiClient.interceptors.request.use(
-  (config: InternalAxiosRequestConfig) => {
+  async (config: InternalAxiosRequestConfig) => {
+    const identityURL = String(config.url || '')
+    if (identityURL.startsWith('/auth/') || identityURL === '/user/profile' || identityURL === '/user/aff') {
+      const fingerprint = await getAffiliateFingerprint()
+      if (fingerprint) config.headers['X-Affiliate-Fingerprint'] = fingerprint
+    }
     // Attach token from localStorage
     const token = localStorage.getItem('auth_token')
     if (token && config.headers) {

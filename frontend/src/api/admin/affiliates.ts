@@ -267,6 +267,12 @@ export async function withdrawUserQuota(
 }
 
 export const affiliatesAPI = {
+	async bindInviter(inviteeId: number, inviterId: number): Promise<void> {
+		await apiClient.post('/admin/affiliates/invites', { invitee_id: inviteeId, inviter_id: inviterId })
+	},
+	async unbindInviter(inviteeId: number, inviterId: number): Promise<void> {
+		await apiClient.delete(`/admin/affiliates/invites/${inviteeId}`, { params: { inviter_id: inviterId } })
+	},
   listUsers,
   lookupUsers,
   updateUserSettings,

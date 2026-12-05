@@ -1,0 +1,248 @@
+package repository
+
+import (
+	"context"
+	"fmt"
+
+	dbent "github.com/Wei-Shaw/sub2api/ent"
+	"github.com/Wei-Shaw/sub2api/internal/service"
+)
+
+const affiliateIdentityMatchSQL = `
+        SELECT 1 FROM user_affiliate_identities a
+        JOIN user_affiliate_identities b ON b.user_id = %s
+        WHERE a.user_id = %s AND (
+            (a.device_hash = b.device_hash AND a.device_hash <> ''
+                AND a.last_seen_at > NOW() - INTERVAL '180 days' AND b.last_seen_at > NOW() - INTERVAL '180 days')
+            OR (a.fingerprint_hash <> '' AND a.ip_hash <> ''
+                AND a.fingerprint_hash = b.fingerprint_hash AND a.ip_hash = b.ip_hash
+                AND a.last_seen_at > NOW() - INTERVAL '30 days' AND b.last_seen_at > NOW() - INTERVAL '30 days')
+        )`
+
+// Serialize relationship changes and identity checks, including concurrent registrations.
+func lockAffiliateRelationships(ctx context.Context, client *dbent.Client) error {
+	_, err := client.ExecContext(ctx, "SELECT pg_advisory_xact_lock(734021983)")
+	return err
+}
+
+func affiliateSameUser(ctx context.Context, client *dbent.Client, userID, inviterID int64) (bool, error) {
+	if userID == inviterID {
+		return true, nil
+	}
+	rows, err := client.QueryContext(ctx, "SELECT EXISTS ("+fmt.Sprintf(affiliateIdentityMatchSQL, "$2", "$1")+")", userID, inviterID)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		return false, fmt.Errorf("read affiliate identity match: %v", rows.Err())
+	}
+	var matched bool
+	if err := rows.Scan(&matched); err != nil {
+		return false, err
+	}
+	return matched, rows.Err()
+}
+
+func (r *affiliateRepository) RecordAffiliateIdentity(ctx context.Context, userID int64, identity service.AffiliateIdentity) error {
+	if identity.DeviceHash == "" {
+		return nil
+	}
+	return r.withTx(ctx, func(ctx context.Context, client *dbent.Client) error {
+		if err := lockAffiliateRelationships(ctx, client); err != nil {
+			return err
+		}
+		_, err := client.ExecContext(ctx, `INSERT INTO user_affiliate_identities
+            (user_id, device_hash, fingerprint_hash, ip_hash) VALUES ($1,$2,$3,$4)
+            ON CONFLICT (user_id,device_hash,fingerprint_hash,ip_hash)
+            DO UPDATE SET last_seen_at = NOW()`, userID, identity.DeviceHash, identity.FingerprintHash, identity.IPHash)
+		if err != nil {
+			return err
+		}
+		if _, err := client.ExecContext(ctx, `DELETE FROM user_affiliate_identities WHERE user_id = $1 AND last_seen_at < NOW() - INTERVAL '180 days'`, userID); err != nil {
+			return err
+		}
+		rows, err := client.QueryContext(ctx, `SELECT user_id, inviter_id FROM user_affiliates
+            WHERE inviter_id IS NOT NULL AND (user_id = $1 OR inviter_id = $1) AND (user_id = inviter_id OR EXISTS (
+            `+fmt.Sprintf(affiliateIdentityMatchSQL, "user_affiliates.inviter_id", "user_affiliates.user_id")+`)) ORDER BY user_id`, userID)
+		if err != nil {
+			return err
+		}
+		var pairs [][2]int64
+		for rows.Next() {
+			var pair [2]int64
+			if err := rows.Scan(&pair[0], &pair[1]); err != nil {
+				rows.Close()
+				return err
+			}
+			pairs = append(pairs, pair)
+		}
+		scanErr := rows.Err()
+		closeErr := rows.Close()
+		if scanErr != nil {
+			return scanErr
+		}
+		if closeErr != nil {
+			return closeErr
+		}
+		for _, pair := range pairs {
+			if err := unbindAffiliate(ctx, client, pair[0], pair[1], "same_user"); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func (r *affiliateRepository) UnbindInviter(ctx context.Context, userID, inviterID int64) error {
+	return r.withTx(ctx, func(ctx context.Context, client *dbent.Client) error {
+		if err := lockAffiliateRelationships(ctx, client); err != nil {
+			return err
+		}
+		return unbindAffiliate(ctx, client, userID, inviterID, "admin")
+	})
+}
+
+func unbindAffiliate(ctx context.Context, client *dbent.Client, userID, inviterID int64, reason string) error {
+	result, err := client.ExecContext(ctx, `UPDATE user_affiliates SET inviter_id = NULL, bound_at = NULL, updated_at = NOW()
+        WHERE user_id = $1 AND inviter_id = $2`, userID, inviterID)
+	if err != nil {
+		return err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected == 0 {
+		return service.ErrAffiliateRelationshipChanged
+	}
+	if _, err := client.ExecContext(ctx, `UPDATE user_affiliates SET aff_count = GREATEST(aff_count - 1, 0), updated_at = NOW()
+        WHERE user_id = $1`, inviterID); err != nil {
+		return err
+	}
+	_, err = client.ExecContext(ctx, `INSERT INTO user_affiliate_relationship_logs (invitee_id,inviter_id,action,reason)
+        VALUES ($1,$2,'unbind',$3)`, userID, inviterID, reason)
+	return err
+}
+
+// The boolean reports first-ever binding, so re-establishing a relationship cannot grant another signup reward.
+func (r *affiliateRepository) bindInviterGuarded(ctx context.Context, userID, inviterID int64) (bool, error) {
+	var first bool
+	err := r.withTx(ctx, func(ctx context.Context, client *dbent.Client) error {
+		if err := lockAffiliateRelationships(ctx, client); err != nil {
+			return err
+		}
+		same, err := affiliateSameUser(ctx, client, userID, inviterID)
+		if err != nil {
+			return err
+		}
+		if same {
+			return service.ErrAffiliateSameUser
+		}
+		rows, err := client.QueryContext(ctx, `SELECT COUNT(*) FROM users WHERE id IN ($1,$2) AND status = 'active' AND deleted_at IS NULL`, userID, inviterID)
+		if err != nil {
+			return err
+		}
+		var count int
+		if !rows.Next() {
+			rows.Close()
+			return service.ErrUserNotFound
+		}
+		err = rows.Scan(&count)
+		rows.Close()
+		if err != nil {
+			return err
+		}
+		if count != 2 {
+			return service.ErrUserNotFound
+		}
+		for _, id := range []int64{userID, inviterID} {
+			if _, err := ensureUserAffiliateWithClient(ctx, client, id); err != nil {
+				return err
+			}
+		}
+		rows, err = client.QueryContext(ctx, `WITH RECURSIVE ancestors(user_id, inviter_id) AS (
+            SELECT user_id, inviter_id FROM user_affiliates WHERE user_id = $2
+            UNION SELECT ua.user_id, ua.inviter_id FROM user_affiliates ua JOIN ancestors a ON ua.user_id = a.inviter_id
+        ) SELECT EXISTS (SELECT 1 FROM ancestors WHERE user_id = $1)`, userID, inviterID)
+		if err != nil {
+			return err
+		}
+		var cycle bool
+		if !rows.Next() {
+			rows.Close()
+			return fmt.Errorf("read affiliate cycle")
+		}
+		err = rows.Scan(&cycle)
+		rows.Close()
+		if err != nil {
+			return err
+		}
+		if cycle {
+			return service.ErrAffiliateCycle
+		}
+		rows, err = client.QueryContext(ctx, `SELECT NOT ever_bound FROM user_affiliates WHERE user_id = $1`, userID)
+		if err != nil {
+			return err
+		}
+		if !rows.Next() {
+			rows.Close()
+			return service.ErrUserNotFound
+		}
+		err = rows.Scan(&first)
+		rows.Close()
+		if err != nil {
+			return err
+		}
+		result, err := client.ExecContext(ctx, `UPDATE user_affiliates SET inviter_id=$2, bound_at=NOW(), ever_bound=TRUE, updated_at=NOW()
+            WHERE user_id=$1 AND inviter_id IS NULL`, userID, inviterID)
+		if err != nil {
+			return err
+		}
+		affected, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if affected == 0 {
+			return service.ErrAffiliateAlreadyBound
+		}
+		if _, err = client.ExecContext(ctx, `UPDATE user_affiliates SET aff_count=aff_count+1, updated_at=NOW() WHERE user_id=$1`, inviterID); err != nil {
+			return err
+		}
+		_, err = client.ExecContext(ctx, `INSERT INTO user_affiliate_relationship_logs (invitee_id,inviter_id,action,reason)
+            VALUES ($1,$2,'bind','validated')`, userID, inviterID)
+		return err
+	})
+	return first, err
+}
+
+// Recheck inside the same transaction as the money write; unbinding cannot race a rebate.
+func validateAffiliateAccrual(ctx context.Context, client *dbent.Client, userID, inviterID int64, sourceOrderID *int64) (bool, error) {
+	if err := lockAffiliateRelationships(ctx, client); err != nil {
+		return false, err
+	}
+	rows, err := client.QueryContext(ctx, `SELECT EXISTS (SELECT 1 FROM user_affiliates ua
+        WHERE ua.user_id=$1 AND ua.inviter_id=$2 AND ($3::bigint IS NULL OR EXISTS (
+            SELECT 1 FROM payment_orders po WHERE po.id=$3 AND po.user_id=$1 AND po.created_at >= ua.bound_at)))`, userID, inviterID, nullableInt64Arg(sourceOrderID))
+	if err != nil {
+		return false, err
+	}
+	var valid bool
+	if !rows.Next() {
+		rows.Close()
+		return false, fmt.Errorf("read affiliate relationship")
+	}
+	err = rows.Scan(&valid)
+	rows.Close()
+	if err != nil || !valid {
+		return false, err
+	}
+	same, err := affiliateSameUser(ctx, client, userID, inviterID)
+	if err != nil {
+		return false, err
+	}
+	if same {
+		return false, unbindAffiliate(ctx, client, userID, inviterID, "same_user")
+	}
+	return true, nil
+}

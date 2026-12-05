@@ -3,16 +3,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import AdminAffiliateRecordsTable from '../AdminAffiliateRecordsTable.vue'
 
-const { listInviteRecords, listRebateRecords, listTransferRecords, getUserOverview, getUserById } = vi.hoisted(() => ({
+const { listInviteRecords, listRebateRecords, listTransferRecords, getUserOverview, getUserById, bindInviter, unbindInviter } = vi.hoisted(() => ({
   listInviteRecords: vi.fn(),
   listRebateRecords: vi.fn(),
   listTransferRecords: vi.fn(),
   getUserOverview: vi.fn(),
   getUserById: vi.fn(),
+  bindInviter: vi.fn(),
+  unbindInviter: vi.fn(),
 }))
 
 vi.mock('@/api/admin/affiliates', () => {
-  const affiliatesAPI = { listInviteRecords, listRebateRecords, listTransferRecords, getUserOverview }
+  const affiliatesAPI = { listInviteRecords, listRebateRecords, listTransferRecords, getUserOverview, bindInviter, unbindInviter }
   return { affiliatesAPI, default: affiliatesAPI }
 })
 
@@ -79,6 +81,37 @@ function page<T>(items: T[]) {
 }
 
 describe('AdminAffiliateRecordsTable', () => {
+  it('establishes an invitation with the correct inviter and invitee and refreshes the list', async () => {
+    listInviteRecords.mockResolvedValue(page([]))
+    bindInviter.mockResolvedValue(undefined)
+    const wrapper = mountTable('invites')
+    await flushPromises()
+    await wrapper.get('[data-test="affiliate-bind-open"]').trigger('click')
+    await wrapper.get('[data-test="affiliate-bind-inviter"]').setValue('2')
+    await wrapper.get('[data-test="affiliate-bind-invitee"]').setValue('3')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(bindInviter).toHaveBeenCalledWith(3, 2)
+    expect(listInviteRecords).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[data-test="affiliate-bind-inviter"]').exists()).toBe(false)
+  })
+
+  it('confirms removal of the displayed relationship and supplies the expected inviter', async () => {
+    listInviteRecords.mockResolvedValue(page([{
+      inviter_id: 2, inviter_email: 'a@example.com', inviter_username: '',
+      invitee_id: 3, invitee_email: 'b@example.com', invitee_username: '',
+      aff_code: 'CODE', total_rebate: 2, created_at: '2026-12-05T00:00:00Z',
+    }]))
+    unbindInviter.mockResolvedValue(undefined)
+    const wrapper = mountTable('invites')
+    await flushPromises()
+    await wrapper.get('[data-test="affiliate-unbind-open"]').trigger('click')
+    expect(unbindInviter).not.toHaveBeenCalled()
+    await wrapper.get('[data-test="affiliate-unbind-submit"]').trigger('click')
+    await flushPromises()
+    expect(unbindInviter).toHaveBeenCalledWith(3, 2)
+    expect(listInviteRecords).toHaveBeenCalledTimes(2)
+  })
   beforeEach(() => {
     vi.clearAllMocks()
     getUserById.mockResolvedValue({ notes: '' })

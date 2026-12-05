@@ -1446,7 +1446,11 @@ func (s *AuthService) GenerateToken(ctx context.Context, user *User) (string, er
 	if err != nil {
 		return "", fmt.Errorf("generate session id: %w", err)
 	}
-	return s.generateAccessToken(user, sessionID, sessionBindingHashFromContext(ctx))
+	token, err := s.generateAccessToken(user, sessionID, sessionBindingHashFromContext(ctx))
+	if err == nil {
+		s.RecordAffiliateIdentity(ctx, user.ID)
+	}
+	return token, err
 }
 
 // generateAccessToken 生成带会话 ID 与绑定指纹的 access token。
@@ -1748,6 +1752,7 @@ func (s *AuthService) GenerateTokenPair(ctx context.Context, user *User, familyI
 		return nil, fmt.Errorf("generate refresh token: %w", err)
 	}
 
+	s.RecordAffiliateIdentity(ctx, user.ID)
 	return &TokenPair{
 		AccessToken:  accessToken,
 		RefreshToken: refreshToken,

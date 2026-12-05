@@ -215,7 +215,6 @@ import Icon from '@/components/icons/Icon.vue'
 import TurnstileWidget from '@/components/CaptchaChallenge.vue'
 import { useAuthStore, useAppStore } from '@/stores'
 import {
-  buildOAuthLoginStartURL,
   getPublicSettings,
   isTotp2FARequired,
   isWeChatWebOAuthEnabled,
@@ -650,13 +649,14 @@ async function handlePasskeyLogin(): Promise<void> {
 async function handleOAuthStart(request: OAuthLoginStart): Promise<void> {
   if (authActionDisabled.value) return
 
-  if (!actionCaptchaEnabled.value) {
-    window.location.href = buildOAuthLoginStartURL(request)
-    return
-  }
-
   isLoading.value = true
   try {
+    // Use the API start so browser identification reaches the server before OAuth redirects.
+    if (!actionCaptchaEnabled.value) {
+      const result = await startOAuthLogin(request, {})
+      window.location.href = result.authorize_url
+      return
+    }
     const proof = await turnstileRef.value?.verifyAction()
     if (!proof) return
 

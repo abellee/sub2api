@@ -7,6 +7,10 @@ vi.mock('@/i18n', () => ({
   getLocale: () => 'zh-CN',
 }))
 
+vi.mock('@/utils/affiliateIdentity', () => ({
+  getAffiliateFingerprint: () => Promise.resolve('a'.repeat(64)),
+}))
+
 describe('API Client', () => {
   let apiClient: AxiosInstance
 
@@ -28,6 +32,18 @@ describe('API Client', () => {
   // --- 请求拦截器 ---
 
   describe('请求拦截器', () => {
+    it('sends browser identification only to authentication and profile endpoints', async () => {
+      const adapter = vi.fn().mockResolvedValue({
+        status: 200, data: { code: 0, data: {} }, headers: {}, config: {}, statusText: 'OK',
+      })
+      apiClient.defaults.adapter = adapter
+      await apiClient.post('/auth/register', {})
+      await apiClient.get('/user/profile')
+      await apiClient.get('/usage')
+      expect(adapter.mock.calls[0][0].headers.get('X-Affiliate-Fingerprint')).toBe('a'.repeat(64))
+      expect(adapter.mock.calls[1][0].headers.get('X-Affiliate-Fingerprint')).toBe('a'.repeat(64))
+      expect(adapter.mock.calls[2][0].headers.get('X-Affiliate-Fingerprint')).toBeUndefined()
+    })
     it('规范化相对 API base，避免在回调页拼出相对 v1 路径', async () => {
       vi.resetModules()
       vi.stubEnv('VITE_API_BASE_URL', 'api/v1')
