@@ -484,6 +484,7 @@ function fillForm(a: ActivityView) {
     conditions: [],
     prizes: a.prizes.map((p) => ({
       name: p.name,
+      cover_asset: p.cover_asset,
       prize_type: p.prize_type,
       ...(p.prize_type === 'item' ? { item_id: p.item_id } : {}),
       value: p.value,
@@ -513,6 +514,7 @@ function fillForm(a: ActivityView) {
     form.value.visibilityEmails = [...(vis?.allowed_emails ?? [])]
     form.value.prizes = detail.activity.prizes.map((p) => ({
       name: p.name,
+      cover_asset: p.cover_asset,
       prize_type: p.prize_type,
       ...(p.prize_type === 'item' ? { item_id: p.item_id } : {}),
       value: p.value,
@@ -781,7 +783,7 @@ function validateForm(): string {
     }
   }
   for (const p of form.value.prizes) {
-    if (p.prize_type === 'item' && (!p.item_id || !Number.isSafeInteger(p.value) || p.value < 1 || p.value > 1000000)) return '请选择道具，数量须为 1～1000000 的整数'
+    if (p.prize_type === 'item' && (!p.item_id || p.value !== 1 || !Number.isSafeInteger(p.stock) || p.stock < 1)) return '请选择道具，数量须为正整数'
     if (p.prize_type === 'redeem_code' && codesCount(p) < p.stock) {
       return `奖品「${p.name}」为兑换码类型，需预填至少 ${p.stock} 个兑换码（当前 ${codesCount(p)} 个），每行一个`
     }
@@ -1139,7 +1141,7 @@ onMounted(refresh)
                          ? 'bg-amber-100 text-amber-600 dark:bg-amber-500/15 dark:text-amber-400'
                          : 'bg-primary-100 text-primary-600 dark:bg-primary-500/15 dark:text-primary-400']"
             >
-              <PrizeIcon :type="p.prize_type" class="h-3.5 w-3.5" />
+              <PrizeIcon :type="p.prize_type" :cover-asset="p.cover_asset" class="h-3.5 w-3.5" />
             </span>
             {{ p.name }}
             <b class="font-mono text-primary-600 dark:text-primary-400">{{ p.prize_type === 'item' ? '×' : '' }}{{ formatValue(p.value) }}</b>

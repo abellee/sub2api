@@ -231,6 +231,7 @@ func (a *Activity) allFulfilled() bool {
 
 // Prize 奖池中的一项奖品。
 type Prize struct {
+	CoverAsset   string  `json:"cover_asset,omitempty"`
 	ItemID       int64   `json:"item_id,omitempty"`
 	ID           int64   `json:"id"`
 	ActivityID   int64   `json:"activity_id,omitempty"`

@@ -383,7 +383,7 @@ onBeforeUnmount(() => {
                                  ? 'bg-amber-100 text-amber-600 dark:bg-amber-500/15 dark:text-amber-400'
                                  : 'bg-primary-100 text-primary-600 dark:bg-primary-500/15 dark:text-primary-400']"
                     >
-                      <PrizeIcon :type="p.prize_type" class="h-5 w-5" />
+                      <PrizeIcon :type="p.prize_type" :cover-asset="p.cover_asset" class="h-5 w-5" />
                     </span>
                     <div class="min-w-0 flex-1">
                       <p class="text-sm font-medium text-gray-900 dark:text-gray-100">{{ p.name }}</p>

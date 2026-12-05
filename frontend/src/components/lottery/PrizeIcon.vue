@@ -3,15 +3,22 @@
  * PrizeIcon —— 奖品类型图标（Heroicons outline 路径）。
  * balance = 钞票，redeem_code = 票券。
  */
-defineProps<{
+import { ref, watch } from 'vue'
+import { pointsAssetURL } from '@/api/pointsShop'
+
+const props = defineProps<{
   type: 'balance' | 'redeem_code' | 'item'
+  coverAsset?: string
 }>()
+const failed = ref(false)
+watch(() => props.coverAsset, () => { failed.value = false })
 </script>
 
 <template>
+  <img v-if="type === 'item' && coverAsset && !failed" :src="pointsAssetURL(coverAsset)" alt="" class="object-contain" @error="failed = true" />
   <!-- Heroicons v2 outline: banknotes -->
   <svg
-    v-if="type === 'balance'"
+    v-else-if="type === 'balance'"
     fill="none"
     viewBox="0 0 24 24"
     stroke-width="1.5"

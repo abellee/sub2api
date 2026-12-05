@@ -67,6 +67,7 @@ func New(st *store.Store, client *sub2api.Client, cfg Config) *App {
 
 // PrizeView 用户可见的奖品信息。
 type PrizeView struct {
+	CoverAsset   string  `json:"cover_asset,omitempty"`
 	ItemID       int64   `json:"item_id,omitempty"`
 	ID           int64   `json:"id"`
 	Name         string  `json:"name"`
@@ -115,7 +116,7 @@ func prizeViews(prizes []lottery.Prize) []PrizeView {
 	out := make([]PrizeView, 0, len(prizes))
 	for _, p := range prizes {
 		out = append(out, PrizeView{
-			ID: p.ID, Name: p.Name, PrizeType: p.PrizeType,
+			ID: p.ID, Name: p.Name, PrizeType: p.PrizeType, CoverAsset: p.CoverAsset,
 			Value: p.Value, Weight: p.Weight, Stock: p.Stock, GrantedCount: p.GrantedCount, ItemID: p.ItemID,
 		})
 	}

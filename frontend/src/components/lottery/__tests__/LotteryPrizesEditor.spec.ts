@@ -4,19 +4,34 @@ import { reactive } from 'vue'
 import LotteryPrizesEditor from '../LotteryPrizesEditor.vue'
 import type { PrizeDraft } from '@/api/lottery'
 
-const api = vi.hoisted(() => ({ fetchManagedItems: vi.fn() }))
+const api = vi.hoisted(() => ({ fetchManagedItems: vi.fn(), pointsAssetURL: (id: string) => `/assets/${id}` }))
 vi.mock('@/api/pointsShop', () => api)
 enableAutoUnmount(afterEach)
-it('selects an item from the library, uses its name and configures only its quantity', async () => {
-  api.fetchManagedItems.mockResolvedValue([{ id: 7, name: 'Shield', status: 'active' }])
+it('uses the selected item cover and name, with only total quantity and weight', async () => {
+  api.fetchManagedItems.mockResolvedValue([{ id: 7, name: 'Shield', cover_asset: 'shield-cover', status: 'active' }])
   const prizes = reactive<PrizeDraft[]>([{ name: 'old', prize_type: 'balance', value: 1, weight: 0, stock: 1, codesText: '' }])
   const wrapper = mount(LotteryPrizesEditor, { props: { modelValue: prizes } })
   await wrapper.findAll('.select-trigger')[0]!.trigger('click')
   await wrapper.findAll('[role="option"]').find(o => o.text() === '道具')!.trigger('click'); await flushPromises()
   await wrapper.get('[aria-label="选择奖品道具"]').setValue('7')
-  await wrapper.get('[aria-label="每份道具数量"]').setValue('3')
-  expect(prizes[0]).toMatchObject({ name: 'Shield', item_id: 7, value: 3, prize_type: 'item' })
+  await wrapper.get('[aria-label="奖池道具数量"]').setValue('3')
+  await wrapper.get('[aria-label="奖品权重"]').setValue('2')
+  expect(prizes[0]).toMatchObject({ name: 'Shield', item_id: 7, value: 1, stock: 3, weight: 2, prize_type: 'item' })
+  expect(wrapper.get('img').attributes('src')).toBe('/assets/shield-cover')
+  expect(wrapper.text()).toContain('Shield')
+  expect(wrapper.findAll('input[type="number"]')).toHaveLength(2)
+  expect(wrapper.find('[aria-label="每份道具数量"]').exists()).toBe(false)
   expect(wrapper.find('input[placeholder="奖品名称"]').exists()).toBe(false)
   expect(wrapper.find('[aria-label="奖品面额"]').exists()).toBe(false)
   expect(api.fetchManagedItems).toHaveBeenCalledWith(true)
+})
+
+it('preserves the total count of an older prize when switching to one item per winner', async () => {
+  api.fetchManagedItems.mockResolvedValue([{ id: 7, name: 'Shield', cover_asset: 'shield-cover' }])
+  const prizes = reactive<PrizeDraft[]>([{ name: 'Old name', prize_type: 'item', item_id: 7, value: 3, weight: 4, stock: 2, codesText: '' }])
+  const wrapper = mount(LotteryPrizesEditor, { props: { modelValue: prizes } })
+  await flushPromises()
+  expect(prizes[0]).toMatchObject({ value: 1, stock: 6, weight: 4 })
+  expect(wrapper.get('[aria-label="奖池道具数量"]').element).toHaveProperty('value', '6')
+  expect(wrapper.text()).toContain('Shield')
 })

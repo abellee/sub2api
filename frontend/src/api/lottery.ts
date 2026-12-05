@@ -33,6 +33,7 @@ export interface ConditionEvalResult {
 }
 
 export interface PrizeView {
+  cover_asset?: string
   id: number
   name: string
   prize_type: PrizeType
@@ -488,6 +489,7 @@ export async function adminDeleteDailyConfig(client: LotteryClient, id: number):
 
 /** 奖池编辑器的奖品草稿（codesText 为码池文本，提交前转 codes 数组）。 */
 export interface PrizeDraft {
+  cover_asset?: string
   name: string
   prize_type: PrizeType
   item_id?: number

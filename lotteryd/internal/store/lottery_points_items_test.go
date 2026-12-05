@@ -127,3 +127,43 @@ func TestLotteryItemPrizeUsesLibraryNameAndGrantsOnceWithReceipt(t *testing.T) {
 	_, err = s.CreateActivity(a)
 	require.True(t, errors.Is(err, store.ErrInvalidShopData))
 }
+
+func TestLotteryPoolRetainsItemCoverAndGrantsOnePerWinner(t *testing.T) {
+	s, _ := cachedStore(t)
+	ctx := context.Background()
+	item, err := s.UpsertItem("pool-shield", "Library shield", "", "grant_points", `{"points":2}`)
+	require.NoError(t, err)
+	tx, err := s.Begin()
+	require.NoError(t, err)
+	_, err = tx.Exec(`UPDATE items SET cover_asset='shield-cover' WHERE id=$1`, item)
+	require.NoError(t, err)
+	require.NoError(t, tx.Commit())
+	a := &lottery.Activity{Name: "Pool", StartsAt: time.Now().Add(-time.Hour), DrawsAt: time.Now().Add(time.Hour), ConditionMatch: lottery.MatchAll, Prizes: []lottery.Prize{{Name: "untrusted", PrizeType: lottery.PrizeItem, ItemID: item, Value: 1, Stock: 3, Weight: 2}}}
+	id, err := s.CreateActivity(a)
+	require.NoError(t, err)
+	// Exercise the cached activity list as well as the separate detail query.
+	for range 2 {
+		list, err := s.ListActivities()
+		require.NoError(t, err)
+		require.Len(t, list, 1)
+		p := list[0].Prizes[0]
+		require.Equal(t, item, p.ItemID)
+		require.Equal(t, "Library shield", p.Name)
+		require.Equal(t, "shield-cover", p.CoverAsset)
+		require.EqualValues(t, 3, p.Stock)
+	}
+	detail, err := s.GetActivity(id)
+	require.NoError(t, err)
+	require.Equal(t, "shield-cover", detail.Prizes[0].CoverAsset)
+	require.NoError(t, s.AddParticipant(id, 2, "user2@test.local", 1, 0))
+	_, err = s.DrawActivity(id)
+	require.NoError(t, err)
+	wins, err := s.ListWinnersByActivity(id)
+	require.NoError(t, err)
+	require.Len(t, wins, 1)
+	require.EqualValues(t, 1, wins[0].Value)
+	require.NoError(t, s.FulfillLotteryItem(ctx, wins[0].ID))
+	page, err := s.Inventory(ctx, 2, 1, 20)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, page.TotalQuantity)
+}

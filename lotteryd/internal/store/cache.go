@@ -104,14 +104,14 @@ func (s *Store) activitySnapshot() ([]lottery.Activity, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows, err = tx.Query(`SELECT id, activity_id, name, prize_type, value, weight, stock, granted_count, codes_json FROM prizes ORDER BY activity_id, id`)
+	rows, err = tx.Query(`SELECT ` + prizeReadColumns + prizeReadFrom + ` ORDER BY p.activity_id,p.id`)
 	if err != nil {
 		return nil, err
 	}
 	for rows.Next() {
 		var p lottery.Prize
 		var raw string
-		if err := rows.Scan(&p.ID, &p.ActivityID, &p.Name, &p.PrizeType, &p.Value, &p.Weight, &p.Stock, &p.GrantedCount, &raw); err != nil {
+		if err := rows.Scan(&p.ID, &p.ActivityID, &p.Name, &p.PrizeType, &p.Value, &p.Weight, &p.Stock, &p.GrantedCount, &raw, &p.ItemID, &p.CoverAsset); err != nil {
 			rows.Close()
 			return nil, err
 		}

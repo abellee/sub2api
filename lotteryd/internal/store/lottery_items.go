@@ -12,6 +12,9 @@ ALTER TABLE prizes ADD COLUMN IF NOT EXISTS item_id BIGINT NOT NULL DEFAULT 0;
 ALTER TABLE winners ADD COLUMN IF NOT EXISTS item_id BIGINT NOT NULL DEFAULT 0;
 `
 
+const prizeReadColumns = `p.id,p.activity_id,CASE WHEN p.prize_type='item' THEN COALESCE(i.name,p.name) ELSE p.name END,p.prize_type,p.value,p.weight,p.stock,p.granted_count,p.codes_json,p.item_id,COALESCE(i.cover_asset,'')`
+const prizeReadFrom = ` FROM prizes p LEFT JOIN items i ON p.prize_type='item' AND i.id=p.item_id`
+
 func resolveLotteryItemPrize(db interface{ QueryRow(string, ...any) *sql.Row }, p *lottery.Prize) error {
 	if p.PrizeType != lottery.PrizeItem {
 		p.ItemID = 0

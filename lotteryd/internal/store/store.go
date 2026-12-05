@@ -476,7 +476,7 @@ func loadActivityChildren(db activityQuerier, a *lottery.Activity) error {
 		return err
 	}
 	prows, err := db.Query(
-		`SELECT id, activity_id, name, prize_type, value, weight, stock, granted_count, codes_json,item_id FROM prizes WHERE activity_id = $1 ORDER BY id`, a.ID)
+		`SELECT `+prizeReadColumns+prizeReadFrom+` WHERE p.activity_id = $1 ORDER BY p.id`, a.ID)
 	if err != nil {
 		return err
 	}
@@ -485,7 +485,7 @@ func loadActivityChildren(db activityQuerier, a *lottery.Activity) error {
 	for prows.Next() {
 		var p lottery.Prize
 		var codesJSON string
-		if err := prows.Scan(&p.ID, &p.ActivityID, &p.Name, &p.PrizeType, &p.Value, &p.Weight, &p.Stock, &p.GrantedCount, &codesJSON, &p.ItemID); err != nil {
+		if err := prows.Scan(&p.ID, &p.ActivityID, &p.Name, &p.PrizeType, &p.Value, &p.Weight, &p.Stock, &p.GrantedCount, &codesJSON, &p.ItemID, &p.CoverAsset); err != nil {
 			return err
 		}
 		if codesJSON != "" && codesJSON != "[]" {
