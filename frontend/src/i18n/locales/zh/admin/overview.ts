@@ -425,7 +425,7 @@ export default {
       relationship: {
         bind: '建立邀请关系', unbind: '解除邀请关系',
         inviterID: '邀请人用户 ID', inviteeID: '被邀请人用户 ID',
-        hint: '同设备，或浏览器指纹与 IP 同时相同，不能建立邀请关系。建立后仅计算新充值，不重复发首次邀请奖励。',
+        hint: '同设备、浏览器指纹与 IP 同时相同，或共用第三方登录身份，不能建立邀请关系。建立后仅计算新充值，不重复发首次邀请奖励。',
         unbindHint: '确定解除 #{inviter} 对 #{invitee} 的邀请关系？后续不再返利，已有返利和活动奖励保留。',
         bound: '邀请关系已建立', unbound: '邀请关系已解除',
       },

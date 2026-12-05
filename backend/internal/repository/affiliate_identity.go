@@ -9,15 +9,21 @@ import (
 )
 
 const affiliateIdentityMatchSQL = `
+    SELECT 1 WHERE EXISTS (
         SELECT 1 FROM user_affiliate_identities a
-        JOIN user_affiliate_identities b ON b.user_id = %s
-        WHERE a.user_id = %s AND (
+        JOIN user_affiliate_identities b ON b.user_id = %[1]s
+        WHERE a.user_id = %[2]s AND (
             (a.device_hash = b.device_hash AND a.device_hash <> ''
                 AND a.last_seen_at > NOW() - INTERVAL '180 days' AND b.last_seen_at > NOW() - INTERVAL '180 days')
             OR (a.fingerprint_hash <> '' AND a.ip_hash <> ''
                 AND a.fingerprint_hash = b.fingerprint_hash AND a.ip_hash = b.ip_hash
                 AND a.last_seen_at > NOW() - INTERVAL '30 days' AND b.last_seen_at > NOW() - INTERVAL '30 days')
-        )`
+        )
+    ) OR EXISTS (
+        SELECT 1 FROM user_affiliate_verified_identities a
+        JOIN user_affiliate_verified_identities b ON b.identity_hash = a.identity_hash AND b.user_id = %[1]s
+        WHERE a.user_id = %[2]s
+    )`
 
 // Serialize relationship changes and identity checks, including concurrent registrations.
 func lockAffiliateRelationships(ctx context.Context, client *dbent.Client) error {

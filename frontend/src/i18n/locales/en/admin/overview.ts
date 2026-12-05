@@ -425,7 +425,7 @@ export default {
       relationship: {
         bind: 'Establish invitation', unbind: 'Remove invitation',
         inviterID: 'Inviter user ID', inviteeID: 'Invitee user ID',
-        hint: 'Shared devices, or matching browser fingerprints and IPs, cannot establish invitations. Only new recharges qualify; first invitation rewards are never repeated.',
+        hint: 'Shared devices, matching browser fingerprints and IPs, or a shared external login identity cannot establish invitations. Only new recharges qualify; first invitation rewards are never repeated.',
         unbindHint: 'Remove the invitation from #{inviter} to #{invitee}? Future rebates stop. Existing rebates and activity rewards are kept.',
         bound: 'Invitation established', unbound: 'Invitation removed',
       },
