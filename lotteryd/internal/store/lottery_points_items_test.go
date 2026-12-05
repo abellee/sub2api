@@ -118,6 +118,7 @@ func TestLotteryItemPrizeUsesLibraryNameAndGrantsOnceWithReceipt(t *testing.T) {
 	wins, err = s.ListWinnersByUser(2)
 	require.NoError(t, err)
 	require.Equal(t, "done", wins[0].Fulfillment)
+	require.Equal(t, grants[0].ID, wins[0].GrantID)
 	// An unavailable item is rejected before a new activity can be saved.
 	tx, err := s.Begin()
 	require.NoError(t, err)

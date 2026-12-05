@@ -24,6 +24,7 @@ import LotteryWinModal from './LotteryWinModal.vue'
 import TaskPromptModal from '../task/TaskPromptModal.vue'
 import ItemGrantModal from '../user/ItemGrantModal.vue'
 import AirdropHost from './AirdropHost.vue'
+import ItemRewardModal from './airdrop/AirdropRewardModal.vue'
 import type { AirdropRun, AirdropClaim } from '@/api/airdrop'
 import { useItemGrantPrompt } from '@/composables/useItemGrantPrompt'
 import type { ItemGrant } from '@/api/inventory'
@@ -41,7 +42,9 @@ const airdrops = ref<AirdropRun[]>([])
 const airdropServerTime = ref<string>()
 const airdropActive = ref(false)
 const onLotteryPage = computed(() => route.name === 'Lottery')
-const shownWin = computed(() => winPrompt.current.value)
+const shownWin = computed(() => entryPopupsHeld.value || airdropActive.value ? null : winPrompt.current.value)
+const itemWinReward = computed(() => shownWin.value?.prize_type === 'item' && shownWin.value.fulfillment === 'done' ? { item_id: shownWin.value.item_id, name: shownWin.value.prize_name, quantity: shownWin.value.value } : null)
+watch(() => winPrompt.current.value?.grant_id, id => { if (id) itemPrompt.acknowledge(id) }, { immediate: true })
 const shownGrant = computed(() => entryPopupsHeld.value || shownWin.value || airdropActive.value ? null : itemPrompt.current.value)
 function onAirdropClaimed(receipt: AirdropClaim) { if (receipt.grant_id) itemPrompt.acknowledge(receipt.grant_id) }
 
@@ -362,11 +365,13 @@ watch(() => route.path, () => {
 <template>
   <AirdropHost :client="client" :runs="airdrops" :server-time="airdropServerTime" @active="airdropActive = $event" @claimed="onAirdropClaimed" />
   <LotteryWinModal
+    v-if="!itemWinReward"
     :win="shownWin"
     :on-lottery-page="onLotteryPage"
     @close="onCloseWin"
     @view="onViewWin"
   />
+  <ItemRewardModal v-if="itemWinReward" :reward="itemWinReward" :client="client" presentation="lottery" @close="shownWin && onCloseWin(shownWin.id)" />
   <ItemGrantModal :grant="shownGrant" @close="itemPrompt.acknowledge()" @view="onViewItems" />
   <LotteryPromptModal :activity="shownActivity" @confirm="onConfirm" @dismiss="onDismiss" />
   <TaskPromptModal :task="shownTask" @confirm="onConfirmTask" @dismiss="onDismissTask" />

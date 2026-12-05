@@ -178,7 +178,7 @@ func (h *wsHub) pushGroup(ctx context.Context, clients []*wsClient) {
 	tasks, _ := h.sv.App.TaskPromptListExcluding(ctx, first.userID, first.email, first.role, first.regAt, commonSeen(clients, true))
 	wins, winErr := h.sv.App.MyWinnings(first.userID)
 	grants, grantErr := h.sv.App.Store.RecentItemGrants(ctx, first.userID)
-	airdrops, airErr := h.sv.App.Store.ActiveAirdrops(ctx, first.userID)
+	airdrops, airErr := h.sv.App.ActiveAirdrops(usageCtx, first.userID, first.email, first.regAt)
 	for _, c := range clients {
 		if !h.sendLottery(c, activities) || !h.sendTasks(c, tasks) {
 			continue
@@ -199,12 +199,18 @@ func (h *wsHub) pushGroup(ctx context.Context, clients []*wsClient) {
 func pendingWinMessages(known map[int64]bool, ready bool, wins []lottery.Winner) ([]wsOutMessage, bool) {
 	if !ready {
 		for _, w := range wins {
+			if w.PrizeType == lottery.PrizeItem && w.Fulfillment != lottery.FulfillmentDone {
+				continue
+			}
 			known[w.ID] = true
 		}
 		return nil, true
 	}
 	msgs := make([]wsOutMessage, 0)
 	for i := len(wins) - 1; i >= 0; i-- {
+		if wins[i].PrizeType == lottery.PrizeItem && wins[i].Fulfillment != lottery.FulfillmentDone {
+			continue
+		}
 		if known[wins[i].ID] {
 			continue
 		}
@@ -421,7 +427,7 @@ func (h *wsHub) broadcastAirdrops(ctx context.Context) {
 		return
 	}
 	raw, err := json.Marshal(list)
-	if err != nil || string(raw) == h.airdropGlobalState {
+	if err != nil || len(list) == 0 && string(raw) == h.airdropGlobalState {
 		return
 	}
 	h.airdropGlobalState = string(raw)
@@ -432,7 +438,8 @@ func (h *wsHub) broadcastAirdrops(ctx context.Context) {
 	}
 	h.mu.Unlock()
 	for uid, clients := range groups {
-		list, err := h.sv.App.Store.ActiveAirdrops(ctx, uid)
+		first := clients[0]
+		list, err := h.sv.App.ActiveAirdrops(app.WithUserUsageBearer(ctx, uid, first.bearer), uid, first.email, first.regAt)
 		if err != nil {
 			continue
 		}

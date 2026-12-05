@@ -16,7 +16,7 @@ func (s *Server) registerAirdrops(mux *http.ServeMux) {
 	mux.Handle("PUT /v1/admin/airdrops/{id}", s.requireAdmin(s.handleSaveAirdrop))
 	mux.Handle("DELETE /v1/admin/airdrops/{id}", s.requireAdmin(s.handleDeleteAirdrop))
 	mux.Handle("GET /v1/airdrops", s.requireUser(s.handleActiveAirdrops))
-	mux.Handle("POST /v1/airdrops/{id}/claim", s.requireUser(s.handleClaimAirdrop))
+	mux.Handle("POST /v1/airdrops/{id}/claim", s.requireUser(s.handleLegacyAirdropClaim))
 }
 func (s *Server) handleAdminAirdrops(w http.ResponseWriter, r *http.Request, _ *Claims) {
 	list, err := s.App.Store.ListAirdrops(r.Context())
@@ -28,7 +28,7 @@ func (s *Server) handleAdminAirdrops(w http.ResponseWriter, r *http.Request, _ *
 }
 func (s *Server) handleSaveAirdrop(w http.ResponseWriter, r *http.Request, _ *Claims) {
 	var c lottery.AirdropConfig
-	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32768))
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
 	d.DisallowUnknownFields()
 	if err := d.Decode(&c); err != nil || d.Decode(new(any)) != io.EOF {
 		fail(w, 400, 400, "空投配置格式无效")
@@ -71,7 +71,7 @@ func (s *Server) handleActiveAirdrops(w http.ResponseWriter, r *http.Request, c 
 		shopError(w, err)
 		return
 	}
-	list, err := s.App.Store.ActiveAirdrops(r.Context(), c.UserID)
+	list, err := s.App.ActiveAirdrops(r.Context(), c.UserID, c.Email, c.RegisteredAt)
 	if err != nil {
 		shopError(w, err)
 		return
@@ -89,8 +89,37 @@ func (s *Server) handleClaimAirdrop(w http.ResponseWriter, r *http.Request, c *C
 		fail(w, 400, 400, "invalid id")
 		return
 	}
-	result, err := s.App.Store.ClaimAirdrop(r.Context(), c.UserID, id)
+	attemptID := r.Header.Get("Idempotency-Key")
+	if len(attemptID) > 128 {
+		fail(w, 400, 400, "开箱请求编号无效")
+		return
+	}
+	for _, ch := range attemptID {
+		if !(ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9' || ch == '-' || ch == '_') {
+			fail(w, 400, 400, "开箱请求编号无效")
+			return
+		}
+	}
+	result, err := s.App.ClaimAirdrop(r.Context(), c.UserID, id, c.Email, c.RegisteredAt, attemptID)
 	if err != nil {
+		for _, problem := range []struct {
+			err     error
+			message string
+		}{
+			{store.ErrAirdropExhausted, store.ErrAirdropExhausted.Error()},
+			{store.ErrAirdropWinLimit, store.ErrAirdropWinLimit.Error()},
+			{store.ErrAirdropSearchRequired, store.ErrAirdropSearchRequired.Error()},
+			{store.ErrNotEligible, "未满足本次空投的参与条件"},
+			{store.ErrNotVisible, "本次空投不对当前用户开放"},
+			{store.ErrRepeatJoin, "您已参与过该系列，不能重复领取空投"},
+			{store.ErrRepeatWin, "您已在该系列中奖，不能再领取空投"},
+			{store.ErrActivityFull, "本次空投参与人数已满"},
+		} {
+			if errors.Is(err, problem.err) {
+				fail(w, http.StatusConflict, 409, problem.message)
+				return
+			}
+		}
 		if errors.Is(err, store.ErrNotJoinable) {
 			fail(w, http.StatusConflict, 409, "本次空投资源暂不可领取")
 			return
@@ -100,4 +129,95 @@ func (s *Server) handleClaimAirdrop(w http.ResponseWriter, r *http.Request, c *C
 	}
 	s.wsHub.Wake()
 	ok(w, result)
+}
+
+func (s *Server) handleAirdropParticipation(w http.ResponseWriter, r *http.Request, c *Claims) {
+	w.Header().Set("Cache-Control", "no-store")
+	id, err := pathID(r)
+	if err != nil {
+		fail(w, 400, 400, "空投编号无效")
+		return
+	}
+	switch r.URL.Query().Get("stage") {
+	case "enter":
+		requestID := r.Header.Get("Idempotency-Key")
+		if !validAirdropRequestID(requestID) || requestID == "" {
+			fail(w, 400, 400, "缺少或无效的入场请求编号")
+			return
+		}
+		entered, err := s.App.EnterAirdrop(r.Context(), c.UserID, id, c.Email, c.RegisteredAt, requestID)
+		if err != nil {
+			if errors.Is(err, store.ErrAirdropEntryEnded) {
+				fail(w, 409, 409, err.Error())
+				return
+			}
+			if errors.Is(err, store.ErrInsufficientItem) {
+				fail(w, 409, 409, "入场所需道具不足，未扣除任何道具")
+				return
+			}
+			if errors.Is(err, store.ErrAirdropExhausted) || errors.Is(err, store.ErrAirdropWinLimit) {
+				fail(w, 409, 409, err.Error())
+				return
+			}
+			mapStoreError(w, err)
+			return
+		}
+		s.wsHub.Wake()
+		ok(w, entered)
+	case "close":
+		if err = s.App.Store.CloseAirdrop(r.Context(), c.UserID, id); err != nil {
+			mapStoreError(w, err)
+			return
+		}
+		s.wsHub.Wake()
+		ok(w, map[string]any{"closed": true})
+	case "decline", "postpone":
+		if err = s.App.Store.DeclineAirdrop(r.Context(), c.UserID, id); err != nil {
+			mapStoreError(w, err)
+			return
+		}
+		s.wsHub.Wake()
+		ok(w, map[string]any{"minimized": true})
+	case "", "open":
+		if r.Header.Get("Idempotency-Key") == "" {
+			fail(w, 400, 400, "缺少开箱请求编号")
+			return
+		}
+		s.handleClaimAirdrop(w, r, c)
+	default:
+		fail(w, 400, 400, "不支持的空投操作")
+	}
+}
+
+// Keep the old address as a compatibility alias; new clients use participation.
+func (s *Server) handleLegacyAirdropClaim(w http.ResponseWriter, r *http.Request, c *Claims) {
+	id, err := pathID(r)
+	if err != nil {
+		fail(w, 400, 400, "空投编号无效")
+		return
+	}
+	receipt, err := s.App.Store.AirdropReceipt(r.Context(), c.UserID, id)
+	if err != nil {
+		mapStoreError(w, err)
+		return
+	}
+	if receipt == nil {
+		if _, err = s.App.EnterAirdrop(r.Context(), c.UserID, id, c.Email, c.RegisteredAt); err != nil {
+			mapStoreError(w, err)
+			return
+		}
+	}
+	s.handleClaimAirdrop(w, r, c)
+}
+
+func validAirdropRequestID(value string) bool {
+	if len(value) > 128 {
+		return false
+	}
+	for _, ch := range value {
+		if !(ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9' || ch == '-' || ch == '_') {
+			return false
+		}
+	}
+	return true
 }

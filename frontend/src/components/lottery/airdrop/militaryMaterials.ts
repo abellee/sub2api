@@ -9,9 +9,10 @@ import fabricNormal from './assets/denim_fabric-nor_gl.webp'
 import metalNormal from './assets/green_metal_rust-nor_gl.webp'
 import metalRough from './assets/green_metal_rust-rough.webp'
 
-export async function loadMilitaryMaterials(textures: Texture[]) {
+export async function loadMilitaryMaterials(textures: Texture[], onProgress?: (progress: number) => void) {
   const loader = new TextureLoader()
   const urls = { mudColor, mudNormal, mudRough, grassColor, grassNormal, grassRough, fabricNormal, metalNormal, metalRough }
+  let completed = 0
   const entries = await Promise.all(Object.entries(urls).map(async ([name, url]) => {
     try {
       const map = await loader.loadAsync(url)
@@ -21,6 +22,7 @@ export async function loadMilitaryMaterials(textures: Texture[]) {
       textures.push(map)
       return [name, map] as const
     } catch { return [name, undefined] as const }
+    finally { onProgress?.(++completed / Object.keys(urls).length) }
   }))
   return Object.fromEntries(entries) as Partial<Record<keyof typeof urls, Texture>>
 }

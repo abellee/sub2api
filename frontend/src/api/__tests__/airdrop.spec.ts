@@ -1,0 +1,47 @@
+import { beforeEach, expect, it, vi } from 'vitest'
+import { claimAirdrop, enterAirdrop, postponeAirdrop, closeAirdrop } from '../airdrop'
+import type { LotteryClient } from '../lotteryClient'
+beforeEach(() => { sessionStorage.clear(); localStorage.clear() })
+function mockClient() {
+  const get = vi.fn().mockResolvedValue({ data: { code: 0, data: { airdrop_entry_cost: true } } })
+  const post = vi.fn().mockResolvedValue({ data: { code: 0, data: { won: false } } })
+  return { get, post, client: { http: { get, post } } as unknown as LotteryClient }
+}
+it('uses existing participation for entry, postponing and repeated opening', async () => {
+  const { client, post } = mockClient()
+  await enterAirdrop(client, 8); await postponeAirdrop(client, 8); await closeAirdrop(client, 8); await claimAirdrop(client, 8); await claimAirdrop(client, 8)
+  expect(post.mock.calls.map(call => call[0])).toEqual(['enter', 'postpone', 'close', 'open', 'open'].map(stage => `/v1/activities/8/participate?kind=airdrop&stage=${stage}`))
+  const keys = post.mock.calls.slice(3).map(call => call[2].headers['Idempotency-Key'])
+  expect(keys[0]).toBeTruthy(); expect(keys[1]).not.toBe(keys[0])
+})
+it('reuses the pending request key after a timeout and refresh', async () => {
+  const { client, post } = mockClient()
+  post.mockRejectedValueOnce(new Error('timeout'))
+  await expect(claimAirdrop(client, 8)).rejects.toThrow('timeout')
+  const pending = post.mock.calls[0]![2].headers['Idempotency-Key']
+  expect(sessionStorage.getItem('airdrop_open_0_8')).toBe(pending)
+  await claimAirdrop(client, 8)
+  expect(post.mock.calls[1]![2].headers['Idempotency-Key']).toBe(pending)
+  expect(sessionStorage.getItem('airdrop_open_0_8')).toBeNull()
+})
+it('never participates in an unrelated scheduled activity against older production servers', async () => {
+  const { client, get, post } = mockClient()
+  get.mockResolvedValue({ data: { code: 0, data: { airdrop_participation: true } } })
+  await expect(enterAirdrop(client, 8)).rejects.toThrow('尚未上线')
+  await expect(claimAirdrop(client, 8)).rejects.toThrow('尚未上线')
+  expect(post).not.toHaveBeenCalled()
+})
+
+it('deduplicates timed-out entry requests and starts a fresh request after a rejected charge',async()=>{
+ const {client,post}=mockClient()
+ post.mockRejectedValueOnce(new Error('timeout'))
+ await expect(enterAirdrop(client,9)).rejects.toThrow('timeout')
+ const key=post.mock.calls[0]![2].headers['Idempotency-Key']
+ await enterAirdrop(client,9)
+ expect(post.mock.calls[1]![2].headers['Idempotency-Key']).toBe(key)
+ post.mockRejectedValueOnce(Object.assign(new Error('积分不足'),{status:409}))
+ await expect(enterAirdrop(client,9)).rejects.toThrow('积分不足')
+ const rejected=post.mock.calls[2]![2].headers['Idempotency-Key']
+ await enterAirdrop(client,9)
+ expect(post.mock.calls[3]![2].headers['Idempotency-Key']).not.toBe(rejected)
+})

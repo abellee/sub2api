@@ -4,9 +4,10 @@ import { PerspectiveCamera, Vector3 } from 'three'
 import { offscreenDropHeight, setAirdropCamera } from '../airdrop/militaryFraming'
 import { resolveAirdropEffect } from '../airdrop/effects'
 
-it('keeps old and unknown effect ids compatible with the classic presentation', () => {
-  expect(resolveAirdropEffect()).toBe('classic')
-  expect(resolveAirdropEffect('future-effect')).toBe('classic')
+it('keeps old and unknown effect ids compatible with the 3D presentation', () => {
+  expect(resolveAirdropEffect()).toBe('military')
+  expect(resolveAirdropEffect('future-effect')).toBe('military')
+  expect(resolveAirdropEffect('classic')).toBe('military')
   expect(resolveAirdropEffect('military')).toBe('military')
 })
 it('lets cloth fall under gravity without entering the soil or crate, independent of frame rate', () => {

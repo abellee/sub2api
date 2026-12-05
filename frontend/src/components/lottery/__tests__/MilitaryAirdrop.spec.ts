@@ -69,7 +69,7 @@ it('passes the uploaded image and ignores pointer input while waiting for the op
   const wrapper = mount(MilitaryAirdrop, { props: { lidImageUrl: '/assets/cover.png' } }); await flushPromises()
   const host = wrapper.get('.military-airdrop-canvas').element
   vi.spyOn(host, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 100, height: 100 } as DOMRect)
-  expect(mock.create).toHaveBeenLastCalledWith(host, '/assets/cover.png')
+  expect(mock.create).toHaveBeenLastCalledWith(host, '/assets/cover.png', expect.any(Function))
   tick(0); tick(6000); tick(9200)
   const event = new MouseEvent('pointerdown', { clientX: 50, clientY: 50, bubbles: true, cancelable: true })
   document.dispatchEvent(event); expect(event.defaultPrevented).toBe(false)
@@ -80,4 +80,20 @@ it('passes the uploaded image and ignores pointer input while waiting for the op
   wrapper.unmount(); scene.pointer.mockClear()
   document.dispatchEvent(new MouseEvent('pointerdown', { clientX: 50, clientY: 50, bubbles: true }))
   expect(scene.pointer).not.toHaveBeenCalled()
+})
+
+it('builds and warms the scene while inactive, starts descent only after entry and pauses in the dock', async () => {
+ const scene={canvas:document.createElement('canvas'),render:vi.fn(),setPhase:vi.fn(),setFlightProgress:vi.fn(),setDropHeight:vi.fn(),getEntryHeight:vi.fn(()=>8),resize:vi.fn(),dispose:vi.fn()}
+ mock.create.mockReturnValue(scene)
+ const wrapper=mount(MilitaryAirdrop,{props:{active:false}});await flushPromises()
+ expect(scene.render).toHaveBeenCalledOnce()
+ expect(wrapper.emitted('loaded')).toHaveLength(1)
+ expect(wrapper.emitted('progress')?.at(-1)).toEqual([100])
+ expect(wrapper.emitted('ready')).toBeUndefined()
+ expect(pending).toBeUndefined()
+ time=60000;await wrapper.setProps({active:true});tick(61000)
+ expect(scene.setPhase).toHaveBeenLastCalledWith('airborne',61000)
+ expect(scene.setDropHeight).toHaveBeenLastCalledWith(8)
+ await wrapper.setProps({active:false});expect(pending).toBeUndefined()
+ wrapper.unmount();expect(scene.dispose).toHaveBeenCalledOnce()
 })

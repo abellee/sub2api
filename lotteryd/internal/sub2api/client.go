@@ -388,6 +388,23 @@ type RegisteredUser struct {
 	CreatedAt string `json:"created_at"`
 }
 
+func (c *Client) ListActiveUsers(ctx context.Context) ([]RegisteredUser, error) {
+	users := []RegisteredUser{}
+	for page := 1; ; page++ {
+		var data struct {
+			Items []RegisteredUser `json:"items"`
+		}
+		q := url.Values{"status": {"active"}, "page": {strconv.Itoa(page)}, "page_size": {"100"}, "sort_by": {"id"}, "sort_order": {"asc"}}
+		if err := c.do(ctx, http.MethodGet, "/api/v1/admin/users", q, nil, &data, ""); err != nil {
+			return nil, err
+		}
+		users = append(users, data.Items...)
+		if len(data.Items) < 100 {
+			return users, nil
+		}
+	}
+}
+
 // GetUser 拉取单个用户详情（含 created_at），注册时长条件的数据来源兜底。
 func (c *Client) GetUser(ctx context.Context, userID int64, adminBearer ...string) (*RegisteredUser, error) {
 	var u RegisteredUser

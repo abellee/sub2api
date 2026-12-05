@@ -3,13 +3,16 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { ref } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { useAuthStore } from '@/stores/auth'
+import AirdropRewardModal from '../airdrop/AirdropRewardModal.vue'
+import LotteryWinModal from '../LotteryWinModal.vue'
+import type { WinnerRecord } from '@/api/lottery'
 import ItemGrantModal from '@/components/user/ItemGrantModal.vue'
 import AirdropHost from '../AirdropHost.vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
 const mocks = vi.hoisted(() => ({
   lotteryCheck: vi.fn(), taskCheck: vi.fn(), sync: vi.fn(), enqueueWin: vi.fn(), refreshMenu: vi.fn(),
-  refreshItems: vi.fn(), openResource: vi.fn(),
+  refreshItems: vi.fn(), openResource: vi.fn(), win: null as { value: WinnerRecord | null } | null,
 }))
 vi.mock('@/api/lotteryClient', () => ({ createDefaultLotteryClient: () => ({ wsURL: 'ws://localhost' }) }))
 vi.mock('@/composables/useLotteryPrompt', () => ({
@@ -18,10 +21,10 @@ vi.mock('@/composables/useLotteryPrompt', () => ({
 vi.mock('@/composables/useTaskPrompt', () => ({
   useTaskPrompt: () => ({ check: mocks.taskCheck, promptedIds: () => [], acknowledge: vi.fn() }),
 }))
-vi.mock('@/composables/useLotteryWinPrompt', () => ({
-  LOTTERY_WIN_EVENT: 'lottery-win',
-  useLotteryWinPrompt: () => ({ current: ref(null), sync: mocks.sync, enqueue: mocks.enqueueWin, acknowledge: vi.fn() }),
-}))
+vi.mock('@/composables/useLotteryWinPrompt', () => {
+  const current = ref<WinnerRecord | null>(null); mocks.win = current
+  return { LOTTERY_WIN_EVENT: 'lottery-win', useLotteryWinPrompt: () => ({ current, sync: mocks.sync, enqueue: mocks.enqueueWin, acknowledge: vi.fn(() => { current.value = null }) }) }
+})
 vi.mock('@/composables/useMenuStatus', () => ({ refreshMenuStatus: mocks.refreshMenu }))
 vi.mock('@/composables/useUserItems', () => ({ refreshUserItems: mocks.refreshItems }))
 vi.mock('@/composables/userResourceEvents', () => ({ openUserResource: mocks.openResource }))
@@ -51,7 +54,7 @@ describe('lottery prompt polling', () => {
   async function mountHost() {
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: { template: '<div />' } }] })
     wrapper = mount(LotteryPromptHost, {
-      global: { plugins: [router], stubs: { LotteryWinModal: true, LotteryPromptModal: true, TaskPromptModal: true, ItemGrantModal: true } },
+      global: { plugins: [router], stubs: { LotteryWinModal: true, LotteryPromptModal: true, TaskPromptModal: true, ItemGrantModal: true, AirdropRewardModal: true } },
     })
     await flushPromises()
   }
@@ -61,6 +64,7 @@ describe('lottery prompt polling', () => {
     useAuthStore().user = { id: 2 } as never
     vi.useFakeTimers()
     vi.clearAllMocks()
+    if (mocks.win) mocks.win.value = null
     mocks.lotteryCheck.mockResolvedValue(null)
     mocks.taskCheck.mockResolvedValue(null)
     mocks.sync.mockResolvedValue(undefined)
@@ -176,4 +180,18 @@ describe('lottery prompt polling', () => {
     sockets[0]!.message({ type: 'item_granted', item_grant: { ...grant, id: 43 } }); await flushPromises()
     expect(wrapper!.getComponent(ItemGrantModal).props('grant')).toMatchObject({ id: 43 })
   })
+  it('uses the existing item animation for lottery wins and suppresses only the matching item receipt', async () => {
+    await mountHost(); sockets[0]!.open(); await flushPromises()
+    mocks.win!.value = { id: 12, user_id: 2, prize_type: 'item', fulfillment: 'done', item_id: 7, prize_name: 'Supply', value: 2, grant_id: 42 } as WinnerRecord
+    await flushPromises()
+    expect(wrapper!.findComponent(LotteryWinModal).exists()).toBe(false)
+    expect(wrapper!.findAllComponents(AirdropRewardModal).find(component => component.props('presentation') === 'lottery')!.props()).toMatchObject({ presentation: 'lottery', reward: { name: 'Supply', quantity: 2, item_id: 7 } })
+    const grant = { id: 42, user_id: 2, item_id: 7, name: 'Supply', quantity: 2, description: '', cover_asset: '', general_animation_asset: '', created_at: new Date().toISOString() }
+    sockets[0]!.message({ type: 'item_granted', item_grant: grant }); await flushPromises()
+    wrapper!.findAllComponents(AirdropRewardModal).find(component => component.props('presentation') === 'lottery')!.vm.$emit('close'); await flushPromises()
+    expect(wrapper!.getComponent(ItemGrantModal).props('grant')).toBeNull()
+    sockets[0]!.message({ type: 'item_granted', item_grant: { ...grant, id: 43 } }); await flushPromises()
+    expect(wrapper!.getComponent(ItemGrantModal).props('grant')).toMatchObject({ id: 43 })
+  })
+
 })

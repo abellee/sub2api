@@ -78,4 +78,14 @@ describe('useLotteryWinPrompt', () => {
     prompt.enqueue(winner(8, new Date().toISOString()))
     expect(prompt.current.value).toBeNull()
   })
+  it('waits for item fulfillment before queuing its obtain animation', async () => {
+    const prompt = useLotteryWinPrompt(client)
+    const item = { ...winner(8, new Date().toISOString()), prize_type: 'item', item_id: 7, fulfillment: 'pending' } as WinnerRecord
+    list.mockResolvedValueOnce([item]); await prompt.sync()
+    expect(prompt.current.value).toBeNull()
+    prompt.enqueue(item); expect(prompt.current.value).toBeNull()
+    list.mockResolvedValueOnce([{ ...item, fulfillment: 'done', grant_id: 42 }]); await prompt.sync()
+    expect(prompt.current.value).toMatchObject({ id: 8, fulfillment: 'done', grant_id: 42 })
+  })
+
 })

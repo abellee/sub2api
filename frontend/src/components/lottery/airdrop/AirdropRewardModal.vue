@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import type { ItemGrant, InventoryItem, InventoryPage } from '@/api/inventory'
-import type { AirdropClaim } from '@/api/airdrop'
+import type { AirdropClaim, AirdropEntryCost } from '@/api/airdrop'
 import type { ManagedItem } from '@/api/pointsShop'
 import { unwrap, type LotteryClient } from '@/api/lotteryClient'
 import { openUserResource } from '@/composables/userResourceEvents'
 import ItemGrantModal from '@/components/user/ItemGrantModal.vue'
-const props = withDefaults(defineProps<{ reward: Pick<AirdropClaim, 'name' | 'quantity' | 'item_id'> & { item?: ManagedItem } | null; client?: LotteryClient; preview?: boolean; show?: boolean }>(), { show: true })
-const emit = defineEmits<{ close: [] }>()
+import AirdropBattleDialog from './AirdropBattleDialog.vue'
+const props = withDefaults(defineProps<{ reward: Pick<AirdropClaim, 'name' | 'quantity' | 'item_id'> & { item?: ManagedItem } | null; client?: LotteryClient; preview?: boolean; show?: boolean; presentation?: 'airdrop' | 'lottery'; canRetry?: boolean; wins?: number; maxWins?: number; retryCost?: AirdropEntryCost; busy?: boolean; error?: string }>(), { show: true, presentation: 'airdrop' })
+const emit = defineEmits<{ close: []; retry: [] }>()
 const item = ref<InventoryItem | ManagedItem | null>(null)
 watch(() => props.reward, async (reward, _, onCleanup) => {
   let stopped = false
@@ -18,7 +19,7 @@ watch(() => props.reward, async (reward, _, onCleanup) => {
     for (let page = 1; !stopped; page++) {
       const data = await unwrap<InventoryPage>(props.client.http.get('/v1/me/items', { params: { page, page_size: 100 } }))
       if (stopped) return
-      const found = data.items.find(entry => entry.id === reward.item_id && !entry.expired && !entry.expires_at)
+      const found = data.items.find(entry => entry.id === reward.item_id && !entry.expired)
       if (found) { item.value = found; return }
       if (!data.items.length || page * 100 >= data.total) return
     }
@@ -35,5 +36,6 @@ const grant = computed<ItemGrant | null>(() => props.reward ? {
 function view() { emit('close'); openUserResource('items') }
 </script>
 <template>
-  <ItemGrantModal v-if="grant && show !== false" :grant="grant" :preview="preview" :z-index="2500" @close="emit('close')" @view="view" />
+  <AirdropBattleDialog v-if="grant && show !== false && presentation === 'airdrop'" mode="found" :reward="grant" :preview="preview" :can-retry="canRetry" :wins="wins" :max-wins="maxWins" :retry-cost="retryCost" :busy="busy" :error="error" @retry="emit('retry')" @close="emit('close')" @view="view" />
+  <ItemGrantModal v-else-if="grant && show !== false" :grant="grant" :preview="preview" :z-index="2500" @close="emit('close')" @view="view" />
 </template>

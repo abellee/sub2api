@@ -17,9 +17,10 @@ import { offscreenDropHeight, setAirdropCamera } from './militaryFraming'
 const clamp = (v: number) => Math.min(1, Math.max(0, v))
 const smooth = (v: number) => { const t = clamp(v); return t * t * (3 - 2 * t) }
 
-export async function createMilitaryScene(host: HTMLElement, lidImageUrl?: string) {
+export async function createMilitaryScene(host: HTMLElement, lidImageUrl?: string, onProgress?: (progress: number) => void) {
   const textures: Texture[] = []
-  const maps = await loadMilitaryMaterials(textures)
+  onProgress?.(5)
+  const maps = await loadMilitaryMaterials(textures, value => onProgress?.(5 + value * 40))
   const renderer = new WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' })
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75))
   renderer.outputColorSpace = SRGBColorSpace
@@ -45,7 +46,7 @@ export async function createMilitaryScene(host: HTMLElement, lidImageUrl?: strin
   scene.add(key)
   const rim = new DirectionalLight(0xb4d9ec, 2.2)
   rim.position.set(4, 4, -4); scene.add(rim)
-  const environment = await addMilitaryEnvironment(scene, maps, textures)
+  const environment = await addMilitaryEnvironment(scene, maps, textures, value => onProgress?.(45 + value * 20))
   function texture(base: string, fabric: boolean) {
     const canvas = document.createElement('canvas'); canvas.width = 512; canvas.height = 512
     const ctx = canvas.getContext('2d')
@@ -160,6 +161,7 @@ export async function createMilitaryScene(host: HTMLElement, lidImageUrl?: strin
       try { paintLidArtwork(lidContext, source.image as HTMLImageElement) } finally { source.dispose() }
     } catch { paintLidArtwork(lidContext) }
   }
+  onProgress?.(80)
   const lidMap = new CanvasTexture(lidCanvas); lidMap.colorSpace = SRGBColorSpace; textures.push(lidMap)
   const picture = new Mesh(new PlaneGeometry(1.98, 1.48), material(0xffffff, 0.9, 0, lidMap))
   picture.rotation.x = Math.PI / 2; picture.position.set(0, -0.106, 0.87); lid.add(picture)
@@ -319,5 +321,6 @@ export async function createMilitaryScene(host: HTMLElement, lidImageUrl?: strin
     geometries.forEach(geometry => geometry.dispose()); materials.forEach(mat => mat.dispose())
     textures.forEach(map => map.dispose()); focusPass.dispose(); renderer.dispose(); renderer.forceContextLoss(); renderer.domElement.remove()
   }
+  onProgress?.(90)
   return { setPhase, setFlightProgress: (progress: number) => { flightProgress = progress }, setDropHeight: (height: number) => { dropHeight = Math.max(0, height) }, getEntryHeight: () => { entryHeight = Math.max(10, offscreenDropHeight(camera)); return entryHeight }, render, resize, dispose, canvas: renderer.domElement }
 }

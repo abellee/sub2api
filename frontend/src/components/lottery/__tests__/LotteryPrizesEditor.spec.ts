@@ -3,6 +3,7 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { reactive } from 'vue'
 import LotteryPrizesEditor from '../LotteryPrizesEditor.vue'
 import type { PrizeDraft } from '@/api/lottery'
+import type { ManagedItem } from '@/api/pointsShop'
 
 const api = vi.hoisted(() => ({ fetchManagedItems: vi.fn(), pointsAssetURL: (id: string) => `/assets/${id}` }))
 vi.mock('@/api/pointsShop', () => api)
@@ -34,4 +35,15 @@ it('preserves the total count of an older prize when switching to one item per w
   expect(prizes[0]).toMatchObject({ value: 1, stock: 6, weight: 4 })
   expect(wrapper.get('[aria-label="奖池道具数量"]').element).toHaveProperty('value', '6')
   expect(wrapper.text()).toContain('Shield')
+})
+
+it('only adds items and hides prize types for airdrops', async () => {
+  const prizes = reactive<PrizeDraft[]>([])
+  const wrapper = mount(LotteryPrizesEditor, { props: { modelValue: prizes, itemOnly: true, availableItems: [{ id: 7, name: 'Supply' }] as ManagedItem[] } })
+  await wrapper.findAll('button').find(button => button.text() === '+ 添加奖品')!.trigger('click')
+  expect(prizes[0]).toMatchObject({ prize_type: 'item', value: 1, stock: 1 })
+  expect(wrapper.find('.select-trigger').exists()).toBe(false)
+  expect(wrapper.find('[aria-label="奖品面额"]').exists()).toBe(false)
+  await wrapper.get('[aria-label="选择奖品道具"]').setValue('7')
+  expect(prizes[0]).toMatchObject({ prize_type: 'item', item_id: 7, name: 'Supply' })
 })

@@ -123,8 +123,8 @@ func TestAirdropPersistsRandomTimeAndStayDurationAcrossReschedules(t *testing.T)
 	require.NoError(t, err)
 	require.Len(t, list, 1)
 	require.Equal(t, "Drop", list[0].Name)
-	// Active runs retain the visual snapshot; the next run uses the edited effect.
-	require.Empty(t, list[0].Effect)
+	// Older effect IDs are normalized when saving.
+	require.Equal(t, "military", list[0].Effect)
 	configs, err := s.ListAirdrops(ctx)
 	require.NoError(t, err)
 	require.Equal(t, "military", configs[0].Effect)

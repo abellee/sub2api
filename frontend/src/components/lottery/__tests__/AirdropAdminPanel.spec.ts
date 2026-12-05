@@ -2,13 +2,16 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { ref } from 'vue'
 import AirdropAdminPanel from '../AirdropAdminPanel.vue'
+import AirdropHost from '../AirdropHost.vue'
 import AirdropPreview from '../airdrop/AirdropPreview.vue'
+import LotteryPrizesEditor from '../LotteryPrizesEditor.vue'
+import LotteryConditionsEditor from '../LotteryConditionsEditor.vue'
 import type { LotteryClient } from '@/api/lotteryClient'
 
 const api = vi.hoisted(() => ({ listAdminAirdrops: vi.fn(), saveAirdrop: vi.fn(), deleteAirdrop: vi.fn(), fetchManagedItems: vi.fn(), uploadPointsAsset: vi.fn(), adminSearchUsers: vi.fn() }))
 vi.mock('@/api/airdrop', async original => ({ ...await original<typeof import('@/api/airdrop')>(), ...api }))
 vi.mock('@/api/pointsShop', () => ({ fetchManagedItems: api.fetchManagedItems, uploadPointsAsset: api.uploadPointsAsset, pointsAssetURL: (id: string) => `/assets/${id}` }))
-vi.mock('@/api/lottery', () => ({ adminSearchUsers: api.adminSearchUsers }))
+vi.mock('@/api/lottery', async original => ({ ...await original<typeof import('@/api/lottery')>(), adminSearchUsers: api.adminSearchUsers }))
 vi.mock('@/composables/useTheme', () => ({ useTheme: () => ({ isDark: ref(false) }) }))
 enableAutoUnmount(afterEach)
 beforeEach(() => vi.resetAllMocks())
@@ -22,9 +25,10 @@ it('loads the item library even when the airdrop list fails', async () => {
   expect(wrapper.text()).toContain('空投列表加载失败')
   expect(wrapper.text()).not.toContain('暂无空投。')
   await wrapper.findAll('button').find(b => b.text() === '新增空投')!.trigger('click')
-  await wrapper.get('[aria-label="空投道具"]').setValue('7')
-  expect(wrapper.get('[aria-label="空投道具"]').element).toHaveProperty('value', '7')
-  expect(wrapper.get('[aria-label="空投道具"]').text()).toContain('Shield')
+  await wrapper.get('[aria-label="空投开启方式"]').setValue('random')
+  await wrapper.get('[aria-label="选择奖品道具"]').setValue('7')
+  expect(wrapper.get('[aria-label="选择奖品道具"]').element).toHaveProperty('value', '7')
+  expect(wrapper.get('[aria-label="选择奖品道具"]').text()).toContain('Shield')
 })
 
 it('saves selected recipients and an uploaded lid image, and previews without creating a run', async () => {
@@ -33,9 +37,10 @@ it('saves selected recipients and an uploaded lid image, and previews without cr
   api.uploadPointsAsset.mockResolvedValue({ id: 'a'.repeat(64), kind: 'image' }); api.saveAirdrop.mockResolvedValue({ id: 1 })
   const client = {} as LotteryClient, wrapper = mount(AirdropAdminPanel, { props: { client }, global }); await flushPromises()
   await wrapper.findAll('button').find(button => button.text() === '新增空投')!.trigger('click')
+  await wrapper.get('[aria-label="空投开启方式"]').setValue('random')
   await wrapper.get('[aria-label="空投名称"]').setValue('TokenFree supply')
   await wrapper.get('[aria-label="空投特效"]').setValue('military')
-  await wrapper.get('[aria-label="空投道具"]').setValue('7')
+  await wrapper.get('[aria-label="选择奖品道具"]').setValue('7')
   await wrapper.get('[aria-label="开始群通知"]').setValue(true)
   await wrapper.get('[aria-label="空投投放范围"]').setValue('users')
   await wrapper.get('form').trigger('submit'); expect(api.saveAirdrop).not.toHaveBeenCalled()
@@ -51,7 +56,6 @@ it('saves selected recipients and an uploaded lid image, and previews without cr
   expect(api.saveAirdrop).not.toHaveBeenCalled()
   await wrapper.get('form').trigger('submit'); await flushPromises()
   expect(api.saveAirdrop).toHaveBeenCalledWith(client, expect.objectContaining({ audience: 'users', user_ids: [2], lid_image_asset: 'a'.repeat(64), notify_start: [], effect: 'military' }))
-  expect(wrapper.text()).not.toContain('中奖')
 })
 
 it('keeps the airdrop list when the item library fails and retries the library separately', async () => {
@@ -61,21 +65,23 @@ it('keeps the airdrop list when the item library fails and retries the library s
   await flushPromises()
   expect(wrapper.text()).toContain('Daily drop')
   await wrapper.findAll('button').find(b => b.text() === '新增空投')!.trigger('click')
+  await wrapper.get('[aria-label="空投开启方式"]').setValue('random')
   expect(wrapper.get('[role="alert"]').text()).toContain('道具库加载失败')
   await wrapper.findAll('button').find(b => b.text() === '重试加载道具')!.trigger('click')
   await flushPromises()
   expect(wrapper.find('[role="alert"]').exists()).toBe(false)
-  expect(wrapper.get('[aria-label="空投道具"]').text()).toContain('Shield')
+  expect(wrapper.get('[aria-label="选择奖品道具"]').text()).toContain('Shield')
   expect(api.listAdminAirdrops).toHaveBeenCalledTimes(1)
   expect(api.fetchManagedItems).toHaveBeenCalledTimes(2)
 })
 it('configures multiple items, chance, lifetime and independent notification channels', async () => {
-  api.listAdminAirdrops.mockResolvedValue({ airdrops: [] })
+  api.listAdminAirdrops.mockResolvedValue({ airdrops: [{ id: 1, name: 'Old drop', effect: 'classic', enabled: false, mode: 'daily', start_time: '09:00', end_time: '18:00', stay_seconds: 60, audience: 'all', user_ids: [], notify_start: [], notify_end: [], prizes: [{ item_id: 7, name: 'Shield', quantity: 1, probability: 1000000 }] }] })
   api.fetchManagedItems.mockResolvedValue([{ id: 7, name: 'Shield' }, { id: 8, name: 'Bonus' }])
   api.saveAirdrop.mockResolvedValue({ id: 1 })
   const client = {} as LotteryClient
   const wrapper = mount(AirdropAdminPanel, { props: { client }, global }); await flushPromises()
-  await wrapper.findAll('button').find(b => b.text() === '新增空投')!.trigger('click')
+  await wrapper.findAll('button').find(b => b.text() === '编辑')!.trigger('click')
+  await wrapper.get('[aria-label="空投开启方式"]').setValue('random')
   await wrapper.get('[aria-label="空投名称"]').setValue('Daily drop')
   await wrapper.get('[aria-label="空投特效"]').setValue('military')
   await wrapper.get('[aria-label="空投道具"]').setValue('7')
@@ -92,4 +98,66 @@ it('configures multiple items, chance, lifetime and independent notification cha
   await second.get('[aria-label="空投资源概率"]').setValue('30')
   await wrapper.get('form').trigger('submit'); await flushPromises()
   expect(api.saveAirdrop).toHaveBeenCalledWith(client, expect.objectContaining({ name: 'Daily drop', effect: 'military', mode: 'daily', stay_seconds: 30, notify_start: ['browser'], notify_end: ['group'], prizes: [{ item_id: 7, name: 'Shield', quantity: 2, probability: 600000 }, { item_id: 8, name: 'Bonus', quantity: 1, probability: 300000 }] }))
+})
+
+it('saves lottery configuration and fixed hours with immediate-draw prizes', async () => {
+  api.listAdminAirdrops.mockResolvedValue({ airdrops: [] }); api.fetchManagedItems.mockResolvedValue([])
+  api.saveAirdrop.mockResolvedValue({ id: 1 })
+  const client = {} as LotteryClient
+  const wrapper = mount(AirdropAdminPanel, { props: { client }, global }); await flushPromises()
+  await wrapper.findAll('button').find(button => button.text() === '新增空投')!.trigger('click')
+  expect(wrapper.get('[aria-label="每人每期最多中奖次数"]').element).toHaveProperty('value','1')
+  await wrapper.get('[aria-label="每人每期最多中奖次数"]').setValue(2)
+  expect(wrapper.find('[aria-label="空投奖池方式"]').exists()).toBe(false)
+  expect(wrapper.get('[aria-label="空投特效"]').element).toHaveProperty('value', 'military')
+  expect(wrapper.get('[aria-label="空投特效"]').findAll('option')).toHaveLength(1)
+  expect(wrapper.text()).not.toContain('经典礼盒')
+  expect(wrapper.getComponent(LotteryPrizesEditor).props('itemOnly')).toBe(true)
+  expect(wrapper.get('[aria-label="空投开启方式"]').element).toHaveProperty('value', 'fixed')
+  await wrapper.get('[aria-label="空投名称"]').setValue('Instant draw')
+  await wrapper.get('[aria-label="空投说明"]').setValue('**Welcome**')
+  await wrapper.get('[aria-label="空投人数上限"]').setValue(20)
+  await wrapper.get('[aria-label="显示空投参与人数"]').setValue(true)
+  await wrapper.get('[aria-label="空投重复参与策略"]').setValue('win_once')
+  await wrapper.get('[aria-label="空投共用参与组"]').setValue('shared')
+  await wrapper.get('[aria-label="空投可见范围"]').setValue('partial')
+  await wrapper.get('[aria-label="空投可见用户邮箱"]').setValue('user2@example.test')
+  await wrapper.get('[aria-label="空投黑名单"]').setValue('blocked@example.test')
+  expect(wrapper.getComponent(LotteryConditionsEditor).props('allowPointsSpend')).toBe(false)
+  await wrapper.get('[aria-label="首次搜索消耗类型"]').setValue('points')
+  await wrapper.get('[aria-label="首次搜索消耗数量"]').setValue(10)
+  wrapper.getComponent(LotteryPrizesEditor).vm.$emit('update:modelValue', [{ name: 'Supply', prize_type: 'item', item_id: 7, value: 1, weight: 2, stock: 4, codesText: '' }])
+  await wrapper.vm.$nextTick()
+  await wrapper.get('form').trigger('submit'); await flushPromises()
+  expect(api.saveAirdrop).toHaveBeenCalledWith(client, expect.objectContaining({
+    max_wins_per_user: 2, timing: 'fixed', description: '**Welcome**', max_participants: 20, show_participant_count: true, repeat_policy: 'win_once', repeat_group: 'shared',
+    visibility: { mode: 'partial', allowed_emails: ['user2@example.test'] }, blacklist: ['blocked@example.test'],
+    conditions: [], entry_cost: { kind: 'points', quantity: 10 },
+    prizes: [expect.objectContaining({ prize_type: 'item', item_id: 7, value: 1, weight: 2, stock: 4 })]
+  }))
+})
+
+it('configures an automatic entry item and separate reentry points',async()=>{
+ api.listAdminAirdrops.mockResolvedValue({airdrops:[]});api.fetchManagedItems.mockResolvedValue([{id:7,name:'通行证'}]);api.saveAirdrop.mockResolvedValue({id:1})
+ const wrapper=mount(AirdropAdminPanel,{props:{client:{} as LotteryClient},global});await flushPromises()
+ await wrapper.findAll('button').find(b=>b.text()==='新增空投')!.trigger('click')
+ await wrapper.get('[aria-label="空投名称"]').setValue('入场消耗测试')
+ await wrapper.get('[aria-label="首次搜索消耗类型"]').setValue('item')
+ expect(wrapper.get('[aria-label="首次搜索消耗道具"]').element).toHaveProperty('value','7')
+ await wrapper.get('[aria-label="首次搜索消耗数量"]').setValue(2)
+ await wrapper.get('[aria-label="后续搜索单独设置消耗"]').setValue(true)
+ await wrapper.get('[aria-label="后续搜索消耗类型"]').setValue('points')
+ await wrapper.get('[aria-label="后续搜索消耗数量"]').setValue(5)
+ wrapper.getComponent(LotteryPrizesEditor).vm.$emit('update:modelValue',[{name:'Supply',prize_type:'item',item_id:7,value:1,weight:1,stock:5,codesText:''}]);await wrapper.vm.$nextTick()
+ await wrapper.get('form').trigger('submit');await flushPromises()
+ expect(api.saveAirdrop).toHaveBeenCalledWith(expect.anything(),expect.objectContaining({entry_cost:{kind:'item',item_id:7,quantity:2},reentry_cost:{kind:'points',quantity:5}}))
+})
+
+it('previews a second entry requiring points without creating or charging an activity',async()=>{
+ api.listAdminAirdrops.mockResolvedValue({airdrops:[]});api.fetchManagedItems.mockResolvedValue([])
+ const wrapper=mount(AirdropAdminPanel,{props:{client:{} as LotteryClient},global:{...global,stubs:{...global.stubs,AirdropHost:true}}});await flushPromises()
+ await wrapper.findAll('button').find(button=>button.text()==='预览再次搜索（积分）')!.trigger('click')
+ expect(wrapper.getComponent(AirdropHost).props('preview')).toBe(true)
+ expect(wrapper.getComponent(AirdropHost).props('runs')).toEqual([expect.objectContaining({entry_count:1,next_entry_cost:{kind:'points',quantity:10}})])
+ expect(api.saveAirdrop).not.toHaveBeenCalled()
 })

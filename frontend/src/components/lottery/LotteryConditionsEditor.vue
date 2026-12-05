@@ -102,6 +102,7 @@ function onDimensionChange(c: ConditionDef, dimension: string) {
           @update:model-value="onDimensionChange(c, $event)"
         />
         <button
+          type="button"
           class="ml-auto flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg text-gray-400 transition-colors hover:bg-red-50 hover:text-red-500 dark:hover:bg-red-900/20"
           title="删除条件"
           @click="removeCondition(i)"
@@ -201,7 +202,7 @@ function onDimensionChange(c: ConditionDef, dimension: string) {
         </span>
       </div>
     </div>
-    <button class="btn btn-ghost btn-sm" @click="addCondition">+ 添加条件</button>
+    <button type="button" class="btn btn-ghost btn-sm" @click="addCondition">+ 添加条件</button>
     <p v-if="showBonus && conditions.length" class="text-xs text-gray-400">
       全部满足条件的用户权重合计倍率：<span class="font-semibold text-gray-600 dark:text-dark-300">{{ totalMultiplierText }}</span>
     </p>

@@ -47,7 +47,7 @@ export function createLotteryClient(options: LotteryClientOptions): LotteryClien
     (error) => {
       const message =
         error?.response?.data?.message || error?.message || 'lotteryd request failed'
-      return Promise.reject(new Error(message))
+      return Promise.reject(Object.assign(new Error(message), { status: error?.response?.status }))
     }
   )
   return { http, baseURL: options.baseURL, wsURL: deriveWsURL(options.baseURL, options.wsURL) }

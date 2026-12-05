@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"lotteryd/internal/lottery"
 	"lotteryd/internal/push"
 	"time"
 )
 
 func (ap *App) NotifyDueAirdrops(ctx context.Context, now time.Time) error {
+	var failures []error
 	if !ap.pushReady() {
 		return nil
 	}
@@ -16,8 +18,36 @@ func (ap *App) NotifyDueAirdrops(ctx context.Context, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	var failures []error
 	for _, n := range list {
+		c := n.Run.Config
+		if n.Channel == "browser" && (lottery.NormalizeItemVisibility(c.Visibility).Mode != lottery.VisibilityAll || len(c.Conditions) > 0 || c.RepeatPolicy != "" && c.RepeatPolicy != lottery.RepeatUnlimited) {
+			subscribers, e := ap.Push.ListSubscribers(ctx)
+			if e != nil {
+				failures = append(failures, e)
+				continue
+			}
+			n.UserIDs = []int64{}
+			for _, user := range subscribers {
+				if !c.AllowsUser(user.ID) {
+					continue
+				}
+				usage, e := ap.airdropUsage(ctx, c, user.ID, user.Email, nil)
+				if e != nil {
+					failures = append(failures, e)
+					continue
+				}
+				a := c.Activity()
+				eligible := a.Evaluate(usage, now).Eligible
+				blocked, e := ap.Store.AirdropRepeatBlocked(ctx, c, user.ID)
+				if e != nil {
+					failures = append(failures, e)
+					continue
+				}
+				if eligible && !blocked && a.Visibility.ShowsTo(user.Email, eligible) {
+					n.UserIDs = append(n.UserIDs, user.ID)
+				}
+			}
+		}
 		claimed, e := ap.Store.ClaimAirdropNotification(ctx, n)
 		if e != nil {
 			failures = append(failures, e)

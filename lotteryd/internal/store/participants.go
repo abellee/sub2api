@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -50,6 +51,9 @@ func (s *Store) AddParticipant(activityID, userID int64, email string, weight fl
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(`SELECT pg_advisory_xact_lock(7215,hashtext($1::bigint::text))`, userID); err != nil {
+		return err
+	}
 
 	if err := lockUndrawnActivity(tx, activityID); err != nil {
 		return err
@@ -72,6 +76,16 @@ func (s *Store) AddParticipant(activityID, userID int64, email string, weight fl
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return err
+	}
+	var repeat lottery.AirdropConfig
+	repeat.ID = -1
+	if err = tx.QueryRow(`SELECT repeat_policy,repeat_group FROM activities WHERE id=$1`, activityID).Scan(&repeat.RepeatPolicy, &repeat.RepeatGroup); err != nil {
+		return err
+	}
+	if repeat.RepeatGroup != "" {
+		if err = s.checkAirdropRepeat(context.Background(), tx, repeat, userID); err != nil {
+			return err
+		}
 	}
 	if maxParticipants > 0 {
 		var n int64
@@ -214,7 +228,7 @@ func scanWinners(rows *sql.Rows) ([]lottery.Winner, error) {
 		var w lottery.Winner
 		var createdAt string
 		if err := rows.Scan(&w.ID, &w.ActivityID, &w.UserID, &w.Email, &w.PrizeID, &w.PrizeName,
-			&w.PrizeType, &w.Value, &w.Fulfillment, &w.RedeemCode, &w.Note, &w.Error, &createdAt, &w.ItemID); err != nil {
+			&w.PrizeType, &w.Value, &w.Fulfillment, &w.RedeemCode, &w.Note, &w.Error, &createdAt, &w.ItemID, &w.GrantID); err != nil {
 			return nil, err
 		}
 		w.CreatedAt = parseTime(createdAt)
@@ -223,7 +237,7 @@ func scanWinners(rows *sql.Rows) ([]lottery.Winner, error) {
 	return out, rows.Err()
 }
 
-const winnerColumns = `id, activity_id, user_id, email, prize_id, prize_name, prize_type, value, fulfillment, redeem_code, note, error, created_at,item_id`
+const winnerColumns = `id, activity_id, user_id, email, prize_id, prize_name, prize_type, value, fulfillment, redeem_code, note, error, created_at,item_id,grant_id`
 
 // ListWinnersByActivity returns all winner records of an activity (raw email).
 func (s *Store) readListWinnersByActivity(activityID int64) ([]lottery.Winner, error) {
@@ -243,7 +257,7 @@ func (s *Store) readListWinnersByUser(userID int64) ([]lottery.Winner, error) {
 		`SELECT w.id, w.activity_id,
 		        (SELECT name FROM activities WHERE id = w.activity_id) AS activity_name,
 		        w.user_id, w.email, w.prize_id, w.prize_name, w.prize_type, w.value,
-		        w.fulfillment, w.redeem_code, w.note, w.error, w.created_at,w.item_id
+		        w.fulfillment, w.redeem_code, w.note, w.error, w.created_at,w.item_id,w.grant_id
 		 FROM winners w
 		 WHERE w.user_id = $1 ORDER BY w.created_at DESC, w.id DESC`, userID)
 	if err != nil {
@@ -255,7 +269,7 @@ func (s *Store) readListWinnersByUser(userID int64) ([]lottery.Winner, error) {
 		var w lottery.Winner
 		var createdAt string
 		if err := rows.Scan(&w.ID, &w.ActivityID, &w.ActivityName, &w.UserID, &w.Email, &w.PrizeID, &w.PrizeName,
-			&w.PrizeType, &w.Value, &w.Fulfillment, &w.RedeemCode, &w.Note, &w.Error, &createdAt, &w.ItemID); err != nil {
+			&w.PrizeType, &w.Value, &w.Fulfillment, &w.RedeemCode, &w.Note, &w.Error, &createdAt, &w.ItemID, &w.GrantID); err != nil {
 			return nil, err
 		}
 		w.CreatedAt = parseTime(createdAt)
@@ -450,5 +464,12 @@ func (s *Store) HasUserRecordInRepeatSet(kind, group string, configIDs []int64, 
 	}
 	var n int
 	err := s.db.QueryRow(query, args...).Scan(&n)
+	if err == nil && n == 0 && group != "" {
+		airQuery := `SELECT COUNT(*) FROM airdrop_claims x JOIN airdrop_runs r ON r.id=x.run_id JOIN airdrop_configs c ON c.id=r.config_id WHERE x.user_id=$1 AND c.config->>'repeat_group'=$2`
+		if kind == "win" {
+			airQuery += ` AND (x.result->>'won')::boolean`
+		}
+		err = s.db.QueryRow(airQuery, userID, group).Scan(&n)
+	}
 	return n > 0, err
 }

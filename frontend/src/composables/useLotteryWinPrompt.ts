@@ -46,6 +46,7 @@ export function useLotteryWinPrompt(client: LotteryClient) {
 
   function enqueue(win: WinnerRecord) {
     if (!win?.id) return
+    if (win.prize_type === 'item' && win.fulfillment !== 'done') return
     const userId = auth.user?.id
     if (userId) {
       const seen = readSeen(userId)
@@ -69,7 +70,7 @@ export function useLotteryWinPrompt(client: LotteryClient) {
     if (!userId || syncing) return
     syncing = true
     try {
-      const wins = await fetchMyWinnings(client)
+      const wins = (await fetchMyWinnings(client)).filter(win => win.prize_type !== 'item' || win.fulfillment === 'done')
       if (auth.user?.id !== userId) return
       const seen = readSeen(userId)
       if (seen == null) {

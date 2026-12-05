@@ -28,7 +28,7 @@ export function featherTerrain(material: MeshStandardMaterial, grassCover = fals
   return material
 }
 
-export async function addMilitaryEnvironment(scene: Scene, maps: MilitaryMaterials, textures: Texture[]) {
+export async function addMilitaryEnvironment(scene: Scene, maps: MilitaryMaterials, textures: Texture[], onProgress?: (progress: number) => void) {
   const breeze = { value: 0 }
   let seed = 84281
   const random = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296 }
@@ -147,7 +147,8 @@ export async function addMilitaryEnvironment(scene: Scene, maps: MilitaryMateria
   scene.add(sign)
 
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
-  const plants = await Promise.allSettled([loader.loadAsync(firUrl), loader.loadAsync(flowerUrl)])
+  let completed = 0
+  const plants = await Promise.allSettled([firUrl, flowerUrl].map(url => loader.loadAsync(url).finally(() => onProgress?.(++completed / 2))))
   plants.forEach((result, kind) => {
     if (result.status !== 'fulfilled') return
     const source = result.value.scene

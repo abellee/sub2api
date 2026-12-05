@@ -2,34 +2,87 @@ package lottery
 
 import (
 	"errors"
+	"math"
+	"strings"
 	"time"
 )
 
 type AirdropPrize struct {
-	ItemID      int64  `json:"item_id"`
-	Name        string `json:"name"`
-	Quantity    int    `json:"quantity"`
-	Probability int    `json:"probability"`
+	PrizeType   string  `json:"prize_type,omitempty"`
+	Value       float64 `json:"value,omitempty"`
+	Weight      float64 `json:"weight,omitempty"`
+	Stock       int64   `json:"stock,omitempty"`
+	ItemID      int64   `json:"item_id"`
+	Name        string  `json:"name"`
+	Quantity    int     `json:"quantity"`
+	Probability int     `json:"probability"`
 }
 type AirdropConfig struct {
-	ID            int64          `json:"id"`
-	Name          string         `json:"name"`
-	Effect        string         `json:"effect,omitempty"`
-	Audience      string         `json:"audience,omitempty"`
-	UserIDs       []int64        `json:"user_ids,omitempty"`
-	LidImageAsset string         `json:"lid_image_asset,omitempty"`
-	Enabled       bool           `json:"enabled"`
-	Mode          string         `json:"mode"`
-	Date          string         `json:"date,omitempty"`
-	StartTime     string         `json:"start_time"`
-	EndTime       string         `json:"end_time"`
-	Prizes        []AirdropPrize `json:"prizes"`
-	StaySeconds   int64          `json:"stay_seconds"`
-	NotifyStart   []string       `json:"notify_start"`
-	NotifyEnd     []string       `json:"notify_end"`
+	EntryCost            *AirdropEntryCost `json:"entry_cost,omitempty"`
+	ReentryCost          *AirdropEntryCost `json:"reentry_cost,omitempty"`
+	MaxWinsPerUser       int               `json:"max_wins_per_user,omitempty"`
+	Timing               string            `json:"timing,omitempty"`
+	Description          string            `json:"description,omitempty"`
+	MaxParticipants      int64             `json:"max_participants,omitempty"`
+	ShowParticipantCount bool              `json:"show_participant_count,omitempty"`
+	RepeatPolicy         string            `json:"repeat_policy,omitempty"`
+	RepeatGroup          string            `json:"repeat_group,omitempty"`
+	Visibility           Visibility        `json:"visibility"`
+	Blacklist            []string          `json:"blacklist,omitempty"`
+	ConditionMatch       string            `json:"condition_match,omitempty"`
+	AutoBonusPercent     float64           `json:"auto_bonus_percent,omitempty"`
+	Conditions           []ConditionDef    `json:"conditions"`
+	ID                   int64             `json:"id"`
+	Name                 string            `json:"name"`
+	Effect               string            `json:"effect,omitempty"`
+	Audience             string            `json:"audience,omitempty"`
+	UserIDs              []int64           `json:"user_ids,omitempty"`
+	LidImageAsset        string            `json:"lid_image_asset,omitempty"`
+	Enabled              bool              `json:"enabled"`
+	Mode                 string            `json:"mode"`
+	Date                 string            `json:"date,omitempty"`
+	StartTime            string            `json:"start_time"`
+	EndTime              string            `json:"end_time"`
+	Prizes               []AirdropPrize    `json:"prizes"`
+	StaySeconds          int64             `json:"stay_seconds"`
+	NotifyStart          []string          `json:"notify_start"`
+	NotifyEnd            []string          `json:"notify_end"`
 }
 
 func (c AirdropConfig) Validate() error {
+	for _, cost := range []*AirdropEntryCost{c.EntryCost, c.ReentryCost} {
+		if cost != nil {
+			if err := cost.Validate(); err != nil {
+				return err
+			}
+		}
+	}
+	if c.MaxWinsPerUser < 0 || c.MaxWinsPerUser > 1000000 {
+		return errors.New("每人每期最多中奖次数须为 1～1000000 的整数")
+	}
+	if c.Timing != "" && c.Timing != "random" && c.Timing != "fixed" {
+		return errors.New("空投开启方式无效")
+	}
+	if _, err := NormalizeRepeatPolicy(c.RepeatPolicy); err != nil {
+		return err
+	}
+	if len([]rune(strings.TrimSpace(c.RepeatGroup))) > 64 {
+		return ErrRepeatGroupTooLong
+	}
+	if err := NormalizeItemVisibility(c.Visibility).Validate(); err != nil {
+		return err
+	}
+	if c.MaxParticipants < 0 || c.AutoBonusPercent < 0 || c.AutoBonusPercent > 1000 || math.IsNaN(c.AutoBonusPercent) || math.IsInf(c.AutoBonusPercent, 0) || len(c.Conditions) > 100 || ParticipationPoints(c.Conditions) > 1000000000000 {
+		return errors.New("空投参与配置无效")
+	}
+	if c.ConditionMatch != "" && c.ConditionMatch != MatchAll && c.ConditionMatch != MatchAny {
+		return errors.New("条件关系无效")
+	}
+	for _, condition := range c.Conditions {
+		if err := condition.validate(); err != nil {
+			return err
+		}
+	}
 	invalid := errors.New("空投配置无效：请选择道具、数量、概率和有效的时间范围")
 	if c.LidImageAsset != "" {
 		if len(c.LidImageAsset) != 64 {
@@ -90,8 +143,35 @@ func (c AirdropConfig) Validate() error {
 		return invalid
 	}
 	seen := map[int64]bool{}
+	names := map[string]bool{}
 	total := 0
+	weightSum := 0.0
 	for _, p := range c.Prizes {
+		if (p.PrizeType == "") != (c.Prizes[0].PrizeType == "") {
+			return errors.New("旧概率奖池和抽奖奖池不能混用")
+		}
+		if p.PrizeType != "" {
+			if p.PrizeType != PrizeItem {
+				return errors.New("空投只能投放道具")
+			}
+			weight := p.Weight
+			if weight == 0 {
+				weight = 1
+			}
+			weightSum += weight
+			if math.IsInf(weightSum, 0) {
+				return errors.New("奖品权重合计过大")
+			}
+			if p.Stock > 1000000 || names[p.Name] && p.Name != "" {
+				return errors.New("奖品库存超过上限或名称重复")
+			}
+			names[p.Name] = true
+			prize := Prize{Name: p.Name, PrizeType: p.PrizeType, ItemID: p.ItemID, Value: p.Value, Weight: p.Weight, Stock: p.Stock}
+			if err := prize.Validate(); err != nil {
+				return err
+			}
+			continue
+		}
 		if p.ItemID <= 0 || p.ItemID > 9007199254740991 || seen[p.ItemID] || p.Quantity < 1 || p.Quantity > 1000000 || p.Probability < 0 || p.Probability > 1000000 {
 			return invalid
 		}
@@ -102,6 +182,23 @@ func (c AirdropConfig) Validate() error {
 		return errors.New("空投道具概率合计不能超过 100%")
 	}
 	return nil
+}
+
+func (c AirdropConfig) WinLimit() int {
+	if c.MaxWinsPerUser == 0 {
+		return 1
+	}
+	return c.MaxWinsPerUser
+}
+
+// Activity reuses the lottery's condition, visibility and blacklist rules.
+func (c AirdropConfig) Activity() Activity {
+	c.NormalizeEntryCosts()
+	match := c.ConditionMatch
+	if match == "" {
+		match = MatchAll
+	}
+	return Activity{Name: c.Name, Description: c.Description, ConditionMatch: match, Conditions: c.Conditions, AutoBonusPercent: c.AutoBonusPercent, Visibility: NormalizeItemVisibility(c.Visibility), Blacklist: c.Blacklist}
 }
 func (c AirdropConfig) AllowsUser(uid int64) bool {
 	if uid <= 0 {

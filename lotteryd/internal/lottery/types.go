@@ -288,6 +288,7 @@ type Participant struct {
 
 // Winner 一条中奖记录。
 type Winner struct {
+	GrantID      int64     `json:"grant_id,omitempty"`
 	ItemID       int64     `json:"item_id,omitempty"`
 	ID           int64     `json:"id"`
 	ActivityID   int64     `json:"activity_id"`

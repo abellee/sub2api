@@ -207,7 +207,7 @@ func mustJSON(t *testing.T, resp *http.Response) map[string]any {
 	return data
 }
 
-func (e *testEnv) req(t *testing.T, method, path, token string, body any) *http.Response {
+func (e *testEnv) req(t *testing.T, method, path, token string, body any, headers ...map[string]string) *http.Response {
 	t.Helper()
 	var reader io.Reader
 	if body != nil {
@@ -221,6 +221,11 @@ func (e *testEnv) req(t *testing.T, method, path, token string, body any) *http.
 	}
 	if body != nil {
 		r.Header.Set("Content-Type", "application/json")
+	}
+	for _, fields := range headers {
+		for key, value := range fields {
+			r.Header.Set(key, value)
+		}
 	}
 	resp, err := http.DefaultClient.Do(r)
 	require.NoError(t, err)

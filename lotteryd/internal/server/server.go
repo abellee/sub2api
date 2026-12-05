@@ -276,12 +276,15 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		settlement = "draw-only"
 	}
 	ok(w, map[string]any{
-		"status":         "ok",
-		"version":        s.Version,
-		"started_at":     s.StartedAt,
-		"uptime_seconds": int64(time.Since(s.StartedAt).Seconds()),
-		"settlement":     settlement,
-		"cache":          s.App.Store.Cache().Stats(),
+		"status":                "ok",
+		"version":               s.Version,
+		"started_at":            s.StartedAt,
+		"uptime_seconds":        int64(time.Since(s.StartedAt).Seconds()),
+		"settlement":            settlement,
+		"airdrop_participation": true,
+		"airdrop_repeated_open": true,
+		"airdrop_entry_cost":    true,
+		"cache":                 s.App.Store.Cache().Stats(),
 	})
 }
 
@@ -382,6 +385,11 @@ func (s *Server) handleParticipate(w http.ResponseWriter, r *http.Request, claim
 	if err != nil {
 		slog.Warn("lotteryd introspect failed", "err", err)
 		fail(w, http.StatusUnauthorized, 401, "identity verification failed")
+		return
+	}
+	if r.URL.Query().Get("kind") == "airdrop" {
+		verified := &Claims{UserID: identity.UserID, Email: identity.Email, Role: identity.Role, RegisteredAt: identity.RegisteredAt}
+		s.handleAirdropParticipation(w, r, verified)
 		return
 	}
 	view, err := s.App.Participate(app.WithUserUsageBearer(r.Context(), identity.UserID, strings.TrimPrefix(h, "Bearer ")), id, identity.UserID, identity, time.Now())

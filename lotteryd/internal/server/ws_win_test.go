@@ -30,3 +30,19 @@ func TestPendingWinMessagesSkipsExistingThenSendsNew(t *testing.T) {
 	again, _ := pendingWinMessages(known, true, fresh)
 	require.Empty(t, again)
 }
+
+func TestItemWinWaitsForCommittedGrantReceipt(t *testing.T) {
+	known := map[int64]bool{}
+	win := lottery.Winner{ID: 8, PrizeType: lottery.PrizeItem, Fulfillment: lottery.FulfillmentPending}
+	messages, _ := pendingWinMessages(known, false, []lottery.Winner{win})
+	require.Empty(t, messages)
+	require.False(t, known[8])
+	messages, _ = pendingWinMessages(known, true, []lottery.Winner{win})
+	require.Empty(t, messages)
+	require.False(t, known[8])
+	win.Fulfillment = lottery.FulfillmentDone
+	win.GrantID = 42
+	messages, _ = pendingWinMessages(known, true, []lottery.Winner{win})
+	require.Len(t, messages, 1)
+	require.EqualValues(t, 42, messages[0].Winner.GrantID)
+}

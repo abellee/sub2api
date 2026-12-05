@@ -47,6 +47,7 @@ export interface PrizeView {
 }
 
 export interface WinnerRecord {
+	grant_id?: number
   id: number
   activity_id: number
   activity_name?: string

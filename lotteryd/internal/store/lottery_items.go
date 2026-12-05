@@ -10,6 +10,7 @@ import (
 const lotteryItemSchemaSQL = `
 ALTER TABLE prizes ADD COLUMN IF NOT EXISTS item_id BIGINT NOT NULL DEFAULT 0;
 ALTER TABLE winners ADD COLUMN IF NOT EXISTS item_id BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE winners ADD COLUMN IF NOT EXISTS grant_id BIGINT NOT NULL DEFAULT 0;
 `
 
 const prizeReadColumns = `p.id,p.activity_id,CASE WHEN p.prize_type='item' THEN COALESCE(i.name,p.name) ELSE p.name END,p.prize_type,p.value,p.weight,p.stock,p.granted_count,p.codes_json,p.item_id,COALESCE(i.cover_asset,'')`
@@ -80,7 +81,7 @@ func (s *Store) FulfillLotteryItem(ctx context.Context, winnerID int64) error {
 	if err = grantEventItems(ctx, tx, uid, EventAction{Kind: "grant_item", ItemID: itemID, Quantity: int(value)}); err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE winners SET fulfillment='done',error='',note='道具已发放到我的道具' WHERE id=$1`, winnerID); err != nil {
+	if _, err = tx.ExecContext(ctx, `UPDATE winners SET fulfillment='done',error='',note='道具已发放到我的道具',grant_id=currval(pg_get_serial_sequence('item_grants','id')) WHERE id=$1`, winnerID); err != nil {
 		return err
 	}
 	if err = tx.Commit(); err != nil {

@@ -78,3 +78,73 @@ func TestAirdropRoutesAuthorizeConfigurationAndUseServerExpiry(t *testing.T) {
 	list = mustJSON(t, e.req(t, "GET", "/v1/airdrops", user, nil))
 	require.Empty(t, list["airdrops"])
 }
+
+func TestAirdropEntryChargesOnceAndOpeningNeverChargesAgain(t *testing.T) {
+	e := newTestEnv(t)
+	defer e.srv.Close()
+	ctx := context.Background()
+	item, err := e.app.Store.UpsertItem("entry-item", "Supply", "", "grant_points", `{"points":1}`)
+	require.NoError(t, err)
+	_, err = e.app.Store.SaveAirdrop(ctx, lottery.AirdropConfig{Name: "Entry supply", MaxParticipants: 1, Enabled: true, Timing: "fixed", Mode: "once", Date: time.Now().In(lottery.Beijing()).Format("2006-01-02"), StartTime: "00:00", EndTime: "23:59", StaySeconds: 60, Conditions: []lottery.ConditionDef{{Dimension: lottery.DimensionPointsSpend, Threshold: 10, BonusMode: lottery.BonusNone}}, Prizes: []lottery.AirdropPrize{{ItemID: item, Name: "Supply", PrizeType: lottery.PrizeItem, Value: 1, Stock: 1}}})
+	require.NoError(t, err)
+	require.NoError(t, e.app.Store.SyncAirdrops(ctx, time.Now()))
+	token := signJWT(e.secret, 2, "user")
+	list := mustJSON(t, e.req(t, "GET", "/v1/airdrops", token, nil))
+	runs := list["airdrops"].([]any)
+	require.Len(t, runs, 1)
+	runID := int64(runs[0].(map[string]any)["id"].(float64))
+	path := fmt.Sprintf("/v1/activities/%d/participate?kind=airdrop&stage=", runID)
+	missing := e.req(t, "POST", path+"enter", token, nil)
+	require.Equal(t, 400, missing.StatusCode)
+	missing.Body.Close()
+	noFunds := e.req(t, "POST", path+"enter", token, nil, map[string]string{"Idempotency-Key": "entry-1"})
+	require.Equal(t, 409, noFunds.StatusCode)
+	noFunds.Body.Close()
+	_, _, err = e.app.Store.GrantPoints(2, 10, "test", "test", "entry-funds", "", nil)
+	require.NoError(t, err)
+	for range 2 {
+		entry := mustJSON(t, e.req(t, "POST", path+"enter", token, nil, map[string]string{"Idempotency-Key": "entry-1"}))
+		require.EqualValues(t, 1, entry["entry_count"])
+	}
+	balance, err := e.app.Store.GetPointsBalance(2)
+	require.NoError(t, err)
+	require.Zero(t, balance.Balance)
+	for range 2 {
+		receipt := mustJSON(t, e.req(t, "POST", path+"open", token, nil, map[string]string{"Idempotency-Key": "open-1"}))
+		require.True(t, receipt["won"].(bool))
+	}
+	balance, err = e.app.Store.GetPointsBalance(2)
+	require.NoError(t, err)
+	require.Zero(t, balance.Balance)
+}
+
+func TestAirdropClosedPanelCannotBeRestoredThroughHTTPOrWebSocket(t *testing.T) {
+	e := newTestEnv(t)
+	defer e.srv.Close()
+	ctx := context.Background()
+	item, err := e.app.Store.UpsertItem("close-drop", "Supply", "", "grant_points", `{"points":1}`)
+	require.NoError(t, err)
+	_, err = e.app.Store.SaveAirdrop(ctx, lottery.AirdropConfig{Name: "Close test", Enabled: true, Timing: "fixed", Mode: "once", Date: time.Now().In(lottery.Beijing()).Format("2006-01-02"), StartTime: "00:00", EndTime: "23:59", StaySeconds: 60, Prizes: []lottery.AirdropPrize{{ItemID: item, Quantity: 1, Probability: 1000000}}})
+	require.NoError(t, err)
+	require.NoError(t, e.app.Store.SyncAirdrops(ctx, time.Now()))
+	token := signJWT(e.secret, 2, "user")
+	list := mustJSON(t, e.req(t, "GET", "/v1/airdrops", token, nil))
+	runs := list["airdrops"].([]any)
+	require.Len(t, runs, 1)
+	id := int64(runs[0].(map[string]any)["id"].(float64))
+	path := fmt.Sprintf("/v1/activities/%d/participate?kind=airdrop&stage=", id)
+	mustJSON(t, e.req(t, "POST", path+"postpone", token, nil))
+	require.Equal(t, true, mustJSON(t, e.req(t, "POST", path+"close", token, nil))["closed"])
+	list = mustJSON(t, e.req(t, "GET", "/v1/airdrops", token, nil))
+	require.Empty(t, list["airdrops"])
+	for _, stage := range []string{"enter", "open"} {
+		response := e.req(t, "POST", path+stage, token, nil, map[string]string{"Idempotency-Key": "closed-attempt"})
+		require.NotEqual(t, http.StatusOK, response.StatusCode)
+		response.Body.Close()
+	}
+	sv := New(e.app, e.secret, "test")
+	client := &wsClient{userID: 2, airdropState: "stale", send: make(chan wsOutMessage, 4)}
+	sv.wsHub.clients[client] = struct{}{}
+	sv.wsHub.broadcastAirdrops(ctx)
+	require.Empty(t, (<-client.send).Airdrops)
+}

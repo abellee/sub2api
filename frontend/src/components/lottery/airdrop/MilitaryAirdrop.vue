@@ -5,15 +5,25 @@ import type { createMilitaryScene } from './militaryScene'
 import { LANDING_SECONDS, OPENING_SECONDS, OPENING_ANIMATION_SECONDS } from './landingPhysics'
 import { AIRDROP_FLIGHT_MS, descentProgress } from './militaryFraming'
 
-const props = defineProps<{ result?: 'won' | 'empty'; fullscreen?: boolean; lidImageUrl?: string }>()
-const emit = defineEmits<{ ready: []; opened: [] }>()
+const props = withDefaults(defineProps<{ result?: 'won' | 'empty'; fullscreen?: boolean; lidImageUrl?: string; active?: boolean }>(), { active: true })
+const emit = defineEmits<{ ready: []; opened: []; loaded: []; progress: [value: number]; loadError: [] }>()
 const host = ref<HTMLElement>(), unavailable = ref(false)
 let scene: Awaited<ReturnType<typeof createMilitaryScene>> | undefined
 let frame = 0, stopped = false, start = 0, landingAt = 0, entryHeight = 8, phase: AirdropPhase = 'airborne'
 let observer: ResizeObserver | undefined
 let motion: MediaQueryList | undefined
 let opened = false
+function activate() {
+  cancelAnimationFrame(frame)
+  if (!scene || !props.active || stopped) return
+  start = performance.now(); landingAt = start; phase = 'airborne'; opened = false
+  entryHeight = scene.getEntryHeight(); scene.setFlightProgress(0); scene.setDropHeight(entryHeight)
+  if (props.result) startResult()
+  else frame = requestAnimationFrame(draw)
+}
+watch(() => props.active, activate)
 
+function contextLost(event: Event) { event.preventDefault(); emit('loadError'); fallback() }
 function fallback() {
   unavailable.value = true
   cancelAnimationFrame(frame)
@@ -21,7 +31,7 @@ function fallback() {
   if (props.result && !opened) { opened = true; emit('opened') }
 }
 function draw(now: number) {
-  if (!scene || stopped || unavailable.value) return
+  if (!scene || stopped || unavailable.value || !props.active) return
   const reduced = motion?.matches || false
   if (props.result) phase = props.result
   else if (phase === 'airborne') {
@@ -44,7 +54,7 @@ function startResult() {
     if (props.result) { opened = true; emit('opened') }
     return
   }
-  if (!scene) return
+  if (!scene || !props.active) return
   cancelAnimationFrame(frame)
   scene.setDropHeight(0)
   landingAt = performance.now(); phase = props.result || 'landed'
@@ -52,16 +62,16 @@ function startResult() {
   frame = requestAnimationFrame(draw)
 }
 watch(() => props.result, startResult)
-function refresh() { if (scene && !document.hidden) scene.render(performance.now(), motion?.matches) }
+function refresh() { if (scene && props.active && !document.hidden) scene.render(performance.now(), motion?.matches) }
 onMounted(async () => {
   motion = window.matchMedia?.('(prefers-reduced-motion: reduce)')
   try {
     const { createMilitaryScene } = await import('./militaryScene')
     if (stopped || !host.value) return
-    const created = await createMilitaryScene(host.value, props.lidImageUrl)
+    const created = await createMilitaryScene(host.value, props.lidImageUrl, value => { if (!stopped) emit('progress', value) })
     if (stopped) { created.dispose(); return }
     scene = created
-    scene.canvas.addEventListener('webglcontextlost', fallback)
+    scene.canvas.addEventListener('webglcontextlost', contextLost)
     observer = new ResizeObserver(() => {
       if (!host.value || !scene) return
       scene.resize(host.value.clientWidth, host.value.clientHeight); refresh()
@@ -69,22 +79,25 @@ onMounted(async () => {
     observer.observe(host.value)
     scene.resize(host.value.clientWidth, host.value.clientHeight)
     entryHeight = scene.getEntryHeight()
-    start = performance.now(); landingAt = start
-    frame = requestAnimationFrame(draw)
+    // Warm up shaders and upload textures while the invitation is still open.
+    scene.setFlightProgress(0); scene.setDropHeight(entryHeight)
+    scene.render(performance.now(), true)
+    emit('progress', 100); emit('loaded')
+    activate()
     document.addEventListener('visibilitychange', refresh)
-  } catch { if (!stopped) fallback() }
+  } catch { if (!stopped) { emit('loadError'); fallback() } }
 })
 onBeforeUnmount(() => {
   stopped = true; cancelAnimationFrame(frame); observer?.disconnect()
   document.removeEventListener('visibilitychange', refresh)
-  scene?.canvas.removeEventListener('webglcontextlost', fallback)
+  scene?.canvas.removeEventListener('webglcontextlost', contextLost)
   scene?.dispose()
 })
 </script>
 
 <template>
   <div class="military-airdrop" :class="{ 'is-fullscreen': fullscreen }">
-    <div v-if="unavailable" class="military-airdrop-fallback"><div class="fallback-tarp" /><div class="fallback-crate"><span>{{ result === 'empty' ? '已被抢光' : result === 'won' ? '补给已领取' : '补给空投' }}</span></div></div>
+    <div v-if="unavailable" class="military-airdrop-fallback"><div class="fallback-tarp" /><div class="fallback-crate"><span>{{ result === 'empty' ? '未找到物资' : result === 'won' ? '补给已领取' : '补给空投' }}</span></div></div>
     <div v-else ref="host" class="military-airdrop-canvas" aria-hidden="true" />
   </div>
 </template>

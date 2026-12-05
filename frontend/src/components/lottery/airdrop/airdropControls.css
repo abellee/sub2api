@@ -1,9 +1,22 @@
-.airdrop-panel{width:100%;padding:18px 24px;border:1px solid #d5c6a726;border-radius:12px;background:#22291df5;color:#f3ead5;text-align:center;pointer-events:auto;box-shadow:0 12px 40px #0003}
-.airdrop-panel-title{display:block;font-size:18px;line-height:26px;font-weight:700}
-.airdrop-panel-provider{display:block;margin-top:4px;font-size:12px;color:#bab9ad}
-.airdrop-panel-status{margin:8px 0;font-size:13px;line-height:20px;color:#deddd2}
-.airdrop-panel-actions{display:flex;align-items:center;justify-content:center;gap:20px}
-.airdrop-panel-open{min-width:114px;padding:10px 24px;border:1px solid #b29b55;border-radius:5px;background:#b29b55;color:#262719;font-weight:600;transition:opacity .2s}
-.airdrop-panel-open:disabled{opacity:.45;cursor:default}
-.airdrop-panel-dismiss{font-size:13px;color:#deddd2;text-decoration:underline}
-.airdrop-panel-open:focus-visible,.airdrop-panel-dismiss:focus-visible{outline:2px solid #fef3c7;outline-offset:3px}
+@font-face{font-family:BlackOpsOne;src:url('/tokenfree/fonts/BlackOpsOne-Regular.ttf') format('truetype');font-display:swap}
+.airdrop-panel{width:100%;max-height:calc(100dvh - 130px);overflow:auto;padding:0;border:1px solid #78865780;border-radius:0;clip-path:polygon(0 0,calc(100% - 18px) 0,100% 18px,100% 100%,18px 100%,0 calc(100% - 18px));background:repeating-linear-gradient(0deg,transparent,transparent 3px,#ffffff02 4px),linear-gradient(135deg,#252c21f5,#101812f5 70%);color:#bac899;text-align:center;pointer-events:auto;box-shadow:0 24px 70px #0006}
+.airdrop-panel-topline,.airdrop-panel-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 22px;border-bottom:1px solid #8c9d5930;font-size:9px;letter-spacing:2px;color:#8f9d78}
+.airdrop-panel-tools{display:flex;align-items:center;gap:12px}.airdrop-panel-tools .airdrop-music-button{width:32px;height:28px}
+.airdrop-panel-signal{display:flex;align-items:center;gap:7px}.airdrop-panel-signal i{width:5px;height:5px;background:#c1cf8f;box-shadow:0 0 9px #b5cc7c}
+.airdrop-panel-content{padding:18px 24px 20px}
+.airdrop-panel-title{display:block;font-size:21px;line-height:1.5;font-weight:900;letter-spacing:2px;color:#e5e9d1;text-shadow:2px 2px #0006;overflow-wrap:anywhere}
+.airdrop-panel-provider{display:block;margin-top:5px;font-size:11px;color:#8f9d7a}
+.airdrop-panel .lottery-markdown{color:#b0bd98;text-align:left}.airdrop-panel .lottery-markdown+.pointer-events-none{background:linear-gradient(to top,#172017,transparent)}.airdrop-panel .btn-ghost{color:#bac899}
+.airdrop-panel-meta{display:flex;justify-content:center;flex-wrap:wrap;gap:6px 18px;margin:9px 0;color:#9eae85;font-size:11px}
+.airdrop-panel-status{margin:10px 0;font-size:12px;line-height:1.7;color:#c1caaa;letter-spacing:1px}
+.airdrop-panel-countdown{display:flex;align-items:center;justify-content:center;gap:14px;margin:12px 0 16px;padding:9px 0;border-block:1px solid #8c9d592b}
+.airdrop-panel-countdown span{color:#8f9d78;font-size:10px;letter-spacing:2px}.airdrop-panel-countdown time{font:23px BlackOpsOne,monospace;color:#dce2af;font-variant-numeric:tabular-nums;letter-spacing:3px}
+.airdrop-panel-actions{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:14px}
+.airdrop-panel-open{min-width:114px;padding:13px 18px;border:1px solid #d0d494;border-radius:0;clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px);background:repeating-linear-gradient(120deg,transparent,transparent 10px,#00000005 10px,#00000005 12px),#bdc48d;color:#1b2415;font-weight:900;font-size:14px;letter-spacing:3px;transition:background .15s}
+.airdrop-panel-open:hover{background-color:#d6dbaa}.airdrop-panel-open:disabled{opacity:.4;cursor:wait}
+.airdrop-panel-dismiss{padding:10px 0;color:#a3b18b;font-size:12px;letter-spacing:1px}.airdrop-panel-dismiss:hover{color:#e3e7cc}.airdrop-panel-dismiss:disabled{opacity:.4;cursor:wait}
+.airdrop-panel-open:focus-visible,.airdrop-panel-dismiss:focus-visible{outline:2px solid #f2e7a9;outline-offset:4px}
+.airdrop-panel-footer{border-top:1px solid #8c9d5930;border-bottom:0;background:#050c073d;font-size:8px;letter-spacing:1px}
+.airdrop-panel-error{margin:12px 0 0;color:#e9aa8b;font-size:12px}
+@media(max-width:540px){.airdrop-panel-content{padding:15px 18px 18px}.airdrop-panel-title{font-size:18px}.airdrop-panel-topline,.airdrop-panel-footer{padding:10px 18px;font-size:8px;letter-spacing:1px}.airdrop-panel-actions{gap:10px}.airdrop-panel-open{padding:12px;font-size:13px;letter-spacing:2px}.airdrop-panel-dismiss{font-size:11px}}
+@media(prefers-reduced-motion:reduce){.airdrop-panel-open{transition:none}}
