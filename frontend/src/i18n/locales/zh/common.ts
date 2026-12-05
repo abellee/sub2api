@@ -60,6 +60,7 @@ export default {
 	    points: '积分',
 	    items: '道具',
     inventory: {
+      attributes: '属性',
       addDeductionLimit: '添加时间窗口',
       deductionLimit: '时间窗口内抵扣限额', limitDuration: '窗口长度', limitUnit: '时间单位', limitUnits: { hour: '小时', day: '天' }, limitAmount: '窗口内抵扣上限（美元）',
       deductionLimitHint: '可添加多条窗口，所有限额同时生效，实际抵扣取各窗口剩余额度的最小值。总额度持续扣减，不随时段重置。仍按原触发概率和随机抵扣规则计算，实际抵扣不超过时段剩余限额；达到上限后暂停，额度释放后继续，直到总额度用完。同一用户的同种道具按最近 N 小时或 N 天合计。未开启则不限。',

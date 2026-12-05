@@ -3,7 +3,8 @@
  * LotteryPrizesEditor —— 奖池编辑器（活动表单 / 日常抽奖配置共用）。
  * 奖品草稿带 codesText（码池文本），提交前由调用方 parseCodes 转成 codes 数组。
  */
-import { defineModel } from 'vue'
+import { defineModel, ref, watch } from 'vue'
+import { fetchManagedItems, type ManagedItem } from '@/api/pointsShop'
 import type { PrizeDraft } from '../../api/lottery'
 import LotterySelect from './LotterySelect.vue'
 import PrizeIcon from './PrizeIcon.vue'
@@ -19,9 +20,23 @@ const props = defineProps<{
 
 const prizeTypeOptions = [
   { value: 'balance', label: '余额' },
-  { value: 'redeem_code', label: '兑换码' }
+  { value: 'redeem_code', label: '兑换码' },
+  { value: 'item', label: '道具' }
 ]
 
+const items = ref<ManagedItem[]>([])
+const itemsError = ref(false), itemsLoading = ref(false)
+async function loadItems() {
+  if (itemsLoading.value) return
+  itemsLoading.value = true; itemsError.value = false
+  try { items.value = await fetchManagedItems(true) } catch { itemsError.value = true } finally { itemsLoading.value = false }
+}
+watch(() => prizes.value.some(p => p.prize_type === 'item'), value => { if (value) void loadItems() }, { immediate: true })
+function chooseItem(p: PrizeDraft, value: string) {
+  p.item_id = Number(value)
+  p.name = items.value.find(item => item.id === p.item_id)?.name || ''
+  p.codesText = ''
+}
 function addPrize() {
   prizes.value.push({ name: '', prize_type: 'balance', value: 1, weight: 0, stock: 1, codesText: '' })
 }
@@ -72,6 +87,7 @@ function chanceText(p: PrizeDraft): string {
 
 <template>
   <div>
+    <p v-if="itemsError" role="alert" class="text-sm text-red-600">道具库加载失败。<button type="button" class="underline" @click="loadItems">重试</button></p>
     <div class="mb-3 flex items-center justify-end">
       <button class="btn btn-ghost btn-sm" @click="addPrize">+ 添加奖品</button>
     </div>
@@ -91,7 +107,8 @@ function chanceText(p: PrizeDraft): string {
           >
             <PrizeIcon :type="p.prize_type" class="h-4.5 w-4.5" />
           </span>
-          <input v-model="p.name" class="input !w-40" placeholder="奖品名称" />
+          <span v-if="p.prize_type === 'item'" class="text-sm font-medium">{{ p.name || '道具奖品' }}</span>
+          <input v-else v-model="p.name" class="input !w-40" placeholder="奖品名称" />
           <button
             class="ml-auto flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg text-gray-400 transition-colors hover:bg-red-50 hover:text-red-500 dark:hover:bg-red-900/20"
             title="删除奖品"
@@ -105,9 +122,10 @@ function chanceText(p: PrizeDraft): string {
         <!-- 第二行：类型 / 面额 / 权重 / 库存 -->
         <div class="mt-2.5 flex flex-wrap items-center gap-2 pl-11">
           <LotterySelect v-model="p.prize_type" :options="prizeTypeOptions" class="!w-28" />
+          <label v-if="p.prize_type === 'item'" class="flex items-center gap-1 text-xs text-gray-500 dark:text-dark-400">道具<select class="input !w-40" aria-label="选择奖品道具" :value="p.item_id || 0" :disabled="itemsLoading" @change="chooseItem(p, ($event.target as HTMLSelectElement).value)"><option :value="0" disabled>请选择道具</option><option v-if="p.item_id && !items.some(item => item.id === p.item_id)" :value="p.item_id" disabled>{{ p.name }}（已停用或不可用）</option><option v-for="item in items" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
           <label class="flex items-center gap-1 text-xs text-gray-500 dark:text-dark-400" title="余额奖 = 入账金额（USD）；兑换码奖 = 生成兑换码的面额">
-            面额
-            <input v-model.number="p.value" type="number" min="0" class="input !w-24 !px-2" />
+            {{ p.prize_type === 'item' ? '每份数量' : '面额' }}
+            <input v-model.number="p.value" :aria-label="p.prize_type === 'item' ? '每份道具数量' : '奖品面额'" type="number" :min="p.prize_type === 'item' ? 1 : 0" :max="p.prize_type === 'item' ? 1000000 : undefined" :step="p.prize_type === 'item' ? 1 : 'any'" class="input !w-24 !px-2" />
           </label>
           <label class="flex items-center gap-1 text-xs text-gray-500 dark:text-dark-400" title="相对概率权重；0 = 与其他奖品均等随机。数值越大越容易被抽到">
             权重

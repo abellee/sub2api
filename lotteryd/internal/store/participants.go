@@ -55,7 +55,8 @@ func (s *Store) AddParticipant(activityID, userID int64, email string, weight fl
 		return err
 	}
 	var status string
-	if err := tx.QueryRow(`SELECT max_participants, status FROM activities WHERE id=$1`, activityID).Scan(&maxParticipants, &status); err != nil {
+	var startsAt, drawsAt string
+	if err := tx.QueryRow(`SELECT max_participants, status,starts_at,draws_at FROM activities WHERE id=$1`, activityID).Scan(&maxParticipants, &status, &startsAt, &drawsAt); err != nil {
 		return err
 	}
 	if status != "active" {
@@ -82,6 +83,46 @@ func (s *Store) AddParticipant(activityID, userID int64, email string, weight fl
 			return ErrActivityFull
 		}
 	}
+
+	rows, err := tx.Query(`SELECT def_json FROM activity_conditions WHERE activity_id=$1`, activityID)
+	if err != nil {
+		return err
+	}
+	var conditions []lottery.ConditionDef
+	for rows.Next() {
+		var raw string
+		if err = rows.Scan(&raw); err != nil {
+			rows.Close()
+			return err
+		}
+		c, e := conditionFromJSON(raw)
+		if e != nil {
+			rows.Close()
+			return e
+		}
+		conditions = append(conditions, c)
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return err
+	}
+	cost := lottery.ParticipationPoints(conditions)
+	if cost > 0 && (time.Now().Before(parseTime(startsAt)) || !time.Now().Before(parseTime(drawsAt))) {
+		return ErrNotJoinable
+	}
+	var pointsAfter int64
+	if cost > 0 {
+		balance, e := s.applyPointsDelta(tx, userID, -cost)
+		if e != nil {
+			return e
+		}
+		pointsAfter = balance.Balance
+		_, e = insertPointsTxn(tx, PointsTransaction{UserID: userID, Delta: -cost, BalanceAfter: balance.Balance, Kind: "spend", Source: "lottery_participation", RefType: "lottery_activity", RefID: fmt.Sprint(activityID), Note: "抽奖参与扣积分", ExtJSON: "{}", CreatedAt: fmtTime(time.Now().UTC())})
+		if e != nil {
+			return e
+		}
+	}
 	_, err = tx.Exec(
 		`INSERT INTO participants (activity_id, user_id, email, weight, joined_at) VALUES ($1, $2, $3, $4, $5)`,
 		activityID, userID, email, weight, fmtTime(time.Now().UTC()),
@@ -93,6 +134,9 @@ func (s *Store) AddParticipant(activityID, userID int64, email string, weight fl
 		return err
 	}
 	events.Publish("lottery.participated", userID, fmt.Sprintf("%d:%d", activityID, userID), map[string]string{"activity_id": events.S(activityID)})
+	if cost > 0 {
+		events.Publish("points.spent", userID, fmt.Sprintf("lottery:%d:%d", activityID, userID), map[string]string{"amount": events.S(cost), "balance_after": events.S(pointsAfter), "resource": "lottery_participation"})
+	}
 	return s.changed(nil)
 }
 
@@ -141,10 +185,10 @@ func (s *Store) InsertWinner(w *lottery.Winner) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.Exec(
-		`INSERT INTO winners (activity_id, user_id, email, prize_id, prize_name, prize_type, value, fulfillment, redeem_code, note, error, created_at)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+		`INSERT INTO winners (activity_id, user_id, email, prize_id, prize_name, prize_type, value, fulfillment, redeem_code, note, error, created_at,item_id)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,$13)`,
 		w.ActivityID, w.UserID, w.Email, w.PrizeID, w.PrizeName, w.PrizeType, w.Value,
-		w.Fulfillment, w.RedeemCode, w.Note, w.Error, fmtTime(w.CreatedAt),
+		w.Fulfillment, w.RedeemCode, w.Note, w.Error, fmtTime(w.CreatedAt), w.ItemID,
 	); err != nil {
 		return err
 	}
@@ -158,7 +202,7 @@ func (s *Store) InsertWinner(w *lottery.Winner) error {
 // UpdateWinnerFulfillment updates the fulfillment state of a winner record.
 func (s *Store) UpdateWinnerFulfillment(id int64, fulfillment, redeemCode, note, errMsg string) error {
 	_, err := s.db.Exec(
-		`UPDATE winners SET fulfillment=$1, redeem_code=$2, note=$3, error=$4 WHERE id=$5`,
+		`UPDATE winners SET fulfillment=$1, redeem_code=$2, note=$3, error=$4 WHERE id=$5 AND NOT (prize_type='item' AND fulfillment='done')`,
 		fulfillment, redeemCode, note, errMsg, id,
 	)
 	return s.changed(err)
@@ -170,7 +214,7 @@ func scanWinners(rows *sql.Rows) ([]lottery.Winner, error) {
 		var w lottery.Winner
 		var createdAt string
 		if err := rows.Scan(&w.ID, &w.ActivityID, &w.UserID, &w.Email, &w.PrizeID, &w.PrizeName,
-			&w.PrizeType, &w.Value, &w.Fulfillment, &w.RedeemCode, &w.Note, &w.Error, &createdAt); err != nil {
+			&w.PrizeType, &w.Value, &w.Fulfillment, &w.RedeemCode, &w.Note, &w.Error, &createdAt, &w.ItemID); err != nil {
 			return nil, err
 		}
 		w.CreatedAt = parseTime(createdAt)
@@ -179,7 +223,7 @@ func scanWinners(rows *sql.Rows) ([]lottery.Winner, error) {
 	return out, rows.Err()
 }
 
-const winnerColumns = `id, activity_id, user_id, email, prize_id, prize_name, prize_type, value, fulfillment, redeem_code, note, error, created_at`
+const winnerColumns = `id, activity_id, user_id, email, prize_id, prize_name, prize_type, value, fulfillment, redeem_code, note, error, created_at,item_id`
 
 // ListWinnersByActivity returns all winner records of an activity (raw email).
 func (s *Store) readListWinnersByActivity(activityID int64) ([]lottery.Winner, error) {
@@ -199,7 +243,7 @@ func (s *Store) readListWinnersByUser(userID int64) ([]lottery.Winner, error) {
 		`SELECT w.id, w.activity_id,
 		        (SELECT name FROM activities WHERE id = w.activity_id) AS activity_name,
 		        w.user_id, w.email, w.prize_id, w.prize_name, w.prize_type, w.value,
-		        w.fulfillment, w.redeem_code, w.note, w.error, w.created_at
+		        w.fulfillment, w.redeem_code, w.note, w.error, w.created_at,w.item_id
 		 FROM winners w
 		 WHERE w.user_id = $1 ORDER BY w.created_at DESC, w.id DESC`, userID)
 	if err != nil {
@@ -211,7 +255,7 @@ func (s *Store) readListWinnersByUser(userID int64) ([]lottery.Winner, error) {
 		var w lottery.Winner
 		var createdAt string
 		if err := rows.Scan(&w.ID, &w.ActivityID, &w.ActivityName, &w.UserID, &w.Email, &w.PrizeID, &w.PrizeName,
-			&w.PrizeType, &w.Value, &w.Fulfillment, &w.RedeemCode, &w.Note, &w.Error, &createdAt); err != nil {
+			&w.PrizeType, &w.Value, &w.Fulfillment, &w.RedeemCode, &w.Note, &w.Error, &createdAt, &w.ItemID); err != nil {
 			return nil, err
 		}
 		w.CreatedAt = parseTime(createdAt)

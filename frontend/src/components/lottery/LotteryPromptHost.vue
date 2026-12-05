@@ -23,6 +23,8 @@ import LotteryPromptModal from './LotteryPromptModal.vue'
 import LotteryWinModal from './LotteryWinModal.vue'
 import TaskPromptModal from '../task/TaskPromptModal.vue'
 import ItemGrantModal from '../user/ItemGrantModal.vue'
+import AirdropHost from './AirdropHost.vue'
+import type { AirdropRun } from '@/api/airdrop'
 import { useItemGrantPrompt } from '@/composables/useItemGrantPrompt'
 import type { ItemGrant } from '@/api/inventory'
 import { refreshUserItems } from '@/composables/useUserItems'
@@ -35,6 +37,8 @@ const prompt = useLotteryPrompt(client)
 const taskPrompt = useTaskPrompt(client)
 const winPrompt = useLotteryWinPrompt(client)
 const itemPrompt = useItemGrantPrompt()
+const airdrops = ref<AirdropRun[]>([])
+const airdropServerTime = ref<string>()
 const onLotteryPage = computed(() => route.name === 'Lottery')
 const shownWin = computed(() => winPrompt.current.value)
 const shownGrant = computed(() => entryPopupsHeld.value || shownWin.value ? null : itemPrompt.current.value)
@@ -201,8 +205,12 @@ function wsConnect() {
         task?: TaskPrompt
         winner?: WinnerRecord
         item_grant?: ItemGrant
+        airdrops?: AirdropRun[]
+        server_time?: string
       }
-      if (msg.type === 'lottery_prompt' && msg.activity) {
+      if (msg.type === 'airdrop_state') {
+        airdrops.value = msg.airdrops || []; airdropServerTime.value = msg.server_time
+      } else if (msg.type === 'lottery_prompt' && msg.activity) {
         enqueue({ kind: 'lottery', id: msg.activity.id, activity: msg.activity })
       } else if (msg.type === 'task_prompt' && msg.task) {
         enqueue({ kind: 'task', id: msg.task.id, task: msg.task })
@@ -350,6 +358,7 @@ watch(() => route.path, () => {
 </script>
 
 <template>
+  <AirdropHost :client="client" :runs="airdrops" :server-time="airdropServerTime" />
   <LotteryWinModal
     :win="shownWin"
     :on-lottery-page="onLotteryPage"

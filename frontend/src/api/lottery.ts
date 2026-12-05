@@ -2,10 +2,10 @@
 import type { LotteryClient } from './lotteryClient'
 import { unwrap } from './lotteryClient'
 
-export type ConditionDimension = 'token_usage' | 'activity_days' | 'registered_days' | 'historical_recharge'
+export type ConditionDimension = 'token_usage' | 'activity_days' | 'registered_days' | 'historical_recharge' | 'points_spend'
 export type ConditionMatch = 'all' | 'any'
 export type BonusMode = 'none' | 'manual' | 'auto'
-export type PrizeType = 'redeem_code' | 'balance'
+export type PrizeType = 'redeem_code' | 'balance' | 'item'
 export type ActivityPhase = 'upcoming' | 'joining' | 'drawn' | 'fulfilled'
 
 export interface ConditionDef {
@@ -36,6 +36,7 @@ export interface PrizeView {
   id: number
   name: string
   prize_type: PrizeType
+  item_id?: number
   value: number
   weight: number
   stock: number
@@ -53,6 +54,7 @@ export interface WinnerRecord {
   prize_id: number
   prize_name: string
   prize_type: PrizeType
+  item_id?: number
   value: number
   fulfillment: 'pending' | 'done' | 'failed'
   redeem_code?: string
@@ -197,6 +199,7 @@ export interface ActivityInput {
   prizes: Array<{
     name: string
     prize_type: PrizeType
+  item_id?: number
     value: number
     weight: number
     stock: number
@@ -418,6 +421,7 @@ export interface DailyConfig {
   prizes: Array<{
     name: string
     prize_type: PrizeType
+  item_id?: number
     value: number
     weight: number
     stock: number
@@ -486,6 +490,7 @@ export async function adminDeleteDailyConfig(client: LotteryClient, id: number):
 export interface PrizeDraft {
   name: string
   prize_type: PrizeType
+  item_id?: number
   value: number
   weight: number
   stock: number

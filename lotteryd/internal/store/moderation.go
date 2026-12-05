@@ -115,7 +115,7 @@ func (s *Store) DrawActivity(id int64) (*lottery.Activity, error) {
 			}
 			codeCursor[d.Prize.ID]++
 		}
-		_, err := tx.Exec(`INSERT INTO winners (activity_id,user_id,email,prize_id,prize_name,prize_type,value,fulfillment,redeem_code,note,error,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'','',$10)`, id, d.UserID, d.Email, d.Prize.ID, d.Prize.Name, d.Prize.PrizeType, d.Prize.Value, lottery.FulfillmentPending, code, fmtTime(d.CreatedAt))
+		_, err := tx.Exec(`INSERT INTO winners (activity_id,user_id,email,prize_id,prize_name,prize_type,value,fulfillment,redeem_code,note,error,created_at,item_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'','',$10,$11)`, id, d.UserID, d.Email, d.Prize.ID, d.Prize.Name, d.Prize.PrizeType, d.Prize.Value, lottery.FulfillmentPending, code, fmtTime(d.CreatedAt), d.Prize.ItemID)
 		if err != nil {
 			return nil, err
 		}

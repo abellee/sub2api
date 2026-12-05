@@ -87,6 +87,12 @@ func (s *Store) migrate() error {
 	if _, err := s.db.Exec(itemGrantSchemaSQL); err != nil {
 		return err
 	}
+	if _, err := s.db.Exec(lotteryItemSchemaSQL); err != nil {
+		return err
+	}
+	if _, err := s.db.Exec(airdropSchemaSQL); err != nil {
+		return err
+	}
 	if err := s.initializeEventSecret(); err != nil {
 		return err
 	}
@@ -250,13 +256,16 @@ func insertChildren(tx *sql.Tx, activityID int64, a *lottery.Activity) error {
 		}
 	}
 	for _, p := range a.Prizes {
+		if err := resolveLotteryItemPrize(tx, &p); err != nil {
+			return err
+		}
 		codes, err := json.Marshal(p.Codes)
 		if err != nil {
 			return err
 		}
 		if _, err := tx.Exec(
-			`INSERT INTO prizes (activity_id, name, prize_type, value, weight, stock, granted_count, codes_json) VALUES ($1, $2, $3, $4, $5, $6, 0, $7)`,
-			activityID, p.Name, p.PrizeType, p.Value, p.Weight, p.Stock, string(codes),
+			`INSERT INTO prizes (activity_id, name, prize_type, value, weight, stock, granted_count, codes_json,item_id) VALUES ($1, $2, $3, $4, $5, $6, 0, $7,$8)`,
+			activityID, p.Name, p.PrizeType, p.Value, p.Weight, p.Stock, string(codes), p.ItemID,
 		); err != nil {
 			return err
 		}
@@ -467,7 +476,7 @@ func loadActivityChildren(db activityQuerier, a *lottery.Activity) error {
 		return err
 	}
 	prows, err := db.Query(
-		`SELECT id, activity_id, name, prize_type, value, weight, stock, granted_count, codes_json FROM prizes WHERE activity_id = $1 ORDER BY id`, a.ID)
+		`SELECT id, activity_id, name, prize_type, value, weight, stock, granted_count, codes_json,item_id FROM prizes WHERE activity_id = $1 ORDER BY id`, a.ID)
 	if err != nil {
 		return err
 	}
@@ -476,7 +485,7 @@ func loadActivityChildren(db activityQuerier, a *lottery.Activity) error {
 	for prows.Next() {
 		var p lottery.Prize
 		var codesJSON string
-		if err := prows.Scan(&p.ID, &p.ActivityID, &p.Name, &p.PrizeType, &p.Value, &p.Weight, &p.Stock, &p.GrantedCount, &codesJSON); err != nil {
+		if err := prows.Scan(&p.ID, &p.ActivityID, &p.Name, &p.PrizeType, &p.Value, &p.Weight, &p.Stock, &p.GrantedCount, &codesJSON, &p.ItemID); err != nil {
 			return err
 		}
 		if codesJSON != "" && codesJSON != "[]" {

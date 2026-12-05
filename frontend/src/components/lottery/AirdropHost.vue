@@ -1,0 +1,68 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { activeAirdrops, claimAirdrop, type AirdropRun } from '@/api/airdrop'
+import type { LotteryClient } from '@/api/lotteryClient'
+import { refreshUserItems } from '@/composables/useUserItems'
+
+const props = defineProps<{ client: LotteryClient; runs: AirdropRun[]; serverTime?: string }>()
+const list = ref<AirdropRun[]>([]), clock = ref(0), busy = ref<number | null>(null), result = ref(''), error = ref('')
+const dismissed = new Set<number>(), claimed = new Set<number>()
+let serverBase = 0, monotonicBase = 0, poll = 0, ticker = 0, resultTimer = 0, stopped = false, inFlight = false
+function apply(runs: AirdropRun[], time?: string) {
+  const ms = Date.parse(time || '')
+  if (!Number.isFinite(ms)) return
+  serverBase = ms; monotonicBase = performance.now(); clock.value = ms
+  list.value = runs.filter(run => !claimed.has(run.id))
+}
+watch(() => [props.runs, props.serverTime] as const, ([runs, time]) => apply(runs, time), { immediate: true })
+const visible = computed(() => list.value.filter(run => !dismissed.has(run.id) && Date.parse(run.starts_at) <= clock.value && Date.parse(run.ends_at) > clock.value))
+async function sync() {
+  if (inFlight || document.hidden) return
+  inFlight = true
+  try { const state = await activeAirdrops(props.client); if (!stopped) apply(state.airdrops, state.server_time) } catch { /* The animation returns on the next successful sync or WebSocket update. */ } finally { inFlight = false }
+}
+function dismiss(id: number) { dismissed.add(id); list.value = [...list.value] }
+async function claim(run: AirdropRun) {
+  if (busy.value || Date.parse(run.ends_at) <= clock.value) return
+  busy.value = run.id; error.value = ''
+  try {
+    const receipt = await claimAirdrop(props.client, run.id)
+    if (stopped) return
+    claimed.add(run.id); list.value = list.value.filter(item => item.id !== run.id)
+    result.value = receipt.won ? `恭喜获得 ${receipt.name} ×${receipt.quantity}，已放入我的道具` : '本次未中奖，期待下一次空投'
+    if (receipt.won) void refreshUserItems(true)
+    window.clearTimeout(resultTimer); resultTimer = window.setTimeout(() => { result.value = '' }, 8000)
+  } catch (e) {
+    if (!stopped) { error.value = e instanceof Error ? e.message : '领取失败，可重试'; void sync() }
+  } finally { busy.value = null }
+}
+onMounted(() => {
+  void sync()
+  ticker = window.setInterval(() => { if (serverBase) clock.value = serverBase + performance.now() - monotonicBase }, 250)
+  poll = window.setInterval(() => { void sync() }, 15000)
+  document.addEventListener('visibilitychange', sync)
+})
+onBeforeUnmount(() => { stopped = true; window.clearInterval(poll); window.clearInterval(ticker); window.clearTimeout(resultTimer); document.removeEventListener('visibilitychange', sync) })
+</script>
+
+<template>
+  <Teleport to="body">
+    <aside v-if="visible.length" class="fixed right-4 top-24 z-[2050] flex max-h-[65dvh] w-44 flex-col gap-3 overflow-y-auto" aria-label="正在进行的空投" data-testid="airdrop-host">
+      <div v-for="run in visible" :key="run.id" class="rounded-2xl border border-amber-300/60 bg-white/95 p-3 text-center shadow-xl dark:bg-dark-800/95" data-testid="airdrop-animation">
+        <button type="button" class="w-full rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-500" :disabled="!!busy" :aria-label="`领取${run.name}空投`" @click="claim(run)">
+          <svg class="airdrop-parachute mx-auto h-28 w-28" viewBox="0 0 120 132" fill="none" aria-hidden="true"><path d="M12 43a48 38 0 0 1 96 0H12Z" fill="#fbbf24" /><path d="M36 43a24 38 0 0 1 48 0" fill="#fb923c" /><path d="m12 43 35 44m61-44L73 87M36 43l17 44m31-44L67 87" stroke="#f59e0b" stroke-width="2"/><rect x="37" y="84" width="46" height="37" rx="5" fill="#8b5cf6"/><path d="M60 84v37M37 96h46" stroke="#fef3c7" stroke-width="6"/><path d="M60 84c-23-21-25 8 0 0Zm0 0c23-21 25 8 0 0Z" stroke="#fef3c7" stroke-width="4"/></svg>
+          <strong class="block break-words text-sm">{{ run.name }}</strong><span class="mt-1 block text-xs text-amber-600">{{ busy === run.id ? '开奖中…' : '点击立即抽奖' }}</span><span class="mt-1 block text-xs text-gray-500">剩余 {{ Math.max(0, Math.ceil((Date.parse(run.ends_at) - clock) / 1000)) }} 秒</span>
+        </button>
+        <button type="button" class="mt-2 text-xs text-gray-400" :disabled="busy === run.id" @click="dismiss(run.id)">暂不领取</button>
+      </div>
+      <p v-if="error" role="alert" class="rounded-xl bg-white p-3 text-xs text-red-600 shadow dark:bg-dark-800">{{ error }}</p>
+    </aside>
+    <div v-if="result" role="status" class="fixed right-4 top-20 z-[2250] max-w-xs rounded-xl border border-amber-300 bg-white p-4 text-sm shadow-xl dark:bg-dark-800" data-testid="airdrop-result">{{ result }}</div>
+  </Teleport>
+</template>
+
+<style scoped>
+.airdrop-parachute { animation: airdrop-sway 3s ease-in-out infinite; transform-origin: 50% 15%; }
+@keyframes airdrop-sway { 0%,100% { transform: translateY(0) rotate(-5deg); } 50% { transform: translateY(5px) rotate(5deg); } }
+@media (prefers-reduced-motion: reduce) { .airdrop-parachute { animation: none; } }
+</style>

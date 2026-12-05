@@ -17,7 +17,7 @@ it('uses the general animation and lottery celebration, showing quantity, expiry
   expect(wrapper.get('[data-testid="item-grant-properties"]').text()).toContain('$2.50')
   expect(wrapper.get('[data-testid="item-grant-properties"]').text()).toContain('10%')
   expect(wrapper.get('[data-testid="item-grant-properties"]').text()).toContain('5%')
-  expect(wrapper.findAll('button')).toHaveLength(2)
+  expect(wrapper.findAll('button')).toHaveLength(4)
   expect(wrapper.find('[data-testid="lottery-win-close"]').exists()).toBe(false)
   expect(wrapper.find('[data-testid="lottery-win-svg"]').exists()).toBe(false)
   await wrapper.get('[data-testid="item-grant-view"]').trigger('click')
@@ -32,7 +32,7 @@ it('falls back to the cover and labels the administrator preview without claimin
   expect(wrapper.text()).toContain('common.inventory.receivedPreviewHint')
   expect(wrapper.text()).toContain('common.inventory.permanent')
   expect(wrapper.find('[data-testid="item-grant-view"]').exists()).toBe(false)
-  expect(wrapper.findAll('button')).toHaveLength(1)
+  expect(wrapper.findAll('button')).toHaveLength(3)
 })
 
 it.each([
@@ -43,8 +43,10 @@ it.each([
   expect(wrapper.get('[data-testid="item-grant-properties"]').text()).toContain(text)
 })
 
-it('shows all selected usage restrictions with the reward', () => {
+it('shows selected usage restrictions on a separate tab with the reward', async () => {
   const wrapper = mount(ItemGrantModal, { props: { grant: { ...grant, usage_scope: { models: ['neon', 'flash'], request_types: ['stream', 'sync'], billing_modes: ['token', 'image'], group_ids: [174, 175] } } }, global })
+  expect(wrapper.find('[data-testid="item-scope-summary"]').exists()).toBe(false)
+  await wrapper.findAll('[role="tab"]')[1]!.trigger('click')
   const summary = wrapper.get('[data-testid="item-scope-summary"]').text()
   for (const value of ['neon', 'flash', 'usage.stream', 'usage.sync', 'billingModeToken', 'billingModeImage', '#174', '#175']) expect(summary).toContain(value)
 })

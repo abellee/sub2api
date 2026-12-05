@@ -60,6 +60,11 @@ func EvaluateCondition(c ConditionDef, usage *UserUsage, now time.Time) (bool, s
 	dates := windowDates(now, c.WindowDays)
 	daily := dailyMap(usage)
 	switch c.Dimension {
+	case DimensionPointsSpend:
+		if usage == nil || usage.PointsBalance == nil {
+			return false, "积分余额暂不可用"
+		}
+		return *usage.PointsBalance >= ParticipationPoints([]ConditionDef{c}), fmt.Sprintf("参与消耗 %d 积分（当前 %d）", int64(c.Threshold), *usage.PointsBalance)
 	case DimensionHistoricalRecharge:
 		if usage == nil || usage.TotalRecharged == nil || math.IsNaN(*usage.TotalRecharged) || math.IsInf(*usage.TotalRecharged, 0) || *usage.TotalRecharged < 0 {
 			return false, "历史充值金额暂不可用"
@@ -155,12 +160,23 @@ func (a *Activity) Evaluate(usage *UserUsage, now time.Time) Eligibility {
 	}
 	results := make([]EvalResult, 0, len(a.Conditions))
 	satisfiedCount := 0
+	normalCount := 0
+	pointsMet := true
 	weight := 1.0
 	for _, c := range a.Conditions {
 		ok, detail := EvaluateCondition(c, usage, now)
 		bonus := 0.0
-		if ok {
-			satisfiedCount++
+		if c.Dimension == DimensionPointsSpend {
+			if !ok {
+				pointsMet = false
+			}
+		} else {
+			normalCount++
+			if ok {
+				satisfiedCount++
+			}
+		}
+		if ok && c.Dimension != DimensionPointsSpend {
 			bonus = conditionBonus(c, a.AutoBonusPercent)
 			weight *= 1 + bonus/100
 		}
@@ -168,11 +184,28 @@ func (a *Activity) Evaluate(usage *UserUsage, now time.Time) Eligibility {
 			Condition: c, Satisfied: ok, Detail: detail, BonusPercent: bonus,
 		})
 	}
-	match := a.ConditionMatch == MatchAny && satisfiedCount > 0 ||
-		a.ConditionMatch == MatchAll && satisfiedCount == len(a.Conditions)
+	cost := ParticipationPoints(a.Conditions)
+	if cost > 0 && (usage.PointsBalance == nil || *usage.PointsBalance < cost) {
+		pointsMet = false
+	}
+	match := pointsMet && (normalCount == 0 || a.ConditionMatch == MatchAny && satisfiedCount > 0 || a.ConditionMatch == MatchAll && satisfiedCount == normalCount)
 	e := Eligibility{Eligible: match, Weight: weight, Results: results}
 	if !match {
 		e.Reason = "未满足参与条件"
+		if !pointsMet {
+			e.Reason = "积分不足"
+		}
 	}
 	return e
+}
+
+// Every configured participation charge is mandatory, including activities using OR conditions.
+func ParticipationPoints(conditions []ConditionDef) int64 {
+	var total int64
+	for _, c := range conditions {
+		if c.Dimension == DimensionPointsSpend {
+			total += int64(c.Threshold)
+		}
+	}
+	return total
 }

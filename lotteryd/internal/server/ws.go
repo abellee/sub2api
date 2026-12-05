@@ -31,11 +31,13 @@ const (
 )
 
 type wsOutMessage struct {
-	Type      string              `json:"type"` // lottery_prompt | task_prompt | lottery_win | item_granted | pong
-	Activity  *app.ActivityView   `json:"activity,omitempty"`
-	Task      *app.TaskPromptView `json:"task,omitempty"`
-	Winner    *lottery.Winner     `json:"winner,omitempty"`
-	ItemGrant *store.ItemGrant    `json:"item_grant,omitempty"`
+	Airdrops   []store.AirdropRun  `json:"airdrops,omitempty"`
+	ServerTime *time.Time          `json:"server_time,omitempty"`
+	Type       string              `json:"type"` // lottery_prompt | task_prompt | lottery_win | item_granted | pong
+	Activity   *app.ActivityView   `json:"activity,omitempty"`
+	Task       *app.TaskPromptView `json:"task,omitempty"`
+	Winner     *lottery.Winner     `json:"winner,omitempty"`
+	ItemGrant  *store.ItemGrant    `json:"item_grant,omitempty"`
 }
 
 type wsClient struct {
@@ -53,13 +55,15 @@ type wsClient struct {
 	lastWinIDs   map[int64]bool // 已见过的中奖 ID。连接后先记下存量，只推之后的新中奖。
 	winsReady    bool
 	lastGrantIDs map[int64]bool
+	airdropState string
 }
 
 type wsHub struct {
-	sv      *Server
-	mu      sync.Mutex
-	clients map[*wsClient]struct{}
-	wake    chan struct{}
+	sv                 *Server
+	mu                 sync.Mutex
+	clients            map[*wsClient]struct{}
+	wake               chan struct{}
+	airdropGlobalState string
 }
 
 func newWSHub(sv *Server) *wsHub {
@@ -78,10 +82,17 @@ func (h *wsHub) Wake() {
 func (h *wsHub) Run(ctx context.Context) {
 	ticker := time.NewTicker(wsTickEvery)
 	defer ticker.Stop()
+	airTicker := time.NewTicker(time.Second)
+	defer airTicker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-airTicker.C:
+			if h.sv.App.Store.SyncAirdrops(ctx, time.Now()) == nil {
+				h.broadcastAirdrops(ctx)
+			}
+			continue
 		case <-h.sv.App.Store.ItemGrantChanges():
 			h.broadcastItemGrants(ctx)
 			continue
@@ -167,6 +178,7 @@ func (h *wsHub) pushGroup(ctx context.Context, clients []*wsClient) {
 	tasks, _ := h.sv.App.TaskPromptListExcluding(ctx, first.userID, first.email, first.role, first.regAt, commonSeen(clients, true))
 	wins, winErr := h.sv.App.MyWinnings(first.userID)
 	grants, grantErr := h.sv.App.Store.RecentItemGrants(ctx, first.userID)
+	airdrops, airErr := h.sv.App.Store.ActiveAirdrops(ctx, first.userID)
 	for _, c := range clients {
 		if !h.sendLottery(c, activities) || !h.sendTasks(c, tasks) {
 			continue
@@ -176,6 +188,9 @@ func (h *wsHub) pushGroup(ctx context.Context, clients []*wsClient) {
 		}
 		if grantErr == nil {
 			h.sendItemGrants(c, grants)
+		}
+		if airErr == nil {
+			h.sendAirdrops(c, airdrops)
 		}
 	}
 }
@@ -382,6 +397,49 @@ func (s *Server) wsReadPump(c *wsClient) {
 			if json.Unmarshal(data, &m) == nil && m.Type == "ping" {
 				s.wsHub.trySend(c, wsOutMessage{Type: "pong"})
 			}
+		}
+	}
+}
+
+func (h *wsHub) sendAirdrops(c *wsClient, list []store.AirdropRun) {
+	if c.airdropState == "" && len(list) == 0 {
+		c.airdropState = "[]"
+		return
+	}
+	raw, err := json.Marshal(list)
+	if err != nil || string(raw) == c.airdropState {
+		return
+	}
+	now := time.Now().UTC()
+	if h.trySend(c, wsOutMessage{Type: "airdrop_state", Airdrops: list, ServerTime: &now}) {
+		c.airdropState = string(raw)
+	}
+}
+func (h *wsHub) broadcastAirdrops(ctx context.Context) {
+	list, err := h.sv.App.Store.ActiveAirdrops(ctx, 0)
+	if err != nil {
+		return
+	}
+	raw, err := json.Marshal(list)
+	if err != nil || string(raw) == h.airdropGlobalState {
+		return
+	}
+	h.airdropGlobalState = string(raw)
+	h.mu.Lock()
+	groups := map[int64][]*wsClient{}
+	for c := range h.clients {
+		groups[c.userID] = append(groups[c.userID], c)
+	}
+	h.mu.Unlock()
+	for uid, clients := range groups {
+		list, err := h.sv.App.Store.ActiveAirdrops(ctx, uid)
+		if err != nil {
+			continue
+		}
+		for _, c := range clients {
+			c.mu.Lock()
+			h.sendAirdrops(c, list)
+			c.mu.Unlock()
 		}
 	}
 }

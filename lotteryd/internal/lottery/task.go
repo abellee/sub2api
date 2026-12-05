@@ -254,6 +254,9 @@ func (t *Task) Validate() error {
 		return fmt.Errorf("task: invalid group_id")
 	}
 	for _, c := range t.Conditions {
+		if c.Dimension == DimensionPointsSpend {
+			return fmt.Errorf("积分使用仅支持抽奖活动")
+		}
 		if err := c.validate(); err != nil {
 			return err
 		}

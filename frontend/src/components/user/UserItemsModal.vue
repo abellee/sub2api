@@ -5,8 +5,7 @@ import Decimal from 'decimal.js'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
 import PointsAssetPreview from './PointsAssetPreview.vue'
-import ItemProperties from './ItemProperties.vue'
-import ItemUsageScopeSummary from './ItemUsageScopeSummary.vue'
+import ItemDetailsTabs from './ItemDetailsTabs.vue'
 import { fetchInventory, changeInventory, discardInventory, activateInventory, type InventoryActivation, type InventoryPage, type InventoryItem, type InventoryChange } from '@/api/inventory'
 import { fetchManagedItems, type ManagedItem } from '@/api/pointsShop'
 import { updateUserItems } from '@/composables/useUserItems'
@@ -166,12 +165,11 @@ function close() { if (!busy.value && !detailItem.value && pending.value?.operat
               <strong class="inventory-quantity">×{{ item.quantity }}</strong>
             </div>
             <div class="inventory-caption">
-              <h4 class="inventory-name">{{ item.name }}</h4>
+              <div class="flex items-center justify-center gap-1"><h4 class="inventory-name">{{ item.name }}</h4><button type="button" class="shrink-0 text-gray-400 hover:text-primary-500" data-testid="item-details" :disabled="busy || !!pending" :aria-label="t('common.inventory.viewItemDetails', { name: item.name })" :title="t('common.inventory.detailsTitle')" @click="detailKey = itemKey(item)"><Icon name="infoCircle" size="sm" /></button></div>
               <p v-if="item.remaining_credit !== undefined" class="inventory-credit" :aria-label="t('common.inventory.credit', { remaining: formatCredit(item.remaining_credit), initial: formatCredit(item.initial_credit) })">${{ formatCredit(item.remaining_credit) }} / ${{ formatCredit(item.initial_credit) }}</p>
               <p v-if="item.expires_at" class="inventory-credit" data-testid="item-expires-at">{{ expiryLabel(item.expires_at) }}</p>
               <div v-if="item.expired" class="inventory-expired"><span>{{ t('common.inventory.expired') }}</span><button v-if="!admin" type="button" class="inventory-discard" :disabled="busy || !!pending" :aria-label="t('common.inventory.discardItem', { name: item.name })" :title="t('common.inventory.discardItem', { name: item.name })" data-testid="discard-item" @click="prepareDiscard(item)"><Icon name="trash" size="sm" /></button></div>
               <p v-else-if="item.status !== 'active'" class="mt-1 text-xs text-amber-600">{{ t('common.disabled') }}</p>
-              <button type="button" class="text-xs text-primary-600 hover:underline dark:text-primary-300" data-testid="item-details" :disabled="busy || !!pending" :aria-label="t('common.inventory.viewItemDetails', { name: item.name })" @click="detailKey = itemKey(item)">{{ t('common.inventory.details') }}</button>
               <button v-if="!admin && !item.expired && item.use_mode === 'active'" type="button" class="btn btn-primary btn-sm mt-2" data-testid="activate-item" :disabled="busy || !!pending || item.using || item.status !== 'active' || !item.effect || item.effect.kind === 'none'" @click="activate(item)">{{ t(item.using ? 'common.inventory.using' : 'common.inventory.use') }}</button>
               <button v-if="admin && !item.expired" type="button" class="btn btn-secondary btn-sm mt-3 text-red-600" data-testid="admin-delete-item" :disabled="busy || !!pending" :aria-label="t('common.inventory.deleteItem', { name: item.name })" @click="deleting = item; deleteQuantity = 1">{{ t('common.delete') }}</button>
               <form v-if="admin && !item.expired && deleting && itemKey(deleting) === itemKey(item) && !pending" class="mt-3 space-y-3 border-t border-gray-200 pt-3 dark:border-dark-700" @submit.prevent="prepareDelete">
@@ -189,11 +187,7 @@ function close() { if (!busy.value && !detailItem.value && pending.value?.operat
   <BaseDialog :show="show && !!detailItem" :title="t('common.inventory.detailsTitle')" width="normal" :z-index="2150" :show-close-button="false" @close="detailKey = null">
     <div v-if="detailItem" class="space-y-4" data-testid="item-details-dialog">
       <div class="flex items-center gap-4"><div class="h-20 w-20 shrink-0"><PointsAssetPreview :asset="itemCover(detailItem)" /></div><div class="min-w-0"><h4 class="break-words font-semibold">{{ detailItem.name }} ×{{ detailItem.quantity }}</h4><p class="mt-1 text-sm text-gray-500">{{ t(detailItem.expired ? 'common.inventory.expired' : detailItem.status !== 'active' ? 'common.disabled' : 'common.inventory.usable') }}</p></div></div>
-      <div class="max-h-[min(40dvh,20rem)] space-y-4 overflow-y-auto overscroll-contain pr-2" tabindex="0" role="region" :aria-label="t('common.inventory.detailsTitle')" data-testid="item-details-attributes">
-        <p v-if="detailItem.description" class="whitespace-pre-wrap break-words text-sm text-gray-500">{{ detailItem.description }}</p>
-        <ItemProperties :item="detailItem" />
-        <section class="space-y-2"><h4 class="text-sm font-medium">{{ t('common.inventory.usageScope') }}</h4><ItemUsageScopeSummary :scope="detailItem.usage_scope" /></section>
-      </div>
+      <ItemDetailsTabs :key="itemKey(detailItem)" :item="detailItem" />
     </div>
     <template #footer><button type="button" class="btn btn-primary" data-testid="close-item-details" @click="detailKey = null">{{ t('common.close') }}</button></template>
   </BaseDialog>

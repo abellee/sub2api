@@ -6,6 +6,7 @@
  * 未开始的场次；全部结束后回落展示最近一场已开奖。
  * 样式使用 Sub2API 主站的 Tailwind 组件类（card/btn/input），并入后零适配。
  */
+import { refreshUserPoints } from '@/composables/useUserPoints'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   fetchMyWinnings,
@@ -152,8 +153,10 @@ async function join(a: ActivityView) {
   try {
     const updated = await participate(props.client, a.id)
     activities.value = activities.value.map((x) => (x.id === updated.id ? updated : x))
+    void refreshUserPoints(true)
   } catch (e) {
     error.value = (e as Error).message
+    if (error.value.includes('积分不足')) { a.eligible = false; a.eligible_reason = '积分不足' }
   } finally {
     joiningId.value = null
   }
@@ -308,6 +311,7 @@ onBeforeUnmount(() => {
                         <span v-if="a.won.note" class="text-primary-600 dark:text-primary-300">（{{ a.won.note }}）</span>
                       </p>
                     </template>
+                    <p v-else-if="a.won.prize_type === 'item'" class="text-sm text-primary-800 dark:text-primary-200">{{ a.won.prize_name }} ×{{ a.won.value }} · {{ a.won.fulfillment === 'done' ? '已放入我的道具' : '等待发放' }}</p>
                     <template v-else>
                       <p class="text-sm text-primary-800 dark:text-primary-200">兑换码</p>
                       <code class="mt-1 inline-block rounded-lg bg-white px-3 py-1.5 font-mono text-base font-semibold text-gray-900 dark:bg-dark-900 dark:text-primary-300">
@@ -383,9 +387,9 @@ onBeforeUnmount(() => {
                     </span>
                     <div class="min-w-0 flex-1">
                       <p class="text-sm font-medium text-gray-900 dark:text-gray-100">{{ p.name }}</p>
-                      <p class="text-xs text-gray-500 dark:text-dark-400">{{ p.prize_type === 'balance' ? '余额' : '兑换码' }} · {{ p.granted_count }}/{{ p.stock }} 已送出</p>
+                      <p class="text-xs text-gray-500 dark:text-dark-400">{{ p.prize_type === 'balance' ? '余额' : p.prize_type === 'item' ? '道具' : '兑换码' }} · {{ p.granted_count }}/{{ p.stock }} 已送出</p>
                     </div>
-                    <span class="font-mono text-lg font-bold text-primary-600 dark:text-primary-400">{{ formatValue(p.value) }}</span>
+                    <span class="font-mono text-lg font-bold text-primary-600 dark:text-primary-400">{{ p.prize_type === 'item' ? '×' : '' }}{{ formatValue(p.value) }}</span>
                   </div>
                 </div>
               </section>
@@ -395,6 +399,7 @@ onBeforeUnmount(() => {
                 <button v-if="a.phase === 'joining' && !a.joined && a.eligible" class="btn btn-primary w-full !py-4 !text-base" :disabled="joiningId === a.id" @click="join(a)">
                   {{ joiningId === a.id ? '提交中…' : '立即参与抽奖' }}
                 </button>
+                <button v-else-if="a.phase === 'joining' && !a.joined && a.eligible_reason === '积分不足'" type="button" class="btn btn-primary w-full !py-4 !text-base" disabled data-testid="lottery-insufficient-points">积分不足</button>
                 <p v-else-if="a.won" class="flex items-center justify-center gap-2 py-1 text-sm font-medium text-primary-600 dark:text-primary-400">
                   🎉 恭喜中奖：{{ a.won.prize_name }}（详情见「我的中奖记录」）
                 </p>
@@ -455,7 +460,7 @@ onBeforeUnmount(() => {
                 </em>
               </div>
               <p class="mt-1 text-sm text-gray-500 dark:text-dark-400">
-                {{ w.prize_name }} · +{{ formatValue(w.value) }} {{ w.prize_type === 'balance' ? '余额' : '兑换码' }}
+                {{ w.prize_name }} · +{{ formatValue(w.value) }} {{ w.prize_type === 'balance' ? '余额' : w.prize_type === 'item' ? '件道具' : '兑换码' }}
                 <span v-if="w.created_at" class="ml-2 text-xs text-gray-400 dark:text-dark-500">{{ fmtDate(w.created_at) }}</span>
               </p>
               <p v-if="w.prize_type === 'balance' && w.note" class="mt-1 text-xs text-gray-400 dark:text-dark-500">
