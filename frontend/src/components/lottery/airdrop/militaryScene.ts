@@ -10,7 +10,8 @@ import type { AirdropPhase } from './effects'
 import { addMilitaryEnvironment } from './militaryEnvironment'
 import { loadMilitaryMaterials } from './militaryMaterials'
 import { createMilitaryFocus } from './militaryFocus'
-import { canopyPoint, CLOTH_COLS, CLOTH_ROWS, createLandingCloth, createLooseRope, flutterCloth, LANDING_SECONDS, type ClothGrab } from './landingPhysics'
+import { canopyPoint, CLOTH_COLS, CLOTH_ROWS, createLandingCloth, createLooseRope, LANDING_SECONDS, type ClothGrab } from './landingPhysics'
+import { paintLidArtwork } from './lidArtwork'
 import { offscreenDropHeight, setAirdropCamera } from './militaryFraming'
 
 const clamp = (v: number) => Math.min(1, Math.max(0, v))
@@ -150,19 +151,18 @@ export async function createMilitaryScene(host: HTMLElement, lidImageUrl?: strin
   const lid = new Group(); lid.position.set(0, 1.5, -0.87); box.add(lid)
   block(lid, 2.28, 0.1, 1.85, metal, 0, 0, 0.87)
   block(lid, 2.08, 0.06, 1.64, interior, 0, -0.07, 0.87)
+  const lidCanvas = document.createElement('canvas'); lidCanvas.width = 1024; lidCanvas.height = 768
+  const lidContext = lidCanvas.getContext('2d')!
+  paintLidArtwork(lidContext)
   if (lidImageUrl) {
     try {
       const source = await new TextureLoader().loadAsync(lidImageUrl)
-      const canvas = document.createElement('canvas'); canvas.width = 1024; canvas.height = 768
-      const ctx = canvas.getContext('2d')!, image = source.image as HTMLImageElement
-      ctx.fillStyle = '#333b28'; ctx.fillRect(0, 0, canvas.width, canvas.height)
-      const scale = Math.min(canvas.width / image.width, canvas.height / image.height)
-      ctx.drawImage(image, (canvas.width - image.width * scale) / 2, (canvas.height - image.height * scale) / 2, image.width * scale, image.height * scale)
-      const map = new CanvasTexture(canvas); map.colorSpace = SRGBColorSpace; textures.push(map); source.dispose()
-      const picture = new Mesh(new PlaneGeometry(1.98, 1.48), material(0xffffff, 0.9, 0, map))
-      picture.rotation.x = Math.PI / 2; picture.position.set(0, -0.106, 0.87); lid.add(picture)
-    } catch { /* Leave the original liner visible if a stored image cannot be loaded. */ }
+      try { paintLidArtwork(lidContext, source.image as HTMLImageElement) } finally { source.dispose() }
+    } catch { paintLidArtwork(lidContext) }
   }
+  const lidMap = new CanvasTexture(lidCanvas); lidMap.colorSpace = SRGBColorSpace; textures.push(lidMap)
+  const picture = new Mesh(new PlaneGeometry(1.98, 1.48), material(0xffffff, 0.9, 0, lidMap))
+  picture.rotation.x = Math.PI / 2; picture.position.set(0, -0.106, 0.87); lid.add(picture)
   // Blue tarp: folded mesh that drapes over the actual box edges.
   const tarpGeom = new PlaneGeometry(2.5, 2.04, 30, 26)
   tarpGeom.rotateX(-Math.PI / 2)
@@ -242,11 +242,12 @@ export async function createMilitaryScene(host: HTMLElement, lidImageUrl?: strin
     dragPlane.setFromNormalAndCoplanarPoint(camera.getWorldDirection(new Vector3()), hit.point)
     return true
   }
-  function updateCloth(elapsed: number, airborne: boolean, windTime: number, delta: number) {
+  function updateCloth(elapsed: number, airborne: boolean, delta: number) {
     const attr = canopyGeom.getAttribute('position')
     if (!airborne && cloth) {
       const rest = phase === 'landing' ? cloth.advanceTo(elapsed) : cloth.simulate(delta, lid.rotation.x, grab)
-      flutterCloth(rest, windTime, attr.array as Float32Array, lid.rotation.x)
+      const positions = attr.array as Float32Array
+      positions.set(rest)
     }
     else for (let j = 0; j <= rows; j++) for (let i = 0; i <= cols; i++) {
       const p = canopyPoint(i / cols, j / rows); attr.setXYZ(j * (cols + 1) + i, p.x, p.y, p.z)
@@ -300,8 +301,8 @@ export async function createMilitaryScene(host: HTMLElement, lidImageUrl?: strin
       beacon.material.emissiveIntensity = on ? (reduced ? 0.7 : 3.5) : 0.03
       beacon.light.intensity = on ? (reduced ? 0.15 : 1.1) : 0
     })
-    updateCloth(landingTime, phase === 'airborne', reduced ? 0 : now / 1000, delta)
-    if (phase !== 'airborne' && phase !== 'landing') ropeElapsed += delta
+    updateCloth(landingTime, phase === 'airborne', delta)
+    if (phase !== 'airborne' && phase !== 'landing' && !cloth?.sleeping) ropeElapsed += delta
     box.updateMatrixWorld(true); canopy.updateMatrixWorld(true)
     ropes.forEach((rope, k) => {
       rope.visible = true
@@ -316,10 +317,6 @@ export async function createMilitaryScene(host: HTMLElement, lidImageUrl?: strin
         const rest = looseRopes[k]!.advanceTo(phase === 'landing' ? landingTime : LANDING_SECONDS + ropeElapsed, upper, lower), positions = p.array as Float32Array
         positions.set(rest)
         p.setXYZ(0, upper.x, upper.y, upper.z)
-        for (let i = 1; i < 12; i++) {
-          const flutter = reduced ? 0 : Math.sin(now / 700 + k + i / 3) * Math.sin(i / 12 * Math.PI) * 0.01
-          p.setXYZ(i, rest[i * 3]! + flutter, rest[i * 3 + 1]!, rest[i * 3 + 2]! + flutter * 0.4)
-        }
       }
       else for (let i = 0; i <= 12; i++) { const v = upper.clone().lerp(lower, i / 12); p.setXYZ(i, v.x, v.y, v.z) }
       p.needsUpdate = true; rope.geometry.computeBoundingSphere()

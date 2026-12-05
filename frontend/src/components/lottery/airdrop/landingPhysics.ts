@@ -31,19 +31,6 @@ export function collideLid(p: Float32Array, i: number, angle: number) {
   p[i + 2] = -0.87 + s * 0.17 + c * localZ
 }
 
-export function flutterCloth(rest: Float32Array, seconds: number, output: Float32Array, lidAngle = 0) {
-  output.set(rest)
-  for (let i = 0; i < rest.length; i += 3) {
-    const x = rest[i]!, z = rest[i + 2]!
-    const loose = Math.min(1, Math.max(0, Math.max(Math.abs(x) / 1.28, Math.abs(z) / 1.04) - 1) * 2.5)
-    const wave = Math.sin(seconds * 2.1 + x * 2 + z * 2.8)
-    output[i] += loose * wave * 0.018
-    output[i + 1] += loose * (wave * 0.018 + Math.sin(seconds * 3.3 + z * 4) * 0.007)
-    output[i + 2] += loose * wave * 0.012
-    collideLid(output, i, lidAngle)
-  }
-}
-
 export function createLandingCloth(rotation = 0) {
   const positions = new Float32Array((CLOTH_COLS + 1) * (CLOTH_ROWS + 1) * 3)
   const links: { a: number; b: number; length: number }[] = []
@@ -69,6 +56,7 @@ export function createLandingCloth(rotation = 0) {
   }
   let time = 0
   let dynamic = false, targetTime = LANDING_SECONDS, lidAngle = 0, nextLidAngle = 0
+  let settling = 0, sleeping = true
   let grab: ClothGrab | undefined
   function advanceTo(seconds: number) {
     const end = dynamic ? Math.max(time, seconds) : Math.min(LANDING_SECONDS, Math.max(0, seconds))
@@ -92,7 +80,8 @@ export function createLandingCloth(rotation = 0) {
         }
         for (let axis = 0; axis < 3; axis++) {
           const k = i + axis, value = positions[k]!
-          positions[k] = value + (value - previous[k]!) * (axis === 1 ? 0.992 : 0.975)
+          const damping = dynamic ? 0.82 : axis === 1 ? 0.992 : 0.975
+          positions[k] = value + (value - previous[k]!) * damping
           previous[k] = value
         }
         positions[i] += 0.22 * STEP * STEP * Math.exp(-time)
@@ -124,11 +113,16 @@ export function createLandingCloth(rotation = 0) {
     return positions
   }
   function simulate(seconds: number, angle = 0, held?: ClothGrab) {
-    if (!dynamic) { advanceTo(LANDING_SECONDS); dynamic = true }
-    targetTime += Math.max(0, Math.min(0.1, seconds)); nextLidAngle = angle; grab = held
+    if (!dynamic) { advanceTo(LANDING_SECONDS); previous.set(positions); dynamic = true }
+    const delta = Math.max(0, Math.min(0.1, seconds))
+    if (held || Math.abs(angle - nextLidAngle) > 0.00001) settling = 1.2
+    else settling = Math.max(0, settling - delta)
+    sleeping = !held && settling === 0
+    if (sleeping) { previous.set(positions); return positions }
+    targetTime += delta; nextLidAngle = angle; grab = held
     return advanceTo(targetTime)
   }
-  return { positions, advanceTo, simulate }
+  return { positions, advanceTo, simulate, get sleeping() { return sleeping } }
 }
 
 export function createLooseRope(upper: { x: number; y: number; z: number }, lower: { x: number; y: number; z: number }) {

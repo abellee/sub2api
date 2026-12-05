@@ -8,7 +8,7 @@ export function setAirdropCamera(camera: PerspectiveCamera, fit: number, progres
   const retreat = smooth((progress - 0.2) / 0.4), approach = smooth((settle - 0.18) / 0.72)
   const walking = progress > 0.2 && progress < 0.6 ? Math.sin((progress - 0.2) / 0.4 * Math.PI) : Math.sin(approach * Math.PI)
   const bob = Math.sin((progress * 6 + settle * 3.2) * 12) * walking * 0.018
-  camera.position.set(1.8 * approach * fit, 1.65 + 0.55 * approach + bob + open * 0.08, (0.8 + 5.6 * retreat - 1.6 * approach + open) * fit)
+  camera.position.set(1.8 * approach * fit, 1.65 + 1.2 * approach + bob + open * 0.08, (0.8 + 5.6 * retreat - 1.6 * approach + open) * fit)
   const head = smooth(progress / 0.2)
   camera.lookAt(0, (4.3 * (1 - head) + Math.max(1.05, height + 0.8) * head) * (1 - open) + 1.6 * open, -6 * (1 - head))
   camera.zoom = 1

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { canopyPoint, CLOTH_COLS, CLOTH_ROWS, createLandingCloth, createLooseRope, flutterCloth, LANDING_SECONDS } from '../airdrop/landingPhysics'
+import { canopyPoint, CLOTH_COLS, CLOTH_ROWS, createLandingCloth, createLooseRope, LANDING_SECONDS } from '../airdrop/landingPhysics'
 import { PerspectiveCamera, Vector3 } from 'three'
 import { offscreenDropHeight, setAirdropCamera } from '../airdrop/militaryFraming'
 import { resolveAirdropEffect } from '../airdrop/effects'
@@ -61,7 +61,7 @@ it('looks upward, retreats, then approaches a higher and more distant front quar
   setAirdropCamera(camera, 1, 1, 1, 0, 0); expect(camera.getWorldDirection(new Vector3()).y).toBeLessThan(0)
   expect(camera.position.z).toBeLessThan(waiting - 1)
   expect(camera.position.z).toBeGreaterThan(4.5)
-  expect(camera.position.y).toBeCloseTo(2.2)
+  expect(camera.position.y).toBeCloseTo(2.85)
   expect(Math.abs(camera.position.x / camera.position.z)).toBeGreaterThan(0.2)
   expect(Math.abs(camera.position.x / camera.position.z)).toBeLessThan(0.5)
 })
@@ -88,13 +88,15 @@ it('carries fabric with the opening lid and then lets it slide under gravity', (
   for (let i = 1; i < cloth.positions.length; i += 3) { expect(cloth.positions[i]).toBeGreaterThanOrEqual(0); meanHeight += cloth.positions[i]! }
   expect(meanHeight / (cloth.positions.length / 3)).toBeLessThan(peak - 0.3)
 })
-it('flutters only loose cloth while preserving its resting shape and collisions', () => {
-  const rest = new Float32Array([0, 1.67, 0, 1.8, 0.01, 0]), copy = rest.slice()
-  const first = new Float32Array(rest.length), next = new Float32Array(rest.length)
-  flutterCloth(rest, 1, first); flutterCloth(rest, 2, next)
-  expect(rest).toEqual(copy)
-  expect([...first.slice(0, 3)]).toEqual([...rest.slice(0, 3)])
-  expect(first).not.toEqual(next)
-  expect(first[4]).toBeGreaterThanOrEqual(0)
-  expect(Math.abs(first[3]! - rest[3]!)).toBeLessThan(0.025)
+it('keeps the landed canopy exactly still until dragged or opened and rests again after release', () => {
+  const cloth = createLandingCloth(), landed = cloth.advanceTo(LANDING_SECONDS).slice()
+  for (let frame = 0; frame < 600; frame++) cloth.simulate(1 / 60)
+  expect(cloth.positions).toEqual(landed); expect(cloth.sleeping).toBe(true)
+  const index = CLOTH_ROWS * (CLOTH_COLS + 1), start = index * 3
+  cloth.simulate(0.1, 0, { index, x: landed[start]!, y: landed[start + 1]! + 0.5, z: landed[start + 2]! })
+  expect(cloth.sleeping).toBe(false)
+  for (let frame = 0; frame < 180; frame++) cloth.simulate(1 / 60)
+  const resting = cloth.positions.slice(); expect(cloth.sleeping).toBe(true)
+  for (let frame = 0; frame < 600; frame++) cloth.simulate(1 / 60)
+  expect(cloth.positions).toEqual(resting)
 })

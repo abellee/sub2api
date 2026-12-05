@@ -15,7 +15,7 @@ beforeEach(() => {
 })
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
 function tick(now: number) { time = now; const next = pending; pending = undefined; next?.(time) }
-it('enters from outside the viewport, switches on contact, keeps a breeze, and disposes on removal', async () => {
+it('enters from outside the viewport, switches on contact, and disposes on removal', async () => {
   const scene = { canvas: document.createElement('canvas'), render: vi.fn(), setPhase: vi.fn(), setFlightProgress: vi.fn(), setDropHeight: vi.fn(), getEntryHeight: vi.fn(() => 8), resize: vi.fn(), dispose: vi.fn() }
   mock.create.mockReturnValue(scene)
   const wrapper = mount(MilitaryAirdrop); await flushPromises()
