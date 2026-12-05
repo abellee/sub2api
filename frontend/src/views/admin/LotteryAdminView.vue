@@ -3,13 +3,14 @@
  * 抽奖管理页（并入 Sub2API，管理员）：挂 LotteryAdminPanel。
  */
 import { ref } from 'vue'
+import { useRoute } from 'vue-router'
 import AirdropAdminPanel from '@/components/lottery/AirdropAdminPanel.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import LotteryAdminPanel from '@/components/lottery/LotteryAdminPanel.vue'
 import { createDefaultLotteryClient } from '@/api/lotteryClient'
 
 const client = createDefaultLotteryClient()
-const tab = ref<'lottery' | 'airdrop'>('lottery')
+const tab = ref<'lottery' | 'airdrop'>(useRoute().query.tab === 'airdrop' ? 'airdrop' : 'lottery')
 </script>
 
 <template>

@@ -13,6 +13,7 @@ type AirdropNotification struct {
 	Run     AirdropRun
 	Stage   string
 	Channel string
+	UserIDs []int64
 }
 
 func (s *Store) DueAirdropNotifications(ctx context.Context, now time.Time) ([]AirdropNotification, error) {
@@ -33,13 +34,23 @@ func (s *Store) DueAirdropNotifications(ctx context.Context, now time.Time) ([]A
 			return nil, err
 		}
 		r.Name = c.Name
+		var userIDs []int64
+		if c.Audience == "users" {
+			userIDs = append([]int64{}, c.UserIDs...)
+		}
 		// A short run may start and end between checks; retain both events.
 		for _, ch := range c.NotifyStart {
-			out = append(out, AirdropNotification{Run: r, Stage: "started", Channel: ch})
+			if c.Audience == "users" && ch == "group" {
+				continue
+			}
+			out = append(out, AirdropNotification{Run: r, Stage: "started", Channel: ch, UserIDs: userIDs})
 		}
 		if !now.Before(r.EndsAt) {
 			for _, ch := range c.NotifyEnd {
-				out = append(out, AirdropNotification{Run: r, Stage: "ended", Channel: ch})
+				if c.Audience == "users" && ch == "group" {
+					continue
+				}
+				out = append(out, AirdropNotification{Run: r, Stage: "ended", Channel: ch, UserIDs: userIDs})
 			}
 		}
 	}

@@ -4,10 +4,43 @@ import (
 	"context"
 	"fmt"
 	"github.com/stretchr/testify/require"
+	"lotteryd/internal/lottery"
 	"net/http"
 	"testing"
 	"time"
 )
+
+func TestTargetedAirdropCannotLeakThroughHTTPWebSocketOrClaim(t *testing.T) {
+	e := newTestEnv(t)
+	defer e.srv.Close()
+	ctx := context.Background()
+	item, err := e.app.Store.UpsertItem("private-airdrop", "Resource", "", "grant_points", `{"points":1}`)
+	require.NoError(t, err)
+	c, err := e.app.Store.SaveAirdrop(ctx, lottery.AirdropConfig{Name: "Private supply", Enabled: true, Audience: "users", UserIDs: []int64{999}, Mode: "once", Date: time.Now().In(lottery.Beijing()).Format("2006-01-02"), StartTime: "00:00", EndTime: "23:59", StaySeconds: 60, Prizes: []lottery.AirdropPrize{{ItemID: item, Quantity: 1, Probability: 1000000}}})
+	require.NoError(t, err)
+	require.NoError(t, e.app.Store.SyncAirdrops(ctx, time.Now()))
+	tx, err := e.app.Store.Begin()
+	require.NoError(t, err)
+	var runID int64
+	require.NoError(t, tx.QueryRow(`UPDATE airdrop_runs SET starts_at=clock_timestamp()-INTERVAL '1 second',ends_at=clock_timestamp()+INTERVAL '1 minute' WHERE config_id=$1 RETURNING id`, c.ID).Scan(&runID))
+	require.NoError(t, tx.Commit())
+	token := signJWT(e.secret, 2, "user")
+	list := mustJSON(t, e.req(t, "GET", "/v1/airdrops?user_id=999", token, nil))
+	require.Empty(t, list["airdrops"])
+	response := e.req(t, "POST", fmt.Sprintf("/v1/airdrops/%d/claim?user_id=999", runID), token, nil)
+	require.Equal(t, http.StatusConflict, response.StatusCode)
+	response.Body.Close()
+	sv := New(e.app, e.secret, "test")
+	hub := sv.wsHub
+	client := &wsClient{userID: 2, airdropState: "stale", send: make(chan wsOutMessage, 4)}
+	hub.clients[client] = struct{}{}
+	hub.broadcastAirdrops(ctx)
+	require.Len(t, client.send, 1)
+	message := <-client.send
+	require.Equal(t, "airdrop_state", message.Type)
+	require.Empty(t, message.Airdrops)
+	require.NotEqual(t, "[]", hub.airdropGlobalState)
+}
 
 func TestAirdropRoutesAuthorizeConfigurationAndUseServerExpiry(t *testing.T) {
 	e := newTestEnv(t)

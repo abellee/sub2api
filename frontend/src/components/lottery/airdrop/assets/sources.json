@@ -1,0 +1,172 @@
+{
+  "license": "CC0-1.0",
+  "license_url": "https://polyhaven.com/license",
+  "assets": [
+    {
+      "asset": "brown_mud_02",
+      "channel": "Diffuse",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/brown_mud_02/brown_mud_02_diff_1k.jpg",
+      "md5": "c3842f023e11a08c8cf521c947ce08c8",
+      "file": "brown_mud_02-diffuse.webp",
+      "bytes": 527741,
+      "webp_bytes": 267424
+    },
+    {
+      "asset": "brown_mud_02",
+      "channel": "nor_gl",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/brown_mud_02/brown_mud_02_nor_gl_1k.jpg",
+      "md5": "880720109b4fe95652137b2243e41ca4",
+      "file": "brown_mud_02-nor_gl.webp",
+      "bytes": 1397011,
+      "webp_bytes": 682420
+    },
+    {
+      "asset": "brown_mud_02",
+      "channel": "Rough",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/brown_mud_02/brown_mud_02_rough_1k.jpg",
+      "md5": "a9d397c45a366da1c62d78ca72340ab0",
+      "file": "brown_mud_02-rough.webp",
+      "bytes": 422119,
+      "webp_bytes": 223284
+    },
+    {
+      "asset": "grass_path_3",
+      "channel": "Diffuse",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/grass_path_3/grass_path_3_diff_1k.jpg",
+      "md5": "c4a7eb198fdc7773e56abd8b640a98c8",
+      "file": "grass_path_3-diffuse.webp",
+      "bytes": 646551,
+      "webp_bytes": 339308
+    },
+    {
+      "asset": "grass_path_3",
+      "channel": "nor_gl",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/grass_path_3/grass_path_3_nor_gl_1k.jpg",
+      "md5": "f02d1a46aa4da024741e00deac01e7d8",
+      "file": "grass_path_3-nor_gl.webp",
+      "bytes": 829401,
+      "webp_bytes": 420510
+    },
+    {
+      "asset": "grass_path_3",
+      "channel": "Rough",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/grass_path_3/grass_path_3_rough_1k.jpg",
+      "md5": "0dccd70ba83c5d13df7c90e55745ec33",
+      "file": "grass_path_3-rough.webp",
+      "bytes": 589060,
+      "webp_bytes": 372734
+    },
+    {
+      "asset": "denim_fabric",
+      "channel": "nor_gl",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/denim_fabric/denim_fabric_nor_gl_1k.jpg",
+      "md5": "9008fe723671f9cb3e6d0889eab9adb0",
+      "file": "denim_fabric-nor_gl.webp",
+      "bytes": 474669,
+      "webp_bytes": 260362
+    },
+    {
+      "asset": "green_metal_rust",
+      "channel": "nor_gl",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/green_metal_rust/green_metal_rust_nor_gl_1k.jpg",
+      "md5": "a6cefc436aa41f73f15347dcf7a791d0",
+      "file": "green_metal_rust-nor_gl.webp",
+      "bytes": 121379,
+      "webp_bytes": 34782
+    },
+    {
+      "asset": "green_metal_rust",
+      "channel": "Rough",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/green_metal_rust/green_metal_rust_rough_1k.jpg",
+      "md5": "22cb8ebbd84cd90667a2734114fc4732",
+      "file": "green_metal_rust-rough.webp",
+      "bytes": 124360,
+      "webp_bytes": 23966
+    }
+  ],
+  "models": [
+    {
+      "asset": "fir_sapling",
+      "page": "https://polyhaven.com/a/fir_sapling",
+      "source": {
+        "include": {
+          "textures/fir_sapling_twigs_nor_gl_1k.jpg": {
+            "size": 474717,
+            "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/fir_sapling/fir_sapling_twigs_nor_gl_1k.jpg",
+            "md5": "764771b717c54b86fa7d3eadc4a1ada5"
+          },
+          "textures/fir_sapling_branches_diff_1k.jpg": {
+            "size": 776633,
+            "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/fir_sapling/fir_sapling_branches_diff_1k.jpg",
+            "md5": "84f1d40b80a015d65c0ded042a10765b"
+          },
+          "textures/fir_sapling_twigs_diff_1k.jpg": {
+            "size": 252678,
+            "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/fir_sapling/fir_sapling_twigs_diff_1k.jpg",
+            "md5": "cd218269e0b34bd1bdb48a8daf21be67"
+          },
+          "textures/fir_sapling_branches_nor_gl_1k.jpg": {
+            "size": 1137599,
+            "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/fir_sapling/fir_sapling_branches_nor_gl_1k.jpg",
+            "md5": "db70c4595cf207cc04a02b49c195b78d"
+          },
+          "textures/fir_sapling_twigs_arm_1k.jpg": {
+            "size": 300249,
+            "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/fir_sapling/fir_sapling_twigs_arm_1k.jpg",
+            "md5": "cf97b5de863ebad9a48cb187ef3c3e74"
+          },
+          "textures/fir_sapling_branches_arm_1k.jpg": {
+            "size": 793567,
+            "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/fir_sapling/fir_sapling_branches_arm_1k.jpg",
+            "md5": "29a9ff22b8f7f224069b1254db171c05"
+          },
+          "fir_sapling.bin": {
+            "size": 21677180,
+            "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/fir_sapling/fir_sapling.bin",
+            "md5": "b329143a90d95201891afc52daeb9698"
+          }
+        },
+        "size": 10979,
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/fir_sapling/fir_sapling_1k.gltf",
+        "md5": "7b1a5ceae7be69954510b5a5c719b4fb"
+      },
+      "file": "fir-sapling.glb",
+      "sha256": "0D96D691E29CE087CC4026C3F59E3DDBFE89860809A94D2B380FE7A4F8CD2AFF",
+      "processing": "glTF Transform 4.5.1; meshopt geometry compression; WebP textures; 1K maps; simplified geometry"
+    },
+    {
+      "asset": "flower_gazania",
+      "page": "https://polyhaven.com/a/flower_gazania",
+      "source": {
+        "include": {
+          "flower_gazania.bin": {
+            "size": 848136,
+            "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/flower_gazania/flower_gazania.bin",
+            "md5": "2ce0f3360d107e2567f8ff47d8fe0d1d"
+          },
+          "textures/flower_gazania_nor_gl_1k.jpg": {
+            "size": 874324,
+            "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/flower_gazania/flower_gazania_nor_gl_1k.jpg",
+            "md5": "072dc75b84857662454cdcac932e4732"
+          },
+          "textures/flower_gazania_diff_1k.jpg": {
+            "size": 435784,
+            "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/flower_gazania/flower_gazania_diff_1k.jpg",
+            "md5": "617b04076469b00d231225d565f520f4"
+          },
+          "textures/flower_gazania_arm_1k.jpg": {
+            "size": 670914,
+            "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/flower_gazania/flower_gazania_arm_1k.jpg",
+            "md5": "7ccebc1c751aa6a012867583e5380f0c"
+          }
+        },
+        "size": 19686,
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/flower_gazania/flower_gazania_1k.gltf",
+        "md5": "78053547581103a0630049ab073e93bd"
+      },
+      "file": "flower-gazania.glb",
+      "sha256": "0700EB1067B655E7880367685A9B9E3190FD70B48A54026692D09E7EDC7B5B5B",
+      "processing": "glTF Transform 4.5.1; meshopt geometry compression; WebP textures; 1K maps; simplified geometry"
+    }
+  ]
+}

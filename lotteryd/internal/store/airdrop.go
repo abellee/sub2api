@@ -20,10 +20,12 @@ CREATE TABLE IF NOT EXISTS airdrop_push_log(run_id BIGINT NOT NULL REFERENCES ai
 `
 
 type AirdropRun struct {
-	ID       int64     `json:"id"`
-	Name     string    `json:"name"`
-	StartsAt time.Time `json:"starts_at"`
-	EndsAt   time.Time `json:"ends_at"`
+	ID            int64     `json:"id"`
+	Name          string    `json:"name"`
+	Effect        string    `json:"effect,omitempty"`
+	LidImageAsset string    `json:"lid_image_asset,omitempty"`
+	StartsAt      time.Time `json:"starts_at"`
+	EndsAt        time.Time `json:"ends_at"`
 }
 type AirdropClaim struct {
 	RunID    int64  `json:"run_id"`
@@ -58,6 +60,12 @@ func (s *Store) ListAirdrops(ctx context.Context) ([]lottery.AirdropConfig, erro
 func (s *Store) SaveAirdrop(ctx context.Context, c lottery.AirdropConfig) (lottery.AirdropConfig, error) {
 	if err := c.Validate(); err != nil {
 		return c, errors.Join(ErrInvalidShopData, err)
+	}
+	if c.LidImageAsset != "" {
+		asset, err := s.GetPointsAsset(c.LidImageAsset)
+		if err != nil || asset.Kind != "image" {
+			return c, errors.Join(ErrInvalidShopData, errors.New("请上传 PNG 或 JPEG 箱盖图片"))
+		}
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -160,7 +168,8 @@ func (s *Store) SyncAirdrops(ctx context.Context, now time.Time) error {
 	return nil
 }
 func (s *Store) ActiveAirdrops(ctx context.Context, uid int64) ([]AirdropRun, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT r.id,r.snapshot->>'name',r.starts_at,r.ends_at FROM airdrop_runs r JOIN airdrop_configs c ON c.id=r.config_id WHERE NOT c.deleted AND (c.config->>'enabled')::boolean AND r.starts_at<=clock_timestamp() AND r.ends_at>clock_timestamp() AND NOT EXISTS(SELECT 1 FROM airdrop_claims x WHERE x.run_id=r.id AND x.user_id=$1) ORDER BY r.starts_at,r.id`, uid)
+	// uid=0 is only used by the internal scheduler to detect changes across all audiences.
+	rows, err := s.db.QueryContext(ctx, `SELECT r.id,r.snapshot->>'name',COALESCE(r.snapshot->>'effect',''),COALESCE(r.snapshot->>'lid_image_asset',''),r.starts_at,r.ends_at FROM airdrop_runs r JOIN airdrop_configs c ON c.id=r.config_id WHERE NOT c.deleted AND (c.config->>'enabled')::boolean AND r.starts_at<=clock_timestamp() AND r.ends_at>clock_timestamp() AND ($1::bigint=0 OR COALESCE(r.snapshot->>'audience','all') IN ('','all') OR (r.snapshot->>'audience'='users' AND COALESCE(r.snapshot->'user_ids','[]'::jsonb) @> jsonb_build_array($1::bigint))) AND NOT EXISTS(SELECT 1 FROM airdrop_claims x WHERE x.run_id=r.id AND x.user_id=$1) ORDER BY r.starts_at,r.id`, uid)
 	if err != nil {
 		return nil, err
 	}
@@ -168,7 +177,7 @@ func (s *Store) ActiveAirdrops(ctx context.Context, uid int64) ([]AirdropRun, er
 	out := []AirdropRun{}
 	for rows.Next() {
 		var r AirdropRun
-		if err = rows.Scan(&r.ID, &r.Name, &r.StartsAt, &r.EndsAt); err != nil {
+		if err = rows.Scan(&r.ID, &r.Name, &r.Effect, &r.LidImageAsset, &r.StartsAt, &r.EndsAt); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -209,6 +218,9 @@ func (s *Store) ClaimAirdrop(ctx context.Context, uid, runID int64) (AirdropClai
 	}
 	if err = c.Validate(); err != nil {
 		return result, err
+	}
+	if !c.AllowsUser(uid) {
+		return result, ErrNotJoinable
 	}
 	n, err := rand.Int(rand.Reader, big.NewInt(1000000))
 	if err != nil {

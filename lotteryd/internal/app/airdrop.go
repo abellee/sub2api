@@ -26,17 +26,17 @@ func (ap *App) NotifyDueAirdrops(ctx context.Context, now time.Time) error {
 		if !claimed {
 			continue
 		}
-		title, body := "空投已开启", n.Run.Name+" 已开启，进入网站点击空投立即抽奖。"
+		title, body := "TokenFree 资源空投已抵达", n.Run.Name+" 已抵达，进入网站打开补给箱领取资源。"
 		if n.Stage == "ended" {
-			title = "空投已结束"
-			body = n.Run.Name + " 已结束，期待下一次空投。"
+			title = "TokenFree 空投资源已撤离"
+			body = n.Run.Name + " 已撤离，请留意下一次资源补给。"
 		}
 		browser := n.Channel == "browser"
 		var group *push.GroupNotification
 		if n.Channel == "group" {
 			group = &push.GroupNotification{Body: body}
 		}
-		_, e = ap.Push.Notify(ctx, push.Message{Title: title, Body: body, URL: "/dashboard", DedupeKey: fmt.Sprintf("airdrop:%d:%s:%s", n.Run.ID, n.Stage, n.Channel), BrowserNotification: &browser, GroupNotification: group})
+		_, e = ap.Push.Notify(ctx, push.Message{Title: title, Body: body, URL: "/dashboard", DedupeKey: fmt.Sprintf("airdrop:%d:%s:%s", n.Run.ID, n.Stage, n.Channel), UserIDs: n.UserIDs, BrowserNotification: &browser, GroupNotification: group})
 		if markErr := ap.Store.FinishAirdropNotification(ctx, n, e == nil); markErr != nil {
 			failures = append(failures, markErr)
 		}

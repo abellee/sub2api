@@ -6,10 +6,63 @@ import (
 	"lotteryd/internal/lottery"
 	"lotteryd/internal/store"
 	"lotteryd/internal/store/storetest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 )
+
+func TestTargetedAirdropFiltersListsClaimsAndPreservesUploadedImage(t *testing.T) {
+	s := storetest.Open(t)
+	ctx := context.Background()
+	item, err := s.UpsertItem("target-supply", "Resource", "", "grant_points", `{"points":1}`)
+	require.NoError(t, err)
+	assetID := strings.Repeat("a", 64)
+	require.NoError(t, s.SavePointsAsset(store.PointsAsset{ID: assetID, Kind: "image", MIME: "image/png", Data: []byte("test image")}, 2))
+	c := lottery.AirdropConfig{Name: "Target supply", Enabled: true, Effect: "military", Audience: "users", UserIDs: []int64{2}, LidImageAsset: assetID, Mode: "once", Date: time.Now().In(lottery.Beijing()).Format("2006-01-02"), StartTime: "00:00", EndTime: "23:59", StaySeconds: 60, NotifyStart: []string{"browser"}, Prizes: []lottery.AirdropPrize{{ItemID: item, Quantity: 1, Probability: 1000000}}}
+	c, err = s.SaveAirdrop(ctx, c)
+	require.NoError(t, err)
+	require.NoError(t, s.SyncAirdrops(ctx, time.Now()))
+	readRun := func(configID int64) int64 {
+		tx, e := s.Begin()
+		require.NoError(t, e)
+		defer tx.Rollback()
+		var id int64
+		require.NoError(t, tx.QueryRow(`SELECT id FROM airdrop_runs WHERE config_id=$1`, configID).Scan(&id))
+		return id
+	}
+	runID := readRun(c.ID)
+	makeAirdropActive(t, s, runID)
+	list, err := s.ActiveAirdrops(ctx, 2)
+	require.NoError(t, err)
+	require.Len(t, list, 1)
+	require.Equal(t, assetID, list[0].LidImageAsset)
+	c.ID = 0
+	c.UserIDs = []int64{999}
+	c, err = s.SaveAirdrop(ctx, c)
+	require.NoError(t, err)
+	require.NoError(t, s.SyncAirdrops(ctx, time.Now()))
+	otherRun := readRun(c.ID)
+	makeAirdropActive(t, s, otherRun)
+	list, err = s.ActiveAirdrops(ctx, 2)
+	require.NoError(t, err)
+	require.Len(t, list, 1)
+	require.Equal(t, runID, list[0].ID)
+	all, err := s.ActiveAirdrops(ctx, 0)
+	require.NoError(t, err)
+	require.Len(t, all, 2)
+	_, err = s.ClaimAirdrop(ctx, 2, otherRun)
+	require.ErrorIs(t, err, store.ErrNotJoinable)
+	page, err := s.Inventory(ctx, 2, 1, 20)
+	require.NoError(t, err)
+	require.Zero(t, page.TotalQuantity)
+	receipt, err := s.ClaimAirdrop(ctx, 2, runID)
+	require.NoError(t, err)
+	require.True(t, receipt.Won)
+	c.LidImageAsset = strings.Repeat("b", 64)
+	_, err = s.SaveAirdrop(ctx, c)
+	require.Error(t, err)
+}
 
 func testAirdrop(t *testing.T, s *store.Store, probability int) (lottery.AirdropConfig, int64) {
 	t.Helper()
@@ -55,12 +108,26 @@ func TestAirdropPersistsRandomTimeAndStayDurationAcrossReschedules(t *testing.T)
 	require.NoError(t, tx.Rollback())
 	makeAirdropActive(t, s, runID)
 	c.Name = "Updated config"
+	c.Effect = "military"
 	_, err = s.SaveAirdrop(ctx, c)
 	require.NoError(t, err)
 	list, err := s.ActiveAirdrops(ctx, 2)
 	require.NoError(t, err)
 	require.Len(t, list, 1)
 	require.Equal(t, "Drop", list[0].Name)
+	// Active runs retain the visual snapshot; the next run uses the edited effect.
+	require.Empty(t, list[0].Effect)
+	configs, err := s.ListAirdrops(ctx)
+	require.NoError(t, err)
+	require.Equal(t, "military", configs[0].Effect)
+	tx, err = s.Begin()
+	require.NoError(t, err)
+	_, err = tx.Exec(`UPDATE airdrop_runs SET snapshot=jsonb_set(snapshot,'{effect}','"military"') WHERE id=$1`, runID)
+	require.NoError(t, err)
+	require.NoError(t, tx.Commit())
+	list, err = s.ActiveAirdrops(ctx, 2)
+	require.NoError(t, err)
+	require.Equal(t, "military", list[0].Effect)
 	require.NoError(t, s.DeleteAirdrop(ctx, c.ID))
 	list, err = s.ActiveAirdrops(ctx, 2)
 	require.NoError(t, err)

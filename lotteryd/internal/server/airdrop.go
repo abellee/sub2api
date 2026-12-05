@@ -2,8 +2,10 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"lotteryd/internal/lottery"
+	"lotteryd/internal/store"
 	"net/http"
 	"time"
 )
@@ -89,6 +91,10 @@ func (s *Server) handleClaimAirdrop(w http.ResponseWriter, r *http.Request, c *C
 	}
 	result, err := s.App.Store.ClaimAirdrop(r.Context(), c.UserID, id)
 	if err != nil {
+		if errors.Is(err, store.ErrNotJoinable) {
+			fail(w, http.StatusConflict, 409, "本次空投资源暂不可领取")
+			return
+		}
 		mapStoreError(w, err)
 		return
 	}
