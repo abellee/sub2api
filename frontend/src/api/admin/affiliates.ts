@@ -24,6 +24,7 @@ export interface ListAffiliateUsersParams {
 }
 
 export interface ListAffiliateRecordsParams {
+	status?: string
   page?: number
   page_size?: number
   search?: string
@@ -35,6 +36,9 @@ export interface ListAffiliateRecordsParams {
 }
 
 export interface AffiliateInviteRecord {
+	record_id: number
+	status: 'bound' | 'unbound' | 'blocked'
+	reason: string
   inviter_id: number
   inviter_email: string
   inviter_username: string
@@ -195,6 +199,7 @@ export async function batchSetRate(
 
 function recordParams(params: ListAffiliateRecordsParams = {}) {
   return {
+	status: params.status || undefined,
     page: params.page ?? 1,
     page_size: params.page_size ?? 20,
     search: params.search ?? '',

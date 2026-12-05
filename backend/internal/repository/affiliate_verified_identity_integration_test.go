@@ -48,6 +48,10 @@ func TestAffiliateVerifiedIdentityAcrossBrowsers(t *testing.T) {
 			if tc.blocked {
 				require.ErrorIs(t, err, service.ErrAffiliateSameUser)
 				require.False(t, first)
+				records, total, readErr := repo.ListAffiliateInviteRecords(ctx, service.AffiliateRecordFilter{Search: invitee.Email, Status: "blocked", Page: 1, PageSize: 20})
+				require.NoError(t, readErr)
+				require.EqualValues(t, 1, total)
+				require.Equal(t, "shared_identity", records[0].Reason)
 			} else {
 				require.NoError(t, err)
 				require.True(t, first)

@@ -38,6 +38,14 @@ func TestAffiliateIdentityRules(t *testing.T) {
 			if tc.blocked {
 				require.ErrorIs(t, err, service.ErrAffiliateSameUser)
 				require.False(t, first)
+				records, total, readErr := repo.ListAffiliateInviteRecords(ctx, service.AffiliateRecordFilter{Search: invitee.Email, Status: "blocked", Page: 1, PageSize: 20})
+				require.NoError(t, readErr)
+				require.EqualValues(t, 1, total)
+				reason := "same_device"
+				if tc.name == "fingerprint_and_ip" {
+					reason = "fingerprint_ip"
+				}
+				require.Equal(t, reason, records[0].Reason)
 				require.Equal(t, 0, querySingleInt(t, ctx, client, "SELECT COUNT(*) FROM user_affiliates WHERE user_id=$1 AND inviter_id IS NOT NULL", invitee.ID))
 			} else {
 				require.NoError(t, err)
@@ -75,7 +83,7 @@ func TestAffiliateRelationshipLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, first, "rebind must not emit another first invitation reward")
 	require.InDelta(t, 2, querySingleFloat(t, ctx, client, "SELECT aff_quota::double precision FROM user_affiliates WHERE user_id=$1", inviter.ID), 1e-8)
-	records, total, err := repo.ListAffiliateInviteRecords(ctx, service.AffiliateRecordFilter{Search: invitee.Email, Page: 1, PageSize: 20, SortBy: "created_at", SortDesc: true})
+	records, total, err := repo.ListAffiliateInviteRecords(ctx, service.AffiliateRecordFilter{Search: invitee.Email, Page: 1, PageSize: 20, SortBy: "created_at", SortDesc: true, Status: "bound"})
 	require.NoError(t, err)
 	require.EqualValues(t, 1, total)
 	require.Len(t, records, 1)
@@ -101,7 +109,7 @@ func TestAffiliateLegacyRelationshipAutomaticallyUnbound(t *testing.T) {
 	summary, err := repo.EnsureUserAffiliate(ctx, invitee.ID)
 	require.NoError(t, err)
 	require.Nil(t, summary.InviterID)
-	require.Equal(t, 1, querySingleInt(t, ctx, client, "SELECT COUNT(*) FROM user_affiliate_relationship_logs WHERE invitee_id=$1 AND action='unbind' AND reason='same_user'", invitee.ID))
+	require.Equal(t, 1, querySingleInt(t, ctx, client, "SELECT COUNT(*) FROM user_affiliate_relationship_logs WHERE invitee_id=$1 AND action='unbind' AND reason='same_device'", invitee.ID))
 	require.InDelta(t, 2, querySingleFloat(t, ctx, client, "SELECT aff_frozen_quota::double precision FROM user_affiliates WHERE user_id=$1", inviter.ID), 1e-8)
 	_, err = repo.BindInviter(ctx, invitee.ID, inviter.ID)
 	require.ErrorIs(t, err, service.ErrAffiliateSameUser)

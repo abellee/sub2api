@@ -59,9 +59,6 @@ func (s *AffiliateService) AdminBindInviter(ctx context.Context, userID, inviter
 	if userID <= 0 || inviterID <= 0 {
 		return ErrUserNotFound
 	}
-	if userID == inviterID {
-		return ErrAffiliateSameUser
-	}
 	first, err := s.repo.BindInviter(ctx, userID, inviterID)
 	if err != nil {
 		return err

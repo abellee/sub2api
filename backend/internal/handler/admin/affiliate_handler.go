@@ -242,6 +242,11 @@ func (h *AffiliateHandler) WithdrawQuota(c *gin.Context) {
 func (h *AffiliateHandler) ListInviteRecords(c *gin.Context) {
 	page, pageSize := response.ParsePagination(c)
 	filter := parseAffiliateRecordFilter(c, page, pageSize)
+	filter.Status = c.Query("status")
+	if filter.Status != "" && filter.Status != "bound" && filter.Status != "unbound" && filter.Status != "blocked" {
+		response.BadRequest(c, "Invalid invitation status")
+		return
+	}
 	items, total, err := h.affiliateService.AdminListInviteRecords(c.Request.Context(), filter)
 	if err != nil {
 		response.ErrorFrom(c, err)

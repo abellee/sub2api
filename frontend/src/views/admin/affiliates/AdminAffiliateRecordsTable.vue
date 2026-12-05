@@ -7,6 +7,12 @@
             <Icon name="search" size="md" class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
             <input v-model="filters.search" type="text" class="input pl-10" :placeholder="t('admin.affiliates.records.searchPlaceholder')" @input="debounceLoad" />
           </div>
+          <select v-if="props.type === 'invites'" v-model="filters.status" class="input w-full sm:w-40" :aria-label="t('admin.affiliates.relationship.status')" data-test="affiliate-status-filter" @change="reloadFromFirstPage">
+            <option value="">{{ t('admin.affiliates.relationship.allStatuses') }}</option>
+            <option value="bound">{{ t('admin.affiliates.relationship.statuses.bound') }}</option>
+            <option value="unbound">{{ t('admin.affiliates.relationship.statuses.unbound') }}</option>
+            <option value="blocked">{{ t('admin.affiliates.relationship.statuses.blocked') }}</option>
+          </select>
           <input v-model="filters.start_at" type="date" class="input w-full sm:w-44" :title="t('admin.affiliates.records.startAt')" @change="reloadFromFirstPage" />
           <input v-model="filters.end_at" type="date" class="input w-full sm:w-44" :title="t('admin.affiliates.records.endAt')" @change="reloadFromFirstPage" />
           <button class="btn btn-secondary px-2 md:px-3" :disabled="loading" :title="t('common.refresh')" @click="loadRecords">
@@ -122,9 +128,15 @@
             <span class="text-sm text-gray-700 dark:text-gray-300">{{ formatDateTime(row.created_at) }}</span>
           </template>
           <template #cell-actions="{ row }">
-            <button class="btn btn-secondary btn-sm" :disabled="relationshipSaving" data-test="affiliate-unbind-open" @click="unbindTarget = row">
+            <button v-if="row.status === 'bound'" class="btn btn-secondary btn-sm" :disabled="relationshipSaving" data-test="affiliate-unbind-open" @click="unbindTarget = row">
               {{ t('admin.affiliates.relationship.unbind') }}
             </button>
+          </template>
+          <template #cell-status="{ row }">
+            <span :class="['badge whitespace-nowrap', row.status === 'bound' ? 'badge-success' : 'badge-warning']">{{ t(`admin.affiliates.relationship.statuses.${row.status}`) }}</span>
+          </template>
+          <template #cell-reason="{ row }">
+            <span class="text-sm text-gray-600 dark:text-gray-300">{{ relationshipReason(row.reason) }}</span>
           </template>
         </DataTable>
       </template>
@@ -231,7 +243,7 @@ const { t } = useI18n()
 const appStore = useAppStore()
 const loading = ref(false)
 const records = ref<AffiliateRecord[]>([])
-const filters = reactive({ search: '', start_at: '', end_at: '' })
+const filters = reactive({ search: '', start_at: '', end_at: '', status: '' })
 const pagination = reactive({ page: 1, page_size: 20, total: 0 })
 const overviewDialog = ref(false)
 const overviewLoading = ref(false)
@@ -260,6 +272,11 @@ function openBindDialog() {
 function closeBindDialog() { if (!relationshipSaving.value) bindDialog.value = false }
 function closeUnbindDialog() { if (!relationshipSaving.value) unbindTarget.value = null }
 
+function relationshipReason(reason: string) {
+  const known = ['validated', 'legacy', 'admin', 'same_account', 'same_device', 'fingerprint_ip', 'shared_identity', 'same_user']
+  return t(`admin.affiliates.relationship.reasons.${known.includes(reason) ? reason : 'unknown'}`)
+}
+
 async function bindRelationship() {
   if (relationshipSaving.value) return
   const inviter = Number(bindInviterID.value)
@@ -273,6 +290,7 @@ async function bindRelationship() {
     await loadRecords()
   } catch (error) {
     appStore.showError(extractI18nErrorMessage(error, t, 'admin.affiliates.errors', t('common.error')))
+    await loadRecords()
   } finally { relationshipSaving.value = false }
 }
 
@@ -297,8 +315,10 @@ const columns = computed<Column[]>(() => {
       { key: 'inviter', label: t('admin.affiliates.records.inviter'), sortable: true },
       { key: 'invitee', label: t('admin.affiliates.records.invitee'), sortable: true },
       { key: 'aff_code', label: t('admin.affiliates.records.affCode'), sortable: true },
+      { key: 'status', label: t('admin.affiliates.relationship.status'), sortable: true },
+      { key: 'reason', label: t('admin.affiliates.relationship.reason') },
       { key: 'total_rebate', label: t('admin.affiliates.records.totalRebate'), sortable: true },
-      { key: 'created_at', label: t('admin.affiliates.records.invitedAt'), sortable: true },
+      { key: 'created_at', label: t('admin.affiliates.relationship.recordedAt'), sortable: true },
       { key: 'actions', label: t('common.actions') },
     ]
   }
@@ -361,6 +381,7 @@ function buildParams(): ListAffiliateRecordsParams {
     page: pagination.page,
     page_size: pagination.page_size,
     search: filters.search.trim() || undefined,
+    status: props.type === 'invites' ? filters.status || undefined : undefined,
     start_at: filters.start_at || undefined,
     end_at: filters.end_at || undefined,
     sort_by: sortState.sort_by,

@@ -144,6 +144,7 @@ type AffiliateAdminEntry struct {
 
 type AffiliateRecordFilter struct {
 	Search   string
+	Status   string
 	Page     int
 	PageSize int
 	StartAt  *time.Time
@@ -153,6 +154,9 @@ type AffiliateRecordFilter struct {
 }
 
 type AffiliateInviteRecord struct {
+	RecordID        int64     `json:"record_id"`
+	Status          string    `json:"status"`
+	Reason          string    `json:"reason"`
 	InviterID       int64     `json:"inviter_id"`
 	InviterEmail    string    `json:"inviter_email"`
 	InviterUsername string    `json:"inviter_username"`
@@ -329,7 +333,7 @@ func (s *AffiliateService) BindInviterByCode(ctx context.Context, userID int64, 
 		}
 		return err
 	}
-	if inviterSummary == nil || inviterSummary.UserID <= 0 || inviterSummary.UserID == userID {
+	if inviterSummary == nil || inviterSummary.UserID <= 0 {
 		return ErrAffiliateCodeInvalid
 	}
 

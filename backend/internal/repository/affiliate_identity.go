@@ -8,22 +8,27 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/service"
 )
 
-const affiliateIdentityMatchSQL = `
-    SELECT 1 WHERE EXISTS (
+const affiliateIdentityReasonSQL = `CASE
+    WHEN %[1]s = %[2]s THEN 'same_account'
+    WHEN EXISTS (
         SELECT 1 FROM user_affiliate_identities a
         JOIN user_affiliate_identities b ON b.user_id = %[1]s
-        WHERE a.user_id = %[2]s AND (
-            (a.device_hash = b.device_hash AND a.device_hash <> ''
-                AND a.last_seen_at > NOW() - INTERVAL '180 days' AND b.last_seen_at > NOW() - INTERVAL '180 days')
-            OR (a.fingerprint_hash <> '' AND a.ip_hash <> ''
-                AND a.fingerprint_hash = b.fingerprint_hash AND a.ip_hash = b.ip_hash
-                AND a.last_seen_at > NOW() - INTERVAL '30 days' AND b.last_seen_at > NOW() - INTERVAL '30 days')
-        )
-    ) OR EXISTS (
+        WHERE a.user_id = %[2]s AND a.device_hash = b.device_hash AND a.device_hash <> ''
+            AND a.last_seen_at > NOW() - INTERVAL '180 days' AND b.last_seen_at > NOW() - INTERVAL '180 days'
+    ) THEN 'same_device'
+    WHEN EXISTS (
+        SELECT 1 FROM user_affiliate_identities a
+        JOIN user_affiliate_identities b ON b.user_id = %[1]s
+        WHERE a.user_id = %[2]s AND a.fingerprint_hash <> '' AND a.ip_hash <> ''
+            AND a.fingerprint_hash = b.fingerprint_hash AND a.ip_hash = b.ip_hash
+            AND a.last_seen_at > NOW() - INTERVAL '30 days' AND b.last_seen_at > NOW() - INTERVAL '30 days'
+    ) THEN 'fingerprint_ip'
+    WHEN EXISTS (
         SELECT 1 FROM user_affiliate_verified_identities a
         JOIN user_affiliate_verified_identities b ON b.identity_hash = a.identity_hash AND b.user_id = %[1]s
         WHERE a.user_id = %[2]s
-    )`
+    ) THEN 'shared_identity'
+    ELSE '' END`
 
 // Serialize relationship changes and identity checks, including concurrent registrations.
 func lockAffiliateRelationships(ctx context.Context, client *dbent.Client) error {
@@ -31,23 +36,20 @@ func lockAffiliateRelationships(ctx context.Context, client *dbent.Client) error
 	return err
 }
 
-func affiliateSameUser(ctx context.Context, client *dbent.Client, userID, inviterID int64) (bool, error) {
-	if userID == inviterID {
-		return true, nil
-	}
-	rows, err := client.QueryContext(ctx, "SELECT EXISTS ("+fmt.Sprintf(affiliateIdentityMatchSQL, "$2", "$1")+")", userID, inviterID)
+func affiliateSameUserReason(ctx context.Context, client *dbent.Client, userID, inviterID int64) (string, error) {
+	rows, err := client.QueryContext(ctx, "SELECT "+fmt.Sprintf(affiliateIdentityReasonSQL, "$2::bigint", "$1::bigint"), userID, inviterID)
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	defer rows.Close()
 	if !rows.Next() {
-		return false, fmt.Errorf("read affiliate identity match: %v", rows.Err())
+		return "", fmt.Errorf("read affiliate identity match: %v", rows.Err())
 	}
-	var matched bool
-	if err := rows.Scan(&matched); err != nil {
-		return false, err
+	var reason string
+	if err := rows.Scan(&reason); err != nil {
+		return "", err
 	}
-	return matched, rows.Err()
+	return reason, rows.Err()
 }
 
 func (r *affiliateRepository) RecordAffiliateIdentity(ctx context.Context, userID int64, identity service.AffiliateIdentity) error {
@@ -68,16 +70,21 @@ func (r *affiliateRepository) RecordAffiliateIdentity(ctx context.Context, userI
 		if _, err := client.ExecContext(ctx, `DELETE FROM user_affiliate_identities WHERE user_id = $1 AND last_seen_at < NOW() - INTERVAL '180 days'`, userID); err != nil {
 			return err
 		}
-		rows, err := client.QueryContext(ctx, `SELECT user_id, inviter_id FROM user_affiliates
-            WHERE inviter_id IS NOT NULL AND (user_id = $1 OR inviter_id = $1) AND (user_id = inviter_id OR EXISTS (
-            `+fmt.Sprintf(affiliateIdentityMatchSQL, "user_affiliates.inviter_id", "user_affiliates.user_id")+`)) ORDER BY user_id`, userID)
+		rows, err := client.QueryContext(ctx, `SELECT user_id, inviter_id, reason FROM (
+            SELECT user_id, inviter_id, `+fmt.Sprintf(affiliateIdentityReasonSQL, "ua.inviter_id", "ua.user_id")+` AS reason
+            FROM user_affiliates ua WHERE inviter_id IS NOT NULL AND (user_id = $1 OR inviter_id = $1)
+        ) matches WHERE reason <> '' ORDER BY user_id`, userID)
 		if err != nil {
 			return err
 		}
-		var pairs [][2]int64
+		type matchedPair struct {
+			inviteeID, inviterID int64
+			reason               string
+		}
+		var pairs []matchedPair
 		for rows.Next() {
-			var pair [2]int64
-			if err := rows.Scan(&pair[0], &pair[1]); err != nil {
+			var pair matchedPair
+			if err := rows.Scan(&pair.inviteeID, &pair.inviterID, &pair.reason); err != nil {
 				rows.Close()
 				return err
 			}
@@ -92,7 +99,7 @@ func (r *affiliateRepository) RecordAffiliateIdentity(ctx context.Context, userI
 			return closeErr
 		}
 		for _, pair := range pairs {
-			if err := unbindAffiliate(ctx, client, pair[0], pair[1], "same_user"); err != nil {
+			if err := unbindAffiliate(ctx, client, pair.inviteeID, pair.inviterID, pair.reason); err != nil {
 				return err
 			}
 		}
@@ -134,16 +141,21 @@ func unbindAffiliate(ctx context.Context, client *dbent.Client, userID, inviterI
 // The boolean reports first-ever binding, so re-establishing a relationship cannot grant another signup reward.
 func (r *affiliateRepository) bindInviterGuarded(ctx context.Context, userID, inviterID int64) (bool, error) {
 	var first bool
+	var denied error
 	err := r.withTx(ctx, func(ctx context.Context, client *dbent.Client) error {
 		if err := lockAffiliateRelationships(ctx, client); err != nil {
 			return err
 		}
-		same, err := affiliateSameUser(ctx, client, userID, inviterID)
+		reason, err := affiliateSameUserReason(ctx, client, userID, inviterID)
 		if err != nil {
 			return err
 		}
-		if same {
-			return service.ErrAffiliateSameUser
+		if reason != "" {
+			// Commit the rejection record before returning a business error.
+			_, err := client.ExecContext(ctx, `INSERT INTO user_affiliate_relationship_logs (invitee_id,inviter_id,action,reason)
+                VALUES ($1,$2,'blocked',$3)`, userID, inviterID, reason)
+			denied = service.ErrAffiliateSameUser
+			return err
 		}
 		rows, err := client.QueryContext(ctx, `SELECT COUNT(*) FROM users WHERE id IN ($1,$2) AND status = 'active' AND deleted_at IS NULL`, userID, inviterID)
 		if err != nil {
@@ -219,7 +231,10 @@ func (r *affiliateRepository) bindInviterGuarded(ctx context.Context, userID, in
             VALUES ($1,$2,'bind','validated')`, userID, inviterID)
 		return err
 	})
-	return first, err
+	if err != nil {
+		return false, err
+	}
+	return first, denied
 }
 
 // Recheck inside the same transaction as the money write; unbinding cannot race a rebate.
@@ -243,12 +258,12 @@ func validateAffiliateAccrual(ctx context.Context, client *dbent.Client, userID,
 	if err != nil || !valid {
 		return false, err
 	}
-	same, err := affiliateSameUser(ctx, client, userID, inviterID)
+	reason, err := affiliateSameUserReason(ctx, client, userID, inviterID)
 	if err != nil {
 		return false, err
 	}
-	if same {
-		return false, unbindAffiliate(ctx, client, userID, inviterID, "same_user")
+	if reason != "" {
+		return false, unbindAffiliate(ctx, client, userID, inviterID, reason)
 	}
 	return true, nil
 }
