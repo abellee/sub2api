@@ -168,13 +168,13 @@ type codexSeedDuplicateRepo struct {
 	*upstreamBillingProbeAccountRepo
 }
 
-func (r *codexSeedDuplicateRepo) CreateWithAccountGroups(ctx context.Context, account *Account, _ []AccountGroup) error {
+func (r *codexSeedDuplicateRepo) CreateWithAccountGroups(ctx context.Context, sourceID int64, account *Account, _ []AccountGroup) error {
 	return r.Create(ctx, account)
 }
 
-func (r *codexSeedDuplicateRepo) CreateManyWithAccountGroups(ctx context.Context, accounts []*Account) error {
+func (r *codexSeedDuplicateRepo) CreateManyWithAccountGroups(ctx context.Context, sourceID int64, accounts []*Account) error {
 	for _, account := range accounts {
-		if err := r.CreateWithAccountGroups(ctx, account, account.AccountGroups); err != nil {
+		if err := r.CreateWithAccountGroups(ctx, sourceID, account, account.AccountGroups); err != nil {
 			return err
 		}
 	}

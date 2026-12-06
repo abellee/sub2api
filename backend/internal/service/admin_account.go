@@ -266,8 +266,11 @@ func (s *adminServiceImpl) DuplicateAccount(ctx context.Context, id int64, actor
 	if s.accountDuplicateRepo == nil {
 		return nil, errors.New("account duplicate repository is not configured")
 	}
-	if err := s.accountDuplicateRepo.CreateWithAccountGroups(ctx, duplicate, duplicate.AccountGroups); err != nil {
+	if err := s.accountDuplicateRepo.CreateWithAccountGroups(ctx, source.ID, duplicate, duplicate.AccountGroups); err != nil {
 		return nil, fmt.Errorf("create duplicate account: %w", err)
+	}
+	if s.channelCacheInvalidator != nil {
+		s.channelCacheInvalidator.InvalidateCache()
 	}
 	return duplicate, nil
 }
@@ -428,8 +431,11 @@ func (s *adminServiceImpl) BatchDuplicateAccounts(ctx context.Context, id int64,
 	if s.accountDuplicateRepo == nil {
 		return nil, errors.New("account duplicate repository is not configured")
 	}
-	if err := s.accountDuplicateRepo.CreateManyWithAccountGroups(ctx, accounts); err != nil {
+	if err := s.accountDuplicateRepo.CreateManyWithAccountGroups(ctx, source.ID, accounts); err != nil {
 		return nil, fmt.Errorf("create duplicate accounts: %w", err)
+	}
+	if s.channelCacheInvalidator != nil {
+		s.channelCacheInvalidator.InvalidateCache()
 	}
 	return accounts, nil
 }

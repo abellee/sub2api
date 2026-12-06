@@ -132,9 +132,9 @@ type AccountRepository interface {
 
 type AccountDuplicateRepository interface {
 	// CreateWithAccountGroups atomically persists an account, its exact group priorities,
-	// and the scheduler outbox event for the new routing snapshot.
-	CreateWithAccountGroups(ctx context.Context, account *Account, groups []AccountGroup) error
-	CreateManyWithAccountGroups(ctx context.Context, accounts []*Account) error
+	// inherited source cost rules, and the scheduler outbox event for the new routing snapshot.
+	CreateWithAccountGroups(ctx context.Context, sourceID int64, account *Account, groups []AccountGroup) error
+	CreateManyWithAccountGroups(ctx context.Context, sourceID int64, accounts []*Account) error
 }
 
 // AccountBillingSettingsUpdate carries explicit edits to fields shared with the billing probe.

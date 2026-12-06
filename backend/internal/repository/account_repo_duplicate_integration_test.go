@@ -33,7 +33,7 @@ func TestCreateWithAccountGroupsPersistsPausedCopyAtomically(t *testing.T) {
 		Credentials: map[string]any{"api_key": "secret"},
 		Extra:       map[string]any{},
 	}
-	require.NoError(t, repo.CreateWithAccountGroups(ctx, success, []service.AccountGroup{{GroupID: group.ID, Priority: 37}}))
+	require.NoError(t, repo.CreateWithAccountGroups(ctx, 0, success, []service.AccountGroup{{GroupID: group.ID, Priority: 37}}))
 	t.Cleanup(func() {
 		_, _ = integrationDB.ExecContext(context.Background(), "DELETE FROM scheduler_outbox WHERE account_id = $1", success.ID)
 		_, _ = integrationDB.ExecContext(context.Background(), "DELETE FROM account_groups WHERE account_id = $1", success.ID)
@@ -60,7 +60,7 @@ func TestCreateWithAccountGroupsPersistsPausedCopyAtomically(t *testing.T) {
 		Credentials: map[string]any{"api_key": "secret"},
 		Extra:       map[string]any{},
 	}
-	err = repo.CreateWithAccountGroups(ctx, failure, []service.AccountGroup{{GroupID: int64(^uint64(0) >> 1), Priority: 1}})
+	err = repo.CreateWithAccountGroups(ctx, 0, failure, []service.AccountGroup{{GroupID: int64(^uint64(0) >> 1), Priority: 1}})
 	require.Error(t, err)
 
 	var accountCount, groupCount, failedOutboxCount int

@@ -61,11 +61,12 @@ async function submit() {
   saving.value = true
   try {
     const accounts = await adminAPI.accounts.batchDuplicate(props.account.id, Number(count.value))
+    const needsProbe = accounts.filter(account => account.extra?.upstream_billing_rate_sync_enabled === true)
     syncing.value = true
-    let synced = 0
+    let synced = accounts.length - needsProbe.length
     // Four probes finish within the request timeout even when the upstream is slow.
-    for (let offset = 0; offset < accounts.length; offset += 4) {
-      const ids = accounts.slice(offset, offset + 4).map(account => account.id)
+    for (let offset = 0; offset < needsProbe.length; offset += 4) {
+      const ids = needsProbe.slice(offset, offset + 4).map(account => account.id)
       try {
         const results = await adminAPI.accounts.probeUpstreamBillingBatch(ids)
         synced += ids.filter(id => results.some(result => result.account_id === id && !result.error &&

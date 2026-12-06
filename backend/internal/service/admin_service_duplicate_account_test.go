@@ -21,6 +21,7 @@ type duplicateAccountRepoStub struct {
 	*sparkShadowRepoStub
 	atomicCreateErr error
 	accountGroupsOf map[int64][]AccountGroup
+	lastSourceID    int64
 }
 
 func newDuplicateAccountRepoStub() *duplicateAccountRepoStub {
@@ -30,7 +31,8 @@ func newDuplicateAccountRepoStub() *duplicateAccountRepoStub {
 	}
 }
 
-func (s *duplicateAccountRepoStub) CreateWithAccountGroups(ctx context.Context, account *Account, groups []AccountGroup) error {
+func (s *duplicateAccountRepoStub) CreateWithAccountGroups(ctx context.Context, sourceID int64, account *Account, groups []AccountGroup) error {
+	s.lastSourceID = sourceID
 	if s.atomicCreateErr != nil {
 		return s.atomicCreateErr
 	}
@@ -58,12 +60,12 @@ func (s *duplicateAccountRepoStub) CreateWithAccountGroups(ctx context.Context, 
 	return nil
 }
 
-func (s *duplicateAccountRepoStub) CreateManyWithAccountGroups(ctx context.Context, accounts []*Account) error {
+func (s *duplicateAccountRepoStub) CreateManyWithAccountGroups(ctx context.Context, sourceID int64, accounts []*Account) error {
 	if s.atomicCreateErr != nil {
 		return s.atomicCreateErr
 	}
 	for _, account := range accounts {
-		if err := s.CreateWithAccountGroups(ctx, account, account.AccountGroups); err != nil {
+		if err := s.CreateWithAccountGroups(ctx, sourceID, account, account.AccountGroups); err != nil {
 			return err
 		}
 	}
@@ -162,6 +164,7 @@ func TestDuplicateAccountCopiesConfigurationAndResetsRuntimeState(t *testing.T) 
 	duplicate, err := svc.DuplicateAccount(ctx, source.ID, "admin:1", "")
 
 	require.NoError(t, err)
+	require.Equal(t, source.ID, repo.lastSourceID)
 	require.NotEqual(t, source.ID, duplicate.ID)
 	require.Equal(t, "primary (Copy)", duplicate.Name)
 	require.Equal(t, source.Platform, duplicate.Platform)
@@ -374,6 +377,7 @@ func TestBatchDuplicateAccountsNamesProbesAndRetry(t *testing.T) {
 	require.NoError(t, repo.Create(ctx, source))
 	copies, err := svc.BatchDuplicateAccounts(ctx, source.ID, 10, "admin:7", "batch-key")
 	require.NoError(t, err)
+	require.Equal(t, source.ID, repo.lastSourceID)
 	require.Len(t, copies, 10)
 	for i, copy := range copies {
 		require.Equal(t, fmt.Sprintf("GPT-UltraFast1-%d", i+1), copy.Name)

@@ -23,7 +23,7 @@ function openModal() {
 describe('batch duplicate account modal', () => {
   beforeEach(() => {
     vi.resetAllMocks()
-    batchDuplicate.mockResolvedValue(Array.from({ length: 10 }, (_, i) => ({ id: i + 43 })))
+    batchDuplicate.mockResolvedValue(Array.from({ length: 10 }, (_, i) => ({ id: i + 43, extra: { upstream_billing_rate_sync_enabled: true } })))
     probeUpstreamBillingBatch.mockImplementation(async (ids: number[]) => ids.map(id => ({ account_id: id, snapshot: { status: 'ok', synced_rate_multiplier: 0.15 } })))
   })
 
@@ -62,7 +62,7 @@ describe('batch duplicate account modal', () => {
   })
 
   it('syncs every copy at the maximum count in bounded batches', async () => {
-    batchDuplicate.mockResolvedValueOnce(Array.from({ length: 100 }, (_, id) => ({ id: id + 1 })))
+    batchDuplicate.mockResolvedValueOnce(Array.from({ length: 100 }, (_, id) => ({ id: id + 1, extra: { upstream_billing_rate_sync_enabled: true } })))
     const wrapper = openModal()
     await wrapper.get('input').setValue('100')
     await wrapper.findAll('button')[1].trigger('click')
@@ -85,6 +85,22 @@ describe('batch duplicate account modal', () => {
     resolve([43, 44, 45, 46].map(id => ({ account_id: id, snapshot: { status: 'ok', synced_rate_multiplier: 0.15 } })))
     await flushPromises()
     expect(showSuccess).toHaveBeenCalled()
+    expect(wrapper.emitted('close')).toHaveLength(1)
+  })
+
+  it('preserves copied custom costs and probes only accounts that enable rate sync', async () => {
+    batchDuplicate.mockResolvedValueOnce([
+      { id: 43, extra: { upstream_billing_rate_sync_enabled: false } },
+      { id: 44, extra: { upstream_billing_rate_sync_enabled: true } },
+      { id: 45, extra: { upstream_billing_rate_sync_enabled: false } },
+    ])
+    const wrapper = openModal()
+    await wrapper.findAll('button')[1].trigger('click')
+    await flushPromises()
+    expect(probeUpstreamBillingBatch).toHaveBeenCalledTimes(1)
+    expect(probeUpstreamBillingBatch).toHaveBeenCalledWith([44])
+    expect(showError).not.toHaveBeenCalled()
+    expect(showSuccess).toHaveBeenCalledWith('admin.accounts.batchDuplicateSuccess{"count":3}')
     expect(wrapper.emitted('close')).toHaveLength(1)
   })
 

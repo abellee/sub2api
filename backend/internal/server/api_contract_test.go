@@ -1905,11 +1905,11 @@ func (s *stubAccountRepo) Create(ctx context.Context, account *service.Account) 
 	return errors.New("not implemented")
 }
 
-func (s *stubAccountRepo) CreateWithAccountGroups(ctx context.Context, account *service.Account, groups []service.AccountGroup) error {
+func (s *stubAccountRepo) CreateWithAccountGroups(ctx context.Context, sourceID int64, account *service.Account, groups []service.AccountGroup) error {
 	return errors.New("not implemented")
 }
 
-func (s *stubAccountRepo) CreateManyWithAccountGroups(ctx context.Context, accounts []*service.Account) error {
+func (s *stubAccountRepo) CreateManyWithAccountGroups(ctx context.Context, sourceID int64, accounts []*service.Account) error {
 	return errors.New("not implemented")
 }
 

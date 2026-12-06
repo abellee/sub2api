@@ -211,7 +211,7 @@ func createAccountRecord(ctx context.Context, client *dbent.Client, account *ser
 
 // CreateWithAccountGroups atomically persists an account, its exact per-group priorities,
 // and the scheduler outbox event used to publish the new routing snapshot.
-func (r *accountRepository) CreateWithAccountGroups(ctx context.Context, account *service.Account, groups []service.AccountGroup) error {
+func (r *accountRepository) CreateWithAccountGroups(ctx context.Context, sourceID int64, account *service.Account, groups []service.AccountGroup) error {
 	if account == nil {
 		return service.ErrAccountNilInput
 	}
@@ -255,6 +255,31 @@ func (r *accountRepository) CreateWithAccountGroups(ctx context.Context, account
 	}
 	account.GroupIDs = groupIDs
 	account.AccountGroups = append([]service.AccountGroup(nil), groups...)
+	if sourceID > 0 {
+		// Cost rules live on channels, outside the account being copied.
+		result, err := txClient.ExecContext(ctx, `
+			UPDATE channel_account_stats_pricing_rules
+			SET account_ids = array_append(account_ids, $2::bigint), updated_at = NOW()
+			WHERE $1::bigint = ANY(account_ids)
+		`, sourceID, account.ID)
+		if err != nil {
+			return err
+		}
+		inherited, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if inherited > 0 {
+			// A copied custom cost must not be overwritten by the automatic rate probe.
+			if account.Extra == nil {
+				account.Extra = make(map[string]any)
+			}
+			account.Extra[service.UpstreamBillingRateSyncEnabledExtraKey] = false
+			if _, err := txClient.Account.UpdateOneID(account.ID).SetExtra(account.Extra).Save(ctx); err != nil {
+				return err
+			}
+		}
+	}
 	if err := enqueueSchedulerOutbox(ctx, txClient, service.SchedulerOutboxEventAccountChanged, &account.ID, nil, buildSchedulerGroupPayload(groupIDs)); err != nil {
 		return err
 	}
@@ -268,7 +293,7 @@ func (r *accountRepository) CreateWithAccountGroups(ctx context.Context, account
 }
 
 // CreateManyWithAccountGroups commits the whole batch, including group bindings and outbox.
-func (r *accountRepository) CreateManyWithAccountGroups(ctx context.Context, accounts []*service.Account) error {
+func (r *accountRepository) CreateManyWithAccountGroups(ctx context.Context, sourceID int64, accounts []*service.Account) error {
 	tx, err := r.client.Tx(ctx)
 	if err != nil {
 		return err
@@ -282,7 +307,7 @@ func (r *accountRepository) CreateManyWithAccountGroups(ctx context.Context, acc
 		if account == nil {
 			return service.ErrAccountNilInput
 		}
-		if err := scoped.CreateWithAccountGroups(ctx, account, account.AccountGroups); err != nil {
+		if err := scoped.CreateWithAccountGroups(ctx, sourceID, account, account.AccountGroups); err != nil {
 			return err
 		}
 	}
