@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { fetchItemEffects, type ItemEffectReceipt } from '@/api/inventory'
 import { refreshUserItems } from '@/composables/useUserItems'
@@ -43,13 +43,6 @@ watch([() => queue.value.length, visible, () => current.value?.receipt.id], () =
   window.dispatchEvent(new Event(CLOSE_USER_ITEMS_EVENT))
   current.value = { receipt, origin: takeItemAnimationOrigin(receipt.user_id, receipt.item_id) }
 })
-const label = computed(() => {
-  const receipt = current.value?.receipt
-  if (!receipt) return ''
-  if (receipt.kind === 'grant_balance') return `+$${receipt.value}`
-  if (receipt.kind === 'grant_points') return `+${receipt.value}`
-  return receipt.name
-})
 function arrived() {
   void auth.refreshUser().catch(() => {})
   void refreshUserItems(true)
@@ -72,5 +65,5 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <ItemUseAnimation v-if="current" :key="current.receipt.id" :cover="current.receipt.cover_asset" :asset="current.receipt.animation_asset" :target="current.receipt.target" :kind="current.receipt.kind" :label="label" :origin="current.origin" @arrived="arrived" @complete="current = null" />
+  <ItemUseAnimation v-if="current" :key="current.receipt.id" :cover="current.receipt.cover_asset" :asset="current.receipt.animation_asset" :target="current.receipt.target" :kind="current.receipt.kind" :origin="current.origin" @arrived="arrived" @complete="current = null" />
 </template>

@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ConfigProvider as AConfigProvider, DatePicker as ADatePicker, TimePicker as ATimePicker, theme } from 'ant-design-vue'
 import zhCN from 'ant-design-vue/es/locale/zh_CN'
+import ItemGrantRecords from '@/components/admin/points/ItemGrantRecords.vue'
 import 'dayjs/locale/zh-cn'
 import { useTheme } from '@/composables/useTheme'
 import { beijingToday } from '@/utils/beijingTime'
@@ -24,6 +25,7 @@ import { useAirdropPageLock } from './airdrop/useAirdropPageLock'
 import type { ItemGrant } from '@/api/inventory'
 
 const props = defineProps<{ client: LotteryClient }>()
+const recordsFor = ref<AirdropConfig | null>(null)
 const { isDark } = useTheme()
 const antTheme = computed(() => ({ algorithm: isDark.value ? theme.darkAlgorithm : theme.defaultAlgorithm, token: { zIndexPopupBase: 2300 } }))
 const list = ref<AdminAirdrop[]>([]), items = ref<ManagedItem[]>([])
@@ -136,12 +138,8 @@ onMounted(load)
       <p class="text-sm text-gray-500">{{ c.mode === 'daily' ? '每天' : c.date }} {{ c.start_time }}–{{ c.end_time }} {{ c.timing === 'fixed' ? '开放领取' : `随机开启 · 停留 ${c.stay_seconds} 秒` }} · 北京时间</p>
       <p class="text-sm text-gray-500">特效：{{ airdropEffects.find(effect => effect.id === resolveAirdropEffect(c.effect))?.name }}</p>
       <p class="text-sm text-gray-500">每人每期最多中奖 {{ c.max_wins_per_user || 1 }} 次 · 投放范围：{{ c.audience === 'users' ? `指定 ${c.user_ids?.length || 0} 位用户` : '全部用户' }}</p>
-      <div v-if="c.stock_summary" class="flex flex-wrap gap-x-6 gap-y-2 rounded-xl bg-gray-50 px-4 py-3 text-sm dark:bg-dark-800" data-testid="airdrop-stock-summary">
-        <span>本期道具总量 <strong class="tabular-nums">{{ c.stock_summary.total === null ? '不限' : c.stock_summary.total.toLocaleString() + ' 件' }}</strong></span>
-        <span>剩余数量 <strong class="tabular-nums">{{ c.stock_summary.remaining === null ? '不限' : c.stock_summary.remaining.toLocaleString() + ' 件' }}</strong></span>
-        <span class="text-gray-500">已发放 {{ c.stock_summary.awarded.toLocaleString() }} 件</span>
-      </div>
-      <p v-for="(p, index) in c.prizes" :key="index" class="text-sm">{{ p.name }} {{ p.prize_type ? `×${p.value} · 库存 ${p.stock} · 权重 ${p.weight || 1}` : `×${p.quantity} · ${p.probability / 10000}%` }}</p>
+      <p v-for="(p, index) in c.stock_summary?.prizes || c.prizes" :key="index" class="text-sm" data-testid="airdrop-prize-stock">{{ p.name }} {{ p.prize_type ? `×${p.value} · 库存 ${'remaining_stock' in p ? p.remaining_stock : p.stock}/${p.stock} · 权重 ${p.weight || 1}` : `×${p.quantity} · ${p.probability / 10000}% · 库存 不限` }}</p>
+      <button type="button" class="btn btn-secondary btn-sm" @click="recordsFor = c">获得记录</button>
       <div class="flex flex-wrap gap-2"><button type="button" class="btn btn-secondary btn-sm" @click="preview(c.effect, c.lid_image_asset, c.prizes[0])">预览特效</button><button type="button" class="btn btn-secondary btn-sm" :disabled="busy || loading" @click="loadAirdrops">刷新数量</button><button type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="edit(c)">编辑</button><button type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="toggle(c)">{{ c.enabled ? '停用' : '启用' }}</button><button type="button" class="btn btn-secondary btn-sm text-red-600" :disabled="busy" @click="deleting = c">删除</button></div>
     </article>
     <BaseDialog :show="open" :title="form.id ? '编辑空投' : '新增空投'" width="medium-wide" :close-on-escape="!busy && !assetUploading && !previewOpen" :show-close-button="!busy && !assetUploading" @close="!busy && !assetUploading && (open = false)">
@@ -210,6 +208,7 @@ onMounted(load)
     </BaseDialog>
     <AirdropHost v-if="battlePreview === 'invite'" :key="invitationPreviewKey" :client="client" :runs="invitationPreviewRuns" :server-time="invitationPreviewTime" :preview-item="items[0]" preview />
     <Teleport to="body"><AirdropBattleDialog v-if="battlePreview && battlePreview !== 'invite'" :key="battlePreview" :mode="battlePreview" name="TokenFree 补给行动" :remaining="previewRemaining" :reward="previewReward" preview @close="closeBattlePreview" /></Teleport>
+    <BaseDialog :show="!!recordsFor" :title="`获得记录 · ${recordsFor?.name || ''}`" width="wide" @close="recordsFor = null"><ItemGrantRecords v-if="recordsFor" :key="recordsFor.id" :airdrop-id="recordsFor.id" :client="client" /></BaseDialog>
     <AirdropPreview :show="previewOpen" :effect="previewEffect" :lid-image-url="previewImage" :reward-item="previewItem" :reward-quantity="previewPrize?.quantity" @close="previewOpen = false" />
     <BaseDialog :show="!!deleting" title="删除空投" width="narrow" :show-close-button="!busy" :close-on-escape="!busy" @close="!busy && (deleting = null)"><p>确认删除「{{ deleting?.name }}」？正在展示的该空投也会停止。</p><template #footer><button type="button" class="btn btn-secondary" :disabled="busy" @click="deleting = null">取消</button><button type="button" class="btn btn-danger" :disabled="busy" @click="remove">删除</button></template></BaseDialog>
   </section>

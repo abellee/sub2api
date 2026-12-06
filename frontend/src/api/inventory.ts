@@ -63,6 +63,13 @@ export interface InventoryDiscard {
 }
 export interface InventoryActivation { request_id: string; item_id: number; batch_id: number }
 const client = createDefaultLotteryClient()
+export interface ItemGrantRecord {
+  id: number; user_id: number; email: string; notes: string; item_id: number; name: string; quantity: number; created_at: string
+}
+export interface ItemGrantRecordPage { items: ItemGrantRecord[]; total: number; page: number; page_size: number }
+export function fetchItemGrantRecords(page = 1, airdropID?: number, connection = client): Promise<ItemGrantRecordPage> {
+  return unwrap(connection.http.get(airdropID ? `/v1/admin/airdrops/${airdropID}/grants` : '/v1/admin/points/items/grants', { params: { page } }))
+}
 export function fetchInventory(userID: number, admin: boolean, page = 1, pageSize = 20): Promise<InventoryPage> {
   return unwrap(client.http.get(admin ? `/v1/admin/users/${userID}/items` : '/v1/me/items', { params: { page, page_size: pageSize } }))
 }

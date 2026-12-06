@@ -22,7 +22,7 @@ beforeEach(() => {
 it('queues completed effects, deduplicates socket and poll replays, and refreshes only on arrival', async () => {
   const wrapper = mount(ItemUseAnimationHost, { global }); await flushPromises()
   receive(receipt('one')); receive(receipt('one')); receive(receipt('two')); await flushPromises()
-  expect(wrapper.getComponent(ItemUseAnimation).props('label')).toBe('+$0.10')
+  expect(wrapper.getComponent(ItemUseAnimation).props('label')).toBeUndefined()
   expect(state.auth.refreshUser).not.toHaveBeenCalled()
   wrapper.getComponent(ItemUseAnimation).vm.$emit('arrived'); await flushPromises()
   expect(state.auth.refreshUser).toHaveBeenCalledOnce()

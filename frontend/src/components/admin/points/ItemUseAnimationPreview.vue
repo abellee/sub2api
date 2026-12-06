@@ -30,7 +30,7 @@ function play(event: Event) {
       </section>
     </div>
     <button type="button" class="btn btn-primary mt-4" data-testid="play-use-preview" :disabled="playing" @click="play">{{ t('common.pointsCatalog.previewUse') }}</button>
-    <ItemUseAnimation v-if="playing" :key="revision" :cover="cover" :asset="asset" :target="target" :kind="kind" :label="t('common.pointsCatalog.previewOnly')" :origin="origin" preview @complete="playing = false" />
+    <ItemUseAnimation v-if="playing" :key="revision" :cover="cover" :asset="asset" :target="target" :kind="kind" :origin="origin" preview @complete="playing = false" />
   </BaseDialog>
 </template>
 

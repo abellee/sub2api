@@ -27,6 +27,13 @@ it('starts Lottie only after loading and destroys it when the original cover is 
   expect(wrapper.get('img').attributes('src')).toBe('/assets/cover')
 })
 
+it('aligns use artwork to the bottom of its destination', async () => {
+  api.fetchPointsAnimation.mockResolvedValue({ layers: [] })
+  mount(PointsAssetPreview, { props: { asset: 'use', animation: true, alignBottom: true } })
+  await flushPromises()
+  expect(api.loadAnimation).toHaveBeenCalledWith(expect.objectContaining({ rendererSettings: { preserveAspectRatio: 'xMidYMax meet' } }))
+})
+
 it('plays SVG artwork as an image and falls back to the state artwork on animation failure', async () => {
   api.fetchPointsAnimation.mockResolvedValueOnce('<svg />')
   const wrapper = mount(PointsAssetPreview, { props: { asset: 'svg-animation', animation: true, fallbackAsset: 'expired' } })

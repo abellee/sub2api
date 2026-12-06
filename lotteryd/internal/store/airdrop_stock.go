@@ -9,10 +9,22 @@ import (
 )
 
 type AirdropStockSummary struct {
-	Total     *int64 `json:"total"`
-	Remaining *int64 `json:"remaining"`
-	Awarded   int64  `json:"awarded"`
+	Total     *int64              `json:"total"`
+	Remaining *int64              `json:"remaining"`
+	Awarded   int64               `json:"awarded"`
+	Prizes    []AirdropStockPrize `json:"prizes,omitempty"`
 }
+
+type AirdropStockPrize struct {
+	lottery.AirdropPrize
+	RemainingStock int64 `json:"remaining_stock"`
+}
+
+const currentAirdropRunSQL = `SELECT id,snapshot FROM airdrop_runs WHERE config_id=c.id AND day=CASE
+ WHEN c.config->>'mode'='once' THEN c.config->>'date'
+ ELSE to_char((clock_timestamp() AT TIME ZONE 'Asia/Shanghai') - CASE
+ WHEN c.config->>'end_time'<=c.config->>'start_time' AND to_char(clock_timestamp() AT TIME ZONE 'Asia/Shanghai','HH24:MI')<c.config->>'end_time'
+ THEN INTERVAL '1 day' ELSE INTERVAL '0 days' END,'YYYY-MM-DD') END`
 
 type AdminAirdrop struct {
 	lottery.AirdropConfig
@@ -28,13 +40,7 @@ func (s *Store) ListAdminAirdrops(ctx context.Context) ([]AdminAirdrop, error) {
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT c.id,r.snapshot,COALESCE(x.used,'{}'::jsonb),COALESCE(x.awarded,0)
 FROM airdrop_configs c
-LEFT JOIN LATERAL (
- SELECT id,snapshot FROM airdrop_runs WHERE config_id=c.id AND day=CASE
- WHEN c.config->>'mode'='once' THEN c.config->>'date'
- ELSE to_char((clock_timestamp() AT TIME ZONE 'Asia/Shanghai') - CASE
- WHEN c.config->>'end_time'<=c.config->>'start_time' AND to_char(clock_timestamp() AT TIME ZONE 'Asia/Shanghai','HH24:MI')<c.config->>'end_time'
- THEN INTERVAL '1 day' ELSE INTERVAL '0 days' END,'YYYY-MM-DD') END
-) r ON true
+LEFT JOIN LATERAL (`+currentAirdropRunSQL+`) r ON true
 LEFT JOIN LATERAL (
  SELECT jsonb_object_agg(prize_index,wins) FILTER(WHERE prize_index IS NOT NULL) AS used,SUM(awarded) AS awarded
  FROM (SELECT result->>'prize_index' AS prize_index,COUNT(*) AS wins,SUM((result->>'quantity')::bigint) AS awarded
@@ -80,8 +86,10 @@ WHERE NOT c.deleted`)
 			var total, remaining int64
 			for i, prize := range pool.Prizes {
 				quantity := int64(prize.Value)
+				left := max(0, prize.Stock-state.used[strconv.Itoa(i)])
+				summary.Prizes = append(summary.Prizes, AirdropStockPrize{AirdropPrize: prize, RemainingStock: left})
 				total += prize.Stock * quantity
-				remaining += max(0, prize.Stock-state.used[strconv.Itoa(i)]) * quantity
+				remaining += left * quantity
 			}
 			summary.Total, summary.Remaining = &total, &remaining
 		}

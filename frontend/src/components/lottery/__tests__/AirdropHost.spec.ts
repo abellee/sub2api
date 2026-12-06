@@ -3,6 +3,7 @@ import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-u
 import AirdropHost from '../AirdropHost.vue'
 import AirdropEffect from '../airdrop/AirdropEffect.vue'
 import AirdropBattleDialog from '../airdrop/AirdropBattleDialog.vue'
+import { OPEN_USER_RESOURCE_EVENT } from '@/composables/userResourceEvents'
 import type { LotteryClient } from '@/api/lotteryClient'
 
 const api = vi.hoisted(() => ({ activeAirdrops: vi.fn(), enterAirdrop: vi.fn(), postponeAirdrop: vi.fn(), closeAirdrop: vi.fn(), claimAirdrop: vi.fn(), refreshUserItems: vi.fn() }))
@@ -25,6 +26,31 @@ beforeEach(() => {
   api.claimAirdrop.mockResolvedValue({ run_id: 8, won: false })
 })
 afterEach(() => { localStorage.clear(); sessionStorage.clear(); vi.useRealTimers() })
+
+it('uses the returned win limit and keeps a reentry dock after viewing the awarded item', async () => {
+  api.claimAirdrop.mockResolvedValue({ run_id: 8, won: true, name: 'Supply', quantity: 1, wins: 1, max_wins_per_user: 3 })
+  const viewed = vi.fn()
+  window.addEventListener(OPEN_USER_RESOURCE_EVENT, viewed)
+  try {
+    const wrapper = mount(AirdropHost, { props: { client, runs: [run], serverTime: run.starts_at }, global }); await flushPromises()
+    await enter(wrapper); await open(wrapper)
+    wrapper.getComponent(AirdropEffect).vm.$emit('opened'); await flushPromises()
+    expect(body.get('[data-testid="airdrop-found-dialog"]').text()).toContain('继续搜寻')
+    await body.findAll('button').find(button => button.text() === '查看我的道具')!.trigger('click'); await flushPromises()
+    expect(viewed).toHaveBeenCalledOnce()
+    expect(body.find('[data-testid="airdrop-dock"]').exists()).toBe(true)
+    expect(api.closeAirdrop).not.toHaveBeenCalled()
+    await body.get('[data-testid="airdrop-dock"]').trigger('click'); await enter(wrapper)
+    expect(api.enterAirdrop).toHaveBeenCalledTimes(2)
+  } finally { window.removeEventListener(OPEN_USER_RESOURCE_EVENT, viewed) }
+})
+
+it('updates the limit in an open scene when the admin changes it', async () => {
+  const wrapper = mount(AirdropHost, { props: { client, runs: [run], serverTime: run.starts_at }, global }); await flushPromises()
+  await enter(wrapper)
+  await wrapper.setProps({ runs: [{ ...run, max_wins_per_user: 3 }] })
+  expect(body.get('[data-testid="airdrop-animation"]').text()).toContain('0 / 3')
+})
 async function enter(wrapper: ReturnType<typeof mount>) {
   if (!wrapper.findComponent(AirdropEffect).exists()) { await body.get('.battle-invite .battle-panel').trigger('animationend'); await flushPromises() }
   wrapper.getComponent(AirdropEffect).vm.$emit('loaded'); await flushPromises()

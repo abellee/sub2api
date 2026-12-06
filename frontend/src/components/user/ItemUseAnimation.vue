@@ -3,11 +3,12 @@ import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import PointsAssetPreview from './PointsAssetPreview.vue'
 import { itemAnchorPoint, resolveItemAnimationTarget, visibleItemAnchor, type AnimationPoint, type ItemAnimationTarget } from '@/utils/itemAnimation'
 
-const props = defineProps<{ cover: string; asset: string; target: ItemAnimationTarget; kind: string; label: string; origin?: AnimationPoint; preview?: boolean }>()
+const props = defineProps<{ cover: string; asset: string; target: ItemAnimationTarget; kind: string; origin?: AnimationPoint; preview?: boolean }>()
 const emit = defineEmits<{ complete: []; arrived: [] }>()
 const flying = ref<HTMLElement | null>(null)
 const arrived = ref(false)
 const positioned = ref(false)
+const anchored = ref(false)
 const destination = ref<AnimationPoint>({ x: innerWidth / 2, y: innerHeight / 2 })
 let flight: Animation | undefined, highlight: Animation | undefined
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -22,6 +23,7 @@ onBeforeUnmount(() => { stopped = true; clearTimeout(timer); flight?.cancel(); h
 onMounted(async () => {
   const target = visibleItemAnchor(resolveItemAnimationTarget(props.target, props.kind), props.preview ? document.querySelector('[data-item-animation-preview]') || document : document)
   destination.value = target ? itemAnchorPoint(target) : { x: innerWidth / 2, y: innerHeight / 2 }
+  anchored.value = !!target
   await nextTick()
   if (stopped) return
   positioned.value = true
@@ -49,15 +51,14 @@ onMounted(async () => {
 <template>
   <Teleport to="body">
     <div class="item-use-overlay" data-testid="item-use-animation" :data-phase="arrived ? 'playing' : 'flying'" :data-preview="!!preview">
-      <div v-if="!arrived" ref="flying" class="item-use-flight" :style="{ visibility: positioned ? 'visible' : 'hidden' }"><div><PointsAssetPreview :asset="cover" /></div></div>
-      <div v-else class="item-use-result" :style="{ left: destination.x + 'px', top: destination.y + 'px' }">
-        <div class="item-use-art"><PointsAssetPreview :asset="asset" animation once :fallback-asset="cover" @complete="finish" /></div>
-        <p role="status">{{ label }}</p>
+      <div v-if="!arrived" ref="flying" class="item-use-flight" :class="{ 'item-use-flight-anchored': anchored }" :style="{ visibility: positioned ? 'visible' : 'hidden' }"><div><PointsAssetPreview :asset="cover" /></div></div>
+      <div v-else class="item-use-result" :class="{ 'item-use-anchored': anchored }" :style="{ left: destination.x + 'px', top: destination.y + 'px' }">
+        <div class="item-use-art"><PointsAssetPreview :asset="asset" animation once :align-bottom="anchored" :fallback-asset="cover" @complete="finish" /></div>
       </div>
     </div>
   </Teleport>
 </template>
 
 <style scoped>
-.item-use-overlay{position:fixed;inset:0;z-index:12000;pointer-events:none;overflow:hidden}.item-use-flight{position:absolute;left:0;top:0;width:0;height:0}.item-use-flight>div{width:64px;height:64px;transform:translate(-50%,-50%);filter:drop-shadow(0 4px 12px #8595df66)}.item-use-result{position:absolute;transform:translate(-50%,-50%);display:grid;justify-items:center}.item-use-art{width:160px;height:160px;filter:drop-shadow(0 6px 18px #8595df66)}.item-use-result p{position:absolute;top:60%;min-width:100px;max-width:220px;margin:0;padding:6px 12px;border-radius:12px;background:#fff;color:#344078;box-shadow:0 3px 20px #0002;text-align:center;font-weight:600;font-size:13px}.dark .item-use-result p{background:#23283a;color:#d4dcff}
+.item-use-overlay{position:fixed;inset:0;z-index:12000;pointer-events:none;overflow:hidden}.item-use-flight{position:absolute;left:0;top:0;width:0;height:0}.item-use-flight>div{width:64px;height:64px;transform:translate(-50%,-50%);filter:drop-shadow(0 4px 12px #8595df66)}.item-use-result{position:absolute;transform:translate(-50%,-50%);display:grid;justify-items:center}.item-use-art{width:160px;height:160px;filter:drop-shadow(0 6px 18px #8595df66)}.item-use-flight-anchored>div{transform:translate(-50%,-100%)}.item-use-anchored{transform:translate(-50%,-100%)}.item-use-anchored :deep(img){object-position:center bottom}
 </style>

@@ -4,7 +4,7 @@ import type { AnimationItem } from 'lottie-web'
 import { useI18n } from 'vue-i18n'
 import { fetchPointsAnimation, pointsAssetURL } from '@/api/pointsShop'
 
-const props = defineProps<{ asset: string; animation?: boolean; fallbackAsset?: string; once?: boolean }>()
+const props = defineProps<{ asset: string; animation?: boolean; fallbackAsset?: string; once?: boolean; alignBottom?: boolean }>()
 const emit = defineEmits<{ complete: [] }>()
 let stillTimer: ReturnType<typeof setTimeout> | undefined
 function stillLoaded() { if (props.once) { clearTimeout(stillTimer); stillTimer = setTimeout(() => emit('complete'), 1800) } }
@@ -29,7 +29,7 @@ watch(() => [props.asset, props.animation, props.once], async () => {
     await nextTick()
     const { default: lottie } = await import('lottie-web/build/player/lottie_light')
     if (current !== version || !container.value) return
-    player = lottie.loadAnimation({ container: container.value, renderer: 'svg', loop: !props.once, autoplay: !window.matchMedia('(prefers-reduced-motion: reduce)').matches, animationData: data })
+    player = lottie.loadAnimation({ container: container.value, renderer: 'svg', loop: !props.once, autoplay: !window.matchMedia('(prefers-reduced-motion: reduce)').matches, animationData: data, rendererSettings: { preserveAspectRatio: props.alignBottom ? 'xMidYMax meet' : 'xMidYMid meet' } })
     if (props.once) {
       player.addEventListener('complete', () => { if (current === version) emit('complete') })
       if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) stillLoaded()

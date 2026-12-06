@@ -148,6 +148,10 @@ func (s *Store) SaveAirdrop(ctx context.Context, c lottery.AirdropConfig) (lotte
 		if err == nil {
 			_, err = tx.ExecContext(ctx, `DELETE FROM airdrop_runs WHERE config_id=$1 AND starts_at>clock_timestamp()`, c.ID)
 		}
+		if err == nil {
+			// Participation limits can change mid-run without replacing its prize stock snapshot.
+			_, err = tx.ExecContext(ctx, `UPDATE airdrop_runs SET snapshot=jsonb_set(snapshot,'{max_wins_per_user}',to_jsonb($2::int)) WHERE config_id=$1 AND starts_at<=clock_timestamp() AND ends_at>clock_timestamp()`, c.ID, c.MaxWinsPerUser)
+		}
 		if err == nil && !c.Enabled {
 			_, err = tx.ExecContext(ctx, `UPDATE airdrop_runs SET ends_at=clock_timestamp() WHERE config_id=$1 AND starts_at<=clock_timestamp() AND ends_at>clock_timestamp()`, c.ID)
 		}

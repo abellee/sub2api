@@ -57,6 +57,7 @@ function apply(runs: AirdropRun[], time?: string) {
   })
   for (const run of runs) {
     wins.value.set(run.id, Math.max(winCount(run), run.wins || 0))
+    if (scene.value?.id === run.id) scene.value = { ...scene.value, max_wins_per_user: run.max_wins_per_user }
     if (known.has(run.id)) continue
     known.add(run.id)
     if (closed.value.has(run.id)) continue
@@ -152,8 +153,9 @@ async function claim() {
     const draws = result.draw_count ?? (run.draw_count || 0) + 1
     const state = { count: run.entry_count || draws, draws, cost: result.next_entry_cost || run.next_entry_cost }
     entryStates.set(run.id, state)
-    list.value = list.value.map(item => item.id === run.id ? { ...item, entry_count: state.count, draw_count: draws, next_entry_cost: state.cost } : item)
-    scene.value = { ...run, draw_count: draws, next_entry_cost: state.cost }
+    const maxWins = result.max_wins_per_user || run.max_wins_per_user
+    list.value = list.value.map(item => item.id === run.id ? { ...item, entry_count: state.count, draw_count: draws, next_entry_cost: state.cost, max_wins_per_user: maxWins } : item)
+    scene.value = { ...run, draw_count: draws, next_entry_cost: state.cost, max_wins_per_user: maxWins }
     receipt.value = result
     if (!props.preview) emit('claimed', result)
     if (result.won && !props.preview) void refreshUserItems(true)

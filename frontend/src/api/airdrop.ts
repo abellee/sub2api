@@ -18,7 +18,7 @@ export interface AirdropConfig {
   start_time: string; end_time: string; stay_seconds: number
   notify_start: ('browser' | 'group')[]; notify_end: ('browser' | 'group')[]; prizes: AirdropPrize[]
 }
-export interface AirdropStockSummary { total: number | null; remaining: number | null; awarded: number }
+export interface AirdropStockSummary { total: number | null; remaining: number | null; awarded: number; prizes?: (AirdropPrize & { remaining_stock: number })[] }
 export interface AdminAirdrop extends AirdropConfig { stock_summary?: AirdropStockSummary }
 export interface AirdropRun { draw_count?: number; entry_count?: number; next_entry_cost?: AirdropEntryCost; id: number; name: string; description?: string; participant_count?: number; effect?: string; lid_image_asset?: string; starts_at: string; ends_at: string; entered_at?: string; minimized?: boolean; wins?: number; max_wins_per_user?: number }
 export interface AirdropState { airdrops: AirdropRun[]; server_time: string }

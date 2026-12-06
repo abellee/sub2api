@@ -386,6 +386,7 @@ type RegisteredUser struct {
 	Email     string `json:"email"`
 	Username  string `json:"username"`
 	CreatedAt string `json:"created_at"`
+	Notes     string `json:"notes"`
 }
 
 func (c *Client) ListActiveUsers(ctx context.Context) ([]RegisteredUser, error) {
