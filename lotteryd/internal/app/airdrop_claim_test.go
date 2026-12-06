@@ -5,10 +5,46 @@ import (
 	"encoding/json"
 	"github.com/stretchr/testify/require"
 	"lotteryd/internal/lottery"
+	"lotteryd/internal/store"
 	"lotteryd/internal/store/storetest"
 	"testing"
 	"time"
 )
+
+func TestExhaustedAirdropStaysVisibleAndAllowsReentryUntilClosing(t *testing.T) {
+	s := storetest.Open(t)
+	ctx := context.Background()
+	now := time.Now().In(lottery.Beijing())
+	item, err := s.UpsertItem("empty-drop", "Supply", "", "grant_points", `{"points":1}`)
+	require.NoError(t, err)
+	c, err := s.SaveAirdrop(ctx, lottery.AirdropConfig{Name: "Empty drop", MaxParticipants: 1, MaxWinsPerUser: 3, Enabled: true, Mode: "once", Timing: "fixed", Date: now.Format("2006-01-02"), StartTime: "00:00", EndTime: "23:59", StaySeconds: 60, Prizes: []lottery.AirdropPrize{{ItemID: item, Name: "Supply", PrizeType: lottery.PrizeItem, Value: 1, Stock: 1}}})
+	require.NoError(t, err)
+	require.NoError(t, s.SyncAirdrops(ctx, now))
+	tx, err := s.Begin()
+	require.NoError(t, err)
+	var run int64
+	require.NoError(t, tx.QueryRow(`UPDATE airdrop_runs SET starts_at=clock_timestamp()-INTERVAL '1 second',ends_at=clock_timestamp()+INTERVAL '5 minutes' WHERE config_id=$1 RETURNING id`, c.ID).Scan(&run))
+	require.NoError(t, tx.Commit())
+	ap := New(s, nil, Config{})
+	for _, key := range []string{"last-prize", "empty", "empty-again"} {
+		active, err := ap.ActiveAirdrops(ctx, 2, "user2@example.test", nil)
+		require.NoError(t, err)
+		require.Len(t, active, 1)
+		_, err = ap.EnterAirdrop(ctx, 2, run, "user2@example.test", nil, "enter-"+key)
+		require.NoError(t, err)
+		receipt, err := ap.ClaimAirdrop(ctx, 2, run, "user2@example.test", nil, key)
+		require.NoError(t, err)
+		require.Equal(t, key == "last-prize", receipt.Won)
+		require.Equal(t, 1, receipt.Wins)
+		require.NoError(t, s.DeclineAirdrop(ctx, 2, run))
+	}
+	require.NoError(t, s.CloseAirdrop(ctx, 2, run))
+	active, err := ap.ActiveAirdrops(ctx, 2, "user2@example.test", nil)
+	require.NoError(t, err)
+	require.Empty(t, active)
+	_, err = ap.EnterAirdrop(ctx, 2, run, "user2@example.test", nil, "closed")
+	require.ErrorIs(t, err, store.ErrNotJoinable)
+}
 
 func TestAirdropItemReplayPreservesFixedHoursAndNeverGrantsTwice(t *testing.T) {
 	s := storetest.Open(t)

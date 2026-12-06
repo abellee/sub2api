@@ -97,12 +97,12 @@ WHERE NOT c.deleted`)
 			}
 			summary.Total, summary.Remaining = &total, &remaining
 		}
-		out = append(out, AdminAirdrop{AirdropConfig: config, StockSummary: summary, Status: adminAirdropStatus(config, state.startsAt, state.endsAt, summary.Remaining, time.Now())})
+		out = append(out, AdminAirdrop{AirdropConfig: config, StockSummary: summary, Status: adminAirdropStatus(config, state.startsAt, state.endsAt, time.Now())})
 	}
 	return out, nil
 }
 
-func adminAirdropStatus(c lottery.AirdropConfig, start, end *time.Time, remaining *int64, now time.Time) string {
+func adminAirdropStatus(c lottery.AirdropConfig, start, end *time.Time, now time.Time) string {
 	if !c.Enabled {
 		return "disabled"
 	}
@@ -124,9 +124,6 @@ func adminAirdropStatus(c lottery.AirdropConfig, start, end *time.Time, remainin
 	}
 	if !now.Before(*end) {
 		return "ended"
-	}
-	if remaining != nil && *remaining == 0 {
-		return "exhausted"
 	}
 	return "active"
 }

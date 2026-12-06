@@ -27,6 +27,25 @@ beforeEach(() => {
 })
 afterEach(() => { localStorage.clear(); sessionStorage.clear(); vi.useRealTimers() })
 
+it('keeps searching after the last prize, using empty results without consuming the win allowance', async () => {
+  const state = { ...run, max_wins_per_user: 3 }
+  api.activeAirdrops.mockResolvedValue({ airdrops: [state], server_time: run.starts_at })
+  api.claimAirdrop.mockResolvedValueOnce({ run_id: 8, won: true, name: 'Last prize', quantity: 1, wins: 1, max_wins_per_user: 3 })
+    .mockResolvedValue({ run_id: 8, won: false, wins: 1, max_wins_per_user: 3 })
+  const wrapper = mount(AirdropHost, { props: { client, runs: [state], serverTime: run.starts_at }, global }); await flushPromises()
+  await enter(wrapper); await open(wrapper)
+  wrapper.getComponent(AirdropEffect).vm.$emit('opened'); await flushPromises()
+  await wrapper.setProps({ runs: [{ ...state, wins: 1, draw_count: 1, entry_count: 1 }] })
+  await body.findAll('button').find(button => button.text() === '继续搜寻')!.trigger('click'); await flushPromises()
+  wrapper.getComponent(AirdropEffect).vm.$emit('loaded'); await flushPromises()
+  await open(wrapper)
+  wrapper.getComponent(AirdropEffect).vm.$emit('opened'); await flushPromises()
+  expect(body.find('[data-testid="airdrop-empty-dialog"]').exists()).toBe(true)
+  await body.findAll('button').find(button => button.text() === '继续搜寻')!.trigger('click'); await flushPromises()
+  expect(api.enterAirdrop).toHaveBeenCalledTimes(3)
+  expect(body.get('[data-testid="airdrop-animation"]').text()).toContain('1 / 3')
+})
+
 it('uses the returned win limit and keeps a reentry dock after viewing the awarded item', async () => {
   api.claimAirdrop.mockResolvedValue({ run_id: 8, won: true, name: 'Supply', quantity: 1, wins: 1, max_wins_per_user: 3 })
   const viewed = vi.fn()

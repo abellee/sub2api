@@ -84,7 +84,7 @@ func TestInstantAirdropConcurrentUsersNeverExceedStockOrCapacity(t *testing.T) {
 		go func(uid int64) {
 			defer wg.Done()
 			_, err := s.ClaimAirdrop(ctx, uid, run)
-			if err != nil && err != store.ErrActivityFull && err != store.ErrAirdropExhausted {
+			if err != nil && err != store.ErrActivityFull {
 				t.Errorf("claim: %v", err)
 			}
 		}(i)

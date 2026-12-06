@@ -137,7 +137,7 @@ func pickAirdropPrize(ctx context.Context, tx *sql.Tx, c lottery.AirdropConfig, 
 		stock += remaining[i]
 	}
 	if stock <= 0 {
-		return nil, nil, ErrAirdropExhausted
+		return nil, nil, nil
 	}
 	seed, err := rand.Int(rand.Reader, big.NewInt(1<<62))
 	if err != nil {

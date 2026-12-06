@@ -361,13 +361,6 @@ func (s *Store) claimAirdrop(ctx context.Context, uid, runID int64, usage *lotte
 	}
 	result.MaxWinsPerUser = c.WinLimit()
 	result.AttemptID = attemptID
-	available, err := airdropStockAvailable(ctx, tx, c, runID)
-	if err != nil {
-		return result, err
-	}
-	if !available {
-		return result, ErrAirdropExhausted
-	}
 	var draws, reserved int
 	if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM airdrop_claims WHERE run_id=$1 AND user_id=$2`, runID, uid).Scan(&draws); err != nil {
 		return result, err

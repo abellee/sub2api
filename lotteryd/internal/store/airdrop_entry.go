@@ -104,13 +104,6 @@ func (s *Store) EnterAirdropWithUsage(ctx context.Context, uid, runID int64, usa
 	if wins >= c.WinLimit() {
 		return out, ErrAirdropWinLimit
 	}
-	available, err := airdropStockAvailable(ctx, tx, c, runID)
-	if err != nil {
-		return out, err
-	}
-	if !available {
-		return out, ErrAirdropExhausted
-	}
 	var count int64
 	var played bool
 	if err = tx.QueryRowContext(ctx, `SELECT count(DISTINCT user_id),COALESCE(bool_or(user_id=$2),false) FROM airdrop_claims WHERE run_id=$1`, runID, uid).Scan(&count, &played); err != nil {

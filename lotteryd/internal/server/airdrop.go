@@ -107,7 +107,6 @@ func (s *Server) handleClaimAirdrop(w http.ResponseWriter, r *http.Request, c *C
 			err     error
 			message string
 		}{
-			{store.ErrAirdropExhausted, store.ErrAirdropExhausted.Error()},
 			{store.ErrAirdropWinLimit, store.ErrAirdropWinLimit.Error()},
 			{store.ErrAirdropSearchRequired, store.ErrAirdropSearchRequired.Error()},
 			{store.ErrNotEligible, "未满足本次空投的参与条件"},
@@ -156,7 +155,7 @@ func (s *Server) handleAirdropParticipation(w http.ResponseWriter, r *http.Reque
 				fail(w, 409, 409, "入场所需道具不足，未扣除任何道具")
 				return
 			}
-			if errors.Is(err, store.ErrAirdropExhausted) || errors.Is(err, store.ErrAirdropWinLimit) {
+			if errors.Is(err, store.ErrAirdropWinLimit) {
 				fail(w, 409, 409, err.Error())
 				return
 			}

@@ -19,7 +19,7 @@ beforeEach(() => vi.resetAllMocks())
 const global = { stubs: { ItemGrantRecords: true, AirdropEffect: true, AirdropPreview: true, BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /><slot name="footer" /></div>' }, AConfigProvider: { template: '<div><slot /></div>' }, ATimePicker: true, ADatePicker: true } }
 
 it.each([
-  ['pending', '等待开始'], ['active', '进行中'], ['ended', '已结束'], ['disabled', '已停用'], ['exhausted', '已发完']
+  ['pending', '等待开始'], ['active', '进行中'], ['ended', '已结束'], ['disabled', '已停用'], ['exhausted', '进行中']
 ])('shows %s in the card top-right status badge', async (status, label) => {
   api.listAdminAirdrops.mockResolvedValue({ airdrops: [{ id: 1, name: 'Supply', enabled: status !== 'disabled', status, mode: 'daily', start_time: '09:00', end_time: '18:00', prizes: [] }] })
   api.fetchManagedItems.mockResolvedValue([])

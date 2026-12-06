@@ -31,7 +31,7 @@ const statuses = {
   active: { label: '进行中', color: 'bg-green-50 text-green-700 dark:bg-green-900/30 dark:text-green-300' },
   ended: { label: '已结束', color: 'bg-gray-100 text-gray-600 dark:bg-dark-700 dark:text-gray-400' },
   disabled: { label: '已停用', color: 'bg-gray-100 text-gray-600 dark:bg-dark-700 dark:text-gray-400' },
-  exhausted: { label: '已发完', color: 'bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300' }
+  exhausted: { label: '进行中', color: 'bg-green-50 text-green-700 dark:bg-green-900/30 dark:text-green-300' }
 }
 function cardStatus(c: AdminAirdrop) { return statuses[!c.enabled ? 'disabled' : c.status || 'pending'] }
 const { isDark } = useTheme()
@@ -200,7 +200,7 @@ onMounted(load)
           <p v-if="itemsLoading" role="status" class="text-sm text-gray-500">道具库加载中…</p>
           <p v-else-if="itemsError" role="alert" class="text-sm text-red-600">道具库加载失败：{{ itemsError }} <button type="button" class="underline" :disabled="busy" @click="loadItems">重试加载道具</button></p>
           <LotteryPrizesEditor v-model="prizeDrafts" :available-items="items" :max-participants="form.max_participants" :weight-multiplier="totalWeightMultiplier(form.conditions || [], form.auto_bonus_percent || 0)" :has-conditions="!!form.conditions?.length" instant item-only />
-          <p class="text-xs text-gray-500">点击时立即开奖，未中奖可再次开箱，达到每人中奖上限后停止，库存按本期共用。沿用抽奖的权重、数量和条件加成；人数不限时，以符合条件的用户为抽取范围。每位道具中奖用户获得 1 件，物资发完后停止参与。</p>
+          <p class="text-xs text-gray-500">点击时立即开奖，未中奖可再次开箱，达到每人中奖上限后停止，库存按本期共用。沿用抽奖的权重、数量和条件加成；人数不限时，以符合条件的用户为抽取范围。每位道具中奖用户获得 1 件；物资发完后仍可按原消耗规则搜寻，结果为空箱，直到空投结束。</p>
         </fieldset>
         <fieldset v-else class="space-y-3"><legend class="mb-2 text-sm font-medium">补给资源与出现概率</legend>
           <p v-if="itemsLoading" role="status" class="text-sm text-gray-500">道具库加载中…</p>

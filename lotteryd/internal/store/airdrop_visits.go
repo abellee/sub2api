@@ -8,7 +8,6 @@ import (
 	"time"
 )
 
-var ErrAirdropExhausted = errors.New("本次空投物资已发放完毕，不会扣除入场消耗")
 var ErrAirdropWinLimit = errors.New("本期中奖次数已用完，不会扣除积分")
 
 func airdropUserWins(ctx context.Context, db interface {
@@ -19,31 +18,12 @@ func airdropUserWins(ctx context.Context, db interface {
 	return wins, err
 }
 
-func airdropStockAvailable(ctx context.Context, db interface {
-	QueryRowContext(context.Context, string, ...any) *sql.Row
-}, c lottery.AirdropConfig, runID int64) (bool, error) {
-	if len(c.Prizes) == 0 {
-		return false, nil
-	}
-	if c.Prizes[0].PrizeType == "" {
+func (s *Store) AirdropAvailable(ctx context.Context, c lottery.AirdropConfig, runID int64, userIDs ...int64) (bool, error) {
+	if c.MaxParticipants == 0 {
 		return true, nil
 	}
-	var stock int64
-	for _, p := range c.Prizes {
-		stock += p.Stock
-	}
-	var wins int64
-	err := db.QueryRowContext(ctx, `SELECT count(*) FROM airdrop_claims WHERE run_id=$1 AND (result->>'won')::boolean`, runID).Scan(&wins)
-	return wins < stock, err
-}
-
-func (s *Store) AirdropAvailable(ctx context.Context, c lottery.AirdropConfig, runID int64, userIDs ...int64) (bool, error) {
-	available, err := airdropStockAvailable(ctx, s.db, c, runID)
-	if err != nil || !available || c.MaxParticipants == 0 {
-		return available, err
-	}
 	var count int64
-	err = s.db.QueryRowContext(ctx, `SELECT count(DISTINCT user_id) FROM airdrop_claims WHERE run_id=$1`, runID).Scan(&count)
+	err := s.db.QueryRowContext(ctx, `SELECT count(DISTINCT user_id) FROM airdrop_claims WHERE run_id=$1`, runID).Scan(&count)
 	if err == nil && count >= c.MaxParticipants && len(userIDs) > 0 {
 		var played bool
 		err = s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM airdrop_claims WHERE run_id=$1 AND user_id=$2)`, runID, userIDs[0]).Scan(&played)
