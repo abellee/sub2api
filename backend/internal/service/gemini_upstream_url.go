@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode"
 )
 
 // geminiAIStudioActions 是允许出现在上游 URL 里的 action 集合，与 ForwardNative
@@ -19,7 +20,7 @@ var geminiAIStudioActions = map[string]struct{}{
 //
 // model 是客户端可控的（native 路由取自 URL 片段，compat 路由取自请求体的 model
 // 字段，之后可能再经渠道映射），因此必须先过路径片段护栏才能拼进 path，
-// 见 upstream_path_guard.go。新增 AI Studio 端点请一律走本函数。
+// 见 IsSafeGeminiModelPathSegment。新增 AI Studio 端点请一律走本函数。
 func buildGeminiAIStudioModelActionURL(baseURL, model, action string, stream bool) (string, error) {
 	trimmedBase := strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	if trimmedBase == "" {
@@ -29,8 +30,8 @@ func buildGeminiAIStudioModelActionURL(baseURL, model, action string, stream boo
 	if trimmedModel == "" {
 		return "", errors.New("gemini model is required")
 	}
-	if err := validateUpstreamPathSegment("gemini model", trimmedModel); err != nil {
-		return "", err
+	if !IsSafeGeminiModelPathSegment(trimmedModel) {
+		return "", errors.New("invalid gemini model for upstream url path")
 	}
 	trimmedAction := strings.TrimSpace(action)
 	if _, ok := geminiAIStudioActions[trimmedAction]; !ok {
@@ -47,5 +48,15 @@ func buildGeminiAIStudioModelActionURL(baseURL, model, action string, stream boo
 // IsSafeGeminiModelPathSegment 供 handler 层在解析出 URL 里的模型名后立刻校验，
 // 让客户端拿到明确的 400，而不是等到构造上游请求时才报错。
 func IsSafeGeminiModelPathSegment(model string) bool {
-	return isSafeUpstreamPathSegment(strings.TrimSpace(model))
+	model = strings.TrimSpace(model)
+	if model == "" || len(model) > maxUpstreamPathSegmentLen || strings.Trim(model, ".") == "" {
+		return false
+	}
+	// 上游自定义模型名可能含中文；只放行文字、数字和原有标点，避免改变 URL 结构。
+	for _, r := range model {
+		if !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '_' && r != '-' && r != '.' {
+			return false
+		}
+	}
+	return true
 }

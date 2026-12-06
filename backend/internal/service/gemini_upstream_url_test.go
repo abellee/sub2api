@@ -1,8 +1,13 @@
 package service
 
 import (
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -20,6 +25,27 @@ func TestBuildGeminiAIStudioModelActionURL(t *testing.T) {
 	got, err = buildGeminiAIStudioModelActionURL(base, "gemini-2.5-pro", "countTokens", false)
 	require.NoError(t, err)
 	require.Equal(t, base+"/v1beta/models/gemini-2.5-pro:countTokens", got)
+}
+
+func TestBuildGeminiAIStudioModelActionURL_ChineseModel(t *testing.T) {
+	const model = "按次Gemini-4-neon"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/v1beta/models/"+model+":streamGenerateContent", r.URL.Path)
+		assert.Equal(t, "/v1beta/models/"+url.PathEscape(model)+":streamGenerateContent?alt=sse", r.RequestURI)
+		assert.Equal(t, "sse", r.URL.Query().Get("alt"))
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	require.True(t, IsSafeGeminiModelPathSegment(model))
+	endpoint, err := buildGeminiAIStudioModelActionURL(server.URL, model, "streamGenerateContent", true)
+	require.NoError(t, err)
+	req, err := http.NewRequest(http.MethodPost, endpoint, nil)
+	require.NoError(t, err)
+	resp, err := server.Client().Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
 }
 
 // TestBuildGeminiAIStudioModelActionURLRejectsNonConformingModel 锁定不变式：
@@ -45,6 +71,22 @@ func TestBuildGeminiAIStudioModelActionURLRejectsNonConformingModel(t *testing.T
 		"...",
 		"",
 		"   ",
+		"按次Gemini/../neon",
+		`按次Gemini\neon`,
+		"按次Gemini?key=x",
+		"按次Gemini#fragment",
+		"按次Gemini%2fneon",
+		"按次Gemini∕neon",
+		"按次Gemini／neon",
+		"按次Gemini\x00neon",
+		"按次Gemini\nneon",
+		"按次Gemini\u200bneon",
+		"按次Gemini\u202eneon",
+		"按次Gemini neon",
+		"按次Gemini\u00a0neon",
+		"按次Gemini:",
+		"按次Gemini\xff",
+		strings.Repeat("中", maxUpstreamPathSegmentLen/3+1),
 	} {
 		t.Run("model_"+model, func(t *testing.T) {
 			_, err := buildGeminiAIStudioModelActionURL(base, model, "generateContent", false)
