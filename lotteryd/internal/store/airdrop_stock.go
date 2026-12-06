@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"strconv"
+	"time"
 
 	"lotteryd/internal/lottery"
 )
@@ -20,7 +21,7 @@ type AirdropStockPrize struct {
 	RemainingStock int64 `json:"remaining_stock"`
 }
 
-const currentAirdropRunSQL = `SELECT id,snapshot FROM airdrop_runs WHERE config_id=c.id AND day=CASE
+const currentAirdropRunSQL = `SELECT id,snapshot,starts_at,ends_at FROM airdrop_runs WHERE config_id=c.id AND day=CASE
  WHEN c.config->>'mode'='once' THEN c.config->>'date'
  ELSE to_char((clock_timestamp() AT TIME ZONE 'Asia/Shanghai') - CASE
  WHEN c.config->>'end_time'<=c.config->>'start_time' AND to_char(clock_timestamp() AT TIME ZONE 'Asia/Shanghai','HH24:MI')<c.config->>'end_time'
@@ -29,6 +30,7 @@ const currentAirdropRunSQL = `SELECT id,snapshot FROM airdrop_runs WHERE config_
 type AdminAirdrop struct {
 	lottery.AirdropConfig
 	StockSummary AirdropStockSummary `json:"stock_summary"`
+	Status       string              `json:"status"`
 }
 
 // Stock resets for each scheduled run. Active runs use their saved prize snapshot,
@@ -38,7 +40,7 @@ func (s *Store) ListAdminAirdrops(ctx context.Context) ([]AdminAirdrop, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT c.id,r.snapshot,COALESCE(x.used,'{}'::jsonb),COALESCE(x.awarded,0)
+	rows, err := s.db.QueryContext(ctx, `SELECT c.id,r.snapshot,COALESCE(x.used,'{}'::jsonb),COALESCE(x.awarded,0),r.starts_at,r.ends_at
 FROM airdrop_configs c
 LEFT JOIN LATERAL (`+currentAirdropRunSQL+`) r ON true
 LEFT JOIN LATERAL (
@@ -55,13 +57,15 @@ WHERE NOT c.deleted`)
 		snapshot []byte
 		used     map[string]int64
 		awarded  int64
+		startsAt *time.Time
+		endsAt   *time.Time
 	}
 	states := make(map[int64]stockState, len(configs))
 	for rows.Next() {
 		var id int64
 		var raw []byte
 		var state stockState
-		if err = rows.Scan(&id, &state.snapshot, &raw, &state.awarded); err != nil {
+		if err = rows.Scan(&id, &state.snapshot, &raw, &state.awarded, &state.startsAt, &state.endsAt); err != nil {
 			return nil, err
 		}
 		if err = json.Unmarshal(raw, &state.used); err != nil {
@@ -93,7 +97,36 @@ WHERE NOT c.deleted`)
 			}
 			summary.Total, summary.Remaining = &total, &remaining
 		}
-		out = append(out, AdminAirdrop{AirdropConfig: config, StockSummary: summary})
+		out = append(out, AdminAirdrop{AirdropConfig: config, StockSummary: summary, Status: adminAirdropStatus(config, state.startsAt, state.endsAt, summary.Remaining, time.Now())})
 	}
 	return out, nil
+}
+
+func adminAirdropStatus(c lottery.AirdropConfig, start, end *time.Time, remaining *int64, now time.Time) string {
+	if !c.Enabled {
+		return "disabled"
+	}
+	if start == nil || end == nil {
+		day := now.In(lottery.Beijing())
+		if c.Mode == "once" {
+			day, _ = time.ParseInLocation("2006-01-02", c.Date, lottery.Beijing())
+		} else if c.EndTime <= c.StartTime && day.Format("15:04") < c.EndTime {
+			day = day.AddDate(0, 0, -1)
+		}
+		_, windowEnd := c.Window(day)
+		if !now.Before(windowEnd) {
+			return "ended"
+		}
+		return "pending"
+	}
+	if now.Before(*start) {
+		return "pending"
+	}
+	if !now.Before(*end) {
+		return "ended"
+	}
+	if remaining != nil && *remaining == 0 {
+		return "exhausted"
+	}
+	return "active"
 }

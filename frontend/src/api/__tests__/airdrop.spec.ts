@@ -5,7 +5,7 @@ beforeEach(() => { sessionStorage.clear(); localStorage.clear() })
 
 it('never submits read-only stock statistics when saving an airdrop', async () => {
   const put = vi.fn().mockResolvedValue({ data: { code: 0, data: { id: 8 } } })
-  const value = { id: 8, name: 'Supply', stock_summary: { total: 16, remaining: 10, awarded: 6 } } as AdminAirdrop
+  const value = { id: 8, name: 'Supply', status: 'active', stock_summary: { total: 16, remaining: 10, awarded: 6 } } as AdminAirdrop
   await saveAirdrop({ http: { put } } as unknown as LotteryClient, value)
   expect(put).toHaveBeenCalledWith('/v1/admin/airdrops/8', { id: 8, name: 'Supply' })
   expect(value.stock_summary?.remaining).toBe(10)

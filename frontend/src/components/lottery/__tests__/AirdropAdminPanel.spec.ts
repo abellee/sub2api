@@ -18,6 +18,17 @@ enableAutoUnmount(afterEach)
 beforeEach(() => vi.resetAllMocks())
 const global = { stubs: { ItemGrantRecords: true, AirdropEffect: true, AirdropPreview: true, BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /><slot name="footer" /></div>' }, AConfigProvider: { template: '<div><slot /></div>' }, ATimePicker: true, ADatePicker: true } }
 
+it.each([
+  ['pending', '等待开始'], ['active', '进行中'], ['ended', '已结束'], ['disabled', '已停用'], ['exhausted', '已发完']
+])('shows %s in the card top-right status badge', async (status, label) => {
+  api.listAdminAirdrops.mockResolvedValue({ airdrops: [{ id: 1, name: 'Supply', enabled: status !== 'disabled', status, mode: 'daily', start_time: '09:00', end_time: '18:00', prizes: [] }] })
+  api.fetchManagedItems.mockResolvedValue([])
+  const wrapper = mount(AirdropAdminPanel, { props: { client: {} as LotteryClient }, global }); await flushPromises()
+  const badge = wrapper.get('[data-testid="airdrop-status"]')
+  expect(badge.text()).toBe(label)
+  expect(badge.element.parentElement?.classList.contains('justify-between')).toBe(true)
+})
+
 it('shows the current pool item totals and refreshes remaining quantities without loading items again', async () => {
   const prize = { item_id: 7, name: 'Shield', prize_type: 'item', value: 2, stock: 8, weight: 1, remaining_stock: 5 }
   const drop = { id: 1, name: 'Stock drop', enabled: true, mode: 'daily', start_time: '09:00', end_time: '18:00', stay_seconds: 60, prizes: [], stock_summary: { total: 16, remaining: 10, awarded: 6, prizes: [prize] } }

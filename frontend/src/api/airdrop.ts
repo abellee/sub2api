@@ -19,7 +19,7 @@ export interface AirdropConfig {
   notify_start: ('browser' | 'group')[]; notify_end: ('browser' | 'group')[]; prizes: AirdropPrize[]
 }
 export interface AirdropStockSummary { total: number | null; remaining: number | null; awarded: number; prizes?: (AirdropPrize & { remaining_stock: number })[] }
-export interface AdminAirdrop extends AirdropConfig { stock_summary?: AirdropStockSummary }
+export interface AdminAirdrop extends AirdropConfig { stock_summary?: AirdropStockSummary; status?: 'pending' | 'active' | 'ended' | 'disabled' | 'exhausted' }
 export interface AirdropRun { draw_count?: number; entry_count?: number; next_entry_cost?: AirdropEntryCost; id: number; name: string; description?: string; participant_count?: number; effect?: string; lid_image_asset?: string; starts_at: string; ends_at: string; entered_at?: string; minimized?: boolean; wins?: number; max_wins_per_user?: number }
 export interface AirdropState { airdrops: AirdropRun[]; server_time: string }
 export interface AirdropClaim { draw_count?: number; next_entry_cost?: AirdropEntryCost; run_id: number; won: boolean; item_id?: number; item?: ItemGrant; name?: string; quantity?: number; grant_id?: number; attempt_id?: string; wins?: number; max_wins_per_user?: number }
@@ -27,6 +27,7 @@ export function listAdminAirdrops(client: LotteryClient) { return unwrap<{ airdr
 export function saveAirdrop(client: LotteryClient, value: AdminAirdrop) {
   const payload = { ...value }
   delete payload.stock_summary
+  delete payload.status
   return unwrap<AirdropConfig>(value.id ? client.http.put(`/v1/admin/airdrops/${value.id}`, payload) : client.http.post('/v1/admin/airdrops', payload))
 }
 export function deleteAirdrop(client: LotteryClient, id: number) { return unwrap(client.http.delete(`/v1/admin/airdrops/${id}`)) }

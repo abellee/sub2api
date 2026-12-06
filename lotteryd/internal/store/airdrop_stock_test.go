@@ -35,6 +35,9 @@ func TestAirdropStockCountsItemUnitsAndCommittedClaimsOnce(t *testing.T) {
 		c.Prizes[0].Stock = 2
 	})
 	summary := airdropStock(t, st, c.ID)
+	list, err := st.ListAdminAirdrops(ctx)
+	require.NoError(t, err)
+	require.Equal(t, "active", list[0].Status)
 	require.EqualValues(t, 6, *summary.Total)
 	require.EqualValues(t, 6, *summary.Remaining)
 	receipt, err := st.ClaimAirdropAttempt(ctx, 2, run, nil, nil, "first")
@@ -61,6 +64,9 @@ func TestAirdropStockCountsItemUnitsAndCommittedClaimsOnce(t *testing.T) {
 	require.EqualValues(t, 6, *summary.Total)
 	require.Zero(t, *summary.Remaining)
 	require.EqualValues(t, 6, summary.Awarded)
+	list, err = st.ListAdminAirdrops(ctx)
+	require.NoError(t, err)
+	require.Equal(t, "exhausted", list[0].Status)
 }
 
 func TestAirdropStockShowsNewPoolsBeforeSchedulingAndUnlimitedLegacyPools(t *testing.T) {

@@ -26,6 +26,14 @@ import type { ItemGrant } from '@/api/inventory'
 
 const props = defineProps<{ client: LotteryClient }>()
 const recordsFor = ref<AirdropConfig | null>(null)
+const statuses = {
+  pending: { label: '等待开始', color: 'bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300' },
+  active: { label: '进行中', color: 'bg-green-50 text-green-700 dark:bg-green-900/30 dark:text-green-300' },
+  ended: { label: '已结束', color: 'bg-gray-100 text-gray-600 dark:bg-dark-700 dark:text-gray-400' },
+  disabled: { label: '已停用', color: 'bg-gray-100 text-gray-600 dark:bg-dark-700 dark:text-gray-400' },
+  exhausted: { label: '已发完', color: 'bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300' }
+}
+function cardStatus(c: AdminAirdrop) { return statuses[!c.enabled ? 'disabled' : c.status || 'pending'] }
 const { isDark } = useTheme()
 const antTheme = computed(() => ({ algorithm: isDark.value ? theme.darkAlgorithm : theme.defaultAlgorithm, token: { zIndexPopupBase: 2300 } }))
 const list = ref<AdminAirdrop[]>([]), items = ref<ManagedItem[]>([])
@@ -134,7 +142,7 @@ onMounted(load)
     <p v-if="loading" role="status">加载中…</p>
     <p v-else-if="!error && !list.length" class="card p-6 text-sm text-gray-500">暂无空投。</p>
     <article v-for="c in list" :key="c.id" class="card space-y-3 p-5">
-      <div class="flex justify-between gap-3"><h3 class="font-medium">{{ c.name }}</h3><span class="text-sm" :class="c.enabled ? 'text-green-600' : 'text-gray-500'">{{ c.enabled ? '已启用' : '已停用' }}</span></div>
+      <div class="flex items-start justify-between gap-3"><h3 class="min-w-0 break-words font-medium">{{ c.name }}</h3><span class="shrink-0 rounded-full px-2.5 py-1 text-xs font-medium" :class="cardStatus(c).color" data-testid="airdrop-status">{{ cardStatus(c).label }}</span></div>
       <p class="text-sm text-gray-500">{{ c.mode === 'daily' ? '每天' : c.date }} {{ c.start_time }}–{{ c.end_time }} {{ c.timing === 'fixed' ? '开放领取' : `随机开启 · 停留 ${c.stay_seconds} 秒` }} · 北京时间</p>
       <p class="text-sm text-gray-500">特效：{{ airdropEffects.find(effect => effect.id === resolveAirdropEffect(c.effect))?.name }}</p>
       <p class="text-sm text-gray-500">每人每期最多中奖 {{ c.max_wins_per_user || 1 }} 次 · 投放范围：{{ c.audience === 'users' ? `指定 ${c.user_ids?.length || 0} 位用户` : '全部用户' }}</p>
