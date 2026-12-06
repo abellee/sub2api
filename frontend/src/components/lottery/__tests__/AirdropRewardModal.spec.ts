@@ -21,12 +21,12 @@ it('uses the same received-item modal and configured animation as item managemen
   await wrapper.findAll('[role="tab"]')[1]!.trigger('click')
   expect(wrapper.get('[data-testid="item-scope-summary"]').text()).toContain('test-model')
 })
-it('looks up the awarded item in the current user inventory and keeps the awarded quantity', async () => {
-  const get = vi.fn().mockResolvedValueOnce({ data: { code: 0, data: { items: [{ ...item, id: 99 }], total: 101 } } }).mockResolvedValueOnce({ data: { code: 0, data: { items: [item], total: 101 } } })
+it('uses the awarded item snapshot and never queries inventory', async () => {
+  const get = vi.fn()
   const client = { http: { get } } as unknown as LotteryClient
-  const wrapper = mount(AirdropRewardModal, { props: { reward: { item_id: 7, name: item.name, quantity: 2 }, client }, global })
+  const wrapper = mount(AirdropRewardModal, { props: { reward: { item_id: 7, name: item.name, quantity: 2, item: item as ManagedItem }, client }, global })
   await flushPromises()
-  expect(get).toHaveBeenNthCalledWith(2, '/v1/me/items', { params: { page: 2, page_size: 100 } })
+  expect(get).not.toHaveBeenCalled()
   expect(wrapper.getComponent(AirdropBattleDialog).props('reward')).toMatchObject({ item_id: 7, quantity: 2, general_animation_asset: 'general' })
   expect(wrapper.get('[data-testid="item-art"]').attributes('data-asset')).toBe('general')
   const view = vi.fn(); window.addEventListener(OPEN_USER_RESOURCE_EVENT, view)
@@ -35,16 +35,16 @@ it('looks up the awarded item in the current user inventory and keeps the awarde
   expect(view.mock.calls[0][0].detail).toBe('items')
   window.removeEventListener(OPEN_USER_RESOURCE_EVENT, view)
 })
-it('keeps confirmed supplies visible if artwork cannot be loaded and ignores late data after closing', async () => {
-  let finish: (value: unknown) => void = () => {}
-  const get = vi.fn().mockRejectedValueOnce(new Error('offline')).mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+it('keeps old confirmed supplies visible without querying inventory when no artwork snapshot exists', async () => {
+  const get = vi.fn()
   const client = { http: { get } } as unknown as LotteryClient
   const wrapper = mount(AirdropRewardModal, { props: { reward: { item_id: 7, name: item.name, quantity: 2 }, client }, global })
   await flushPromises()
   expect(wrapper.get('[data-testid="airdrop-found-item"]').text()).toContain('Token护盾 ×2')
   await wrapper.setProps({ reward: { item_id: 7, name: item.name, quantity: 1 } })
   await wrapper.setProps({ reward: null })
-  finish({ data: { code: 0, data: { items: [item], total: 1 } } }); await flushPromises()
+  await flushPromises()
+  expect(get).not.toHaveBeenCalled()
   expect(wrapper.findComponent(AirdropBattleDialog).exists()).toBe(false)
 })
 

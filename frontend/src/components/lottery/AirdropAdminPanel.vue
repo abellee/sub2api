@@ -6,7 +6,7 @@ import 'dayjs/locale/zh-cn'
 import { useTheme } from '@/composables/useTheme'
 import { beijingToday } from '@/utils/beijingTime'
 import { fetchManagedItems, pointsAssetURL, uploadPointsAsset, type ManagedItem } from '@/api/pointsShop'
-import { listAdminAirdrops, saveAirdrop, deleteAirdrop, validAirdrop, type AirdropConfig } from '@/api/airdrop'
+import { listAdminAirdrops, saveAirdrop, deleteAirdrop, validAirdrop, type AirdropConfig, type AdminAirdrop } from '@/api/airdrop'
 import type { LotteryClient } from '@/api/lotteryClient'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import AirdropEffect from './airdrop/AirdropEffect.vue'
@@ -26,7 +26,7 @@ import type { ItemGrant } from '@/api/inventory'
 const props = defineProps<{ client: LotteryClient }>()
 const { isDark } = useTheme()
 const antTheme = computed(() => ({ algorithm: isDark.value ? theme.darkAlgorithm : theme.defaultAlgorithm, token: { zIndexPopupBase: 2300 } }))
-const list = ref<AirdropConfig[]>([]), items = ref<ManagedItem[]>([])
+const list = ref<AdminAirdrop[]>([]), items = ref<ManagedItem[]>([])
 const loading = ref(false), busy = ref(false), error = ref(''), formError = ref(''), open = ref(false), deleting = ref<AirdropConfig | null>(null)
 const itemsLoading = ref(false), itemsError = ref('')
 const blank = (): AirdropConfig => ({ id: 0, name: '', enabled: false, max_wins_per_user: 1, entry_cost: { kind: 'none' }, effect: 'military', audience: 'all', user_ids: [], mode: 'daily', timing: 'fixed', date: beijingToday(), start_time: '09:00', end_time: '18:00', stay_seconds: 60, notify_start: [], notify_end: [], prizes: [{ item_id: 0, name: '', quantity: 1, probability: 0, prize_type: 'item', value: 1, weight: 0, stock: 1 }] })
@@ -136,8 +136,13 @@ onMounted(load)
       <p class="text-sm text-gray-500">{{ c.mode === 'daily' ? '每天' : c.date }} {{ c.start_time }}–{{ c.end_time }} {{ c.timing === 'fixed' ? '开放领取' : `随机开启 · 停留 ${c.stay_seconds} 秒` }} · 北京时间</p>
       <p class="text-sm text-gray-500">特效：{{ airdropEffects.find(effect => effect.id === resolveAirdropEffect(c.effect))?.name }}</p>
       <p class="text-sm text-gray-500">每人每期最多中奖 {{ c.max_wins_per_user || 1 }} 次 · 投放范围：{{ c.audience === 'users' ? `指定 ${c.user_ids?.length || 0} 位用户` : '全部用户' }}</p>
+      <div v-if="c.stock_summary" class="flex flex-wrap gap-x-6 gap-y-2 rounded-xl bg-gray-50 px-4 py-3 text-sm dark:bg-dark-800" data-testid="airdrop-stock-summary">
+        <span>本期道具总量 <strong class="tabular-nums">{{ c.stock_summary.total === null ? '不限' : c.stock_summary.total.toLocaleString() + ' 件' }}</strong></span>
+        <span>剩余数量 <strong class="tabular-nums">{{ c.stock_summary.remaining === null ? '不限' : c.stock_summary.remaining.toLocaleString() + ' 件' }}</strong></span>
+        <span class="text-gray-500">已发放 {{ c.stock_summary.awarded.toLocaleString() }} 件</span>
+      </div>
       <p v-for="(p, index) in c.prizes" :key="index" class="text-sm">{{ p.name }} {{ p.prize_type ? `×${p.value} · 库存 ${p.stock} · 权重 ${p.weight || 1}` : `×${p.quantity} · ${p.probability / 10000}%` }}</p>
-      <div class="flex flex-wrap gap-2"><button type="button" class="btn btn-secondary btn-sm" @click="preview(c.effect, c.lid_image_asset, c.prizes[0])">预览特效</button><button type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="edit(c)">编辑</button><button type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="toggle(c)">{{ c.enabled ? '停用' : '启用' }}</button><button type="button" class="btn btn-secondary btn-sm text-red-600" :disabled="busy" @click="deleting = c">删除</button></div>
+      <div class="flex flex-wrap gap-2"><button type="button" class="btn btn-secondary btn-sm" @click="preview(c.effect, c.lid_image_asset, c.prizes[0])">预览特效</button><button type="button" class="btn btn-secondary btn-sm" :disabled="busy || loading" @click="loadAirdrops">刷新数量</button><button type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="edit(c)">编辑</button><button type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="toggle(c)">{{ c.enabled ? '停用' : '启用' }}</button><button type="button" class="btn btn-secondary btn-sm text-red-600" :disabled="busy" @click="deleting = c">删除</button></div>
     </article>
     <BaseDialog :show="open" :title="form.id ? '编辑空投' : '新增空投'" width="medium-wide" :close-on-escape="!busy && !assetUploading && !previewOpen" :show-close-button="!busy && !assetUploading" @close="!busy && !assetUploading && (open = false)">
       <form class="space-y-4" data-testid="airdrop-form" @submit.prevent="save">

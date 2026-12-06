@@ -19,7 +19,7 @@ func (s *Server) registerAirdrops(mux *http.ServeMux) {
 	mux.Handle("POST /v1/airdrops/{id}/claim", s.requireUser(s.handleLegacyAirdropClaim))
 }
 func (s *Server) handleAdminAirdrops(w http.ResponseWriter, r *http.Request, _ *Claims) {
-	list, err := s.App.Store.ListAirdrops(r.Context())
+	list, err := s.App.Store.ListAdminAirdrops(r.Context())
 	if err != nil {
 		shopError(w, err)
 		return

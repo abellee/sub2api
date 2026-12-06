@@ -807,8 +807,12 @@ func (s *Store) applyEventAction(ctx context.Context, tx *sql.Tx, e events.Event
 		var id int64
 		var scopeJSON []byte
 		var useMode string
-		if err := tx.QueryRowContext(ctx, `SELECT id,usage_scope,use_mode FROM items WHERE id=$1 AND status='active'`, a.ItemID).Scan(&id, &scopeJSON, &useMode); err != nil {
+		var requiresEvent bool
+		if err := tx.QueryRowContext(ctx, `SELECT id,usage_scope,use_mode,requires_event FROM items WHERE id=$1 AND status='active'`, a.ItemID).Scan(&id, &scopeJSON, &useMode, &requiresEvent); err != nil {
 			return 0, 0, err
+		}
+		if useMode == "active" && !requiresEvent {
+			return 0, 0, errItemNotActivated
 		}
 		var scope effects.ItemUsageScope
 		if err := json.Unmarshal(scopeJSON, &scope); err != nil {
@@ -852,6 +856,10 @@ func (s *Store) applyEventAction(ctx context.Context, tx *sql.Tx, e events.Event
 			return 0, 0, errors.New("道具效果未配置或无效")
 		}
 	}
+	return s.applyRewardAction(ctx, tx, e, r, uid, a)
+}
+
+func (s *Store) applyRewardAction(ctx context.Context, tx *sql.Tx, e events.Event, r EventRule, uid int64, a EventAction) (int64, int64, error) {
 	if a.Kind == "grant_balance" {
 		return s.reserveItemBalance(ctx, tx, e, r, uid, a.Amount)
 	}

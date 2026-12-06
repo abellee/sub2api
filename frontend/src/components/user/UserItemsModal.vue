@@ -94,7 +94,7 @@ async function activate(item: InventoryItem, event: Event) {
   try {
     await activateInventory(request)
     activationRequests.delete(key)
-    if (current === revision) { success.value = t('common.inventory.activated'); await load() }
+    if (current === revision) { success.value = t(item.requires_event === false ? 'common.inventory.useSubmitted' : 'common.inventory.activated'); await load() }
   } catch (error) {
     if (current === revision) activationError.value = error instanceof Error ? error.message : t('common.error')
   } finally { busy.value = false }

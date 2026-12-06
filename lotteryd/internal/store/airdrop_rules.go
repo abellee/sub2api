@@ -42,6 +42,15 @@ func (s *Store) AirdropReceipt(ctx context.Context, uid, runID int64, attempts .
 	}
 	var receipt AirdropClaim
 	err = json.Unmarshal(raw, &receipt)
+	if err == nil && receipt.Item == nil && receipt.Won && receipt.GrantID > 0 {
+		// Old receipts have no artwork snapshot. Resolve the awarded grant, never current stock.
+		grant, grantErr := scanItemGrant(s.db.QueryRowContext(ctx, itemGrantSelect+` WHERE g.id=$1 AND g.user_id=$2`, receipt.GrantID, uid))
+		if grantErr == nil {
+			receipt.Item = &grant
+		} else if !errors.Is(grantErr, sql.ErrNoRows) {
+			return nil, grantErr
+		}
+	}
 	return &receipt, err
 }
 

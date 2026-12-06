@@ -17,6 +17,28 @@ enableAutoUnmount(afterEach)
 beforeEach(() => vi.resetAllMocks())
 const global = { stubs: { AirdropEffect: true, AirdropPreview: true, BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /><slot name="footer" /></div>' }, AConfigProvider: { template: '<div><slot /></div>' }, ATimePicker: true, ADatePicker: true } }
 
+it('shows the current pool item totals and refreshes remaining quantities without loading items again', async () => {
+  const drop = { id: 1, name: 'Stock drop', enabled: true, mode: 'daily', start_time: '09:00', end_time: '18:00', stay_seconds: 60, prizes: [], stock_summary: { total: 16, remaining: 10, awarded: 6 } }
+  api.listAdminAirdrops.mockResolvedValueOnce({ airdrops: [drop] }).mockResolvedValueOnce({ airdrops: [{ ...drop, stock_summary: { total: 16, remaining: 0, awarded: 16 } }] })
+  api.fetchManagedItems.mockResolvedValue([])
+  const wrapper = mount(AirdropAdminPanel, { props: { client: {} as LotteryClient }, global }); await flushPromises()
+  expect(wrapper.get('[data-testid="airdrop-stock-summary"]').text()).toContain('本期道具总量 16 件')
+  expect(wrapper.get('[data-testid="airdrop-stock-summary"]').text()).toContain('剩余数量 10 件')
+  await wrapper.findAll('button').find(button => button.text() === '刷新数量')!.trigger('click'); await flushPromises()
+  expect(wrapper.get('[data-testid="airdrop-stock-summary"]').text()).toContain('剩余数量 0 件')
+  expect(api.fetchManagedItems).toHaveBeenCalledTimes(1)
+})
+
+it('shows unlimited quantities for probability-only legacy pools', async () => {
+  api.listAdminAirdrops.mockResolvedValue({ airdrops: [{ id: 1, name: 'Legacy drop', mode: 'daily', start_time: '09:00', end_time: '18:00', prizes: [], stock_summary: { total: null, remaining: null, awarded: 3 } }] })
+  api.fetchManagedItems.mockResolvedValue([])
+  const wrapper = mount(AirdropAdminPanel, { props: { client: {} as LotteryClient }, global }); await flushPromises()
+  const summary = wrapper.get('[data-testid="airdrop-stock-summary"]').text()
+  expect(summary).toContain('本期道具总量 不限')
+  expect(summary).toContain('剩余数量 不限')
+  expect(summary).toContain('已发放 3 件')
+})
+
 it('loads the item library even when the airdrop list fails', async () => {
   api.listAdminAirdrops.mockRejectedValue(new Error('Request failed with status code 404'))
   api.fetchManagedItems.mockResolvedValue([{ id: 7, name: 'Shield' }])

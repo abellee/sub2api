@@ -10,7 +10,7 @@ import (
 	"lotteryd/internal/store/storetest"
 )
 
-func TestItemUseAnimationConfigPersistsValidatesAndPreservesOmittedFields(t *testing.T) {
+func TestEffectAnimationConfigPersistsAndDoesNotExposeSeparateUseArtwork(t *testing.T) {
 	st := storetest.Open(t)
 	asset := "use-art"
 	require.NoError(t, st.SavePointsAsset(store.PointsAsset{ID: asset, Kind: "svg", MIME: "image/svg+xml", Data: []byte(`<svg/>`)}, 2))
@@ -19,7 +19,8 @@ func TestItemUseAnimationConfigPersistsValidatesAndPreservesOmittedFields(t *tes
 	require.NoError(t, err)
 	items, err := st.ListManagedItems()
 	require.NoError(t, err)
-	require.Equal(t, asset, *items[0].UseAnimationAsset)
+	require.Equal(t, asset, items[0].AnimationAsset)
+	require.Nil(t, items[0].UseAnimationAsset)
 	require.Equal(t, "points_sidebar", items[0].AnimationTarget)
 	saved.UseAnimationAsset = nil
 	saved.AnimationTarget = ""
@@ -27,34 +28,36 @@ func TestItemUseAnimationConfigPersistsValidatesAndPreservesOmittedFields(t *tes
 	require.NoError(t, err)
 	items, err = st.ListManagedItems()
 	require.NoError(t, err)
-	require.Equal(t, asset, *items[0].UseAnimationAsset)
+	require.Equal(t, asset, items[0].AnimationAsset)
 	page, err := st.Inventory(context.Background(), 2, 1, 20)
 	require.NoError(t, err)
 	require.Empty(t, page.Items)
 	require.NoError(t, st.AddUserItems(2, saved.ID, 1))
 	page, err = st.Inventory(context.Background(), 2, 1, 20)
 	require.NoError(t, err)
-	require.Equal(t, asset, page.Items[0].UseAnimationAsset)
+	require.Equal(t, asset, page.Items[0].AnimationAsset)
 	require.Equal(t, "points_sidebar", page.Items[0].AnimationTarget)
 	saved.AnimationTarget = "arbitrary-selector"
 	_, err = st.SaveManagedItem(saved)
 	require.ErrorIs(t, err, store.ErrInvalidShopData)
 	saved.AnimationTarget = "items_overview"
 	missing := "missing"
-	saved.UseAnimationAsset = &missing
+	saved.AnimationAsset = missing
 	_, err = st.SaveManagedItem(saved)
 	require.ErrorIs(t, err, store.ErrInvalidShopData)
+	saved.AnimationAsset = asset
 	empty := ""
 	saved.UseAnimationAsset = &empty
 	_, err = st.SaveManagedItem(saved)
 	require.NoError(t, err)
 	items, err = st.ListManagedItems()
 	require.NoError(t, err)
-	require.Empty(t, *items[0].UseAnimationAsset)
+	require.Equal(t, asset, items[0].AnimationAsset)
+	require.Nil(t, items[0].UseAnimationAsset)
 }
 
 func configureUseAnimation(t *testing.T, st *store.Store, id int64) {
-	setItemSQL(t, st, id, `UPDATE items SET use_animation_asset='use-art',animation_target='balance',cover_asset='cover' WHERE id=$1`)
+	setItemSQL(t, st, id, `UPDATE items SET animation_asset='use-art',animation_target='balance',cover_asset='cover' WHERE id=$1`)
 }
 
 func TestBalanceAnimationWaitsForSettlementAndNeverRepeatsOnRetry(t *testing.T) {
@@ -80,7 +83,7 @@ func TestBalanceAnimationWaitsForSettlementAndNeverRepeatsOnRetry(t *testing.T) 
 	list, err = st.RecentItemEffects(ctx, 2)
 	require.NoError(t, err)
 	require.Empty(t, list)
-	setItemSQL(t, st, id, `UPDATE items SET use_animation_asset='changed',animation_target='center' WHERE id=$1`)
+	setItemSQL(t, st, id, `UPDATE items SET animation_asset='changed',animation_target='center' WHERE id=$1`)
 	require.NoError(t, st.FinishItemBalance(ctx, job.EffectID, nil))
 	list, err = st.RecentItemEffects(ctx, 2)
 	require.NoError(t, err)

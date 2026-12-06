@@ -5,7 +5,7 @@ import type { InventoryItem } from '@/api/inventory'
 import ItemProperties from './ItemProperties.vue'
 import ItemUsageScopeSummary from './ItemUsageScopeSummary.vue'
 
-defineProps<{ item: Pick<InventoryItem, 'description' | 'effect' | 'initial_credit' | 'remaining_credit' | 'expires_at' | 'expired' | 'use_mode' | 'using' | 'usage_scope'> }>()
+defineProps<{ item: Pick<InventoryItem, 'description' | 'effect' | 'initial_credit' | 'remaining_credit' | 'expires_at' | 'expired' | 'use_mode' | 'requires_event' | 'using' | 'usage_scope'> }>()
 const { t } = useI18n()
 const active = ref<'properties' | 'scope'>('properties')
 const id = useId()

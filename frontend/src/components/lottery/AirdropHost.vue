@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { activeAirdrops, enterAirdrop, postponeAirdrop, closeAirdrop, claimAirdrop, entryCostText, type AirdropEntryCost, type AirdropRun, type AirdropClaim } from '@/api/airdrop'
 import type { ManagedItem } from '@/api/pointsShop'
+import type { ItemGrant } from '@/api/inventory'
 import type { LotteryClient } from '@/api/lotteryClient'
 import LotteryMarkdownCard from './LotteryMarkdownCard.vue'
 import { refreshUserPoints } from '@/composables/useUserPoints'
@@ -19,6 +20,11 @@ import { formatAirdropCountdown } from './airdrop/countdown'
 
 const props = defineProps<{ client: LotteryClient; runs: AirdropRun[]; serverTime?: string; preview?: boolean; previewItem?: ManagedItem }>()
 const emit = defineEmits<{ active: [value: boolean]; claimed: [receipt: AirdropClaim] }>()
+const previewGrant = computed<ItemGrant | undefined>(() => {
+  const item = props.previewItem
+  if (!item) return undefined
+  return { id: 0, user_id: 0, item_id: item.id, name: item.name, description: item.description, cover_asset: item.cover_asset, general_animation_asset: item.general_animation_asset || '', quantity: 1, created_at: '', use_mode: item.use_mode, requires_event: item.requires_event, usage_scope: item.usage_scope, effect: item.effect }
+})
 const list = ref<AirdropRun[]>([]), clock = ref(0), busy = ref(false), error = ref(''), entering = ref(false)
 const minimized = ref(new Set<number>()), wins = ref(new Map<number, number>()), known = new Set<number>()
 const music = useAirdropMusic()
@@ -35,7 +41,7 @@ const closed = ref(new Set<number>()), prepared = ref(new Set<number>()), loaded
 const progress = ref(new Map<number, number>()), failed = ref(new Set<number>()), versions = ref(new Map<number, number>())
 const closing = ref<AirdropRun | null>(null), closingBusy = ref(false), closeError = ref('')
 const postponements = new Map<number, Promise<unknown>>()
-const scene = ref<AirdropRun | null>(null), receipt = ref<(AirdropClaim & { item?: ManagedItem }) | null>(null), revealed = ref(false), ready = ref(false)
+const scene = ref<AirdropRun | null>(null), receipt = ref<AirdropClaim | null>(null), revealed = ref(false), ready = ref(false)
 let serverBase = 0, monotonicBase = 0, poll = 0, ticker = 0, resultTimer = 0, stopped = false, inFlight = false
 const limit = (run: AirdropRun) => run.max_wins_per_user || 1
 const winCount = (run: AirdropRun) => wins.value.get(run.id) || 0
@@ -140,7 +146,7 @@ async function claim() {
   if (!run || busy.value || receipt.value || !ready.value || !isOpen(run) || winCount(run) >= limit(run)) return
   busy.value = true; error.value = ''
   try {
-    const result: AirdropClaim & { item?: ManagedItem } = props.preview ? { run_id: run.id, won: true, item_id: props.previewItem?.id, item: props.previewItem, name: props.previewItem?.name || '示例空投物资', quantity: 1, wins: winCount(run) + 1 } : await claimAirdrop(props.client, run.id)
+    const result: AirdropClaim = props.preview ? { run_id: run.id, won: true, item_id: props.previewItem?.id, item: previewGrant.value, name: props.previewItem?.name || '示例空投物资', quantity: 1, wins: winCount(run) + 1 } : await claimAirdrop(props.client, run.id)
     if (stopped) return
     wins.value = new Map(wins.value).set(run.id, Math.max(winCount(run), result.wins ?? winCount(run) + (result.won ? 1 : 0)))
     const draws = result.draw_count ?? (run.draw_count || 0) + 1

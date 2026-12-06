@@ -66,6 +66,7 @@ type AirdropClaim struct {
 	Name           string                   `json:"name,omitempty"`
 	Quantity       int                      `json:"quantity,omitempty"`
 	GrantID        int64                    `json:"grant_id,omitempty"`
+	Item           *ItemGrant               `json:"item,omitempty"`
 }
 
 func (s *Store) ListAirdrops(ctx context.Context) ([]lottery.AirdropConfig, error) {
@@ -429,6 +430,11 @@ func (s *Store) claimAirdrop(ctx context.Context, uid, runID int64, usage *lotte
 		result.ItemID = p.ItemID
 		result.Name = name
 		result.Quantity = quantity
+		grant, grantErr := scanItemGrant(tx.QueryRowContext(ctx, itemGrantSelect+` WHERE g.id=$1 AND g.user_id=$2`, result.GrantID, uid))
+		if grantErr != nil {
+			return result, grantErr
+		}
+		result.Item = &grant
 	}
 	raw, err = json.Marshal(result)
 	if err != nil {

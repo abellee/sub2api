@@ -297,3 +297,17 @@ it('shows every deduction window in item details', async () => {
   expect(rows[0]!.text()).toContain('"duration":5')
   expect(rows[1]!.text()).toContain('"duration":12')
 })
+
+it('submits immediate balance use without telling the user to wait for an event', async () => {
+  const balance = { ...item, initial_credit: undefined, remaining_credit: undefined, use_mode: 'active', requires_event: false, effect: { kind: 'grant_balance', amount: '1' } }
+  api.fetchInventory.mockResolvedValue({ ...page, items: [balance] })
+  api.activateInventory.mockResolvedValue({ applied: true })
+  const wrapper = mount(UserItemsModal, { props: { show: true, userId: 2 }, global }); await flushPromises()
+  await wrapper.get('[data-testid="item-details"]').trigger('click')
+  expect(wrapper.get('[data-testid="item-properties"]').text()).toContain('common.inventory.immediateUse')
+  await wrapper.get('[data-testid="activate-item"]').trigger('click'); await flushPromises()
+  expect(api.activateInventory).toHaveBeenCalledTimes(1)
+  expect(wrapper.text()).toContain('common.inventory.useSubmitted')
+  expect(wrapper.text()).not.toContain('common.inventory.activated')
+  expect(wrapper.get('[data-testid="activate-item"]').attributes('disabled')).toBeUndefined()
+})

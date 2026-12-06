@@ -1,5 +1,6 @@
 import { unwrap, type LotteryClient } from './lotteryClient'
 import type { ConditionDef, VisibilitySettings, RepeatPolicy } from './lottery'
+import type { ItemGrant } from './inventory'
 
 export interface AirdropEntryCost { kind: 'none' | 'points' | 'item'; quantity?: number; item_id?: number; item_name?: string }
 export interface AirdropPrize { item_id: number; name: string; quantity: number; probability: number; prize_type?: 'item'; value?: number; weight?: number; stock?: number }
@@ -17,11 +18,17 @@ export interface AirdropConfig {
   start_time: string; end_time: string; stay_seconds: number
   notify_start: ('browser' | 'group')[]; notify_end: ('browser' | 'group')[]; prizes: AirdropPrize[]
 }
+export interface AirdropStockSummary { total: number | null; remaining: number | null; awarded: number }
+export interface AdminAirdrop extends AirdropConfig { stock_summary?: AirdropStockSummary }
 export interface AirdropRun { draw_count?: number; entry_count?: number; next_entry_cost?: AirdropEntryCost; id: number; name: string; description?: string; participant_count?: number; effect?: string; lid_image_asset?: string; starts_at: string; ends_at: string; entered_at?: string; minimized?: boolean; wins?: number; max_wins_per_user?: number }
 export interface AirdropState { airdrops: AirdropRun[]; server_time: string }
-export interface AirdropClaim { draw_count?: number; next_entry_cost?: AirdropEntryCost; run_id: number; won: boolean; item_id?: number; name?: string; quantity?: number; grant_id?: number; attempt_id?: string; wins?: number; max_wins_per_user?: number }
-export function listAdminAirdrops(client: LotteryClient) { return unwrap<{ airdrops: AirdropConfig[] }>(client.http.get('/v1/admin/airdrops')) }
-export function saveAirdrop(client: LotteryClient, value: AirdropConfig) { return unwrap<AirdropConfig>(value.id ? client.http.put(`/v1/admin/airdrops/${value.id}`, value) : client.http.post('/v1/admin/airdrops', value)) }
+export interface AirdropClaim { draw_count?: number; next_entry_cost?: AirdropEntryCost; run_id: number; won: boolean; item_id?: number; item?: ItemGrant; name?: string; quantity?: number; grant_id?: number; attempt_id?: string; wins?: number; max_wins_per_user?: number }
+export function listAdminAirdrops(client: LotteryClient) { return unwrap<{ airdrops: AdminAirdrop[] }>(client.http.get('/v1/admin/airdrops')) }
+export function saveAirdrop(client: LotteryClient, value: AdminAirdrop) {
+  const payload = { ...value }
+  delete payload.stock_summary
+  return unwrap<AirdropConfig>(value.id ? client.http.put(`/v1/admin/airdrops/${value.id}`, payload) : client.http.post('/v1/admin/airdrops', payload))
+}
 export function deleteAirdrop(client: LotteryClient, id: number) { return unwrap(client.http.delete(`/v1/admin/airdrops/${id}`)) }
 export function activeAirdrops(client: LotteryClient) { return unwrap<AirdropState>(client.http.get('/v1/airdrops')) }
 async function participateAirdrop<T>(client: LotteryClient, id: number, stage: string, attemptID?: string): Promise<T> {

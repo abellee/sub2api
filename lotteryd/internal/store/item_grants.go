@@ -30,6 +30,7 @@ type ItemGrant struct {
 	ExpiresAt             *time.Time             `json:"expires_at,omitempty"`
 	CreatedAt             time.Time              `json:"created_at"`
 	UseMode               string                 `json:"use_mode"`
+	RequiresEvent         bool                   `json:"requires_event"`
 	Effect                *ItemGrantEffect       `json:"effect,omitempty"`
 	UsageScope            effects.ItemUsageScope `json:"usage_scope"`
 }
@@ -61,25 +62,34 @@ func recordItemGrant(ctx context.Context, tx *sql.Tx, uid, itemID int64, quantit
 	return err
 }
 
+const itemGrantSelect = `SELECT g.id,g.user_id,g.item_id,i.name,i.description,i.cover_asset,i.general_animation_asset,g.quantity,g.expires_at,g.created_at,i.kind,i.params_json,COALESCE(target.name,''),i.usage_scope,i.use_mode,i.requires_event FROM item_grants g JOIN items i ON i.id=g.item_id LEFT JOIN items target ON i.kind='grant_item' AND target.id::text=(i.params_json::jsonb)->>'item_id'`
+
+func scanItemGrant(row interface{ Scan(...any) error }) (ItemGrant, error) {
+	var g ItemGrant
+	var kind, params, itemName string
+	var scope []byte
+	if err := row.Scan(&g.ID, &g.UserID, &g.ItemID, &g.Name, &g.Description, &g.CoverAsset, &g.GeneralAnimationAsset, &g.Quantity, &g.ExpiresAt, &g.CreatedAt, &kind, &params, &itemName, &scope, &g.UseMode, &g.RequiresEvent); err != nil {
+		return g, err
+	}
+	if err := json.Unmarshal(scope, &g.UsageScope); err != nil {
+		return g, err
+	}
+	var err error
+	g.Effect, err = itemEffectDetails(kind, params, itemName)
+	return g, err
+}
+
 // Match the lottery popup's recent window when a browser reconnects; never replay old stock.
 func (s *Store) RecentItemGrants(ctx context.Context, uid int64) ([]ItemGrant, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT g.id,g.user_id,g.item_id,i.name,i.description,i.cover_asset,i.general_animation_asset,g.quantity,g.expires_at,g.created_at,i.kind,i.params_json,COALESCE(target.name,''),i.usage_scope,i.use_mode FROM item_grants g JOIN items i ON i.id=g.item_id LEFT JOIN items target ON i.kind='grant_item' AND target.id::text=(i.params_json::jsonb)->>'item_id' WHERE g.user_id=$1 AND g.created_at>=NOW()-INTERVAL '15 minutes' AND (g.expires_at IS NULL OR g.expires_at>NOW()) ORDER BY g.created_at,g.id`, uid)
+	rows, err := s.db.QueryContext(ctx, itemGrantSelect+` WHERE g.user_id=$1 AND g.created_at>=NOW()-INTERVAL '15 minutes' AND (g.expires_at IS NULL OR g.expires_at>NOW()) ORDER BY g.created_at,g.id`, uid)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	grants := []ItemGrant{}
 	for rows.Next() {
-		var g ItemGrant
-		var kind, params, itemName string
-		var scope []byte
-		if err = rows.Scan(&g.ID, &g.UserID, &g.ItemID, &g.Name, &g.Description, &g.CoverAsset, &g.GeneralAnimationAsset, &g.Quantity, &g.ExpiresAt, &g.CreatedAt, &kind, &params, &itemName, &scope, &g.UseMode); err != nil {
-			return nil, err
-		}
-		if err = json.Unmarshal(scope, &g.UsageScope); err != nil {
-			return nil, err
-		}
-		if g.Effect, err = itemEffectDetails(kind, params, itemName); err != nil {
+		g, err := scanItemGrant(rows)
+		if err != nil {
 			return nil, err
 		}
 		grants = append(grants, g)

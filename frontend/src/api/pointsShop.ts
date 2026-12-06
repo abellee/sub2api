@@ -18,10 +18,10 @@ export interface ManagedItem {
   expired_asset: string
   animation_asset: string
   general_animation_asset?: string
-  use_animation_asset?: string
   animation_target?: ItemAnimationTarget
   usage_scope?: ItemUsageScope
   use_mode?: 'passive' | 'active'
+  requires_event?: boolean
   effect?: { kind: 'none' | 'grant_balance' | 'grant_points' | 'grant_item' | 'usage_credit'; amount?: string; credit?: string; min_percent?: number; exhaust_percent?: number; points?: number; item_id?: number; quantity?: number }
 }
 export interface ShopProduct {

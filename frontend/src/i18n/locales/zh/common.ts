@@ -67,6 +67,7 @@ export default {
       invalidDeductionLimit: '请填写整数时长（最长 3650 天），抵扣上限须为 0.00000001～1000000 美元，最多 8 位小数。',
       deductionLimitSummary: '最近 {duration} {unit}累计最多抵扣 ${amount}（同种道具合计）',
       useMode: '使用方式', passiveMode: '被动使用', activeMode: '主动使用', use: '使用', using: '使用中', activated: '已启用，将在符合条件的事件发生时生效。',
+      requiresEvent: '是否需要事件触发', requiresEventHint: '默认开启：点击使用后等待事件。关闭：点击后直接执行奖励，每次消耗一件；仅检查有效期和起效时段，不检查请求条件。消费抵扣仍需事件触发。', immediateUse: '点击后直接生效', eventUse: '等待符合条件的事件', useSubmitted: '已提交使用，奖励到账后会播放已配置的动画。',
       activationHint: '被动道具自动按事件生效；主动道具需在我的道具中先点击使用。每次启用一件，消耗或失效后结束。',
       longContextOnly: '仅长上下文请求可用', longContextHint: '以使用记录的长上下文标记为准；未达到或缺少数据时不可用，可与其他条件同时使用。', cacheRateBelow: '缓存率低于（%）', firstTokenAbove: '首字高于（秒）', metricHint: '可单独开启。缓存率按使用记录计算；多项条件需同时满足，缺少对应数据时不生效。',
       hour: '时', minute: '分',
@@ -143,7 +144,7 @@ export default {
     pointsCatalog: {
       items: '道具管理', products: '商城商品', addItem: '添加道具', editItem: '编辑道具',
       itemHint: '配置封面、使用中、失效图和效果动画；可另上传通用动画，有效道具悬停时播放。',
-      useAnimation: '使用动画（可选）', animationTarget: '使用动画落点', animationTargetHint: '先飞到所选入口，再播放使用动画。入口不可见时改用同类入口，都不可见时在屏幕中央播放。', previewUse: '预览使用动画', usePreviewHint: '模拟预览，只播放动画。实际位置会随页面布局调整，不会发放奖励或消耗道具。', previewOnly: '动画预览', targetRegions: { sidebar: '左侧栏', overview: '概览余额卡片' }, animationTargets: { auto: '自动（按道具效果）', balance: '余额', points_overview: '积分 · 概览余额卡片', points_sidebar: '积分 · 左侧栏', items_overview: '背包 · 概览余额卡片', items_sidebar: '背包 · 左侧栏', center: '屏幕中央' },
+      animationTarget: '生效动画落点', animationTargetHint: '先飞到所选入口，再播放生效动画。入口不可见时改用同类入口，都不可见时在屏幕中央播放。', previewUse: '预览生效动画', usePreviewHint: '模拟预览，只播放动画。实际位置会随页面布局调整，不会发放奖励或消耗道具。', previewOnly: '动画预览', targetRegions: { sidebar: '左侧栏', overview: '概览余额卡片' }, animationTargets: { auto: '自动（按道具效果）', balance: '余额', points_overview: '积分 · 概览余额卡片', points_sidebar: '积分 · 左侧栏', items_overview: '背包 · 概览余额卡片', items_sidebar: '背包 · 左侧栏', center: '屏幕中央' },
       code: '道具编号', codeHint: '使用字母、数字、下划线或短横线，创建后不可修改。', description: '简介',
       cover: '封面 SVG', active: '使用中 SVG', expired: '失效 SVG', animation: '效果动画（失效时）', generalAnimation: '通用动画（有效时，可选）',
       svgHint: 'SVG，最大 2 MB。', animationHint: 'SVG / Lottie JSON / .lottie，最大 8 MB；SVG 最大 2 MB。',

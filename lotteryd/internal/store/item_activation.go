@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"lotteryd/api/events"
 	"lotteryd/internal/effects"
 	"time"
 )
@@ -29,7 +30,7 @@ type InventoryActivation struct {
 	BatchID   int64  `json:"batch_id"`
 }
 
-// Activation enables one unit. Its effect still runs through the normal event rules.
+// Event-driven items enable one unit; other active items apply one unit immediately.
 func (s *Store) ActivateInventory(ctx context.Context, uid int64, c InventoryActivation) (bool, error) {
 	if uid <= 0 || c.ItemID <= 0 || c.BatchID < 0 || len(c.RequestID) != 36 {
 		return false, ErrInvalidShopData
@@ -53,9 +54,10 @@ func (s *Store) ActivateInventory(ctx context.Context, uid int64, c InventoryAct
 	if !errors.Is(err, sql.ErrNoRows) {
 		return false, err
 	}
-	var mode, status, kind string
+	var mode, status, kind, name, params string
+	var requiresEvent bool
 	var raw []byte
-	if err = tx.QueryRowContext(ctx, `SELECT use_mode,status,kind,usage_scope FROM items WHERE id=$1 FOR SHARE`, c.ItemID).Scan(&mode, &status, &kind, &raw); err != nil {
+	if err = tx.QueryRowContext(ctx, `SELECT use_mode,status,kind,usage_scope,name,params_json,requires_event FROM items WHERE id=$1 FOR SHARE`, c.ItemID).Scan(&mode, &status, &kind, &raw, &name, &params, &requiresEvent); err != nil {
 		return false, err
 	}
 	if mode != "active" || status != "active" {
@@ -81,16 +83,61 @@ func (s *Store) ActivateInventory(ctx context.Context, uid int64, c InventoryAct
 		}
 		return false, err
 	}
-	res, err := tx.ExecContext(ctx, `INSERT INTO user_item_activations(user_id,item_id,batch_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING`, uid, c.ItemID, c.BatchID)
+	var n int64
+	if !requiresEvent {
+		if kind == "usage_credit" {
+			return false, ErrInvalidShopData
+		}
+		var action EventAction
+		if err = json.Unmarshal([]byte(params), &action); err != nil {
+			return false, err
+		}
+		action.Kind = kind
+		validation := EventRule{Name: name, EventType: "billing.completed", Recipient: "user", Action: action}
+		if validation.Validate() != nil {
+			return false, ErrInvalidShopData
+		}
+		if err = deductItemBatch(ctx, tx, uid, c.ItemID, c.BatchID, 1, true); err != nil {
+			return false, err
+		}
+		e := events.Event{ID: fmt.Sprintf("item-use/%d/%s", uid, c.RequestID), Type: "item.use", Source: "lotteryd", UserID: uid, OccurredAt: time.Now().UTC()}
+		r := EventRule{Name: name, Action: EventAction{Kind: "item_effect", ItemID: c.ItemID, Quantity: 1, ConsumeItem: true}, ResolvedAction: &action}
+		amount, _, applyErr := s.applyRewardAction(ctx, tx, e, r, uid, action)
+		if applyErr != nil {
+			return false, applyErr
+		}
+		if _, err = tx.ExecContext(ctx, `INSERT INTO item_usage_records(user_id,item_id,quantity,ref_type,ref_id,note,ext_json,created_at) VALUES($1,$2,1,'item_use',$3,$4,'{}',$5)`, uid, c.ItemID, eventActionRef(e.ID, r), name, fmtTime(time.Now())); err != nil {
+			return false, err
+		}
+		status := "applied"
+		if kind == "grant_balance" {
+			status = "pending"
+		}
+		if err = recordItemEffect(ctx, tx, e.ID, r, uid, status, amount); err != nil {
+			return false, err
+		}
+		n = 1
+	} else {
+		res, insertErr := tx.ExecContext(ctx, `INSERT INTO user_item_activations(user_id,item_id,batch_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING`, uid, c.ItemID, c.BatchID)
+		if insertErr != nil {
+			return false, insertErr
+		}
+		n, err = res.RowsAffected()
+	}
 	if err != nil {
 		return false, err
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO item_activation_requests(user_id,request_id,item_id,batch_id) VALUES($1,$2,$3,$4)`, uid, c.RequestID, c.ItemID, c.BatchID); err != nil {
 		return false, err
 	}
-	n, err := res.RowsAffected()
-	if err != nil {
+	if err = tx.Commit(); err != nil {
 		return false, err
 	}
-	return n > 0, tx.Commit()
+	if !requiresEvent {
+		s.notifyItemEffects()
+		if kind == "grant_item" {
+			s.notifyItemGrants()
+		}
+	}
+	return n > 0, nil
 }

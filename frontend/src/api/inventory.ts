@@ -15,6 +15,7 @@ export interface ItemGrant {
   created_at: string
   usage_scope?: ItemUsageScope
   use_mode?: 'passive' | 'active'
+  requires_event?: boolean
   effect?: { kind: 'none' | 'grant_balance' | 'usage_credit' | 'grant_points' | 'grant_item'; amount?: string; credit?: string; min_percent?: number; exhaust_percent?: number; points?: number; item_name?: string; quantity?: number }
 }
 
@@ -37,7 +38,7 @@ export interface InventoryItem {
   effect?: ItemGrant['effect']
   usage_scope?: ItemUsageScope
   use_mode?: 'passive' | 'active'
-  use_animation_asset?: string
+  requires_event?: boolean
   animation_target?: ItemAnimationTarget
   using?: boolean
 }

@@ -47,10 +47,10 @@ func recordItemEffect(ctx context.Context, tx *sql.Tx, eventID string, r EventRu
 	if receipt.Kind == "grant_balance" || receipt.Kind == "usage_credit" {
 		receipt.Value = effects.Money(amount)
 	}
-	if err := tx.QueryRowContext(ctx, `SELECT name,cover_asset,use_animation_asset,animation_target FROM items WHERE id=$1`, receipt.ItemID).Scan(&receipt.Name, &receipt.CoverAsset, &receipt.AnimationAsset, &receipt.Target); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT name,cover_asset,animation_asset,animation_target FROM items WHERE id=$1`, receipt.ItemID).Scan(&receipt.Name, &receipt.CoverAsset, &receipt.AnimationAsset, &receipt.Target); err != nil {
 		return err
 	}
-	// Existing items remain quiet until a use animation is configured.
+	// Items without effect artwork have no animation to play.
 	if receipt.AnimationAsset == "" {
 		return nil
 	}
