@@ -31,31 +31,33 @@ const (
 )
 
 type wsOutMessage struct {
-	Airdrops   []store.AirdropRun  `json:"airdrops,omitempty"`
-	ServerTime *time.Time          `json:"server_time,omitempty"`
-	Type       string              `json:"type"` // lottery_prompt | task_prompt | lottery_win | item_granted | pong
-	Activity   *app.ActivityView   `json:"activity,omitempty"`
-	Task       *app.TaskPromptView `json:"task,omitempty"`
-	Winner     *lottery.Winner     `json:"winner,omitempty"`
-	ItemGrant  *store.ItemGrant    `json:"item_grant,omitempty"`
+	Airdrops   []store.AirdropRun       `json:"airdrops,omitempty"`
+	ServerTime *time.Time               `json:"server_time,omitempty"`
+	Type       string                   `json:"type"` // lottery_prompt | task_prompt | lottery_win | item_granted | pong
+	Activity   *app.ActivityView        `json:"activity,omitempty"`
+	Task       *app.TaskPromptView      `json:"task,omitempty"`
+	Winner     *lottery.Winner          `json:"winner,omitempty"`
+	ItemEffect *store.ItemEffectReceipt `json:"item_effect,omitempty"`
+	ItemGrant  *store.ItemGrant         `json:"item_grant,omitempty"`
 }
 
 type wsClient struct {
-	mu           sync.Mutex
-	closed       bool
-	conn         *websocket.Conn
-	userID       int64
-	bearer       string
-	email        string
-	role         string
-	regAt        *time.Time
-	send         chan wsOutMessage
-	lastIDs      map[int64]bool // 已推送过的活动 ID
-	lastTaskIDs  map[int64]bool // 已推送过的任务 ID
-	lastWinIDs   map[int64]bool // 已见过的中奖 ID。连接后先记下存量，只推之后的新中奖。
-	winsReady    bool
-	lastGrantIDs map[int64]bool
-	airdropState string
+	mu            sync.Mutex
+	closed        bool
+	conn          *websocket.Conn
+	userID        int64
+	bearer        string
+	email         string
+	role          string
+	regAt         *time.Time
+	send          chan wsOutMessage
+	lastIDs       map[int64]bool // 已推送过的活动 ID
+	lastTaskIDs   map[int64]bool // 已推送过的任务 ID
+	lastWinIDs    map[int64]bool // 已见过的中奖 ID。连接后先记下存量，只推之后的新中奖。
+	winsReady     bool
+	lastEffectIDs map[string]bool
+	lastGrantIDs  map[int64]bool
+	airdropState  string
 }
 
 type wsHub struct {
@@ -92,6 +94,9 @@ func (h *wsHub) Run(ctx context.Context) {
 			if h.sv.App.Store.SyncAirdrops(ctx, time.Now()) == nil {
 				h.broadcastAirdrops(ctx)
 			}
+			continue
+		case <-h.sv.App.Store.ItemEffectChanges():
+			h.broadcastItemEffects(ctx)
 			continue
 		case <-h.sv.App.Store.ItemGrantChanges():
 			h.broadcastItemGrants(ctx)
@@ -178,6 +183,7 @@ func (h *wsHub) pushGroup(ctx context.Context, clients []*wsClient) {
 	tasks, _ := h.sv.App.TaskPromptListExcluding(ctx, first.userID, first.email, first.role, first.regAt, commonSeen(clients, true))
 	wins, winErr := h.sv.App.MyWinnings(first.userID)
 	grants, grantErr := h.sv.App.Store.RecentItemGrants(ctx, first.userID)
+	effects, effectErr := h.sv.App.Store.RecentItemEffects(ctx, first.userID)
 	airdrops, airErr := h.sv.App.ActiveAirdrops(usageCtx, first.userID, first.email, first.regAt)
 	for _, c := range clients {
 		if !h.sendLottery(c, activities) || !h.sendTasks(c, tasks) {
@@ -188,6 +194,9 @@ func (h *wsHub) pushGroup(ctx context.Context, clients []*wsClient) {
 		}
 		if grantErr == nil {
 			h.sendItemGrants(c, grants)
+		}
+		if effectErr == nil {
+			h.sendItemEffects(c, effects)
 		}
 		if airErr == nil {
 			h.sendAirdrops(c, airdrops)

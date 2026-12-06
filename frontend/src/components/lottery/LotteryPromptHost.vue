@@ -27,7 +27,8 @@ import AirdropHost from './AirdropHost.vue'
 import ItemRewardModal from './airdrop/AirdropRewardModal.vue'
 import type { AirdropRun, AirdropClaim } from '@/api/airdrop'
 import { useItemGrantPrompt } from '@/composables/useItemGrantPrompt'
-import type { ItemGrant } from '@/api/inventory'
+import type { ItemGrant, ItemEffectReceipt } from '@/api/inventory'
+import { ITEM_EFFECT_COMPLETED_EVENT } from '@/utils/itemAnimation'
 import { refreshUserItems } from '@/composables/useUserItems'
 import { openUserResource } from '@/composables/userResourceEvents'
 
@@ -209,6 +210,7 @@ function wsConnect() {
         activity?: ActivityView
         task?: TaskPrompt
         winner?: WinnerRecord
+        item_effect?: ItemEffectReceipt
         item_grant?: ItemGrant
         airdrops?: AirdropRun[]
         server_time?: string
@@ -221,6 +223,8 @@ function wsConnect() {
         enqueue({ kind: 'task', id: msg.task.id, task: msg.task })
       } else if (msg.type === 'lottery_win' && msg.winner) {
         winPrompt.enqueue(msg.winner)
+      } else if (msg.type === 'item_effect_completed' && msg.item_effect) {
+        window.dispatchEvent(new CustomEvent(ITEM_EFFECT_COMPLETED_EVENT, { detail: msg.item_effect }))
       } else if (msg.type === 'item_granted' && msg.item_grant) {
         if (itemPrompt.enqueue(msg.item_grant)) void refreshUserItems(true)
       }

@@ -64,6 +64,8 @@ type InventoryItem struct {
 	ExpiredAsset          string                 `json:"expired_asset"`
 	AnimationAsset        string                 `json:"animation_asset"`
 	GeneralAnimationAsset string                 `json:"general_animation_asset"`
+	UseAnimationAsset     string                 `json:"use_animation_asset"`
+	AnimationTarget       string                 `json:"animation_target"`
 	Expired               bool                   `json:"expired"`
 	Status                string                 `json:"status"`
 	Quantity              int                    `json:"quantity"`
@@ -96,7 +98,7 @@ func (s *Store) Inventory(ctx context.Context, userID int64, page, size int) (In
 	if err != nil {
 		return out, err
 	}
-	rows, err := tx.QueryContext(ctx, inventoryStockSQL+`SELECT i.id,i.name,i.description,i.cover_asset,i.active_asset,i.expired_asset,i.animation_asset,i.general_animation_asset,i.status,u.quantity,u.expired,u.batch_id,u.expires_at,i.kind,i.params_json,c.initial_units,c.remaining_units,c.config,i.usage_scope,COALESCE(target.name,''),i.use_mode,(i.use_mode='active' AND v.item_id IS NOT NULL AND NOT u.expired) FROM stock u JOIN items i ON i.id=u.item_id LEFT JOIN user_item_credit c ON c.user_id=$1 AND c.item_id=u.item_id AND c.batch_id=u.batch_id AND NOT u.expired LEFT JOIN items target ON i.kind='grant_item' AND target.id::text=(i.params_json::jsonb)->>'item_id' LEFT JOIN user_item_activations v ON v.user_id=$1 AND v.item_id=u.item_id AND v.batch_id=u.batch_id ORDER BY i.id DESC,u.expired,u.expires_at NULLS LAST,u.batch_id LIMIT $2 OFFSET $3`, userID, size, (page-1)*size)
+	rows, err := tx.QueryContext(ctx, inventoryStockSQL+`SELECT i.id,i.name,i.description,i.cover_asset,i.active_asset,i.expired_asset,i.animation_asset,i.general_animation_asset,i.status,u.quantity,u.expired,u.batch_id,u.expires_at,i.kind,i.params_json,c.initial_units,c.remaining_units,c.config,i.usage_scope,COALESCE(target.name,''),i.use_mode,(i.use_mode='active' AND v.item_id IS NOT NULL AND NOT u.expired),i.use_animation_asset,i.animation_target FROM stock u JOIN items i ON i.id=u.item_id LEFT JOIN user_item_credit c ON c.user_id=$1 AND c.item_id=u.item_id AND c.batch_id=u.batch_id AND NOT u.expired LEFT JOIN items target ON i.kind='grant_item' AND target.id::text=(i.params_json::jsonb)->>'item_id' LEFT JOIN user_item_activations v ON v.user_id=$1 AND v.item_id=u.item_id AND v.batch_id=u.batch_id ORDER BY i.id DESC,u.expired,u.expires_at NULLS LAST,u.batch_id LIMIT $2 OFFSET $3`, userID, size, (page-1)*size)
 	if err != nil {
 		return out, err
 	}
@@ -105,7 +107,7 @@ func (s *Store) Inventory(ctx context.Context, userID int64, page, size int) (In
 		var kind, params, itemName string
 		var creditConfig, scope []byte
 		var initial, remaining sql.NullInt64
-		if err = rows.Scan(&it.ID, &it.Name, &it.Description, &it.CoverAsset, &it.ActiveAsset, &it.ExpiredAsset, &it.AnimationAsset, &it.GeneralAnimationAsset, &it.Status, &it.Quantity, &it.Expired, &it.BatchID, &it.ExpiresAt, &kind, &params, &initial, &remaining, &creditConfig, &scope, &itemName, &it.UseMode, &it.Using); err != nil {
+		if err = rows.Scan(&it.ID, &it.Name, &it.Description, &it.CoverAsset, &it.ActiveAsset, &it.ExpiredAsset, &it.AnimationAsset, &it.GeneralAnimationAsset, &it.Status, &it.Quantity, &it.Expired, &it.BatchID, &it.ExpiresAt, &kind, &params, &initial, &remaining, &creditConfig, &scope, &itemName, &it.UseMode, &it.Using, &it.UseAnimationAsset, &it.AnimationTarget); err != nil {
 			rows.Close()
 			return out, err
 		}

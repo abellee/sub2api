@@ -10,11 +10,14 @@ import ItemUsageScopeFields from './ItemUsageScopeFields.vue'
 import ItemGrantModal from '@/components/user/ItemGrantModal.vue'
 import type { ItemGrant } from '@/api/inventory'
 import { isItemUsageScopeValid } from '@/utils/itemTimeWindow'
+import { itemAnimationTargets } from '@/utils/itemAnimation'
+import ItemUseAnimationPreview from './ItemUseAnimationPreview.vue'
 import '@/styles/key-dialog.css'
 
 const { t } = useI18n()
 const app = useAppStore()
 const items = ref<ManagedItem[]>([])
+const previewUse = ref(false)
 const previewGrant = ref<ItemGrant | null>(null)
 function previewReceived(item: ManagedItem) {
   previewGrant.value = { id: item.id, user_id: 0, item_id: item.id, name: item.name, description: item.description, cover_asset: item.cover_asset, general_animation_asset: item.general_animation_asset || '', quantity: 1, created_at: new Date().toISOString(), usage_scope: item.usage_scope, use_mode: item.use_mode, effect: item.effect ? { ...item.effect, item_name: items.value.find(target => target.id === item.effect?.item_id)?.name } : undefined }
@@ -22,20 +25,22 @@ function previewReceived(item: ManagedItem) {
 const loading = ref(false), failed = ref(false), saving = ref(false), open = ref(false)
 const revision = ref(0)
 const busy = reactive<Record<string, boolean>>({})
-const blank = (): ManagedItem & { general_animation_asset: string } => ({ id: 0, code: '', name: '', description: '', cover_asset: '', active_asset: '', expired_asset: '', animation_asset: '', general_animation_asset: '', use_mode: 'passive' })
+const blank = (): ManagedItem & { general_animation_asset: string } => ({ id: 0, code: '', name: '', description: '', cover_asset: '', active_asset: '', expired_asset: '', animation_asset: '', general_animation_asset: '', use_mode: 'passive', use_animation_asset: '', animation_target: 'auto' })
 const form = reactive(blank())
-const effectKind = ref<'none' | 'grant_points' | 'grant_item' | 'usage_credit'>('none')
+const effectKind = ref<'none' | 'grant_balance' | 'grant_points' | 'grant_item' | 'usage_credit'>('none')
 const effectPoints = ref(10), effectItemID = ref(0), effectQuantity = ref(1)
+const balanceAmount = ref('1')
 const credit = ref('1'), minPercent = ref(50), exhaustPercent = ref(10)
 let originalEffect = ''
 let originalScope = '{}'
 const usageScope = ref<ItemUsageScope>({})
-const slots: { slot: AssetSlot; field: 'cover_asset' | 'active_asset' | 'expired_asset' | 'animation_asset' | 'general_animation_asset'; label: string }[] = [
-  { slot: 'cover', field: 'cover_asset', label: 'cover' }, { slot: 'active', field: 'active_asset', label: 'active' }, { slot: 'expired', field: 'expired_asset', label: 'expired' }, { slot: 'animation', field: 'animation_asset', label: 'animation' }, { slot: 'animation', field: 'general_animation_asset', label: 'generalAnimation' }
+const slots: { slot: AssetSlot; field: 'cover_asset' | 'active_asset' | 'expired_asset' | 'animation_asset' | 'general_animation_asset' | 'use_animation_asset'; label: string }[] = [
+  { slot: 'cover', field: 'cover_asset', label: 'cover' }, { slot: 'active', field: 'active_asset', label: 'active' }, { slot: 'expired', field: 'expired_asset', label: 'expired' }, { slot: 'animation', field: 'animation_asset', label: 'animation' }, { slot: 'animation', field: 'general_animation_asset', label: 'generalAnimation' }, { slot: 'animation', field: 'use_animation_asset', label: 'useAnimation' }
 ]
 const uploading = computed(() => Object.values(busy).some(Boolean))
 const creditValid = computed(() => /^(0|[1-9][0-9]{0,6})(\.[0-9]{1,8})?$/.test(credit.value) && Number(credit.value) > 0 && Number(credit.value) <= 1_000_000 && [minPercent.value, exhaustPercent.value].every(v => Number.isInteger(v) && v >= 1 && v <= 100))
-const valid = computed(() => isItemUsageScopeValid(usageScope.value) && (effectKind.value !== 'usage_credit' || creditValid.value) && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/.test(form.code) && !!form.name.trim() && slots.every(slot => slot.field === 'general_animation_asset' || !!form[slot.field]) &&
+const balanceValid = computed(() => /^(0|[1-9][0-9]{0,6})(\.[0-9]{1,8})?$/.test(balanceAmount.value) && Number(balanceAmount.value) > 0 && Number(balanceAmount.value) <= 1_000_000)
+const valid = computed(() => isItemUsageScopeValid(usageScope.value) && (effectKind.value !== 'grant_balance' || balanceValid.value) && (effectKind.value !== 'usage_credit' || creditValid.value) && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/.test(form.code) && !!form.name.trim() && slots.every(slot => slot.field === 'general_animation_asset' || slot.field === 'use_animation_asset' || !!form[slot.field]) &&
   (effectKind.value !== 'grant_points' || (Number.isSafeInteger(effectPoints.value) && effectPoints.value >= 1 && effectPoints.value <= 1_000_000_000_000)) &&
   (effectKind.value !== 'grant_item' || (effectItemID.value > 0 && Number.isSafeInteger(effectQuantity.value) && effectQuantity.value >= 1 && effectQuantity.value <= 1_000_000)))
 async function load() {
@@ -50,10 +55,12 @@ function edit(item?: ManagedItem) {
   form.effect = item?.effect ? { ...item.effect } : undefined
   effectKind.value = item?.effect?.kind || 'none'; effectPoints.value = item?.effect?.points || 10
   effectItemID.value = item?.effect?.item_id || 0; effectQuantity.value = item?.effect?.quantity || 1
+  balanceAmount.value = item?.effect?.amount || '1'
   credit.value = item?.effect?.credit || '1'; minPercent.value = item?.effect?.min_percent ?? 50; exhaustPercent.value = item?.effect?.exhaust_percent ?? 10
   originalEffect = JSON.stringify(effectValue())
 }
 function effectValue(): NonNullable<ManagedItem['effect']> {
+  if (effectKind.value === 'grant_balance') return { kind: 'grant_balance', amount: balanceAmount.value }
   if (effectKind.value === 'usage_credit') return { kind: 'usage_credit', credit: credit.value, min_percent: minPercent.value, exhaust_percent: exhaustPercent.value }
   if (effectKind.value === 'grant_points') return { kind: 'grant_points', points: effectPoints.value }
   if (effectKind.value === 'grant_item') return { kind: 'grant_item', item_id: effectItemID.value, quantity: effectQuantity.value }
@@ -76,6 +83,7 @@ onMounted(load)
 
 <template>
   <section class="space-y-5">
+    <ItemUseAnimationPreview v-if="previewUse" :cover="form.cover_asset" :asset="form.use_animation_asset || ''" :target="form.animation_target || 'auto'" :kind="effectKind" @close="previewUse = false" />
     <ItemGrantModal :grant="previewGrant" preview @close="previewGrant = null" />
     <div class="flex flex-wrap items-center justify-between gap-3"><div><h2 class="text-base font-semibold">{{ t('common.pointsCatalog.items') }}</h2><p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ t('common.pointsCatalog.itemHint') }}</p></div><button type="button" class="btn btn-primary" @click="edit()">{{ t('common.pointsCatalog.addItem') }}</button></div>
     <div v-if="loading" role="status">{{ t('common.loading') }}</div>
@@ -90,7 +98,8 @@ onMounted(load)
         <div><label for="item-name" class="input-label">{{ t('common.name') }}</label><input id="item-name" v-model="form.name" class="input" maxlength="100" required :disabled="saving" /></div>
         <div><label for="item-description" class="input-label">{{ t('common.pointsCatalog.description') }}</label><textarea id="item-description" v-model="form.description" class="input" rows="2" maxlength="2000" :disabled="saving"></textarea></div>
         <div class="space-y-3 rounded-xl border border-gray-200 p-4 dark:border-dark-700">
-          <div><label for="item-effect" class="input-label">{{ t('common.events.itemEffect') }}</label><select id="item-effect" v-model="effectKind" class="input" :disabled="saving"><option value="none">{{ t('common.events.noEffect') }}</option><option value="grant_points">{{ t('common.events.actions.grant_points') }}</option><option value="grant_item">{{ t('common.events.actions.grant_item') }}</option><option value="usage_credit">{{ t('common.events.usageCredit') }}</option></select><p class="mt-1 text-xs text-gray-500">{{ t('common.events.effectHint') }}</p></div>
+          <div><label for="item-effect" class="input-label">{{ t('common.events.itemEffect') }}</label><select id="item-effect" v-model="effectKind" class="input" :disabled="saving"><option value="none">{{ t('common.events.noEffect') }}</option><option value="grant_points">{{ t('common.events.actions.grant_points') }}</option><option value="grant_item">{{ t('common.events.actions.grant_item') }}</option><option value="grant_balance">{{ t('common.events.actions.grant_balance') }}</option><option value="usage_credit">{{ t('common.events.usageCredit') }}</option></select><p class="mt-1 text-xs text-gray-500">{{ t('common.events.effectHint') }}</p></div>
+          <div v-if="effectKind === 'grant_balance'"><label for="item-balance" class="input-label">{{ t('common.events.effectBalance') }}</label><input id="item-balance" v-model="balanceAmount" class="input" type="text" inputmode="decimal" required :disabled="saving" /></div>
           <div v-if="effectKind === 'usage_credit'" class="space-y-3">
             <div><label for="item-credit" class="input-label">{{ t('common.events.creditAmount') }}</label><input id="item-credit" v-model="credit" class="input" type="text" inputmode="decimal" required :disabled="saving" /></div>
             <div class="grid gap-3 sm:grid-cols-2"><div><label for="item-credit-min" class="input-label">{{ t('common.events.creditMinPercent') }}</label><input id="item-credit-min" v-model.number="minPercent" class="input" type="number" min="1" max="100" step="1" required :disabled="saving" /></div><div><label for="item-credit-tail" class="input-label">{{ t('common.events.creditExhaustPercent') }}</label><input id="item-credit-tail" v-model.number="exhaustPercent" class="input" type="number" min="1" max="100" step="1" required :disabled="saving" /></div></div>
@@ -101,7 +110,8 @@ onMounted(load)
         </div>
         <ItemUsageScopeFields v-if="open" v-model="usageScope" :disabled="saving" :credit="effectKind === 'usage_credit'" />
         <div><label for="item-use-mode" class="input-label">{{ t('common.inventory.useMode') }}</label><select id="item-use-mode" v-model="form.use_mode" class="input" :disabled="saving"><option value="passive">{{ t('common.inventory.passiveMode') }}</option><option value="active">{{ t('common.inventory.activeMode') }}</option></select><p class="mt-1 text-xs text-gray-500">{{ t('common.inventory.activationHint') }}</p></div>
-        <div class="grid gap-4 sm:grid-cols-2"><PointsAssetUpload v-for="slot in slots" :key="slot.field" v-model="form[slot.field]" :data-field="slot.field" :asset-slot="slot.slot" :label="t('common.pointsCatalog.' + slot.label)" :disabled="saving" @busy="busy[slot.field] = $event" /></div>
+        <div class="grid gap-4 sm:grid-cols-2"><PointsAssetUpload v-for="slot in slots" :key="slot.field" :model-value="form[slot.field] || ''" @update:model-value="form[slot.field] = $event" :data-field="slot.field" :asset-slot="slot.slot" :label="t('common.pointsCatalog.' + slot.label)" :disabled="saving" @busy="busy[slot.field] = $event" /></div>
+        <div class="space-y-2"><label for="item-animation-target" class="input-label">{{ t('common.pointsCatalog.animationTarget') }}</label><select id="item-animation-target" v-model="form.animation_target" class="input" :disabled="saving"><option v-for="target in itemAnimationTargets" :key="target" :value="target">{{ t('common.pointsCatalog.animationTargets.' + target) }}</option></select><p class="text-xs text-gray-500">{{ t('common.pointsCatalog.animationTargetHint') }}</p><button type="button" class="btn btn-secondary btn-sm" data-testid="preview-item-use" :disabled="saving || uploading || !form.use_animation_asset || !form.cover_asset" @click="previewUse = true">{{ t('common.pointsCatalog.previewUse') }}</button></div>
         <div class="flex justify-end gap-3"><button class="btn btn-secondary" type="button" :disabled="saving || uploading" @click="open = false">{{ t('common.cancel') }}</button><button class="btn btn-primary" type="submit" :disabled="!valid || saving || uploading">{{ saving ? t('common.saving') : t('common.save') }}</button></div>
       </form>
     </BaseDialog>

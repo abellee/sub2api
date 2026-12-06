@@ -13,6 +13,48 @@ import (
 	"mediad/internal/config"
 )
 
+func TestLibraryManualDeletionAfterPreviewKeepsActiveTransfersProtected(t *testing.T) {
+	store, media, task, mux := downloadProtectionFixture(t)
+	tracker := NewTracker(store, nil, nil, nil)
+	defer tracker.Stop()
+	tracker.ConfigureFiles(media, 1024)
+	NewManagementHandler(nil, store, tracker, "management").Register(mux)
+	remove := func() *httptest.ResponseRecorder {
+		body := `{"user_id":2,"files":[{"task_id":"mtask_protected","file_id":"f0000"}]}`
+		r := httptest.NewRequest("POST", "/management/files/delete", strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer management")
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		return w
+	}
+	w := &downloadCheckingWriter{ResponseRecorder: httptest.NewRecorder(), check: func() {
+		result := remove()
+		if result.Code != 200 || !strings.Contains(result.Body.String(), `"busy":true`) || strings.Contains(result.Body.String(), `"deleted":true`) {
+			t.Fatal("active preview was deleted", result.Body.String())
+		}
+	}}
+	mux.ServeHTTP(w, protectedDownloadRequest(task, "GET"))
+	if w.Code != 200 || w.Body.String() != "media" {
+		t.Fatal("preview transfer failed", w.Code, w.Body.String())
+	}
+	store.mu.Lock()
+	protected := store.fileDownloadProtected(task.ID, "f0000")
+	store.mu.Unlock()
+	if !protected {
+		t.Fatal("automatic cleanup lost retry grace")
+	}
+	// No sleep: a page preview must not prevent the user clearing their own works.
+	if result := remove(); result.Code != 200 || !strings.Contains(result.Body.String(), `"deleted":true`) || strings.Contains(result.Body.String(), `"busy":true`) {
+		t.Fatal("completed preview blocked manual deletion", result.Body.String())
+	}
+	if _, err := os.Stat(filepath.Join(media, task.ID, "f0000")); !os.IsNotExist(err) {
+		t.Fatal("file remains", err)
+	}
+	if result := remove(); !strings.Contains(result.Body.String(), `"deleted":true`) {
+		t.Fatal("retry was not idempotent", result.Body.String())
+	}
+}
+
 func TestLibraryDeletesOnlyOwnedFilesAndSurvivesStaleUpdatesAndRestart(t *testing.T) {
 	root := t.TempDir()
 	store, err := NewDiskStore(filepath.Join(root, "tasks"))

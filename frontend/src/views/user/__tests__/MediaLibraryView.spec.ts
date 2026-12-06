@@ -249,6 +249,45 @@ describe('user media library', () => {
     expect(document.body.textContent).toContain('2 个文件删除失败')
   })
 
+  it('stops previews before sending a clear request and explains files with active transfers', async () => {
+    await open([file(0), file(1)])
+    expect(wrapper.find('img[src="/download/0"]').exists()).toBe(true)
+    let finish!: (result: { deleted_ids: string[]; failed_ids: string[]; busy_ids: string[] }) => void
+    vi.mocked(mediaLibraryAPI.delete).mockImplementationOnce(() => {
+      expect(wrapper.find('.card-preview img, .card-preview video').exists()).toBe(false)
+      return new Promise(resolve => { finish = resolve })
+    })
+    await wrapper.get('[data-clear]').trigger('click'); await confirm()
+    expect(wrapper.find('.card-preview img, .card-preview video').exists()).toBe(false)
+    finish({ deleted_ids: ['mf1'], failed_ids: ['mf0'], busy_ids: ['mf0'] })
+    await flushPromises()
+    expect(document.body.textContent).toContain('1 个文件仍在传输')
+    expect(wrapper.find('img[src="/download/0"]').exists()).toBe(true)
+    vi.mocked(mediaLibraryAPI.delete).mockResolvedValue({ deleted_ids: ['mf0'], failed_ids: [], busy_ids: [] })
+    const retry = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(button => button.textContent === '请重试')!
+    retry.click(); await flushPromises()
+    expect(mediaLibraryAPI.delete).toHaveBeenLastCalledWith(['mf0'])
+    expect(wrapper.findAll('.media-card')).toHaveLength(0)
+    expect(document.body.textContent).not.toContain('仍在传输')
+  })
+
+  it('aborts an active video preview when deletion pauses its card', async () => {
+    const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
+    const load = vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {})
+    wrapper = mount(MediaLibraryCard, { props: { file: file(1), now: Date.now(), disabled: false }, global: { plugins: [createI18n({ legacy: false, locale: 'zh', messages: { zh } })] } })
+    const target = wrapper.get('.media-card').element
+    const observer = observers.find(item => item.targets.has(target))!
+    observer.callback([{ target, isIntersecting: true } as IntersectionObserverEntry], observer as unknown as IntersectionObserver)
+    await flushPromises()
+    expect(wrapper.get('video').attributes('src')).toBe('/download/1#t=0.1')
+    await wrapper.setProps({ paused: true })
+    expect(pause).toHaveBeenCalledOnce()
+    expect(load).toHaveBeenCalledOnce()
+    expect(wrapper.find('video').exists()).toBe(false)
+    await wrapper.setProps({ paused: false })
+    expect(wrapper.get('video').attributes('src')).toBe('/download/1#t=0.1')
+  })
+
   it('restarts pagination when switching media type and blocks overlapping page requests', async () => {
     await open([file(0)])
     let resolve!: (result: { items: MediaFile[]; next_cursor: string }) => void

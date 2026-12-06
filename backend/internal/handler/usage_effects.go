@@ -54,3 +54,25 @@ func (h *UsageHandler) ApplyUsageCredit(token string) gin.HandlerFunc {
 		response.Success(c, gin.H{"applied": true})
 	}
 }
+
+func (h *UsageHandler) ApplyItemBalance(token string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Header("Cache-Control", "no-store")
+		if token == "" || subtle.ConstantTimeCompare([]byte(c.GetHeader("X-Internal-Token")), []byte(token)) != 1 {
+			response.Unauthorized(c, "Invalid internal token")
+			return
+		}
+		decoder := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, 64*1024))
+		decoder.DisallowUnknownFields()
+		var request service.ItemBalanceRequest
+		if err := decoder.Decode(&request); err != nil || decoder.Decode(new(any)) != io.EOF {
+			response.BadRequest(c, "Invalid item balance")
+			return
+		}
+		if err := h.usageService.ApplyItemBalance(c.Request.Context(), &request); err != nil {
+			response.ErrorFrom(c, err)
+			return
+		}
+		response.Success(c, gin.H{"applied": true})
+	}
+}

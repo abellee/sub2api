@@ -22,6 +22,7 @@ function money(value?: string) {
         <div class="flex justify-between gap-4"><dt class="text-gray-500">{{ t('common.events.creditExhaustPercent') }}</dt><dd class="font-medium">{{ item.effect.exhaust_percent }}%</dd></div>
       </template>
     </template>
+    <div v-else-if="item.effect?.kind === 'grant_balance'" class="flex justify-between gap-4"><dt class="text-gray-500">{{ t('common.events.effectBalance') }}</dt><dd class="font-medium tabular-nums">+${{ item.effect.amount }}</dd></div>
     <div v-else-if="item.effect?.kind === 'grant_points'" class="flex justify-between gap-4"><dt class="text-gray-500">{{ t('common.events.effectPoints') }}</dt><dd class="font-medium">+{{ item.effect.points }}</dd></div>
     <div v-else-if="item.effect?.kind === 'grant_item'" class="flex justify-between gap-4"><dt class="text-gray-500">{{ t('common.events.effectItem') }}</dt><dd class="text-right font-medium">{{ item.effect.item_name }} ×{{ item.effect.quantity }}</dd></div>
     <div class="flex justify-between gap-4"><dt class="text-gray-500">{{ t('common.inventory.expiryTime') }}</dt><dd class="text-right font-medium">{{ item.expires_at ? new Date(item.expires_at).toLocaleString() : t(item.expired ? 'common.inventory.expired' : 'common.inventory.permanent') }}</dd></div>

@@ -1,6 +1,7 @@
 package relay
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -42,6 +43,7 @@ func (h *ManagementHandler) handleLibrary(w http.ResponseWriter, r *http.Request
 		} else if r.URL.Path == "/management/files/delete" {
 			err := h.store.deleteResultFile(ref.TaskID, ref.FileID, owner, h.tracker.stager.Root)
 			item["deleted"] = err == nil
+			item["busy"] = errors.Is(err, errDownloadProtected)
 		} else if task.Status == StatusSucceeded && task.CallbackState == CallbackConfirmed && !task.FilesAcknowledged {
 			for _, file := range task.Files {
 				if file.ID == ref.FileID {
@@ -85,7 +87,8 @@ func (s *MemoryStore) deleteResultFile(taskID, fileID, owner, root string) error
 	if fileID == "" || fileID == "." || fileID == ".." || filepath.Base(fileID) != fileID {
 		return fmt.Errorf("invalid media path")
 	}
-	if s.fileDownloadProtected(taskID, fileID) {
+	// Explicit user deletion skips retry grace, but never interrupts an active transfer.
+	if p := s.downloads[taskID][fileID]; p != nil && p.active > 0 {
 		return errDownloadProtected
 	}
 	for _, name := range []string{fileID, fileID + ".json", fileID + ".remote"} {

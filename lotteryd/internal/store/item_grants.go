@@ -36,6 +36,7 @@ type ItemGrant struct {
 
 type ItemGrantEffect struct {
 	Kind           string `json:"kind"`
+	Amount         string `json:"amount,omitempty"`
 	Credit         string `json:"credit,omitempty"`
 	MinPercent     int    `json:"min_percent,omitempty"`
 	ExhaustPercent int    `json:"exhaust_percent,omitempty"`
@@ -45,14 +46,14 @@ type ItemGrantEffect struct {
 }
 
 func itemEffectDetails(kind, params, itemName string) (*ItemGrantEffect, error) {
-	if kind != "usage_credit" && kind != "grant_points" && kind != "grant_item" {
+	if kind != "usage_credit" && kind != "grant_points" && kind != "grant_item" && kind != "grant_balance" {
 		return nil, nil
 	}
 	var a EventAction
 	if err := json.Unmarshal([]byte(params), &a); err != nil {
 		return nil, err
 	}
-	return &ItemGrantEffect{Kind: kind, Credit: a.Credit, MinPercent: a.MinPercent, ExhaustPercent: a.ExhaustPercent, Points: a.Points, Quantity: a.Quantity, ItemName: itemName}, nil
+	return &ItemGrantEffect{Kind: kind, Amount: a.Amount, Credit: a.Credit, MinPercent: a.MinPercent, ExhaustPercent: a.ExhaustPercent, Points: a.Points, Quantity: a.Quantity, ItemName: itemName}, nil
 }
 
 func recordItemGrant(ctx context.Context, tx *sql.Tx, uid, itemID int64, quantity int, expiresAt *time.Time) error {

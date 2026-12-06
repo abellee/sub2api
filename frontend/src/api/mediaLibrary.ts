@@ -20,7 +20,7 @@ export const mediaLibraryAPI = {
   async list(after = '', signal?: AbortSignal, kind = 'all'): Promise<{ items: MediaFile[]; next_cursor: string }> {
     return (await apiClient.get('/media-files', { params: { after, kind: kind === 'all' ? '' : kind }, signal })).data
   },
-  async delete(ids: string[]): Promise<{ deleted_ids: string[]; failed_ids: string[] }> {
+  async delete(ids: string[]): Promise<{ deleted_ids: string[]; failed_ids: string[]; busy_ids?: string[] }> {
     return (await apiClient.post('/media-files/delete', { ids })).data
   }
 }

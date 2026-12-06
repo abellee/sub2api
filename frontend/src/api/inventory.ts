@@ -1,3 +1,4 @@
+import type { ItemAnimationTarget } from '@/utils/itemAnimation'
 import type { ItemUsageScope } from './pointsShop'
 import { createDefaultLotteryClient, unwrap } from './lotteryClient'
 
@@ -14,7 +15,7 @@ export interface ItemGrant {
   created_at: string
   usage_scope?: ItemUsageScope
   use_mode?: 'passive' | 'active'
-  effect?: { kind: 'none' | 'usage_credit' | 'grant_points' | 'grant_item'; credit?: string; min_percent?: number; exhaust_percent?: number; points?: number; item_name?: string; quantity?: number }
+  effect?: { kind: 'none' | 'grant_balance' | 'usage_credit' | 'grant_points' | 'grant_item'; amount?: string; credit?: string; min_percent?: number; exhaust_percent?: number; points?: number; item_name?: string; quantity?: number }
 }
 
 export interface InventoryItem {
@@ -36,6 +37,8 @@ export interface InventoryItem {
   effect?: ItemGrant['effect']
   usage_scope?: ItemUsageScope
   use_mode?: 'passive' | 'active'
+  use_animation_asset?: string
+  animation_target?: ItemAnimationTarget
   using?: boolean
 }
 export interface InventoryPage {
@@ -70,4 +73,20 @@ export function discardInventory(change: InventoryDiscard): Promise<{ applied: b
 }
 export function activateInventory(change: InventoryActivation): Promise<{ applied: boolean }> {
   return unwrap(client.http.post('/v1/me/items/activate', change))
+}
+
+export interface ItemEffectReceipt {
+  id: string
+  user_id: number
+  item_id: number
+  name: string
+  kind: string
+  value: string
+  cover_asset: string
+  animation_asset: string
+  target: ItemAnimationTarget
+  completed_at: string
+}
+export async function fetchItemEffects(): Promise<ItemEffectReceipt[]> {
+  return (await unwrap<{ items: ItemEffectReceipt[] }>(client.http.get('/v1/me/items/effects'))).items
 }

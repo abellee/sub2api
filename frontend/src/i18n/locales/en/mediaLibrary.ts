@@ -15,6 +15,7 @@ export default {
     deleteConfirm: 'Delete this file immediately? This cannot be undone.', deleteNow: 'Delete now',
     clearing: 'Clearing creations', clearFinished: 'Cleanup finished', progress: 'Processed {done} / {total}',
     deletedCount: '{count} files deleted', failedCount: '{count} files could not be deleted. You can retry.',
+    busyCount: '{count} of these files are still being transferred. Stop downloads or previews, then retry.',
     collecting: 'Finding all creations…', clearIncomplete: 'Cleanup incomplete', clearLoadError: 'Could not load all creations. No deletion has started. Please retry.',
     batchHint: 'Deleting 10 files per batch. Please keep this page open.', preview: 'Preview', previous: 'Previous creation', next: 'Next creation',
     download: 'Download file',

@@ -24,6 +24,7 @@ type libraryFileState struct {
 	FileID    string     `json:"file_id"`
 	Available bool       `json:"available"`
 	Deleted   bool       `json:"deleted"`
+	Busy      bool       `json:"busy"`
 	ExpiresAt *time.Time `json:"expires_at"`
 }
 
@@ -177,6 +178,7 @@ func (h *MediaHubController) deleteLibrary(c *gin.Context) {
 		seen[id] = true
 	}
 	deleted, failed := []string{}, []string{}
+	busy := []string{}
 	records := []mediahub.ResultLink{}
 	for _, id := range in.IDs {
 		record, err := h.links.Get(c.Request.Context(), userID, id)
@@ -200,11 +202,14 @@ func (h *MediaHubController) deleteLibrary(c *gin.Context) {
 			id := records[i].ID
 			if !state.Deleted || h.links.MarkUserDeleted(c.Request.Context(), userID, id) != nil {
 				failed = append(failed, id)
+				if state.Busy {
+					busy = append(busy, id)
+				}
 			} else {
 				deleted = append(deleted, id)
 				events.Publish("media.deleted", userID, id, map[string]string{"source_id": records[i].TaskID, "resource": id, "reason": "manual"})
 			}
 		}
 	}
-	response.Success(c, gin.H{"deleted_ids": deleted, "failed_ids": failed})
+	response.Success(c, gin.H{"deleted_ids": deleted, "failed_ids": failed, "busy_ids": busy})
 }

@@ -14,7 +14,7 @@ import (
 
 func TestInventoryRoutesRequireOwnerOrAdminAndStrictInput(t *testing.T) {
 	h := New(nil, "inventory-test", "test").Handler()
-	for _, route := range []struct{ method, path string }{{"GET", "/v1/me/items"}, {"POST", "/v1/me/items/discard"}, {"POST", "/v1/me/items/activate"}, {"GET", "/v1/admin/users/2/items"}, {"POST", "/v1/admin/users/2/items"}} {
+	for _, route := range []struct{ method, path string }{{"GET", "/v1/me/items"}, {"GET", "/v1/me/items/effects"}, {"POST", "/v1/me/items/discard"}, {"POST", "/v1/me/items/activate"}, {"GET", "/v1/admin/users/2/items"}, {"POST", "/v1/admin/users/2/items"}} {
 		for _, role := range []string{"", "user"} {
 			if role == "user" && strings.HasPrefix(route.path, "/v1/me/items") {
 				continue

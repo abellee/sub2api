@@ -9,6 +9,7 @@ import AnnouncementPopup from '@/components/common/AnnouncementPopup.vue'
 import PageNotificationStack from '@/components/common/PageNotificationStack.vue'
 import PersistentRemoteWidgets from '@/components/common/PersistentRemoteWidgets.vue'
 import LotteryPromptHost from '@/components/lottery/LotteryPromptHost.vue'
+import ItemUseAnimationHost from '@/components/user/ItemUseAnimationHost.vue'
 import UserPointsHost from '@/components/user/UserPointsHost.vue'
 import { useAppStore, useAuthStore, useSubscriptionStore, useAnnouncementStore, useAdminComplianceStore, useAdminSettingsStore } from '@/stores'
 import { getSetupStatus } from '@/api/setup'
@@ -207,6 +208,7 @@ onMounted(async () => {
 <template>
   <NavigationProgress />
   <RouterView />
+  <ItemUseAnimationHost v-if="authStore.isAuthenticated" />
   <UserPointsHost v-if="authStore.isAuthenticated" />
   <PersistentRemoteWidgets v-if="authStore.isAuthenticated" />
   <!-- 抽奖 / 任务推送连接挂在根上。菜单切换只换 RouterView，这条连接保持不动。 -->

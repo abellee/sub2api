@@ -42,6 +42,9 @@ func TestBillingEventCarriesCacheCountersAndOnlyKnownFirstTokenTime(t *testing.T
 	require.Equal(t, "20", data["cache_read_tokens"])
 	require.Equal(t, "20", data["cache_creation_tokens"])
 	require.NotContains(t, data, "first_token_ms")
+	require.Equal(t, "false", data["long_context_billing_applied"])
+	p.Cost.LongContextBillingApplied = true
+	require.Equal(t, "true", billingEventData(cmd, p)["long_context_billing_applied"])
 	for _, n := range []int{-1, 0, 1200} {
 		p.GameplayUsage = &UsageLog{FirstTokenMs: &n}
 		data = billingEventData(cmd, p)

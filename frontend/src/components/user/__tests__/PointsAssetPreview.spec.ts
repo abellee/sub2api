@@ -49,3 +49,26 @@ it('ignores a late animation response after hovering ends', async () => {
   expect(api.loadAnimation).not.toHaveBeenCalled()
   expect(wrapper.get('img').attributes('src')).toBe('/assets/cover')
 })
+
+
+it('plays a use animation once and reports its completion', async () => {
+  api.fetchPointsAnimation.mockResolvedValue({ layers: [] })
+  const wrapper = mount(PointsAssetPreview, { props: { asset: 'use', animation: true, once: true } })
+  await flushPromises()
+  expect(api.loadAnimation).toHaveBeenCalledWith(expect.objectContaining({ loop: false }))
+  const complete = api.addEventListener.mock.calls.find(([event]) => event === 'complete')![1]
+  complete()
+  expect(wrapper.emitted('complete')).toHaveLength(1)
+})
+
+it('finishes SVG use animations after a short display without changing looping previews', async () => {
+  vi.useFakeTimers()
+  try {
+    api.fetchPointsAnimation.mockResolvedValue('<svg />')
+    const wrapper = mount(PointsAssetPreview, { props: { asset: 'use', animation: true, once: true } })
+    await flushPromises()
+    await wrapper.get('img').trigger('load')
+    await vi.advanceTimersByTimeAsync(1800)
+    expect(wrapper.emitted('complete')).toHaveLength(1)
+  } finally { vi.useRealTimers() }
+})

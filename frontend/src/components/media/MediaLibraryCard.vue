@@ -1,13 +1,21 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import type { MediaFile } from '@/api/mediaLibrary'
 
-const props = defineProps<{ file: MediaFile; now: number; disabled: boolean }>()
+const props = defineProps<{ file: MediaFile; now: number; disabled: boolean; paused?: boolean }>()
 defineEmits<{ preview: []; delete: [] }>()
 const { t } = useI18n()
 const root = ref<HTMLElement>()
+const previewVideo = ref<HTMLVideoElement>()
+function stopPreview() {
+  const player = previewVideo.value
+  if (!player?.hasAttribute('src')) return
+  player.pause(); player.removeAttribute('src'); player.load()
+}
+watch(() => props.paused, paused => { if (paused) stopPreview() })
+onBeforeUnmount(stopPreview)
 const near = ref(false)
 const failed = ref(false)
 let observer: IntersectionObserver | undefined
@@ -37,8 +45,9 @@ onUnmounted(() => { observer?.disconnect(); resizeObserver?.disconnect() })
 <template>
   <article ref="root" class="media-card" :data-media-id="file.id" :style="{ gridRowEnd: `span ${rows}` }">
     <button class="card-preview" :disabled="disabled" :aria-label="t('mediaLibrary.openPreview', { name: file.model || t(video ? 'mediaLibrary.video' : 'mediaLibrary.image') })" @click="$emit('preview')">
-      <div v-if="failed" class="card-fallback"><Icon name="exclamationCircle" size="lg" /><span>{{ t('mediaLibrary.previewError') }}</span></div>
-      <video v-else-if="video" :src="near ? previewURL : undefined" muted playsinline preload="metadata" @error="failed = true" />
+      <div v-if="paused" class="card-placeholder" />
+      <div v-else-if="failed" class="card-fallback"><Icon name="exclamationCircle" size="lg" /><span>{{ t('mediaLibrary.previewError') }}</span></div>
+      <video v-else-if="video" ref="previewVideo" :src="near ? previewURL : undefined" muted playsinline preload="metadata" @error="failed = true" />
       <img v-else :src="file.download_url" :alt="file.model || t('mediaLibrary.image')" loading="lazy" decoding="async" referrerpolicy="no-referrer" @error="failed = true" />
       <span class="card-kind"><Icon :name="video ? 'play' : 'grid'" size="xs" />{{ t(video ? 'mediaLibrary.video' : 'mediaLibrary.image') }}</span>
       <span v-if="video && !failed" class="card-play"><Icon name="play" size="lg" /></span>
@@ -53,6 +62,7 @@ onUnmounted(() => { observer?.disconnect(); resizeObserver?.disconnect() })
 <style scoped>
 .media-card { align-self: start; background: #fff; border: 1px solid #e5eaf1; border-radius: 16px; overflow: hidden; box-shadow: 0 3px 12px #182a4205; }
 .card-preview { display: block; position: relative; width: 100%; min-height: 140px; background: #e8ecf2; overflow: hidden; }
+.card-placeholder { min-height: 140px; }
 .card-preview img, .card-preview video { width: 100%; height: auto; min-height: 140px; object-fit: cover; transition: transform .25s; }
 .card-preview video { aspect-ratio: 4/3; pointer-events: none; }
 .card-preview:hover img { transform: scale(1.025); }

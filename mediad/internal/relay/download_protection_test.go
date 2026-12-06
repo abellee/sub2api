@@ -110,8 +110,8 @@ func TestDownloadProtectionCoversEveryTransferAndCleanup(t *testing.T) {
 					t.Fatal("retry grace ignored", n, err)
 				}
 				time.Sleep(downloadRetryGrace - time.Second)
-				if err := store.deleteResultFile(task.ID, "f0000", task.UserID, media); !errors.Is(err, errDownloadProtected) {
-					t.Fatal("grace expired too early", err)
+				if err := store.Delete(task.ID); !errors.Is(err, errDownloadProtected) {
+					t.Fatal("automatic task deletion ignored retry grace", err)
 				}
 				time.Sleep(time.Second)
 				if n, err := store.GCFiles(30, media); n != 1 || err != nil {

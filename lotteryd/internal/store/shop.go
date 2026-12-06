@@ -20,6 +20,8 @@ ALTER TABLE items ADD COLUMN IF NOT EXISTS active_asset TEXT NOT NULL DEFAULT ''
 ALTER TABLE items ADD COLUMN IF NOT EXISTS expired_asset TEXT NOT NULL DEFAULT '';
 ALTER TABLE items ADD COLUMN IF NOT EXISTS animation_asset TEXT NOT NULL DEFAULT '';
 ALTER TABLE items ADD COLUMN IF NOT EXISTS general_animation_asset TEXT NOT NULL DEFAULT '';
+ALTER TABLE items ADD COLUMN IF NOT EXISTS use_animation_asset TEXT NOT NULL DEFAULT '';
+ALTER TABLE items ADD COLUMN IF NOT EXISTS animation_target TEXT NOT NULL DEFAULT 'auto';
 ALTER TABLE items ADD COLUMN IF NOT EXISTS usage_scope JSONB NOT NULL DEFAULT '{}';
 ALTER TABLE items ADD COLUMN IF NOT EXISTS use_mode TEXT NOT NULL DEFAULT 'passive' CHECK(use_mode IN ('passive','active'));
 CREATE TABLE IF NOT EXISTS points_shop_products (
@@ -63,12 +65,14 @@ type ManagedItem struct {
 	ExpiredAsset          string                  `json:"expired_asset"`
 	AnimationAsset        string                  `json:"animation_asset"`
 	GeneralAnimationAsset string                  `json:"general_animation_asset"`
+	UseAnimationAsset     *string                 `json:"use_animation_asset,omitempty"`
+	AnimationTarget       string                  `json:"animation_target,omitempty"`
 	Effect                *EventAction            `json:"effect,omitempty"`
 	UsageScope            *effects.ItemUsageScope `json:"usage_scope,omitempty"`
 	UseMode               string                  `json:"use_mode,omitempty"`
 }
 
-const managedItemColumns = `id,code,name,description,cover_asset,active_asset,expired_asset,animation_asset,general_animation_asset,kind,params_json,status,usage_scope,use_mode`
+const managedItemColumns = `id,code,name,description,cover_asset,active_asset,expired_asset,animation_asset,general_animation_asset,kind,params_json,status,usage_scope,use_mode,use_animation_asset,animation_target`
 
 func (s *Store) ListManagedItems() ([]ManagedItem, error) {
 	rows, err := s.db.Query(`SELECT ` + managedItemColumns + ` FROM items ORDER BY id DESC`)
@@ -81,13 +85,13 @@ func (s *Store) ListManagedItems() ([]ManagedItem, error) {
 		var it ManagedItem
 		var kind, params string
 		var scope []byte
-		if err := rows.Scan(&it.ID, &it.Code, &it.Name, &it.Description, &it.CoverAsset, &it.ActiveAsset, &it.ExpiredAsset, &it.AnimationAsset, &it.GeneralAnimationAsset, &kind, &params, &it.Status, &scope, &it.UseMode); err != nil {
+		if err := rows.Scan(&it.ID, &it.Code, &it.Name, &it.Description, &it.CoverAsset, &it.ActiveAsset, &it.ExpiredAsset, &it.AnimationAsset, &it.GeneralAnimationAsset, &kind, &params, &it.Status, &scope, &it.UseMode, &it.UseAnimationAsset, &it.AnimationTarget); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(scope, &it.UsageScope); err != nil {
 			return nil, err
 		}
-		if kind == "grant_points" || kind == "grant_item" || kind == "usage_credit" {
+		if kind == "grant_points" || kind == "grant_item" || kind == "usage_credit" || kind == "grant_balance" {
 			var effect EventAction
 			if err := json.Unmarshal([]byte(params), &effect); err != nil {
 				return nil, err
@@ -119,6 +123,9 @@ func requireAsset(tx *sql.Tx, id string, kinds ...string) error {
 }
 
 func (s *Store) SaveManagedItem(it ManagedItem) (ManagedItem, error) {
+	if !validItemAnimationTarget(it.AnimationTarget) {
+		return it, ErrInvalidShopData
+	}
 	if it.UseMode != "" && it.UseMode != "active" && it.UseMode != "passive" {
 		return it, ErrInvalidShopData
 	}
@@ -146,6 +153,11 @@ func (s *Store) SaveManagedItem(it ManagedItem) (ManagedItem, error) {
 			return it, err
 		}
 	}
+	if it.UseAnimationAsset != nil && *it.UseAnimationAsset != "" {
+		if err = requireAsset(tx, *it.UseAnimationAsset, "svg", "lottie"); err != nil {
+			return it, err
+		}
+	}
 	now := fmtTime(time.Now())
 	if it.ID == 0 {
 		err = tx.QueryRow(`INSERT INTO items(code,name,description,cover_asset,active_asset,expired_asset,animation_asset,general_animation_asset,created_at,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$9) RETURNING id`, it.Code, it.Name, it.Description, it.CoverAsset, it.ActiveAsset, it.ExpiredAsset, it.AnimationAsset, it.GeneralAnimationAsset, now).Scan(&it.ID)
@@ -165,12 +177,22 @@ func (s *Store) SaveManagedItem(it ManagedItem) (ManagedItem, error) {
 	if err != nil {
 		return it, err
 	}
+	if it.UseAnimationAsset != nil {
+		if _, err = tx.Exec(`UPDATE items SET use_animation_asset=$2 WHERE id=$1`, it.ID, *it.UseAnimationAsset); err != nil {
+			return it, err
+		}
+	}
+	if it.AnimationTarget != "" {
+		if _, err = tx.Exec(`UPDATE items SET animation_target=$2 WHERE id=$1`, it.ID, it.AnimationTarget); err != nil {
+			return it, err
+		}
+	}
 	if it.Effect != nil {
 		var existingKind string
 		if err = tx.QueryRow(`SELECT kind FROM items WHERE id=$1 FOR UPDATE`, it.ID).Scan(&existingKind); err != nil {
 			return it, err
 		}
-		if existingKind != "" && existingKind != "grant_points" && existingKind != "grant_item" && existingKind != "usage_credit" {
+		if existingKind != "" && existingKind != "grant_points" && existingKind != "grant_item" && existingKind != "usage_credit" && existingKind != "grant_balance" {
 			return it, fmt.Errorf("%w: item effect is managed by another handler", ErrInvalidShopData)
 		}
 		effect := *it.Effect
@@ -184,6 +206,11 @@ func (s *Store) SaveManagedItem(it ManagedItem) (ManagedItem, error) {
 			}
 		}
 		switch effect.Kind {
+		case "grant_balance":
+			if err = effects.ValidateBalance(effect.Amount); err != nil {
+				return it, fmt.Errorf("%w: %v", ErrInvalidShopData, err)
+			}
+			effect = EventAction{Kind: "grant_balance", Amount: effect.Amount}
 		case "usage_credit":
 			if err = effect.CreditConfig.Validate(); err != nil {
 				return it, fmt.Errorf("%w: %v", ErrInvalidShopData, err)

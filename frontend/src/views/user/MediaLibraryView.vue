@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import StudioLayout from '@/components/user/dashboard/studio/DashboardStudioLayout.vue'
@@ -29,6 +29,7 @@ const total = ref(0)
 const processed = ref(0)
 const deleted = ref(0)
 const failedIDs = ref<string[]>([])
+const busyIDs = ref<string[]>([])
 const actionError = ref(false)
 const collecting = ref(false)
 const clearLoadError = ref(false)
@@ -102,10 +103,13 @@ async function remove(ids: string[], showProgress: boolean, all = false) {
   total.value = ids.length
   processed.value = deleted.value = 0
   failedIDs.value = []
+  busyIDs.value = []
   actionError.value = false
   clearLoadError.value = false
   let allFiles: MediaFile[] = []
   try {
+    // Unmount previews before deleting so this page stops holding open media transfers.
+    await nextTick()
     if (all) {
       collecting.value = true
       try {
@@ -131,6 +135,7 @@ async function remove(ids: string[], showProgress: boolean, all = false) {
         files.value = files.value.filter(file => !removed.has(file.id))
         deleted.value += removed.size
         failedIDs.value.push(...batch.filter(id => !removed.has(id)))
+        busyIDs.value.push(...(result.busy_ids || []).filter(id => batch.includes(id) && !removed.has(id)))
       } catch { failedIDs.value.push(...batch) }
       processed.value += batch.length
     }
@@ -188,8 +193,9 @@ onUnmounted(() => { controller.abort(); observer?.disconnect(); clearInterval(ti
       <div v-else-if="loading && !files.length" class="library-state" role="status"><Icon name="refresh" size="xl" class="animate-spin" /><p>{{ t('common.loading') }}</p></div>
       <template v-else>
         <p v-if="actionError && !progressOpen" class="library-error" role="alert">{{ t('mediaLibrary.deleteError') }}</p>
+        <p v-if="busyIDs.length && !deleting && !progressOpen" class="library-error" role="alert">{{ t('mediaLibrary.busyCount', { count: busyIDs.length }) }}</p>
         <div v-if="visible.length" class="library-masonry">
-          <MediaLibraryCard v-for="file in visible" :key="file.id" :file="file" :now="now" :disabled="deleting || loading" @preview="selectedID = file.id" @delete="askDelete([file])" />
+          <MediaLibraryCard v-for="file in visible" :key="file.id" :file="file" :now="now" :disabled="deleting || loading" :paused="deleting" @preview="selectedID = file.id" @delete="askDelete([file])" />
         </div>
         <div v-else-if="!hasMore" class="library-state"><Icon name="grid" size="xl" /><h3>{{ t('mediaLibrary.empty') }}</h3><p>{{ t('mediaLibrary.emptyHint') }}</p></div>
       </template>
@@ -213,6 +219,7 @@ onUnmounted(() => { controller.abort(); observer?.disconnect(); clearInterval(ti
         <p v-if="deleting">{{ t('mediaLibrary.batchHint') }}</p>
         <p v-else-if="clearLoadError" class="library-error">{{ t('mediaLibrary.clearLoadError') }}</p>
         <p v-else-if="failedIDs.length" class="library-error">{{ t('mediaLibrary.failedCount', { count: failedIDs.length }) }}</p>
+        <p v-if="!deleting && busyIDs.length" class="library-error">{{ t('mediaLibrary.busyCount', { count: busyIDs.length }) }}</p>
       </div>
       <template #footer><div class="flex justify-end gap-3"><button v-if="!deleting && (failedIDs.length || clearLoadError)" class="btn library-clear" @click="remove([...failedIDs], true, clearLoadError)">{{ t('common.tryAgain') }}</button><button class="btn btn-secondary" :disabled="deleting" @click="progressOpen = false">{{ t('common.close') }}</button></div></template>
     </BaseDialog>

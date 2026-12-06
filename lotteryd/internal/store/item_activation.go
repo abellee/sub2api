@@ -61,7 +61,7 @@ func (s *Store) ActivateInventory(ctx context.Context, uid int64, c InventoryAct
 	if mode != "active" || status != "active" {
 		return false, fmt.Errorf("%w: 道具当前无法启用", ErrInvalidShopData)
 	}
-	if kind != "usage_credit" && kind != "grant_points" && kind != "grant_item" {
+	if kind != "usage_credit" && kind != "grant_points" && kind != "grant_item" && kind != "grant_balance" {
 		return false, fmt.Errorf("%w: 道具尚未绑定可用效果", ErrInvalidShopData)
 	}
 	var scope effects.ItemUsageScope

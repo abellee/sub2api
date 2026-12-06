@@ -9,6 +9,7 @@ import ItemDetailsTabs from './ItemDetailsTabs.vue'
 import { fetchInventory, changeInventory, discardInventory, activateInventory, type InventoryActivation, type InventoryPage, type InventoryItem, type InventoryChange } from '@/api/inventory'
 import { fetchManagedItems, type ManagedItem } from '@/api/pointsShop'
 import { updateUserItems } from '@/composables/useUserItems'
+import { rememberItemAnimationOrigin } from '@/utils/itemAnimation'
 import '@/styles/key-dialog.css'
 
 const props = withDefaults(defineProps<{ show: boolean; userId: number; admin?: boolean; userLabel?: string }>(), { admin: false, userLabel: '' })
@@ -82,8 +83,9 @@ watch(() => [props.show, props.userId, props.admin] as const, ([show]) => {
   if (show && props.userId > 0) void load(true)
 }, { immediate: true })
 
-async function activate(item: InventoryItem) {
+async function activate(item: InventoryItem, event: Event) {
   if (props.admin || item.expired || item.using || item.use_mode !== 'active' || item.status !== 'active' || busy.value || pending.value) return
+  if (event.currentTarget instanceof Element) rememberItemAnimationOrigin(props.userId, item.id, event.currentTarget.closest('.inventory-slot')?.querySelector('.inventory-art') || event.currentTarget)
   const key = `${props.userId}:${itemKey(item)}`
   const request = activationRequests.get(key) || { request_id: crypto.randomUUID(), item_id: item.id, batch_id: item.batch_id || 0 }
   activationRequests.set(key, request)
@@ -170,7 +172,7 @@ function close() { if (!busy.value && !detailItem.value && pending.value?.operat
               <p v-if="item.expires_at" class="inventory-credit" data-testid="item-expires-at">{{ expiryLabel(item.expires_at) }}</p>
               <div v-if="item.expired" class="inventory-expired"><span>{{ t('common.inventory.expired') }}</span><button v-if="!admin" type="button" class="inventory-discard" :disabled="busy || !!pending" :aria-label="t('common.inventory.discardItem', { name: item.name })" :title="t('common.inventory.discardItem', { name: item.name })" data-testid="discard-item" @click="prepareDiscard(item)"><Icon name="trash" size="sm" /></button></div>
               <p v-else-if="item.status !== 'active'" class="mt-1 text-xs text-amber-600">{{ t('common.disabled') }}</p>
-              <button v-if="!admin && !item.expired && item.use_mode === 'active'" type="button" class="btn btn-primary btn-sm mt-2" data-testid="activate-item" :disabled="busy || !!pending || item.using || item.status !== 'active' || !item.effect || item.effect.kind === 'none'" @click="activate(item)">{{ t(item.using ? 'common.inventory.using' : 'common.inventory.use') }}</button>
+              <button v-if="!admin && !item.expired && item.use_mode === 'active'" type="button" class="btn btn-primary btn-sm mt-2" data-testid="activate-item" :disabled="busy || !!pending || item.using || item.status !== 'active' || !item.effect || item.effect.kind === 'none'" @click="activate(item, $event)">{{ t(item.using ? 'common.inventory.using' : 'common.inventory.use') }}</button>
               <button v-if="admin && !item.expired" type="button" class="btn btn-secondary btn-sm mt-3 text-red-600" data-testid="admin-delete-item" :disabled="busy || !!pending" :aria-label="t('common.inventory.deleteItem', { name: item.name })" @click="deleting = item; deleteQuantity = 1">{{ t('common.delete') }}</button>
               <form v-if="admin && !item.expired && deleting && itemKey(deleting) === itemKey(item) && !pending" class="mt-3 space-y-3 border-t border-gray-200 pt-3 dark:border-dark-700" @submit.prevent="prepareDelete">
                 <p class="text-xs text-gray-500">{{ t('common.inventory.deleteHint') }}</p>

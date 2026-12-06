@@ -36,6 +36,7 @@ it('falls back to the cover and labels the administrator preview without claimin
 })
 
 it.each([
+  { effect: { kind: 'grant_balance' as const, amount: '0.12345678' }, text: '+$0.12345678' },
   { effect: { kind: 'grant_points' as const, points: 100 }, text: '+100' },
   { effect: { kind: 'grant_item' as const, item_name: '奖励道具', quantity: 3 }, text: '奖励道具 ×3' },
 ])('shows each configured effect property', ({ effect, text }) => {

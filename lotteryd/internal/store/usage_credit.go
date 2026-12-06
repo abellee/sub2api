@@ -277,5 +277,16 @@ func (s *Store) FinishUsageCredit(ctx context.Context, id string, applyErr error
 	if _, err = tx.ExecContext(ctx, `UPDATE gameplay_executions SET status=$3,reason=$4 WHERE event_id=$1 AND rule_id=$2 AND action_index=$5`, eventID, ruleID, status, reason, actionIndex); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if applyErr == nil {
+		if _, err = tx.ExecContext(ctx, `UPDATE item_effect_receipts SET completed_at=COALESCE(completed_at,clock_timestamp()) WHERE id=$1`, eventActionRef(eventID, EventRule{ID: ruleID, ActionIndex: actionIndex})); err != nil {
+			return err
+		}
+	}
+	if err = tx.Commit(); err != nil {
+		return err
+	}
+	if applyErr == nil {
+		s.notifyItemEffects()
+	}
+	return nil
 }

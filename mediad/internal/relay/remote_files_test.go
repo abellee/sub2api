@@ -163,8 +163,14 @@ func TestRemoteFilesRouteAfterRestartWithoutSavingMedia(t *testing.T) {
 	if w := request(mux, "GET", uri(0), nil); w.Code != 410 || strings.Contains(w.Body.String(), "private") || w.Header().Get("Location") != "" || w.Header().Get("Set-Cookie") != "" {
 		t.Fatal("expiry leaked upstream error", w.Code, w.Body.String(), w.Header())
 	}
-	if err := restarted.deleteResultFile(task.ID, "f0000", "2", media); err != errDownloadProtected {
-		t.Fatal("proxy retry grace ignored", err)
+	restarted.mu.Lock()
+	protected := restarted.fileDownloadProtected(task.ID, "f0000")
+	restarted.mu.Unlock()
+	if !protected {
+		t.Fatal("proxy retry grace missing")
+	}
+	if err := restarted.deleteResultFile(task.ID, "f0000", "2", media); err != nil {
+		t.Fatal("manual mapping deletion blocked by completed preview", err)
 	}
 	// Retry grace is process-local; the deletion itself persists across restarts.
 	restarted, err = NewDiskStore(state)

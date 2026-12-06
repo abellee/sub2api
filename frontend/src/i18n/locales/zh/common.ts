@@ -68,7 +68,7 @@ export default {
       deductionLimitSummary: '最近 {duration} {unit}累计最多抵扣 ${amount}（同种道具合计）',
       useMode: '使用方式', passiveMode: '被动使用', activeMode: '主动使用', use: '使用', using: '使用中', activated: '已启用，将在符合条件的事件发生时生效。',
       activationHint: '被动道具自动按事件生效；主动道具需在我的道具中先点击使用。每次启用一件，消耗或失效后结束。',
-      cacheRateBelow: '缓存率低于（%）', firstTokenAbove: '首字高于（秒）', metricHint: '可单独开启。缓存率按使用记录计算；多项条件需同时满足，缺少对应数据时不生效。',
+      longContextOnly: '仅长上下文请求可用', longContextHint: '以使用记录的长上下文标记为准；未达到或缺少数据时不可用，可与其他条件同时使用。', cacheRateBelow: '缓存率低于（%）', firstTokenAbove: '首字高于（秒）', metricHint: '可单独开启。缓存率按使用记录计算；多项条件需同时满足，缺少对应数据时不生效。',
       hour: '时', minute: '分',
       availableTime: '起效时间', anyTime: '不限起效时间', beijingTime: '北京时间', timeModes: { daily: '每天', date: '指定日期', date_range: '日期范围内每天' },
       onDate: '指定日期', startDate: '开始日期', endDate: '结束日期', startTime: '开始时间', endTime: '结束时间',
@@ -119,7 +119,7 @@ export default {
       enableTrigger: '启用此触发', probability: '触发概率（%）', probabilitySummary: '概率 {probability}%',
       recipient: '奖励对象', recipients: { user: '事件用户', inviter: '邀请人', invitee: '被邀请人', actor: '操作人' },
       recipientHint: '事件没有对应对象时跳过发奖，例如普通调用通常不包含邀请人。',
-      reward: '执行动作', actions: { grant_points: '发放积分', grant_item: '发放道具', item_effect: '调用道具效果' },
+      reward: '执行动作', actions: { grant_balance: '增加余额', grant_points: '发放积分', grant_item: '发放道具', item_effect: '调用道具效果' },
       addAction: '添加动作', removeAction: '移除动作', actionNumber: '动作 {number}',
       multiEventHint: '可多选，任意一个事件发生时判断本条触发；最多 32 个事件。',
       multiActionHint: '每个动作单独判断概率，可以同时命中，最多 12 个。次数和冷却按整条触发计算；任一动作成功只计一次。',
@@ -138,11 +138,12 @@ export default {
       statuses: { pending: '待处理', processed: '已处理', failed: '失败', applied: '已执行', not_matched: '条件不满足', missed: '未命中概率', limited: '次数限制或冷却中', skipped: '已跳过' },
       fields: { user_id: '用户编号', actor_id: '操作人编号', inviter_id: '邀请人编号', invitee_id: '被邀请人编号', group_id: '分组编号', api_key_id: 'API Key 编号', account_id: '上游账号编号', model: '模型', platform: '平台', status: '结果状态', action: '操作类型', resource: '资源', amount: '金额', pay_amount: '实付金额', currency: '币种', actual_cost: '实际费用', total_cost: '标准费用', input_tokens: '输入 Token', output_tokens: '输出 Token', total_tokens: '总 Token', count: '次数', daily_count: '当天次数', total_amount: '累计金额', total_tokens_used: '累计 Token', unique_models: '模型种类数', unique_groups: '分组种类数', streak: '连续次数或天数', days: '天数', day: '签到天数', multiplier: '倍率', reward_points: '获得积分', balance: '余额', balance_after: '变动后余额', quantity: '数量', item_id: '道具编号', reason: '原因', http_status: 'HTTP 状态', endpoint: '接口路径', method: '请求方法', event_count: '此事件累计次数', event_daily_count: '此事件当天次数', event_total: '此事件累计数值' },
       usageCredit: '消费抵扣', creditAmount: '每件抵扣额度（美元）', creditMinPercent: '随机抵扣最低比例（%）', creditExhaustPercent: '尾额直接抵扣阈值（%）', creditHint: '每次取剩余额度与该笔费用的较小值，再随机抵扣指定比例至 100%。剩余达到尾额阈值后直接抵扣上限；额度用完才消耗 1 件。已开始使用的道具保持原额度与比例，新配置用于下一件。', creditRuleHint: '触发事件可自行选择。执行时需要已结算的单笔消费数据，否则跳过且不消耗额度；同一笔只使用可抵扣额度最大的一件，额度用完才消耗该件。',
-      itemEffect: '道具效果', noEffect: '不绑定效果', effectHint: '事件可调用这里绑定的效果。仅修改效果，不改变已有素材。', effectPoints: '效果发放的积分', effectItem: '效果发放的道具', effectQuantity: '效果发放的数量'
+      effectBalance: '增加的余额（美元）', itemEffect: '道具效果', noEffect: '不绑定效果', effectHint: '事件可调用这里绑定的效果。仅修改效果，不改变已有素材。', effectPoints: '效果发放的积分', effectItem: '效果发放的道具', effectQuantity: '效果发放的数量'
     },
     pointsCatalog: {
       items: '道具管理', products: '商城商品', addItem: '添加道具', editItem: '编辑道具',
       itemHint: '配置封面、使用中、失效图和效果动画；可另上传通用动画，有效道具悬停时播放。',
+      useAnimation: '使用动画（可选）', animationTarget: '使用动画落点', animationTargetHint: '先飞到所选入口，再播放使用动画。入口不可见时改用同类入口，都不可见时在屏幕中央播放。', previewUse: '预览使用动画', usePreviewHint: '模拟预览，只播放动画。实际位置会随页面布局调整，不会发放奖励或消耗道具。', previewOnly: '动画预览', targetRegions: { sidebar: '左侧栏', overview: '概览余额卡片' }, animationTargets: { auto: '自动（按道具效果）', balance: '余额', points_overview: '积分 · 概览余额卡片', points_sidebar: '积分 · 左侧栏', items_overview: '背包 · 概览余额卡片', items_sidebar: '背包 · 左侧栏', center: '屏幕中央' },
       code: '道具编号', codeHint: '使用字母、数字、下划线或短横线，创建后不可修改。', description: '简介',
       cover: '封面 SVG', active: '使用中 SVG', expired: '失效 SVG', animation: '效果动画（失效时）', generalAnimation: '通用动画（有效时，可选）',
       svgHint: 'SVG，最大 2 MB。', animationHint: 'SVG / Lottie JSON / .lottie，最大 8 MB；SVG 最大 2 MB。',

@@ -254,3 +254,47 @@ it('loads an old single window and adds, edits, restores and removes stacked win
   await restored.get('form').trigger('submit'); await flushPromises()
   expect(api.saveManagedItem).toHaveBeenLastCalledWith(expect.objectContaining({ usage_scope: { deduction_limits: [{ duration: 12, unit: 'hour', amount: '2' }] } }))
 })
+
+
+it('saves, restores and clears long-context scope with a balance effect and rejects invalid money', async () => {
+  const wrapper = mount(PointsItemsPanel, { global }); await flushPromises()
+  await wrapper.get('article button').trigger('click'); await flushPromises()
+  await wrapper.get('[data-testid="item-long-context-only"]').setValue(true)
+  await wrapper.get('#item-effect').setValue('grant_balance')
+  for (const amount of ['0', '-1', '1000001', '0.000000001', '1e2']) {
+    await wrapper.get('#item-balance').setValue(amount)
+    await wrapper.get('form').trigger('submit')
+    expect(api.saveManagedItem).not.toHaveBeenCalled()
+  }
+  await wrapper.get('#item-balance').setValue('0.12345678')
+  await wrapper.get('form').trigger('submit'); await flushPromises()
+  const saved = { ...item, usage_scope: { long_context_only: true }, effect: { kind: 'grant_balance', amount: '0.12345678' } }
+  expect(api.saveManagedItem).toHaveBeenLastCalledWith(expect.objectContaining(saved))
+  api.fetchManagedItems.mockResolvedValue([saved])
+  const restored = mount(PointsItemsPanel, { global }); await flushPromises()
+  await restored.get('article button').trigger('click'); await flushPromises()
+  expect((restored.get('[data-testid="item-long-context-only"]').element as HTMLInputElement).checked).toBe(true)
+  expect((restored.get('#item-balance').element as HTMLInputElement).value).toBe('0.12345678')
+  await restored.get('[data-testid="item-long-context-only"]').setValue(false)
+  await restored.get('form').trigger('submit'); await flushPromises()
+  expect(api.saveManagedItem).toHaveBeenLastCalledWith(expect.objectContaining({ usage_scope: { long_context_only: false } }))
+})
+
+
+it('configures distinct resource destinations and previews without changing inventory or saving', async () => {
+  const wrapper = mount(PointsItemsPanel, { global }); await flushPromises()
+  await wrapper.get('article button').trigger('click'); await flushPromises()
+  const options = wrapper.get('#item-animation-target').findAll('option').map(option => option.attributes('value'))
+  expect(options).toEqual(['auto', 'balance', 'points_overview', 'points_sidebar', 'items_overview', 'items_sidebar', 'center'])
+  await wrapper.get('[data-field="use_animation_asset"]').trigger('click')
+  await wrapper.get('#item-animation-target').setValue('items_sidebar')
+  await wrapper.get('[data-testid="preview-item-use"]').trigger('click'); await flushPromises()
+  expect(wrapper.get('[data-item-animation-preview]').text()).toContain('common.pointsCatalog.animationTargets.items_sidebar')
+  expect(api.saveManagedItem).not.toHaveBeenCalled()
+  await wrapper.get('form').trigger('submit'); await flushPromises()
+  expect(api.saveManagedItem).toHaveBeenLastCalledWith(expect.objectContaining({ use_animation_asset: 'animation-asset', animation_target: 'items_sidebar' }))
+  api.fetchManagedItems.mockResolvedValue([{ ...item, use_animation_asset: 'saved-use', animation_target: 'points_overview' }])
+  const reopened = mount(PointsItemsPanel, { global }); await flushPromises()
+  await reopened.get('article button').trigger('click'); await flushPromises()
+  expect((reopened.get('#item-animation-target').element as HTMLSelectElement).value).toBe('points_overview')
+})

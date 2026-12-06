@@ -13,7 +13,7 @@
       <div v-if="stats" class="summary-grid summary-ready">
         <article v-if="!authStore.isSimpleMode" class="studio-card balance-card">
           <div class="metric-title"><h3>{{ t('dashboard.balance') }}</h3><Icon name="creditCard" size="md" /></div>
-          <div class="balance-amount"><p class="metric-value" :class="{ 'balance-warning': availableBalance >= 5 && availableBalance < 10, 'balance-critical': availableBalance < 5 }"><StudioRollingBalance :value="availableBalance" /></p><router-link v-if="availableBalance < 10" to="/purchase" class="balance-recharge">{{ t('nav.recharge') }}<Icon name="arrowRight" size="sm" /></router-link></div>
+          <div class="balance-amount" data-item-animation-target="balance"><p class="metric-value" :class="{ 'balance-warning': availableBalance >= 5 && availableBalance < 10, 'balance-critical': availableBalance < 5 }"><StudioRollingBalance :value="availableBalance" /></p><router-link v-if="availableBalance < 10" to="/purchase" class="balance-recharge">{{ t('nav.recharge') }}<Icon name="arrowRight" size="sm" /></router-link></div>
           <p class="metric-note">{{ t('common.available') }} · USD</p>
           <StudioMetricChart kind="balance" :value="availableBalance" :concurrency-limit="authStore.user?.concurrency" />
         </article>

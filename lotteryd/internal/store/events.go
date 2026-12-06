@@ -101,6 +101,7 @@ type EventCondition struct {
 }
 type EventAction struct {
 	effects.CreditConfig
+	Amount           string `json:"amount,omitempty"`
 	Kind             string `json:"kind"`
 	Points           int64  `json:"points"`
 	ItemID           int64  `json:"item_id"`
@@ -253,6 +254,10 @@ func (r EventRule) Validate() error {
 		return err
 	}
 	switch r.Action.Kind {
+	case "grant_balance":
+		if effects.ValidateBalance(r.Action.Amount) != nil {
+			return ErrInvalidEventRule
+		}
 	case "usage_credit":
 		if r.Recipient != "user" || r.Action.CreditConfig.Validate() != nil {
 			return ErrInvalidEventRule
@@ -298,7 +303,7 @@ func (s *Store) ListEventRules(ctx context.Context) ([]EventRule, error) {
 	return result, rows.Err()
 }
 func (s *Store) validateSavedEventRule(ctx context.Context, r EventRule) error {
-	if r.Action.Kind == "usage_credit" {
+	if r.Action.Kind == "usage_credit" || r.Action.Kind == "grant_balance" {
 		return ErrInvalidEventRule
 	}
 	if err := r.Validate(); err != nil {
@@ -311,7 +316,7 @@ func (s *Store) validateSavedEventRule(ctx context.Context, r EventRule) error {
 			return ErrInvalidEventRule
 		}
 		if r.Action.Kind == "item_effect" {
-			if kind != "grant_points" && kind != "grant_item" && kind != "usage_credit" {
+			if kind != "grant_points" && kind != "grant_item" && kind != "usage_credit" && kind != "grant_balance" {
 				return fmt.Errorf("%w: 道具尚未绑定可执行效果", ErrInvalidEventRule)
 			}
 			var a EventAction
@@ -668,6 +673,12 @@ func (s *Store) ProcessNextEvent(ctx context.Context) (_ bool, err error) {
 		return true, err
 	}
 	for _, r := range rules {
+		if triggered[r.ID] && r.Action.Kind == "item_effect" {
+			s.notifyItemEffects()
+			break
+		}
+	}
+	for _, r := range rules {
 		if triggered[r.ID] && (r.Action.Kind == "grant_item" || (r.ResolvedAction != nil && r.ResolvedAction.Kind == "grant_item")) {
 			s.notifyItemGrants()
 			break
@@ -778,6 +789,14 @@ func (s *Store) applyEventRule(ctx context.Context, tx *sql.Tx, e events.Event, 
 	if status == "applied" && isCreditRule(r) {
 		status, reason = "pending", "等待系统完成抵扣"
 	}
+	if status == "applied" && isBalanceRule(r) {
+		status, reason = "pending", "等待余额到账"
+	}
+	if (status == "applied" || status == "pending") && r.Action.Kind == "item_effect" {
+		if err := recordItemEffect(ctx, tx, e.ID, r, uid, status, amount); err != nil {
+			return err
+		}
+	}
 	_, err := tx.ExecContext(ctx, `INSERT INTO gameplay_executions(event_id,rule_id,user_id,rule_version,rule_name,action,status,reason,amount,item_id,action_index) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, e.ID, r.ID, uid, r.Version, r.Name, r.Action.Kind, status, reason, amount, itemID, r.ActionIndex)
 	return err
 }
@@ -833,6 +852,9 @@ func (s *Store) applyEventAction(ctx context.Context, tx *sql.Tx, e events.Event
 			return 0, 0, errors.New("道具效果未配置或无效")
 		}
 	}
+	if a.Kind == "grant_balance" {
+		return s.reserveItemBalance(ctx, tx, e, r, uid, a.Amount)
+	}
 	if a.Kind == "grant_points" {
 		if err := ensurePointsRow(tx, uid); err != nil {
 			return 0, 0, err
@@ -875,7 +897,7 @@ func (s *Store) EventLogs(ctx context.Context, eventType, status string, page, s
 	out := EventLogPage{Items: make([]map[string]any, 0), Page: page, PageSize: size}
 	var query, count string
 	if executions {
-		query = `SELECT jsonb_build_object('id',x.id,'event_id',x.event_id,'event_type',e.event_type,'user_id',x.user_id,'rule_id',x.rule_id,'rule_name',x.rule_name,'rule_version',x.rule_version,'action_index',x.action_index,'action',x.action,'status',x.status,'reason',x.reason,'amount',COALESCE(j.payload->>'amount',x.amount::text),'item_id',x.item_id,'created_at',x.created_at) FROM gameplay_executions x JOIN gameplay_events e ON e.id=x.event_id LEFT JOIN usage_credit_jobs j ON j.event_id=x.event_id AND j.rule_id=x.rule_id AND j.action_index=x.action_index WHERE ($1='' OR e.event_type=$1) AND ($2='' OR x.status=$2) ORDER BY x.id DESC LIMIT $3 OFFSET $4`
+		query = `SELECT jsonb_build_object('id',x.id,'event_id',x.event_id,'event_type',e.event_type,'user_id',x.user_id,'rule_id',x.rule_id,'rule_name',x.rule_name,'rule_version',x.rule_version,'action_index',x.action_index,'action',x.action,'status',x.status,'reason',x.reason,'amount',COALESCE(b.payload->>'amount',j.payload->>'amount',x.amount::text),'item_id',x.item_id,'created_at',x.created_at) FROM gameplay_executions x JOIN gameplay_events e ON e.id=x.event_id LEFT JOIN usage_credit_jobs j ON j.event_id=x.event_id AND j.rule_id=x.rule_id AND j.action_index=x.action_index LEFT JOIN item_balance_jobs b ON b.event_id=x.event_id AND b.rule_id=x.rule_id AND b.action_index=x.action_index WHERE ($1='' OR e.event_type=$1) AND ($2='' OR x.status=$2) ORDER BY x.id DESC LIMIT $3 OFFSET $4`
 		count = `SELECT COUNT(*) FROM gameplay_executions x JOIN gameplay_events e ON e.id=x.event_id LEFT JOIN usage_credit_jobs j ON j.event_id=x.event_id AND j.rule_id=x.rule_id AND j.action_index=x.action_index WHERE ($1='' OR e.event_type=$1) AND ($2='' OR x.status=$2)`
 	} else {
 		query = `SELECT jsonb_build_object('id',id,'event_type',event_type,'user_id',user_id,'payload',payload,'status',status,'attempts',attempts,'last_error',last_error,'created_at',created_at) FROM gameplay_events WHERE ($1='' OR event_type=$1) AND ($2='' OR status=$2) ORDER BY seq DESC LIMIT $3 OFFSET $4`

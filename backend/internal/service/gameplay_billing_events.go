@@ -6,6 +6,7 @@ func billingEventData(cmd *UsageBillingCommand, p *postUsageBillingParams) map[s
 	data := map[string]string{"api_key_id": events.S(cmd.APIKeyID), "account_id": events.S(cmd.AccountID), "model": cmd.Model, "total_cost": events.Amount(p.Cost.TotalCost), "actual_cost": events.Amount(p.Cost.ActualCost), "input_tokens": events.S(cmd.InputTokens), "output_tokens": events.S(cmd.OutputTokens), "image_count": events.S(cmd.ImageCount), "platform": p.Platform, "source_id": cmd.RequestID}
 	data["cache_read_tokens"] = events.S(cmd.CacheReadTokens)
 	data["cache_creation_tokens"] = events.S(cmd.CacheCreationTokens)
+	data["long_context_billing_applied"] = events.S(p.Cost.LongContextBillingApplied)
 	if usage := p.GameplayUsage; usage != nil {
 		if usage.FirstTokenMs != nil && *usage.FirstTokenMs >= 0 {
 			data["first_token_ms"] = events.S(*usage.FirstTokenMs)

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useAuthStore } from '@/stores'
+import { CLOSE_USER_ITEMS_EVENT } from '@/utils/itemAnimation'
 import { OPEN_USER_RESOURCE_EVENT } from '@/composables/userResourceEvents'
 import { updateUserPoints } from '@/composables/useUserPoints'
 import PointsModal from './PointsModal.vue'
@@ -15,6 +16,9 @@ function openResource(event: Event) {
   if ((event as CustomEvent).detail === 'items' && user.value) { itemsOpen.value = true; pointsOpen.value = false }
 }
 watch(() => user.value?.id, () => { pointsOpen.value = false; itemsOpen.value = false })
+function closeItems() { itemsOpen.value = false }
+onMounted(() => window.addEventListener(CLOSE_USER_ITEMS_EVENT, closeItems))
+onBeforeUnmount(() => window.removeEventListener(CLOSE_USER_ITEMS_EVENT, closeItems))
 onMounted(() => window.addEventListener(OPEN_USER_RESOURCE_EVENT, openResource))
 onBeforeUnmount(() => window.removeEventListener(OPEN_USER_RESOURCE_EVENT, openResource))
 </script>

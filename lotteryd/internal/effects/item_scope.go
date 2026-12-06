@@ -10,6 +10,7 @@ import (
 )
 
 type ItemUsageScope struct {
+	LongContextOnly   bool                 `json:"long_context_only,omitempty"`
 	Models            []string             `json:"models,omitempty"`
 	RequestTypes      []string             `json:"request_types,omitempty"`
 	BillingModes      []string             `json:"billing_modes,omitempty"`
@@ -90,6 +91,9 @@ func (s ItemUsageScope) Matches(data map[string]string) bool {
 }
 
 func (s ItemUsageScope) MatchesAt(data map[string]string, at time.Time) bool {
+	if s.LongContextOnly && data["long_context_billing_applied"] != "true" {
+		return false
+	}
 	if s.TimeWindow != nil && !s.TimeWindow.Matches(at) {
 		return false
 	}

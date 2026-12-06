@@ -350,6 +350,7 @@
           tabindex="0"
           :aria-label="`${balanceAvailableText}: ${formatHeaderMoney(availableBalance)}`"
           aria-describedby="header-balance-details"
+          data-item-animation-target="balance"
         >
           <svg
             class="h-4 w-4 text-primary-600 dark:text-primary-400"

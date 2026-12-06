@@ -14,7 +14,68 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/mediahub"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/require"
 )
+
+func TestMediaLibraryBusyDeletionKeepsRecordAndCanRetry(t *testing.T) {
+	links, db := mediaLinkFixture(t)
+	_, err := db.Exec(`INSERT INTO users(id) VALUES(2)`)
+	require.NoError(t, err)
+	ctx := context.Background()
+	request := mediahub.SettleRequest{UserID: 2, APIKeyID: 7, TaskID: "mtask_busy_library", Files: []mediahub.ResultFile{{ID: "f0000", DownloadURL: "https://media.example/download", Size: 1, SHA256: strings.Repeat("a", 64), ContentType: "image/png"}}}
+	require.NoError(t, links.Prepare(ctx, request, "https://media.example"))
+	require.NoError(t, links.MarkReady(ctx, 2, request.TaskID))
+	records, _, err := links.LibraryPage(ctx, 2, "", "")
+	require.NoError(t, err)
+	require.Len(t, records, 1)
+	busy := true
+	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, "/management/files/delete", r.URL.Path)
+		var in struct {
+			UserID int64              `json:"user_id"`
+			Files  []libraryFileState `json:"files"`
+		}
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&in))
+		require.EqualValues(t, 2, in.UserID)
+		require.Len(t, in.Files, 1)
+		in.Files[0].Deleted, in.Files[0].Busy = !busy, busy
+		require.NoError(t, json.NewEncoder(w).Encode(map[string]any{"files": in.Files}))
+	}))
+	defer remote.Close()
+	defaults := DefaultMediaHubSettings()
+	defaults.MediadBaseURL, defaults.ManagementToken = remote.URL, "private"
+	defaults.StorePath = filepath.Join(t.TempDir(), "bindings.json")
+	h, err := NewMediaHubController(filepath.Join(t.TempDir(), "settings.json"), defaults, nil, links)
+	require.NoError(t, err)
+	router := gin.New()
+	user := router.Group("", func(c *gin.Context) { c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 2}) })
+	h.RegisterUser(user)
+	remove := func() map[string][]string {
+		r := httptest.NewRequest("POST", "/media-files/delete", strings.NewReader(fmt.Sprintf(`{"ids":[%q]}`, records[0].ID)))
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, r)
+		require.Equal(t, 200, w.Code)
+		var out struct {
+			Data map[string][]string `json:"data"`
+		}
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &out))
+		return out.Data
+	}
+	result := remove()
+	require.Equal(t, []string{records[0].ID}, result["busy_ids"])
+	require.Equal(t, []string{records[0].ID}, result["failed_ids"])
+	record, err := links.Get(ctx, 2, records[0].ID)
+	require.NoError(t, err)
+	require.Nil(t, record.DeletedAt)
+	busy = false
+	result = remove()
+	require.Empty(t, result["busy_ids"])
+	require.Equal(t, []string{records[0].ID}, result["deleted_ids"])
+	record, err = links.Get(ctx, 2, records[0].ID)
+	require.NoError(t, err)
+	require.NotNil(t, record.DeletedAt)
+}
 
 func TestMediaLibraryRetentionUsesActiveSettingsAndHidesSecrets(t *testing.T) {
 	for _, tc := range []struct {
