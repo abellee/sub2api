@@ -79,16 +79,16 @@ it('fades music out at closing even while minimized, then stops it completely',a
  wrapper.unmount();vi.useRealTimers()
 })
 
-it.each(['win-limit','unavailable'] as const)('keeps music while viewing remains possible and fades only when unavailable: %s',async(reason)=>{
+it.each(['search-limit','unavailable'] as const)('keeps music while viewing remains possible and fades only when unavailable: %s',async(reason)=>{
  vi.useFakeTimers({toFake:['setTimeout','clearTimeout','setInterval','clearInterval','performance']})
  const wrapper=mount(AirdropHost,{props:{client:{} as LotteryClient,runs:[run],serverTime:run.starts_at},global:{stubs:{AirdropEffect:true}}});await flushPromises()
  await body.get('[aria-label="开启背景音乐"]').trigger('click');await flushPromises()
  await body.findAll('button').find(b=>b.text()==='适合，开启音乐')!.trigger('click');await flushPromises()
  await body.findAll('button').find(b=>b.text()==='稍等再进入')!.trigger('click');await flushPromises()
  expect(tracks[0]!.pause).not.toHaveBeenCalled()
- await wrapper.setProps({runs:reason==='win-limit'?[{...run,wins:1,max_wins_per_user:1}]:[]})
+ await wrapper.setProps({runs:reason==='search-limit'?[{...run,draw_count:1,max_searches_per_user:1}]:[]})
  await vi.advanceTimersByTimeAsync(750)
- if(reason==='win-limit') {
+ if(reason==='search-limit') {
   expect(tracks[0]!.volume).toBe(.5)
   expect(tracks[0]!.pause).not.toHaveBeenCalled()
   expect(body.find('[data-testid="airdrop-dock"]').exists()).toBe(true)

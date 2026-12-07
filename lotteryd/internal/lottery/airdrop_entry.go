@@ -24,6 +24,12 @@ func (c AirdropEntryCost) Validate() error {
 
 // Each reserved search pays once; completed draws select the first or subsequent cost.
 func (c AirdropConfig) EntryCostFor(entries int) AirdropEntryCost {
+	if c.MaxSearchesPerUser > 0 && entries >= c.MaxSearchesPerUser {
+		if c.AllowExtraSearch && c.ExtraSearchCost != nil {
+			return *c.ExtraSearchCost
+		}
+		return AirdropEntryCost{Kind: "none"}
+	}
 	if entries > 0 && c.ReentryCost != nil {
 		return *c.ReentryCost
 	}

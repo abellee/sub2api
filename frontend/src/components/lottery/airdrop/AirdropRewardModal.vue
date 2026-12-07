@@ -7,7 +7,7 @@ import type { LotteryClient } from '@/api/lotteryClient'
 import { openUserResource } from '@/composables/userResourceEvents'
 import ItemGrantModal from '@/components/user/ItemGrantModal.vue'
 import AirdropBattleDialog from './AirdropBattleDialog.vue'
-const props = withDefaults(defineProps<{ reward: Pick<AirdropClaim, 'name' | 'quantity' | 'item_id'> & { item?: ManagedItem | ItemGrant } | null; client?: LotteryClient; preview?: boolean; show?: boolean; presentation?: 'airdrop' | 'lottery'; canRetry?: boolean; wins?: number; maxWins?: number; retryCost?: AirdropEntryCost; busy?: boolean; error?: string }>(), { show: true, presentation: 'airdrop' })
+const props = withDefaults(defineProps<{ reward: Pick<AirdropClaim, 'name' | 'quantity' | 'item_id'> & { item?: ManagedItem | ItemGrant } | null; client?: LotteryClient; preview?: boolean; show?: boolean; presentation?: 'airdrop' | 'lottery'; canRetry?: boolean; retryCost?: AirdropEntryCost; busy?: boolean; error?: string }>(), { show: true, presentation: 'airdrop' })
 const emit = defineEmits<{ close: []; retry: [] }>()
 const item = computed(() => props.reward?.item)
 const grant = computed<ItemGrant | null>(() => props.reward ? {
@@ -21,6 +21,6 @@ const grant = computed<ItemGrant | null>(() => props.reward ? {
 function view() { emit('close'); openUserResource('items') }
 </script>
 <template>
-  <AirdropBattleDialog v-if="grant && show !== false && presentation === 'airdrop'" mode="found" :reward="grant" :preview="preview" :can-retry="canRetry" :wins="wins" :max-wins="maxWins" :retry-cost="retryCost" :busy="busy" :error="error" @retry="emit('retry')" @close="emit('close')" @view="view" />
+  <AirdropBattleDialog v-if="grant && show !== false && presentation === 'airdrop'" mode="found" :reward="grant" :preview="preview" :can-retry="canRetry" :retry-cost="retryCost" :busy="busy" :error="error" @retry="emit('retry')" @close="emit('close')" @view="view" />
   <ItemGrantModal v-else-if="grant && show !== false" :grant="grant" :preview="preview" :z-index="2500" @close="emit('close')" @view="view" />
 </template>

@@ -1,7 +1,19 @@
 import { beforeEach, expect, it, vi } from 'vitest'
-import { claimAirdrop, enterAirdrop, postponeAirdrop, closeAirdrop, saveAirdrop, type AdminAirdrop } from '../airdrop'
+import { claimAirdrop, enterAirdrop, postponeAirdrop, closeAirdrop, saveAirdrop, canSearchAirdrop, validAirdrop, type AdminAirdrop, type AirdropConfig } from '../airdrop'
 import type { LotteryClient } from '../lotteryClient'
 beforeEach(() => { sessionStorage.clear(); localStorage.clear() })
+
+it('separates search limits from extra search permission and validates their configuration', () => {
+  expect(canSearchAirdrop({ draw_count: 100 })).toBe(true)
+  expect(canSearchAirdrop({ max_searches_per_user: 2, draw_count: 1 })).toBe(true)
+  expect(canSearchAirdrop({ max_searches_per_user: 2, draw_count: 2 })).toBe(false)
+  expect(canSearchAirdrop({ max_searches_per_user: 2, draw_count: 3, allow_extra_search: true })).toBe(true)
+  const config: AirdropConfig = { id: 0, name: 'Supply', enabled: true, mode: 'daily', start_time: '09:00', end_time: '18:00', stay_seconds: 60, notify_start: [], notify_end: [], prizes: [{ item_id: 7, name: 'Supply', quantity: 1, probability: 1000000 }] }
+  expect(validAirdrop(config)).toBe(true)
+  for (const count of [-1, 1.5, 1000001, NaN]) expect(validAirdrop({ ...config, max_searches_per_user: count })).toBe(false)
+  expect(validAirdrop({ ...config, max_searches_per_user: 2, allow_extra_search: true, extra_search_cost: { kind: 'points', quantity: 10 } })).toBe(true)
+  expect(validAirdrop({ ...config, extra_search_cost: { kind: 'points', quantity: -1 } })).toBe(false)
+})
 
 it('never submits read-only stock statistics when saving an airdrop', async () => {
   const put = vi.fn().mockResolvedValue({ data: { code: 0, data: { id: 8 } } })

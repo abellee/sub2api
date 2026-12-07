@@ -22,6 +22,9 @@ type AirdropConfig struct {
 	EntryCost            *AirdropEntryCost `json:"entry_cost,omitempty"`
 	ReentryCost          *AirdropEntryCost `json:"reentry_cost,omitempty"`
 	MaxWinsPerUser       int               `json:"max_wins_per_user,omitempty"`
+	MaxSearchesPerUser   int               `json:"max_searches_per_user,omitempty"`
+	AllowExtraSearch     bool              `json:"allow_extra_search"`
+	ExtraSearchCost      *AirdropEntryCost `json:"extra_search_cost,omitempty"`
 	Timing               string            `json:"timing,omitempty"`
 	Description          string            `json:"description,omitempty"`
 	MaxParticipants      int64             `json:"max_participants,omitempty"`
@@ -54,7 +57,7 @@ func (c AirdropConfig) Validate() error {
 	if c.DrawMode != "" && c.DrawMode != "probability" {
 		return errors.New("空投中奖方式无效")
 	}
-	for _, cost := range []*AirdropEntryCost{c.EntryCost, c.ReentryCost} {
+	for _, cost := range []*AirdropEntryCost{c.EntryCost, c.ReentryCost, c.ExtraSearchCost} {
 		if cost != nil {
 			if err := cost.Validate(); err != nil {
 				return err
@@ -63,6 +66,9 @@ func (c AirdropConfig) Validate() error {
 	}
 	if c.MaxWinsPerUser < 0 || c.MaxWinsPerUser > 1000000 {
 		return errors.New("每人每期最多中奖次数须为 1～1000000 的整数")
+	}
+	if c.MaxSearchesPerUser < 0 || c.MaxSearchesPerUser > 1000000 {
+		return errors.New("可搜寻次数须为 0～1000000 的整数，0 表示不限")
 	}
 	if c.Timing != "" && c.Timing != "random" && c.Timing != "fixed" {
 		return errors.New("空投开启方式无效")
@@ -200,6 +206,10 @@ func (c AirdropConfig) WinLimit() int {
 		return 1
 	}
 	return c.MaxWinsPerUser
+}
+
+func (c AirdropConfig) CanSearch(draws int) bool {
+	return c.MaxSearchesPerUser == 0 || draws < c.MaxSearchesPerUser || c.AllowExtraSearch
 }
 
 // Activity reuses the lottery's condition, visibility and blacklist rules.

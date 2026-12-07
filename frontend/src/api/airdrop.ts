@@ -13,6 +13,7 @@ export interface AirdropConfig {
   lid_image_asset?: string
   description?: string; max_participants?: number; show_participant_count?: boolean
   max_wins_per_user?: number
+  max_searches_per_user?: number; allow_extra_search?: boolean; extra_search_cost?: AirdropEntryCost
   entry_cost?: AirdropEntryCost; reentry_cost?: AirdropEntryCost
   repeat_policy?: RepeatPolicy; repeat_group?: string; visibility?: VisibilitySettings; blacklist?: string[]
   condition_match?: 'all' | 'any'; auto_bonus_percent?: number; conditions?: ConditionDef[]
@@ -21,9 +22,12 @@ export interface AirdropConfig {
 }
 export interface AirdropStockSummary { total: number | null; remaining: number | null; awarded: number; searches?: number; prizes?: (AirdropPrize & { remaining_stock: number })[] }
 export interface AdminAirdrop extends AirdropConfig { stock_summary?: AirdropStockSummary; status?: 'pending' | 'active' | 'ended' | 'disabled' | 'exhausted' }
-export interface AirdropRun { draw_count?: number; entry_count?: number; next_entry_cost?: AirdropEntryCost; id: number; name: string; description?: string; participant_count?: number; effect?: string; lid_image_asset?: string; starts_at: string; ends_at: string; entered_at?: string; minimized?: boolean; wins?: number; max_wins_per_user?: number }
+export interface AirdropRun { max_searches_per_user?: number; allow_extra_search?: boolean; draw_count?: number; entry_count?: number; next_entry_cost?: AirdropEntryCost; id: number; name: string; description?: string; participant_count?: number; effect?: string; lid_image_asset?: string; starts_at: string; ends_at: string; entered_at?: string; minimized?: boolean }
 export interface AirdropState { airdrops: AirdropRun[]; server_time: string }
-export interface AirdropClaim { draw_count?: number; next_entry_cost?: AirdropEntryCost; run_id: number; won: boolean; item_id?: number; item?: ItemGrant; name?: string; quantity?: number; grant_id?: number; attempt_id?: string; wins?: number; max_wins_per_user?: number }
+export interface AirdropClaim { max_searches_per_user?: number; allow_extra_search?: boolean; draw_count?: number; next_entry_cost?: AirdropEntryCost; run_id: number; won: boolean; item_id?: number; item?: ItemGrant; name?: string; quantity?: number; grant_id?: number; attempt_id?: string }
+export function canSearchAirdrop(run: Pick<AirdropRun, 'max_searches_per_user' | 'allow_extra_search' | 'draw_count'>): boolean {
+  return !run.max_searches_per_user || (run.draw_count || 0) < run.max_searches_per_user || !!run.allow_extra_search
+}
 export function listAdminAirdrops(client: LotteryClient) { return unwrap<{ airdrops: AdminAirdrop[] }>(client.http.get('/v1/admin/airdrops')) }
 export function saveAirdrop(client: LotteryClient, value: AdminAirdrop) {
   const payload = { ...value }
@@ -77,7 +81,7 @@ function validEntryCost(cost?: AirdropEntryCost): boolean {
   return cost.kind === 'points' ? cost.quantity! <= 1e12 && !cost.item_id : cost.kind === 'item' && cost.quantity! <= 1e6 && Number.isSafeInteger(cost.item_id) && cost.item_id! > 0
 }
 export function validAirdrop(c: AirdropConfig): boolean {
-  return (!c.draw_mode || c.draw_mode === 'probability') && (c.draw_mode !== 'probability' || c.prizes.every(p => Number.isSafeInteger(p.probability) && p.probability >= 0 && p.probability <= 1000000) && c.prizes.reduce((sum, p) => sum + p.probability, 0) <= 1000000 && new Set(c.prizes.map(p => p.item_id)).size === c.prizes.length) && validEntryCost(c.entry_cost) && validEntryCost(c.reentry_cost) && !!c.name.trim() && ['daily', 'once'].includes(c.mode) && (c.mode !== 'once' || !!c.date && /^\d{4}-\d{2}-\d{2}$/.test(c.date)) &&
+  return (!c.draw_mode || c.draw_mode === 'probability') && (c.draw_mode !== 'probability' || c.prizes.every(p => Number.isSafeInteger(p.probability) && p.probability >= 0 && p.probability <= 1000000) && c.prizes.reduce((sum, p) => sum + p.probability, 0) <= 1000000 && new Set(c.prizes.map(p => p.item_id)).size === c.prizes.length) && validEntryCost(c.entry_cost) && validEntryCost(c.reentry_cost) && validEntryCost(c.extra_search_cost) && (c.allow_extra_search === undefined || typeof c.allow_extra_search === 'boolean') && !!c.name.trim() && ['daily', 'once'].includes(c.mode) && (c.mode !== 'once' || !!c.date && /^\d{4}-\d{2}-\d{2}$/.test(c.date)) &&
     (!c.timing || ['fixed', 'random'].includes(c.timing)) &&
     (!c.audience || ['all', 'users'].includes(c.audience)) &&
     (c.audience === 'users' ? !!c.user_ids?.length && c.user_ids.length <= 500 && new Set(c.user_ids).size === c.user_ids.length && c.user_ids.every(id => Number.isSafeInteger(id) && id > 0) && ![...(c.notify_start || []), ...(c.notify_end || [])].includes('group') : !c.user_ids?.length) &&
@@ -85,6 +89,7 @@ export function validAirdrop(c: AirdropConfig): boolean {
     Number.isInteger(c.stay_seconds) && c.stay_seconds >= 1 && c.stay_seconds <= 604800 &&
     Number.isSafeInteger(c.max_participants ?? 0) && (c.max_participants ?? 0) >= 0 &&
     Number.isSafeInteger(c.max_wins_per_user ?? 1) && (c.max_wins_per_user ?? 1) >= 1 && (c.max_wins_per_user ?? 1) <= 1000000 &&
+    Number.isSafeInteger(c.max_searches_per_user ?? 0) && (c.max_searches_per_user ?? 0) >= 0 && (c.max_searches_per_user ?? 0) <= 1000000 &&
     ['unlimited', 'join_once', 'win_once'].includes(c.repeat_policy || 'unlimited') && (c.repeat_group?.trim().length ?? 0) <= 64 &&
     ['all', 'any'].includes(c.condition_match || 'all') && Number.isFinite(c.auto_bonus_percent ?? 0) && (c.auto_bonus_percent ?? 0) >= 0 && (c.auto_bonus_percent ?? 0) <= 1000 &&
     c.prizes.length >= 1 && c.prizes.length <= 20 &&

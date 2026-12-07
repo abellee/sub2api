@@ -177,17 +177,21 @@ func TestAirdropRepeatedMissesThenWinsAndPerUserLimit(t *testing.T) {
 		require.Equal(t, i+1, receipt.Wins)
 		require.Equal(t, 2, receipt.MaxWinsPerUser)
 	}
-	_, err = s.ClaimAirdropAttempt(ctx, 2, run, usage, nil, "over-limit")
-	require.ErrorIs(t, err, store.ErrAirdropWinLimit)
+	_, err = s.EnterAirdropWithUsage(ctx, 2, run, usage, "search-after-win-limit")
+	require.NoError(t, err)
+	empty, err := s.ClaimAirdropAttempt(ctx, 2, run, usage, nil, "over-limit")
+	require.NoError(t, err)
+	require.False(t, empty.Won)
+	require.Equal(t, 2, empty.Wins)
 	balance, err := s.GetPointsBalance(2)
 	require.NoError(t, err)
-	require.EqualValues(t, 60, balance.Balance)
+	require.EqualValues(t, 50, balance.Balance)
 	tx, err := s.Begin()
 	require.NoError(t, err)
 	defer tx.Rollback()
 	var attempts, people, grants int
 	require.NoError(t, tx.QueryRow(`SELECT count(*),count(DISTINCT user_id) FROM airdrop_claims WHERE run_id=$1`, run).Scan(&attempts, &people))
-	require.Equal(t, 4, attempts)
+	require.Equal(t, 5, attempts)
 	require.Equal(t, 1, people)
 	require.NoError(t, tx.QueryRow(`SELECT count(*) FROM item_grants WHERE user_id=2`).Scan(&grants))
 	require.Equal(t, 2, grants)
@@ -221,7 +225,7 @@ func TestAirdropConcurrentAttemptsCannotExceedWinLimit(t *testing.T) {
 			go func(i int) {
 				defer wg.Done()
 				_, err := s.ClaimAirdropAttempt(ctx, 2, run, &lottery.UserUsage{UserID: 2, PointsBalance: &points}, nil, fmt.Sprintf("key-%d-%d", round, i))
-				if err != nil && err != store.ErrAirdropWinLimit && err != store.ErrAirdropSearchRequired {
+				if err != nil && err != store.ErrAirdropSearchRequired {
 					t.Errorf("open: %v", err)
 				}
 			}(i)
@@ -259,6 +263,7 @@ func TestAirdropMigratesOldReceiptsWithoutRedrawing(t *testing.T) {
 	again, err := reopened.ClaimAirdrop(ctx, 2, run)
 	require.NoError(t, err)
 	require.Equal(t, receipt, again)
-	_, err = reopened.ClaimAirdropAttempt(ctx, 2, run, &lottery.UserUsage{UserID: 2}, nil, "new-key")
-	require.ErrorIs(t, err, store.ErrAirdropWinLimit)
+	empty, err := reopened.ClaimAirdropAttempt(ctx, 2, run, &lottery.UserUsage{UserID: 2}, nil, "new-key")
+	require.NoError(t, err)
+	require.False(t, empty.Won)
 }

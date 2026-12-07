@@ -208,3 +208,94 @@ func TestAirdropEmptyFirstSearchThenPaidSearchAndUnusedSearchSurvivesLeaving(t *
 	require.NoError(t, err)
 	require.Zero(t, balance.Balance)
 }
+
+func TestAirdropSearchLimitFreeViewingAndExtraSearchCosts(t *testing.T) {
+	s := storetest.Open(t)
+	ctx := context.Background()
+	c, run := weightedAirdrop(t, s, func(c *lottery.AirdropConfig) {
+		c.DrawMode = "probability"
+		c.Prizes[0].Probability = 1000000
+		c.Prizes[0].Stock = 10
+		c.MaxSearchesPerUser = 2
+	})
+	inviteEntry(t, s, run)
+	for i := range 2 {
+		_, err := s.EnterAirdropWithUsage(ctx, 2, run, nil, fmt.Sprintf("search-%d", i))
+		require.NoError(t, err)
+		receipt, err := s.ClaimAirdropAttempt(ctx, 2, run, nil, nil, fmt.Sprintf("draw-%d", i))
+		require.NoError(t, err)
+		require.Equal(t, i+1, receipt.DrawCount)
+		require.Equal(t, i == 0, receipt.Won)
+		require.Equal(t, 1, receipt.Wins)
+	}
+	// Both the win and the empty box count; entering remains free and possible.
+	require.NoError(t, s.DeclineAirdrop(ctx, 2, run))
+	view, err := s.EnterAirdropWithUsage(ctx, 2, run, nil, "view")
+	require.NoError(t, err)
+	require.Equal(t, 2, view.EntryCount)
+	require.Equal(t, "none", view.Cost.Kind)
+	require.NoError(t, s.RequireAirdropEntry(ctx, 2, run))
+	_, err = s.ClaimAirdropAttempt(ctx, 2, run, nil, nil, "blocked")
+	require.ErrorIs(t, err, store.ErrAirdropSearchLimit)
+	before := airdropStock(t, s, c.ID)
+	c.AllowExtraSearch = true
+	c.ExtraSearchCost = &lottery.AirdropEntryCost{Kind: "points", Quantity: 10}
+	_, err = s.SaveAirdrop(ctx, c)
+	require.NoError(t, err)
+	require.Equal(t, before, airdropStock(t, s, c.ID))
+	runs, err := s.ActiveAirdrops(ctx, 2)
+	require.NoError(t, err)
+	require.Len(t, runs, 1)
+	require.True(t, runs[0].AllowExtraSearch)
+	require.Equal(t, 2, runs[0].MaxSearchesPerUser)
+	require.EqualValues(t, 10, runs[0].NextEntryCost.Quantity)
+	_, _, err = s.GrantPoints(2, 10, "test", "test", "extra-search", "", nil)
+	require.NoError(t, err)
+	var wg sync.WaitGroup
+	for i := range 8 {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			_, err := s.EnterAirdropWithUsage(ctx, 2, run, nil, fmt.Sprintf("extra-%d", i))
+			if err != nil {
+				t.Error(err)
+			}
+		}(i)
+	}
+	wg.Wait()
+	receipt, err := s.ClaimAirdropAttempt(ctx, 2, run, nil, nil, "extra-draw")
+	require.NoError(t, err)
+	require.False(t, receipt.Won)
+	require.Equal(t, 3, receipt.DrawCount)
+	_, err = s.EnterAirdropWithUsage(ctx, 2, run, nil, "insufficient")
+	require.Error(t, err)
+	replayed, err := s.ClaimAirdropAttempt(ctx, 2, run, nil, nil, "extra-draw")
+	require.NoError(t, err)
+	require.Equal(t, receipt, replayed)
+	balance, err := s.GetPointsBalance(2)
+	require.NoError(t, err)
+	require.Zero(t, balance.Balance)
+	// Changing extra searches to free takes effect in this run without resetting counts.
+	c.ExtraSearchCost = &lottery.AirdropEntryCost{Kind: "none"}
+	_, err = s.SaveAirdrop(ctx, c)
+	require.NoError(t, err)
+	entry, err := s.EnterAirdropWithUsage(ctx, 2, run, nil, "free-extra")
+	require.NoError(t, err)
+	require.Equal(t, "none", entry.Cost.Kind)
+	receipt, err = s.ClaimAirdropAttempt(ctx, 2, run, nil, nil, "free-extra-draw")
+	require.NoError(t, err)
+	require.Equal(t, 4, receipt.DrawCount)
+	require.False(t, receipt.Won)
+	// Disabling extra searches restores the button limit, while viewing stays available.
+	c.AllowExtraSearch = false
+	_, err = s.SaveAirdrop(ctx, c)
+	require.NoError(t, err)
+	_, err = s.EnterAirdropWithUsage(ctx, 2, run, nil, "view-again")
+	require.NoError(t, err)
+	_, err = s.ClaimAirdropAttempt(ctx, 2, run, nil, nil, "blocked-again")
+	require.ErrorIs(t, err, store.ErrAirdropSearchLimit)
+	runs, err = s.ActiveAirdrops(ctx, 2)
+	require.NoError(t, err)
+	require.Equal(t, 4, runs[0].DrawCount)
+	require.Equal(t, 1, runs[0].Wins)
+}

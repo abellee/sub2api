@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-var ErrAirdropWinLimit = errors.New("本期中奖次数已用完，不会扣除积分")
+var ErrAirdropSearchLimit = errors.New("本期搜寻次数已用完，仍可进入空投区查看")
 
 func airdropUserWins(ctx context.Context, db interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row

@@ -97,13 +97,6 @@ func (s *Store) EnterAirdropWithUsage(ctx context.Context, uid, runID int64, usa
 	if err = s.checkAirdropRepeat(ctx, tx, c, uid, runID); err != nil {
 		return out, err
 	}
-	wins, err := airdropUserWins(ctx, tx, uid, runID)
-	if err != nil {
-		return out, err
-	}
-	if wins >= c.WinLimit() {
-		return out, ErrAirdropWinLimit
-	}
 	var count int64
 	var played bool
 	if err = tx.QueryRowContext(ctx, `SELECT count(DISTINCT user_id),COALESCE(bool_or(user_id=$2),false) FROM airdrop_claims WHERE run_id=$1`, runID, uid).Scan(&count, &played); err != nil {
@@ -117,6 +110,15 @@ func (s *Store) EnterAirdropWithUsage(ctx context.Context, uid, runID int64, usa
 		return out, err
 	}
 	out.Cost = lottery.AirdropEntryCost{Kind: "none"}
+	if !c.CanSearch(draws) {
+		// Entering to view the scene is free after searches are exhausted.
+		out.NextEntryCost = out.Cost
+		err = tx.QueryRowContext(ctx, `UPDATE airdrop_visits SET entered_at=clock_timestamp(),minimized=false,declined=false WHERE run_id=$1 AND user_id=$2 RETURNING entered_at`, runID, uid).Scan(&out.EnteredAt)
+		if err != nil {
+			return out, err
+		}
+		return out, tx.Commit()
+	}
 	if accepted.Valid && out.EntryCount > draws {
 		// A paid search remains available until its first completed draw.
 		out.EnteredAt = accepted.Time

@@ -12,6 +12,9 @@ func TestAirdropLotteryConfigurationValidation(t *testing.T) {
 		func(c *AirdropConfig) { c.MaxParticipants = -1 },
 		func(c *AirdropConfig) { c.MaxWinsPerUser = -1 },
 		func(c *AirdropConfig) { c.MaxWinsPerUser = 1000001 },
+		func(c *AirdropConfig) { c.MaxSearchesPerUser = -1 },
+		func(c *AirdropConfig) { c.MaxSearchesPerUser = 1000001 },
+		func(c *AirdropConfig) { c.ExtraSearchCost = &AirdropEntryCost{Kind: "points", Quantity: -1} },
 		func(c *AirdropConfig) {
 			c.Prizes = []AirdropPrize{{Name: "Balance", PrizeType: PrizeBalance, Value: 1, Stock: 1}}
 		},

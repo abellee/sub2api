@@ -49,7 +49,7 @@ it('keeps old confirmed supplies visible without querying inventory when no artw
 })
 
 it('uses the cover when no general animation exists and forwards retry', async () => {
- const wrapper=mount(AirdropRewardModal,{props:{reward:{name:item.name,quantity:1,item:{...item,general_animation_asset:''} as ManagedItem},canRetry:true,wins:1,maxWins:2},global})
+ const wrapper=mount(AirdropRewardModal,{props:{reward:{name:item.name,quantity:1,item:{...item,general_animation_asset:''} as ManagedItem},canRetry:true},global})
  expect(wrapper.get('[data-testid="item-art"]').attributes()).toMatchObject({'data-asset':'cover','data-animation':'false'})
  await wrapper.findAll('button').find(button=>button.text() === '继续搜寻')!.trigger('click')
  expect(wrapper.emitted('retry')).toHaveLength(1)

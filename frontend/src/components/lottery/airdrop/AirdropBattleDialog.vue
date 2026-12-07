@@ -6,7 +6,7 @@ import { formatAirdropCountdown } from './countdown'
 import AirdropMusicButton from './AirdropMusicButton.vue'
 import AirdropLoadProgress from './AirdropLoadProgress.vue'
 import PointsAssetPreview from '@/components/user/PointsAssetPreview.vue'
-const props = withDefaults(defineProps<{ mode: 'invite' | 'empty' | 'found'; name?: string; remaining?: number; busy?: boolean; error?: string; reward?: ItemGrant | null; preview?: boolean; wins?: number; maxWins?: number; canRetry?: boolean; entryReady?: boolean; loadProgress?: number; loadFailed?: boolean; musicPlaying?: boolean; suspended?: boolean; entryCost?: string; entryCount?: number; retryCost?: AirdropEntryCost }>(), { remaining: 0, wins: 0, maxWins: 1, entryReady: true })
+const props = withDefaults(defineProps<{ mode: 'invite' | 'empty' | 'found'; name?: string; remaining?: number; busy?: boolean; error?: string; reward?: ItemGrant | null; preview?: boolean; canRetry?: boolean; entryReady?: boolean; loadProgress?: number; loadFailed?: boolean; musicPlaying?: boolean; suspended?: boolean; entryCost?: string; entryCount?: number; retryCost?: AirdropEntryCost }>(), { remaining: 0, entryReady: true })
 const emit = defineEmits<{ enter: []; close: []; view: []; retry: []; music: []; reload: []; arrived: [] }>()
 const title = computed(() => props.mode === 'invite' ? '空投区已开放' : props.mode === 'found' ? '找到物资' : '未找到任何物资')
 const panel = ref<HTMLElement | null>(null)
@@ -66,11 +66,10 @@ onBeforeUnmount(() => { cancelAnimationFrame(entranceFrame); document.removeEven
             <template v-for="(segment, index) in segments" :key="index"><span v-if="index" class="battle-colon">:</span><span class="battle-time-segment"><span v-for="(digit, position) in segment" :key="position" class="battle-digit-cell"><span :key="`${position}-${digit}`" class="battle-digit">{{ digit }}</span></span></span></template>
           </div>
           <p class="battle-hint">开放期间可以随时进入，关闭后停止开箱。</p>
-          <p v-if="wins < maxWins" class="battle-note">第 {{ (entryCount || 0) + 1 }} 次搜索消耗：{{ entryCost || '免费' }}。一次消耗对应一次抽奖，空箱也计次。</p>
-          <p class="battle-note">本期已中奖 {{ wins }} / {{ maxWins }} 次，达到上限后只能进入查看，不能再次搜寻。</p>
+          <p v-if="entryCost !== '免费进入，仅可查看'" class="battle-note">第 {{ (entryCount || 0) + 1 }} 次搜索消耗：{{ entryCost || '免费' }}。一次消耗对应一次抽奖，空箱也计次。</p>
+          <p v-else class="battle-note">本期搜寻次数已用完，仍可免费进入空投区查看。</p>
         </template>
-        <template v-else-if="mode === 'empty'"><p class="battle-hint">本次未找到物资，开放期间仍可再次搜寻。</p><p class="battle-note">本次开箱没有获得道具。</p></template>
-        <p v-if="mode === 'found' && !preview" class="battle-note">本期已中奖 {{ wins }} / {{ maxWins }} 次{{ wins >= maxWins ? '，中奖次数已用完' : '' }}。</p>
+        <template v-else-if="mode === 'empty'"><p class="battle-hint">{{ canRetry ? '本次未找到物资，开放期间仍可再次搜寻。' : '本次未找到物资。' }}</p><p class="battle-note">本次开箱没有获得道具。</p></template>
         <p v-if="error" role="alert" class="battle-error">{{ error }}</p>
         <AirdropLoadProgress v-if="mode === 'invite' && loadProgress !== undefined" :progress="loadProgress" :failed="loadFailed" @retry="emit('reload')" />
         <div class="battle-actions">
