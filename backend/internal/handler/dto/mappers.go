@@ -14,6 +14,7 @@ func UserFromServiceShallow(u *service.User) *User {
 		return nil
 	}
 	return &User{
+		ChatGroupBound:             u.ChatGroupBoundAt != nil && u.ChatGroupLeftAt == nil,
 		ID:                         u.ID,
 		Email:                      u.Email,
 		Username:                   u.Username,

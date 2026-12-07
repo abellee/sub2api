@@ -9,7 +9,7 @@ const api = vi.hoisted(() => ({ fetchItemUsageOptions: vi.fn(), fetchManagedItem
 vi.mock('@/api/pointsShop', () => api)
 vi.mock('@/composables/useTheme', () => ({ useTheme: () => ({ isDark: ref(false) }) }))
 vi.mock('@/stores', () => ({ useAppStore: () => api }))
-vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key, locale: ref('en') }) }))
+vi.mock('vue-i18n', async original => ({ ...await original<typeof import('vue-i18n')>(), useI18n: () => ({ t: (key: string) => key, locale: ref('en') }) }))
 vi.mock('@/components/user/PointsAssetPreview.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('../PointsAssetUpload.vue', () => ({ default: { props: ['assetSlot', 'modelValue'], emits: ['update:modelValue', 'busy'], template: '<button type="button" :data-slot="assetSlot" @click="$emit(\'update:modelValue\', assetSlot + \'-asset\')">upload</button>' } }))
 const global = { stubs: {
@@ -55,6 +55,22 @@ it('has an All option for each dimension, clears specific selections and saves u
   }
   await wrapper.get('form').trigger('submit'); await flushPromises()
   expect(api.saveManagedItem).toHaveBeenLastCalledWith(expect.objectContaining({ usage_scope: { models: [], request_types: [], billing_modes: [], group_ids: [] } }))
+})
+
+it('uses readable model and group labels without changing saved scope values', async () => {
+  api.fetchItemUsageOptions.mockResolvedValue({ models: ['gpt-6.2-astra'], groups: [{ id: 174, name: 'Gemini Ultra' }] })
+  api.fetchManagedItems.mockResolvedValue([{ ...item, usage_scope: { models: ['gpt-6.2-astra'], group_ids: [174, 999] } }])
+  const wrapper = mount(PointsItemsPanel, { global }); await flushPromises()
+  await wrapper.get('article button').trigger('click'); await flushPromises()
+  const scope = wrapper.get('[data-testid="item-usage-scope"]')
+  expect(scope.text()).toContain('GPT-6.2 Astra')
+  expect(scope.text()).toContain('Gemini Ultra')
+  expect(scope.text()).not.toContain('groupNameUnavailable')
+  expect(scope.text()).not.toContain('#999')
+  expect(scope.find('[data-scope="group_ids"][value="999"]').exists()).toBe(false)
+  expect((scope.get('[data-scope="models"]').element as HTMLInputElement).value).toBe('gpt-6.2-astra')
+  await wrapper.get('form').trigger('submit'); await flushPromises()
+  expect(api.saveManagedItem).toHaveBeenCalledWith(expect.objectContaining({ usage_scope: { models: ['gpt-6.2-astra'], group_ids: [174, 999] } }))
 })
 
 it.each(['daily', 'date', 'date_range'])('saves and restores a %s time window for the whole item', async mode => {

@@ -67,6 +67,6 @@ export function setShopProductStatus(id: number, status: ShopProduct['status']):
 }
 
 export async function fetchItemUsageOptions(): Promise<{ models: string[]; groups: { id: number; name: string }[] }> {
- const [modelStats, groups] = await Promise.all([getModelStats({ model_source: 'requested' }), listGroups(1, 1000)])
- return { models: [...new Set(modelStats.models.map(item => item.model).filter(Boolean))].sort(), groups: groups.items.map(group => ({ id: group.id, name: group.name })) }
+ const [modelStats, groups] = await Promise.all([getModelStats({ model_source: 'requested' }), listGroups(1, 1000, { is_exclusive: false })])
+ return { models: [...new Set(modelStats.models.map(item => item.model).filter(Boolean))].sort(), groups: groups.items.filter(group => !group.is_exclusive).map(group => ({ id: group.id, name: group.name })) }
 }

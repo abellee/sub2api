@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, ref } from 'vue'
 import StudioAccountMenu from '../StudioAccountMenu.vue'
 import StudioMetricChart from '../StudioMetricChart.vue'
 import UserPointsHost from '@/components/user/UserPointsHost.vue'
 import { setUserItemsIdentity, updateUserItems } from '@/composables/useUserItems'
 
-const mocks = vi.hoisted(() => ({ balance: 286.5, simpleMode: false, logout: vi.fn(), push: vi.fn(), copy: vi.fn(), feature: vi.fn(() => false), mobile: vi.fn(), replay: vi.fn(), setTheme: vi.fn(), info: vi.fn() }))
+const mocks = vi.hoisted(() => ({ memberBound: false, getCode: vi.fn(), error: vi.fn(), balance: 286.5, simpleMode: false, logout: vi.fn(), push: vi.fn(), copy: vi.fn(), feature: vi.fn(() => false), mobile: vi.fn(), replay: vi.fn(), setTheme: vi.fn(), info: vi.fn() }))
+vi.mock('@/api/user', () => ({ getChatGroupBindingCode: mocks.getCode }))
 vi.mock('@/components/user/PointsModal.vue', () => ({ default: { props: ['show', 'userId'], emits: ['close', 'loaded'], template: '<div v-if="show" class="points-modal-stub"><button @click="$emit(\'close\')">close</button></div>' } }))
 vi.mock('@/components/user/UserItemsModal.vue', () => ({ default: { props: ['show', 'userId'], emits: ['close'], template: '<div v-if="show" class="items-modal-stub"><button @click="$emit(\'close\')">close</button></div>' } }))
 vi.mock('@/composables/usePushNotificationTour', () => ({ OPEN_USER_MENU_EVENT: 'open-user-menu', PUSH_TOUR_UNLOCK_EVENT: 'push-tour-unlock', OPEN_QQ_GROUP_EVENT: 'open-qq-group', CLOSE_QQ_GROUP_EVENT: 'close-qq-group' }))
@@ -19,8 +20,8 @@ vi.mock('vue-router', () => ({ useRouter: () => ({ push: mocks.push }), useRoute
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 vi.mock('pinia', () => ({ storeToRefs: (store: unknown) => store }))
 vi.mock('@/stores', () => ({
-  useAppStore: () => ({ docUrl: 'https://example.com/docs', contactInfo: 'support', setMobileOpen: mocks.mobile, showInfo: mocks.info }),
-  useAuthStore: () => ({ user: { id: 2, username: 'Demo', role: 'user', balance: mocks.balance, frozen_balance: 63.5 }, logout: mocks.logout, isAdmin: false, isSimpleMode: mocks.simpleMode }),
+  useAppStore: () => ({ docUrl: 'https://example.com/docs', contactInfo: 'support', setMobileOpen: mocks.mobile, showInfo: mocks.info, showError: mocks.error }),
+  useAuthStore: () => ({ user: { id: 2, chat_group_bound: mocks.memberBound, username: 'Demo', role: 'user', balance: mocks.balance, frozen_balance: 63.5 }, logout: mocks.logout, isAdmin: false, isSimpleMode: mocks.simpleMode }),
   useOnboardingStore: () => ({ replay: mocks.replay }),
   useRemoteWidgetsStore: () => ({ headerConfig: ref({ qq: { groupName: 'QQ', groupNumber: '123', qrUrl: '/qq.png' }, telegram: { groupName: 'Telegram', link: 'https://t.me/demo', qrUrl: '/tg.png' } }) })
 }))
@@ -43,9 +44,35 @@ function render(expanded = true) {
   wrappers.push(wrapper)
   return wrapper
 }
-beforeEach(() => { vi.clearAllMocks(); mocks.balance = 286.5; mocks.simpleMode = false; window.matchMedia = vi.fn().mockReturnValue({ matches: false }) })
+beforeEach(() => { vi.clearAllMocks(); mocks.getCode.mockReset().mockResolvedValue({ binding_code: 'private-binding-code' }); mocks.memberBound = false; mocks.balance = 286.5; mocks.simpleMode = false; window.matchMedia = vi.fn().mockReturnValue({ matches: false }) })
 afterEach(() => { wrappers.forEach(wrapper => wrapper.unmount()); wrappers.length = 0; setUserItemsIdentity(null) })
 describe('StudioAccountMenu', () => {
+  it('opens the binding dialog from the icon beside the username and closes settings', async () => {
+    const wrapper = render()
+    expect(wrapper.get('.studio-account-name strong').text()).toBe('Demo')
+    await wrapper.get('.studio-settings').trigger('click')
+    expect(wrapper.get('.studio-settings-menu').isVisible()).toBe(true)
+    await wrapper.get('.studio-account-name .qq-member-button').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('.studio-settings-menu').isVisible()).toBe(false)
+    expect(wrapper.get('[role="dialog"]').text()).toContain('common.qqGroupBinding.hiddenHint')
+    expect(mocks.getCode).toHaveBeenCalledWith(false)
+    expect(wrapper.html()).not.toContain('private-binding-code')
+  })
+  it('uses server membership status and copies a refreshed binding code after reset', async () => {
+    mocks.memberBound = true
+    const wrapper = render()
+    expect(wrapper.get('.qq-member-button').classes()).toContain('is-bound')
+    await wrapper.get('.qq-member-button').trigger('click'); await flushPromises()
+    await wrapper.get('.qq-binding-code-row button').trigger('click')
+    expect(mocks.copy).toHaveBeenCalledWith('private-binding-code', 'common.qqGroupBinding.copied')
+    mocks.getCode.mockResolvedValueOnce({ binding_code: 'reset-private-code' })
+    await wrapper.get('.qq-binding-footer button').trigger('click'); await flushPromises()
+    expect(mocks.getCode).toHaveBeenLastCalledWith(true)
+    await wrapper.get('.qq-binding-code-row button').trigger('click')
+    expect(mocks.copy).toHaveBeenLastCalledWith('reset-private-code', 'common.qqGroupBinding.copied')
+    expect(wrapper.html()).not.toContain('reset-private-code')
+  })
   it('opens the shared points dialog from the daily check-in entrance', async () => {
     const wrapper = render()
     expect(wrapper.find('.daily-checkin-entry').exists()).toBe(false)

@@ -50,6 +50,17 @@ const second = (): EventRule => ({ ...blankEventRule('billing.completed'), id: 2
 const render = () => mount(EventsAdminView, { global: { stubs: {
   BaseDialog: { props: ['show'], template: '<div v-if="show" role="dialog"><slot /></div>' }
 } } })
+it.each([['user.chat_group_joined', '加入 QQ 群'], ['user.chat_group_left', '退出 QQ 群']])('offers %s and saves its trigger', async (code, name) => {
+  api.fetchEventCatalog.mockResolvedValue([{ code, name, group: '用户与身份', status: 'active', fields: ['user_id', 'chat_group_user_id'], description: '' }])
+  api.fetchEventRules.mockResolvedValue([])
+  const wrapper = render(); await flushPromises()
+  expect(wrapper.text()).toContain(name)
+  await wrapper.findAll('button').find(button => button.text() === 'common.events.addTrigger')!.trigger('click')
+  await wrapper.get('form input[maxlength="100"]').setValue('入群奖励')
+  expect(wrapper.get('input[name="trigger-events"]').attributes('value')).toBe(code)
+  await wrapper.get('form').trigger('submit'); await flushPromises()
+  expect(api.saveEventRule).toHaveBeenLastCalledWith(expect.objectContaining({ name: '入群奖励', event_type: code, event_types: [code] }))
+})
 beforeEach(() => {
   vi.clearAllMocks()
   api.fetchEventCatalog.mockResolvedValue([

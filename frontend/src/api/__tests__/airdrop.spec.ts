@@ -18,6 +18,11 @@ it('separates search limits from extra search permission and validates their con
   for (const rate of [-1, 100.01, NaN, Infinity]) expect(validAirdrop({ ...direct, repeat_win_decay_percent: rate })).toBe(false)
   expect(validAirdrop({ ...direct, draw_mode: undefined, repeat_win_decay_percent: 50 })).toBe(false)
   expect(validAirdrop({ ...config, repeat_win_decay_percent: 50 })).toBe(false)
+  const withPrizeRate = (rate: number): AirdropConfig => ({ ...direct, prizes: [{ ...direct.prizes[0]!, repeat_win_decay_percent: rate }] })
+  for (const rate of [0, 0.01, 50, 100]) expect(validAirdrop(withPrizeRate(rate))).toBe(true)
+  for (const rate of [-1, 100.01, NaN, Infinity]) expect(validAirdrop(withPrizeRate(rate))).toBe(false)
+  expect(validAirdrop({ ...withPrizeRate(50), draw_mode: undefined })).toBe(false)
+  expect(validAirdrop({ ...config, prizes: [{ ...config.prizes[0]!, repeat_win_decay_percent: 50 }] })).toBe(false)
 })
 
 it('never submits read-only stock statistics when saving an airdrop', async () => {

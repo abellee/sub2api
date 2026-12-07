@@ -18,5 +18,12 @@ func TestUserChatGroupProfileAdminOnly(t *testing.T) {
 	require.Equal(t, &at, admin.ChatGroupBoundAt)
 	raw, err := json.Marshal(UserFromService(user))
 	require.NoError(t, err)
-	require.NotContains(t, string(raw), "chat_group_")
+	require.Contains(t, string(raw), `"chat_group_bound":false`)
+	for _, field := range []string{"chat_group_user_id", "chat_group_joined_at", "chat_group_left_at", "chat_group_bound_at"} {
+		require.NotContains(t, string(raw), field)
+	}
+	user.ChatGroupLeftAt = nil
+	require.True(t, UserFromService(user).ChatGroupBound)
+	user.ChatGroupBoundAt = nil
+	require.False(t, UserFromService(user).ChatGroupBound)
 }

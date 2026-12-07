@@ -3,7 +3,7 @@ import type { ConditionDef, VisibilitySettings, RepeatPolicy } from './lottery'
 import type { ItemGrant } from './inventory'
 
 export interface AirdropEntryCost { kind: 'none' | 'points' | 'item'; quantity?: number; item_id?: number; item_name?: string }
-export interface AirdropPrize { item_id: number; name: string; quantity: number; probability: number; prize_type?: 'item'; value?: number; weight?: number; stock?: number }
+export interface AirdropPrize { item_id: number; name: string; quantity: number; probability: number; repeat_win_decay_percent?: number; prize_type?: 'item'; value?: number; weight?: number; stock?: number }
 export interface AirdropConfig {
   draw_mode?: 'probability'
   repeat_win_decay_percent?: number
@@ -22,7 +22,7 @@ export interface AirdropConfig {
   notify_start: ('browser' | 'group')[]; notify_end: ('browser' | 'group')[]; prizes: AirdropPrize[]
 }
 export interface AirdropStockSummary { total: number | null; remaining: number | null; awarded: number; searches?: number; prizes?: (AirdropPrize & { remaining_stock: number })[] }
-export interface AirdropPoolPrize { item_id: number; name: string; quantity: number; total_quantity: number | null; remaining_quantity: number | null }
+export interface AirdropPoolPrize extends Partial<Pick<ItemGrant, 'cover_asset' | 'description' | 'use_mode' | 'requires_event' | 'effect' | 'usage_scope'>> { item_id: number; name: string; quantity: number; total_quantity: number | null; remaining_quantity: number | null }
 export interface AdminAirdrop extends AirdropConfig { stock_summary?: AirdropStockSummary; status?: 'pending' | 'active' | 'ended' | 'disabled' | 'exhausted' }
 export interface AirdropRun { wins?: number; max_wins_per_user?: number; prize_pool?: AirdropPoolPrize[]; max_searches_per_user?: number; allow_extra_search?: boolean; draw_count?: number; entry_count?: number; next_entry_cost?: AirdropEntryCost; search_blocked_reason?: string; id: number; name: string; description?: string; participant_count?: number; effect?: string; lid_image_asset?: string; starts_at: string; ends_at: string; entered_at?: string; minimized?: boolean }
 export interface AirdropState { airdrops: AirdropRun[]; server_time: string }
@@ -31,6 +31,11 @@ export function canSearchAirdrop(run: Pick<AirdropRun, 'max_searches_per_user' |
   return !run.max_searches_per_user || (run.draw_count || 0) < run.max_searches_per_user || !!run.allow_extra_search
 }
 export function listAdminAirdrops(client: LotteryClient) { return unwrap<{ airdrops: AdminAirdrop[] }>(client.http.get('/v1/admin/airdrops')) }
+export interface AirdropParticipant { user_id: number; email: string; notes: string; search_count: number; win_count: number }
+export interface AirdropParticipantPage { items: AirdropParticipant[]; total: number; page: number; page_size: number }
+export function listAirdropParticipants(client: LotteryClient, id: number, page = 1) {
+  return unwrap<AirdropParticipantPage>(client.http.get(`/v1/admin/airdrops/${id}/participants`, { params: { page } }))
+}
 export function saveAirdrop(client: LotteryClient, value: AdminAirdrop) {
   const payload = { ...value }
   delete payload.stock_summary
@@ -93,6 +98,7 @@ export function validAirdrop(c: AirdropConfig): boolean {
     Number.isSafeInteger(c.max_wins_per_user ?? 1) && (c.max_wins_per_user ?? 1) >= 1 && (c.max_wins_per_user ?? 1) <= 1000000 &&
     Number.isSafeInteger(c.max_searches_per_user ?? 0) && (c.max_searches_per_user ?? 0) >= 0 && (c.max_searches_per_user ?? 0) <= 1000000 &&
     Number.isFinite(c.repeat_win_decay_percent ?? 0) && (c.repeat_win_decay_percent ?? 0) >= 0 && (c.repeat_win_decay_percent ?? 0) <= 100 && (!(c.repeat_win_decay_percent ?? 0) || c.draw_mode === 'probability' && !!c.prizes[0]?.prize_type) &&
+    c.prizes.every(p => Number.isFinite(p.repeat_win_decay_percent ?? 0) && (p.repeat_win_decay_percent ?? 0) >= 0 && (p.repeat_win_decay_percent ?? 0) <= 100 && (!(p.repeat_win_decay_percent ?? 0) || c.draw_mode === 'probability' && !!p.prize_type)) &&
     ['unlimited', 'join_once', 'win_once'].includes(c.repeat_policy || 'unlimited') && (c.repeat_group?.trim().length ?? 0) <= 64 &&
     ['all', 'any'].includes(c.condition_match || 'all') && Number.isFinite(c.auto_bonus_percent ?? 0) && (c.auto_bonus_percent ?? 0) >= 0 && (c.auto_bonus_percent ?? 0) <= 1000 &&
     c.prizes.length >= 1 && c.prizes.length <= 20 &&

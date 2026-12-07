@@ -8,14 +8,15 @@ import (
 )
 
 type AirdropPrize struct {
-	PrizeType   string  `json:"prize_type,omitempty"`
-	Value       float64 `json:"value,omitempty"`
-	Weight      float64 `json:"weight,omitempty"`
-	Stock       int64   `json:"stock,omitempty"`
-	ItemID      int64   `json:"item_id"`
-	Name        string  `json:"name"`
-	Quantity    int     `json:"quantity"`
-	Probability int     `json:"probability"`
+	PrizeType             string   `json:"prize_type,omitempty"`
+	Value                 float64  `json:"value,omitempty"`
+	Weight                float64  `json:"weight,omitempty"`
+	Stock                 int64    `json:"stock,omitempty"`
+	ItemID                int64    `json:"item_id"`
+	Name                  string   `json:"name"`
+	Quantity              int      `json:"quantity"`
+	Probability           int      `json:"probability"`
+	RepeatWinDecayPercent *float64 `json:"repeat_win_decay_percent,omitempty"`
 }
 type AirdropConfig struct {
 	DrawMode             string            `json:"draw_mode,omitempty"`
@@ -52,6 +53,7 @@ type AirdropConfig struct {
 	NotifyStart          []string          `json:"notify_start"`
 	NotifyEnd            []string          `json:"notify_end"`
 
+	// Legacy configurations use this rate when a prize has no individual setting.
 	RepeatWinDecayPercent float64 `json:"repeat_win_decay_percent,omitempty"`
 }
 
@@ -165,6 +167,15 @@ func (c AirdropConfig) Validate() error {
 	total := 0
 	weightSum := 0.0
 	for _, p := range c.Prizes {
+		if p.RepeatWinDecayPercent != nil {
+			rate := *p.RepeatWinDecayPercent
+			if math.IsNaN(rate) || math.IsInf(rate, 0) || rate < 0 || rate > 100 {
+				return errors.New("奖项中奖后概率降低比例须为 0%～100%")
+			}
+			if rate > 0 && (c.DrawMode != "probability" || p.PrizeType == "") {
+				return errors.New("概率降低仅支持按概率开奖的空投奖池")
+			}
+		}
 		if (p.PrizeType == "") != (c.Prizes[0].PrizeType == "") {
 			return errors.New("旧概率奖池和抽奖奖池不能混用")
 		}
@@ -263,8 +274,12 @@ func (c AirdropConfig) ProbabilityPrizeIndex(roll int, wins map[int64]int) int {
 	}
 	for i, prize := range c.Prizes {
 		probability := prize.Probability
-		if c.RepeatWinDecayPercent > 0 && wins[prize.ItemID] > 0 {
-			probability = int(float64(probability) * math.Pow(1-c.RepeatWinDecayPercent/100, float64(wins[prize.ItemID])))
+		rate := c.RepeatWinDecayPercent
+		if prize.RepeatWinDecayPercent != nil {
+			rate = *prize.RepeatWinDecayPercent
+		}
+		if rate > 0 && wins[prize.ItemID] > 0 {
+			probability = int(float64(probability) * math.Pow(1-rate/100, float64(wins[prize.ItemID])))
 		}
 		if roll < probability {
 			return i

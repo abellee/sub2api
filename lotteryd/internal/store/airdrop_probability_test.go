@@ -152,7 +152,9 @@ func TestRepeatWinDecaySerializesConcurrentSearches(t *testing.T) {
 	s := storetest.Open(t)
 	ctx := context.Background()
 	c, run := weightedAirdrop(t, s, func(c *lottery.AirdropConfig) {
-		c.DrawMode, c.RepeatWinDecayPercent, c.MaxWinsPerUser = "probability", 100, 20
+		c.DrawMode, c.MaxWinsPerUser = "probability", 20
+		rate := 100.0
+		c.Prizes[0].RepeatWinDecayPercent = &rate
 		c.Prizes[0].Probability, c.Prizes[0].Stock = 1000000, 20
 	})
 	var wg sync.WaitGroup
@@ -168,4 +170,54 @@ func TestRepeatWinDecaySerializesConcurrentSearches(t *testing.T) {
 	stock := airdropStock(t, s, c.ID)
 	require.EqualValues(t, 1, stock.Awarded)
 	require.EqualValues(t, 10, stock.Searches)
+}
+
+func TestRepeatWinDecayIndividualRatesAndReorderedLiveEdits(t *testing.T) {
+	s := storetest.Open(t)
+	ctx := context.Background()
+	secondItem, err := s.UpsertItem("decay-independent", "Second", "", "grant_points", `{"points":1}`)
+	require.NoError(t, err)
+	zero, full := 0.0, 100.0
+	c, run := weightedAirdrop(t, s, func(c *lottery.AirdropConfig) {
+		c.DrawMode, c.MaxWinsPerUser, c.RepeatWinDecayPercent = "probability", 20, 100
+		c.Prizes[0].Probability, c.Prizes[0].Stock = 1000000, 20
+		c.Prizes[0].RepeatWinDecayPercent = &full
+		c.Prizes = append(c.Prizes, lottery.AirdropPrize{ItemID: secondItem, Name: "Second", PrizeType: lottery.PrizeItem, Value: 1, Stock: 20, RepeatWinDecayPercent: &zero})
+	})
+	claim := func(key string, won bool, itemID int64) {
+		t.Helper()
+		result, err := s.ClaimAirdropAttempt(ctx, 2, run, nil, nil, key)
+		require.NoError(t, err)
+		require.Equal(t, won, result.Won)
+		if won {
+			require.Equal(t, itemID, result.ItemID)
+		}
+	}
+	firstItem := c.Prizes[0].ItemID
+	claim("first", true, firstItem)
+	claim("first-repeat", false, 0)
+	c.Prizes[0].Probability, c.Prizes[1].Probability = 0, 1000000
+	c.Prizes[0], c.Prizes[1] = c.Prizes[1], c.Prizes[0]
+	c.Prizes[0].Stock = 100
+	_, err = s.SaveAirdrop(ctx, c)
+	require.NoError(t, err)
+	claim("second", true, secondItem)
+	claim("second-repeat", true, secondItem)
+	c.Prizes[0].RepeatWinDecayPercent = &full
+	_, err = s.SaveAirdrop(ctx, c)
+	require.NoError(t, err)
+	claim("second-disabled", false, 0)
+	c.Prizes[0].Probability, c.Prizes[1].Probability = 0, 1000000
+	c.Prizes[1].RepeatWinDecayPercent = &zero
+	_, err = s.SaveAirdrop(ctx, c)
+	require.NoError(t, err)
+	claim("first-enabled", true, firstItem)
+	c.Prizes[1].RepeatWinDecayPercent = &full
+	_, err = s.SaveAirdrop(ctx, c)
+	require.NoError(t, err)
+	claim("first-disabled", false, 0)
+	stock := airdropStock(t, s, c.ID)
+	require.EqualValues(t, 40, *stock.Total)
+	require.EqualValues(t, 36, *stock.Remaining)
+	require.EqualValues(t, 7, stock.Searches)
 }

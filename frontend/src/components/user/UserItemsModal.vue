@@ -162,18 +162,21 @@ function close() { if (!busy.value && !detailItem.value && pending.value?.operat
       <div v-else class="inventory-backpack">
         <div class="inventory-grid" role="group" :aria-label="t('common.inventory.title')">
           <article v-for="item in result!.items" :key="itemKey(item)" :data-item-id="item.id" :data-expired="!!item.expired" class="inventory-slot" :class="{ 'is-disabled': item.status !== 'active' && !item.expired }" :title="item.description">
-            <div class="inventory-art" tabindex="0" role="img" :aria-label="item.name + (item.expired ? ` · ${t('common.inventory.expired')}` : '')" @mouseenter="hovered = itemKey(item)" @mouseleave="hovered = null" @focus="focused = itemKey(item)" @blur="focused = null">
-              <PointsAssetPreview :asset="playing(item) ? itemAnimation(item)! : itemCover(item)" :animation="playing(item)" :fallback-asset="itemCover(item)" />
-              <strong class="inventory-quantity">×{{ item.quantity }}</strong>
+            <div class="inventory-art-wrap">
+              <button type="button" class="inventory-art" data-testid="item-details" :disabled="busy || !!pending" :aria-label="t('common.inventory.viewItemDetails', { name: item.name }) + (item.expired ? ` · ${t('common.inventory.expired')}` : '')" aria-haspopup="dialog" @click="detailKey = itemKey(item)" @mouseenter="hovered = itemKey(item)" @mouseleave="hovered = null" @focus="focused = itemKey(item)" @blur="focused = null">
+                <PointsAssetPreview :asset="playing(item) ? itemAnimation(item)! : itemCover(item)" :animation="playing(item)" :fallback-asset="itemCover(item)" />
+                <span v-if="item.expired" class="inventory-expired-stamp" aria-hidden="true" data-testid="item-expired-stamp">{{ t('common.inventory.expired') }}</span>
+                <strong class="inventory-quantity">×{{ item.quantity }}</strong>
+              </button>
+              <button v-if="item.expired && !admin" type="button" class="inventory-discard" :disabled="busy || !!pending" :aria-label="t('common.inventory.discardItem', { name: item.name })" :title="t('common.inventory.discardItem', { name: item.name })" data-testid="discard-item" @click="prepareDiscard(item)"><Icon name="trash" size="sm" /></button>
+              <button v-if="admin && !item.expired" type="button" class="inventory-discard" data-testid="admin-delete-item" :disabled="busy || !!pending" :aria-label="t('common.inventory.deleteItem', { name: item.name })" :title="t('common.inventory.deleteItem', { name: item.name })" @click="deleting = item; deleteQuantity = 1"><Icon name="trash" size="sm" /></button>
             </div>
             <div class="inventory-caption">
-              <div class="flex items-center justify-center gap-1"><h4 class="inventory-name">{{ item.name }}</h4><button type="button" class="shrink-0 text-gray-400 hover:text-primary-500" data-testid="item-details" :disabled="busy || !!pending" :aria-label="t('common.inventory.viewItemDetails', { name: item.name })" :title="t('common.inventory.detailsTitle')" @click="detailKey = itemKey(item)"><Icon name="infoCircle" size="sm" /></button></div>
+              <h4 class="inventory-name">{{ item.name }}</h4>
               <p v-if="item.remaining_credit !== undefined" class="inventory-credit" :aria-label="t('common.inventory.credit', { remaining: formatCredit(item.remaining_credit), initial: formatCredit(item.initial_credit) })">${{ formatCredit(item.remaining_credit) }} / ${{ formatCredit(item.initial_credit) }}</p>
               <p v-if="item.expires_at" class="inventory-credit" data-testid="item-expires-at">{{ expiryLabel(item.expires_at) }}</p>
-              <div v-if="item.expired" class="inventory-expired"><span>{{ t('common.inventory.expired') }}</span><button v-if="!admin" type="button" class="inventory-discard" :disabled="busy || !!pending" :aria-label="t('common.inventory.discardItem', { name: item.name })" :title="t('common.inventory.discardItem', { name: item.name })" data-testid="discard-item" @click="prepareDiscard(item)"><Icon name="trash" size="sm" /></button></div>
-              <p v-else-if="item.status !== 'active'" class="mt-1 text-xs text-amber-600">{{ t('common.disabled') }}</p>
+              <p v-if="!item.expired && item.status !== 'active'" class="mt-1 text-xs text-amber-600">{{ t('common.disabled') }}</p>
               <button v-if="!admin && !item.expired && item.use_mode === 'active'" type="button" class="btn btn-primary btn-sm mt-2" data-testid="activate-item" :disabled="busy || !!pending || item.using || item.status !== 'active' || !item.effect || item.effect.kind === 'none'" @click="activate(item, $event)">{{ t(item.using ? 'common.inventory.using' : 'common.inventory.use') }}</button>
-              <button v-if="admin && !item.expired" type="button" class="btn btn-secondary btn-sm mt-3 text-red-600" data-testid="admin-delete-item" :disabled="busy || !!pending" :aria-label="t('common.inventory.deleteItem', { name: item.name })" @click="deleting = item; deleteQuantity = 1">{{ t('common.delete') }}</button>
               <form v-if="admin && !item.expired && deleting && itemKey(deleting) === itemKey(item) && !pending" class="mt-3 space-y-3 border-t border-gray-200 pt-3 dark:border-dark-700" @submit.prevent="prepareDelete">
                 <p class="text-xs text-gray-500">{{ t('common.inventory.deleteHint') }}</p>
                 <label class="block"><span class="input-label">{{ t('common.inventory.deleteQuantity') }}</span><input v-model.number="deleteQuantity" type="number" class="input" min="1" :max="Math.min(item.quantity, 1000000)" step="1" required data-testid="delete-quantity" /></label>
@@ -187,17 +190,17 @@ function close() { if (!busy.value && !detailItem.value && pending.value?.operat
     </div>
   </BaseDialog>
   <BaseDialog :show="show && !!detailItem" :title="t('common.inventory.detailsTitle')" width="normal" :z-index="2150" :show-close-button="false" @close="detailKey = null">
-    <div v-if="detailItem" class="space-y-4" data-testid="item-details-dialog">
-      <div class="flex items-center gap-4"><div class="h-20 w-20 shrink-0"><PointsAssetPreview :asset="itemCover(detailItem)" /></div><div class="min-w-0"><h4 class="break-words font-semibold">{{ detailItem.name }} ×{{ detailItem.quantity }}</h4><p class="mt-1 text-sm text-gray-500">{{ t(detailItem.expired ? 'common.inventory.expired' : detailItem.status !== 'active' ? 'common.disabled' : 'common.inventory.usable') }}</p></div></div>
-      <ItemDetailsTabs :key="itemKey(detailItem)" :item="detailItem" />
+    <div v-if="detailItem" class="key-dialog inventory-detail" data-testid="item-details-dialog">
+      <div class="inventory-detail-heading"><div class="inventory-detail-art"><PointsAssetPreview :asset="itemCover(detailItem)" /></div><div class="min-w-0"><h4>{{ detailItem.name }} <span>×{{ detailItem.quantity }}</span></h4><p>{{ t(detailItem.expired ? 'common.inventory.expired' : detailItem.status !== 'active' ? 'common.disabled' : 'common.inventory.usable') }}</p></div></div>
+      <ItemDetailsTabs :key="itemKey(detailItem)" :item="detailItem" class="inventory-detail-tabs" />
     </div>
-    <template #footer><button type="button" class="btn btn-primary" data-testid="close-item-details" @click="detailKey = null">{{ t('common.close') }}</button></template>
+    <template #footer><div class="key-dialog-actions"><button type="button" class="key-dialog-button key-dialog-primary" data-testid="close-item-details" @click="detailKey = null">{{ t('common.close') }}</button></div></template>
   </BaseDialog>
   <BaseDialog :show="show && pending?.operation === 'discard'" :title="t('common.inventory.discardTitle')" width="narrow" :z-index="2200" :close-on-escape="!busy" :close-on-click-outside="!busy" :show-close-button="false" @close="cancelPending">
-    <div v-if="pending?.operation === 'discard'" class="space-y-3" data-testid="inventory-confirm">
-      <p class="text-sm">{{ t(confirmKeys.discard, { name: pending.name, quantity: pending.quantity }) }}</p>
+    <div v-if="pending?.operation === 'discard'" class="key-dialog space-y-4" data-testid="inventory-confirm">
+      <div class="key-confirm"><span class="key-confirm-symbol"><Icon name="trash" size="md" /></span><p class="key-confirm-message">{{ t(confirmKeys.discard, { name: pending.name, quantity: pending.quantity }) }}</p></div>
       <p v-if="mutationError" role="alert" class="break-words text-sm text-red-600">{{ mutationError }} · {{ t('common.inventory.retryHint') }}</p>
-      <div class="flex justify-end gap-2"><button type="button" class="btn btn-secondary" :disabled="busy" @click="cancelPending">{{ t('common.cancel') }}</button><button type="button" class="btn btn-danger" data-testid="confirm-inventory" :disabled="busy" @click="confirm">{{ busy ? t('common.saving') : t('common.confirm') }}</button></div>
+      <div class="key-dialog-actions"><button type="button" class="key-dialog-button key-dialog-cancel" :disabled="busy" @click="cancelPending">{{ t('common.cancel') }}</button><button type="button" class="key-dialog-button key-dialog-danger" data-testid="confirm-inventory" :disabled="busy" @click="confirm">{{ busy ? t('common.saving') : t('common.confirm') }}</button></div>
     </div>
   </BaseDialog>
 </template>
@@ -206,24 +209,37 @@ function close() { if (!busy.value && !detailItem.value && pending.value?.operat
 .inventory-backpack { display: grid; gap: 16px; }
 .inventory-grid { display: grid; grid-template-columns: repeat(auto-fill, 104px); gap: 18px 14px; align-items: start; }
 .inventory-slot { display: flex; flex-direction: column; width: 104px; min-width: 0; background: transparent; }
-.inventory-art { position: relative; width: 104px; height: 104px; overflow: hidden; border: 1px solid var(--key-form-line, var(--tf-console-line, #dbe1f1)); border-radius: 10px; background: transparent; transition: border-color .15s; }
+.inventory-art-wrap { position: relative; width: 104px; height: 104px; }
+.inventory-art { display: block; position: relative; width: 104px; height: 104px; padding: 0; overflow: hidden; border: 1px solid var(--key-form-line, var(--tf-console-line, #dbe1f1)); border-radius: 10px; background: transparent; cursor: pointer; transition: border-color .15s; }
 .inventory-slot:hover .inventory-art { border-color: var(--tf-console-active-ink, #536eff); }
 .inventory-art:focus-visible { outline: 2px solid var(--tf-console-active-ink, #536eff); outline-offset: 2px; }
-.inventory-expired { display: flex; align-items: center; justify-content: center; gap: 4px; color: var(--key-form-muted, #6c7a97); font-size: 10px; line-height: 16px; }
-.inventory-discard { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 6px; color: inherit; }
+.inventory-expired-stamp { position: absolute; z-index: 1; left: 50%; top: 50%; transform: translate(-50%, -50%) rotate(-14deg); padding: 3px 7px; border: 3px double #9196a2; border-radius: 3px; background: #25283099; color: #c0c3ca; font-size: 13px; font-weight: 700; letter-spacing: 2px; white-space: nowrap; text-shadow: 0 1px 2px #0008; pointer-events: none; user-select: none; }
+.inventory-discard { position: absolute; z-index: 2; top: 3px; right: 3px; display: inline-flex; align-items: center; justify-content: center; width: 25px; height: 25px; border: 1px solid var(--key-form-line); border-radius: 7px; background: var(--key-form-surface); color: var(--key-form-muted); }
 .inventory-discard:hover:not(:disabled) { color: #dc2626; }
 .inventory-discard:focus-visible { outline: 2px solid var(--tf-console-active-ink, #536eff); outline-offset: 1px; }
 .inventory-discard:disabled { opacity: .45; cursor: not-allowed; }
 .inventory-art :deep(.points-asset-preview) { width: 100%; height: 100%; }
 .inventory-art :deep(img) { display: block; width: 100%; height: 100%; object-fit: contain; }
-.inventory-quantity { position: absolute; right: 4px; bottom: 4px; padding: 0 5px; border-radius: 4px; background: var(--key-form-field, #eef1fc); color: var(--key-form-ink, #29334b); font-size: 11px; line-height: 18px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.inventory-quantity { position: absolute; right: 4px; bottom: 4px; padding: 0 5px; border-radius: 4px; background: var(--key-form-field, #eef1fc); color: var(--key-form-ink, #29334b); font-size: 11px; line-height: 18px; font-weight: 500; font-variant-numeric: tabular-nums; pointer-events: none; }
 .inventory-caption { display: grid; gap: 3px; width: 100%; min-width: 0; padding-top: 7px; text-align: center; }
 .inventory-credit { color: var(--key-form-muted, #6c7a97); font-size: 10px; line-height: 16px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .inventory-name { margin: 0; color: var(--key-form-ink, #29334b); font-size: 12px; line-height: 18px; font-weight: 500; overflow-wrap: anywhere; }
 .is-disabled .inventory-art { opacity: .55; }
+.inventory-detail { color: var(--key-form-ink); }
+.inventory-detail-heading { display: flex; align-items: center; gap: 16px; margin: 4px 0 20px; }
+.inventory-detail-art { flex-shrink: 0; width: 80px; height: 80px; border: 1px solid var(--key-form-line); border-radius: 14px; background: var(--key-form-field); padding: 6px; }
+.inventory-detail-heading h4 { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+.inventory-detail-heading h4 span { color: var(--key-form-muted); font-size: 13px; font-weight: 500; }
+.inventory-detail-heading p { margin-top: 6px; color: var(--key-form-muted); font-size: 12px; }
+.inventory-detail .inventory-detail-tabs, .inventory-detail :deep([role=tablist]) { border-color: var(--key-form-line); }
+.inventory-detail :deep([role=tab]) { color: var(--key-form-muted); background: transparent; }
+.inventory-detail :deep([aria-selected=true]) { color: var(--key-form-ink); background: var(--key-form-haze); }
+.inventory-detail :deep([role=tabpanel]) { height: 220px; max-height: none; }
+.inventory-detail :deep(p), .inventory-detail :deep(dt) { color: var(--key-form-muted); }
+.inventory-detail :deep(dd) { color: var(--key-form-ink); }
 @media (max-width: 540px) {
   .inventory-grid { grid-template-columns: repeat(auto-fill, 88px); gap: 16px 12px; }
-  .inventory-slot, .inventory-art { width: 88px; }
-  .inventory-art { height: 88px; }
+  .inventory-slot, .inventory-art-wrap, .inventory-art { width: 88px; }
+  .inventory-art-wrap, .inventory-art { height: 88px; }
 }
 </style>

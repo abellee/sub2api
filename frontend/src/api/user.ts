@@ -28,6 +28,11 @@ export async function getProfile(): Promise<User> {
   return data
 }
 
+export async function getChatGroupBindingCode(reset = false): Promise<{ binding_code: string }> {
+  const { data } = await apiClient.post<{ binding_code: string }>(`/user/chat-group/binding-code${reset ? '/reset' : ''}`)
+  return data
+}
+
 /**
  * Update current user profile
  * @param profile - Profile data to update

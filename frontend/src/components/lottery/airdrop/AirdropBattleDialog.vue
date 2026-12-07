@@ -73,7 +73,7 @@ onBeforeUnmount(() => { cancelAnimationFrame(entranceFrame); document.removeEven
         <p v-if="mode !== 'invite' && retryDisabledReason" role="status" class="battle-error">{{ retryDisabledReason }}</p>
         <p v-if="error" role="alert" class="battle-error">{{ error }}</p>
         <AirdropLoadProgress v-if="mode === 'invite' && loadProgress !== undefined" :progress="loadProgress" :failed="loadFailed" @retry="emit('reload')" />
-        <button v-if="showPrizePool" type="button" class="battle-pool" :disabled="busy" @click="emit('prizePool')">查看本场奖池</button>
+        <button v-if="showPrizePool" type="button" class="battle-pool" :disabled="busy" @click="emit('prizePool')">查看本场空投物资清单</button>
         <div class="battle-actions">
           <button v-if="mode === 'invite'" type="button" class="battle-enter" :disabled="busy || remaining <= 0 || !entryReady" @click="emit('enter')"><span class="battle-action-label"><span>{{ busy ? '正在确认坐标…' : !entryReady ? '等待场景加载…' : '进入空投区' }}</span><span class="battle-action-cost">{{ entryCost === '免费进入，仅可查看' ? entryCost : entryCost && entryCost !== '免费' ? `消耗 ${entryCost}` : '免费入场' }}</span></span><span aria-hidden="true">↗</span></button>
           <button v-if="mode === 'found' && !preview" type="button" class="battle-enter" :disabled="busy" @click="emit('view')">查看我的道具</button>

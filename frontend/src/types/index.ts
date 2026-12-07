@@ -64,6 +64,7 @@ export interface UserProfileSourceContext {
 }
 
 export interface User {
+  chat_group_bound?: boolean
   id: number
   username: string
   email: string

@@ -36,6 +36,8 @@ func RegisterUserRoutes(
 		{
 			user.GET("/menu", handler.NewUserMenuHandler(newUIConfigStore()).Get)
 			user.GET("/profile", h.Auth.AffiliateIdentityContext(), h.User.GetProfile)
+			user.POST("/chat-group/binding-code", h.User.GetChatGroupBindingCode)
+			user.POST("/chat-group/binding-code/reset", h.User.ResetChatGroupBindingCode)
 			if h.MCPOAuth != nil {
 				user.GET("/mcp/config", h.MCPOAuth.ConnectionConfig)
 				user.GET("/mcp/grants", h.MCPOAuth.ListGrants)

@@ -17,6 +17,23 @@ it('edits an explicit 0.0001% probability without exposing relative weights', as
   await wrapper.get('[aria-label="奖品中奖概率"]').setValue('0')
   expect(prizes[0]!.probability).toBe(0)
 })
+it('edits each prize decay independently and defaults new prizes to zero', async () => {
+  const prizes = reactive<(PrizeDraft & { repeat_win_decay_percent?: number })[]>([
+    { name: 'A', item_id: 7, prize_type: 'item', value: 1, weight: 0, stock: 1, codesText: '' },
+    { name: 'B', item_id: 8, prize_type: 'item', value: 1, weight: 0, stock: 1, codesText: '', repeat_win_decay_percent: 75 }
+  ])
+  const wrapper = mount(LotteryPrizesEditor, { props: { modelValue: prizes, probability: true, instant: true, itemOnly: true, availableItems: [] } })
+  const inputs = wrapper.findAll('[aria-label="奖品中奖后概率降低比例"]')
+  expect(inputs[0]!.element).toHaveProperty('value', '0')
+  await inputs[0]!.setValue('12.5')
+  expect(prizes.map(p => p.repeat_win_decay_percent)).toEqual([12.5, 75])
+  await inputs[1]!.setValue('0')
+  expect(prizes.map(p => p.repeat_win_decay_percent)).toEqual([12.5, 0])
+  await inputs[0]!.setValue('')
+  expect(prizes[0]!.repeat_win_decay_percent).toBeNaN()
+  await wrapper.findAll('button').find(button => button.text() === '+ 添加奖品')!.trigger('click')
+  expect(wrapper.findAll('[aria-label="奖品中奖后概率降低比例"]')[2]!.element).toHaveProperty('value', '0')
+})
 it('uses the selected item cover and name, with only total quantity and weight', async () => {
   api.fetchManagedItems.mockResolvedValue([{ id: 7, name: 'Shield', cover_asset: 'shield-cover', status: 'active' }])
   const prizes = reactive<PrizeDraft[]>([{ name: 'old', prize_type: 'balance', value: 1, weight: 0, stock: 1, codesText: '' }])

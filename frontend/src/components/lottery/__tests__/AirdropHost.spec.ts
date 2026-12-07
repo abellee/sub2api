@@ -337,7 +337,7 @@ it('opens this run prize pool from the invitation, quick-entry dock and opening 
   await body.get('.airdrop-dock-pool').trigger('click'); await flushPromises()
   expect(body.get('[data-testid="airdrop-prize-pool"]').text()).toContain('Shield')
   expect(api.enterAirdrop).not.toHaveBeenCalled()
-  await body.get('[data-testid="airdrop-prize-pool"] .btn-primary').trigger('click'); await flushPromises()
+  await body.get('[data-testid="airdrop-pool-back"]').trigger('click'); await flushPromises()
   wrapper.getComponent(AirdropEffect).vm.$emit('loaded'); await flushPromises()
   await body.get('.airdrop-dock-quick').trigger('click'); await flushPromises()
   await body.get('.airdrop-panel-pool').trigger('click'); await flushPromises()

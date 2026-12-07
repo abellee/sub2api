@@ -1,13 +1,14 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import UserProfileModal from '../UserProfileModal.vue'
+import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import type { AdminUser } from '@/types'
-const api = vi.hoisted(() => ({ getById: vi.fn(), update: vi.fn(), showSuccess: vi.fn() }))
+const api = vi.hoisted(() => ({ getById: vi.fn(), update: vi.fn(), setChatGroupBinding: vi.fn(), showSuccess: vi.fn() }))
 vi.mock('@/api/admin', () => ({ adminAPI: { users: api } }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showSuccess: api.showSuccess }) }))
 vi.mock('vue-i18n', async original => ({ ...await original<typeof import('vue-i18n')>(), useI18n: () => ({ t: (key: string) => key }) }))
 const user = { id: 2, email: 'group@example.test', username: 'Group user', role: 'user', status: 'active', balance: 1, concurrency: 2, notes: 'note', created_at: '2026-12-08T01:02:03Z', chat_group_user_id: '001234567890123456789', chat_group_joined_at: '2026-12-08T01:03:03Z', chat_group_left_at: '2026-12-08T01:04:03Z', chat_group_bound_at: '2026-12-08T01:05:03Z' } as AdminUser
-const render = () => mount(UserProfileModal, { props: { user }, global: { stubs: { BaseDialog: { props: ['show'], template: '<div><slot /></div>' } } } })
+const render = () => mount(UserProfileModal, { props: { user }, global: { stubs: { ConfirmDialog: true, BaseDialog: { props: ['show'], template: '<div><slot /></div>' } } } })
 beforeEach(() => { vi.resetAllMocks(); api.getById.mockResolvedValue(user); api.update.mockResolvedValue({ ...user, chat_group_left_at: null }) })
 it('loads profile information and clears only the leave timestamp', async () => {
   const wrapper = render(); await flushPromises()
@@ -21,6 +22,46 @@ it('loads profile information and clears only the leave timestamp', async () => 
   expect(wrapper.get('[data-test="clear-chat-group-left-at"]').attributes('disabled')).toBeDefined()
   expect(wrapper.get('[data-test="profile-chat_group_joined_at"]').text()).toContain('2026')
   expect(wrapper.emitted('updated')).toHaveLength(1)
+  wrapper.unmount()
+})
+it('binds directly and requires confirmation before unbinding', async () => {
+  api.setChatGroupBinding.mockResolvedValueOnce({ ...user, chat_group_left_at: null }).mockResolvedValueOnce({ ...user, chat_group_user_id: '', chat_group_bound_at: null })
+  const wrapper = render(); await flushPromises()
+  const button = wrapper.get('[data-test="toggle-chat-group-binding"]')
+  expect(button.text()).toBe('admin.users.bindChatGroup')
+  await button.trigger('click'); await flushPromises()
+  expect(api.setChatGroupBinding).toHaveBeenCalledWith(2, true)
+  expect(button.text()).toBe('admin.users.unbindChatGroup')
+  await button.trigger('click')
+  expect(wrapper.getComponent(ConfirmDialog).props('show')).toBe(true)
+  expect(api.setChatGroupBinding).toHaveBeenCalledTimes(1)
+  wrapper.getComponent(ConfirmDialog).vm.$emit('cancel'); await wrapper.vm.$nextTick()
+  expect(api.setChatGroupBinding).toHaveBeenCalledTimes(1)
+  await button.trigger('click')
+  wrapper.getComponent(ConfirmDialog).vm.$emit('confirm'); await flushPromises()
+  expect(api.setChatGroupBinding).toHaveBeenLastCalledWith(2, false)
+  expect(button.text()).toBe('admin.users.bindChatGroup')
+  expect(wrapper.get('[data-test="profile-chat_group_user_id"]').text()).toContain('-')
+  expect(wrapper.emitted('updated')).toHaveLength(2)
+  wrapper.unmount()
+})
+it('preserves binding state on failure and disables changes while loading or saving', async () => {
+  let resolve!: (value: AdminUser) => void
+  api.getById.mockReturnValueOnce(new Promise<AdminUser>(done => { resolve = done }))
+  const wrapper = render()
+  const button = wrapper.get('[data-test="toggle-chat-group-binding"]')
+  expect(button.attributes('disabled')).toBeDefined()
+  resolve(user); await flushPromises()
+  api.setChatGroupBinding.mockRejectedValueOnce(new Error('offline'))
+  await button.trigger('click'); await flushPromises()
+  expect(wrapper.get('[role="alert"]').text()).toContain('chatGroupBindingFailed')
+  expect(button.text()).toBe('admin.users.bindChatGroup')
+  api.setChatGroupBinding.mockReturnValueOnce(new Promise<AdminUser>(done => { resolve = done }))
+  await button.trigger('click')
+  expect(button.attributes('disabled')).toBeDefined()
+  expect(wrapper.get('[data-test="clear-chat-group-left-at"]').attributes('disabled')).toBeDefined()
+  resolve({ ...user, chat_group_left_at: null }); await flushPromises()
+  expect(button.text()).toBe('admin.users.unbindChatGroup')
   wrapper.unmount()
 })
 it('keeps the timestamp after a failed clear and supports retry', async () => {

@@ -3,18 +3,27 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
+	"lotteryd/internal/effects"
 	"lotteryd/internal/lottery"
 )
 
 type AirdropPoolPrize struct {
-	ItemID            int64  `json:"item_id"`
-	Name              string `json:"name"`
-	Quantity          int    `json:"quantity"`
-	TotalQuantity     *int64 `json:"total_quantity"`
-	RemainingQuantity *int64 `json:"remaining_quantity"`
+	ItemID            int64                  `json:"item_id"`
+	Name              string                 `json:"name"`
+	Quantity          int                    `json:"quantity"`
+	TotalQuantity     *int64                 `json:"total_quantity"`
+	RemainingQuantity *int64                 `json:"remaining_quantity"`
+	CoverAsset        string                 `json:"cover_asset"`
+	Description       string                 `json:"description"`
+	UseMode           string                 `json:"use_mode"`
+	RequiresEvent     bool                   `json:"requires_event"`
+	Effect            *ItemGrantEffect       `json:"effect,omitempty"`
+	UsageScope        effects.ItemUsageScope `json:"usage_scope"`
 }
 
 // Return only the current run's public prize information, without its rules or recipients.
@@ -36,9 +45,41 @@ func (s *Store) airdropPrizePool(ctx context.Context, runID int64, c lottery.Air
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	metadata := map[int64]AirdropPoolPrize{}
+	if len(c.Prizes) > 0 {
+		placeholders, args := make([]string, len(c.Prizes)), make([]any, len(c.Prizes))
+		for i, p := range c.Prizes {
+			placeholders[i], args[i] = fmt.Sprintf("$%d", i+1), p.ItemID
+		}
+		items, err := s.db.QueryContext(ctx, `SELECT i.id,i.cover_asset,i.description,i.use_mode,i.requires_event,i.kind,i.params_json,COALESCE(target.name,''),i.usage_scope FROM items i LEFT JOIN items target ON i.kind='grant_item' AND target.id::text=(i.params_json::jsonb)->>'item_id' WHERE i.id IN (`+strings.Join(placeholders, ",")+`)`, args...)
+		if err != nil {
+			return nil, err
+		}
+		defer items.Close()
+		for items.Next() {
+			var p AirdropPoolPrize
+			var kind, params, targetName string
+			var scope []byte
+			if err := items.Scan(&p.ItemID, &p.CoverAsset, &p.Description, &p.UseMode, &p.RequiresEvent, &kind, &params, &targetName, &scope); err != nil {
+				return nil, err
+			}
+			if err := json.Unmarshal(scope, &p.UsageScope); err != nil {
+				return nil, err
+			}
+			p.Effect, err = itemEffectDetails(kind, params, targetName)
+			if err != nil {
+				return nil, err
+			}
+			metadata[p.ItemID] = p
+		}
+		if err := items.Err(); err != nil {
+			return nil, err
+		}
+	}
 	pool := make([]AirdropPoolPrize, 0, len(c.Prizes))
 	for i, p := range c.Prizes {
-		prize := AirdropPoolPrize{ItemID: p.ItemID, Name: p.Name, Quantity: p.Quantity}
+		prize := metadata[p.ItemID]
+		prize.ItemID, prize.Name, prize.Quantity = p.ItemID, p.Name, p.Quantity
 		if p.PrizeType != "" {
 			prize.Quantity = int(p.Value)
 			total, remaining := p.Stock*int64(prize.Quantity), max(0, p.Stock-used[i])*int64(prize.Quantity)

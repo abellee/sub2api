@@ -31,6 +31,8 @@ user.password_changed|密码修改完成
 user.password_reset|密码重置完成
 user.identity_bound|身份绑定完成
 user.identity_unbound|身份解绑完成
+user.chat_group_joined|加入 QQ 群
+user.chat_group_left|退出 QQ 群
 user.notify_email_verified|通知邮箱验证完成
 user.notify_email_changed|通知邮箱状态改变
 user.totp_changed|双重验证状态改变
@@ -186,7 +188,16 @@ schedule.upcoming|订阅、Key、活动即将到期或开始`},
 	for _, g := range groups {
 		for _, line := range strings.Split(g.lines, "\n") {
 			p := strings.SplitN(line, "|", 2)
-			result = append(result, Definition{Code: p[0], Name: p[1], Group: g.name, Status: "active", Fields: fields})
+			definition := Definition{Code: p[0], Name: p[1], Group: g.name, Status: "active", Fields: fields}
+			if p[0] == "user.chat_group_joined" {
+				definition.Fields = append(append([]string{}, fields...), "chat_group_id", "chat_group_user_id", "joined_at", "bound_at")
+				definition.Description = "QQBot 成功保存入群绑定后触发；当前成员的重复上报不重复触发，退群后重新绑定可再次触发。"
+			}
+			if p[0] == "user.chat_group_left" {
+				definition.Fields = append(append([]string{}, fields...), "chat_group_user_id", "left_at")
+				definition.Description = "QQBot 按成员标识成功保存退群时间后触发；重复退群上报不重复触发。"
+			}
+			result = append(result, definition)
 		}
 	}
 	for _, p := range [][2]string{{"shop.redeemed", "商城兑换成功"}, {"item.activated", "道具启用"}, {"item.expired", "道具失效"}, {"shield.triggered", "护盾触发"}, {"client.interaction", "前端停留或外部应用使用"}} {

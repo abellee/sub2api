@@ -230,7 +230,7 @@ onBeforeUnmount(() => { stopped = true; emit('active', false); window.clearInter
           <button type="button" class="airdrop-panel-open" :disabled="busy || !ready || !isOpen(scene) || !canSearchAirdrop(scene) || !!searchBlockedReason" :title="searchBlockedReason" :aria-label="`领取${scene.name}空投`" @click="claim"><span>{{ !canSearchAirdrop(scene) ? '本期搜寻次数已用完' : busy ? '正在获取补给…' : ready ? '打开补给箱' : '等待落地' }}</span><span v-if="canSearchAirdrop(scene) && scene.next_entry_cost?.kind !== 'none' && scene.next_entry_cost?.quantity" class="airdrop-panel-open-cost">消耗 {{ entryCostText(scene.next_entry_cost) }}</span></button>
           <button type="button" class="airdrop-panel-dismiss" :disabled="busy" @click="minimize(scene)">离开空投区域</button>
         </div>
-        <button type="button" class="airdrop-panel-pool" :disabled="busy" @click="poolRun = scene">查看本场奖池</button>
+        <button type="button" class="airdrop-panel-pool" :disabled="busy" @click="poolRun = scene">查看本场空投物资清单</button>
         <p v-if="error || music.error.value" role="alert" class="airdrop-panel-error">{{ error || music.error.value }}</p>
         </div>
         <div class="airdrop-panel-footer"><span>资源由 TOKENFREE 提供</span><span>{{ ready ? '等待开箱指令' : '正在确认补给坐标' }}</span></div>

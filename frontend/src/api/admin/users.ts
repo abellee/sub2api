@@ -158,6 +158,11 @@ export async function update(id: number, updates: UpdateUserRequest): Promise<Ad
   return data
 }
 
+export async function setChatGroupBinding(id: number, bound: boolean): Promise<AdminUser> {
+  const { data } = await apiClient.post<AdminUser>(`/admin/users/${id}/chat-group/binding`, { bound })
+  return data
+}
+
 /**
  * Delete user
  * @param id - User ID
@@ -439,6 +444,7 @@ export const usersAPI = {
   getById,
   create,
   update,
+  setChatGroupBinding,
   delete: deleteUser,
   updateBalance,
   updateConcurrency,

@@ -1,9 +1,29 @@
 import { beforeEach, expect, it, vi } from 'vitest'
-import { fetchManagedItems, fetchShopProducts, pointsAssetURL, saveManagedItem, saveShopProduct, setShopProductStatus, uploadPointsAsset } from '../pointsShop'
+import { fetchItemUsageOptions, fetchManagedItems, fetchShopProducts, pointsAssetURL, saveManagedItem, saveShopProduct, setShopProductStatus, uploadPointsAsset } from '../pointsShop'
+import { getAvailable } from '../groups'
 
 const client = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn() }))
+const scopeAPI = vi.hoisted(() => ({ models: vi.fn(), groups: vi.fn(), get: vi.fn() }))
+vi.mock('../admin/dashboard', () => ({ getModelStats: scopeAPI.models }))
+vi.mock('../admin/groups', () => ({ list: scopeAPI.groups }))
+vi.mock('../client', () => ({ apiClient: { get: scopeAPI.get } }))
 vi.mock('../lotteryClient', async () => ({ ...await vi.importActual('../lotteryClient'), createDefaultLotteryClient: () => ({ baseURL: '/lotteryd', http: client }) }))
 beforeEach(() => { vi.clearAllMocks(); for (const method of Object.values(client)) method.mockResolvedValue({ data: { code: 0, data: { items: [] } } }) })
+
+it('excludes exclusive groups from scope options while preserving the original model values', async () => {
+  scopeAPI.models.mockResolvedValue({ models: [{ model: 'gpt-6.2-astra' }] })
+  scopeAPI.groups.mockResolvedValue({ items: [{ id: 174, name: 'Public', is_exclusive: false }, { id: 999, name: 'Private', is_exclusive: true }] })
+  expect(await fetchItemUsageOptions()).toEqual({ models: ['gpt-6.2-astra'], groups: [{ id: 174, name: 'Public' }] })
+  expect(scopeAPI.groups).toHaveBeenCalledWith(1, 1000, { is_exclusive: false })
+})
+
+it('requests exclusion only for item group lookup without changing the default available-group request', async () => {
+  scopeAPI.get.mockResolvedValue({ data: [] })
+  await getAvailable({ excludeExclusive: true })
+  expect(scopeAPI.get).toHaveBeenLastCalledWith('/groups/available', { params: { exclude_exclusive: true } })
+  await getAvailable()
+  expect(scopeAPI.get).toHaveBeenLastCalledWith('/groups/available')
+})
 
 it('uploads an actual multipart file with its artwork slot and keeps stored asset URLs on the API proxy', async () => {
   const file = new File(['<svg/>'], 'cover.svg', { type: 'image/svg+xml' })

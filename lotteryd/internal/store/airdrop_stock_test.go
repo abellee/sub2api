@@ -77,6 +77,7 @@ func TestPublicAirdropPoolUsesRunSnapshotAndCommittedAwards(t *testing.T) {
 		c.MaxWinsPerUser = 5
 		c.Prizes[0].Probability, c.Prizes[0].Value, c.Prizes[0].Stock = 1000000, 3, 2
 	})
+	setItemSQL(t, st, c.Prizes[0].ItemID, `UPDATE items SET cover_asset='pool-cover',description='Prize details',use_mode='active',requires_event=false,usage_scope='{"models":["test-model"]}' WHERE id=$1`)
 	read := func() store.AirdropPoolPrize {
 		runs, err := st.ActiveAirdrops(ctx, 2)
 		require.NoError(t, err)
@@ -88,6 +89,13 @@ func TestPublicAirdropPoolUsesRunSnapshotAndCommittedAwards(t *testing.T) {
 	require.EqualValues(t, 3, pool.Quantity)
 	require.EqualValues(t, 6, *pool.TotalQuantity)
 	require.EqualValues(t, 6, *pool.RemainingQuantity)
+	require.Equal(t, "pool-cover", pool.CoverAsset)
+	require.Equal(t, "Prize details", pool.Description)
+	require.Equal(t, "active", pool.UseMode)
+	require.False(t, pool.RequiresEvent)
+	require.NotNil(t, pool.Effect)
+	require.Equal(t, "grant_points", pool.Effect.Kind)
+	require.Equal(t, []string{"test-model"}, pool.UsageScope.Models)
 	_, err := st.ClaimAirdropAttempt(ctx, 2, run, nil, nil, "award")
 	require.NoError(t, err)
 	_, err = st.ClaimAirdropAttempt(ctx, 2, run, nil, nil, "award")
@@ -110,8 +118,10 @@ func TestPublicAirdropPoolUsesRunSnapshotAndCommittedAwards(t *testing.T) {
 	require.NoError(t, err)
 	var public map[string]any
 	require.NoError(t, json.Unmarshal(raw, &public))
-	require.Len(t, public, 5)
+	require.Len(t, public, 11)
 	require.NotContains(t, public, "probability")
+	require.NotContains(t, public, "repeat_win_decay_percent")
+	require.NotContains(t, public, "params_json")
 }
 
 func TestPublicAirdropPoolKeepsLegacyQuantityUnlimited(t *testing.T) {

@@ -138,6 +138,7 @@ docs/*
 !docs/gameplay-events.md
 !docs/moego-json-batching.md
 !docs/admin-api-keys.md
+!docs/qqbot-group-binding.md
 !docs/mcp.md
 !docs/PAYMENT.md
 !docs/PAYMENT_CN.md

@@ -1,5 +1,16 @@
 export default {
   common: {
+    qqGroupBinding: {
+      title: '绑定码',
+      bound: '已绑定 QQ 群',
+      unbound: '未绑定 QQ 群',
+      description: '复制绑定码，发送给 QQ 群机器人完成绑定。',
+      hidden: '绑定码已隐藏',
+      hiddenHint: '绑定码已隐藏，点击复制即可使用。',
+      unavailable: '绑定码暂不可用',
+      copied: '绑定码已复制',
+      resetHint: '重置后，旧绑定码将失效。',
+    },
     loading: '加载中...',
     submitting: '提交中...',
     justNow: '刚刚',
@@ -77,6 +88,7 @@ export default {
       details: '查看详情', detailsTitle: '道具详情', viewItemDetails: '查看{name}的完整属性', usable: '可用', remainingCredit: '当前一件剩余额度', discardTitle: '确认丢弃道具',
       usageScope: '可使用范围', scopeHint: '每项可多选，选择全部时不检查该项；同一项满足任意一个即可，不同项需要同时满足。',
       searchModels: '搜索适用模型', searchGroups: '搜索适用分组', unrestrictedScope: '使用范围：不限',
+      modelNameUnavailable: '模型名称暂不可用', groupNameUnavailable: '分组名称暂不可用',
       expiryTime: '失效时间',
       receivedTitle: '恭喜获得道具', receivedHint: '道具已放入「我的道具」', receivedPreviewHint: '效果预览，不会实际发放道具',
       permanent: '长期有效', viewItems: '查看我的道具', previewReceived: '预览获得效果',
@@ -137,7 +149,7 @@ export default {
       time: '时间', user: '用户编号', details: '详情', reason: '原因', refresh: '刷新', previous: '上一页', pagination: '共 {total} 条 · 第 {page}/{pages} 页',
       deleteTrigger: '删除触发', deleteConfirm: '删除“{name}”？删除后停止触发，已发放奖励和历史执行记录保留。', disable: '停用触发', disableConfirm: '停用“{name}”？已发放的奖励不受影响。',
       statuses: { pending: '待处理', processed: '已处理', failed: '失败', applied: '已执行', not_matched: '条件不满足', missed: '未命中概率', limited: '次数限制或冷却中', skipped: '已跳过' },
-      fields: { user_id: '用户编号', actor_id: '操作人编号', inviter_id: '邀请人编号', invitee_id: '被邀请人编号', group_id: '分组编号', api_key_id: 'API Key 编号', account_id: '上游账号编号', model: '模型', platform: '平台', status: '结果状态', action: '操作类型', resource: '资源', amount: '金额', pay_amount: '实付金额', currency: '币种', actual_cost: '实际费用', total_cost: '标准费用', input_tokens: '输入 Token', output_tokens: '输出 Token', total_tokens: '总 Token', count: '次数', daily_count: '当天次数', total_amount: '累计金额', total_tokens_used: '累计 Token', unique_models: '模型种类数', unique_groups: '分组种类数', streak: '连续次数或天数', days: '天数', day: '签到天数', multiplier: '倍率', reward_points: '获得积分', balance: '余额', balance_after: '变动后余额', quantity: '数量', item_id: '道具编号', reason: '原因', http_status: 'HTTP 状态', endpoint: '接口路径', method: '请求方法', event_count: '此事件累计次数', event_daily_count: '此事件当天次数', event_total: '此事件累计数值' },
+      fields: { left_at: '退群时间', chat_group_id: '群标识', chat_group_user_id: '群用户标识', joined_at: '入群时间', bound_at: '绑定时间', user_id: '用户编号', actor_id: '操作人编号', inviter_id: '邀请人编号', invitee_id: '被邀请人编号', group_id: '分组编号', api_key_id: 'API Key 编号', account_id: '上游账号编号', model: '模型', platform: '平台', status: '结果状态', action: '操作类型', resource: '资源', amount: '金额', pay_amount: '实付金额', currency: '币种', actual_cost: '实际费用', total_cost: '标准费用', input_tokens: '输入 Token', output_tokens: '输出 Token', total_tokens: '总 Token', count: '次数', daily_count: '当天次数', total_amount: '累计金额', total_tokens_used: '累计 Token', unique_models: '模型种类数', unique_groups: '分组种类数', streak: '连续次数或天数', days: '天数', day: '签到天数', multiplier: '倍率', reward_points: '获得积分', balance: '余额', balance_after: '变动后余额', quantity: '数量', item_id: '道具编号', reason: '原因', http_status: 'HTTP 状态', endpoint: '接口路径', method: '请求方法', event_count: '此事件累计次数', event_daily_count: '此事件当天次数', event_total: '此事件累计数值' },
       usageCredit: '消费抵扣', creditAmount: '每件抵扣额度（美元）', creditMinPercent: '随机抵扣最低比例（%）', creditExhaustPercent: '尾额直接抵扣阈值（%）', creditHint: '每次取剩余额度与该笔费用的较小值，再随机抵扣指定比例至 100%。剩余达到尾额阈值后直接抵扣上限；额度用完才消耗 1 件。已开始使用的道具保持原额度与比例，新配置用于下一件。', creditRuleHint: '触发事件可自行选择。执行时需要已结算的单笔消费数据，否则跳过且不消耗额度；同一笔只使用可抵扣额度最大的一件，额度用完才消耗该件。',
       effectBalance: '增加的余额（美元）', itemEffect: '道具效果', noEffect: '不绑定效果', effectHint: '事件可调用这里绑定的效果。仅修改效果，不改变已有素材。', effectPoints: '效果发放的积分', effectItem: '效果发放的道具', effectQuantity: '效果发放的数量'
     },

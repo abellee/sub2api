@@ -9,7 +9,7 @@ import type { PrizeDraft, PrizeType } from '../../api/lottery'
 import LotterySelect from './LotterySelect.vue'
 import PrizeIcon from './PrizeIcon.vue'
 
-const prizes = defineModel<(PrizeDraft & { probability?: number })[]>({ required: true })
+const prizes = defineModel<(PrizeDraft & { probability?: number; repeat_win_decay_percent?: number })[]>({ required: true })
 
 // 概率预估入参：合计权重倍率（满足全部条件）/ 人数上限（0=不限）/ 是否配置了条件。
 const props = defineProps<{
@@ -159,6 +159,10 @@ function chanceText(p: PrizeDraft): string {
           <label v-else class="flex items-center gap-1 text-xs text-gray-500 dark:text-dark-400" title="相对概率权重；0 = 与其他奖品均等随机。数值越大越容易被抽到">
             权重
             <input v-model.number="p.weight" aria-label="奖品权重" type="number" min="0" class="input !w-16 !px-2" />
+          </label>
+          <label v-if="probability" class="flex items-center gap-1 text-xs text-gray-500 dark:text-dark-400">
+            中奖后概率降低（%）
+            <input :value="p.repeat_win_decay_percent ?? 0" aria-label="奖品中奖后概率降低比例" type="number" min="0" max="100" step="0.01" class="input !w-24 !px-2" @input="p.repeat_win_decay_percent = ($event.target as HTMLInputElement).value === '' ? NaN : Number(($event.target as HTMLInputElement).value)" />
           </label>
           <label class="flex items-center gap-1 text-xs text-gray-500 dark:text-dark-400" :title="p.prize_type === 'item' ? '奖池道具总件数，每位中奖用户获得 1 件' : '该奖品的发放数量；兑换码奖需要预填等量兑换码'">
             {{ p.prize_type === 'item' ? '数量' : '库存' }}

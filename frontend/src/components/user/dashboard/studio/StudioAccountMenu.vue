@@ -19,7 +19,7 @@
       </div>
       <div class="studio-identity">
         <button ref="avatarButton" type="button" class="studio-avatar" :aria-label="expanded ? t('nav.profile') : t('common.userMenu')" :aria-expanded="expanded ? undefined : dropdownOpen" @mouseenter="!expanded && openOnHover('settings', $event)" @click="expanded ? router.push('/profile') : toggleDropdown($event)"><img v-if="avatarUrl" :src="avatarUrl" alt="" /><span v-else>{{ userInitials }}</span><i v-if="lotterySocketStatus !== 'idle'" class="studio-socket" :class="socketDotClass" role="status" :title="socketDotTitle" :aria-label="socketDotTitle"></i></button>
-        <div class="studio-account-label" :inert="expanded ? undefined : true" :aria-hidden="!expanded"><strong>{{ displayName }}</strong><small>{{ t('admin.users.roles.' + (user?.role || 'user')) }}</small></div>
+        <div class="studio-account-label" :inert="expanded ? undefined : true" :aria-hidden="!expanded"><div class="studio-account-name"><strong>{{ displayName }}</strong><QqGroupBinding :bound="!!user?.chat_group_bound" :binding-code="qqBindingCode" :loading="qqBindingLoading" @opened="openQqBinding" @reset="loadQqBindingCode(true)" /></div><small>{{ t('admin.users.roles.' + (user?.role || 'user')) }}</small></div>
         <button ref="settingsButton" type="button" class="studio-settings utility-button" :inert="expanded ? undefined : true" :aria-hidden="!expanded" :aria-label="t('nav.settings')" :title="t('nav.settings')" :aria-expanded="dropdownOpen" aria-controls="studio-account-menu" @mouseenter="openOnHover('settings', $event)" @click="toggleDropdown"><Icon name="cog" size="md" /></button>
       </div>
     </section>
@@ -69,6 +69,8 @@ import AnnouncementBell from '@/components/common/AnnouncementBell.vue'
 import PushNotificationToggle from '@/components/common/PushNotificationToggle.vue'
 import Icon from '@/components/icons/Icon.vue'
 import QqBrandIcon from '@/components/icons/QqBrandIcon.vue'
+import QqGroupBinding from '@/components/user/QqGroupBinding.vue'
+import { getChatGroupBindingCode } from '@/api/user'
 import pointsIcon from '@/assets/icons/points-image-color.svg'
 import itemsIcon from '@/assets/icons/props-icon.svg'
 import StudioRollingBalance from './StudioRollingBalance.vue'
@@ -101,6 +103,22 @@ const dropdownLocked = ref(false)
 const communityOpen = ref<'qq' | 'telegram' | null>(null)
 let hoverCloseTimer: ReturnType<typeof setTimeout> | undefined
 const user = computed(() => authStore.user)
+const qqBindingCode = ref(''), qqBindingLoading = ref(false)
+let qqBindingVersion = 0
+watch(() => user.value?.id, () => { qqBindingVersion++; qqBindingCode.value = ''; qqBindingLoading.value = false })
+function openQqBinding() { dismissPanels(); void loadQqBindingCode() }
+async function loadQqBindingCode(reset = false) {
+  if (qqBindingLoading.value || !user.value) return
+  const version = ++qqBindingVersion
+  if (reset) qqBindingCode.value = ''
+  qqBindingLoading.value = true
+  try {
+    const result = await getChatGroupBindingCode(reset)
+    if (version === qqBindingVersion) qqBindingCode.value = result.binding_code
+  } catch {
+    if (version === qqBindingVersion) appStore.showError(t('common.qqGroupBinding.unavailable'))
+  } finally { if (version === qqBindingVersion) qqBindingLoading.value = false }
+}
 const toolCount = computed(() => 2 + Number(!!headerWidgetConfig.value) + Number(!!headerWidgetConfig.value?.telegram) + Number(!!user.value))
 const avatarUrl = computed(() => user.value?.avatar_url?.trim() || '')
 const displayName = computed(() => user.value?.username || user.value?.email?.split('@')[0] || '')
@@ -206,6 +224,7 @@ onMounted(() => {
   window.addEventListener(CLOSE_QQ_GROUP_EVENT, closeQqGroupForTour)
 })
 onBeforeUnmount(() => {
+	qqBindingVersion++
   window.removeEventListener(OPEN_USER_RESOURCE_EVENT, handleResourceOpen)
   cancelHoverClose()
   document.removeEventListener('click', handleClickOutside)
@@ -243,6 +262,7 @@ onBeforeUnmount(() => {
 .studio-avatar{position:relative;display:grid;place-items:center;width:36px;height:36px;flex-shrink:0;border:0;border-radius:12px;background:#6577bd;color:#fff;cursor:pointer;font-size:12px;font-weight:600}
 .studio-avatar>img{width:100%;height:100%;object-fit:cover;border-radius:inherit}
 .studio-account-label{min-width:0;flex:1}.studio-account-label strong{display:block;font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.studio-account-label small{display:block;font-size:12px;color:var(--studio-muted);margin-top:2px}
+.studio-account-name{display:flex;align-items:center;gap:4px;min-width:0;height:20px}.studio-account-name>strong{min-width:0}
 .studio-settings{width:30px;height:32px}.studio-socket{position:absolute;right:-1px;bottom:0;width:7px;height:7px;border:2px solid var(--tf-console-surface);border-radius:50%;box-sizing:content-box}.socket-open{background:#75b4a0}.socket-connecting{background:#c6a46b}.socket-closed{background:#c77989}
 .is-expanded .studio-utilities{height:34px;margin-bottom:10px}
 .studio-account.is-expanded .studio-utilities> *{transform:translate(calc(var(--tool-index)*(var(--studio-account-width) - 36px)/(var(--studio-tool-count) - 1)),0)}

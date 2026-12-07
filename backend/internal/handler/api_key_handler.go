@@ -340,6 +340,9 @@ func (h *APIKeyHandler) GetAvailableGroups(c *gin.Context) {
 
 	out := make([]dto.Group, 0, len(groups))
 	for i := range groups {
+		if c.Query("exclude_exclusive") == "true" && groups[i].IsExclusive {
+			continue
+		}
 		out = append(out, *dto.GroupFromService(&groups[i]).Localized(c.GetHeader("Accept-Language")))
 	}
 	response.Success(c, out)

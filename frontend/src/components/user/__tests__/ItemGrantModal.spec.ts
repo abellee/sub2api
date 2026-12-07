@@ -1,9 +1,10 @@
 import { expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import ItemGrantModal from '../ItemGrantModal.vue'
 import type { ItemGrant } from '@/api/inventory'
 
 vi.mock('vue-i18n', async importOriginal => ({ ...await importOriginal<typeof import('vue-i18n')>(), useI18n: () => ({ t: (key: string) => key }) }))
+vi.mock('@/api/groups', () => ({ getAvailable: async () => [{ id: 174, name: 'Gemini Ultra' }, { id: 175, name: 'Gemini Flash' }] }))
 const grant: ItemGrant = { id: 1, user_id: 2, item_id: 7, name: '护盾', description: '消费抵扣', quantity: 2, cover_asset: 'cover', general_animation_asset: 'general', expires_at: '2026-12-06T00:00:00Z', created_at: '2026-12-05T00:00:00Z', effect: { kind: 'usage_credit', credit: '2.5', min_percent: 10, exhaust_percent: 5 } }
 const global = { stubs: { PointsAssetPreview: { props: ['asset', 'animation', 'fallbackAsset'], template: '<div data-testid="art" :data-asset="asset" :data-animation="animation" :data-fallback="fallbackAsset" />' } } }
 
@@ -48,6 +49,8 @@ it('shows selected usage restrictions on a separate tab with the reward', async 
   const wrapper = mount(ItemGrantModal, { props: { grant: { ...grant, usage_scope: { models: ['neon', 'flash'], request_types: ['stream', 'sync'], billing_modes: ['token', 'image'], group_ids: [174, 175] } } }, global })
   expect(wrapper.find('[data-testid="item-scope-summary"]').exists()).toBe(false)
   await wrapper.findAll('[role="tab"]')[1]!.trigger('click')
+  await flushPromises()
   const summary = wrapper.get('[data-testid="item-scope-summary"]').text()
-  for (const value of ['neon', 'flash', 'usage.stream', 'usage.sync', 'billingModeToken', 'billingModeImage', '#174', '#175']) expect(summary).toContain(value)
+  for (const value of ['neon', 'flash', 'usage.stream', 'usage.sync', 'billingModeToken', 'billingModeImage', 'Gemini Ultra', 'Gemini Flash']) expect(summary).toContain(value)
+  expect(summary).not.toContain('#174')
 })

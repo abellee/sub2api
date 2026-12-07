@@ -23,6 +23,26 @@ func TestScopedAdminPolicyDefaultDeny(t *testing.T) {
 	}
 }
 
+func TestQQBotBindingPermissionDoesNotGrantOtherUserOperations(t *testing.T) {
+	policy := Policy{GlobalPermissions: []string{"users.chat-group.bind"}}
+	require.NoError(t, ValidatePolicy(policy))
+	require.True(t, RouteAllowed(policy, "POST", "/api/v1/admin/qqbot/chat-group/bind"))
+	require.True(t, RouteAllowed(policy, "POST", "/api/v1/admin/qqbot/chat-group/bind-code"))
+	require.False(t, RouteAllowed(policy, "POST", "/api/v1/admin/qqbot/chat-group/leave"))
+	leave := Policy{GlobalPermissions: []string{"users.chat-group.leave"}}
+	require.True(t, RouteAllowed(leave, "POST", "/api/v1/admin/qqbot/chat-group/leave"))
+	require.False(t, RouteAllowed(leave, "POST", "/api/v1/admin/qqbot/chat-group/bind-code"))
+	require.False(t, RouteAllowed(Policy{}, "POST", "/api/v1/admin/qqbot/chat-group/bind"))
+	require.False(t, RouteAllowed(Policy{GlobalPermissions: []string{"users.read"}}, "POST", "/api/v1/admin/qqbot/chat-group/bind"))
+	require.False(t, RouteAllowed(policy, "GET", "/api/v1/admin/users"))
+	require.False(t, RouteAllowed(policy, "PUT", "/api/v1/admin/users/:id"))
+	require.False(t, RouteAllowed(policy, "POST", "/api/v1/admin/users/:id/chat-group/binding"))
+	manual := Policy{GlobalPermissions: []string{"users.chat-group.manage"}}
+	require.NoError(t, ValidatePolicy(manual))
+	require.True(t, RouteAllowed(manual, "POST", "/api/v1/admin/users/:id/chat-group/binding"))
+	require.False(t, RouteAllowed(manual, "POST", "/api/v1/admin/qqbot/chat-group/bind-code"))
+}
+
 func TestScopedAdminModelPermissionsAreIndependent(t *testing.T) {
 	write := Policy{Rules: []Rule{{Permissions: []string{"accounts.models.write"}, GroupIDs: []int64{1}, AccountTypes: []string{"oauth"}}}}
 	read := Policy{GlobalPermissions: []string{"models.defaults.read"}}

@@ -27,8 +27,10 @@ export interface GroupRecommendation {
  * - Subscription groups: user has active subscription
  * @returns List of available groups
  */
-export async function getAvailable(): Promise<Group[]> {
-  const { data } = await apiClient.get<Group[]>('/groups/available')
+export async function getAvailable(options?: { excludeExclusive?: boolean }): Promise<Group[]> {
+  const { data } = options?.excludeExclusive
+    ? await apiClient.get<Group[]>('/groups/available', { params: { exclude_exclusive: true } })
+    : await apiClient.get<Group[]>('/groups/available')
   return data
 }
 

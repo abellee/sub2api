@@ -46,6 +46,7 @@ func syncAirdropProbabilities(ctx context.Context, tx *sql.Tx, c lottery.Airdrop
 			for _, next := range c.Prizes {
 				if p.ItemID == next.ItemID {
 					p.Probability = next.Probability
+					p.RepeatWinDecayPercent = next.RepeatWinDecayPercent
 					found = true
 					break
 				}

@@ -391,10 +391,14 @@ func registerDashboardRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 }
 
 func registerUserManagementRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
+	admin.POST("/qqbot/chat-group/bind", h.Admin.User.BindQQGroup)
+	admin.POST("/qqbot/chat-group/bind-code", h.Admin.User.BindQQGroupByCode)
+	admin.POST("/qqbot/chat-group/leave", h.Admin.User.LeaveQQGroup)
 	users := admin.Group("/users")
 	{
 		users.GET("", h.Admin.User.List)
 		users.GET("/:id", h.Admin.User.GetByID)
+		users.POST("/:id/chat-group/binding", h.Admin.User.SetQQGroupBinding)
 		users.POST("/:id/auth-identities", h.Admin.User.BindAuthIdentity)
 		users.POST("", h.Admin.User.Create)
 		users.PUT("/:id", h.Admin.User.Update)

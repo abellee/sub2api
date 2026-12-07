@@ -15,7 +15,7 @@ defineEmits<{ open: []; close: []; retry: []; enter: []; prizePool: [] }>()
     </button>
     <p class="airdrop-dock-cost">本次进入：{{ entryCost || '免费' }}</p>
     <button type="button" class="airdrop-dock-quick" :disabled="busy || progress < 100 || failed || remaining <= 0" @click="$emit('enter')"><span>{{ busy ? '正在进入…' : '快速进入' }}</span><span class="airdrop-dock-quick-cost">{{ entryCost === '免费进入，仅可查看' ? entryCost : entryCost && entryCost !== '免费' ? `消耗 ${entryCost}` : '免费入场' }}</span></button>
-    <button type="button" class="airdrop-dock-pool" :disabled="busy" @click="$emit('prizePool')">查看本场奖池</button>
+    <button type="button" class="airdrop-dock-pool" :disabled="busy" @click="$emit('prizePool')">查看本场空投物资清单</button>
     <p v-if="error" role="alert" class="airdrop-dock-error">{{ error }}</p>
     <AirdropLoadProgress :progress="progress" :failed="failed" @retry="$emit('retry')" />
   </aside>

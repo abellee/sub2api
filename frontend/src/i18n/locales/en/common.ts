@@ -1,5 +1,16 @@
 export default {
   common: {
+    qqGroupBinding: {
+      title: 'Binding code',
+      bound: 'QQ group linked',
+      unbound: 'QQ group not linked',
+      description: 'Copy the binding code and send it to the QQ group bot to link your account.',
+      hidden: 'Binding code hidden',
+      hiddenHint: 'Your code is hidden. Click Copy to use it.',
+      unavailable: 'Binding code is currently unavailable',
+      copied: 'Binding code copied',
+      resetHint: 'Resetting invalidates the previous code.',
+    },
     loading: 'Loading...',
     submitting: 'Submitting...',
     justNow: 'just now',
@@ -77,6 +88,7 @@ export default {
       details: 'View details', detailsTitle: 'Item details', viewItemDetails: 'View all properties of {name}', usable: 'Usable', remainingCredit: 'Remaining credit on current unit', discardTitle: 'Confirm item discard',
       usageScope: 'Usage scope', scopeHint: 'Select multiple values. All skips that field. Match any value within each field and all selected fields together.',
       searchModels: 'Search eligible models', searchGroups: 'Search eligible groups', unrestrictedScope: 'Usage scope: unrestricted',
+      modelNameUnavailable: 'Model name unavailable', groupNameUnavailable: 'Group name unavailable',
       expiryTime: 'Expires at',
       receivedTitle: 'You received an item!', receivedHint: 'Added to My items', receivedPreviewHint: 'Preview only. No items are granted.',
       permanent: 'No expiry', viewItems: 'View my items', previewReceived: 'Preview reward',
@@ -137,7 +149,7 @@ export default {
       time: 'Time', user: 'User ID', details: 'Details', reason: 'Reason', refresh: 'Refresh', previous: 'Previous', pagination: '{total} records · Page {page}/{pages}',
       deleteTrigger: 'Delete trigger', deleteConfirm: 'Delete “{name}”? Future triggers stop. Issued rewards and execution history are kept.', disable: 'Disable trigger', disableConfirm: 'Disable “{name}”? Previously issued rewards remain unchanged.',
       statuses: { pending: 'Pending', processed: 'Processed', failed: 'Failed', applied: 'Applied', not_matched: 'Conditions not met', missed: 'Probability missed', limited: 'Limit reached or cooling down', skipped: 'Skipped' },
-      fields: { user_id: 'User ID', actor_id: 'Operator ID', inviter_id: 'Inviter ID', invitee_id: 'Invitee ID', group_id: 'Group ID', api_key_id: 'API Key ID', account_id: 'Upstream account ID', model: 'Model', platform: 'Platform', status: 'Result status', action: 'Action', resource: 'Resource', amount: 'Amount', pay_amount: 'Paid amount', currency: 'Currency', actual_cost: 'Charged cost', total_cost: 'Standard cost', input_tokens: 'Input tokens', output_tokens: 'Output tokens', total_tokens: 'Total tokens', count: 'Count', daily_count: 'Daily count', total_amount: 'Cumulative amount', total_tokens_used: 'Cumulative tokens', unique_models: 'Distinct models', unique_groups: 'Distinct groups', streak: 'Consecutive count or days', days: 'Days', day: 'Check-in day', multiplier: 'Multiplier', reward_points: 'Points earned', balance: 'Balance', balance_after: 'Balance after', quantity: 'Quantity', item_id: 'Item ID', reason: 'Reason', http_status: 'HTTP status', endpoint: 'Endpoint', method: 'Method', event_count: 'Collected event count', event_daily_count: 'Daily event count', event_total: 'Cumulative event value' },
+      fields: { left_at: 'Left at', chat_group_id: 'Chat group ID', chat_group_user_id: 'Group member ID', joined_at: 'Joined at', bound_at: 'Bound at', user_id: 'User ID', actor_id: 'Operator ID', inviter_id: 'Inviter ID', invitee_id: 'Invitee ID', group_id: 'Group ID', api_key_id: 'API Key ID', account_id: 'Upstream account ID', model: 'Model', platform: 'Platform', status: 'Result status', action: 'Action', resource: 'Resource', amount: 'Amount', pay_amount: 'Paid amount', currency: 'Currency', actual_cost: 'Charged cost', total_cost: 'Standard cost', input_tokens: 'Input tokens', output_tokens: 'Output tokens', total_tokens: 'Total tokens', count: 'Count', daily_count: 'Daily count', total_amount: 'Cumulative amount', total_tokens_used: 'Cumulative tokens', unique_models: 'Distinct models', unique_groups: 'Distinct groups', streak: 'Consecutive count or days', days: 'Days', day: 'Check-in day', multiplier: 'Multiplier', reward_points: 'Points earned', balance: 'Balance', balance_after: 'Balance after', quantity: 'Quantity', item_id: 'Item ID', reason: 'Reason', http_status: 'HTTP status', endpoint: 'Endpoint', method: 'Method', event_count: 'Collected event count', event_daily_count: 'Daily event count', event_total: 'Cumulative event value' },
       usageCredit: 'Usage credit', creditAmount: 'Credit per item (USD)', creditMinPercent: 'Minimum random deduction (%)', creditExhaustPercent: 'Direct deduction threshold (%)', creditHint: 'Cap each deduction at the smaller of remaining credit and charge, then randomly use the configured minimum through 100%. At the tail threshold, use the full cap. Consume one item only when exhausted. Active items retain their original credit and percentages; edits apply to the next item.', creditRuleHint: 'Choose any trigger event. A settled single charge is required at execution; otherwise the effect is skipped without spending credit. Each charge uses the eligible item with the highest available cap, consuming the unit only when exhausted.',
       effectBalance: 'Balance added (USD)', itemEffect: 'Item effect', noEffect: 'No effect', effectHint: 'Events can run this effect. Existing artwork is kept.', effectPoints: 'Points granted by effect', effectItem: 'Item granted by effect', effectQuantity: 'Quantity granted by effect'
     },
