@@ -155,6 +155,7 @@ export default {
     },
     pointsCatalog: {
       items: 'Items', products: 'Shop products', addItem: 'Add item', editItem: 'Edit item',
+      itemCopied: 'Item duplicated',
       itemHint: 'Configure cover, active and expired artwork plus an effect animation. Optionally upload a general animation for hovering over usable items.',
       animationTarget: 'Effect animation destination', animationTargetHint: 'Fly to the selected entry, then play the effect animation. Hidden entries fall back to another visible entry of the same kind, then the screen center.', previewUse: 'Preview effect animation', usePreviewHint: 'Simulation only. Actual positions follow the page layout. No rewards are granted and no items are consumed.', previewOnly: 'Animation preview', targetRegions: { sidebar: 'Sidebar', overview: 'Overview balance card' }, animationTargets: { auto: 'Automatic (by effect)', balance: 'Balance', points_overview: 'Points · Overview balance card', points_sidebar: 'Points · Sidebar', items_overview: 'Inventory · Overview balance card', items_sidebar: 'Inventory · Sidebar', center: 'Screen center' },
       code: 'Item code', codeHint: 'Use letters, digits, underscores or hyphens. The code cannot change after creation.', description: 'Description',

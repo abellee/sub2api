@@ -26,6 +26,41 @@ const product = { id: 5, kind: 'custom' as const, item_id: null, icon_asset: 'ic
 enableAutoUnmount(afterEach)
 beforeEach(() => { vi.clearAllMocks(); api.fetchItemUsageOptions.mockResolvedValue({ models: ['neon', 'flash'], groups: [{ id: 174, name: 'Gemini Ultra' }, { id: 175, name: 'Gemini Flash' }] }); api.fetchManagedItems.mockResolvedValue([item]); api.fetchShopProducts.mockResolvedValue([product]); api.saveManagedItem.mockResolvedValue(item); api.saveShopProduct.mockResolvedValue(product); api.setShopProductStatus.mockResolvedValue({ saved: true }) })
 
+it('duplicates every item setting with a fresh valid code without changing the source', async () => {
+  const source = { ...item, code: 'a'.repeat(80), status: 'disabled', general_animation_asset: 'general', animation_target: 'items_sidebar', use_mode: 'active', requires_event: false, effect: { kind: 'grant_balance', amount: '2.50' }, usage_scope: { models: ['neon'], group_ids: [174, 999], request_types: ['stream'], billing_modes: ['token'], long_context_only: true, time_window: { mode: 'daily', start_time: '08:00', end_time: '12:00' }, cache_rate_below: 0.5, first_token_above_ms: 1000, deduction_limits: [{ amount: '1', duration: 5, unit: 'hour' }] } }
+  const snapshot = JSON.parse(JSON.stringify(source))
+  api.fetchManagedItems.mockResolvedValue([source])
+  const wrapper = mount(PointsItemsPanel, { global }); await flushPromises()
+  await wrapper.get('[data-testid="copy-item"]').trigger('click'); await flushPromises()
+  const saved = api.saveManagedItem.mock.calls[0]![0]
+  expect(saved).toEqual({ ...source, id: 0, code: expect.stringMatching(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/) })
+  expect(saved.code).not.toBe(source.code)
+  expect(saved.effect).not.toBe(source.effect)
+  expect(saved.usage_scope).not.toBe(source.usage_scope)
+  expect(source).toEqual(snapshot)
+  expect(api.showSuccess).toHaveBeenCalledWith('common.pointsCatalog.itemCopied')
+  expect(api.fetchManagedItems).toHaveBeenCalledTimes(2)
+  await wrapper.get('[data-testid="copy-item"]').trigger('click'); await flushPromises()
+  expect(api.saveManagedItem.mock.calls[1]![0].code).not.toBe(saved.code)
+})
+
+it('prevents repeated copy clicks while saving and allows retry after a failure', async () => {
+  let reject!: (error: Error) => void
+  api.saveManagedItem.mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail }))
+  const wrapper = mount(PointsItemsPanel, { global }); await flushPromises()
+  const button = wrapper.get('[data-testid="copy-item"]')
+  await button.trigger('click'); await button.trigger('click')
+  expect(api.saveManagedItem).toHaveBeenCalledTimes(1)
+  expect(button.attributes('disabled')).toBeDefined()
+  reject(new Error('copy failed')); await flushPromises()
+  expect(api.showError).toHaveBeenCalledWith('copy failed')
+  expect(api.showSuccess).not.toHaveBeenCalled()
+  expect(api.fetchManagedItems).toHaveBeenCalledTimes(1)
+  expect(button.attributes('disabled')).toBeUndefined()
+  await button.trigger('click'); await flushPromises()
+  expect(api.saveManagedItem).toHaveBeenCalledTimes(2)
+})
+
 it('saves and restores multi-select scope in every dimension using the usage filter options', async () => {
   const wrapper = mount(PointsItemsPanel, { global }); await flushPromises()
   await wrapper.get('article button').trigger('click'); await flushPromises()

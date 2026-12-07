@@ -155,6 +155,7 @@ export default {
     },
     pointsCatalog: {
       items: '道具管理', products: '商城商品', addItem: '添加道具', editItem: '编辑道具',
+      itemCopied: '道具已复制',
       itemHint: '配置封面、使用中、失效图和效果动画；可另上传通用动画，有效道具悬停时播放。',
       animationTarget: '生效动画落点', animationTargetHint: '先飞到所选入口，再播放生效动画。入口不可见时改用同类入口，都不可见时在屏幕中央播放。', previewUse: '预览生效动画', usePreviewHint: '模拟预览，只播放动画。实际位置会随页面布局调整，不会发放奖励或消耗道具。', previewOnly: '动画预览', targetRegions: { sidebar: '左侧栏', overview: '概览余额卡片' }, animationTargets: { auto: '自动（按道具效果）', balance: '余额', points_overview: '积分 · 概览余额卡片', points_sidebar: '积分 · 左侧栏', items_overview: '背包 · 概览余额卡片', items_sidebar: '背包 · 左侧栏', center: '屏幕中央' },
       code: '道具编号', codeHint: '使用字母、数字、下划线或短横线，创建后不可修改。', description: '简介',

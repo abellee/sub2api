@@ -23,6 +23,7 @@ function previewReceived(item: ManagedItem) {
   previewGrant.value = { id: item.id, user_id: 0, item_id: item.id, name: item.name, description: item.description, cover_asset: item.cover_asset, general_animation_asset: item.general_animation_asset || '', quantity: 1, created_at: new Date().toISOString(), usage_scope: item.usage_scope, use_mode: item.use_mode, requires_event: item.requires_event, effect: item.effect ? { ...item.effect, item_name: items.value.find(target => target.id === item.effect?.item_id)?.name } : undefined }
 }
 const loading = ref(false), failed = ref(false), saving = ref(false), open = ref(false)
+const copyingID = ref<number | null>(null)
 const revision = ref(0)
 const busy = reactive<Record<string, boolean>>({})
 const blank = (): ManagedItem & { general_animation_asset: string } => ({ id: 0, code: '', name: '', description: '', cover_asset: '', active_asset: '', expired_asset: '', animation_asset: '', general_animation_asset: '', use_mode: 'passive', requires_event: true, animation_target: 'auto' })
@@ -49,6 +50,19 @@ const valid = computed(() => isItemUsageScopeValid(usageScope.value) && (effectK
 async function load() {
   loading.value = true; failed.value = false
   try { items.value = await fetchManagedItems() } catch { failed.value = true } finally { loading.value = false }
+}
+async function copy(item: ManagedItem) {
+  if (copyingID.value !== null) return
+  copyingID.value = item.id
+  try {
+    const value: ManagedItem = JSON.parse(JSON.stringify(item))
+    value.id = 0
+    value.code = `${item.code.slice(0, 42)}_copy_${crypto.randomUUID().replaceAll('-', '')}`
+    await saveManagedItem(value)
+    app.showSuccess(t('common.pointsCatalog.itemCopied'))
+    await load()
+  } catch (err) { app.showError(err instanceof Error ? err.message : t('common.error')) }
+  finally { copyingID.value = null }
 }
 function edit(item?: ManagedItem) {
   Object.assign(form, blank(), item); Object.keys(busy).forEach(key => delete busy[key]); revision.value++; open.value = true
@@ -93,7 +107,7 @@ onMounted(load)
     <div v-else-if="failed" class="card space-y-3 p-5" role="alert"><p>{{ t('common.pointsCatalog.loadError') }}</p><button class="btn btn-secondary" type="button" @click="load">{{ t('common.tryAgain') }}</button></div>
     <p v-else-if="!items.length" class="card p-6 text-sm text-gray-500">{{ t('common.pointsCatalog.noItems') }}</p>
     <div v-else class="grid gap-4 sm:grid-cols-2">
-      <article v-for="item in items" :key="item.id" class="card flex items-start gap-4 p-5"><div class="h-16 w-16 flex-shrink-0"><PointsAssetPreview :asset="item.cover_asset" /></div><div class="min-w-0 flex-1"><h3 class="break-words font-medium">{{ item.name }}</h3><p class="mt-1 break-all text-xs text-gray-500">{{ item.code }}</p><p class="mt-2 break-words text-sm text-gray-500 dark:text-gray-400">{{ item.description }}</p><div class="mt-3 flex flex-wrap gap-2"><button type="button" class="btn btn-secondary btn-sm" @click="edit(item)">{{ t('common.edit') }}</button><button type="button" class="btn btn-secondary btn-sm" data-testid="preview-item-received" @click="previewReceived(item)">{{ t('common.inventory.previewReceived') }}</button></div></div></article>
+      <article v-for="item in items" :key="item.id" class="card flex items-start gap-4 p-5"><div class="h-16 w-16 flex-shrink-0"><PointsAssetPreview :asset="item.cover_asset" /></div><div class="min-w-0 flex-1"><h3 class="break-words font-medium">{{ item.name }}</h3><p class="mt-1 break-all text-xs text-gray-500">{{ item.code }}</p><p class="mt-2 break-words text-sm text-gray-500 dark:text-gray-400">{{ item.description }}</p><div class="mt-3 flex flex-wrap gap-2"><button type="button" class="btn btn-secondary btn-sm" @click="edit(item)">{{ t('common.edit') }}</button><button type="button" class="btn btn-secondary btn-sm" data-testid="copy-item" :disabled="copyingID !== null" @click="copy(item)">{{ copyingID === item.id ? t('common.saving') : t('common.copy') }}</button><button type="button" class="btn btn-secondary btn-sm" data-testid="preview-item-received" @click="previewReceived(item)">{{ t('common.inventory.previewReceived') }}</button></div></div></article>
     </div>
     <BaseDialog :show="open" :title="form.id ? t('common.pointsCatalog.editItem') : t('common.pointsCatalog.addItem')" width="medium-wide" @close="!saving && !uploading && (open = false)">
       <form :key="revision" class="key-dialog space-y-5" @submit.prevent="save">
