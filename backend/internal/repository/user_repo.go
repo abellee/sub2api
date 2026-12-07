@@ -146,6 +146,10 @@ func (r *userRepository) create(ctx context.Context, userIn *service.User, guard
 	created, err := txClient.User.Create().
 		SetEmail(userIn.Email).
 		SetUsername(userIn.Username).
+		SetChatGroupUserID(userIn.ChatGroupUserID).
+		SetNillableChatGroupJoinedAt(userIn.ChatGroupJoinedAt).
+		SetNillableChatGroupLeftAt(userIn.ChatGroupLeftAt).
+		SetNillableChatGroupBoundAt(userIn.ChatGroupBoundAt).
 		SetNotes(userIn.Notes).
 		SetPasswordHash(userIn.PasswordHash).
 		SetRole(userIn.Role).
@@ -301,6 +305,30 @@ func (r *userRepository) Update(ctx context.Context, userIn *service.User, field
 	}
 	if fields.Username {
 		updateOp = updateOp.SetUsername(userIn.Username)
+	}
+	if fields.ChatGroupUserID {
+		updateOp = updateOp.SetChatGroupUserID(userIn.ChatGroupUserID)
+	}
+	if fields.ChatGroupJoinedAt {
+		if userIn.ChatGroupJoinedAt == nil {
+			updateOp = updateOp.ClearChatGroupJoinedAt()
+		} else {
+			updateOp = updateOp.SetChatGroupJoinedAt(*userIn.ChatGroupJoinedAt)
+		}
+	}
+	if fields.ChatGroupLeftAt {
+		if userIn.ChatGroupLeftAt == nil {
+			updateOp = updateOp.ClearChatGroupLeftAt()
+		} else {
+			updateOp = updateOp.SetChatGroupLeftAt(*userIn.ChatGroupLeftAt)
+		}
+	}
+	if fields.ChatGroupBoundAt {
+		if userIn.ChatGroupBoundAt == nil {
+			updateOp = updateOp.ClearChatGroupBoundAt()
+		} else {
+			updateOp = updateOp.SetChatGroupBoundAt(*userIn.ChatGroupBoundAt)
+		}
 	}
 	if fields.Notes {
 		updateOp = updateOp.SetNotes(userIn.Notes)

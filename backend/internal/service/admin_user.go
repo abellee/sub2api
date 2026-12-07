@@ -118,6 +118,10 @@ func normalizeUserRole(role, fallback string) (string, error) {
 }
 
 func (s *adminServiceImpl) CreateUser(ctx context.Context, input *CreateUserInput) (*User, error) {
+	chatGroupUserID := strings.TrimSpace(input.ChatGroupUserID)
+	if len(chatGroupUserID) > 255 {
+		return nil, infraerrors.BadRequest("CHAT_GROUP_USER_ID_TOO_LONG", "群用户标识不能超过 255 字节")
+	}
 	balance := 0.0
 	if input.Balance != nil {
 		balance = *input.Balance
@@ -132,15 +136,19 @@ func (s *adminServiceImpl) CreateUser(ctx context.Context, input *CreateUserInpu
 	}
 
 	user := &User{
-		Email:         input.Email,
-		Username:      input.Username,
-		Notes:         input.Notes,
-		Role:          role,
-		Balance:       balance,
-		Concurrency:   input.Concurrency,
-		RPMLimit:      input.RPMLimit,
-		Status:        StatusActive,
-		AllowedGroups: input.AllowedGroups,
+		Email:             input.Email,
+		Username:          input.Username,
+		ChatGroupUserID:   chatGroupUserID,
+		ChatGroupJoinedAt: input.ChatGroupJoinedAt,
+		ChatGroupLeftAt:   input.ChatGroupLeftAt,
+		ChatGroupBoundAt:  input.ChatGroupBoundAt,
+		Notes:             input.Notes,
+		Role:              role,
+		Balance:           balance,
+		Concurrency:       input.Concurrency,
+		RPMLimit:          input.RPMLimit,
+		Status:            StatusActive,
+		AllowedGroups:     input.AllowedGroups,
 
 		RestrictPublicGroups: input.RestrictPublicGroups,
 	}
@@ -238,6 +246,22 @@ func (s *adminServiceImpl) UpdateUser(ctx context.Context, id int64, input *Upda
 	// fields 与下面的 input.X 判空条件一一对应：管理员没提交的列不写回，
 	// 避免这份快照回滚并发的扣费、状态变更或批量限额调整。
 	var fields UserUpdateFields
+	if input.ChatGroupUserID != nil {
+		value := strings.TrimSpace(*input.ChatGroupUserID)
+		if len(value) > 255 {
+			return nil, infraerrors.BadRequest("CHAT_GROUP_USER_ID_TOO_LONG", "群用户标识不能超过 255 字节")
+		}
+		user.ChatGroupUserID, fields.ChatGroupUserID = value, true
+	}
+	if input.ChatGroupJoinedAt.Set {
+		user.ChatGroupJoinedAt, fields.ChatGroupJoinedAt = input.ChatGroupJoinedAt.Value, true
+	}
+	if input.ChatGroupLeftAt.Set {
+		user.ChatGroupLeftAt, fields.ChatGroupLeftAt = input.ChatGroupLeftAt.Value, true
+	}
+	if input.ChatGroupBoundAt.Set {
+		user.ChatGroupBoundAt, fields.ChatGroupBoundAt = input.ChatGroupBoundAt.Value, true
+	}
 
 	if input.Email != "" {
 		user.Email = input.Email

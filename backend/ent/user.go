@@ -39,6 +39,14 @@ type User struct {
 	Status string `json:"status,omitempty"`
 	// Username holds the value of the "username" field.
 	Username string `json:"username,omitempty"`
+	// ChatGroupUserID holds the value of the "chat_group_user_id" field.
+	ChatGroupUserID string `json:"chat_group_user_id,omitempty"`
+	// ChatGroupJoinedAt holds the value of the "chat_group_joined_at" field.
+	ChatGroupJoinedAt *time.Time `json:"chat_group_joined_at,omitempty"`
+	// ChatGroupLeftAt holds the value of the "chat_group_left_at" field.
+	ChatGroupLeftAt *time.Time `json:"chat_group_left_at,omitempty"`
+	// ChatGroupBoundAt holds the value of the "chat_group_bound_at" field.
+	ChatGroupBoundAt *time.Time `json:"chat_group_bound_at,omitempty"`
 	// Notes holds the value of the "notes" field.
 	Notes string `json:"notes,omitempty"`
 	// TotpSecretEncrypted holds the value of the "totp_secret_encrypted" field.
@@ -245,9 +253,9 @@ func (*User) scanValues(columns []string) ([]any, error) {
 			values[i] = new(sql.NullFloat64)
 		case user.FieldID, user.FieldConcurrency, user.FieldRpmLimit:
 			values[i] = new(sql.NullInt64)
-		case user.FieldEmail, user.FieldPasswordHash, user.FieldRole, user.FieldStatus, user.FieldUsername, user.FieldNotes, user.FieldTotpSecretEncrypted, user.FieldSignupSource, user.FieldBalanceNotifyThresholdType, user.FieldBalanceNotifyExtraEmails:
+		case user.FieldEmail, user.FieldPasswordHash, user.FieldRole, user.FieldStatus, user.FieldUsername, user.FieldChatGroupUserID, user.FieldNotes, user.FieldTotpSecretEncrypted, user.FieldSignupSource, user.FieldBalanceNotifyThresholdType, user.FieldBalanceNotifyExtraEmails:
 			values[i] = new(sql.NullString)
-		case user.FieldCreatedAt, user.FieldUpdatedAt, user.FieldDeletedAt, user.FieldTotpEnabledAt, user.FieldLastLoginAt, user.FieldLastActiveAt:
+		case user.FieldCreatedAt, user.FieldUpdatedAt, user.FieldDeletedAt, user.FieldChatGroupJoinedAt, user.FieldChatGroupLeftAt, user.FieldChatGroupBoundAt, user.FieldTotpEnabledAt, user.FieldLastLoginAt, user.FieldLastActiveAt:
 			values[i] = new(sql.NullTime)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -336,6 +344,33 @@ func (_m *User) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field username", values[i])
 			} else if value.Valid {
 				_m.Username = value.String
+			}
+		case user.FieldChatGroupUserID:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field chat_group_user_id", values[i])
+			} else if value.Valid {
+				_m.ChatGroupUserID = value.String
+			}
+		case user.FieldChatGroupJoinedAt:
+			if value, ok := values[i].(*sql.NullTime); !ok {
+				return fmt.Errorf("unexpected type %T for field chat_group_joined_at", values[i])
+			} else if value.Valid {
+				_m.ChatGroupJoinedAt = new(time.Time)
+				*_m.ChatGroupJoinedAt = value.Time
+			}
+		case user.FieldChatGroupLeftAt:
+			if value, ok := values[i].(*sql.NullTime); !ok {
+				return fmt.Errorf("unexpected type %T for field chat_group_left_at", values[i])
+			} else if value.Valid {
+				_m.ChatGroupLeftAt = new(time.Time)
+				*_m.ChatGroupLeftAt = value.Time
+			}
+		case user.FieldChatGroupBoundAt:
+			if value, ok := values[i].(*sql.NullTime); !ok {
+				return fmt.Errorf("unexpected type %T for field chat_group_bound_at", values[i])
+			} else if value.Valid {
+				_m.ChatGroupBoundAt = new(time.Time)
+				*_m.ChatGroupBoundAt = value.Time
 			}
 		case user.FieldNotes:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -566,6 +601,24 @@ func (_m *User) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("username=")
 	builder.WriteString(_m.Username)
+	builder.WriteString(", ")
+	builder.WriteString("chat_group_user_id=")
+	builder.WriteString(_m.ChatGroupUserID)
+	builder.WriteString(", ")
+	if v := _m.ChatGroupJoinedAt; v != nil {
+		builder.WriteString("chat_group_joined_at=")
+		builder.WriteString(v.Format(time.ANSIC))
+	}
+	builder.WriteString(", ")
+	if v := _m.ChatGroupLeftAt; v != nil {
+		builder.WriteString("chat_group_left_at=")
+		builder.WriteString(v.Format(time.ANSIC))
+	}
+	builder.WriteString(", ")
+	if v := _m.ChatGroupBoundAt; v != nil {
+		builder.WriteString("chat_group_bound_at=")
+		builder.WriteString(v.Format(time.ANSIC))
+	}
 	builder.WriteString(", ")
 	builder.WriteString("notes=")
 	builder.WriteString(_m.Notes)

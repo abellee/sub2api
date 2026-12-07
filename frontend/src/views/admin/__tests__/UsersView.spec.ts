@@ -157,6 +157,7 @@ const mountBulkDeleteView = () => mount(UsersView, {
       UserConcurrencyCell: true,
       UserCreateModal: true,
       UserEditModal: true,
+      UserProfileModal: { props: ['user'], emits: ['close', 'updated'], template: '<div data-test="profile-modal">{{ user.id }}<button @click="$emit(\'close\')">close</button></div>' },
       BulkEditUserModal: true,
       UserPlatformQuotaModal: true,
       UserApiKeysModal: true,
@@ -181,6 +182,15 @@ const getToggleStatusButton = (wrapper: ReturnType<typeof mountBulkDeleteView>, 
 }
 
 describe('admin UsersView', () => {
+  it('opens the selected user profile from the more menu', async () => {
+    const wrapper = mountBulkDeleteView(); await flushPromises()
+    await wrapper.get('[data-test="actions-42"] .action-menu-trigger').trigger('click'); await flushPromises()
+    await wrapper.get('[data-test="view-user-profile"]').trigger('click')
+    expect(wrapper.get('[data-test="profile-modal"]').text()).toContain('42')
+    await wrapper.get('[data-test="profile-modal"] button').trigger('click')
+    expect(wrapper.find('[data-test="profile-modal"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
   it('opens the selected user inventory from the more menu', async () => {
     const wrapper = mountBulkDeleteView(); await flushPromises()
     await wrapper.get('[data-test="actions-42"] .action-menu-trigger').trigger('click'); await flushPromises()

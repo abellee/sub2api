@@ -60,6 +60,11 @@ func NewUserHandler(
 
 // CreateUserRequest represents admin create user request
 type CreateUserRequest struct {
+	ChatGroupUserID   string     `json:"chat_group_user_id" binding:"max=255"`
+	ChatGroupJoinedAt *time.Time `json:"chat_group_joined_at"`
+	ChatGroupLeftAt   *time.Time `json:"chat_group_left_at"`
+	ChatGroupBoundAt  *time.Time `json:"chat_group_bound_at"`
+
 	Email                string   `json:"email" binding:"required,email"`
 	Password             string   `json:"password" binding:"required,min=6"`
 	Username             string   `json:"username"`
@@ -75,6 +80,11 @@ type CreateUserRequest struct {
 // UpdateUserRequest represents admin update user request
 // 使用指针类型来区分"未提供"和"设置为0"
 type UpdateUserRequest struct {
+	ChatGroupUserID   *string               `json:"chat_group_user_id" binding:"omitempty,max=255"`
+	ChatGroupJoinedAt dto.NullableTimeField `json:"chat_group_joined_at"`
+	ChatGroupLeftAt   dto.NullableTimeField `json:"chat_group_left_at"`
+	ChatGroupBoundAt  dto.NullableTimeField `json:"chat_group_bound_at"`
+
 	Email                string   `json:"email" binding:"omitempty,email"`
 	Password             string   `json:"password" binding:"omitempty,min=6"`
 	Username             *string  `json:"username"`
@@ -301,6 +311,10 @@ func (h *UserHandler) Create(c *gin.Context) {
 	}
 
 	user, err := h.adminService.CreateUser(c.Request.Context(), &service.CreateUserInput{
+		ChatGroupUserID:      req.ChatGroupUserID,
+		ChatGroupJoinedAt:    req.ChatGroupJoinedAt,
+		ChatGroupLeftAt:      req.ChatGroupLeftAt,
+		ChatGroupBoundAt:     req.ChatGroupBoundAt,
 		Email:                req.Email,
 		Password:             req.Password,
 		Username:             req.Username,
@@ -360,6 +374,10 @@ func (h *UserHandler) Update(c *gin.Context) {
 
 	// 使用指针类型直接传递，nil 表示未提供该字段
 	user, err := h.adminService.UpdateUser(c.Request.Context(), userID, &service.UpdateUserInput{
+		ChatGroupUserID:      req.ChatGroupUserID,
+		ChatGroupJoinedAt:    service.NullableTimeUpdate{Set: req.ChatGroupJoinedAt.Set, Value: req.ChatGroupJoinedAt.Value},
+		ChatGroupLeftAt:      service.NullableTimeUpdate{Set: req.ChatGroupLeftAt.Set, Value: req.ChatGroupLeftAt.Value},
+		ChatGroupBoundAt:     service.NullableTimeUpdate{Set: req.ChatGroupBoundAt.Set, Value: req.ChatGroupBoundAt.Value},
 		Email:                req.Email,
 		Password:             req.Password,
 		Username:             req.Username,

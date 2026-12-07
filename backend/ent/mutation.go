@@ -49955,6 +49955,10 @@ type UserMutation struct {
 	addconcurrency                *int
 	status                        *string
 	username                      *string
+	chat_group_user_id            *string
+	chat_group_joined_at          *time.Time
+	chat_group_left_at            *time.Time
+	chat_group_bound_at           *time.Time
 	notes                         *string
 	totp_secret_encrypted         *string
 	totp_enabled                  *bool
@@ -50582,6 +50586,189 @@ func (m *UserMutation) OldUsername(ctx context.Context) (v string, err error) {
 // ResetUsername resets all changes to the "username" field.
 func (m *UserMutation) ResetUsername() {
 	m.username = nil
+}
+
+// SetChatGroupUserID sets the "chat_group_user_id" field.
+func (m *UserMutation) SetChatGroupUserID(s string) {
+	m.chat_group_user_id = &s
+}
+
+// ChatGroupUserID returns the value of the "chat_group_user_id" field in the mutation.
+func (m *UserMutation) ChatGroupUserID() (r string, exists bool) {
+	v := m.chat_group_user_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldChatGroupUserID returns the old "chat_group_user_id" field's value of the User entity.
+// If the User object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *UserMutation) OldChatGroupUserID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldChatGroupUserID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldChatGroupUserID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldChatGroupUserID: %w", err)
+	}
+	return oldValue.ChatGroupUserID, nil
+}
+
+// ResetChatGroupUserID resets all changes to the "chat_group_user_id" field.
+func (m *UserMutation) ResetChatGroupUserID() {
+	m.chat_group_user_id = nil
+}
+
+// SetChatGroupJoinedAt sets the "chat_group_joined_at" field.
+func (m *UserMutation) SetChatGroupJoinedAt(t time.Time) {
+	m.chat_group_joined_at = &t
+}
+
+// ChatGroupJoinedAt returns the value of the "chat_group_joined_at" field in the mutation.
+func (m *UserMutation) ChatGroupJoinedAt() (r time.Time, exists bool) {
+	v := m.chat_group_joined_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldChatGroupJoinedAt returns the old "chat_group_joined_at" field's value of the User entity.
+// If the User object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *UserMutation) OldChatGroupJoinedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldChatGroupJoinedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldChatGroupJoinedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldChatGroupJoinedAt: %w", err)
+	}
+	return oldValue.ChatGroupJoinedAt, nil
+}
+
+// ClearChatGroupJoinedAt clears the value of the "chat_group_joined_at" field.
+func (m *UserMutation) ClearChatGroupJoinedAt() {
+	m.chat_group_joined_at = nil
+	m.clearedFields[user.FieldChatGroupJoinedAt] = struct{}{}
+}
+
+// ChatGroupJoinedAtCleared returns if the "chat_group_joined_at" field was cleared in this mutation.
+func (m *UserMutation) ChatGroupJoinedAtCleared() bool {
+	_, ok := m.clearedFields[user.FieldChatGroupJoinedAt]
+	return ok
+}
+
+// ResetChatGroupJoinedAt resets all changes to the "chat_group_joined_at" field.
+func (m *UserMutation) ResetChatGroupJoinedAt() {
+	m.chat_group_joined_at = nil
+	delete(m.clearedFields, user.FieldChatGroupJoinedAt)
+}
+
+// SetChatGroupLeftAt sets the "chat_group_left_at" field.
+func (m *UserMutation) SetChatGroupLeftAt(t time.Time) {
+	m.chat_group_left_at = &t
+}
+
+// ChatGroupLeftAt returns the value of the "chat_group_left_at" field in the mutation.
+func (m *UserMutation) ChatGroupLeftAt() (r time.Time, exists bool) {
+	v := m.chat_group_left_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldChatGroupLeftAt returns the old "chat_group_left_at" field's value of the User entity.
+// If the User object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *UserMutation) OldChatGroupLeftAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldChatGroupLeftAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldChatGroupLeftAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldChatGroupLeftAt: %w", err)
+	}
+	return oldValue.ChatGroupLeftAt, nil
+}
+
+// ClearChatGroupLeftAt clears the value of the "chat_group_left_at" field.
+func (m *UserMutation) ClearChatGroupLeftAt() {
+	m.chat_group_left_at = nil
+	m.clearedFields[user.FieldChatGroupLeftAt] = struct{}{}
+}
+
+// ChatGroupLeftAtCleared returns if the "chat_group_left_at" field was cleared in this mutation.
+func (m *UserMutation) ChatGroupLeftAtCleared() bool {
+	_, ok := m.clearedFields[user.FieldChatGroupLeftAt]
+	return ok
+}
+
+// ResetChatGroupLeftAt resets all changes to the "chat_group_left_at" field.
+func (m *UserMutation) ResetChatGroupLeftAt() {
+	m.chat_group_left_at = nil
+	delete(m.clearedFields, user.FieldChatGroupLeftAt)
+}
+
+// SetChatGroupBoundAt sets the "chat_group_bound_at" field.
+func (m *UserMutation) SetChatGroupBoundAt(t time.Time) {
+	m.chat_group_bound_at = &t
+}
+
+// ChatGroupBoundAt returns the value of the "chat_group_bound_at" field in the mutation.
+func (m *UserMutation) ChatGroupBoundAt() (r time.Time, exists bool) {
+	v := m.chat_group_bound_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldChatGroupBoundAt returns the old "chat_group_bound_at" field's value of the User entity.
+// If the User object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *UserMutation) OldChatGroupBoundAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldChatGroupBoundAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldChatGroupBoundAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldChatGroupBoundAt: %w", err)
+	}
+	return oldValue.ChatGroupBoundAt, nil
+}
+
+// ClearChatGroupBoundAt clears the value of the "chat_group_bound_at" field.
+func (m *UserMutation) ClearChatGroupBoundAt() {
+	m.chat_group_bound_at = nil
+	m.clearedFields[user.FieldChatGroupBoundAt] = struct{}{}
+}
+
+// ChatGroupBoundAtCleared returns if the "chat_group_bound_at" field was cleared in this mutation.
+func (m *UserMutation) ChatGroupBoundAtCleared() bool {
+	_, ok := m.clearedFields[user.FieldChatGroupBoundAt]
+	return ok
+}
+
+// ResetChatGroupBoundAt resets all changes to the "chat_group_bound_at" field.
+func (m *UserMutation) ResetChatGroupBoundAt() {
+	m.chat_group_bound_at = nil
+	delete(m.clearedFields, user.FieldChatGroupBoundAt)
 }
 
 // SetNotes sets the "notes" field.
@@ -51950,7 +52137,7 @@ func (m *UserMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *UserMutation) Fields() []string {
-	fields := make([]string, 0, 25)
+	fields := make([]string, 0, 29)
 	if m.created_at != nil {
 		fields = append(fields, user.FieldCreatedAt)
 	}
@@ -51983,6 +52170,18 @@ func (m *UserMutation) Fields() []string {
 	}
 	if m.username != nil {
 		fields = append(fields, user.FieldUsername)
+	}
+	if m.chat_group_user_id != nil {
+		fields = append(fields, user.FieldChatGroupUserID)
+	}
+	if m.chat_group_joined_at != nil {
+		fields = append(fields, user.FieldChatGroupJoinedAt)
+	}
+	if m.chat_group_left_at != nil {
+		fields = append(fields, user.FieldChatGroupLeftAt)
+	}
+	if m.chat_group_bound_at != nil {
+		fields = append(fields, user.FieldChatGroupBoundAt)
 	}
 	if m.notes != nil {
 		fields = append(fields, user.FieldNotes)
@@ -52056,6 +52255,14 @@ func (m *UserMutation) Field(name string) (ent.Value, bool) {
 		return m.Status()
 	case user.FieldUsername:
 		return m.Username()
+	case user.FieldChatGroupUserID:
+		return m.ChatGroupUserID()
+	case user.FieldChatGroupJoinedAt:
+		return m.ChatGroupJoinedAt()
+	case user.FieldChatGroupLeftAt:
+		return m.ChatGroupLeftAt()
+	case user.FieldChatGroupBoundAt:
+		return m.ChatGroupBoundAt()
 	case user.FieldNotes:
 		return m.Notes()
 	case user.FieldTotpSecretEncrypted:
@@ -52115,6 +52322,14 @@ func (m *UserMutation) OldField(ctx context.Context, name string) (ent.Value, er
 		return m.OldStatus(ctx)
 	case user.FieldUsername:
 		return m.OldUsername(ctx)
+	case user.FieldChatGroupUserID:
+		return m.OldChatGroupUserID(ctx)
+	case user.FieldChatGroupJoinedAt:
+		return m.OldChatGroupJoinedAt(ctx)
+	case user.FieldChatGroupLeftAt:
+		return m.OldChatGroupLeftAt(ctx)
+	case user.FieldChatGroupBoundAt:
+		return m.OldChatGroupBoundAt(ctx)
 	case user.FieldNotes:
 		return m.OldNotes(ctx)
 	case user.FieldTotpSecretEncrypted:
@@ -52228,6 +52443,34 @@ func (m *UserMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetUsername(v)
+		return nil
+	case user.FieldChatGroupUserID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetChatGroupUserID(v)
+		return nil
+	case user.FieldChatGroupJoinedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetChatGroupJoinedAt(v)
+		return nil
+	case user.FieldChatGroupLeftAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetChatGroupLeftAt(v)
+		return nil
+	case user.FieldChatGroupBoundAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetChatGroupBoundAt(v)
 		return nil
 	case user.FieldNotes:
 		v, ok := value.(string)
@@ -52435,6 +52678,15 @@ func (m *UserMutation) ClearedFields() []string {
 	if m.FieldCleared(user.FieldDeletedAt) {
 		fields = append(fields, user.FieldDeletedAt)
 	}
+	if m.FieldCleared(user.FieldChatGroupJoinedAt) {
+		fields = append(fields, user.FieldChatGroupJoinedAt)
+	}
+	if m.FieldCleared(user.FieldChatGroupLeftAt) {
+		fields = append(fields, user.FieldChatGroupLeftAt)
+	}
+	if m.FieldCleared(user.FieldChatGroupBoundAt) {
+		fields = append(fields, user.FieldChatGroupBoundAt)
+	}
 	if m.FieldCleared(user.FieldTotpSecretEncrypted) {
 		fields = append(fields, user.FieldTotpSecretEncrypted)
 	}
@@ -52466,6 +52718,15 @@ func (m *UserMutation) ClearField(name string) error {
 	switch name {
 	case user.FieldDeletedAt:
 		m.ClearDeletedAt()
+		return nil
+	case user.FieldChatGroupJoinedAt:
+		m.ClearChatGroupJoinedAt()
+		return nil
+	case user.FieldChatGroupLeftAt:
+		m.ClearChatGroupLeftAt()
+		return nil
+	case user.FieldChatGroupBoundAt:
+		m.ClearChatGroupBoundAt()
 		return nil
 	case user.FieldTotpSecretEncrypted:
 		m.ClearTotpSecretEncrypted()
@@ -52522,6 +52783,18 @@ func (m *UserMutation) ResetField(name string) error {
 		return nil
 	case user.FieldUsername:
 		m.ResetUsername()
+		return nil
+	case user.FieldChatGroupUserID:
+		m.ResetChatGroupUserID()
+		return nil
+	case user.FieldChatGroupJoinedAt:
+		m.ResetChatGroupJoinedAt()
+		return nil
+	case user.FieldChatGroupLeftAt:
+		m.ResetChatGroupLeftAt()
+		return nil
+	case user.FieldChatGroupBoundAt:
+		m.ResetChatGroupBoundAt()
 		return nil
 	case user.FieldNotes:
 		m.ResetNotes()

@@ -49,6 +49,11 @@ type User struct {
 type AdminUser struct {
 	User
 
+	ChatGroupUserID   string     `json:"chat_group_user_id"`
+	ChatGroupJoinedAt *time.Time `json:"chat_group_joined_at"`
+	ChatGroupLeftAt   *time.Time `json:"chat_group_left_at"`
+	ChatGroupBoundAt  *time.Time `json:"chat_group_bound_at"`
+
 	Notes      string     `json:"notes"`
 	LastUsedAt *time.Time `json:"last_used_at"`
 	// GroupRates 用户专属分组倍率配置

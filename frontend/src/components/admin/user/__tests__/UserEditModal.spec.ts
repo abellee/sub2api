@@ -77,6 +77,17 @@ describe('UserEditModal concurrency', () => {
     expect(wrapper.emitted('success')).toBeTruthy()
   })
 
+  it('preserves a long group identifier as text and allows clearing it', async () => {
+    const wrapper = mountModal(1)
+    await wrapper.get('[data-test="chat-group-user-id"]').setValue('001234567890123456789')
+    await wrapper.get('form').trigger('submit'); await flushPromises()
+    expect(update).toHaveBeenLastCalledWith(7, expect.objectContaining({ chat_group_user_id: '001234567890123456789' }))
+    await wrapper.get('[data-test="chat-group-user-id"]').setValue('')
+    await wrapper.get('form').trigger('submit'); await flushPromises()
+    expect(update).toHaveBeenLastCalledWith(7, expect.objectContaining({ chat_group_user_id: '' }))
+    wrapper.unmount()
+  })
+
   it('still rejects a negative concurrency', async () => {
     const wrapper = mountModal(3)
 

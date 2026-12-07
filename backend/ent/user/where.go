@@ -110,6 +110,26 @@ func Username(v string) predicate.User {
 	return predicate.User(sql.FieldEQ(FieldUsername, v))
 }
 
+// ChatGroupUserID applies equality check predicate on the "chat_group_user_id" field. It's identical to ChatGroupUserIDEQ.
+func ChatGroupUserID(v string) predicate.User {
+	return predicate.User(sql.FieldEQ(FieldChatGroupUserID, v))
+}
+
+// ChatGroupJoinedAt applies equality check predicate on the "chat_group_joined_at" field. It's identical to ChatGroupJoinedAtEQ.
+func ChatGroupJoinedAt(v time.Time) predicate.User {
+	return predicate.User(sql.FieldEQ(FieldChatGroupJoinedAt, v))
+}
+
+// ChatGroupLeftAt applies equality check predicate on the "chat_group_left_at" field. It's identical to ChatGroupLeftAtEQ.
+func ChatGroupLeftAt(v time.Time) predicate.User {
+	return predicate.User(sql.FieldEQ(FieldChatGroupLeftAt, v))
+}
+
+// ChatGroupBoundAt applies equality check predicate on the "chat_group_bound_at" field. It's identical to ChatGroupBoundAtEQ.
+func ChatGroupBoundAt(v time.Time) predicate.User {
+	return predicate.User(sql.FieldEQ(FieldChatGroupBoundAt, v))
+}
+
 // Notes applies equality check predicate on the "notes" field. It's identical to NotesEQ.
 func Notes(v string) predicate.User {
 	return predicate.User(sql.FieldEQ(FieldNotes, v))
@@ -753,6 +773,221 @@ func UsernameEqualFold(v string) predicate.User {
 // UsernameContainsFold applies the ContainsFold predicate on the "username" field.
 func UsernameContainsFold(v string) predicate.User {
 	return predicate.User(sql.FieldContainsFold(FieldUsername, v))
+}
+
+// ChatGroupUserIDEQ applies the EQ predicate on the "chat_group_user_id" field.
+func ChatGroupUserIDEQ(v string) predicate.User {
+	return predicate.User(sql.FieldEQ(FieldChatGroupUserID, v))
+}
+
+// ChatGroupUserIDNEQ applies the NEQ predicate on the "chat_group_user_id" field.
+func ChatGroupUserIDNEQ(v string) predicate.User {
+	return predicate.User(sql.FieldNEQ(FieldChatGroupUserID, v))
+}
+
+// ChatGroupUserIDIn applies the In predicate on the "chat_group_user_id" field.
+func ChatGroupUserIDIn(vs ...string) predicate.User {
+	return predicate.User(sql.FieldIn(FieldChatGroupUserID, vs...))
+}
+
+// ChatGroupUserIDNotIn applies the NotIn predicate on the "chat_group_user_id" field.
+func ChatGroupUserIDNotIn(vs ...string) predicate.User {
+	return predicate.User(sql.FieldNotIn(FieldChatGroupUserID, vs...))
+}
+
+// ChatGroupUserIDGT applies the GT predicate on the "chat_group_user_id" field.
+func ChatGroupUserIDGT(v string) predicate.User {
+	return predicate.User(sql.FieldGT(FieldChatGroupUserID, v))
+}
+
+// ChatGroupUserIDGTE applies the GTE predicate on the "chat_group_user_id" field.
+func ChatGroupUserIDGTE(v string) predicate.User {
+	return predicate.User(sql.FieldGTE(FieldChatGroupUserID, v))
+}
+
+// ChatGroupUserIDLT applies the LT predicate on the "chat_group_user_id" field.
+func ChatGroupUserIDLT(v string) predicate.User {
+	return predicate.User(sql.FieldLT(FieldChatGroupUserID, v))
+}
+
+// ChatGroupUserIDLTE applies the LTE predicate on the "chat_group_user_id" field.
+func ChatGroupUserIDLTE(v string) predicate.User {
+	return predicate.User(sql.FieldLTE(FieldChatGroupUserID, v))
+}
+
+// ChatGroupUserIDContains applies the Contains predicate on the "chat_group_user_id" field.
+func ChatGroupUserIDContains(v string) predicate.User {
+	return predicate.User(sql.FieldContains(FieldChatGroupUserID, v))
+}
+
+// ChatGroupUserIDHasPrefix applies the HasPrefix predicate on the "chat_group_user_id" field.
+func ChatGroupUserIDHasPrefix(v string) predicate.User {
+	return predicate.User(sql.FieldHasPrefix(FieldChatGroupUserID, v))
+}
+
+// ChatGroupUserIDHasSuffix applies the HasSuffix predicate on the "chat_group_user_id" field.
+func ChatGroupUserIDHasSuffix(v string) predicate.User {
+	return predicate.User(sql.FieldHasSuffix(FieldChatGroupUserID, v))
+}
+
+// ChatGroupUserIDEqualFold applies the EqualFold predicate on the "chat_group_user_id" field.
+func ChatGroupUserIDEqualFold(v string) predicate.User {
+	return predicate.User(sql.FieldEqualFold(FieldChatGroupUserID, v))
+}
+
+// ChatGroupUserIDContainsFold applies the ContainsFold predicate on the "chat_group_user_id" field.
+func ChatGroupUserIDContainsFold(v string) predicate.User {
+	return predicate.User(sql.FieldContainsFold(FieldChatGroupUserID, v))
+}
+
+// ChatGroupJoinedAtEQ applies the EQ predicate on the "chat_group_joined_at" field.
+func ChatGroupJoinedAtEQ(v time.Time) predicate.User {
+	return predicate.User(sql.FieldEQ(FieldChatGroupJoinedAt, v))
+}
+
+// ChatGroupJoinedAtNEQ applies the NEQ predicate on the "chat_group_joined_at" field.
+func ChatGroupJoinedAtNEQ(v time.Time) predicate.User {
+	return predicate.User(sql.FieldNEQ(FieldChatGroupJoinedAt, v))
+}
+
+// ChatGroupJoinedAtIn applies the In predicate on the "chat_group_joined_at" field.
+func ChatGroupJoinedAtIn(vs ...time.Time) predicate.User {
+	return predicate.User(sql.FieldIn(FieldChatGroupJoinedAt, vs...))
+}
+
+// ChatGroupJoinedAtNotIn applies the NotIn predicate on the "chat_group_joined_at" field.
+func ChatGroupJoinedAtNotIn(vs ...time.Time) predicate.User {
+	return predicate.User(sql.FieldNotIn(FieldChatGroupJoinedAt, vs...))
+}
+
+// ChatGroupJoinedAtGT applies the GT predicate on the "chat_group_joined_at" field.
+func ChatGroupJoinedAtGT(v time.Time) predicate.User {
+	return predicate.User(sql.FieldGT(FieldChatGroupJoinedAt, v))
+}
+
+// ChatGroupJoinedAtGTE applies the GTE predicate on the "chat_group_joined_at" field.
+func ChatGroupJoinedAtGTE(v time.Time) predicate.User {
+	return predicate.User(sql.FieldGTE(FieldChatGroupJoinedAt, v))
+}
+
+// ChatGroupJoinedAtLT applies the LT predicate on the "chat_group_joined_at" field.
+func ChatGroupJoinedAtLT(v time.Time) predicate.User {
+	return predicate.User(sql.FieldLT(FieldChatGroupJoinedAt, v))
+}
+
+// ChatGroupJoinedAtLTE applies the LTE predicate on the "chat_group_joined_at" field.
+func ChatGroupJoinedAtLTE(v time.Time) predicate.User {
+	return predicate.User(sql.FieldLTE(FieldChatGroupJoinedAt, v))
+}
+
+// ChatGroupJoinedAtIsNil applies the IsNil predicate on the "chat_group_joined_at" field.
+func ChatGroupJoinedAtIsNil() predicate.User {
+	return predicate.User(sql.FieldIsNull(FieldChatGroupJoinedAt))
+}
+
+// ChatGroupJoinedAtNotNil applies the NotNil predicate on the "chat_group_joined_at" field.
+func ChatGroupJoinedAtNotNil() predicate.User {
+	return predicate.User(sql.FieldNotNull(FieldChatGroupJoinedAt))
+}
+
+// ChatGroupLeftAtEQ applies the EQ predicate on the "chat_group_left_at" field.
+func ChatGroupLeftAtEQ(v time.Time) predicate.User {
+	return predicate.User(sql.FieldEQ(FieldChatGroupLeftAt, v))
+}
+
+// ChatGroupLeftAtNEQ applies the NEQ predicate on the "chat_group_left_at" field.
+func ChatGroupLeftAtNEQ(v time.Time) predicate.User {
+	return predicate.User(sql.FieldNEQ(FieldChatGroupLeftAt, v))
+}
+
+// ChatGroupLeftAtIn applies the In predicate on the "chat_group_left_at" field.
+func ChatGroupLeftAtIn(vs ...time.Time) predicate.User {
+	return predicate.User(sql.FieldIn(FieldChatGroupLeftAt, vs...))
+}
+
+// ChatGroupLeftAtNotIn applies the NotIn predicate on the "chat_group_left_at" field.
+func ChatGroupLeftAtNotIn(vs ...time.Time) predicate.User {
+	return predicate.User(sql.FieldNotIn(FieldChatGroupLeftAt, vs...))
+}
+
+// ChatGroupLeftAtGT applies the GT predicate on the "chat_group_left_at" field.
+func ChatGroupLeftAtGT(v time.Time) predicate.User {
+	return predicate.User(sql.FieldGT(FieldChatGroupLeftAt, v))
+}
+
+// ChatGroupLeftAtGTE applies the GTE predicate on the "chat_group_left_at" field.
+func ChatGroupLeftAtGTE(v time.Time) predicate.User {
+	return predicate.User(sql.FieldGTE(FieldChatGroupLeftAt, v))
+}
+
+// ChatGroupLeftAtLT applies the LT predicate on the "chat_group_left_at" field.
+func ChatGroupLeftAtLT(v time.Time) predicate.User {
+	return predicate.User(sql.FieldLT(FieldChatGroupLeftAt, v))
+}
+
+// ChatGroupLeftAtLTE applies the LTE predicate on the "chat_group_left_at" field.
+func ChatGroupLeftAtLTE(v time.Time) predicate.User {
+	return predicate.User(sql.FieldLTE(FieldChatGroupLeftAt, v))
+}
+
+// ChatGroupLeftAtIsNil applies the IsNil predicate on the "chat_group_left_at" field.
+func ChatGroupLeftAtIsNil() predicate.User {
+	return predicate.User(sql.FieldIsNull(FieldChatGroupLeftAt))
+}
+
+// ChatGroupLeftAtNotNil applies the NotNil predicate on the "chat_group_left_at" field.
+func ChatGroupLeftAtNotNil() predicate.User {
+	return predicate.User(sql.FieldNotNull(FieldChatGroupLeftAt))
+}
+
+// ChatGroupBoundAtEQ applies the EQ predicate on the "chat_group_bound_at" field.
+func ChatGroupBoundAtEQ(v time.Time) predicate.User {
+	return predicate.User(sql.FieldEQ(FieldChatGroupBoundAt, v))
+}
+
+// ChatGroupBoundAtNEQ applies the NEQ predicate on the "chat_group_bound_at" field.
+func ChatGroupBoundAtNEQ(v time.Time) predicate.User {
+	return predicate.User(sql.FieldNEQ(FieldChatGroupBoundAt, v))
+}
+
+// ChatGroupBoundAtIn applies the In predicate on the "chat_group_bound_at" field.
+func ChatGroupBoundAtIn(vs ...time.Time) predicate.User {
+	return predicate.User(sql.FieldIn(FieldChatGroupBoundAt, vs...))
+}
+
+// ChatGroupBoundAtNotIn applies the NotIn predicate on the "chat_group_bound_at" field.
+func ChatGroupBoundAtNotIn(vs ...time.Time) predicate.User {
+	return predicate.User(sql.FieldNotIn(FieldChatGroupBoundAt, vs...))
+}
+
+// ChatGroupBoundAtGT applies the GT predicate on the "chat_group_bound_at" field.
+func ChatGroupBoundAtGT(v time.Time) predicate.User {
+	return predicate.User(sql.FieldGT(FieldChatGroupBoundAt, v))
+}
+
+// ChatGroupBoundAtGTE applies the GTE predicate on the "chat_group_bound_at" field.
+func ChatGroupBoundAtGTE(v time.Time) predicate.User {
+	return predicate.User(sql.FieldGTE(FieldChatGroupBoundAt, v))
+}
+
+// ChatGroupBoundAtLT applies the LT predicate on the "chat_group_bound_at" field.
+func ChatGroupBoundAtLT(v time.Time) predicate.User {
+	return predicate.User(sql.FieldLT(FieldChatGroupBoundAt, v))
+}
+
+// ChatGroupBoundAtLTE applies the LTE predicate on the "chat_group_bound_at" field.
+func ChatGroupBoundAtLTE(v time.Time) predicate.User {
+	return predicate.User(sql.FieldLTE(FieldChatGroupBoundAt, v))
+}
+
+// ChatGroupBoundAtIsNil applies the IsNil predicate on the "chat_group_bound_at" field.
+func ChatGroupBoundAtIsNil() predicate.User {
+	return predicate.User(sql.FieldIsNull(FieldChatGroupBoundAt))
+}
+
+// ChatGroupBoundAtNotNil applies the NotNil predicate on the "chat_group_bound_at" field.
+func ChatGroupBoundAtNotNil() predicate.User {
+	return predicate.User(sql.FieldNotNull(FieldChatGroupBoundAt))
 }
 
 // NotesEQ applies the EQ predicate on the "notes" field.

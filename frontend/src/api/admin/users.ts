@@ -129,6 +129,10 @@ export async function getById(id: number, includeDeleted = false): Promise<Admin
  * @returns Created user
  */
 export async function create(userData: {
+  chat_group_user_id?: string
+  chat_group_joined_at?: string | null
+  chat_group_left_at?: string | null
+  chat_group_bound_at?: string | null
   email: string
   password: string
   username?: string

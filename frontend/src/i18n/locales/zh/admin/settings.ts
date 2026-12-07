@@ -712,6 +712,8 @@ export default {
           add: '添加端点',
         },
         contactInfo: '客服联系方式',
+        chatGroupId: '群标识',
+        chatGroupIdPlaceholder: '请输入群标识（选填）',
         contactInfoPlaceholder: '例如：QQ: 123456789',
         contactInfoHint: '填写客服联系方式，将展示在兑换页面、个人资料等位置',
         docUrl: '文档链接',

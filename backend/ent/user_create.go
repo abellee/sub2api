@@ -172,6 +172,62 @@ func (_c *UserCreate) SetNillableUsername(v *string) *UserCreate {
 	return _c
 }
 
+// SetChatGroupUserID sets the "chat_group_user_id" field.
+func (_c *UserCreate) SetChatGroupUserID(v string) *UserCreate {
+	_c.mutation.SetChatGroupUserID(v)
+	return _c
+}
+
+// SetNillableChatGroupUserID sets the "chat_group_user_id" field if the given value is not nil.
+func (_c *UserCreate) SetNillableChatGroupUserID(v *string) *UserCreate {
+	if v != nil {
+		_c.SetChatGroupUserID(*v)
+	}
+	return _c
+}
+
+// SetChatGroupJoinedAt sets the "chat_group_joined_at" field.
+func (_c *UserCreate) SetChatGroupJoinedAt(v time.Time) *UserCreate {
+	_c.mutation.SetChatGroupJoinedAt(v)
+	return _c
+}
+
+// SetNillableChatGroupJoinedAt sets the "chat_group_joined_at" field if the given value is not nil.
+func (_c *UserCreate) SetNillableChatGroupJoinedAt(v *time.Time) *UserCreate {
+	if v != nil {
+		_c.SetChatGroupJoinedAt(*v)
+	}
+	return _c
+}
+
+// SetChatGroupLeftAt sets the "chat_group_left_at" field.
+func (_c *UserCreate) SetChatGroupLeftAt(v time.Time) *UserCreate {
+	_c.mutation.SetChatGroupLeftAt(v)
+	return _c
+}
+
+// SetNillableChatGroupLeftAt sets the "chat_group_left_at" field if the given value is not nil.
+func (_c *UserCreate) SetNillableChatGroupLeftAt(v *time.Time) *UserCreate {
+	if v != nil {
+		_c.SetChatGroupLeftAt(*v)
+	}
+	return _c
+}
+
+// SetChatGroupBoundAt sets the "chat_group_bound_at" field.
+func (_c *UserCreate) SetChatGroupBoundAt(v time.Time) *UserCreate {
+	_c.mutation.SetChatGroupBoundAt(v)
+	return _c
+}
+
+// SetNillableChatGroupBoundAt sets the "chat_group_bound_at" field if the given value is not nil.
+func (_c *UserCreate) SetNillableChatGroupBoundAt(v *time.Time) *UserCreate {
+	if v != nil {
+		_c.SetChatGroupBoundAt(*v)
+	}
+	return _c
+}
+
 // SetNotes sets the "notes" field.
 func (_c *UserCreate) SetNotes(v string) *UserCreate {
 	_c.mutation.SetNotes(v)
@@ -638,6 +694,10 @@ func (_c *UserCreate) defaults() error {
 		v := user.DefaultUsername
 		_c.mutation.SetUsername(v)
 	}
+	if _, ok := _c.mutation.ChatGroupUserID(); !ok {
+		v := user.DefaultChatGroupUserID
+		_c.mutation.SetChatGroupUserID(v)
+	}
 	if _, ok := _c.mutation.Notes(); !ok {
 		v := user.DefaultNotes
 		_c.mutation.SetNotes(v)
@@ -732,6 +792,14 @@ func (_c *UserCreate) check() error {
 	if v, ok := _c.mutation.Username(); ok {
 		if err := user.UsernameValidator(v); err != nil {
 			return &ValidationError{Name: "username", err: fmt.Errorf(`ent: validator failed for field "User.username": %w`, err)}
+		}
+	}
+	if _, ok := _c.mutation.ChatGroupUserID(); !ok {
+		return &ValidationError{Name: "chat_group_user_id", err: errors.New(`ent: missing required field "User.chat_group_user_id"`)}
+	}
+	if v, ok := _c.mutation.ChatGroupUserID(); ok {
+		if err := user.ChatGroupUserIDValidator(v); err != nil {
+			return &ValidationError{Name: "chat_group_user_id", err: fmt.Errorf(`ent: validator failed for field "User.chat_group_user_id": %w`, err)}
 		}
 	}
 	if _, ok := _c.mutation.Notes(); !ok {
@@ -836,6 +904,22 @@ func (_c *UserCreate) createSpec() (*User, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.Username(); ok {
 		_spec.SetField(user.FieldUsername, field.TypeString, value)
 		_node.Username = value
+	}
+	if value, ok := _c.mutation.ChatGroupUserID(); ok {
+		_spec.SetField(user.FieldChatGroupUserID, field.TypeString, value)
+		_node.ChatGroupUserID = value
+	}
+	if value, ok := _c.mutation.ChatGroupJoinedAt(); ok {
+		_spec.SetField(user.FieldChatGroupJoinedAt, field.TypeTime, value)
+		_node.ChatGroupJoinedAt = &value
+	}
+	if value, ok := _c.mutation.ChatGroupLeftAt(); ok {
+		_spec.SetField(user.FieldChatGroupLeftAt, field.TypeTime, value)
+		_node.ChatGroupLeftAt = &value
+	}
+	if value, ok := _c.mutation.ChatGroupBoundAt(); ok {
+		_spec.SetField(user.FieldChatGroupBoundAt, field.TypeTime, value)
+		_node.ChatGroupBoundAt = &value
 	}
 	if value, ok := _c.mutation.Notes(); ok {
 		_spec.SetField(user.FieldNotes, field.TypeString, value)
@@ -1301,6 +1385,72 @@ func (u *UserUpsert) UpdateUsername() *UserUpsert {
 	return u
 }
 
+// SetChatGroupUserID sets the "chat_group_user_id" field.
+func (u *UserUpsert) SetChatGroupUserID(v string) *UserUpsert {
+	u.Set(user.FieldChatGroupUserID, v)
+	return u
+}
+
+// UpdateChatGroupUserID sets the "chat_group_user_id" field to the value that was provided on create.
+func (u *UserUpsert) UpdateChatGroupUserID() *UserUpsert {
+	u.SetExcluded(user.FieldChatGroupUserID)
+	return u
+}
+
+// SetChatGroupJoinedAt sets the "chat_group_joined_at" field.
+func (u *UserUpsert) SetChatGroupJoinedAt(v time.Time) *UserUpsert {
+	u.Set(user.FieldChatGroupJoinedAt, v)
+	return u
+}
+
+// UpdateChatGroupJoinedAt sets the "chat_group_joined_at" field to the value that was provided on create.
+func (u *UserUpsert) UpdateChatGroupJoinedAt() *UserUpsert {
+	u.SetExcluded(user.FieldChatGroupJoinedAt)
+	return u
+}
+
+// ClearChatGroupJoinedAt clears the value of the "chat_group_joined_at" field.
+func (u *UserUpsert) ClearChatGroupJoinedAt() *UserUpsert {
+	u.SetNull(user.FieldChatGroupJoinedAt)
+	return u
+}
+
+// SetChatGroupLeftAt sets the "chat_group_left_at" field.
+func (u *UserUpsert) SetChatGroupLeftAt(v time.Time) *UserUpsert {
+	u.Set(user.FieldChatGroupLeftAt, v)
+	return u
+}
+
+// UpdateChatGroupLeftAt sets the "chat_group_left_at" field to the value that was provided on create.
+func (u *UserUpsert) UpdateChatGroupLeftAt() *UserUpsert {
+	u.SetExcluded(user.FieldChatGroupLeftAt)
+	return u
+}
+
+// ClearChatGroupLeftAt clears the value of the "chat_group_left_at" field.
+func (u *UserUpsert) ClearChatGroupLeftAt() *UserUpsert {
+	u.SetNull(user.FieldChatGroupLeftAt)
+	return u
+}
+
+// SetChatGroupBoundAt sets the "chat_group_bound_at" field.
+func (u *UserUpsert) SetChatGroupBoundAt(v time.Time) *UserUpsert {
+	u.Set(user.FieldChatGroupBoundAt, v)
+	return u
+}
+
+// UpdateChatGroupBoundAt sets the "chat_group_bound_at" field to the value that was provided on create.
+func (u *UserUpsert) UpdateChatGroupBoundAt() *UserUpsert {
+	u.SetExcluded(user.FieldChatGroupBoundAt)
+	return u
+}
+
+// ClearChatGroupBoundAt clears the value of the "chat_group_bound_at" field.
+func (u *UserUpsert) ClearChatGroupBoundAt() *UserUpsert {
+	u.SetNull(user.FieldChatGroupBoundAt)
+	return u
+}
+
 // SetNotes sets the "notes" field.
 func (u *UserUpsert) SetNotes(v string) *UserUpsert {
 	u.Set(user.FieldNotes, v)
@@ -1727,6 +1877,83 @@ func (u *UserUpsertOne) SetUsername(v string) *UserUpsertOne {
 func (u *UserUpsertOne) UpdateUsername() *UserUpsertOne {
 	return u.Update(func(s *UserUpsert) {
 		s.UpdateUsername()
+	})
+}
+
+// SetChatGroupUserID sets the "chat_group_user_id" field.
+func (u *UserUpsertOne) SetChatGroupUserID(v string) *UserUpsertOne {
+	return u.Update(func(s *UserUpsert) {
+		s.SetChatGroupUserID(v)
+	})
+}
+
+// UpdateChatGroupUserID sets the "chat_group_user_id" field to the value that was provided on create.
+func (u *UserUpsertOne) UpdateChatGroupUserID() *UserUpsertOne {
+	return u.Update(func(s *UserUpsert) {
+		s.UpdateChatGroupUserID()
+	})
+}
+
+// SetChatGroupJoinedAt sets the "chat_group_joined_at" field.
+func (u *UserUpsertOne) SetChatGroupJoinedAt(v time.Time) *UserUpsertOne {
+	return u.Update(func(s *UserUpsert) {
+		s.SetChatGroupJoinedAt(v)
+	})
+}
+
+// UpdateChatGroupJoinedAt sets the "chat_group_joined_at" field to the value that was provided on create.
+func (u *UserUpsertOne) UpdateChatGroupJoinedAt() *UserUpsertOne {
+	return u.Update(func(s *UserUpsert) {
+		s.UpdateChatGroupJoinedAt()
+	})
+}
+
+// ClearChatGroupJoinedAt clears the value of the "chat_group_joined_at" field.
+func (u *UserUpsertOne) ClearChatGroupJoinedAt() *UserUpsertOne {
+	return u.Update(func(s *UserUpsert) {
+		s.ClearChatGroupJoinedAt()
+	})
+}
+
+// SetChatGroupLeftAt sets the "chat_group_left_at" field.
+func (u *UserUpsertOne) SetChatGroupLeftAt(v time.Time) *UserUpsertOne {
+	return u.Update(func(s *UserUpsert) {
+		s.SetChatGroupLeftAt(v)
+	})
+}
+
+// UpdateChatGroupLeftAt sets the "chat_group_left_at" field to the value that was provided on create.
+func (u *UserUpsertOne) UpdateChatGroupLeftAt() *UserUpsertOne {
+	return u.Update(func(s *UserUpsert) {
+		s.UpdateChatGroupLeftAt()
+	})
+}
+
+// ClearChatGroupLeftAt clears the value of the "chat_group_left_at" field.
+func (u *UserUpsertOne) ClearChatGroupLeftAt() *UserUpsertOne {
+	return u.Update(func(s *UserUpsert) {
+		s.ClearChatGroupLeftAt()
+	})
+}
+
+// SetChatGroupBoundAt sets the "chat_group_bound_at" field.
+func (u *UserUpsertOne) SetChatGroupBoundAt(v time.Time) *UserUpsertOne {
+	return u.Update(func(s *UserUpsert) {
+		s.SetChatGroupBoundAt(v)
+	})
+}
+
+// UpdateChatGroupBoundAt sets the "chat_group_bound_at" field to the value that was provided on create.
+func (u *UserUpsertOne) UpdateChatGroupBoundAt() *UserUpsertOne {
+	return u.Update(func(s *UserUpsert) {
+		s.UpdateChatGroupBoundAt()
+	})
+}
+
+// ClearChatGroupBoundAt clears the value of the "chat_group_bound_at" field.
+func (u *UserUpsertOne) ClearChatGroupBoundAt() *UserUpsertOne {
+	return u.Update(func(s *UserUpsert) {
+		s.ClearChatGroupBoundAt()
 	})
 }
 
@@ -2358,6 +2585,83 @@ func (u *UserUpsertBulk) SetUsername(v string) *UserUpsertBulk {
 func (u *UserUpsertBulk) UpdateUsername() *UserUpsertBulk {
 	return u.Update(func(s *UserUpsert) {
 		s.UpdateUsername()
+	})
+}
+
+// SetChatGroupUserID sets the "chat_group_user_id" field.
+func (u *UserUpsertBulk) SetChatGroupUserID(v string) *UserUpsertBulk {
+	return u.Update(func(s *UserUpsert) {
+		s.SetChatGroupUserID(v)
+	})
+}
+
+// UpdateChatGroupUserID sets the "chat_group_user_id" field to the value that was provided on create.
+func (u *UserUpsertBulk) UpdateChatGroupUserID() *UserUpsertBulk {
+	return u.Update(func(s *UserUpsert) {
+		s.UpdateChatGroupUserID()
+	})
+}
+
+// SetChatGroupJoinedAt sets the "chat_group_joined_at" field.
+func (u *UserUpsertBulk) SetChatGroupJoinedAt(v time.Time) *UserUpsertBulk {
+	return u.Update(func(s *UserUpsert) {
+		s.SetChatGroupJoinedAt(v)
+	})
+}
+
+// UpdateChatGroupJoinedAt sets the "chat_group_joined_at" field to the value that was provided on create.
+func (u *UserUpsertBulk) UpdateChatGroupJoinedAt() *UserUpsertBulk {
+	return u.Update(func(s *UserUpsert) {
+		s.UpdateChatGroupJoinedAt()
+	})
+}
+
+// ClearChatGroupJoinedAt clears the value of the "chat_group_joined_at" field.
+func (u *UserUpsertBulk) ClearChatGroupJoinedAt() *UserUpsertBulk {
+	return u.Update(func(s *UserUpsert) {
+		s.ClearChatGroupJoinedAt()
+	})
+}
+
+// SetChatGroupLeftAt sets the "chat_group_left_at" field.
+func (u *UserUpsertBulk) SetChatGroupLeftAt(v time.Time) *UserUpsertBulk {
+	return u.Update(func(s *UserUpsert) {
+		s.SetChatGroupLeftAt(v)
+	})
+}
+
+// UpdateChatGroupLeftAt sets the "chat_group_left_at" field to the value that was provided on create.
+func (u *UserUpsertBulk) UpdateChatGroupLeftAt() *UserUpsertBulk {
+	return u.Update(func(s *UserUpsert) {
+		s.UpdateChatGroupLeftAt()
+	})
+}
+
+// ClearChatGroupLeftAt clears the value of the "chat_group_left_at" field.
+func (u *UserUpsertBulk) ClearChatGroupLeftAt() *UserUpsertBulk {
+	return u.Update(func(s *UserUpsert) {
+		s.ClearChatGroupLeftAt()
+	})
+}
+
+// SetChatGroupBoundAt sets the "chat_group_bound_at" field.
+func (u *UserUpsertBulk) SetChatGroupBoundAt(v time.Time) *UserUpsertBulk {
+	return u.Update(func(s *UserUpsert) {
+		s.SetChatGroupBoundAt(v)
+	})
+}
+
+// UpdateChatGroupBoundAt sets the "chat_group_bound_at" field to the value that was provided on create.
+func (u *UserUpsertBulk) UpdateChatGroupBoundAt() *UserUpsertBulk {
+	return u.Update(func(s *UserUpsert) {
+		s.UpdateChatGroupBoundAt()
+	})
+}
+
+// ClearChatGroupBoundAt clears the value of the "chat_group_bound_at" field.
+func (u *UserUpsertBulk) ClearChatGroupBoundAt() *UserUpsertBulk {
+	return u.Update(func(s *UserUpsert) {
+		s.ClearChatGroupBoundAt()
 	})
 }
 

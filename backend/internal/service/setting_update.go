@@ -342,6 +342,11 @@ func (s *SettingService) buildSystemSettingsUpdates(ctx context.Context, setting
 	updates[SettingKeySiteSubtitle] = settings.SiteSubtitle
 	updates[SettingKeyAPIBaseURL] = settings.APIBaseURL
 	updates[SettingKeyContactInfo] = settings.ContactInfo
+	chatGroupID := strings.TrimSpace(settings.ChatGroupID)
+	if len(chatGroupID) > 255 {
+		return nil, infraerrors.BadRequest("CHAT_GROUP_ID_TOO_LONG", "群标识不能超过 255 字节")
+	}
+	updates[SettingKeyChatGroupID] = chatGroupID
 	updates[SettingKeyDocURL] = settings.DocURL
 	updates[SettingKeyHomeContent] = settings.HomeContent
 	updates[SettingKeyCompactHomeEnabled] = strconv.FormatBool(settings.CompactHomeEnabled)

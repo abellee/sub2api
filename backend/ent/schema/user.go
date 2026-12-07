@@ -63,6 +63,10 @@ func (User) Fields() []ent.Field {
 			MaxLen(100).
 			Default(""),
 		// wechat field migrated to user_attribute_values (see migration 019)
+		field.String("chat_group_user_id").MaxLen(255).Default(""),
+		field.Time("chat_group_joined_at").Optional().Nillable().SchemaType(map[string]string{dialect.Postgres: "timestamptz"}),
+		field.Time("chat_group_left_at").Optional().Nillable().SchemaType(map[string]string{dialect.Postgres: "timestamptz"}),
+		field.Time("chat_group_bound_at").Optional().Nillable().SchemaType(map[string]string{dialect.Postgres: "timestamptz"}),
 		field.String("notes").
 			SchemaType(map[string]string{dialect.Postgres: "text"}).
 			Default(""),

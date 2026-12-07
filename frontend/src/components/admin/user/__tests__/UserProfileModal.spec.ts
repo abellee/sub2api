@@ -1,0 +1,46 @@
+import { beforeEach, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import UserProfileModal from '../UserProfileModal.vue'
+import type { AdminUser } from '@/types'
+const api = vi.hoisted(() => ({ getById: vi.fn(), update: vi.fn(), showSuccess: vi.fn() }))
+vi.mock('@/api/admin', () => ({ adminAPI: { users: api } }))
+vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showSuccess: api.showSuccess }) }))
+vi.mock('vue-i18n', async original => ({ ...await original<typeof import('vue-i18n')>(), useI18n: () => ({ t: (key: string) => key }) }))
+const user = { id: 2, email: 'group@example.test', username: 'Group user', role: 'user', status: 'active', balance: 1, concurrency: 2, notes: 'note', created_at: '2026-12-08T01:02:03Z', chat_group_user_id: '001234567890123456789', chat_group_joined_at: '2026-12-08T01:03:03Z', chat_group_left_at: '2026-12-08T01:04:03Z', chat_group_bound_at: '2026-12-08T01:05:03Z' } as AdminUser
+const render = () => mount(UserProfileModal, { props: { user }, global: { stubs: { BaseDialog: { props: ['show'], template: '<div><slot /></div>' } } } })
+beforeEach(() => { vi.resetAllMocks(); api.getById.mockResolvedValue(user); api.update.mockResolvedValue({ ...user, chat_group_left_at: null }) })
+it('loads profile information and clears only the leave timestamp', async () => {
+  const wrapper = render(); await flushPromises()
+  expect(api.getById).toHaveBeenCalledWith(2)
+  expect(wrapper.get('[data-test="profile-chat_group_user_id"]').text()).toContain('001234567890123456789')
+  expect(wrapper.get('[data-test="profile-chat_group_joined_at"]').text()).toContain('2026')
+  expect(wrapper.get('[data-test="profile-chat_group_bound_at"]').text()).toContain('2026')
+  await wrapper.get('[data-test="clear-chat-group-left-at"]').trigger('click'); await flushPromises()
+  expect(api.update).toHaveBeenCalledTimes(1)
+  expect(api.update).toHaveBeenCalledWith(2, { chat_group_left_at: null })
+  expect(wrapper.get('[data-test="clear-chat-group-left-at"]').attributes('disabled')).toBeDefined()
+  expect(wrapper.get('[data-test="profile-chat_group_joined_at"]').text()).toContain('2026')
+  expect(wrapper.emitted('updated')).toHaveLength(1)
+  wrapper.unmount()
+})
+it('keeps the timestamp after a failed clear and supports retry', async () => {
+  api.update.mockRejectedValueOnce(new Error('offline'))
+  const wrapper = render(); await flushPromises()
+  await wrapper.get('[data-test="clear-chat-group-left-at"]').trigger('click'); await flushPromises()
+  expect(wrapper.get('[role="alert"]').text()).toContain('clearLeftAtFailed')
+  expect(wrapper.get('[data-test="profile-chat_group_left_at"]').text()).toContain('2026')
+  expect(wrapper.get('[data-test="clear-chat-group-left-at"]').attributes('disabled')).toBeUndefined()
+  await wrapper.get('[data-test="clear-chat-group-left-at"]').trigger('click'); await flushPromises()
+  expect(api.update).toHaveBeenCalledTimes(2)
+  wrapper.unmount()
+})
+it('disables clear when loading failed or no leave timestamp exists', async () => {
+  api.getById.mockRejectedValueOnce(new Error('offline'))
+  const wrapper = render(); await flushPromises()
+  expect(wrapper.get('[data-test="clear-chat-group-left-at"]').attributes('disabled')).toBeDefined()
+  api.getById.mockResolvedValue({ ...user, chat_group_left_at: null })
+  await wrapper.get('.btn-secondary').trigger('click'); await flushPromises()
+  expect(wrapper.get('[data-test="clear-chat-group-left-at"]').attributes('disabled')).toBeDefined()
+  expect(api.update).not.toHaveBeenCalled()
+  wrapper.unmount()
+})

@@ -166,6 +166,11 @@ func ValidateSimpleModeGroupOperation(cfg *config.Config, operation AdminGroupOp
 
 // CreateUserInput represents input for creating a new user via admin operations.
 type CreateUserInput struct {
+	ChatGroupUserID   string
+	ChatGroupJoinedAt *time.Time
+	ChatGroupLeftAt   *time.Time
+	ChatGroupBoundAt  *time.Time
+
 	Email                string
 	Password             string
 	Username             string
@@ -181,6 +186,11 @@ type CreateUserInput struct {
 }
 
 type UpdateUserInput struct {
+	ChatGroupUserID   *string
+	ChatGroupJoinedAt NullableTimeUpdate
+	ChatGroupLeftAt   NullableTimeUpdate
+	ChatGroupBoundAt  NullableTimeUpdate
+
 	Email         string
 	Password      string
 	Username      *string

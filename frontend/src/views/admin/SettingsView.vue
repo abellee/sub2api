@@ -6631,6 +6631,11 @@
                 </button>
               </div>
 
+              <div>
+                <label for="site-chat-group-id" class="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('admin.settings.site.chatGroupId') }}</label>
+                <input id="site-chat-group-id" v-model="form.chat_group_id" type="text" maxlength="255" class="input" :placeholder="t('admin.settings.site.chatGroupIdPlaceholder')" />
+              </div>
+
               <!-- Contact Info -->
               <div>
                 <label
@@ -9847,6 +9852,7 @@ const form = reactive<SettingsForm>({
   site_subtitle: "Subscription to API Conversion Platform",
   api_base_url: "",
   contact_info: "",
+  chat_group_id: "",
   doc_url: "",
   home_content: "",
   compact_home_enabled: false,
@@ -11561,6 +11567,7 @@ async function saveSettings() {
       site_subtitle: form.site_subtitle,
       api_base_url: form.api_base_url,
       contact_info: form.contact_info,
+      chat_group_id: form.chat_group_id,
       doc_url: form.doc_url,
       home_content: form.home_content,
       compact_home_enabled: form.compact_home_enabled,

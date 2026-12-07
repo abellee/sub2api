@@ -199,6 +199,80 @@ func (_u *UserUpdate) SetNillableUsername(v *string) *UserUpdate {
 	return _u
 }
 
+// SetChatGroupUserID sets the "chat_group_user_id" field.
+func (_u *UserUpdate) SetChatGroupUserID(v string) *UserUpdate {
+	_u.mutation.SetChatGroupUserID(v)
+	return _u
+}
+
+// SetNillableChatGroupUserID sets the "chat_group_user_id" field if the given value is not nil.
+func (_u *UserUpdate) SetNillableChatGroupUserID(v *string) *UserUpdate {
+	if v != nil {
+		_u.SetChatGroupUserID(*v)
+	}
+	return _u
+}
+
+// SetChatGroupJoinedAt sets the "chat_group_joined_at" field.
+func (_u *UserUpdate) SetChatGroupJoinedAt(v time.Time) *UserUpdate {
+	_u.mutation.SetChatGroupJoinedAt(v)
+	return _u
+}
+
+// SetNillableChatGroupJoinedAt sets the "chat_group_joined_at" field if the given value is not nil.
+func (_u *UserUpdate) SetNillableChatGroupJoinedAt(v *time.Time) *UserUpdate {
+	if v != nil {
+		_u.SetChatGroupJoinedAt(*v)
+	}
+	return _u
+}
+
+// ClearChatGroupJoinedAt clears the value of the "chat_group_joined_at" field.
+func (_u *UserUpdate) ClearChatGroupJoinedAt() *UserUpdate {
+	_u.mutation.ClearChatGroupJoinedAt()
+	return _u
+}
+
+// SetChatGroupLeftAt sets the "chat_group_left_at" field.
+func (_u *UserUpdate) SetChatGroupLeftAt(v time.Time) *UserUpdate {
+	_u.mutation.SetChatGroupLeftAt(v)
+	return _u
+}
+
+// SetNillableChatGroupLeftAt sets the "chat_group_left_at" field if the given value is not nil.
+func (_u *UserUpdate) SetNillableChatGroupLeftAt(v *time.Time) *UserUpdate {
+	if v != nil {
+		_u.SetChatGroupLeftAt(*v)
+	}
+	return _u
+}
+
+// ClearChatGroupLeftAt clears the value of the "chat_group_left_at" field.
+func (_u *UserUpdate) ClearChatGroupLeftAt() *UserUpdate {
+	_u.mutation.ClearChatGroupLeftAt()
+	return _u
+}
+
+// SetChatGroupBoundAt sets the "chat_group_bound_at" field.
+func (_u *UserUpdate) SetChatGroupBoundAt(v time.Time) *UserUpdate {
+	_u.mutation.SetChatGroupBoundAt(v)
+	return _u
+}
+
+// SetNillableChatGroupBoundAt sets the "chat_group_bound_at" field if the given value is not nil.
+func (_u *UserUpdate) SetNillableChatGroupBoundAt(v *time.Time) *UserUpdate {
+	if v != nil {
+		_u.SetChatGroupBoundAt(*v)
+	}
+	return _u
+}
+
+// ClearChatGroupBoundAt clears the value of the "chat_group_bound_at" field.
+func (_u *UserUpdate) ClearChatGroupBoundAt() *UserUpdate {
+	_u.mutation.ClearChatGroupBoundAt()
+	return _u
+}
+
 // SetNotes sets the "notes" field.
 func (_u *UserUpdate) SetNotes(v string) *UserUpdate {
 	_u.mutation.SetNotes(v)
@@ -988,6 +1062,11 @@ func (_u *UserUpdate) check() error {
 			return &ValidationError{Name: "username", err: fmt.Errorf(`ent: validator failed for field "User.username": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.ChatGroupUserID(); ok {
+		if err := user.ChatGroupUserIDValidator(v); err != nil {
+			return &ValidationError{Name: "chat_group_user_id", err: fmt.Errorf(`ent: validator failed for field "User.chat_group_user_id": %w`, err)}
+		}
+	}
 	if v, ok := _u.mutation.SignupSource(); ok {
 		if err := user.SignupSourceValidator(v); err != nil {
 			return &ValidationError{Name: "signup_source", err: fmt.Errorf(`ent: validator failed for field "User.signup_source": %w`, err)}
@@ -1049,6 +1128,27 @@ func (_u *UserUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.Username(); ok {
 		_spec.SetField(user.FieldUsername, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.ChatGroupUserID(); ok {
+		_spec.SetField(user.FieldChatGroupUserID, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.ChatGroupJoinedAt(); ok {
+		_spec.SetField(user.FieldChatGroupJoinedAt, field.TypeTime, value)
+	}
+	if _u.mutation.ChatGroupJoinedAtCleared() {
+		_spec.ClearField(user.FieldChatGroupJoinedAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.ChatGroupLeftAt(); ok {
+		_spec.SetField(user.FieldChatGroupLeftAt, field.TypeTime, value)
+	}
+	if _u.mutation.ChatGroupLeftAtCleared() {
+		_spec.ClearField(user.FieldChatGroupLeftAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.ChatGroupBoundAt(); ok {
+		_spec.SetField(user.FieldChatGroupBoundAt, field.TypeTime, value)
+	}
+	if _u.mutation.ChatGroupBoundAtCleared() {
+		_spec.ClearField(user.FieldChatGroupBoundAt, field.TypeTime)
 	}
 	if value, ok := _u.mutation.Notes(); ok {
 		_spec.SetField(user.FieldNotes, field.TypeString, value)
@@ -1892,6 +1992,80 @@ func (_u *UserUpdateOne) SetNillableUsername(v *string) *UserUpdateOne {
 	return _u
 }
 
+// SetChatGroupUserID sets the "chat_group_user_id" field.
+func (_u *UserUpdateOne) SetChatGroupUserID(v string) *UserUpdateOne {
+	_u.mutation.SetChatGroupUserID(v)
+	return _u
+}
+
+// SetNillableChatGroupUserID sets the "chat_group_user_id" field if the given value is not nil.
+func (_u *UserUpdateOne) SetNillableChatGroupUserID(v *string) *UserUpdateOne {
+	if v != nil {
+		_u.SetChatGroupUserID(*v)
+	}
+	return _u
+}
+
+// SetChatGroupJoinedAt sets the "chat_group_joined_at" field.
+func (_u *UserUpdateOne) SetChatGroupJoinedAt(v time.Time) *UserUpdateOne {
+	_u.mutation.SetChatGroupJoinedAt(v)
+	return _u
+}
+
+// SetNillableChatGroupJoinedAt sets the "chat_group_joined_at" field if the given value is not nil.
+func (_u *UserUpdateOne) SetNillableChatGroupJoinedAt(v *time.Time) *UserUpdateOne {
+	if v != nil {
+		_u.SetChatGroupJoinedAt(*v)
+	}
+	return _u
+}
+
+// ClearChatGroupJoinedAt clears the value of the "chat_group_joined_at" field.
+func (_u *UserUpdateOne) ClearChatGroupJoinedAt() *UserUpdateOne {
+	_u.mutation.ClearChatGroupJoinedAt()
+	return _u
+}
+
+// SetChatGroupLeftAt sets the "chat_group_left_at" field.
+func (_u *UserUpdateOne) SetChatGroupLeftAt(v time.Time) *UserUpdateOne {
+	_u.mutation.SetChatGroupLeftAt(v)
+	return _u
+}
+
+// SetNillableChatGroupLeftAt sets the "chat_group_left_at" field if the given value is not nil.
+func (_u *UserUpdateOne) SetNillableChatGroupLeftAt(v *time.Time) *UserUpdateOne {
+	if v != nil {
+		_u.SetChatGroupLeftAt(*v)
+	}
+	return _u
+}
+
+// ClearChatGroupLeftAt clears the value of the "chat_group_left_at" field.
+func (_u *UserUpdateOne) ClearChatGroupLeftAt() *UserUpdateOne {
+	_u.mutation.ClearChatGroupLeftAt()
+	return _u
+}
+
+// SetChatGroupBoundAt sets the "chat_group_bound_at" field.
+func (_u *UserUpdateOne) SetChatGroupBoundAt(v time.Time) *UserUpdateOne {
+	_u.mutation.SetChatGroupBoundAt(v)
+	return _u
+}
+
+// SetNillableChatGroupBoundAt sets the "chat_group_bound_at" field if the given value is not nil.
+func (_u *UserUpdateOne) SetNillableChatGroupBoundAt(v *time.Time) *UserUpdateOne {
+	if v != nil {
+		_u.SetChatGroupBoundAt(*v)
+	}
+	return _u
+}
+
+// ClearChatGroupBoundAt clears the value of the "chat_group_bound_at" field.
+func (_u *UserUpdateOne) ClearChatGroupBoundAt() *UserUpdateOne {
+	_u.mutation.ClearChatGroupBoundAt()
+	return _u
+}
+
 // SetNotes sets the "notes" field.
 func (_u *UserUpdateOne) SetNotes(v string) *UserUpdateOne {
 	_u.mutation.SetNotes(v)
@@ -2694,6 +2868,11 @@ func (_u *UserUpdateOne) check() error {
 			return &ValidationError{Name: "username", err: fmt.Errorf(`ent: validator failed for field "User.username": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.ChatGroupUserID(); ok {
+		if err := user.ChatGroupUserIDValidator(v); err != nil {
+			return &ValidationError{Name: "chat_group_user_id", err: fmt.Errorf(`ent: validator failed for field "User.chat_group_user_id": %w`, err)}
+		}
+	}
 	if v, ok := _u.mutation.SignupSource(); ok {
 		if err := user.SignupSourceValidator(v); err != nil {
 			return &ValidationError{Name: "signup_source", err: fmt.Errorf(`ent: validator failed for field "User.signup_source": %w`, err)}
@@ -2772,6 +2951,27 @@ func (_u *UserUpdateOne) sqlSave(ctx context.Context) (_node *User, err error) {
 	}
 	if value, ok := _u.mutation.Username(); ok {
 		_spec.SetField(user.FieldUsername, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.ChatGroupUserID(); ok {
+		_spec.SetField(user.FieldChatGroupUserID, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.ChatGroupJoinedAt(); ok {
+		_spec.SetField(user.FieldChatGroupJoinedAt, field.TypeTime, value)
+	}
+	if _u.mutation.ChatGroupJoinedAtCleared() {
+		_spec.ClearField(user.FieldChatGroupJoinedAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.ChatGroupLeftAt(); ok {
+		_spec.SetField(user.FieldChatGroupLeftAt, field.TypeTime, value)
+	}
+	if _u.mutation.ChatGroupLeftAtCleared() {
+		_spec.ClearField(user.FieldChatGroupLeftAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.ChatGroupBoundAt(); ok {
+		_spec.SetField(user.FieldChatGroupBoundAt, field.TypeTime, value)
+	}
+	if _u.mutation.ChatGroupBoundAtCleared() {
+		_spec.ClearField(user.FieldChatGroupBoundAt, field.TypeTime)
 	}
 	if value, ok := _u.mutation.Notes(); ok {
 		_spec.SetField(user.FieldNotes, field.TypeString, value)

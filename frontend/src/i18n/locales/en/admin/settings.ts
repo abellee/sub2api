@@ -720,6 +720,8 @@ export default {
           add: 'Add Endpoint',
         },
         contactInfo: 'Contact Info',
+        chatGroupId: 'Chat group identifier',
+        chatGroupIdPlaceholder: 'Enter a chat group identifier (optional)',
         contactInfoPlaceholder: 'e.g., QQ: 123456789',
         contactInfoHint: 'Customer support contact info, displayed on redeem page, profile, etc.',
         docUrl: 'Documentation URL',

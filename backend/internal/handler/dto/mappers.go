@@ -69,6 +69,10 @@ func UserFromServiceAdmin(u *service.User) *AdminUser {
 		return nil
 	}
 	return &AdminUser{
+		ChatGroupUserID:      u.ChatGroupUserID,
+		ChatGroupJoinedAt:    u.ChatGroupJoinedAt,
+		ChatGroupLeftAt:      u.ChatGroupLeftAt,
+		ChatGroupBoundAt:     u.ChatGroupBoundAt,
 		User:                 *base,
 		Notes:                u.Notes,
 		LastUsedAt:           u.LastUsedAt,

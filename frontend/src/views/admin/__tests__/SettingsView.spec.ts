@@ -725,6 +725,19 @@ describe("admin SettingsView payment visible method controls", () => {
     adminSettingsFetch.mockResolvedValue(undefined);
   });
 
+  it("loads and saves a group identifier as text, including an explicit clear", async () => {
+    getSettings.mockResolvedValue({ ...baseSettingsResponse, chat_group_id: "001234567890123456789" });
+    const wrapper = mountView(); await flushPromises();
+    expect(wrapper.get<HTMLInputElement>('#site-chat-group-id').element.value).toBe('001234567890123456789');
+    await wrapper.get('#site-chat-group-id').setValue('00123');
+    await wrapper.find('form').trigger('submit.prevent'); await flushPromises();
+    expect(updateSettings).toHaveBeenLastCalledWith(expect.objectContaining({ chat_group_id: '00123' }));
+    await wrapper.get('#site-chat-group-id').setValue('');
+    await wrapper.find('form').trigger('submit.prevent'); await flushPromises();
+    expect(updateSettings).toHaveBeenLastCalledWith(expect.objectContaining({ chat_group_id: '' }));
+    wrapper.unmount();
+  });
+
   it("loads and saves the open button visibility for each custom menu", async () => {
     const menuItems = [
       { id: "docs", label: "Docs", url: "https://example.com/docs", icon_svg: "", visibility: "user", sort_order: 0 },

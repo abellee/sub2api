@@ -37,6 +37,14 @@ const (
 	FieldStatus = "status"
 	// FieldUsername holds the string denoting the username field in the database.
 	FieldUsername = "username"
+	// FieldChatGroupUserID holds the string denoting the chat_group_user_id field in the database.
+	FieldChatGroupUserID = "chat_group_user_id"
+	// FieldChatGroupJoinedAt holds the string denoting the chat_group_joined_at field in the database.
+	FieldChatGroupJoinedAt = "chat_group_joined_at"
+	// FieldChatGroupLeftAt holds the string denoting the chat_group_left_at field in the database.
+	FieldChatGroupLeftAt = "chat_group_left_at"
+	// FieldChatGroupBoundAt holds the string denoting the chat_group_bound_at field in the database.
+	FieldChatGroupBoundAt = "chat_group_bound_at"
 	// FieldNotes holds the string denoting the notes field in the database.
 	FieldNotes = "notes"
 	// FieldTotpSecretEncrypted holds the string denoting the totp_secret_encrypted field in the database.
@@ -207,6 +215,10 @@ var Columns = []string{
 	FieldConcurrency,
 	FieldStatus,
 	FieldUsername,
+	FieldChatGroupUserID,
+	FieldChatGroupJoinedAt,
+	FieldChatGroupLeftAt,
+	FieldChatGroupBoundAt,
 	FieldNotes,
 	FieldTotpSecretEncrypted,
 	FieldTotpEnabled,
@@ -275,6 +287,10 @@ var (
 	DefaultUsername string
 	// UsernameValidator is a validator for the "username" field. It is called by the builders before save.
 	UsernameValidator func(string) error
+	// DefaultChatGroupUserID holds the default value on creation for the "chat_group_user_id" field.
+	DefaultChatGroupUserID string
+	// ChatGroupUserIDValidator is a validator for the "chat_group_user_id" field. It is called by the builders before save.
+	ChatGroupUserIDValidator func(string) error
 	// DefaultNotes holds the default value on creation for the "notes" field.
 	DefaultNotes string
 	// DefaultTotpEnabled holds the default value on creation for the "totp_enabled" field.
@@ -358,6 +374,26 @@ func ByStatus(opts ...sql.OrderTermOption) OrderOption {
 // ByUsername orders the results by the username field.
 func ByUsername(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldUsername, opts...).ToFunc()
+}
+
+// ByChatGroupUserID orders the results by the chat_group_user_id field.
+func ByChatGroupUserID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldChatGroupUserID, opts...).ToFunc()
+}
+
+// ByChatGroupJoinedAt orders the results by the chat_group_joined_at field.
+func ByChatGroupJoinedAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldChatGroupJoinedAt, opts...).ToFunc()
+}
+
+// ByChatGroupLeftAt orders the results by the chat_group_left_at field.
+func ByChatGroupLeftAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldChatGroupLeftAt, opts...).ToFunc()
+}
+
+// ByChatGroupBoundAt orders the results by the chat_group_bound_at field.
+func ByChatGroupBoundAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldChatGroupBoundAt, opts...).ToFunc()
 }
 
 // ByNotes orders the results by the notes field.
