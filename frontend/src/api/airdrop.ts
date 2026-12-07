@@ -22,10 +22,11 @@ export interface AirdropConfig {
   notify_start: ('browser' | 'group')[]; notify_end: ('browser' | 'group')[]; prizes: AirdropPrize[]
 }
 export interface AirdropStockSummary { total: number | null; remaining: number | null; awarded: number; searches?: number; prizes?: (AirdropPrize & { remaining_stock: number })[] }
+export interface AirdropPoolPrize { item_id: number; name: string; quantity: number; total_quantity: number | null; remaining_quantity: number | null }
 export interface AdminAirdrop extends AirdropConfig { stock_summary?: AirdropStockSummary; status?: 'pending' | 'active' | 'ended' | 'disabled' | 'exhausted' }
-export interface AirdropRun { max_searches_per_user?: number; allow_extra_search?: boolean; draw_count?: number; entry_count?: number; next_entry_cost?: AirdropEntryCost; search_blocked_reason?: string; id: number; name: string; description?: string; participant_count?: number; effect?: string; lid_image_asset?: string; starts_at: string; ends_at: string; entered_at?: string; minimized?: boolean }
+export interface AirdropRun { wins?: number; max_wins_per_user?: number; prize_pool?: AirdropPoolPrize[]; max_searches_per_user?: number; allow_extra_search?: boolean; draw_count?: number; entry_count?: number; next_entry_cost?: AirdropEntryCost; search_blocked_reason?: string; id: number; name: string; description?: string; participant_count?: number; effect?: string; lid_image_asset?: string; starts_at: string; ends_at: string; entered_at?: string; minimized?: boolean }
 export interface AirdropState { airdrops: AirdropRun[]; server_time: string }
-export interface AirdropClaim { max_searches_per_user?: number; allow_extra_search?: boolean; draw_count?: number; next_entry_cost?: AirdropEntryCost; search_blocked_reason?: string; run_id: number; won: boolean; item_id?: number; item?: ItemGrant; name?: string; quantity?: number; grant_id?: number; attempt_id?: string }
+export interface AirdropClaim { wins?: number; max_wins_per_user?: number; max_searches_per_user?: number; allow_extra_search?: boolean; draw_count?: number; next_entry_cost?: AirdropEntryCost; search_blocked_reason?: string; run_id: number; won: boolean; item_id?: number; item?: ItemGrant; name?: string; quantity?: number; grant_id?: number; attempt_id?: string }
 export function canSearchAirdrop(run: Pick<AirdropRun, 'max_searches_per_user' | 'allow_extra_search' | 'draw_count'>): boolean {
   return !run.max_searches_per_user || (run.draw_count || 0) < run.max_searches_per_user || !!run.allow_extra_search
 }

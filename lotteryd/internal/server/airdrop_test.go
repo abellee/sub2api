@@ -77,6 +77,14 @@ func TestAirdropRoutesAuthorizeConfigurationAndUseServerExpiry(t *testing.T) {
 	e.app.Cfg.DisableSettlement = false
 	list = mustJSON(t, e.req(t, "GET", "/v1/airdrops", user, nil))
 	require.Len(t, list["airdrops"], 1)
+	run := list["airdrops"].([]any)[0].(map[string]any)
+	require.EqualValues(t, 1, run["wins"])
+	require.EqualValues(t, 1, run["max_wins_per_user"])
+	pool := run["prize_pool"].([]any)[0].(map[string]any)
+	require.Equal(t, "Item", pool["name"])
+	require.Nil(t, pool["remaining_quantity"])
+	require.NotContains(t, pool, "probability")
+	require.NotContains(t, run, "config")
 }
 
 func TestAirdropEntryIsFreeAndSuccessfulOpeningChargesOnce(t *testing.T) {

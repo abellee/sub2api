@@ -9,6 +9,46 @@ import (
 	"lotteryd/internal/lottery"
 )
 
+type AirdropPoolPrize struct {
+	ItemID            int64  `json:"item_id"`
+	Name              string `json:"name"`
+	Quantity          int    `json:"quantity"`
+	TotalQuantity     *int64 `json:"total_quantity"`
+	RemainingQuantity *int64 `json:"remaining_quantity"`
+}
+
+// Return only the current run's public prize information, without its rules or recipients.
+func (s *Store) airdropPrizePool(ctx context.Context, runID int64, c lottery.AirdropConfig) ([]AirdropPoolPrize, error) {
+	used := map[int]int64{}
+	rows, err := s.db.QueryContext(ctx, `SELECT (result->>'prize_index')::int,count(*) FROM airdrop_claims WHERE run_id=$1 AND (result->>'won')::boolean AND result ? 'prize_index' GROUP BY 1`, runID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var index int
+		var count int64
+		if err := rows.Scan(&index, &count); err != nil {
+			return nil, err
+		}
+		used[index] = count
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	pool := make([]AirdropPoolPrize, 0, len(c.Prizes))
+	for i, p := range c.Prizes {
+		prize := AirdropPoolPrize{ItemID: p.ItemID, Name: p.Name, Quantity: p.Quantity}
+		if p.PrizeType != "" {
+			prize.Quantity = int(p.Value)
+			total, remaining := p.Stock*int64(prize.Quantity), max(0, p.Stock-used[i])*int64(prize.Quantity)
+			prize.TotalQuantity, prize.RemainingQuantity = &total, &remaining
+		}
+		pool = append(pool, prize)
+	}
+	return pool, nil
+}
+
 type AirdropStockSummary struct {
 	Total     *int64              `json:"total"`
 	Remaining *int64              `json:"remaining"`

@@ -43,7 +43,7 @@ it('keeps searching after the last prize, using empty results without consuming 
   expect(body.find('[data-testid="airdrop-empty-dialog"]').exists()).toBe(true)
   await body.findAll('button').find(button => button.text() === '继续搜寻')!.trigger('click'); await flushPromises()
   expect(api.enterAirdrop).toHaveBeenCalledTimes(3)
-  expect(body.get('[data-testid="airdrop-animation"]').text()).not.toContain('已中奖')
+  expect(body.get('[data-testid="airdrop-win-count"]').text()).toBe('本期已中奖 1 / 最多 3 次')
 })
 
 it('reserves the search if extra searching is enabled while the user is viewing an exhausted scene', async () => {
@@ -276,7 +276,7 @@ it('restores postponed entry as a dock after refresh and removes it only at actu
   await wrapper.setProps({ serverTime: run.ends_at })
   expect(body.find('[data-testid="airdrop-dock"]').exists()).toBe(false)
 })
-it('stops searching at the search limit while permitting free reentry and hiding win counts', async () => {
+it('stops searching at the search limit while permitting free reentry', async () => {
   const state = { ...run, max_searches_per_user: 2 }
   api.activeAirdrops.mockResolvedValue({ airdrops: [state], server_time: run.starts_at })
   api.claimAirdrop.mockResolvedValueOnce({ run_id: 8, won: true, name: 'Supply', quantity: 1, draw_count: 1, max_searches_per_user: 2 })
@@ -302,6 +302,48 @@ it('stops searching at the search limit while permitting free reentry and hiding
   expect(body.get('.airdrop-panel-open').text()).toContain('搜寻次数已用完')
   expect(api.enterAirdrop).toHaveBeenCalledTimes(2)
   expect(api.claimAirdrop).toHaveBeenCalledTimes(2)
+})
+
+it('shows current and maximum wins and retains committed wins across stale refreshes', async () => {
+  const state = { ...run, wins: 2, max_wins_per_user: 5, draw_count: 4, max_searches_per_user: 10 }
+  api.activeAirdrops.mockResolvedValue({ airdrops: [state], server_time: run.starts_at })
+  api.claimAirdrop.mockResolvedValueOnce({ run_id: 8, won: true, name: 'Supply', quantity: 1, wins: 3, max_wins_per_user: 5, draw_count: 5 })
+  const wrapper = mount(AirdropHost, { props: { client, runs: [state], serverTime: run.starts_at }, global }); await flushPromises()
+  await enter(wrapper)
+  expect(body.get('[data-testid="airdrop-win-count"]').text()).toBe('本期已中奖 2 / 最多 5 次')
+  expect(body.get('.airdrop-panel-meta').text()).toContain('本期已搜寻 4 / 10 次')
+  await open(wrapper)
+  wrapper.getComponent(AirdropEffect).vm.$emit('opened'); await flushPromises()
+  await wrapper.setProps({ runs: [{ ...state }] })
+  await body.findAll('button').find(button => button.text() === '继续搜寻')!.trigger('click'); await flushPromises()
+  expect(body.get('[data-testid="airdrop-win-count"]').text()).toBe('本期已中奖 3 / 最多 5 次')
+  expect(body.get('.airdrop-panel-meta').text()).toContain('本期已搜寻 5 / 10 次')
+  await wrapper.setProps({ runs: [{ ...state, wins: 3, draw_count: 5, max_wins_per_user: 4 }] })
+  expect(body.get('[data-testid="airdrop-win-count"]').text()).toBe('本期已中奖 3 / 最多 4 次')
+})
+
+it('opens this run prize pool from the invitation, quick-entry dock and opening panel without drawing', async () => {
+  const state = { ...run, prize_pool: [{ item_id: 7, name: 'Shield', quantity: 1, total_quantity: 10, remaining_quantity: 6 }] }
+  api.activeAirdrops.mockResolvedValue({ airdrops: [state], server_time: run.starts_at })
+  const wrapper = mount(AirdropHost, { props: { client, runs: [state], serverTime: run.starts_at }, global }); await flushPromises()
+  await body.get('.battle-pool').trigger('click'); await flushPromises()
+  expect(body.get('[data-testid="airdrop-prize-pool"]').text()).toContain('剩余 6 件')
+  expect(api.enterAirdrop).not.toHaveBeenCalled()
+  expect(api.claimAirdrop).not.toHaveBeenCalled()
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await flushPromises()
+  expect(body.find('[data-testid="airdrop-prize-pool"]').exists()).toBe(false)
+  expect(body.find('[data-testid="airdrop-invite-dialog"]').exists()).toBe(true)
+  await body.findAll('button').find(button => button.text() === '稍等再进入')!.trigger('click'); await flushPromises()
+  await body.get('.airdrop-dock-pool').trigger('click'); await flushPromises()
+  expect(body.get('[data-testid="airdrop-prize-pool"]').text()).toContain('Shield')
+  expect(api.enterAirdrop).not.toHaveBeenCalled()
+  await body.get('[data-testid="airdrop-prize-pool"] .btn-primary').trigger('click'); await flushPromises()
+  wrapper.getComponent(AirdropEffect).vm.$emit('loaded'); await flushPromises()
+  await body.get('.airdrop-dock-quick').trigger('click'); await flushPromises()
+  await body.get('.airdrop-panel-pool').trigger('click'); await flushPromises()
+  expect(body.get('[data-testid="airdrop-prize-pool"]').text()).toContain('剩余 6 件')
+  expect(api.enterAirdrop).toHaveBeenCalledTimes(1)
+  expect(api.claimAirdrop).not.toHaveBeenCalled()
 })
 
 it('keeps the minimized dock when the global host remounts on another page, scoped to the same user', async () => {

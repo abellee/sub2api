@@ -69,6 +69,64 @@ func TestAirdropStockCountsItemUnitsAndCommittedClaimsOnce(t *testing.T) {
 	require.Equal(t, "active", list[0].Status)
 }
 
+func TestPublicAirdropPoolUsesRunSnapshotAndCommittedAwards(t *testing.T) {
+	st := storetest.Open(t)
+	ctx := context.Background()
+	c, run := weightedAirdrop(t, st, func(c *lottery.AirdropConfig) {
+		c.DrawMode = "probability"
+		c.MaxWinsPerUser = 5
+		c.Prizes[0].Probability, c.Prizes[0].Value, c.Prizes[0].Stock = 1000000, 3, 2
+	})
+	read := func() store.AirdropPoolPrize {
+		runs, err := st.ActiveAirdrops(ctx, 2)
+		require.NoError(t, err)
+		require.Len(t, runs, 1)
+		require.Len(t, runs[0].PrizePool, 1)
+		return runs[0].PrizePool[0]
+	}
+	pool := read()
+	require.EqualValues(t, 3, pool.Quantity)
+	require.EqualValues(t, 6, *pool.TotalQuantity)
+	require.EqualValues(t, 6, *pool.RemainingQuantity)
+	_, err := st.ClaimAirdropAttempt(ctx, 2, run, nil, nil, "award")
+	require.NoError(t, err)
+	_, err = st.ClaimAirdropAttempt(ctx, 2, run, nil, nil, "award")
+	require.NoError(t, err)
+	c.Prizes[0].Value, c.Prizes[0].Stock = 1, 999
+	_, err = st.SaveAirdrop(ctx, c)
+	require.NoError(t, err)
+	pool = read()
+	require.EqualValues(t, 6, *pool.TotalQuantity)
+	require.EqualValues(t, 3, *pool.RemainingQuantity)
+	// Another user's win consumes this shared pool, while an empty search does not.
+	_, err = st.ClaimAirdropAttempt(ctx, 3, run, nil, nil, "other-user")
+	require.NoError(t, err)
+	miss, err := st.ClaimAirdropAttempt(ctx, 2, run, nil, nil, "empty")
+	require.NoError(t, err)
+	require.False(t, miss.Won)
+	pool = read()
+	require.Zero(t, *pool.RemainingQuantity)
+	raw, err := json.Marshal(pool)
+	require.NoError(t, err)
+	var public map[string]any
+	require.NoError(t, json.Unmarshal(raw, &public))
+	require.Len(t, public, 5)
+	require.NotContains(t, public, "probability")
+}
+
+func TestPublicAirdropPoolKeepsLegacyQuantityUnlimited(t *testing.T) {
+	st := storetest.Open(t)
+	_, run := testAirdrop(t, st, 1000000)
+	makeAirdropActive(t, st, run)
+	runs, err := st.ActiveAirdrops(context.Background(), 2)
+	require.NoError(t, err)
+	require.Len(t, runs, 1)
+	require.Len(t, runs[0].PrizePool, 1)
+	require.EqualValues(t, 2, runs[0].PrizePool[0].Quantity)
+	require.Nil(t, runs[0].PrizePool[0].TotalQuantity)
+	require.Nil(t, runs[0].PrizePool[0].RemainingQuantity)
+}
+
 func TestAirdropStockShowsNewPoolsBeforeSchedulingAndUnlimitedLegacyPools(t *testing.T) {
 	st := storetest.Open(t)
 	ctx := context.Background()
@@ -113,6 +171,10 @@ func TestAirdropStockDoesNotDeductOtherDailyRuns(t *testing.T) {
 	require.EqualValues(t, 6, *summary.Total)
 	require.EqualValues(t, 6, *summary.Remaining)
 	require.Zero(t, summary.Awarded)
+	runs, err := st.ActiveAirdrops(ctx, 2)
+	require.NoError(t, err)
+	require.Len(t, runs, 1)
+	require.EqualValues(t, 6, *runs[0].PrizePool[0].RemainingQuantity)
 	require.NoError(t, st.DeleteAirdrop(ctx, c.ID))
 	list, err := st.ListAdminAirdrops(ctx)
 	require.NoError(t, err)

@@ -13,6 +13,7 @@ import { useAirdropPageLock } from './airdrop/useAirdropPageLock'
 import AirdropRewardModal from './airdrop/AirdropRewardModal.vue'
 import AirdropBattleDialog from './airdrop/AirdropBattleDialog.vue'
 import AirdropDock from './airdrop/AirdropDock.vue'
+import AirdropPrizePoolDialog from './airdrop/AirdropPrizePoolDialog.vue'
 import AirdropMusicButton from './airdrop/AirdropMusicButton.vue'
 import AirdropConfirmDialog from './airdrop/AirdropConfirmDialog.vue'
 import { useAirdropMusic } from './airdrop/useAirdropMusic'
@@ -30,7 +31,7 @@ const minimized = ref(new Set<number>()), known = new Set<number>()
 const music = useAirdropMusic()
 const musicRun = ref<AirdropRun | null>(null)
 const musicRejected = ref(false)
-const entryStates = new Map<number, { count: number; draws: number; cost?: AirdropEntryCost; blocked?: string }>()
+const entryStates = new Map<number, { count: number; draws: number; wins: number; cost?: AirdropEntryCost; blocked?: string }>()
 function toggleMusic(run: AirdropRun) { if (!visible.value.some(item => item.id === run.id)) return; musicRun.value = run; if (!music.playing.value) musicRejected.value = false; music.toggle(run.id) }
 function confirmMusic() { if (musicAvailable.value) music.confirm(); else music.fadeOut() }
 function fadeIfUnavailable(reason: unknown, runID: number) {
@@ -57,6 +58,7 @@ function saveEntrance(run: AirdropRun, state: 'minimized' | 'closed') {
 const progress = ref(new Map<number, number>()), failed = ref(new Set<number>()), versions = ref(new Map<number, number>())
 const closing = ref<AirdropRun | null>(null), closingBusy = ref(false), closeError = ref('')
 const postponements = new Map<number, Promise<unknown>>()
+const poolRun = ref<AirdropRun | null>(null)
 const scene = ref<AirdropRun | null>(null), receipt = ref<AirdropClaim | null>(null), revealed = ref(false), ready = ref(false)
 let serverBase = 0, monotonicBase = 0, poll = 0, ticker = 0, resultTimer = 0, stopped = false, inFlight = false
 const isOpen = (run: AirdropRun) => Date.parse(run.starts_at) <= clock.value && Date.parse(run.ends_at) > clock.value
@@ -67,10 +69,12 @@ function apply(runs: AirdropRun[], time?: string) {
   serverBase = ms; monotonicBase = performance.now(); clock.value = ms
   list.value = runs.map(run => {
     const local = entryStates.get(run.id)
-    return local && (local.count > (run.entry_count || 0) || local.draws > (run.draw_count || 0)) ? { ...run, entry_count: local.count, draw_count: local.draws, next_entry_cost: local.cost, search_blocked_reason: local.draws > (run.draw_count || 0) ? local.blocked : run.search_blocked_reason ?? local.blocked } : run
+    if (!local) return run
+    const stale = local.count > (run.entry_count || 0) || local.draws > (run.draw_count || 0)
+    return { ...run, wins: Math.max(run.wins || 0, local.wins), ...(stale ? { entry_count: local.count, draw_count: local.draws, next_entry_cost: local.cost, search_blocked_reason: local.draws > (run.draw_count || 0) ? local.blocked : run.search_blocked_reason ?? local.blocked } : {}) }
   })
   for (const run of list.value) {
-    if (scene.value?.id === run.id) scene.value = { ...scene.value, max_searches_per_user: run.max_searches_per_user, allow_extra_search: run.allow_extra_search, next_entry_cost: run.next_entry_cost, search_blocked_reason: run.search_blocked_reason, draw_count: run.draw_count === undefined ? scene.value.draw_count : Math.max(scene.value.draw_count || 0, run.draw_count) }
+    if (scene.value?.id === run.id) scene.value = { ...scene.value, wins: Math.max(scene.value.wins || 0, run.wins || 0), max_wins_per_user: run.max_wins_per_user ?? scene.value.max_wins_per_user, prize_pool: run.prize_pool, max_searches_per_user: run.max_searches_per_user, allow_extra_search: run.allow_extra_search, next_entry_cost: run.next_entry_cost, search_blocked_reason: run.search_blocked_reason, draw_count: run.draw_count === undefined ? scene.value.draw_count : Math.max(scene.value.draw_count || 0, run.draw_count) }
     if (known.has(run.id)) continue
     known.add(run.id)
     const saved = savedEntrances.get(run.id)
@@ -107,7 +111,7 @@ watch(() => music.confirmation.value, showing => {
   const run = invitation.value
   if (!showing && run && invitationArrived.has(run.id)) prepareScene(run)
 })
-const active = computed(() => !!scene.value || !!invitation.value || !!closing.value)
+const active = computed(() => !!scene.value || !!invitation.value || !!closing.value || !!poolRun.value)
 
 function loadProgress(id: number, value: number) { progress.value.set(id, Math.max(progress.value.get(id) || 0, Math.min(99, value))) }
 function sceneLoaded(id: number) { loaded.value.add(id); progress.value.set(id, 100); failed.value.delete(id) }
@@ -154,7 +158,7 @@ async function enter(run: AirdropRun) {
     }
     const entry = props.preview ? { entry_count: Math.max(run.entry_count || 0, (run.draw_count || 0) + 1), cost: { kind: 'none' as const }, next_entry_cost: run.next_entry_cost, search_blocked_reason: '' } : await enterAirdrop(props.client, run.id)
     if (musicRun.value?.id === run.id) musicRejected.value = false
-    const state = { count: entry.entry_count || (run.entry_count || 0) + 1, draws: run.draw_count || 0, cost: entry.next_entry_cost || run.next_entry_cost, blocked: entry.search_blocked_reason ?? run.search_blocked_reason }
+    const state = { count: entry.entry_count || (run.entry_count || 0) + 1, draws: run.draw_count || 0, wins: run.wins || 0, cost: entry.next_entry_cost || run.next_entry_cost, blocked: entry.search_blocked_reason ?? run.search_blocked_reason }
     entryStates.set(run.id, state)
     list.value = list.value.map(item => item.id === run.id ? { ...item, entry_count: state.count, next_entry_cost: state.cost, search_blocked_reason: state.blocked } : item)
     run = { ...run, entry_count: state.count, next_entry_cost: state.cost, search_blocked_reason: state.blocked }
@@ -177,9 +181,10 @@ async function claim() {
     const result: AirdropClaim = props.preview ? { run_id: run.id, won: true, item_id: props.previewItem?.id, item: previewGrant.value, name: props.previewItem?.name || '示例空投物资', quantity: 1 } : await claimAirdrop(props.client, run.id)
     if (stopped) return
     const draws = result.draw_count ?? (run.draw_count || 0) + 1
-    const state = { count: run.entry_count || draws, draws, cost: result.next_entry_cost || run.next_entry_cost, blocked: result.search_blocked_reason }
+    const wins = result.wins ?? (run.wins || 0) + (result.won ? 1 : 0)
+    const state = { count: run.entry_count || draws, draws, wins, cost: result.next_entry_cost || run.next_entry_cost, blocked: result.search_blocked_reason }
     entryStates.set(run.id, state)
-    const searchRules = { max_searches_per_user: result.max_searches_per_user ?? run.max_searches_per_user, allow_extra_search: result.allow_extra_search ?? run.allow_extra_search }
+    const searchRules = { wins, max_wins_per_user: result.max_wins_per_user ?? run.max_wins_per_user, max_searches_per_user: result.max_searches_per_user ?? run.max_searches_per_user, allow_extra_search: result.allow_extra_search ?? run.allow_extra_search }
     list.value = list.value.map(item => item.id === run.id ? { ...item, entry_count: state.count, draw_count: draws, next_entry_cost: state.cost, search_blocked_reason: state.blocked, ...searchRules } : item)
     scene.value = { ...run, draw_count: draws, next_entry_cost: state.cost, search_blocked_reason: state.blocked, ...searchRules }
     receipt.value = result
@@ -208,8 +213,8 @@ onBeforeUnmount(() => { stopped = true; emit('active', false); window.clearInter
 
 <template>
   <Teleport to="body">
-    <AirdropBattleDialog v-if="invitation" :key="invitation.id" mode="invite" :name="invitation.name" :remaining="remaining(invitation)" :busy="entering" :error="error || music.error.value" :load-progress="progress.get(invitation.id) || 0" :load-failed="failed.has(invitation.id)" :entry-ready="loaded.has(invitation.id)" :music-playing="music.playing.value" :suspended="music.confirmation.value || !!closing" @arrived="arrive(invitation)" :entry-cost="!canSearchAirdrop(invitation) ? '免费进入，仅可查看' : '免费'" :entry-count="invitation.draw_count" @music="toggleMusic(invitation)" @reload="reloadScene(invitation.id)" @enter="enter(invitation)" @close="minimize(invitation)" />
-    <div v-if="docks.length" class="airdrop-docks"><AirdropDock v-for="run in docks" :key="run.id" :name="run.name" :remaining="remaining(run)" :progress="progress.get(run.id) || 0" :failed="failed.has(run.id)" :busy="entering" :entry-cost="!canSearchAirdrop(run) ? '免费进入，仅可查看' : '免费'" :error="error" @enter="enter(run)" @retry="reloadScene(run.id)" @close="closing = run; closeError = ''" @open="expand(run)" /></div>
+    <AirdropBattleDialog v-if="invitation" :key="invitation.id" mode="invite" :name="invitation.name" :remaining="remaining(invitation)" :busy="entering" :error="error || music.error.value" :load-progress="progress.get(invitation.id) || 0" :load-failed="failed.has(invitation.id)" :entry-ready="loaded.has(invitation.id)" :music-playing="music.playing.value" :suspended="music.confirmation.value || !!closing || !!poolRun" @arrived="arrive(invitation)" :entry-cost="!canSearchAirdrop(invitation) ? '免费进入，仅可查看' : '免费'" :entry-count="invitation.draw_count" @music="toggleMusic(invitation)" @reload="reloadScene(invitation.id)" :show-prize-pool="true" @prize-pool="poolRun = invitation" @enter="enter(invitation)" @close="minimize(invitation)" />
+    <div v-if="docks.length" class="airdrop-docks"><AirdropDock v-for="run in docks" :key="run.id" :name="run.name" :remaining="remaining(run)" :progress="progress.get(run.id) || 0" :failed="failed.has(run.id)" :busy="entering" :entry-cost="!canSearchAirdrop(run) ? '免费进入，仅可查看' : '免费'" :error="error" @prize-pool="poolRun = run" @enter="enter(run)" @retry="reloadScene(run.id)" @close="closing = run; closeError = ''" @open="expand(run)" /></div>
     <section v-for="run in renderRuns" :key="run.id" class="fullscreenDrop-overlay" :class="{ 'airdrop-preloading': scene?.id !== run.id }" :role="scene?.id === run.id ? 'dialog' : undefined" :aria-modal="scene?.id === run.id ? true : undefined" :aria-hidden="scene?.id !== run.id" aria-label="TokenFree 资源空投" :data-testid="scene?.id === run.id ? 'airdrop-fullscreen' : 'airdrop-preloader'">
       <AirdropEffect :key="run.id + '-' + (versions.get(run.id) || 0)" :effect="run.effect" fullscreen :active="scene?.id === run.id" :result="scene?.id === run.id && receipt ? receipt.won ? 'won' : 'empty' : undefined" :lid-image-url="run.lid_image_asset ? pointsAssetURL(run.lid_image_asset) : ''" @loaded="sceneLoaded(run.id)" @progress="loadProgress(run.id, $event)" @load-error="failed.add(run.id); loaded.delete(run.id)" @ready="scene?.id === run.id && (ready = true)" @opened="scene?.id === run.id && opened()" />
       <template v-if="scene?.id === run.id && scene">
@@ -218,13 +223,14 @@ onBeforeUnmount(() => { stopped = true; emit('active', false); window.clearInter
         <div class="airdrop-panel-content">
         <strong class="airdrop-panel-title">{{ scene.name }}</strong>
         <LotteryMarkdownCard v-if="scene.description" :source="scene.description" embedded :collapse-height="120" />
-        <div class="airdrop-panel-meta"><span v-if="scene.participant_count !== undefined">已参与 {{ scene.participant_count }} 人</span><span v-if="scene.max_searches_per_user">本期已搜寻 {{ scene.draw_count || 0 }} / {{ scene.max_searches_per_user }} 次{{ scene.allow_extra_search ? '，可额外搜寻' : '' }}</span></div>
+        <div class="airdrop-panel-meta"><span v-if="scene.participant_count !== undefined">已参与 {{ scene.participant_count }} 人</span><span>本期已搜寻 {{ scene.draw_count || 0 }}{{ scene.max_searches_per_user ? ' / ' + scene.max_searches_per_user : '' }} 次{{ scene.allow_extra_search && scene.max_searches_per_user ? '，可额外搜寻' : '' }}</span><span data-testid="airdrop-win-count">本期已中奖 {{ scene.wins || 0 }} / 最多 {{ scene.max_wins_per_user || 1 }} 次</span></div>
         <p role="status" class="airdrop-panel-status">{{ !canSearchAirdrop(scene) ? '本期搜寻次数已用完，仍可自由进出空投区' : searchBlockedReason ? searchBlockedReason : !ready ? '补给正在降落…' : 'TokenFree 补给已抵达，点击开启' }}</p>
         <div class="airdrop-panel-countdown"><span>距离空投区关闭</span><time>{{ formatAirdropCountdown(remaining(scene)) }}</time></div>
         <div class="airdrop-panel-actions">
           <button type="button" class="airdrop-panel-open" :disabled="busy || !ready || !isOpen(scene) || !canSearchAirdrop(scene) || !!searchBlockedReason" :title="searchBlockedReason" :aria-label="`领取${scene.name}空投`" @click="claim"><span>{{ !canSearchAirdrop(scene) ? '本期搜寻次数已用完' : busy ? '正在获取补给…' : ready ? '打开补给箱' : '等待落地' }}</span><span v-if="canSearchAirdrop(scene) && scene.next_entry_cost?.kind !== 'none' && scene.next_entry_cost?.quantity" class="airdrop-panel-open-cost">消耗 {{ entryCostText(scene.next_entry_cost) }}</span></button>
           <button type="button" class="airdrop-panel-dismiss" :disabled="busy" @click="minimize(scene)">离开空投区域</button>
         </div>
+        <button type="button" class="airdrop-panel-pool" :disabled="busy" @click="poolRun = scene">查看本场奖池</button>
         <p v-if="error || music.error.value" role="alert" class="airdrop-panel-error">{{ error || music.error.value }}</p>
         </div>
         <div class="airdrop-panel-footer"><span>资源由 TOKENFREE 提供</span><span>{{ ready ? '等待开箱指令' : '正在确认补给坐标' }}</span></div>
@@ -233,6 +239,7 @@ onBeforeUnmount(() => { stopped = true; emit('active', false); window.clearInter
       <AirdropBattleDialog v-if="receipt && !receipt.won && revealed" mode="empty" :can-retry="canRetry" :retry-cost="scene.next_entry_cost" :retry-disabled-reason="searchBlockedReason" :busy="entering" :error="error" @retry="retry" @close="minimize(scene)" />
       </template>
     </section>
+    <AirdropPrizePoolDialog v-if="poolRun" :run="poolRun" :client="client" :preview="preview" @close="poolRun = null" />
     <AirdropConfirmDialog v-model:dont-ask-again="music.dontAskAgain.value" show-dont-ask-again :show="music.confirmation.value" title="开启背景音乐？" message="将以 50% 音量循环播放战场纯音乐。请确认你当前的场景适合播放声音。" confirm-text="适合，开启音乐" @confirm="confirmMusic" @cancel="music.cancel" />
     <AirdropConfirmDialog :show="!!closing" title="关闭本次空投入口？" message="关闭面板后，将无法再进入本次空投区。刷新页面也不会恢复，确认放弃本次空投吗？" confirm-text="确认关闭并放弃" :busy="closingBusy" :error="closeError" @confirm="confirmClose" @cancel="!closingBusy && (closing = null)" />
   </Teleport>

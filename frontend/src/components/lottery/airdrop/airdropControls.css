@@ -13,6 +13,7 @@
 .airdrop-panel-countdown span{color:#8f9d78;font-size:10px;letter-spacing:2px}.airdrop-panel-countdown time{font:23px BlackOpsOne,monospace;color:#dce2af;font-variant-numeric:tabular-nums;letter-spacing:3px}
 .airdrop-panel-actions{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:14px}
 .airdrop-panel-open{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-width:114px;padding:13px 18px;border:1px solid #d0d494;border-radius:0;clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px);background:repeating-linear-gradient(120deg,transparent,transparent 10px,#00000005 10px,#00000005 12px),#bdc48d;color:#1b2415;font-weight:900;font-size:14px;letter-spacing:3px;transition:background .15s}
+.airdrop-panel-pool{width:100%;margin-top:12px;padding:9px;border:1px solid #8c9d5940;color:#c1caaa;font-size:12px}.airdrop-panel-pool:disabled{opacity:.4}.airdrop-panel-pool:focus-visible{outline:2px solid #f2e7a9;outline-offset:3px}
 .airdrop-panel-open-cost{font-size:13px;line-height:1.5;letter-spacing:0;overflow-wrap:anywhere}
 .airdrop-panel-open:hover{background-color:#d6dbaa}.airdrop-panel-open:disabled{opacity:.4;cursor:wait}
 .airdrop-panel-dismiss{padding:10px 0;color:#a3b18b;font-size:12px;letter-spacing:1px}.airdrop-panel-dismiss:hover{color:#e3e7cc}.airdrop-panel-dismiss:disabled{opacity:.4;cursor:wait}

@@ -49,6 +49,7 @@ type AirdropRun struct {
 	Description         string                   `json:"description,omitempty"`
 	ParticipantCount    *int64                   `json:"participant_count,omitempty"`
 	Config              lottery.AirdropConfig    `json:"-"`
+	PrizePool           []AirdropPoolPrize       `json:"prize_pool"`
 	ID                  int64                    `json:"id"`
 	Name                string                   `json:"name"`
 	Effect              string                   `json:"effect,omitempty"`
@@ -278,6 +279,10 @@ func (s *Store) ActiveAirdrops(ctx context.Context, uid int64) ([]AirdropRun, er
 	}
 	for i := range out {
 		r := &out[i]
+		r.PrizePool, err = s.airdropPrizePool(ctx, r.ID, r.Config)
+		if err != nil {
+			return nil, err
+		}
 		r.NextEntryCost, err = airdropSearchCost(ctx, s.db, uid, r.ID, r.Config, r.DrawCount)
 		if err != nil {
 			return nil, err

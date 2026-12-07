@@ -6,8 +6,8 @@ import { formatAirdropCountdown } from './countdown'
 import AirdropMusicButton from './AirdropMusicButton.vue'
 import AirdropLoadProgress from './AirdropLoadProgress.vue'
 import PointsAssetPreview from '@/components/user/PointsAssetPreview.vue'
-const props = withDefaults(defineProps<{ mode: 'invite' | 'empty' | 'found'; name?: string; remaining?: number; busy?: boolean; error?: string; reward?: ItemGrant | null; preview?: boolean; canRetry?: boolean; retryDisabledReason?: string; entryReady?: boolean; loadProgress?: number; loadFailed?: boolean; musicPlaying?: boolean; suspended?: boolean; entryCost?: string; entryCount?: number; retryCost?: AirdropEntryCost }>(), { remaining: 0, entryReady: true })
-const emit = defineEmits<{ enter: []; close: []; view: []; retry: []; music: []; reload: []; arrived: [] }>()
+const props = withDefaults(defineProps<{ mode: 'invite' | 'empty' | 'found'; showPrizePool?: boolean; name?: string; remaining?: number; busy?: boolean; error?: string; reward?: ItemGrant | null; preview?: boolean; canRetry?: boolean; retryDisabledReason?: string; entryReady?: boolean; loadProgress?: number; loadFailed?: boolean; musicPlaying?: boolean; suspended?: boolean; entryCost?: string; entryCount?: number; retryCost?: AirdropEntryCost }>(), { remaining: 0, entryReady: true })
+const emit = defineEmits<{ enter: []; close: []; view: []; retry: []; prizePool: []; music: []; reload: []; arrived: [] }>()
 const title = computed(() => props.mode === 'invite' ? '空投区已开放' : props.mode === 'found' ? '找到物资' : '未找到任何物资')
 const panel = ref<HTMLElement | null>(null)
 const segments = computed(() => formatAirdropCountdown(props.remaining).split(':'))
@@ -73,6 +73,7 @@ onBeforeUnmount(() => { cancelAnimationFrame(entranceFrame); document.removeEven
         <p v-if="mode !== 'invite' && retryDisabledReason" role="status" class="battle-error">{{ retryDisabledReason }}</p>
         <p v-if="error" role="alert" class="battle-error">{{ error }}</p>
         <AirdropLoadProgress v-if="mode === 'invite' && loadProgress !== undefined" :progress="loadProgress" :failed="loadFailed" @retry="emit('reload')" />
+        <button v-if="showPrizePool" type="button" class="battle-pool" :disabled="busy" @click="emit('prizePool')">查看本场奖池</button>
         <div class="battle-actions">
           <button v-if="mode === 'invite'" type="button" class="battle-enter" :disabled="busy || remaining <= 0 || !entryReady" @click="emit('enter')"><span class="battle-action-label"><span>{{ busy ? '正在确认坐标…' : !entryReady ? '等待场景加载…' : '进入空投区' }}</span><span class="battle-action-cost">{{ entryCost === '免费进入，仅可查看' ? entryCost : entryCost && entryCost !== '免费' ? `消耗 ${entryCost}` : '免费入场' }}</span></span><span aria-hidden="true">↗</span></button>
           <button v-if="mode === 'found' && !preview" type="button" class="battle-enter" :disabled="busy" @click="emit('view')">查看我的道具</button>
