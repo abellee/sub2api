@@ -198,6 +198,18 @@ export default {
       "label": "读取全站用户资料（含联系方式）",
       "category": "用户"
     },
+    "users_dchat-group_dbind": {
+      "label": "QQBot 确认用户入群并绑定成员标识",
+      "category": "用户"
+    },
+    "users_dchat-group_dleave": {
+      "label": "QQBot 记录用户退群",
+      "category": "用户"
+    },
+    "users_dchat-group_dmanage": {
+      "label": "手动绑定或解除用户群成员身份",
+      "category": "用户"
+    },
     "users_dbalance_dread": {
       "label": "读取全站用户余额及流水",
       "category": "财务"

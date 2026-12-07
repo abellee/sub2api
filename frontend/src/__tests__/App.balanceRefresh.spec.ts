@@ -108,6 +108,7 @@ describe('App navigation user refresh', () => {
           AnnouncementPopup: true,
           LotteryPromptHost: true,
           UserPointsHost: true,
+          ItemUseAnimationHost: true,
           PageNotificationStack: true,
           AdminComplianceDialog: true,
         },

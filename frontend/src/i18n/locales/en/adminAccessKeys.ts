@@ -198,6 +198,18 @@ export default {
       "label": "Read all user profiles (including contact details)",
       "category": "Users"
     },
+    "users_dchat-group_dbind": {
+      "label": "Confirm QQ group membership and bind a member identifier via QQBot",
+      "category": "Users"
+    },
+    "users_dchat-group_dleave": {
+      "label": "Record a user leaving the QQ group via QQBot",
+      "category": "Users"
+    },
+    "users_dchat-group_dmanage": {
+      "label": "Manually bind or unbind user group membership",
+      "category": "Users"
+    },
     "users_dbalance_dread": {
       "label": "Read all user balances and transaction history",
       "category": "Finance"
