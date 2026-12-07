@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest'
-import { fetchItemUsageOptions, fetchManagedItems, fetchShopProducts, pointsAssetURL, saveManagedItem, saveShopProduct, setShopProductStatus, uploadPointsAsset } from '../pointsShop'
+import { duplicateManagedItem, fetchItemUsageOptions, fetchManagedItems, fetchShopProducts, pointsAssetURL, saveManagedItem, saveShopProduct, setShopProductStatus, uploadPointsAsset } from '../pointsShop'
 import { getAvailable } from '../groups'
 
 const client = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn() }))
@@ -36,6 +36,7 @@ it('uploads an actual multipart file with its artwork slot and keeps stored asse
 })
 
 it('separates admin catalog calls from the published shop and changes status without overwriting price', async () => {
+  await duplicateManagedItem(2); expect(client.post).toHaveBeenLastCalledWith('/v1/admin/points/items/2/duplicate')
   await fetchManagedItems(); expect(client.get).toHaveBeenLastCalledWith('/v1/admin/points/items')
   await fetchManagedItems(true); expect(client.get).toHaveBeenLastCalledWith('/v1/admin/points/items', { params: { status: 'active' } })
   await fetchShopProducts(); expect(client.get).toHaveBeenLastCalledWith('/v1/points/shop')

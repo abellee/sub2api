@@ -1,6 +1,7 @@
 package store
 
 import (
+	"crypto/rand"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -107,6 +108,17 @@ func (s *Store) ListManagedItems() ([]ManagedItem, error) {
 }
 
 var ErrInvalidShopData = errors.New("invalid item or product data")
+
+func (s *Store) DuplicateManagedItem(id int64) (int64, error) {
+	if id < 1 {
+		return 0, ErrInvalidShopData
+	}
+	var copiedID int64
+	err := s.db.QueryRow(`INSERT INTO items(code,name,description,kind,params_json,status,cover_asset,active_asset,expired_asset,animation_asset,general_animation_asset,use_animation_asset,animation_target,usage_scope,use_mode,requires_event,created_at,updated_at)
+		SELECT $2,name,description,kind,params_json,status,cover_asset,active_asset,expired_asset,animation_asset,general_animation_asset,use_animation_asset,animation_target,usage_scope,use_mode,requires_event,$3,$3 FROM items WHERE id=$1 RETURNING id`,
+		id, "copy_"+rand.Text(), fmtTime(time.Now())).Scan(&copiedID)
+	return copiedID, err
+}
 
 func requireAsset(tx *sql.Tx, id string, kinds ...string) error {
 	var kind string

@@ -218,6 +218,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /v1/admin/users/{userID}/items", s.requireAdmin(s.handleChangeInventory))
 	mux.Handle("POST /v1/admin/points/items", s.requireAdmin(s.handleSaveManagedItem))
 	mux.Handle("PUT /v1/admin/points/items/{id}", s.requireAdmin(s.handleSaveManagedItem))
+	mux.Handle("POST /v1/admin/points/items/{id}/duplicate", s.requireAdmin(s.handleDuplicateManagedItem))
 	mux.Handle("GET /v1/admin/points/products", s.requireAdmin(s.handleAdminShopProducts))
 	mux.Handle("POST /v1/admin/points/products", s.requireAdmin(s.handleSaveShopProduct))
 	mux.Handle("PUT /v1/admin/points/products/{id}", s.requireAdmin(s.handleSaveShopProduct))

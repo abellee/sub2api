@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores'
-import { fetchManagedItems, saveManagedItem, type ManagedItem, type AssetSlot, type ItemUsageScope } from '@/api/pointsShop'
+import { fetchManagedItems, saveManagedItem, duplicateManagedItem, type ManagedItem, type AssetSlot, type ItemUsageScope } from '@/api/pointsShop'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import PointsAssetUpload from './PointsAssetUpload.vue'
 import PointsAssetPreview from '@/components/user/PointsAssetPreview.vue'
@@ -55,10 +55,7 @@ async function copy(item: ManagedItem) {
   if (copyingID.value !== null) return
   copyingID.value = item.id
   try {
-    const value: ManagedItem = JSON.parse(JSON.stringify(item))
-    value.id = 0
-    value.code = `${item.code.slice(0, 42)}_copy_${crypto.randomUUID().replaceAll('-', '')}`
-    await saveManagedItem(value)
+    await duplicateManagedItem(item.id)
     app.showSuccess(t('common.pointsCatalog.itemCopied'))
     await load()
   } catch (err) { app.showError(err instanceof Error ? err.message : t('common.error')) }

@@ -16,6 +16,7 @@ import (
 func TestPointsShopRoutesRequireAdmin(t *testing.T) {
 	handler := New(nil, "shop-test", "test").Handler()
 	for _, route := range []struct{ method, path string }{
+		{"POST", "/v1/admin/points/items/1/duplicate"},
 		{"POST", "/v1/admin/points/assets"}, {"GET", "/v1/admin/points/items"}, {"POST", "/v1/admin/points/items"}, {"PUT", "/v1/admin/points/items/1"},
 		{"GET", "/v1/admin/points/products"}, {"POST", "/v1/admin/points/products"}, {"PUT", "/v1/admin/points/products/1"}, {"PUT", "/v1/admin/points/products/1/status"},
 	} {
@@ -32,6 +33,27 @@ func TestPointsShopRoutesRequireAdmin(t *testing.T) {
 				require.Equal(t, 403, w.Code)
 			}
 		}
+	}
+}
+
+func TestDuplicateManagedItemRoute(t *testing.T) {
+	e := newTestEnv(t)
+	defer e.srv.Close()
+	admin := signJWT(e.secret, 2, "admin")
+	tx, err := e.app.Store.Begin()
+	require.NoError(t, err)
+	var id int64
+	require.NoError(t, tx.QueryRow(`INSERT INTO items(code,name,created_at,updated_at) VALUES('original','Original','2000','2000') RETURNING id`).Scan(&id))
+	require.NoError(t, tx.Commit())
+	data := mustJSON(t, e.req(t, "POST", "/v1/admin/points/items/"+strconv.FormatInt(id, 10)+"/duplicate", admin, nil))
+	require.NotEqualValues(t, id, data["id"])
+	for _, test := range []struct {
+		id     string
+		status int
+	}{{"0", 400}, {"invalid", 400}, {"999999", 404}} {
+		resp := e.req(t, "POST", "/v1/admin/points/items/"+test.id+"/duplicate", admin, nil)
+		require.Equal(t, test.status, resp.StatusCode)
+		resp.Body.Close()
 	}
 }
 

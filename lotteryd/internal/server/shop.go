@@ -91,6 +91,19 @@ func (s *Server) handleSaveManagedItem(w http.ResponseWriter, r *http.Request, _
 	ok(w, item)
 }
 
+func (s *Server) handleDuplicateManagedItem(w http.ResponseWriter, r *http.Request, _ *Claims) {
+	id, valid := shopPathID(w, r)
+	if !valid {
+		return
+	}
+	copiedID, err := s.App.Store.DuplicateManagedItem(id)
+	if err != nil {
+		shopError(w, err)
+		return
+	}
+	ok(w, map[string]any{"id": copiedID})
+}
+
 func (s *Server) handleAdminShopProducts(w http.ResponseWriter, r *http.Request, _ *Claims) {
 	w.Header().Set("Cache-Control", "no-store")
 	products, err := s.App.Store.ListShopProducts(false)

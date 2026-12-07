@@ -56,6 +56,9 @@ export async function fetchManagedItems(activeOnly = false): Promise<ManagedItem
 export function saveManagedItem(item: ManagedItem): Promise<ManagedItem> {
   return unwrap(item.id ? client.http.put(`/v1/admin/points/items/${item.id}`, item) : client.http.post('/v1/admin/points/items', item))
 }
+export function duplicateManagedItem(id: number): Promise<{ id: number }> {
+  return unwrap(client.http.post(`/v1/admin/points/items/${id}/duplicate`))
+}
 export async function fetchShopProducts(admin = false): Promise<ShopProduct[]> {
   return (await unwrap<{ items: ShopProduct[] }>(client.http.get(admin ? '/v1/admin/points/products' : '/v1/points/shop'))).items
 }
