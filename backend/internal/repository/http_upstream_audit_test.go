@@ -18,11 +18,12 @@ import (
 )
 
 func TestHTTPUpstreamAuditPreservesRetryStreamAndCopies(t *testing.T) {
-	t.Setenv("AUDIT_SDK_STORAGE", "sqlite")
-	if dsn := os.Getenv("TEST_POSTGRES_DSN"); dsn != "" {
-		t.Setenv("AUDIT_SDK_STORAGE", "postgres")
-		t.Setenv("AUDIT_SDK_POSTGRES_DSN", dsn)
+	dsn := os.Getenv("TEST_POSTGRES_DSN")
+	if dsn == "" {
+		t.Skip("set TEST_POSTGRES_DSN to a disposable PostgreSQL database")
 	}
+	t.Setenv("AUDIT_SDK_STORAGE", "postgres")
+	t.Setenv("AUDIT_SDK_POSTGRES_DSN", dsn)
 	relay := httptest.NewServer(auditrpc.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(503) }), false))
 	defer relay.Close()
 	dir := t.TempDir()

@@ -32,26 +32,7 @@ func beginModelSessionCapture(c *gin.Context, key *service.APIKey, model string,
 	if client == nil {
 		return
 	}
-	session := ""
-	for _, h := range []string{"session_id", "session-id", "X-Session-Id", "X-Claude-Code-Session-Id", "conversation_id"} {
-		if v := c.GetHeader(h); v != "" {
-			session = v
-			break
-		}
-	}
-	if session == "" {
-		for _, p := range []string{"session_id", "conversation_id", "metadata.session_id", "metadata.conversation_id", "client_metadata.session_id", "prompt_cache_key"} {
-			v := gjson.GetBytes(body, p)
-			if v.Type == gjson.String && v.String() != "" {
-				session = v.String()
-				break
-			}
-		}
-	}
-	if session != "" {
-		session = "session-" + auditcore.Digest([]byte(session))
-	}
-	ctx, s := client.CaptureRequest(c.Request.Context(), auditcore.Meta{UserID: key.UserID, APIKeyID: key.ID, GroupID: key.GroupID, Model: model, Endpoint: path, Session: session, Stream: gjson.GetBytes(body, "stream").Bool() || strings.Contains(path, ":streamGenerateContent")}, c.Request.Header, body)
+	ctx, s := client.CaptureRequest(c.Request.Context(), auditcore.Meta{UserID: key.UserID, APIKeyID: key.ID, GroupID: key.GroupID, Model: model, Endpoint: path, Stream: gjson.GetBytes(body, "stream").Bool() || strings.Contains(path, ":streamGenerateContent")}, c.Request.Header, body)
 	if s == nil {
 		return
 	}

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -18,11 +19,12 @@ import (
 )
 
 func TestModelSessionCaptureLeavesBusinessStatusHeadersAndBodyUnchanged(t *testing.T) {
-	t.Setenv("AUDIT_SDK_STORAGE", "sqlite")
-	if dsn := os.Getenv("TEST_POSTGRES_DSN"); dsn != "" {
-		t.Setenv("AUDIT_SDK_STORAGE", "postgres")
-		t.Setenv("AUDIT_SDK_POSTGRES_DSN", dsn)
+	dsn := os.Getenv("TEST_POSTGRES_DSN")
+	if dsn == "" {
+		t.Skip("set TEST_POSTGRES_DSN to a disposable PostgreSQL database")
 	}
+	t.Setenv("AUDIT_SDK_STORAGE", "postgres")
+	t.Setenv("AUDIT_SDK_POSTGRES_DSN", dsn)
 	for _, scenario := range []struct {
 		name        string
 		status      int
@@ -146,4 +148,105 @@ func TestModelSessionCaptureDoesNotCaptureUnrelatedRoutes(t *testing.T) {
 		t.Fatal("unrelated route captured")
 	}
 	_ = context.Background()
+}
+
+func TestModelSessionCaptureUsesSDKSessionIdentity(t *testing.T) {
+	dsn := os.Getenv("TEST_POSTGRES_DSN")
+	if dsn == "" {
+		t.Skip("set TEST_POSTGRES_DSN to a disposable PostgreSQL database")
+	}
+	// Default is process-wide; isolate it from other handler tests.
+	if os.Getenv("SUB2API_AUDIT_IDENTITY_TEST") != "1" {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestModelSessionCaptureUsesSDKSessionIdentity$", "-test.v")
+		cmd.Env = append(os.Environ(), "SUB2API_AUDIT_IDENTITY_TEST=1")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("adapter test failed: %v\n%s", err, out)
+		}
+		return
+	}
+	t.Setenv("AUDIT_SDK_STORAGE", "postgres")
+	t.Setenv("AUDIT_SDK_POSTGRES_DSN", dsn)
+	relay := httptest.NewServer(auditrpc.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(503) }), false))
+	defer relay.Close()
+	dir := t.TempDir()
+	t.Setenv("AUDIT_CLIENT_CONFIG", "")
+	t.Setenv("AUDIT_RELAY_URL", relay.URL)
+	t.Setenv("AUDIT_SERVICE_TOKEN", strings.Repeat("t", 32))
+	t.Setenv("AUDIT_SPOOL_DIR", dir)
+	client := auditclient.Default()
+	if client == nil {
+		t.Fatal("audit client not initialized")
+	}
+	defer client.Close()
+	client.SetPolicy(auditcore.Policy{Version: 1, Enabled: true, Models: []string{"test-model"}})
+	cases := []struct {
+		name, body, header, session string
+	}{
+		{"header", `{}`, "conversation", "conversation"},
+		{"body", `{"client_metadata":{"conversation_id":"conversation"}}`, "", "conversation"},
+		{"cache key", `{"prompt_cache_key":"shared-cache"}`, "", ""},
+		{"conflicting identities", `{"session_id":"different"}`, "conversation", ""},
+		{"missing identity", `{}`, "", ""},
+	}
+	for i, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			router := gin.New()
+			router.Use(ModelSessionCaptureCompletion())
+			router.POST("/v1/responses", func(c *gin.Context) {
+				beginModelSessionCapture(c, &service.APIKey{ID: int64(i + 1), UserID: 2}, "test-model", []byte(tc.body), "http")
+				if auditclient.FromContext(c.Request.Context()) == nil {
+					t.Error("request was not captured")
+				}
+				c.String(http.StatusOK, "unchanged")
+			})
+			req := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(tc.body))
+			if tc.header != "" {
+				req.Header.Set("X-Conversation-Id", tc.header)
+			}
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, req)
+			if w.Code != http.StatusOK || w.Body.String() != "unchanged" {
+				t.Fatal("business response changed")
+			}
+		})
+	}
+	client.Close()
+	queue, err := auditcore.OpenSDKStorage(context.Background(), filepath.Join(dir, "pending"), 8<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer queue.Close()
+	items, err := queue.Items(4096)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := make(map[int64]bool)
+	for _, item := range items {
+		b, err := queue.Read(item.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		frame, err := auditcore.DecodeCaptureFrame(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if frame.Event.Kind != "begin" || frame.Event.Meta == nil {
+			continue
+		}
+		meta := frame.Event.Meta
+		if meta.APIKeyID < 1 || meta.APIKeyID > int64(len(cases)) || seen[meta.APIKeyID] {
+			t.Fatalf("unexpected begin metadata: %+v", meta)
+		}
+		seen[meta.APIKeyID] = true
+		want := cases[meta.APIKeyID-1].session
+		if want != "" {
+			want = "session-" + auditcore.Digest([]byte(want))
+		}
+		if meta.Session != want {
+			t.Errorf("%s: session = %q, want %q", cases[meta.APIKeyID-1].name, meta.Session, want)
+		}
+	}
+	if len(seen) != len(cases) {
+		t.Fatalf("captured %d of %d requests", len(seen), len(cases))
+	}
 }
