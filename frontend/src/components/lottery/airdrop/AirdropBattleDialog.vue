@@ -6,7 +6,7 @@ import { formatAirdropCountdown } from './countdown'
 import AirdropMusicButton from './AirdropMusicButton.vue'
 import AirdropLoadProgress from './AirdropLoadProgress.vue'
 import PointsAssetPreview from '@/components/user/PointsAssetPreview.vue'
-const props = withDefaults(defineProps<{ mode: 'invite' | 'empty' | 'found'; name?: string; remaining?: number; busy?: boolean; error?: string; reward?: ItemGrant | null; preview?: boolean; canRetry?: boolean; entryReady?: boolean; loadProgress?: number; loadFailed?: boolean; musicPlaying?: boolean; suspended?: boolean; entryCost?: string; entryCount?: number; retryCost?: AirdropEntryCost }>(), { remaining: 0, entryReady: true })
+const props = withDefaults(defineProps<{ mode: 'invite' | 'empty' | 'found'; name?: string; remaining?: number; busy?: boolean; error?: string; reward?: ItemGrant | null; preview?: boolean; canRetry?: boolean; retryDisabledReason?: string; entryReady?: boolean; loadProgress?: number; loadFailed?: boolean; musicPlaying?: boolean; suspended?: boolean; entryCost?: string; entryCount?: number; retryCost?: AirdropEntryCost }>(), { remaining: 0, entryReady: true })
 const emit = defineEmits<{ enter: []; close: []; view: []; retry: []; music: []; reload: []; arrived: [] }>()
 const title = computed(() => props.mode === 'invite' ? '空投区已开放' : props.mode === 'found' ? '找到物资' : '未找到任何物资')
 const panel = ref<HTMLElement | null>(null)
@@ -66,16 +66,17 @@ onBeforeUnmount(() => { cancelAnimationFrame(entranceFrame); document.removeEven
             <template v-for="(segment, index) in segments" :key="index"><span v-if="index" class="battle-colon">:</span><span class="battle-time-segment"><span v-for="(digit, position) in segment" :key="position" class="battle-digit-cell"><span :key="`${position}-${digit}`" class="battle-digit">{{ digit }}</span></span></span></template>
           </div>
           <p class="battle-hint">开放期间可以随时进入，关闭后停止开箱。</p>
-          <p v-if="entryCost !== '免费进入，仅可查看'" class="battle-note">第 {{ (entryCount || 0) + 1 }} 次搜索消耗：{{ entryCost || '免费' }}。一次消耗对应一次抽奖，空箱也计次。</p>
+          <p v-if="entryCost !== '免费进入，仅可查看'" class="battle-note">进入空投区免费，搜寻成功后才扣除相应费用，空箱也计次。</p>
           <p v-else class="battle-note">本期搜寻次数已用完，仍可免费进入空投区查看。</p>
         </template>
         <template v-else-if="mode === 'empty'"><p class="battle-hint">{{ canRetry ? '本次未找到物资，开放期间仍可再次搜寻。' : '本次未找到物资。' }}</p><p class="battle-note">本次开箱没有获得道具。</p></template>
+        <p v-if="mode !== 'invite' && retryDisabledReason" role="status" class="battle-error">{{ retryDisabledReason }}</p>
         <p v-if="error" role="alert" class="battle-error">{{ error }}</p>
         <AirdropLoadProgress v-if="mode === 'invite' && loadProgress !== undefined" :progress="loadProgress" :failed="loadFailed" @retry="emit('reload')" />
         <div class="battle-actions">
           <button v-if="mode === 'invite'" type="button" class="battle-enter" :disabled="busy || remaining <= 0 || !entryReady" @click="emit('enter')"><span class="battle-action-label"><span>{{ busy ? '正在确认坐标…' : !entryReady ? '等待场景加载…' : '进入空投区' }}</span><span class="battle-action-cost">{{ entryCost === '免费进入，仅可查看' ? entryCost : entryCost && entryCost !== '免费' ? `消耗 ${entryCost}` : '免费入场' }}</span></span><span aria-hidden="true">↗</span></button>
           <button v-if="mode === 'found' && !preview" type="button" class="battle-enter" :disabled="busy" @click="emit('view')">查看我的道具</button>
-          <button v-if="mode !== 'invite' && canRetry" type="button" class="battle-enter" :disabled="busy" @click="emit('retry')"><span class="battle-action-label"><span>{{ busy ? '正在准备搜索…' : '继续搜寻' }}</span><span v-if="retryCost && retryCost.kind !== 'none' && retryCost.quantity" class="battle-action-cost">消耗 {{ entryCostText(retryCost) }}</span></span></button>
+          <button v-if="mode !== 'invite' && canRetry" type="button" class="battle-enter" :disabled="busy || !!retryDisabledReason" :title="retryDisabledReason" @click="emit('retry')"><span class="battle-action-label"><span>{{ busy ? '正在准备搜索…' : '继续搜寻' }}</span><span v-if="retryCost && retryCost.kind !== 'none' && retryCost.quantity" class="battle-action-cost">消耗 {{ entryCostText(retryCost) }}</span></span></button>
           <button type="button" :class="mode === 'invite' ? 'battle-decline' : 'battle-enter'" :disabled="busy" @click="emit('close')">{{ mode === 'invite' ? '稍等再进入' : '返回基地' }}</button>
         </div>
       </div>

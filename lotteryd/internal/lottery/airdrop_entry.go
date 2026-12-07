@@ -19,19 +19,16 @@ func (c AirdropEntryCost) Validate() error {
 	if c.Kind == "item" && c.Quantity > 0 && c.Quantity <= 1000000 && c.ItemID > 0 && c.ItemID <= 9007199254740991 {
 		return nil
 	}
-	return errors.New("入场消耗无效，请选择积分或道具并填写正整数数量")
+	return errors.New("搜寻消耗无效，请选择积分或道具并填写正整数数量")
 }
 
-// Each reserved search pays once; completed draws select the first or subsequent cost.
+// Completed searches use the normal cost until the allowance is exhausted.
 func (c AirdropConfig) EntryCostFor(entries int) AirdropEntryCost {
 	if c.MaxSearchesPerUser > 0 && entries >= c.MaxSearchesPerUser {
 		if c.AllowExtraSearch && c.ExtraSearchCost != nil {
 			return *c.ExtraSearchCost
 		}
 		return AirdropEntryCost{Kind: "none"}
-	}
-	if entries > 0 && c.ReentryCost != nil {
-		return *c.ReentryCost
 	}
 	if c.EntryCost != nil {
 		return *c.EntryCost
@@ -42,6 +39,7 @@ func (c AirdropConfig) EntryCostFor(entries int) AirdropEntryCost {
 	return AirdropEntryCost{Kind: "none"}
 }
 func (c *AirdropConfig) NormalizeEntryCosts() {
+	c.ReentryCost = nil // Retain decoding compatibility with old saved configurations.
 	cost := c.EntryCostFor(0)
 	c.EntryCost = &cost
 	conditions := []ConditionDef{}

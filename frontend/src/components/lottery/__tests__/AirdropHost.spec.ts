@@ -60,6 +60,20 @@ it('reserves the search if extra searching is enabled while the user is viewing 
   expect(api.claimAirdrop).toHaveBeenCalledOnce()
 })
 
+it('does not open when refreshed entry information reports insufficient points', async () => {
+  const state = { ...run, draw_count: 1, entry_count: 1, max_searches_per_user: 1 }
+  api.activeAirdrops.mockResolvedValue({ airdrops: [state], server_time: run.starts_at })
+  const wrapper = mount(AirdropHost, { props: { client, runs: [state], serverTime: run.starts_at }, global }); await flushPromises()
+  await enter(wrapper)
+  await wrapper.setProps({ runs: [{ ...state, allow_extra_search: true, next_entry_cost: { kind: 'points', quantity: 10 } }] })
+  api.enterAirdrop.mockResolvedValueOnce({ entered_at: run.starts_at, entry_count: 2, cost: { kind: 'none' }, next_entry_cost: { kind: 'points', quantity: 10 }, search_blocked_reason: '积分不足，搜寻需要 10 积分' })
+  await open(wrapper)
+  expect(api.enterAirdrop).toHaveBeenCalledOnce()
+  expect(api.claimAirdrop).not.toHaveBeenCalled()
+  expect(body.get('.airdrop-panel-open').attributes('disabled')).toBeDefined()
+  expect(body.get('[role="status"]').text()).toContain('积分不足')
+})
+
 it('keeps a reentry dock after viewing the awarded item', async () => {
   api.claimAirdrop.mockResolvedValue({ run_id: 8, won: true, name: 'Supply', quantity: 1, wins: 1, max_wins_per_user: 3 })
   const viewed = vi.fn()
@@ -90,6 +104,28 @@ it('updates the limit in an open scene when the admin changes it', async () => {
   expect(body.get('.airdrop-panel-open').attributes('disabled')).toBeUndefined()
 })
 
+it.each([true, false])('disables continuing after won=%s when required items are missing without blocking entry', async won => {
+  const state = { ...run, next_entry_cost: { kind: 'item' as const, item_id: 7, item_name: '通行证', quantity: 2 }, search_blocked_reason: '道具不足，搜寻需要 通行证 ×2' }
+  api.activeAirdrops.mockResolvedValue({ airdrops: [state], server_time: run.starts_at })
+  api.enterAirdrop.mockResolvedValue({ entered_at: run.starts_at, entry_count: 1, cost: { kind: 'none' }, next_entry_cost: state.next_entry_cost, search_blocked_reason: state.search_blocked_reason })
+  const wrapper = mount(AirdropHost, { props: { client, runs: [state], serverTime: run.starts_at }, global }); await flushPromises()
+  expect(body.get('.battle-invite').text()).toContain('免费入场')
+  await enter(wrapper)
+  await open(wrapper)
+  expect(body.get('.airdrop-panel-open').attributes('disabled')).toBeDefined()
+  expect(body.get('[role="status"]').text()).toContain('道具不足')
+  expect(api.claimAirdrop).not.toHaveBeenCalled()
+  await wrapper.setProps({ runs: [{ ...state, search_blocked_reason: '' }] })
+  api.claimAirdrop.mockResolvedValueOnce({ run_id: 8, won, name: 'Supply', quantity: 1, draw_count: 1, next_entry_cost: state.next_entry_cost, search_blocked_reason: state.search_blocked_reason })
+  await open(wrapper)
+  wrapper.getComponent(AirdropEffect).vm.$emit('opened'); await flushPromises()
+  const retry = body.findAll('button').find(button => button.text().startsWith('继续搜寻'))!
+  expect(retry.attributes('disabled')).toBeDefined()
+  expect(body.text()).toContain('道具不足')
+  await retry.trigger('click'); await flushPromises()
+  expect(api.enterAirdrop).toHaveBeenCalledTimes(1)
+})
+
 it.each([true, false])('allows paid extra searches after a won=%s result and keeps the next charge after refresh', async won => {
   const state = { ...run, max_searches_per_user: 1, allow_extra_search: true }
   api.activeAirdrops.mockResolvedValue({ airdrops: [state], server_time: run.starts_at })
@@ -109,7 +145,7 @@ it.each([true, false])('allows paid extra searches after a won=%s result and kee
   const refreshed = { ...state, draw_count: 2, entry_count: 2, next_entry_cost: { kind: 'points' as const, quantity: 10 } }
   api.activeAirdrops.mockResolvedValue({ airdrops: [refreshed], server_time: run.starts_at })
   mount(AirdropHost, { props: { client, runs: [refreshed], serverTime: run.starts_at }, global }); await flushPromises()
-  expect(body.get('.airdrop-dock-quick').text()).toContain('10 积分')
+  expect(body.get('.airdrop-dock-quick').text()).toContain('免费入场')
 })
 async function enter(wrapper: ReturnType<typeof mount>) {
   if (!wrapper.findComponent(AirdropEffect).exists()) { await body.get('.battle-invite .battle-panel').trigger('animationend'); await flushPromises() }
@@ -334,13 +370,13 @@ it('quickly enters from the dock with the same scene and displays the next entry
  const scene=wrapper.getComponent(AirdropEffect).vm
  wrapper.getComponent(AirdropEffect).vm.$emit('loaded');await flushPromises()
  await body.findAll('button').find(b=>b.text()==='稍等再进入')!.trigger('click');await flushPromises()
- expect(body.get('[data-testid="airdrop-dock-panel"]').text()).toContain('10 积分')
- expect(body.get('.airdrop-dock-quick').text()).toContain('消耗 10 积分')
+ expect(body.get('[data-testid="airdrop-dock-panel"]').text()).toContain('免费')
+ expect(body.get('.airdrop-dock-quick').text()).toContain('免费入场')
  await body.findAll('button').find(b=>b.text().startsWith('快速进入'))!.trigger('click');await flushPromises()
  expect(wrapper.getComponent(AirdropEffect).vm).toBe(scene)
  expect(body.find('[data-testid="airdrop-invite-dialog"]').exists()).toBe(false)
  expect(api.enterAirdrop).toHaveBeenCalledTimes(1)
- expect(body.get('.airdrop-panel-open').text()).not.toMatch(/积分|免费|扣费/)
+ expect(body.get('.airdrop-panel-open').text()).toContain('通行证')
  await open(wrapper)
  wrapper.getComponent(AirdropEffect).vm.$emit('opened');await flushPromises()
  const retry=body.findAll('button').find(button=>button.text().startsWith('继续搜寻'))!
@@ -352,7 +388,7 @@ it('quickly enters from the dock with the same scene and displays the next entry
 })
 
 
-it('charges the second search after an empty free draw and retains the result on insufficient points', async () => {
+it('blocks retry and opening before requests when points are insufficient and re-enables after refresh', async () => {
  const state={...run,next_entry_cost:{kind:'none' as const}}
  api.activeAirdrops.mockResolvedValue({airdrops:[state],server_time:run.starts_at})
  api.enterAirdrop.mockResolvedValueOnce({entered_at:run.starts_at,entry_count:1,cost:{kind:'none'},next_entry_cost:{kind:'points',quantity:10}})
@@ -362,15 +398,23 @@ it('charges the second search after an empty free draw and retains the result on
  wrapper.getComponent(AirdropEffect).vm.$emit('opened');await flushPromises()
  const retry=body.findAll('button').find(button=>button.text().startsWith('继续搜寻'))!
  expect(retry.text()).toContain('消耗 10 积分')
- api.enterAirdrop.mockRejectedValueOnce(new Error('积分不足'))
- await retry.trigger('click');await flushPromises()
+ await wrapper.setProps({runs:[{...state,draw_count:1,entry_count:1,next_entry_cost:{kind:'points',quantity:10},search_blocked_reason:'积分不足，搜寻需要 10 积分'}]})
+ expect(retry.attributes('disabled')).toBeDefined()
  expect(body.get('[data-testid="airdrop-empty-dialog"]').text()).toContain('积分不足')
- expect(api.claimAirdrop).toHaveBeenCalledTimes(1)
- api.enterAirdrop.mockResolvedValueOnce({entered_at:run.starts_at,entry_count:2,cost:{kind:'points',quantity:10},next_entry_cost:{kind:'points',quantity:10}})
  await retry.trigger('click');await flushPromises()
- expect(api.enterAirdrop).toHaveBeenCalledTimes(3)
+ expect(api.enterAirdrop).toHaveBeenCalledTimes(1)
+ await wrapper.setProps({runs:[{...state,draw_count:1,entry_count:1,next_entry_cost:{kind:'points',quantity:10},search_blocked_reason:''}]})
+ api.enterAirdrop.mockResolvedValueOnce({entered_at:run.starts_at,entry_count:2,cost:{kind:'none'},next_entry_cost:{kind:'points',quantity:10},search_blocked_reason:''})
+ await retry.trigger('click');await flushPromises()
+ expect(api.enterAirdrop).toHaveBeenCalledTimes(2)
  expect(body.find('[data-testid="airdrop-empty-dialog"]').exists()).toBe(false)
  expect(api.claimAirdrop).toHaveBeenCalledTimes(1)
+ await wrapper.setProps({runs:[{...state,draw_count:1,entry_count:2,next_entry_cost:{kind:'points',quantity:10},search_blocked_reason:'积分不足，搜寻需要 10 积分'}]})
+ await open(wrapper)
+ expect(api.claimAirdrop).toHaveBeenCalledTimes(1)
+ expect(body.get('.airdrop-panel-open').attributes('disabled')).toBeDefined()
+ expect(body.get('[role="status"]').text()).toContain('积分不足')
+ await wrapper.setProps({runs:[{...state,draw_count:1,entry_count:2,next_entry_cost:{kind:'points',quantity:10},search_blocked_reason:''}]})
  api.claimAirdrop.mockResolvedValueOnce({run_id:8,won:false,draw_count:2,next_entry_cost:{kind:'points',quantity:10}})
  await open(wrapper)
  expect(api.claimAirdrop).toHaveBeenCalledTimes(2)

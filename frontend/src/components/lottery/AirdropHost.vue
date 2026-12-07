@@ -30,7 +30,7 @@ const minimized = ref(new Set<number>()), known = new Set<number>()
 const music = useAirdropMusic()
 const musicRun = ref<AirdropRun | null>(null)
 const musicRejected = ref(false)
-const entryStates = new Map<number, { count: number; draws: number; cost?: AirdropEntryCost }>()
+const entryStates = new Map<number, { count: number; draws: number; cost?: AirdropEntryCost; blocked?: string }>()
 function toggleMusic(run: AirdropRun) { if (!visible.value.some(item => item.id === run.id)) return; musicRun.value = run; if (!music.playing.value) musicRejected.value = false; music.toggle(run.id) }
 function confirmMusic() { if (musicAvailable.value) music.confirm(); else music.fadeOut() }
 function fadeIfUnavailable(reason: unknown, runID: number) {
@@ -67,10 +67,10 @@ function apply(runs: AirdropRun[], time?: string) {
   serverBase = ms; monotonicBase = performance.now(); clock.value = ms
   list.value = runs.map(run => {
     const local = entryStates.get(run.id)
-    return local && (local.count > (run.entry_count || 0) || local.draws > (run.draw_count || 0)) ? { ...run, entry_count: local.count, draw_count: local.draws, next_entry_cost: local.cost } : run
+    return local && (local.count > (run.entry_count || 0) || local.draws > (run.draw_count || 0)) ? { ...run, entry_count: local.count, draw_count: local.draws, next_entry_cost: local.cost, search_blocked_reason: local.draws > (run.draw_count || 0) ? local.blocked : run.search_blocked_reason ?? local.blocked } : run
   })
   for (const run of list.value) {
-    if (scene.value?.id === run.id) scene.value = { ...scene.value, max_searches_per_user: run.max_searches_per_user, allow_extra_search: run.allow_extra_search, next_entry_cost: run.next_entry_cost, draw_count: run.draw_count === undefined ? scene.value.draw_count : Math.max(scene.value.draw_count || 0, run.draw_count) }
+    if (scene.value?.id === run.id) scene.value = { ...scene.value, max_searches_per_user: run.max_searches_per_user, allow_extra_search: run.allow_extra_search, next_entry_cost: run.next_entry_cost, search_blocked_reason: run.search_blocked_reason, draw_count: run.draw_count === undefined ? scene.value.draw_count : Math.max(scene.value.draw_count || 0, run.draw_count) }
     if (known.has(run.id)) continue
     known.add(run.id)
     const saved = savedEntrances.get(run.id)
@@ -123,6 +123,7 @@ async function confirmClose() {
   } catch (e) { closeError.value = e instanceof Error ? e.message : '关闭失败，请重试' }
   finally { closingBusy.value = false }
 }
+const searchBlockedReason = computed(() => scene.value?.search_blocked_reason || '')
 const canRetry = computed(() => !!scene.value && isOpen(scene.value) && canSearchAirdrop(scene.value) && list.value.some(run => run.id === scene.value?.id))
 useAirdropPageLock(active)
 watch(active, value => emit('active', value), { immediate: true, flush: 'sync' })
@@ -151,21 +152,19 @@ async function enter(run: AirdropRun) {
       scene.value = run; ready.value = false; receipt.value = null; revealed.value = false
       return true
     }
-    const entry = props.preview ? { entry_count: Math.max(run.entry_count || 0, (run.draw_count || 0) + 1), cost: run.next_entry_cost, next_entry_cost: run.next_entry_cost } : await enterAirdrop(props.client, run.id)
+    const entry = props.preview ? { entry_count: Math.max(run.entry_count || 0, (run.draw_count || 0) + 1), cost: { kind: 'none' as const }, next_entry_cost: run.next_entry_cost, search_blocked_reason: '' } : await enterAirdrop(props.client, run.id)
     if (musicRun.value?.id === run.id) musicRejected.value = false
-    const state = { count: entry.entry_count || (run.entry_count || 0) + 1, draws: run.draw_count || 0, cost: { kind: 'none' as const } }
+    const state = { count: entry.entry_count || (run.entry_count || 0) + 1, draws: run.draw_count || 0, cost: entry.next_entry_cost || run.next_entry_cost, blocked: entry.search_blocked_reason ?? run.search_blocked_reason }
     entryStates.set(run.id, state)
-    list.value = list.value.map(item => item.id === run.id ? { ...item, entry_count: state.count, next_entry_cost: state.cost } : item)
-    run = { ...run, entry_count: state.count, next_entry_cost: entry.next_entry_cost || run.next_entry_cost }
-    if (!props.preview && entry.cost?.kind === 'item') void refreshUserItems(true)
-    if (!props.preview && entry.cost?.kind === 'points') void refreshUserPoints(true)
+    list.value = list.value.map(item => item.id === run.id ? { ...item, entry_count: state.count, next_entry_cost: state.cost, search_blocked_reason: state.blocked } : item)
+    run = { ...run, entry_count: state.count, next_entry_cost: state.cost, search_blocked_reason: state.blocked }
     if (!stopped && isOpen(run) && !closed.value.has(run.id)) { scene.value = run; ready.value = false; receipt.value = null; revealed.value = false; return true }
   } catch (e) { fadeIfUnavailable(e, run.id); error.value = e instanceof Error ? e.message : '进入失败，请重试' }
   finally { entering.value = false }
 }
 async function claim() {
   const current = scene.value
-  if (!current || busy.value || receipt.value || !ready.value || !isOpen(current) || !canSearchAirdrop(current)) return
+  if (!current || busy.value || receipt.value || !ready.value || !isOpen(current) || !canSearchAirdrop(current) || searchBlockedReason.value) return
   let run = current
   busy.value = true; error.value = ''
   try {
@@ -173,25 +172,27 @@ async function claim() {
     if (run.draw_count !== undefined && (run.entry_count || 0) <= run.draw_count) {
       if (!await enter(run) || !scene.value) return
       run = scene.value; ready.value = true
+      if (searchBlockedReason.value) return
     }
     const result: AirdropClaim = props.preview ? { run_id: run.id, won: true, item_id: props.previewItem?.id, item: previewGrant.value, name: props.previewItem?.name || '示例空投物资', quantity: 1 } : await claimAirdrop(props.client, run.id)
     if (stopped) return
     const draws = result.draw_count ?? (run.draw_count || 0) + 1
-    const state = { count: run.entry_count || draws, draws, cost: result.next_entry_cost || run.next_entry_cost }
+    const state = { count: run.entry_count || draws, draws, cost: result.next_entry_cost || run.next_entry_cost, blocked: result.search_blocked_reason }
     entryStates.set(run.id, state)
     const searchRules = { max_searches_per_user: result.max_searches_per_user ?? run.max_searches_per_user, allow_extra_search: result.allow_extra_search ?? run.allow_extra_search }
-    list.value = list.value.map(item => item.id === run.id ? { ...item, entry_count: state.count, draw_count: draws, next_entry_cost: state.cost, ...searchRules } : item)
-    scene.value = { ...run, draw_count: draws, next_entry_cost: state.cost, ...searchRules }
+    list.value = list.value.map(item => item.id === run.id ? { ...item, entry_count: state.count, draw_count: draws, next_entry_cost: state.cost, search_blocked_reason: state.blocked, ...searchRules } : item)
+    scene.value = { ...run, draw_count: draws, next_entry_cost: state.cost, search_blocked_reason: state.blocked, ...searchRules }
     receipt.value = result
     if (!props.preview) emit('claimed', result)
-    if (result.won && !props.preview) void refreshUserItems(true)
+    if (!props.preview && (result.won || run.next_entry_cost?.kind === 'item')) void refreshUserItems(true)
+    if (!props.preview && run.next_entry_cost?.kind === 'points') void refreshUserPoints(true)
     resultTimer = window.setTimeout(opened, 20000)
-  } catch (e) { if (!stopped) { fadeIfUnavailable(e, run.id); error.value = e instanceof Error ? e.message : '获取补给失败，可重试' } }
+  } catch (e) { if (!stopped) { fadeIfUnavailable(e, run.id); error.value = e instanceof Error ? e.message : '获取补给失败，可重试'; void sync() } }
   finally { busy.value = false }
 }
 function opened() { if (receipt.value) { window.clearTimeout(resultTimer); revealed.value = true } }
 async function retry() {
-  if (!canRetry.value || !scene.value) return
+  if (!canRetry.value || !scene.value || entering.value || searchBlockedReason.value) return
   const run = scene.value
   if (await enter(run)) reloadScene(run.id)
 }
@@ -207,8 +208,8 @@ onBeforeUnmount(() => { stopped = true; emit('active', false); window.clearInter
 
 <template>
   <Teleport to="body">
-    <AirdropBattleDialog v-if="invitation" :key="invitation.id" mode="invite" :name="invitation.name" :remaining="remaining(invitation)" :busy="entering" :error="error || music.error.value" :load-progress="progress.get(invitation.id) || 0" :load-failed="failed.has(invitation.id)" :entry-ready="loaded.has(invitation.id)" :music-playing="music.playing.value" :suspended="music.confirmation.value || !!closing" @arrived="arrive(invitation)" :entry-cost="!canSearchAirdrop(invitation) ? '免费进入，仅可查看' : entryCostText(invitation.next_entry_cost)" :entry-count="invitation.draw_count" @music="toggleMusic(invitation)" @reload="reloadScene(invitation.id)" @enter="enter(invitation)" @close="minimize(invitation)" />
-    <div v-if="docks.length" class="airdrop-docks"><AirdropDock v-for="run in docks" :key="run.id" :name="run.name" :remaining="remaining(run)" :progress="progress.get(run.id) || 0" :failed="failed.has(run.id)" :busy="entering" :entry-cost="!canSearchAirdrop(run) ? '免费进入，仅可查看' : entryCostText(run.next_entry_cost)" :error="error" @enter="enter(run)" @retry="reloadScene(run.id)" @close="closing = run; closeError = ''" @open="expand(run)" /></div>
+    <AirdropBattleDialog v-if="invitation" :key="invitation.id" mode="invite" :name="invitation.name" :remaining="remaining(invitation)" :busy="entering" :error="error || music.error.value" :load-progress="progress.get(invitation.id) || 0" :load-failed="failed.has(invitation.id)" :entry-ready="loaded.has(invitation.id)" :music-playing="music.playing.value" :suspended="music.confirmation.value || !!closing" @arrived="arrive(invitation)" :entry-cost="!canSearchAirdrop(invitation) ? '免费进入，仅可查看' : '免费'" :entry-count="invitation.draw_count" @music="toggleMusic(invitation)" @reload="reloadScene(invitation.id)" @enter="enter(invitation)" @close="minimize(invitation)" />
+    <div v-if="docks.length" class="airdrop-docks"><AirdropDock v-for="run in docks" :key="run.id" :name="run.name" :remaining="remaining(run)" :progress="progress.get(run.id) || 0" :failed="failed.has(run.id)" :busy="entering" :entry-cost="!canSearchAirdrop(run) ? '免费进入，仅可查看' : '免费'" :error="error" @enter="enter(run)" @retry="reloadScene(run.id)" @close="closing = run; closeError = ''" @open="expand(run)" /></div>
     <section v-for="run in renderRuns" :key="run.id" class="fullscreenDrop-overlay" :class="{ 'airdrop-preloading': scene?.id !== run.id }" :role="scene?.id === run.id ? 'dialog' : undefined" :aria-modal="scene?.id === run.id ? true : undefined" :aria-hidden="scene?.id !== run.id" aria-label="TokenFree 资源空投" :data-testid="scene?.id === run.id ? 'airdrop-fullscreen' : 'airdrop-preloader'">
       <AirdropEffect :key="run.id + '-' + (versions.get(run.id) || 0)" :effect="run.effect" fullscreen :active="scene?.id === run.id" :result="scene?.id === run.id && receipt ? receipt.won ? 'won' : 'empty' : undefined" :lid-image-url="run.lid_image_asset ? pointsAssetURL(run.lid_image_asset) : ''" @loaded="sceneLoaded(run.id)" @progress="loadProgress(run.id, $event)" @load-error="failed.add(run.id); loaded.delete(run.id)" @ready="scene?.id === run.id && (ready = true)" @opened="scene?.id === run.id && opened()" />
       <template v-if="scene?.id === run.id && scene">
@@ -218,18 +219,18 @@ onBeforeUnmount(() => { stopped = true; emit('active', false); window.clearInter
         <strong class="airdrop-panel-title">{{ scene.name }}</strong>
         <LotteryMarkdownCard v-if="scene.description" :source="scene.description" embedded :collapse-height="120" />
         <div class="airdrop-panel-meta"><span v-if="scene.participant_count !== undefined">已参与 {{ scene.participant_count }} 人</span><span v-if="scene.max_searches_per_user">本期已搜寻 {{ scene.draw_count || 0 }} / {{ scene.max_searches_per_user }} 次{{ scene.allow_extra_search ? '，可额外搜寻' : '' }}</span></div>
-        <p role="status" class="airdrop-panel-status">{{ !canSearchAirdrop(scene) ? '本期搜寻次数已用完，仍可自由进出空投区' : !ready ? '补给正在降落…' : 'TokenFree 补给已抵达，点击开启' }}</p>
+        <p role="status" class="airdrop-panel-status">{{ !canSearchAirdrop(scene) ? '本期搜寻次数已用完，仍可自由进出空投区' : searchBlockedReason ? searchBlockedReason : !ready ? '补给正在降落…' : 'TokenFree 补给已抵达，点击开启' }}</p>
         <div class="airdrop-panel-countdown"><span>距离空投区关闭</span><time>{{ formatAirdropCountdown(remaining(scene)) }}</time></div>
         <div class="airdrop-panel-actions">
-          <button type="button" class="airdrop-panel-open" :disabled="busy || !ready || !isOpen(scene) || !canSearchAirdrop(scene)" :aria-label="`领取${scene.name}空投`" @click="claim">{{ !canSearchAirdrop(scene) ? '本期搜寻次数已用完' : busy ? '正在获取补给…' : ready ? '打开补给箱' : '等待落地' }}<span v-if="canSearchAirdrop(scene) && (scene.entry_count || 0) <= (scene.draw_count || 0) && scene.next_entry_cost?.kind !== 'none' && scene.next_entry_cost?.quantity"> · 消耗 {{ entryCostText(scene.next_entry_cost) }}</span></button>
+          <button type="button" class="airdrop-panel-open" :disabled="busy || !ready || !isOpen(scene) || !canSearchAirdrop(scene) || !!searchBlockedReason" :title="searchBlockedReason" :aria-label="`领取${scene.name}空投`" @click="claim">{{ !canSearchAirdrop(scene) ? '本期搜寻次数已用完' : busy ? '正在获取补给…' : ready ? '打开补给箱' : '等待落地' }}<span v-if="canSearchAirdrop(scene) && scene.next_entry_cost?.kind !== 'none' && scene.next_entry_cost?.quantity"> · 消耗 {{ entryCostText(scene.next_entry_cost) }}</span></button>
           <button type="button" class="airdrop-panel-dismiss" :disabled="busy" @click="minimize(scene)">离开空投区域</button>
         </div>
         <p v-if="error || music.error.value" role="alert" class="airdrop-panel-error">{{ error || music.error.value }}</p>
         </div>
         <div class="airdrop-panel-footer"><span>资源由 TOKENFREE 提供</span><span>{{ ready ? '等待开箱指令' : '正在确认补给坐标' }}</span></div>
       </div>
-      <AirdropRewardModal v-if="receipt?.won" :reward="receipt" :preview="preview" :show="revealed" :client="client" :can-retry="canRetry" :retry-cost="scene.next_entry_cost" :busy="entering" :error="error" @retry="retry" @close="minimize(scene)" />
-      <AirdropBattleDialog v-if="receipt && !receipt.won && revealed" mode="empty" :can-retry="canRetry" :retry-cost="scene.next_entry_cost" :busy="entering" :error="error" @retry="retry" @close="minimize(scene)" />
+      <AirdropRewardModal v-if="receipt?.won" :reward="receipt" :preview="preview" :show="revealed" :client="client" :can-retry="canRetry" :retry-cost="scene.next_entry_cost" :retry-disabled-reason="searchBlockedReason" :busy="entering" :error="error" @retry="retry" @close="minimize(scene)" />
+      <AirdropBattleDialog v-if="receipt && !receipt.won && revealed" mode="empty" :can-retry="canRetry" :retry-cost="scene.next_entry_cost" :retry-disabled-reason="searchBlockedReason" :busy="entering" :error="error" @retry="retry" @close="minimize(scene)" />
       </template>
     </section>
     <AirdropConfirmDialog v-model:dont-ask-again="music.dontAskAgain.value" show-dont-ask-again :show="music.confirmation.value" title="开启背景音乐？" message="将以 50% 音量循环播放战场纯音乐。请确认你当前的场景适合播放声音。" confirm-text="适合，开启音乐" @confirm="confirmMusic" @cancel="music.cancel" />

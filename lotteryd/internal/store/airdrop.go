@@ -35,42 +35,44 @@ CREATE TABLE IF NOT EXISTS airdrop_push_log(run_id BIGINT NOT NULL REFERENCES ai
 `
 
 type AirdropRun struct {
-	MaxSearchesPerUser int                      `json:"max_searches_per_user"`
-	AllowExtraSearch   bool                     `json:"allow_extra_search"`
-	DrawCount          int                      `json:"draw_count"`
-	EntryCount         int                      `json:"entry_count"`
-	NextEntryCost      lottery.AirdropEntryCost `json:"next_entry_cost"`
-	Minimized          bool                     `json:"minimized,omitempty"`
-	Wins               int                      `json:"wins"`
-	MaxWinsPerUser     int                      `json:"max_wins_per_user"`
-	InviteDeadline     *time.Time               `json:"invite_deadline,omitempty"`
-	EnteredAt          *time.Time               `json:"entered_at,omitempty"`
-	Description        string                   `json:"description,omitempty"`
-	ParticipantCount   *int64                   `json:"participant_count,omitempty"`
-	Config             lottery.AirdropConfig    `json:"-"`
-	ID                 int64                    `json:"id"`
-	Name               string                   `json:"name"`
-	Effect             string                   `json:"effect,omitempty"`
-	LidImageAsset      string                   `json:"lid_image_asset,omitempty"`
-	StartsAt           time.Time                `json:"starts_at"`
-	EndsAt             time.Time                `json:"ends_at"`
+	MaxSearchesPerUser  int                      `json:"max_searches_per_user"`
+	AllowExtraSearch    bool                     `json:"allow_extra_search"`
+	DrawCount           int                      `json:"draw_count"`
+	EntryCount          int                      `json:"entry_count"`
+	NextEntryCost       lottery.AirdropEntryCost `json:"next_entry_cost"`
+	SearchBlockedReason string                   `json:"search_blocked_reason"`
+	Minimized           bool                     `json:"minimized,omitempty"`
+	Wins                int                      `json:"wins"`
+	MaxWinsPerUser      int                      `json:"max_wins_per_user"`
+	InviteDeadline      *time.Time               `json:"invite_deadline,omitempty"`
+	EnteredAt           *time.Time               `json:"entered_at,omitempty"`
+	Description         string                   `json:"description,omitempty"`
+	ParticipantCount    *int64                   `json:"participant_count,omitempty"`
+	Config              lottery.AirdropConfig    `json:"-"`
+	ID                  int64                    `json:"id"`
+	Name                string                   `json:"name"`
+	Effect              string                   `json:"effect,omitempty"`
+	LidImageAsset       string                   `json:"lid_image_asset,omitempty"`
+	StartsAt            time.Time                `json:"starts_at"`
+	EndsAt              time.Time                `json:"ends_at"`
 }
 type AirdropClaim struct {
-	MaxSearchesPerUser int                      `json:"max_searches_per_user"`
-	AllowExtraSearch   bool                     `json:"allow_extra_search"`
-	DrawCount          int                      `json:"draw_count"`
-	NextEntryCost      lottery.AirdropEntryCost `json:"next_entry_cost"`
-	AttemptID          string                   `json:"attempt_id,omitempty"`
-	Wins               int                      `json:"wins"`
-	MaxWinsPerUser     int                      `json:"max_wins_per_user"`
-	PrizeIndex         *int                     `json:"prize_index,omitempty"`
-	RunID              int64                    `json:"run_id"`
-	Won                bool                     `json:"won"`
-	ItemID             int64                    `json:"item_id,omitempty"`
-	Name               string                   `json:"name,omitempty"`
-	Quantity           int                      `json:"quantity,omitempty"`
-	GrantID            int64                    `json:"grant_id,omitempty"`
-	Item               *ItemGrant               `json:"item,omitempty"`
+	MaxSearchesPerUser  int                      `json:"max_searches_per_user"`
+	AllowExtraSearch    bool                     `json:"allow_extra_search"`
+	DrawCount           int                      `json:"draw_count"`
+	NextEntryCost       lottery.AirdropEntryCost `json:"next_entry_cost"`
+	SearchBlockedReason string                   `json:"search_blocked_reason"`
+	AttemptID           string                   `json:"attempt_id,omitempty"`
+	Wins                int                      `json:"wins"`
+	MaxWinsPerUser      int                      `json:"max_wins_per_user"`
+	PrizeIndex          *int                     `json:"prize_index,omitempty"`
+	RunID               int64                    `json:"run_id"`
+	Won                 bool                     `json:"won"`
+	ItemID              int64                    `json:"item_id,omitempty"`
+	Name                string                   `json:"name,omitempty"`
+	Quantity            int                      `json:"quantity,omitempty"`
+	GrantID             int64                    `json:"grant_id,omitempty"`
+	Item                *ItemGrant               `json:"item,omitempty"`
 }
 
 func (s *Store) ListAirdrops(ctx context.Context) ([]lottery.AirdropConfig, error) {
@@ -260,10 +262,6 @@ func (s *Store) ActiveAirdrops(ctx context.Context, uid int64) ([]AirdropRun, er
 			return nil, err
 		}
 		r.Config.NormalizeEntryCosts()
-		r.NextEntryCost = r.Config.EntryCostFor(r.DrawCount)
-		if r.EntryCount > r.DrawCount {
-			r.NextEntryCost = lottery.AirdropEntryCost{Kind: "none"}
-		}
 		r.MaxWinsPerUser = r.Config.WinLimit()
 		r.MaxSearchesPerUser, r.AllowExtraSearch = r.Config.MaxSearchesPerUser, r.Config.AllowExtraSearch
 		r.Name, r.Description, r.Effect, r.LidImageAsset = r.Config.Name, r.Config.Description, r.Config.Effect, r.Config.LidImageAsset
@@ -272,7 +270,24 @@ func (s *Store) ActiveAirdrops(ctx context.Context, uid int64) ([]AirdropRun, er
 		}
 		out = append(out, r)
 	}
-	return out, rows.Err()
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	if err = rows.Close(); err != nil {
+		return nil, err
+	}
+	for i := range out {
+		r := &out[i]
+		r.NextEntryCost, err = airdropSearchCost(ctx, s.db, uid, r.ID, r.Config, r.DrawCount)
+		if err != nil {
+			return nil, err
+		}
+		r.SearchBlockedReason, err = airdropSearchBlocked(ctx, s.db, uid, r.NextEntryCost)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 func (s *Store) ClaimAirdrop(ctx context.Context, uid, runID int64, usages ...*lottery.UserUsage) (AirdropClaim, error) {
 	var usage *lottery.UserUsage
@@ -381,6 +396,14 @@ func (s *Store) claimAirdrop(ctx context.Context, uid, runID int64, usage *lotte
 	if err == nil && reserved <= draws {
 		return result, ErrAirdropSearchRequired
 	}
+	cost, err := airdropSearchCost(ctx, tx, uid, runID, c, draws)
+	if err != nil {
+		return result, err
+	}
+	// Charge before granting rewards, in the same transaction as the result.
+	if err = s.chargeAirdropSearch(ctx, tx, uid, runID, draws+1, cost); err != nil {
+		return result, err
+	}
 	result.DrawCount = draws + 1
 	result.NextEntryCost = c.EntryCostFor(result.DrawCount)
 	n, err := rand.Int(rand.Reader, big.NewInt(1000000))
@@ -441,6 +464,10 @@ func (s *Store) claimAirdrop(ctx context.Context, uid, runID int64, usage *lotte
 			return result, grantErr
 		}
 		result.Item = &grant
+	}
+	result.SearchBlockedReason, err = airdropSearchBlocked(ctx, tx, uid, result.NextEntryCost)
+	if err != nil {
+		return result, err
 	}
 	raw, err = json.Marshal(result)
 	if err != nil {

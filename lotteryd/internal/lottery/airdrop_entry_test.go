@@ -18,7 +18,7 @@ func TestAirdropEntryCostValidationAndLegacyConversion(t *testing.T) {
 	require.Len(t, c.Conditions, 1)
 	require.Equal(t, c.EntryCostFor(0), c.EntryCostFor(2))
 	c.ReentryCost = &AirdropEntryCost{Kind: "none"}
-	require.Equal(t, "none", c.EntryCostFor(2).Kind)
+	require.Equal(t, "points", c.EntryCostFor(2).Kind)
 }
 
 func TestAirdropSearchAllowanceAndExtraCost(t *testing.T) {
@@ -28,7 +28,7 @@ func TestAirdropSearchAllowanceAndExtraCost(t *testing.T) {
 	require.True(t, c.CanSearch(1))
 	require.False(t, c.CanSearch(2))
 	require.EqualValues(t, 3, c.EntryCostFor(0).Quantity)
-	require.EqualValues(t, 5, c.EntryCostFor(1).Quantity)
+	require.EqualValues(t, 3, c.EntryCostFor(1).Quantity)
 	c.AllowExtraSearch = true
 	require.True(t, c.CanSearch(2))
 	require.Equal(t, "none", c.EntryCostFor(2).Kind)
@@ -37,5 +37,5 @@ func TestAirdropSearchAllowanceAndExtraCost(t *testing.T) {
 	c.ExtraSearchCost = &AirdropEntryCost{Kind: "item", ItemID: 7, Quantity: 2}
 	require.Equal(t, *c.ExtraSearchCost, c.EntryCostFor(3))
 	c.MaxSearchesPerUser = 0
-	require.EqualValues(t, 5, c.EntryCostFor(3).Quantity)
+	require.EqualValues(t, 3, c.EntryCostFor(3).Quantity)
 }

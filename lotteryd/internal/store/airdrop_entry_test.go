@@ -27,7 +27,9 @@ func TestAirdropFirstPointsThenAutomaticItemReentryAndRollback(t *testing.T) {
 		c.MaxParticipants = 1
 		c.Prizes[0].Stock = 5
 		c.EntryCost = &lottery.AirdropEntryCost{Kind: "points", Quantity: 10}
-		c.ReentryCost = &lottery.AirdropEntryCost{Kind: "item", ItemID: ticket, Quantity: 2}
+		c.MaxSearchesPerUser = 1
+		c.AllowExtraSearch = true
+		c.ExtraSearchCost = &lottery.AirdropEntryCost{Kind: "item", ItemID: ticket, Quantity: 2}
 	})
 	_, _, err = s.GrantPoints(2, 20, "test", "test", "entry", "", nil)
 	require.NoError(t, err)
@@ -49,7 +51,7 @@ func TestAirdropFirstPointsThenAutomaticItemReentryAndRollback(t *testing.T) {
 	}
 	balance, err := s.GetPointsBalance(2)
 	require.NoError(t, err)
-	require.EqualValues(t, 10, balance.Balance)
+	require.EqualValues(t, 20, balance.Balance)
 	_, err = s.ClaimAirdropAttempt(ctx, 2, run, nil, nil, "draw-first")
 	require.NoError(t, err)
 	require.NoError(t, s.DeclineAirdrop(ctx, 2, run))
@@ -58,11 +60,17 @@ func TestAirdropFirstPointsThenAutomaticItemReentryAndRollback(t *testing.T) {
 	entry, err = s.EnterAirdropWithUsage(ctx, 2, run, nil, "second")
 	require.NoError(t, err)
 	require.Equal(t, 2, entry.EntryCount)
-	require.Equal(t, "Entry ticket", entry.Cost.ItemName)
+	require.Equal(t, "none", entry.Cost.Kind)
+	require.Equal(t, "Entry ticket", entry.NextEntryCost.ItemName)
 	_, err = s.ClaimAirdropAttempt(ctx, 2, run, nil, nil, "draw-second")
 	require.NoError(t, err)
 	require.NoError(t, s.DeclineAirdrop(ctx, 2, run))
 	_, err = s.EnterAirdropWithUsage(ctx, 2, run, nil, "shortage")
+	require.NoError(t, err)
+	runs, err := s.ActiveAirdrops(ctx, 2)
+	require.NoError(t, err)
+	require.Contains(t, runs[0].SearchBlockedReason, "道具不足")
+	_, err = s.ClaimAirdropAttempt(ctx, 2, run, nil, nil, "shortage-draw")
 	require.ErrorIs(t, err, store.ErrInsufficientItem)
 	page, err := s.Inventory(ctx, 2, 1, 20)
 	require.NoError(t, err)
@@ -75,14 +83,14 @@ func TestAirdropFirstPointsThenAutomaticItemReentryAndRollback(t *testing.T) {
 	require.Equal(t, 1, expired)
 	require.Zero(t, valid)
 	require.NoError(t, tx.QueryRow(`SELECT entry_count FROM airdrop_visits WHERE run_id=$1 AND user_id=2`, run).Scan(&entries))
-	require.Equal(t, 2, entries)
-	require.NoError(t, tx.QueryRow(`SELECT count(*) FROM item_usage_records WHERE user_id=2 AND ref_type='airdrop_entry'`).Scan(&usages))
+	require.Equal(t, 3, entries)
+	require.NoError(t, tx.QueryRow(`SELECT count(*) FROM item_usage_records WHERE user_id=2 AND ref_type='airdrop_search'`).Scan(&usages))
 	require.Equal(t, 1, usages)
 	balance, err = s.GetPointsBalance(2)
 	require.NoError(t, err)
 	require.EqualValues(t, 10, balance.Balance)
 }
-func TestAirdropConcurrentEntryRequestsChargeOnlyOnceAndClosedEntryCostsNothing(t *testing.T) {
+func TestAirdropConcurrentEntryRequestsAreFreeAndClosedEntryCostsNothing(t *testing.T) {
 	s := storetest.Open(t)
 	ctx := context.Background()
 	_, run := weightedAirdrop(t, s, func(c *lottery.AirdropConfig) { c.EntryCost = &lottery.AirdropEntryCost{Kind: "points", Quantity: 10} })
@@ -105,13 +113,13 @@ func TestAirdropConcurrentEntryRequestsChargeOnlyOnceAndClosedEntryCostsNothing(
 	wg.Wait()
 	balance, err := s.GetPointsBalance(2)
 	require.NoError(t, err)
-	require.EqualValues(t, 90, balance.Balance)
+	require.EqualValues(t, 100, balance.Balance)
 	require.NoError(t, s.CloseAirdrop(ctx, 2, run))
 	_, err = s.EnterAirdropWithUsage(ctx, 2, run, nil, "closed")
 	require.ErrorIs(t, err, store.ErrNotJoinable)
 	balance, err = s.GetPointsBalance(2)
 	require.NoError(t, err)
-	require.EqualValues(t, 90, balance.Balance)
+	require.EqualValues(t, 100, balance.Balance)
 }
 func TestAirdropLegacySpendBecomesEntryCostAndDoesNotBlockOpening(t *testing.T) {
 	s := storetest.Open(t)
@@ -159,7 +167,9 @@ func TestAirdropEmptyFirstSearchThenPaidSearchAndUnusedSearchSurvivesLeaving(t *
 	ctx := context.Background()
 	_, run := weightedAirdrop(t, s, func(c *lottery.AirdropConfig) {
 		c.EntryCost = &lottery.AirdropEntryCost{Kind: "none"}
-		c.ReentryCost = &lottery.AirdropEntryCost{Kind: "points", Quantity: 10}
+		c.MaxSearchesPerUser = 1
+		c.AllowExtraSearch = true
+		c.ExtraSearchCost = &lottery.AirdropEntryCost{Kind: "points", Quantity: 10}
 		c.Blacklist = []string{"user2@example.test"}
 	})
 	usage := &lottery.UserUsage{UserID: 2, Email: "user2@example.test"}
@@ -180,13 +190,13 @@ func TestAirdropEmptyFirstSearchThenPaidSearchAndUnusedSearchSurvivesLeaving(t *
 	second, err := s.EnterAirdropWithUsage(ctx, 2, run, usage, "continue")
 	require.NoError(t, err)
 	require.Equal(t, 2, second.EntryCount)
-	require.EqualValues(t, 10, second.Cost.Quantity)
+	require.Equal(t, "none", second.Cost.Kind)
 	// Leaving before opening must retain this paid search, including refreshed metadata.
 	require.NoError(t, s.DeclineAirdrop(ctx, 2, run))
 	runs, err := s.ActiveAirdrops(ctx, 2)
 	require.NoError(t, err)
 	require.Equal(t, 1, runs[0].DrawCount)
-	require.Equal(t, "none", runs[0].NextEntryCost.Kind)
+	require.EqualValues(t, 10, runs[0].NextEntryCost.Quantity)
 	resume, err := s.EnterAirdropWithUsage(ctx, 2, run, usage, "resume")
 	require.NoError(t, err)
 	require.Equal(t, 2, resume.EntryCount)
@@ -201,9 +211,9 @@ func TestAirdropEmptyFirstSearchThenPaidSearchAndUnusedSearchSurvivesLeaving(t *
 		require.Equal(t, receipt, replay)
 	}
 	_, err = s.EnterAirdropWithUsage(ctx, 2, run, usage, "no-points")
-	require.Error(t, err)
+	require.NoError(t, err)
 	_, err = s.ClaimAirdropAttempt(ctx, 2, run, usage, nil, "still-unpaid")
-	require.ErrorIs(t, err, store.ErrAirdropSearchRequired)
+	require.ErrorIs(t, err, store.ErrInsufficientPoints)
 	balance, err := s.GetPointsBalance(2)
 	require.NoError(t, err)
 	require.Zero(t, balance.Balance)
@@ -268,7 +278,9 @@ func TestAirdropSearchLimitFreeViewingAndExtraSearchCosts(t *testing.T) {
 	require.False(t, receipt.Won)
 	require.Equal(t, 3, receipt.DrawCount)
 	_, err = s.EnterAirdropWithUsage(ctx, 2, run, nil, "insufficient")
-	require.Error(t, err)
+	require.NoError(t, err)
+	_, err = s.ClaimAirdropAttempt(ctx, 2, run, nil, nil, "insufficient-draw")
+	require.ErrorIs(t, err, store.ErrInsufficientPoints)
 	replayed, err := s.ClaimAirdropAttempt(ctx, 2, run, nil, nil, "extra-draw")
 	require.NoError(t, err)
 	require.Equal(t, receipt, replayed)
@@ -298,4 +310,89 @@ func TestAirdropSearchLimitFreeViewingAndExtraSearchCosts(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 4, runs[0].DrawCount)
 	require.Equal(t, 1, runs[0].Wins)
+}
+
+func TestAirdropSearchChargesAtomicallyAndReportsResources(t *testing.T) {
+	s := storetest.Open(t)
+	ctx := context.Background()
+	c, run := weightedAirdrop(t, s, func(c *lottery.AirdropConfig) {
+		c.EntryCost = &lottery.AirdropEntryCost{Kind: "points", Quantity: 10}
+		c.MaxWinsPerUser = 10
+	})
+	inviteEntry(t, s, run)
+	entry, err := s.EnterAirdropWithUsage(ctx, 2, run, nil, "no-funds")
+	require.NoError(t, err)
+	require.Equal(t, "none", entry.Cost.Kind)
+	require.Contains(t, entry.SearchBlockedReason, "积分不足")
+	_, err = s.ClaimAirdropAttempt(ctx, 2, run, nil, nil, "open")
+	require.ErrorIs(t, err, store.ErrInsufficientPoints)
+	_, _, err = s.GrantPoints(2, 20, "test", "test", "funds", "", nil)
+	require.NoError(t, err)
+	runs, err := s.ActiveAirdrops(ctx, 2)
+	require.NoError(t, err)
+	require.Empty(t, runs[0].SearchBlockedReason)
+	// An invalid reward must roll back a charge made earlier in this transaction.
+	tx, err := s.Begin()
+	require.NoError(t, err)
+	_, err = tx.Exec(`UPDATE items SET status='inactive' WHERE id=$1`, c.Prizes[0].ItemID)
+	require.NoError(t, err)
+	require.NoError(t, tx.Commit())
+	_, err = s.ClaimAirdropAttempt(ctx, 2, run, nil, nil, "open")
+	require.ErrorIs(t, err, store.ErrInvalidShopData)
+	balance, err := s.GetPointsBalance(2)
+	require.NoError(t, err)
+	require.EqualValues(t, 20, balance.Balance)
+	tx, err = s.Begin()
+	require.NoError(t, err)
+	_, err = tx.Exec(`UPDATE items SET status='active' WHERE id=$1`, c.Prizes[0].ItemID)
+	require.NoError(t, err)
+	require.NoError(t, tx.Commit())
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, err := s.ClaimAirdropAttempt(ctx, 2, run, nil, nil, "open")
+			if err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	balance, err = s.GetPointsBalance(2)
+	require.NoError(t, err)
+	require.EqualValues(t, 10, balance.Balance)
+	_, err = s.EnterAirdropWithUsage(ctx, 2, run, nil, "next")
+	require.NoError(t, err)
+	claim, err := s.ClaimAirdropAttempt(ctx, 2, run, nil, nil, "next-open")
+	require.NoError(t, err)
+	require.Contains(t, claim.SearchBlockedReason, "积分不足")
+	// A stale client cannot overdraw even if it ignores the disabled button.
+	_, err = s.EnterAirdropWithUsage(ctx, 2, run, nil, "view-only")
+	require.NoError(t, err)
+	_, err = s.ClaimAirdropAttempt(ctx, 2, run, nil, nil, "too-much")
+	require.ErrorIs(t, err, store.ErrInsufficientPoints)
+}
+
+func TestAirdropPreviouslyPaidSearchIsNotChargedAgain(t *testing.T) {
+	s := storetest.Open(t)
+	ctx := context.Background()
+	_, run := weightedAirdrop(t, s, func(c *lottery.AirdropConfig) { c.EntryCost = &lottery.AirdropEntryCost{Kind: "points", Quantity: 10} })
+	inviteEntry(t, s, run)
+	_, err := s.EnterAirdropWithUsage(ctx, 2, run, nil, "old-paid")
+	require.NoError(t, err)
+	tx, err := s.Begin()
+	require.NoError(t, err)
+	_, err = tx.Exec(`UPDATE airdrop_entries SET cost='{"kind":"points","quantity":10}' WHERE run_id=$1 AND user_id=2`, run)
+	require.NoError(t, err)
+	require.NoError(t, tx.Commit())
+	runs, err := s.ActiveAirdrops(ctx, 2)
+	require.NoError(t, err)
+	require.Empty(t, runs[0].SearchBlockedReason)
+	require.Equal(t, "none", runs[0].NextEntryCost.Kind)
+	_, err = s.ClaimAirdropAttempt(ctx, 2, run, nil, nil, "old-open")
+	require.NoError(t, err)
+	balance, err := s.GetPointsBalance(2)
+	require.NoError(t, err)
+	require.Zero(t, balance.Balance)
 }

@@ -11,10 +11,11 @@ import (
 )
 
 type AirdropEntry struct {
-	EnteredAt     time.Time                `json:"entered_at"`
-	EntryCount    int                      `json:"entry_count"`
-	Cost          lottery.AirdropEntryCost `json:"cost"`
-	NextEntryCost lottery.AirdropEntryCost `json:"next_entry_cost"`
+	EnteredAt           time.Time                `json:"entered_at"`
+	EntryCount          int                      `json:"entry_count"`
+	Cost                lottery.AirdropEntryCost `json:"cost"`
+	NextEntryCost       lottery.AirdropEntryCost `json:"next_entry_cost"`
+	SearchBlockedReason string                   `json:"search_blocked_reason"`
 }
 
 var ErrAirdropEntryEnded = errors.New("本次入场请求已结束，请重新进入")
@@ -68,6 +69,10 @@ func (s *Store) EnterAirdropWithUsage(ctx context.Context, uid, runID int64, usa
 	if closed {
 		return out, ErrNotJoinable
 	}
+	var draws int
+	if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM airdrop_claims WHERE run_id=$1 AND user_id=$2`, runID, uid).Scan(&draws); err != nil {
+		return out, err
+	}
 	var old AirdropEntry
 	err = tx.QueryRowContext(ctx, `SELECT entered_at,entry_count,cost FROM airdrop_entries WHERE run_id=$1 AND user_id=$2 AND request_id=$3`, runID, uid, requestID).Scan(&old.EnteredAt, &old.EntryCount, &raw)
 	if err == nil {
@@ -77,7 +82,14 @@ func (s *Store) EnterAirdropWithUsage(ctx context.Context, uid, runID int64, usa
 		if err = json.Unmarshal(raw, &old.Cost); err != nil {
 			return out, err
 		}
-		old.NextEntryCost = c.EntryCostFor(old.EntryCount)
+		old.NextEntryCost, err = airdropSearchCost(ctx, tx, uid, runID, c, draws)
+		if err != nil {
+			return out, err
+		}
+		old.SearchBlockedReason, err = airdropSearchBlocked(ctx, tx, uid, old.NextEntryCost)
+		if err != nil {
+			return out, err
+		}
 		return old, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
@@ -105,10 +117,6 @@ func (s *Store) EnterAirdropWithUsage(ctx context.Context, uid, runID int64, usa
 	if c.MaxParticipants > 0 && count >= c.MaxParticipants && !played {
 		return out, ErrActivityFull
 	}
-	var draws int
-	if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM airdrop_claims WHERE run_id=$1 AND user_id=$2`, runID, uid).Scan(&draws); err != nil {
-		return out, err
-	}
 	out.Cost = lottery.AirdropEntryCost{Kind: "none"}
 	if !c.CanSearch(draws) {
 		// Entering to view the scene is free after searches are exhausted.
@@ -120,35 +128,11 @@ func (s *Store) EnterAirdropWithUsage(ctx context.Context, uid, runID int64, usa
 		return out, tx.Commit()
 	}
 	if accepted.Valid && out.EntryCount > draws {
-		// A paid search remains available until its first completed draw.
+		// Re-entering does not consume resources or another search.
 		out.EnteredAt = accepted.Time
 	} else {
 		if out.EntryCount <= draws {
-			out.Cost = c.EntryCostFor(draws)
 			out.EntryCount = draws + 1
-		}
-		ref := fmt.Sprintf("%d:%d:%d", runID, uid, out.EntryCount)
-		switch out.Cost.Kind {
-		case "points":
-			balance, e := s.applyPointsDelta(tx, uid, -out.Cost.Quantity)
-			if e != nil {
-				return out, e
-			}
-			_, err = insertPointsTxn(tx, PointsTransaction{UserID: uid, Delta: -out.Cost.Quantity, BalanceAfter: balance.Balance, Kind: "spend", Source: "airdrop_entry", RefType: "airdrop_entry", RefID: ref, Note: "空投搜索（一次抽奖）", ExtJSON: "{}", CreatedAt: fmtTime(time.Now().UTC())})
-		case "item":
-			var status string
-			err = tx.QueryRowContext(ctx, `SELECT name,status FROM items WHERE id=$1 FOR SHARE`, out.Cost.ItemID).Scan(&out.Cost.ItemName, &status)
-			if err != nil || status != "active" {
-				return out, ErrInvalidShopData
-			}
-			err = consumeAirdropEntryItems(ctx, tx, uid, out.Cost.ItemID, int(out.Cost.Quantity))
-			if err != nil {
-				return out, err
-			}
-			_, err = tx.ExecContext(ctx, `INSERT INTO item_usage_records(user_id,item_id,quantity,ref_type,ref_id,note,ext_json,created_at) VALUES($1,$2,$3,'airdrop_entry',$4,'空投搜索（一次抽奖）','{}',$5)`, uid, out.Cost.ItemID, out.Cost.Quantity, ref, fmtTime(time.Now().UTC()))
-		}
-		if err != nil {
-			return out, err
 		}
 		err = tx.QueryRowContext(ctx, `UPDATE airdrop_visits v SET entered_at=clock_timestamp(),entry_count=$3,minimized=false,declined=false FROM airdrop_runs r WHERE v.run_id=r.id AND v.run_id=$1 AND v.user_id=$2 AND r.ends_at>clock_timestamp() RETURNING v.entered_at`, runID, uid, out.EntryCount).Scan(&out.EnteredAt)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -158,7 +142,14 @@ func (s *Store) EnterAirdropWithUsage(ctx context.Context, uid, runID int64, usa
 			return out, err
 		}
 	}
-	out.NextEntryCost = c.EntryCostFor(out.EntryCount)
+	out.NextEntryCost, err = airdropSearchCost(ctx, tx, uid, runID, c, draws)
+	if err != nil {
+		return out, err
+	}
+	out.SearchBlockedReason, err = airdropSearchBlocked(ctx, tx, uid, out.NextEntryCost)
+	if err != nil {
+		return out, err
+	}
 	raw, err = json.Marshal(out.Cost)
 	if err != nil {
 		return out, err

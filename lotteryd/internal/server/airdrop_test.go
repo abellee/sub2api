@@ -79,7 +79,7 @@ func TestAirdropRoutesAuthorizeConfigurationAndUseServerExpiry(t *testing.T) {
 	require.Len(t, list["airdrops"], 1)
 }
 
-func TestAirdropEntryChargesOnceAndOpeningNeverChargesAgain(t *testing.T) {
+func TestAirdropEntryIsFreeAndSuccessfulOpeningChargesOnce(t *testing.T) {
 	e := newTestEnv(t)
 	defer e.srv.Close()
 	ctx := context.Background()
@@ -98,8 +98,12 @@ func TestAirdropEntryChargesOnceAndOpeningNeverChargesAgain(t *testing.T) {
 	require.Equal(t, 400, missing.StatusCode)
 	missing.Body.Close()
 	noFunds := e.req(t, "POST", path+"enter", token, nil, map[string]string{"Idempotency-Key": "entry-1"})
-	require.Equal(t, 409, noFunds.StatusCode)
-	noFunds.Body.Close()
+	require.Equal(t, 200, noFunds.StatusCode)
+	entry := mustJSON(t, noFunds)
+	require.Equal(t, "none", entry["cost"].(map[string]any)["kind"])
+	require.Contains(t, entry["search_blocked_reason"], "积分不足")
+	blocked := mustJSON(t, e.req(t, "GET", "/v1/airdrops", token, nil))
+	require.Contains(t, blocked["airdrops"].([]any)[0].(map[string]any)["search_blocked_reason"], "积分不足")
 	_, _, err = e.app.Store.GrantPoints(2, 10, "test", "test", "entry-funds", "", nil)
 	require.NoError(t, err)
 	for range 2 {
@@ -108,7 +112,7 @@ func TestAirdropEntryChargesOnceAndOpeningNeverChargesAgain(t *testing.T) {
 	}
 	balance, err := e.app.Store.GetPointsBalance(2)
 	require.NoError(t, err)
-	require.Zero(t, balance.Balance)
+	require.EqualValues(t, 10, balance.Balance)
 	for range 2 {
 		receipt := mustJSON(t, e.req(t, "POST", path+"open", token, nil, map[string]string{"Idempotency-Key": "open-1"}))
 		require.True(t, receipt["won"].(bool))

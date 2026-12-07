@@ -89,7 +89,9 @@ func TestExhaustedAirdropKeepsEntryAndRecordsEmptySearchesWithNormalCosts(t *tes
 				c.MaxParticipants = capacity
 				c.MaxWinsPerUser = 3
 				c.EntryCost = &lottery.AirdropEntryCost{Kind: "points", Quantity: 5}
-				c.ReentryCost = &lottery.AirdropEntryCost{Kind: "points", Quantity: 10}
+				c.MaxSearchesPerUser = 1
+				c.AllowExtraSearch = true
+				c.ExtraSearchCost = &lottery.AirdropEntryCost{Kind: "points", Quantity: 10}
 			})
 			_, _, err := s.GrantPoints(2, 40, "test", "test", "empty-searches", "", nil)
 			require.NoError(t, err)

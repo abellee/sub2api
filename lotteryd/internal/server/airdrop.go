@@ -107,6 +107,8 @@ func (s *Server) handleClaimAirdrop(w http.ResponseWriter, r *http.Request, c *C
 			err     error
 			message string
 		}{
+			{store.ErrInsufficientPoints, "积分不足，未扣除积分，请补充后再搜寻"},
+			{store.ErrInsufficientItem, "道具不足，未扣除道具，请补充后再搜寻"},
 			{store.ErrAirdropSearchLimit, store.ErrAirdropSearchLimit.Error()},
 			{store.ErrAirdropSearchRequired, store.ErrAirdropSearchRequired.Error()},
 			{store.ErrNotEligible, "未满足本次空投的参与条件"},
