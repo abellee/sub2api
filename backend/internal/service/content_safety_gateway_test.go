@@ -249,10 +249,10 @@ func TestContentSafetyGatewayAllResponseReadersDetectSplitRefusals(t *testing.T)
 			case "passthrough json":
 				_, err = svc.handleNonStreamingResponsePassthrough(c.Request.Context(), resp, c, account, "grok-4.5", "grok-4.5")
 			case "cc fallback stream":
-				scan := svc.scanCCStream(c, resp, "test", "", time.Now(), func(_ *apicompat.ChatCompletionsChunk) {})
+				scan := svc.scanCCStream(c, resp, account, "grok-4.5", "test", "", time.Now(), func(_ *apicompat.ChatCompletionsChunk) {})
 				err = scan.Err
 			case "cc fallback json":
-				_, _, err = svc.readCCUpstreamJSONResponse(c, resp, writeChatCompletionsError)
+				_, _, err = svc.readCCUpstreamJSONResponse(c, resp, account, "grok-4.5", writeChatCompletionsError)
 			}
 			require.ErrorIs(t, err, errContentSafetyRejected)
 			require.Nil(t, requestAccountStreamFailover(c, account, resp, err), "refusals must never become account retries")

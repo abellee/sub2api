@@ -68,11 +68,11 @@ func TestAccountMatchingOpenAIStickyAndExhaustion(t *testing.T) {
 
 func TestAccountMatchingSelectionReleasesDeniedSlot(t *testing.T) {
 	ctx := withAccountMatching(context.Background(), []int64{2})
-	for _, selectResult := range []func(context.Context, *Account, bool, func(), *AccountWaitPlan) (*AccountSelectionResult, error){
+	for _, selectResult := range []func(context.Context, *int64, *Account, bool, func(), *AccountWaitPlan) (*AccountSelectionResult, error){
 		(&GatewayService{}).newSelectionResult, (&OpenAIGatewayService{}).newSelectionResult,
 	} {
 		released := false
-		result, err := selectResult(ctx, &Account{ID: 1}, true, func() { released = true }, nil)
+		result, err := selectResult(ctx, nil, &Account{ID: 1}, true, func() { released = true }, nil)
 		require.ErrorIs(t, err, ErrNoAvailableAccounts)
 		require.Nil(t, result)
 		require.True(t, released)
