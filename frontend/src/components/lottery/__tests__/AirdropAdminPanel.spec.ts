@@ -142,6 +142,8 @@ it('saves lottery configuration and fixed hours with immediate-draw prizes', asy
   await wrapper.findAll('button').find(button => button.text() === '新增空投')!.trigger('click')
   expect(wrapper.get('[aria-label="每人每期最多中奖次数"]').element).toHaveProperty('value','1')
   await wrapper.get('[aria-label="每人每期最多中奖次数"]').setValue(2)
+  expect(wrapper.get('[aria-label="同奖项中奖后概率降低比例"]').element).toHaveProperty('value', '0')
+  await wrapper.get('[aria-label="同奖项中奖后概率降低比例"]').setValue(50)
   await wrapper.get('[aria-label="可搜寻次数"]').setValue(3)
   await wrapper.get('[aria-label="允许额外搜寻"]').setValue(true)
   expect(wrapper.get('[aria-label="额外搜寻消耗类型"]').element).toHaveProperty('value', 'none')
@@ -169,7 +171,7 @@ it('saves lottery configuration and fixed hours with immediate-draw prizes', asy
   await wrapper.vm.$nextTick()
   await wrapper.get('form').trigger('submit'); await flushPromises()
   expect(api.saveAirdrop).toHaveBeenCalledWith(client, expect.objectContaining({
-    max_wins_per_user: 2, timing: 'fixed', description: '**Welcome**', max_participants: 20, show_participant_count: true, repeat_policy: 'win_once', repeat_group: 'shared',
+    max_wins_per_user: 2, repeat_win_decay_percent: 50, timing: 'fixed', description: '**Welcome**', max_participants: 20, show_participant_count: true, repeat_policy: 'win_once', repeat_group: 'shared',
     max_searches_per_user: 3, allow_extra_search: true, extra_search_cost: { kind: 'points', quantity: 10 },
     visibility: { mode: 'partial', allowed_emails: ['user2@example.test'] }, blacklist: ['blocked@example.test'],
     conditions: [], entry_cost: { kind: 'points', quantity: 10 },

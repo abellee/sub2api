@@ -55,6 +55,7 @@ func syncAirdropProbabilities(ctx context.Context, tx *sql.Tx, c lottery.Airdrop
 			}
 		}
 		u.pool.DrawMode = "probability"
+		u.pool.RepeatWinDecayPercent = c.RepeatWinDecayPercent
 		if err = u.pool.Validate(); err != nil {
 			return err
 		}

@@ -51,11 +51,19 @@ type AirdropConfig struct {
 	StaySeconds          int64             `json:"stay_seconds"`
 	NotifyStart          []string          `json:"notify_start"`
 	NotifyEnd            []string          `json:"notify_end"`
+
+	RepeatWinDecayPercent float64 `json:"repeat_win_decay_percent,omitempty"`
 }
 
 func (c AirdropConfig) Validate() error {
 	if c.DrawMode != "" && c.DrawMode != "probability" {
 		return errors.New("空投中奖方式无效")
+	}
+	if math.IsNaN(c.RepeatWinDecayPercent) || math.IsInf(c.RepeatWinDecayPercent, 0) || c.RepeatWinDecayPercent < 0 || c.RepeatWinDecayPercent > 100 {
+		return errors.New("同奖项中奖后概率降低比例须为 0%～100%")
+	}
+	if c.RepeatWinDecayPercent > 0 && (c.DrawMode != "probability" || len(c.Prizes) == 0 || c.Prizes[0].PrizeType == "") {
+		return errors.New("概率降低仅支持按概率开奖的空投奖池")
 	}
 	for _, cost := range []*AirdropEntryCost{c.EntryCost, c.ReentryCost, c.ExtraSearchCost} {
 		if cost != nil {
@@ -249,15 +257,19 @@ func (c AirdropConfig) Window(day time.Time) (time.Time, time.Time) {
 }
 
 // Exhausted prizes keep their probability interval, which becomes an empty box.
-func (c AirdropConfig) ProbabilityPrizeIndex(roll int) int {
+func (c AirdropConfig) ProbabilityPrizeIndex(roll int, wins map[int64]int) int {
 	if roll < 0 || roll >= 1000000 {
 		return -1
 	}
 	for i, prize := range c.Prizes {
-		if roll < prize.Probability {
+		probability := prize.Probability
+		if c.RepeatWinDecayPercent > 0 && wins[prize.ItemID] > 0 {
+			probability = int(float64(probability) * math.Pow(1-c.RepeatWinDecayPercent/100, float64(wins[prize.ItemID])))
+		}
+		if roll < probability {
 			return i
 		}
-		roll -= prize.Probability
+		roll -= probability
 	}
 	return -1
 }

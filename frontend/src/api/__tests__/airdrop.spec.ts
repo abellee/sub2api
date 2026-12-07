@@ -13,6 +13,11 @@ it('separates search limits from extra search permission and validates their con
   for (const count of [-1, 1.5, 1000001, NaN]) expect(validAirdrop({ ...config, max_searches_per_user: count })).toBe(false)
   expect(validAirdrop({ ...config, max_searches_per_user: 2, allow_extra_search: true, extra_search_cost: { kind: 'points', quantity: 10 } })).toBe(true)
   expect(validAirdrop({ ...config, extra_search_cost: { kind: 'points', quantity: -1 } })).toBe(false)
+  const direct: AirdropConfig = { ...config, draw_mode: 'probability', prizes: [{ item_id: 7, name: 'Supply', quantity: 1, prize_type: 'item', value: 1, weight: 0, stock: 10, probability: 500000 }] }
+  for (const rate of [0, 0.01, 50, 100]) expect(validAirdrop({ ...direct, repeat_win_decay_percent: rate })).toBe(true)
+  for (const rate of [-1, 100.01, NaN, Infinity]) expect(validAirdrop({ ...direct, repeat_win_decay_percent: rate })).toBe(false)
+  expect(validAirdrop({ ...direct, draw_mode: undefined, repeat_win_decay_percent: 50 })).toBe(false)
+  expect(validAirdrop({ ...config, repeat_win_decay_percent: 50 })).toBe(false)
 })
 
 it('never submits read-only stock statistics when saving an airdrop', async () => {

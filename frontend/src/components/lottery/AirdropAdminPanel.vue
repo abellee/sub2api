@@ -39,7 +39,7 @@ const antTheme = computed(() => ({ algorithm: isDark.value ? theme.darkAlgorithm
 const list = ref<AdminAirdrop[]>([]), items = ref<ManagedItem[]>([])
 const loading = ref(false), busy = ref(false), error = ref(''), formError = ref(''), open = ref(false), deleting = ref<AirdropConfig | null>(null)
 const itemsLoading = ref(false), itemsError = ref('')
-const blank = (): AirdropConfig => ({ draw_mode: 'probability', id: 0, name: '', enabled: false, max_wins_per_user: 1, max_searches_per_user: 0, allow_extra_search: false, extra_search_cost: { kind: 'none' }, entry_cost: { kind: 'none' }, effect: 'military', audience: 'all', user_ids: [], mode: 'daily', timing: 'fixed', date: beijingToday(), start_time: '09:00', end_time: '18:00', stay_seconds: 60, notify_start: [], notify_end: [], prizes: [{ item_id: 0, name: '', quantity: 1, probability: 0, prize_type: 'item', value: 1, weight: 0, stock: 1 }] })
+const blank = (): AirdropConfig => ({ draw_mode: 'probability', repeat_win_decay_percent: 0, id: 0, name: '', enabled: false, max_wins_per_user: 1, max_searches_per_user: 0, allow_extra_search: false, extra_search_cost: { kind: 'none' }, entry_cost: { kind: 'none' }, effect: 'military', audience: 'all', user_ids: [], mode: 'daily', timing: 'fixed', date: beijingToday(), start_time: '09:00', end_time: '18:00', stay_seconds: 60, notify_start: [], notify_end: [], prizes: [{ item_id: 0, name: '', quantity: 1, probability: 0, prize_type: 'item', value: 1, weight: 0, stock: 1 }] })
 const form = ref(blank())
 const legacyPrizes = computed(() => !form.value.prizes[0]?.prize_type)
 const prizeDrafts = ref<(PrizeDraft & { probability?: number })[]>([])
@@ -150,6 +150,7 @@ onMounted(load)
       <p class="text-sm text-gray-500">{{ c.mode === 'daily' ? '每天' : c.date }} {{ c.start_time }}–{{ c.end_time }} {{ c.timing === 'fixed' ? '开放领取' : `随机开启 · 停留 ${c.stay_seconds} 秒` }} · 北京时间</p>
       <p class="text-sm text-gray-500">特效：{{ airdropEffects.find(effect => effect.id === resolveAirdropEffect(c.effect))?.name }}</p>
       <p class="text-sm text-gray-500">每人每期最多中奖 {{ c.max_wins_per_user || 1 }} 次 · 可搜寻 {{ c.max_searches_per_user || '不限' }} 次{{ c.allow_extra_search ? '（允许额外搜寻）' : '' }} · 投放范围：{{ c.audience === 'users' ? `指定 ${c.user_ids?.length || 0} 位用户` : '全部用户' }}</p>
+      <p v-if="c.repeat_win_decay_percent" class="text-sm text-gray-500">同一用户每中一次同一奖项，后续概率降低 {{ c.repeat_win_decay_percent }}%，本期结束后重置。</p>
       <p v-for="(p, index) in c.stock_summary?.prizes || c.prizes" :key="index" class="text-sm" data-testid="airdrop-prize-stock">{{ p.name }} {{ p.prize_type ? `×${p.value} · 库存 ${'remaining_stock' in p ? p.remaining_stock : p.stock}/${p.stock} · ${c.draw_mode === 'probability' ? '中奖概率 ' + p.probability / 10000 + '%' : '旧版权重，请编辑设置概率'}` : `×${p.quantity} · ${p.probability / 10000}% · 库存 不限` }}</p>
       <p class="text-sm text-gray-500" data-testid="airdrop-search-count">本期已搜寻 {{ (c.stock_summary?.searches || 0).toLocaleString() }} 次（含空箱）</p>
       <button type="button" class="btn btn-secondary btn-sm" @click="recordsFor = c">获得记录</button>
@@ -163,6 +164,7 @@ onMounted(load)
           <legend class="px-1 text-sm font-medium">参与规则</legend>
           <label class="block"><span class="input-label">最多参与人数（0 = 不限）</span><input v-model.number="form.max_participants" aria-label="空投人数上限" type="number" min="0" step="1" class="input" /></label>
           <label class="block"><span class="input-label">每人每期最多中奖次数</span><input v-model.number="form.max_wins_per_user" aria-label="每人每期最多中奖次数" type="number" min="1" max="1000000" step="1" class="input" /><span class="text-xs text-gray-500">仅用于控制发奖成本，不向用户展示。达到上限后仍可搜寻，但不再发奖。</span></label>
+          <label v-if="!legacyPrizes" class="block"><span class="input-label">同奖项中奖后概率降低比例（%）</span><input v-model.number="form.repeat_win_decay_percent" aria-label="同奖项中奖后概率降低比例" type="number" min="0" max="100" step="0.01" class="input" /><span class="text-xs text-gray-500">0 表示关闭。每位用户、每个奖项分别累计，本期结束后重置。例如原概率 50%、降低比例 50%，中奖后依次变为 25%、12.5%。其他奖项概率不变，减少的概率归为空箱。修改后立即对本期生效，按本期已中奖次数计算。</span></label>
           <label class="block"><span class="input-label">可搜寻次数（每人每期，0 = 不限）</span><input v-model.number="form.max_searches_per_user" aria-label="可搜寻次数" type="number" min="0" max="1000000" step="1" class="input" /><span class="text-xs text-gray-500">空箱也计次。次数只控制搜寻按钮，用户仍可进入空投区查看。</span></label>
           <label class="flex items-center gap-2 text-sm"><input v-model="form.allow_extra_search" type="checkbox" aria-label="允许额外搜寻" />次数用完后允许额外搜寻</label>
           <AirdropEntryCostEditor v-if="form.allow_extra_search" v-model="form.extra_search_cost!" label="额外搜寻消耗" :items="items" />
@@ -207,7 +209,7 @@ onMounted(load)
           <p v-if="itemsLoading" role="status" class="text-sm text-gray-500">道具库加载中…</p>
           <p v-else-if="itemsError" role="alert" class="text-sm text-red-600">道具库加载失败：{{ itemsError }} <button type="button" class="underline" :disabled="busy" @click="loadItems">重试加载道具</button></p>
           <LotteryPrizesEditor v-model="prizeDrafts" :available-items="items" :max-participants="form.max_participants" :weight-multiplier="totalWeightMultiplier(form.conditions || [], form.auto_bonus_percent || 0)" :has-conditions="!!form.conditions?.length" instant item-only probability />
-          <p class="text-xs text-gray-500">点击时立即开奖，在可搜寻次数内可再次开箱，达到每人中奖上限后不再发奖，库存按本期共用。每次搜寻按填写的百分比独立开奖，条件仅用于判断参与资格，不放大中奖率。修改概率立即对本期生效，已发数量和库存不重置。每位道具中奖用户获得 1 件；物资发完后仍可按原消耗规则搜寻，结果为空箱，直到空投结束。</p>
+          <p class="text-xs text-gray-500">点击时立即开奖，在可搜寻次数内可再次开箱，达到每人中奖上限后不再发奖，库存按本期共用。每次搜寻按奖项概率及同奖项中奖后的降低比例开奖，条件仅用于判断参与资格，不放大中奖率。修改概率立即对本期生效，已发数量和库存不重置。每位道具中奖用户获得 1 件；物资发完后仍可按原消耗规则搜寻，结果为空箱，直到空投结束。</p>
         </fieldset>
         <p v-if="!legacyPrizes" class="text-xs" :class="probabilityTotal > 100 ? 'text-red-600' : 'text-gray-500'">中奖概率合计 {{ probabilityTotal }}%，其余为空箱。最低可设 0.0001%；已发完奖品对应概率也为空箱。旧版权重不能自动换算为中奖率，请填写所需百分比。</p>
         <fieldset v-else class="space-y-3"><legend class="mb-2 text-sm font-medium">补给资源与出现概率</legend>

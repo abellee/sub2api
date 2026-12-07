@@ -6,6 +6,7 @@ export interface AirdropEntryCost { kind: 'none' | 'points' | 'item'; quantity?:
 export interface AirdropPrize { item_id: number; name: string; quantity: number; probability: number; prize_type?: 'item'; value?: number; weight?: number; stock?: number }
 export interface AirdropConfig {
   draw_mode?: 'probability'
+  repeat_win_decay_percent?: number
   id: number; name: string; enabled: boolean; mode: 'daily' | 'once'; date?: string
   timing?: 'fixed' | 'random'
   effect?: string
@@ -90,6 +91,7 @@ export function validAirdrop(c: AirdropConfig): boolean {
     Number.isSafeInteger(c.max_participants ?? 0) && (c.max_participants ?? 0) >= 0 &&
     Number.isSafeInteger(c.max_wins_per_user ?? 1) && (c.max_wins_per_user ?? 1) >= 1 && (c.max_wins_per_user ?? 1) <= 1000000 &&
     Number.isSafeInteger(c.max_searches_per_user ?? 0) && (c.max_searches_per_user ?? 0) >= 0 && (c.max_searches_per_user ?? 0) <= 1000000 &&
+    Number.isFinite(c.repeat_win_decay_percent ?? 0) && (c.repeat_win_decay_percent ?? 0) >= 0 && (c.repeat_win_decay_percent ?? 0) <= 100 && (!(c.repeat_win_decay_percent ?? 0) || c.draw_mode === 'probability' && !!c.prizes[0]?.prize_type) &&
     ['unlimited', 'join_once', 'win_once'].includes(c.repeat_policy || 'unlimited') && (c.repeat_group?.trim().length ?? 0) <= 64 &&
     ['all', 'any'].includes(c.condition_match || 'all') && Number.isFinite(c.auto_bonus_percent ?? 0) && (c.auto_bonus_percent ?? 0) >= 0 && (c.auto_bonus_percent ?? 0) <= 1000 &&
     c.prizes.length >= 1 && c.prizes.length <= 20 &&

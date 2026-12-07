@@ -109,18 +109,23 @@ func (s *Store) AirdropRepeatBlocked(ctx context.Context, c lottery.AirdropConfi
 // empty slots so early clicks do not automatically take every prize.
 func pickAirdropPrize(ctx context.Context, tx *sql.Tx, c lottery.AirdropConfig, runID, count int64, multiplier float64, uid int64, candidates []lottery.Participant) (*lottery.AirdropPrize, *int, error) {
 	used := make(map[int]int64)
-	rows, err := tx.QueryContext(ctx, `SELECT (result->>'prize_index')::int,count(*) FROM airdrop_claims WHERE run_id=$1 AND (result->>'won')::boolean AND result ? 'prize_index' GROUP BY 1`, runID)
+	userWins := make(map[int64]int)
+	rows, err := tx.QueryContext(ctx, `SELECT (result->>'prize_index')::int,count(*),count(*) FILTER(WHERE user_id=$2) FROM airdrop_claims WHERE run_id=$1 AND (result->>'won')::boolean AND result ? 'prize_index' GROUP BY 1`, runID, uid)
 	if err != nil {
 		return nil, nil, err
 	}
 	for rows.Next() {
 		var index int
 		var n int64
-		if err = rows.Scan(&index, &n); err != nil {
+		var wins int
+		if err = rows.Scan(&index, &n, &wins); err != nil {
 			rows.Close()
 			return nil, nil, err
 		}
 		used[index] = n
+		if index >= 0 && index < len(c.Prizes) {
+			userWins[c.Prizes[index].ItemID] = wins
+		}
 	}
 	err = rows.Err()
 	rows.Close()
@@ -144,7 +149,7 @@ func pickAirdropPrize(ctx context.Context, tx *sql.Tx, c lottery.AirdropConfig, 
 		if err != nil {
 			return nil, nil, err
 		}
-		index := c.ProbabilityPrizeIndex(int(roll.Int64()))
+		index := c.ProbabilityPrizeIndex(int(roll.Int64()), userWins)
 		if index < 0 || remaining[index] <= 0 {
 			return nil, nil, nil
 		}

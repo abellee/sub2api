@@ -222,7 +222,7 @@ onBeforeUnmount(() => { stopped = true; emit('active', false); window.clearInter
         <p role="status" class="airdrop-panel-status">{{ !canSearchAirdrop(scene) ? '本期搜寻次数已用完，仍可自由进出空投区' : searchBlockedReason ? searchBlockedReason : !ready ? '补给正在降落…' : 'TokenFree 补给已抵达，点击开启' }}</p>
         <div class="airdrop-panel-countdown"><span>距离空投区关闭</span><time>{{ formatAirdropCountdown(remaining(scene)) }}</time></div>
         <div class="airdrop-panel-actions">
-          <button type="button" class="airdrop-panel-open" :disabled="busy || !ready || !isOpen(scene) || !canSearchAirdrop(scene) || !!searchBlockedReason" :title="searchBlockedReason" :aria-label="`领取${scene.name}空投`" @click="claim">{{ !canSearchAirdrop(scene) ? '本期搜寻次数已用完' : busy ? '正在获取补给…' : ready ? '打开补给箱' : '等待落地' }}<span v-if="canSearchAirdrop(scene) && scene.next_entry_cost?.kind !== 'none' && scene.next_entry_cost?.quantity"> · 消耗 {{ entryCostText(scene.next_entry_cost) }}</span></button>
+          <button type="button" class="airdrop-panel-open" :disabled="busy || !ready || !isOpen(scene) || !canSearchAirdrop(scene) || !!searchBlockedReason" :title="searchBlockedReason" :aria-label="`领取${scene.name}空投`" @click="claim"><span>{{ !canSearchAirdrop(scene) ? '本期搜寻次数已用完' : busy ? '正在获取补给…' : ready ? '打开补给箱' : '等待落地' }}</span><span v-if="canSearchAirdrop(scene) && scene.next_entry_cost?.kind !== 'none' && scene.next_entry_cost?.quantity" class="airdrop-panel-open-cost">消耗 {{ entryCostText(scene.next_entry_cost) }}</span></button>
           <button type="button" class="airdrop-panel-dismiss" :disabled="busy" @click="minimize(scene)">离开空投区域</button>
         </div>
         <p v-if="error || music.error.value" role="alert" class="airdrop-panel-error">{{ error || music.error.value }}</p>

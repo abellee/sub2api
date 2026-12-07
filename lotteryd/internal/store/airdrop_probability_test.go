@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"github.com/stretchr/testify/require"
 	"lotteryd/internal/lottery"
@@ -79,4 +80,92 @@ func TestDirectProbabilityCannotOverissueStockWithConcurrentSearches(t *testing.
 	require.NoError(t, err)
 	require.EqualValues(t, 2, list[0].StockSummary.Awarded)
 	require.EqualValues(t, 12, list[0].StockSummary.Searches)
+}
+
+func TestRepeatWinDecayIsPerUserPrizeAndRun(t *testing.T) {
+	s := storetest.Open(t)
+	ctx := context.Background()
+	secondItem, err := s.UpsertItem("decay-second", "Second", "", "grant_points", `{"points":1}`)
+	require.NoError(t, err)
+	c, run := weightedAirdrop(t, s, func(c *lottery.AirdropConfig) {
+		c.DrawMode = "probability"
+		c.RepeatWinDecayPercent = 100
+		c.MaxWinsPerUser = 20
+		c.Prizes[0].Probability, c.Prizes[0].Stock = 1000000, 20
+		c.Prizes = append(c.Prizes, lottery.AirdropPrize{ItemID: secondItem, Name: "Second", PrizeType: lottery.PrizeItem, Value: 1, Stock: 20})
+	})
+	first, err := s.ClaimAirdropAttempt(ctx, 2, run, nil, nil, "first")
+	require.NoError(t, err)
+	require.True(t, first.Won)
+	replay, err := s.ClaimAirdropAttempt(ctx, 2, run, nil, nil, "first")
+	require.NoError(t, err)
+	require.Equal(t, first, replay)
+	miss, err := s.ClaimAirdropAttempt(ctx, 2, run, nil, nil, "repeat")
+	require.NoError(t, err)
+	require.False(t, miss.Won)
+	other, err := s.ClaimAirdropAttempt(ctx, 3, run, nil, nil, "other-user")
+	require.NoError(t, err)
+	require.True(t, other.Won)
+
+	// A win on the first prize must not reduce this user's chance on the second.
+	c.Prizes[0].Probability, c.Prizes[1].Probability = 0, 1000000
+	_, err = s.SaveAirdrop(ctx, c)
+	require.NoError(t, err)
+	second, err := s.ClaimAirdropAttempt(ctx, 2, run, nil, nil, "second-prize")
+	require.NoError(t, err)
+	require.True(t, second.Won)
+	require.Equal(t, secondItem, second.ItemID)
+	miss, err = s.ClaimAirdropAttempt(ctx, 2, run, nil, nil, "second-repeat")
+	require.NoError(t, err)
+	require.False(t, miss.Won)
+
+	raw, err := json.Marshal(c)
+	require.NoError(t, err)
+	tx, err := s.Begin()
+	require.NoError(t, err)
+	var nextRun int64
+	require.NoError(t, tx.QueryRow(`INSERT INTO airdrop_runs(config_id,day,starts_at,ends_at,snapshot) VALUES($1,'2000-01-01',clock_timestamp()-INTERVAL '1 minute',clock_timestamp()+INTERVAL '1 hour',$2) RETURNING id`, c.ID, raw).Scan(&nextRun))
+	require.NoError(t, tx.Commit())
+	fresh, err := s.ClaimAirdropAttempt(ctx, 2, nextRun, nil, nil, "new-run")
+	require.NoError(t, err)
+	require.True(t, fresh.Won)
+
+	// Editing the decay applies to the running snapshot without clearing history.
+	c.RepeatWinDecayPercent = 0
+	_, err = s.SaveAirdrop(ctx, c)
+	require.NoError(t, err)
+	disabled, err := s.ClaimAirdropAttempt(ctx, 2, run, nil, nil, "disabled")
+	require.NoError(t, err)
+	require.True(t, disabled.Won)
+	c.RepeatWinDecayPercent = 100
+	_, err = s.SaveAirdrop(ctx, c)
+	require.NoError(t, err)
+	miss, err = s.ClaimAirdropAttempt(ctx, 2, run, nil, nil, "enabled-again")
+	require.NoError(t, err)
+	require.False(t, miss.Won)
+	stock := airdropStock(t, s, c.ID)
+	require.EqualValues(t, 36, *stock.Remaining)
+	require.EqualValues(t, 7, stock.Searches)
+}
+
+func TestRepeatWinDecaySerializesConcurrentSearches(t *testing.T) {
+	s := storetest.Open(t)
+	ctx := context.Background()
+	c, run := weightedAirdrop(t, s, func(c *lottery.AirdropConfig) {
+		c.DrawMode, c.RepeatWinDecayPercent, c.MaxWinsPerUser = "probability", 100, 20
+		c.Prizes[0].Probability, c.Prizes[0].Stock = 1000000, 20
+	})
+	var wg sync.WaitGroup
+	for i := 0; i < 10; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			_, err := s.ClaimAirdropAttempt(ctx, 2, run, nil, nil, fmt.Sprint(i))
+			require.NoError(t, err)
+		}(i)
+	}
+	wg.Wait()
+	stock := airdropStock(t, s, c.ID)
+	require.EqualValues(t, 1, stock.Awarded)
+	require.EqualValues(t, 10, stock.Searches)
 }
