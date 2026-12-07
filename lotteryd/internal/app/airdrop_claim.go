@@ -111,7 +111,7 @@ func (ap *App) ClaimAirdrop(ctx context.Context, uid, runID int64, email string,
 			return result, store.ErrNotVisible
 		}
 		var candidates []lottery.Participant
-		if c.MaxParticipants == 0 && len(c.Prizes) > 0 && c.Prizes[0].PrizeType != "" {
+		if c.DrawMode != "probability" && c.MaxParticipants == 0 && len(c.Prizes) > 0 && c.Prizes[0].PrizeType != "" {
 			candidates, e = ap.airdropCandidates(ctx, c, runID)
 			if e != nil {
 				return result, e

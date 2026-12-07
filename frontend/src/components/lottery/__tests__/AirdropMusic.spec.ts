@@ -79,7 +79,7 @@ it('fades music out at closing even while minimized, then stops it completely',a
  wrapper.unmount();vi.useRealTimers()
 })
 
-it.each(['win-limit','unavailable'] as const)('fades music when reentry becomes impossible: %s',async(reason)=>{
+it.each(['win-limit','unavailable'] as const)('keeps music while viewing remains possible and fades only when unavailable: %s',async(reason)=>{
  vi.useFakeTimers({toFake:['setTimeout','clearTimeout','setInterval','clearInterval','performance']})
  const wrapper=mount(AirdropHost,{props:{client:{} as LotteryClient,runs:[run],serverTime:run.starts_at},global:{stubs:{AirdropEffect:true}}});await flushPromises()
  await body.get('[aria-label="开启背景音乐"]').trigger('click');await flushPromises()
@@ -88,6 +88,12 @@ it.each(['win-limit','unavailable'] as const)('fades music when reentry becomes 
  expect(tracks[0]!.pause).not.toHaveBeenCalled()
  await wrapper.setProps({runs:reason==='win-limit'?[{...run,wins:1,max_wins_per_user:1}]:[]})
  await vi.advanceTimersByTimeAsync(750)
+ if(reason==='win-limit') {
+  expect(tracks[0]!.volume).toBe(.5)
+  expect(tracks[0]!.pause).not.toHaveBeenCalled()
+  expect(body.find('[data-testid="airdrop-dock"]').exists()).toBe(true)
+  wrapper.unmount();return
+ }
  expect(tracks[0]!.volume).toBeCloseTo(.25,1)
  expect(tracks[0]!.pause).not.toHaveBeenCalled()
  await vi.advanceTimersByTimeAsync(800)
@@ -151,6 +157,7 @@ it('asks again for a new run, but not when the same run is expanded or refreshed
  expect(body.find('[role="alertdialog"]').exists()).toBe(false)
  wrapper.unmount()
  const refreshed=mount(AirdropHost,{props:{client,runs:[run],serverTime:run.starts_at},global});await flushPromises()
+ await body.get('[data-testid="airdrop-dock"]').trigger('click');await flushPromises()
  await body.get('.battle-invite .battle-panel').trigger('animationend');await flushPromises()
  expect(body.find('[role="alertdialog"]').exists()).toBe(false)
  const next={...run,id:9}

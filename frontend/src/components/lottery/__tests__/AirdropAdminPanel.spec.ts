@@ -31,11 +31,12 @@ it.each([
 
 it('shows the current pool item totals and refreshes remaining quantities without loading items again', async () => {
   const prize = { item_id: 7, name: 'Shield', prize_type: 'item', value: 2, stock: 8, weight: 1, remaining_stock: 5 }
-  const drop = { id: 1, name: 'Stock drop', enabled: true, mode: 'daily', start_time: '09:00', end_time: '18:00', stay_seconds: 60, prizes: [], stock_summary: { total: 16, remaining: 10, awarded: 6, prizes: [prize] } }
+  const drop = { id: 1, name: 'Stock drop', enabled: true, mode: 'daily', start_time: '09:00', end_time: '18:00', stay_seconds: 60, prizes: [], stock_summary: { searches: 937, total: 16, remaining: 10, awarded: 6, prizes: [prize] } }
   api.listAdminAirdrops.mockResolvedValueOnce({ airdrops: [drop] }).mockResolvedValueOnce({ airdrops: [{ ...drop, stock_summary: { total: 16, remaining: 0, awarded: 16, prizes: [{ ...prize, remaining_stock: 0 }] } }] })
   api.fetchManagedItems.mockResolvedValue([])
   const wrapper = mount(AirdropAdminPanel, { props: { client: {} as LotteryClient }, global }); await flushPromises()
   expect(wrapper.get('[data-testid="airdrop-prize-stock"]').text()).toContain('Shield ×2 · 库存 5/8')
+  expect(wrapper.get('[data-testid="airdrop-search-count"]').text()).toContain('本期已搜寻 937 次（含空箱）')
   await wrapper.findAll('button').find(button => button.text() === '刷新数量')!.trigger('click'); await flushPromises()
   expect(wrapper.get('[data-testid="airdrop-prize-stock"]').text()).toContain('库存 0/8')
   expect(api.fetchManagedItems).toHaveBeenCalledTimes(1)
@@ -159,14 +160,14 @@ it('saves lottery configuration and fixed hours with immediate-draw prizes', asy
   expect(wrapper.getComponent(LotteryConditionsEditor).props('allowPointsSpend')).toBe(false)
   await wrapper.get('[aria-label="首次搜索消耗类型"]').setValue('points')
   await wrapper.get('[aria-label="首次搜索消耗数量"]').setValue(10)
-  wrapper.getComponent(LotteryPrizesEditor).vm.$emit('update:modelValue', [{ name: 'Supply', prize_type: 'item', item_id: 7, value: 1, weight: 2, stock: 4, codesText: '' }])
+  wrapper.getComponent(LotteryPrizesEditor).vm.$emit('update:modelValue', [{ name: 'Supply', prize_type: 'item', item_id: 7, value: 1, weight: 2, probability: 1, stock: 4, codesText: '' }])
   await wrapper.vm.$nextTick()
   await wrapper.get('form').trigger('submit'); await flushPromises()
   expect(api.saveAirdrop).toHaveBeenCalledWith(client, expect.objectContaining({
     max_wins_per_user: 2, timing: 'fixed', description: '**Welcome**', max_participants: 20, show_participant_count: true, repeat_policy: 'win_once', repeat_group: 'shared',
     visibility: { mode: 'partial', allowed_emails: ['user2@example.test'] }, blacklist: ['blocked@example.test'],
     conditions: [], entry_cost: { kind: 'points', quantity: 10 },
-    prizes: [expect.objectContaining({ prize_type: 'item', item_id: 7, value: 1, weight: 2, stock: 4 })]
+    draw_mode: 'probability', prizes: [expect.objectContaining({ prize_type: 'item', item_id: 7, value: 1, probability: 1, stock: 4 })]
   }))
 })
 

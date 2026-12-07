@@ -172,7 +172,7 @@ func TestAirdropConcurrentClaimsGrantOneReceiptAndLateClaimsAreRejected(t *testi
 	require.Len(t, grants, 1)
 	list, err := s.ActiveAirdrops(ctx, 2)
 	require.NoError(t, err)
-	require.Empty(t, list)
+	require.Len(t, list, 1)
 	// A prior result remains idempotent after expiration; an unclaimed run rejects late clicks.
 	tx, err := s.Begin()
 	require.NoError(t, err)

@@ -107,3 +107,28 @@ func TestAirdropEligibleVisibilityDoesNotExposePrizeConfiguration(t *testing.T) 
 	require.NotContains(t, string(raw), "conditions")
 	require.NotContains(t, string(raw), "participant_count")
 }
+
+func TestDirectProbabilityDoesNotFetchOtherUsersToDraw(t *testing.T) {
+	s := storetest.Open(t)
+	ctx := context.Background()
+	now := time.Now().In(lottery.Beijing())
+	item, err := s.UpsertItem("direct-drop", "Supply", "", "grant_points", `{"points":1}`)
+	require.NoError(t, err)
+	c, err := s.SaveAirdrop(ctx, lottery.AirdropConfig{Name: "Direct", Enabled: true, DrawMode: "probability", Mode: "once", Timing: "fixed", Date: now.Format("2006-01-02"), StartTime: "00:00", EndTime: "23:59", StaySeconds: 60, Prizes: []lottery.AirdropPrize{{ItemID: item, Name: "Supply", PrizeType: lottery.PrizeItem, Value: 1, Stock: 1, Probability: 1000000}}})
+	require.NoError(t, err)
+	require.NoError(t, s.SyncAirdrops(ctx, now))
+	tx, err := s.Begin()
+	require.NoError(t, err)
+	var run int64
+	require.NoError(t, tx.QueryRow(`UPDATE airdrop_runs SET starts_at=clock_timestamp()-INTERVAL '1 second',ends_at=clock_timestamp()+INTERVAL '5 minutes' WHERE config_id=$1 RETURNING id`, c.ID).Scan(&run))
+	require.NoError(t, tx.Commit())
+	ap := New(s, nil, Config{})
+	_, err = ap.EnterAirdrop(ctx, 2, run, "user2@example.test", nil, "direct")
+	require.NoError(t, err)
+	receipt, err := ap.ClaimAirdrop(ctx, 2, run, "user2@example.test", nil, "draw")
+	require.NoError(t, err)
+	require.True(t, receipt.Won)
+	active, err := ap.ActiveAirdrops(ctx, 2, "user2@example.test", nil)
+	require.NoError(t, err)
+	require.Len(t, active, 1)
+}

@@ -52,11 +52,12 @@ describe('lottery prompt polling', () => {
   let hidden = false
 
   async function mountHost() {
-    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: { template: '<div />' } }] })
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: { template: '<div />' } }, { path: '/next', component: { template: '<div />' } }] })
     wrapper = mount(LotteryPromptHost, {
       global: { plugins: [router], stubs: { LotteryWinModal: true, LotteryPromptModal: true, TaskPromptModal: true, ItemGrantModal: true, AirdropRewardModal: true } },
     })
     await flushPromises()
+    return router
   }
 
   beforeEach(() => {
@@ -164,6 +165,18 @@ describe('lottery prompt polling', () => {
     expect(mocks.sync).toHaveBeenCalledTimes(2)
     expect(mocks.lotteryCheck).toHaveBeenCalledTimes(2)
   })
+  it('retains the global airdrop host and its state when changing pages', async () => {
+    const router = await mountHost()
+    sockets[0]!.open(); await flushPromises()
+    const airdrop = wrapper!.getComponent(AirdropHost)
+    const run = { id: 8, name: 'Supply', starts_at: '2026-12-07T00:00:00Z', ends_at: '2026-12-07T01:00:00Z', minimized: true }
+    sockets[0]!.message({ type: 'airdrop_state', airdrops: [run], server_time: run.starts_at }); await flushPromises()
+    await router.push('/next'); await flushPromises()
+    expect(wrapper!.getComponent(AirdropHost).element).toBe(airdrop.element)
+    expect(wrapper!.getComponent(AirdropHost).props('runs')).toEqual([run])
+    expect(sockets).toHaveLength(1)
+  })
+
   it('holds socket item notifications during the airdrop and suppresses only its exact receipt', async () => {
     await mountHost()
     sockets[0]!.open(); await flushPromises()

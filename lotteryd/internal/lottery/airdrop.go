@@ -18,6 +18,7 @@ type AirdropPrize struct {
 	Probability int     `json:"probability"`
 }
 type AirdropConfig struct {
+	DrawMode             string            `json:"draw_mode,omitempty"`
 	EntryCost            *AirdropEntryCost `json:"entry_cost,omitempty"`
 	ReentryCost          *AirdropEntryCost `json:"reentry_cost,omitempty"`
 	MaxWinsPerUser       int               `json:"max_wins_per_user,omitempty"`
@@ -50,6 +51,9 @@ type AirdropConfig struct {
 }
 
 func (c AirdropConfig) Validate() error {
+	if c.DrawMode != "" && c.DrawMode != "probability" {
+		return errors.New("空投中奖方式无效")
+	}
 	for _, cost := range []*AirdropEntryCost{c.EntryCost, c.ReentryCost} {
 		if cost != nil {
 			if err := cost.Validate(); err != nil {
@@ -151,6 +155,13 @@ func (c AirdropConfig) Validate() error {
 			return errors.New("旧概率奖池和抽奖奖池不能混用")
 		}
 		if p.PrizeType != "" {
+			if c.DrawMode == "probability" {
+				if seen[p.ItemID] || p.Probability < 0 || p.Probability > 1000000 {
+					return errors.New("道具不能重复，中奖概率须在 0%～100% 之间")
+				}
+				seen[p.ItemID] = true
+				total += p.Probability
+			}
 			if p.PrizeType != PrizeItem {
 				return errors.New("空投只能投放道具")
 			}
@@ -226,6 +237,21 @@ func (c AirdropConfig) Window(day time.Time) (time.Time, time.Time) {
 	}
 	return start, end
 }
+
+// Exhausted prizes keep their probability interval, which becomes an empty box.
+func (c AirdropConfig) ProbabilityPrizeIndex(roll int) int {
+	if roll < 0 || roll >= 1000000 {
+		return -1
+	}
+	for i, prize := range c.Prizes {
+		if roll < prize.Probability {
+			return i
+		}
+		roll -= prize.Probability
+	}
+	return -1
+}
+
 func (c AirdropConfig) Pick(roll int) *AirdropPrize {
 	if roll < 0 || roll >= 1000000 {
 		return nil

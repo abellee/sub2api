@@ -34,6 +34,7 @@ import { openUserResource } from '@/composables/userResourceEvents'
 
 const route = useRoute()
 const router = useRouter()
+const props = defineProps<{ userId?: number }>()
 const client = createDefaultLotteryClient()
 const prompt = useLotteryPrompt(client)
 const taskPrompt = useTaskPrompt(client)
@@ -367,7 +368,7 @@ watch(() => route.path, () => {
 </script>
 
 <template>
-  <AirdropHost :client="client" :runs="airdrops" :server-time="airdropServerTime" @active="airdropActive = $event" @claimed="onAirdropClaimed" />
+  <AirdropHost :client="client" :runs="airdrops" :server-time="airdropServerTime" :user-id="props.userId" @active="airdropActive = $event" @claimed="onAirdropClaimed" />
   <LotteryWinModal
     v-if="!itemWinReward"
     :win="shownWin"

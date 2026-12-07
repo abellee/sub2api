@@ -13,6 +13,7 @@ type AirdropStockSummary struct {
 	Total     *int64              `json:"total"`
 	Remaining *int64              `json:"remaining"`
 	Awarded   int64               `json:"awarded"`
+	Searches  int64               `json:"searches"`
 	Prizes    []AirdropStockPrize `json:"prizes,omitempty"`
 }
 
@@ -40,7 +41,7 @@ func (s *Store) ListAdminAirdrops(ctx context.Context) ([]AdminAirdrop, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT c.id,r.snapshot,COALESCE(x.used,'{}'::jsonb),COALESCE(x.awarded,0),r.starts_at,r.ends_at
+	rows, err := s.db.QueryContext(ctx, `SELECT c.id,r.snapshot,COALESCE(x.used,'{}'::jsonb),COALESCE(x.awarded,0),r.starts_at,r.ends_at,(SELECT count(*) FROM airdrop_claims WHERE run_id=r.id)
 FROM airdrop_configs c
 LEFT JOIN LATERAL (`+currentAirdropRunSQL+`) r ON true
 LEFT JOIN LATERAL (
@@ -59,13 +60,14 @@ WHERE NOT c.deleted`)
 		awarded  int64
 		startsAt *time.Time
 		endsAt   *time.Time
+		searches int64
 	}
 	states := make(map[int64]stockState, len(configs))
 	for rows.Next() {
 		var id int64
 		var raw []byte
 		var state stockState
-		if err = rows.Scan(&id, &state.snapshot, &raw, &state.awarded, &state.startsAt, &state.endsAt); err != nil {
+		if err = rows.Scan(&id, &state.snapshot, &raw, &state.awarded, &state.startsAt, &state.endsAt, &state.searches); err != nil {
 			return nil, err
 		}
 		if err = json.Unmarshal(raw, &state.used); err != nil {
@@ -85,7 +87,7 @@ WHERE NOT c.deleted`)
 				return nil, err
 			}
 		}
-		summary := AirdropStockSummary{Awarded: state.awarded}
+		summary := AirdropStockSummary{Awarded: state.awarded, Searches: state.searches}
 		if len(pool.Prizes) > 0 && pool.Prizes[0].PrizeType != "" {
 			var total, remaining int64
 			for i, prize := range pool.Prizes {

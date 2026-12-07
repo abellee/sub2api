@@ -66,15 +66,15 @@ onBeforeUnmount(() => { cancelAnimationFrame(entranceFrame); document.removeEven
             <template v-for="(segment, index) in segments" :key="index"><span v-if="index" class="battle-colon">:</span><span class="battle-time-segment"><span v-for="(digit, position) in segment" :key="position" class="battle-digit-cell"><span :key="`${position}-${digit}`" class="battle-digit">{{ digit }}</span></span></span></template>
           </div>
           <p class="battle-hint">开放期间可以随时进入，关闭后停止开箱。</p>
-          <p class="battle-note">第 {{ (entryCount || 0) + 1 }} 次搜索消耗：{{ entryCost || '免费' }}。一次消耗对应一次抽奖，空箱也计次。</p>
-          <p class="battle-note">本期已中奖 {{ wins }} / {{ maxWins }} 次，达到上限后不能再中奖。</p>
+          <p v-if="wins < maxWins" class="battle-note">第 {{ (entryCount || 0) + 1 }} 次搜索消耗：{{ entryCost || '免费' }}。一次消耗对应一次抽奖，空箱也计次。</p>
+          <p class="battle-note">本期已中奖 {{ wins }} / {{ maxWins }} 次，达到上限后只能进入查看，不能再次搜寻。</p>
         </template>
         <template v-else-if="mode === 'empty'"><p class="battle-hint">本次未找到物资，开放期间仍可再次搜寻。</p><p class="battle-note">本次开箱没有获得道具。</p></template>
         <p v-if="mode === 'found' && !preview" class="battle-note">本期已中奖 {{ wins }} / {{ maxWins }} 次{{ wins >= maxWins ? '，中奖次数已用完' : '' }}。</p>
         <p v-if="error" role="alert" class="battle-error">{{ error }}</p>
         <AirdropLoadProgress v-if="mode === 'invite' && loadProgress !== undefined" :progress="loadProgress" :failed="loadFailed" @retry="emit('reload')" />
         <div class="battle-actions">
-          <button v-if="mode === 'invite'" type="button" class="battle-enter" :disabled="busy || remaining <= 0 || !entryReady" @click="emit('enter')"><span class="battle-action-label"><span>{{ busy ? '正在确认坐标…' : !entryReady ? '等待场景加载…' : '进入空投区' }}</span><span class="battle-action-cost">{{ entryCost && entryCost !== '免费' ? `消耗 ${entryCost}` : '免费入场' }}</span></span><span aria-hidden="true">↗</span></button>
+          <button v-if="mode === 'invite'" type="button" class="battle-enter" :disabled="busy || remaining <= 0 || !entryReady" @click="emit('enter')"><span class="battle-action-label"><span>{{ busy ? '正在确认坐标…' : !entryReady ? '等待场景加载…' : '进入空投区' }}</span><span class="battle-action-cost">{{ entryCost === '免费进入，仅可查看' ? entryCost : entryCost && entryCost !== '免费' ? `消耗 ${entryCost}` : '免费入场' }}</span></span><span aria-hidden="true">↗</span></button>
           <button v-if="mode === 'found' && !preview" type="button" class="battle-enter" :disabled="busy" @click="emit('view')">查看我的道具</button>
           <button v-if="mode !== 'invite' && canRetry" type="button" class="battle-enter" :disabled="busy" @click="emit('retry')"><span class="battle-action-label"><span>{{ busy ? '正在准备搜索…' : '继续搜寻' }}</span><span v-if="retryCost && retryCost.kind !== 'none' && retryCost.quantity" class="battle-action-cost">消耗 {{ entryCostText(retryCost) }}</span></span></button>
           <button type="button" :class="mode === 'invite' ? 'battle-decline' : 'battle-enter'" :disabled="busy" @click="emit('close')">{{ mode === 'invite' ? '稍等再进入' : '返回基地' }}</button>

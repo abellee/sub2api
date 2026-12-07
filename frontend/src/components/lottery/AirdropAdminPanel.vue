@@ -39,11 +39,11 @@ const antTheme = computed(() => ({ algorithm: isDark.value ? theme.darkAlgorithm
 const list = ref<AdminAirdrop[]>([]), items = ref<ManagedItem[]>([])
 const loading = ref(false), busy = ref(false), error = ref(''), formError = ref(''), open = ref(false), deleting = ref<AirdropConfig | null>(null)
 const itemsLoading = ref(false), itemsError = ref('')
-const blank = (): AirdropConfig => ({ id: 0, name: '', enabled: false, max_wins_per_user: 1, entry_cost: { kind: 'none' }, effect: 'military', audience: 'all', user_ids: [], mode: 'daily', timing: 'fixed', date: beijingToday(), start_time: '09:00', end_time: '18:00', stay_seconds: 60, notify_start: [], notify_end: [], prizes: [{ item_id: 0, name: '', quantity: 1, probability: 0, prize_type: 'item', value: 1, weight: 0, stock: 1 }] })
+const blank = (): AirdropConfig => ({ draw_mode: 'probability', id: 0, name: '', enabled: false, max_wins_per_user: 1, entry_cost: { kind: 'none' }, effect: 'military', audience: 'all', user_ids: [], mode: 'daily', timing: 'fixed', date: beijingToday(), start_time: '09:00', end_time: '18:00', stay_seconds: 60, notify_start: [], notify_end: [], prizes: [{ item_id: 0, name: '', quantity: 1, probability: 0, prize_type: 'item', value: 1, weight: 0, stock: 1 }] })
 const form = ref(blank())
 const legacyPrizes = computed(() => !form.value.prizes[0]?.prize_type)
-const prizeDrafts = ref<PrizeDraft[]>([])
-const config = computed<AirdropConfig>(() => ({ ...form.value, prizes: legacyPrizes.value ? form.value.prizes : prizeDrafts.value.map(p => ({ item_id: p.item_id || 0, name: p.name, quantity: p.value, probability: 0, prize_type: 'item', value: p.value, weight: p.weight, stock: p.stock })) }))
+const prizeDrafts = ref<(PrizeDraft & { probability?: number })[]>([])
+const config = computed<AirdropConfig>(() => ({ ...form.value, prizes: legacyPrizes.value ? form.value.prizes : prizeDrafts.value.map(p => ({ item_id: p.item_id || 0, name: p.name, quantity: p.value, probability: p.probability ?? 0, prize_type: 'item', value: p.value, weight: p.weight, stock: p.stock })) }))
 const visibilityEmails = computed({ get: () => form.value.visibility?.allowed_emails?.join('\n') || '', set: (value: string) => { form.value.visibility = { mode: form.value.visibility?.mode || 'all', allowed_emails: value.split(/[\n,，]/).map(email => email.trim()).filter(Boolean) } } })
 const blacklist = computed({ get: () => form.value.blacklist?.join('\n') || '', set: (value: string) => { form.value.blacklist = value.split(/[\n,，]/).map(email => email.trim()).filter(Boolean) } })
 const previewKey = ref(0)
@@ -91,7 +91,7 @@ function changeVisibility() {
     form.value.notify_end = form.value.notify_end.filter(channel => channel !== 'group')
   }
 }
-const probabilityTotal = computed(() => form.value.prizes.reduce((sum, p) => sum + p.probability, 0) / 10000)
+const probabilityTotal = computed(() => config.value.prizes.reduce((sum, p) => sum + p.probability, 0) / 10000)
 async function loadAirdrops() {
   loading.value = true; error.value = ''
   try { list.value = (await listAdminAirdrops(props.client)).airdrops }
@@ -107,13 +107,15 @@ async function load() { await Promise.all([loadAirdrops(), loadItems()]) }
 function edit(c?: AirdropConfig) {
   form.value = { description: '', max_participants: 0, show_participant_count: false, repeat_policy: 'unlimited', repeat_group: '', visibility: { mode: 'all', allowed_emails: [] }, blacklist: [], condition_match: 'all', auto_bonus_percent: 0, conditions: [], ...blank(), ...(c ? JSON.parse(JSON.stringify(c)) : {}), timing: c ? c.timing || 'random' : 'fixed', effect: resolveAirdropEffect(c?.effect) }
   form.value.max_wins_per_user ||= 1
+  if (!legacyPrizes.value) form.value.draw_mode = 'probability'
+  else delete form.value.draw_mode
   if (!c?.entry_cost) {
     const points = form.value.conditions?.filter(condition => condition.dimension === 'points_spend').reduce((sum, condition) => sum + (condition.threshold || 0), 0) || 0
     form.value.entry_cost = points ? { kind: 'points', quantity: points } : { kind: 'none' }
   }
   form.value.conditions = (form.value.conditions || []).filter(condition => condition.dimension !== 'points_spend')
   form.value.visibility ||= { mode: 'all', allowed_emails: [] }
-  prizeDrafts.value = c?.prizes[0]?.prize_type ? c.prizes.map(p => ({ name: p.name, prize_type: 'item', item_id: p.item_id, value: p.value || 1, weight: p.weight || 0, stock: p.stock || 1, codesText: '' })) : [{ name: '', prize_type: 'item', item_id: 0, value: 1, weight: 0, stock: 1, codesText: '' }]
+  prizeDrafts.value = c?.prizes[0]?.prize_type ? c.prizes.map(p => ({ name: p.name, prize_type: 'item', item_id: p.item_id, value: p.value || 1, probability: p.probability || 0, weight: p.weight || 0, stock: p.stock || 1, codesText: '' })) : [{ name: '', prize_type: 'item', item_id: 0, value: 1, weight: 0, stock: 1, codesText: '' }]
   previewKey.value++; formError.value = ''; assetError.value = ''; open.value = true
 }
 async function save() {
@@ -146,7 +148,8 @@ onMounted(load)
       <p class="text-sm text-gray-500">{{ c.mode === 'daily' ? '每天' : c.date }} {{ c.start_time }}–{{ c.end_time }} {{ c.timing === 'fixed' ? '开放领取' : `随机开启 · 停留 ${c.stay_seconds} 秒` }} · 北京时间</p>
       <p class="text-sm text-gray-500">特效：{{ airdropEffects.find(effect => effect.id === resolveAirdropEffect(c.effect))?.name }}</p>
       <p class="text-sm text-gray-500">每人每期最多中奖 {{ c.max_wins_per_user || 1 }} 次 · 投放范围：{{ c.audience === 'users' ? `指定 ${c.user_ids?.length || 0} 位用户` : '全部用户' }}</p>
-      <p v-for="(p, index) in c.stock_summary?.prizes || c.prizes" :key="index" class="text-sm" data-testid="airdrop-prize-stock">{{ p.name }} {{ p.prize_type ? `×${p.value} · 库存 ${'remaining_stock' in p ? p.remaining_stock : p.stock}/${p.stock} · 权重 ${p.weight || 1}` : `×${p.quantity} · ${p.probability / 10000}% · 库存 不限` }}</p>
+      <p v-for="(p, index) in c.stock_summary?.prizes || c.prizes" :key="index" class="text-sm" data-testid="airdrop-prize-stock">{{ p.name }} {{ p.prize_type ? `×${p.value} · 库存 ${'remaining_stock' in p ? p.remaining_stock : p.stock}/${p.stock} · ${c.draw_mode === 'probability' ? '中奖概率 ' + p.probability / 10000 + '%' : '旧版权重，请编辑设置概率'}` : `×${p.quantity} · ${p.probability / 10000}% · 库存 不限` }}</p>
+      <p class="text-sm text-gray-500" data-testid="airdrop-search-count">本期已搜寻 {{ (c.stock_summary?.searches || 0).toLocaleString() }} 次（含空箱）</p>
       <button type="button" class="btn btn-secondary btn-sm" @click="recordsFor = c">获得记录</button>
       <div class="flex flex-wrap gap-2"><button type="button" class="btn btn-secondary btn-sm" @click="preview(c.effect, c.lid_image_asset, c.prizes[0])">预览特效</button><button type="button" class="btn btn-secondary btn-sm" :disabled="busy || loading" @click="loadAirdrops">刷新数量</button><button type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="edit(c)">编辑</button><button type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="toggle(c)">{{ c.enabled ? '停用' : '启用' }}</button><button type="button" class="btn btn-secondary btn-sm text-red-600" :disabled="busy" @click="deleting = c">删除</button></div>
     </article>
@@ -199,9 +202,10 @@ onMounted(load)
         <fieldset v-if="!legacyPrizes" :disabled="busy" class="space-y-3"><legend class="mb-2 text-sm font-medium">空投道具</legend>
           <p v-if="itemsLoading" role="status" class="text-sm text-gray-500">道具库加载中…</p>
           <p v-else-if="itemsError" role="alert" class="text-sm text-red-600">道具库加载失败：{{ itemsError }} <button type="button" class="underline" :disabled="busy" @click="loadItems">重试加载道具</button></p>
-          <LotteryPrizesEditor v-model="prizeDrafts" :available-items="items" :max-participants="form.max_participants" :weight-multiplier="totalWeightMultiplier(form.conditions || [], form.auto_bonus_percent || 0)" :has-conditions="!!form.conditions?.length" instant item-only />
-          <p class="text-xs text-gray-500">点击时立即开奖，未中奖可再次开箱，达到每人中奖上限后停止，库存按本期共用。沿用抽奖的权重、数量和条件加成；人数不限时，以符合条件的用户为抽取范围。每位道具中奖用户获得 1 件；物资发完后仍可按原消耗规则搜寻，结果为空箱，直到空投结束。</p>
+          <LotteryPrizesEditor v-model="prizeDrafts" :available-items="items" :max-participants="form.max_participants" :weight-multiplier="totalWeightMultiplier(form.conditions || [], form.auto_bonus_percent || 0)" :has-conditions="!!form.conditions?.length" instant item-only probability />
+          <p class="text-xs text-gray-500">点击时立即开奖，未中奖可再次开箱，达到每人中奖上限后停止，库存按本期共用。每次搜寻按填写的百分比独立开奖，条件仅用于判断参与资格，不放大中奖率。修改概率立即对本期生效，已发数量和库存不重置。每位道具中奖用户获得 1 件；物资发完后仍可按原消耗规则搜寻，结果为空箱，直到空投结束。</p>
         </fieldset>
+        <p v-if="!legacyPrizes" class="text-xs" :class="probabilityTotal > 100 ? 'text-red-600' : 'text-gray-500'">中奖概率合计 {{ probabilityTotal }}%，其余为空箱。最低可设 0.0001%；已发完奖品对应概率也为空箱。旧版权重不能自动换算为中奖率，请填写所需百分比。</p>
         <fieldset v-else class="space-y-3"><legend class="mb-2 text-sm font-medium">补给资源与出现概率</legend>
           <p v-if="itemsLoading" role="status" class="text-sm text-gray-500">道具库加载中…</p>
           <p v-else-if="itemsError" role="alert" class="text-sm text-red-600">道具库加载失败：{{ itemsError }} <button type="button" class="underline" :disabled="busy" @click="loadItems">重试加载道具</button></p>

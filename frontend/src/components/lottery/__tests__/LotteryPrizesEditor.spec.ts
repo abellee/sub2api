@@ -8,6 +8,15 @@ import type { ManagedItem } from '@/api/pointsShop'
 const api = vi.hoisted(() => ({ fetchManagedItems: vi.fn(), pointsAssetURL: (id: string) => `/assets/${id}` }))
 vi.mock('@/api/pointsShop', () => api)
 enableAutoUnmount(afterEach)
+it('edits an explicit 0.0001% probability without exposing relative weights', async () => {
+  const prizes = reactive<(PrizeDraft & { probability?: number })[]>([{ name: 'Rare', item_id: 7, prize_type: 'item', value: 1, weight: 1, stock: 1, codesText: '' }])
+  const wrapper = mount(LotteryPrizesEditor, { props: { modelValue: prizes, probability: true, instant: true, availableItems: [] } })
+  expect(wrapper.find('[aria-label="奖品权重"]').exists()).toBe(false)
+  await wrapper.get('[aria-label="奖品中奖概率"]').setValue('0.0001')
+  expect(prizes[0]!.probability).toBe(1)
+  await wrapper.get('[aria-label="奖品中奖概率"]').setValue('0')
+  expect(prizes[0]!.probability).toBe(0)
+})
 it('uses the selected item cover and name, with only total quantity and weight', async () => {
   api.fetchManagedItems.mockResolvedValue([{ id: 7, name: 'Shield', cover_asset: 'shield-cover', status: 'active' }])
   const prizes = reactive<PrizeDraft[]>([{ name: 'old', prize_type: 'balance', value: 1, weight: 0, stock: 1, codesText: '' }])

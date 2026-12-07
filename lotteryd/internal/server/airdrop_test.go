@@ -76,7 +76,7 @@ func TestAirdropRoutesAuthorizeConfigurationAndUseServerExpiry(t *testing.T) {
 	resp.Body.Close()
 	e.app.Cfg.DisableSettlement = false
 	list = mustJSON(t, e.req(t, "GET", "/v1/airdrops", user, nil))
-	require.Empty(t, list["airdrops"])
+	require.Len(t, list["airdrops"], 1)
 }
 
 func TestAirdropEntryChargesOnceAndOpeningNeverChargesAgain(t *testing.T) {

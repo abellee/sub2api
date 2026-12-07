@@ -193,7 +193,8 @@ func TestAirdropRepeatedMissesThenWinsAndPerUserLimit(t *testing.T) {
 	require.Equal(t, 2, grants)
 	active, err := s.ActiveAirdrops(ctx, 2)
 	require.NoError(t, err)
-	require.Empty(t, active)
+	require.Len(t, active, 1)
+	require.Equal(t, 2, active[0].Wins)
 }
 func TestAirdropConcurrentAttemptsCannotExceedWinLimit(t *testing.T) {
 	s := storetest.Open(t)

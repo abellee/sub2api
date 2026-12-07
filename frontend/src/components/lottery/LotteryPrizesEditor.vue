@@ -9,7 +9,7 @@ import type { PrizeDraft, PrizeType } from '../../api/lottery'
 import LotterySelect from './LotterySelect.vue'
 import PrizeIcon from './PrizeIcon.vue'
 
-const prizes = defineModel<PrizeDraft[]>({ required: true })
+const prizes = defineModel<(PrizeDraft & { probability?: number })[]>({ required: true })
 
 // 概率预估入参：合计权重倍率（满足全部条件）/ 人数上限（0=不限）/ 是否配置了条件。
 const props = defineProps<{
@@ -19,6 +19,7 @@ const props = defineProps<{
   instant?: boolean
   availableItems?: ManagedItem[]
   itemOnly?: boolean
+  probability?: boolean
 }>()
 
 const prizeTypeOptions = [
@@ -151,7 +152,11 @@ function chanceText(p: PrizeDraft): string {
             面额
             <input v-model.number="p.value" aria-label="奖品面额" type="number" min="0" step="any" class="input !w-24 !px-2" />
           </label>
-          <label class="flex items-center gap-1 text-xs text-gray-500 dark:text-dark-400" title="相对概率权重；0 = 与其他奖品均等随机。数值越大越容易被抽到">
+          <label v-if="probability" class="flex items-center gap-1 text-xs text-gray-500 dark:text-dark-400">
+            中奖概率（%）
+            <input :value="(p.probability || 0) / 10000" aria-label="奖品中奖概率" type="number" min="0" max="100" step="0.0001" class="input !w-28 !px-2" @input="p.probability = ($event.target as HTMLInputElement).value === '' ? NaN : Math.round(Number(($event.target as HTMLInputElement).value) * 10000)" />
+          </label>
+          <label v-else class="flex items-center gap-1 text-xs text-gray-500 dark:text-dark-400" title="相对概率权重；0 = 与其他奖品均等随机。数值越大越容易被抽到">
             权重
             <input v-model.number="p.weight" aria-label="奖品权重" type="number" min="0" class="input !w-16 !px-2" />
           </label>

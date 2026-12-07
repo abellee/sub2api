@@ -139,6 +139,18 @@ func pickAirdropPrize(ctx context.Context, tx *sql.Tx, c lottery.AirdropConfig, 
 	if stock <= 0 {
 		return nil, nil, nil
 	}
+	if c.DrawMode == "probability" {
+		roll, err := rand.Int(rand.Reader, big.NewInt(1000000))
+		if err != nil {
+			return nil, nil, err
+		}
+		index := c.ProbabilityPrizeIndex(int(roll.Int64()))
+		if index < 0 || remaining[index] <= 0 {
+			return nil, nil, nil
+		}
+		prize := c.Prizes[index]
+		return &prize, &index, nil
+	}
 	seed, err := rand.Int(rand.Reader, big.NewInt(1<<62))
 	if err != nil {
 		return nil, nil, err

@@ -5,6 +5,7 @@ import type { ItemGrant } from './inventory'
 export interface AirdropEntryCost { kind: 'none' | 'points' | 'item'; quantity?: number; item_id?: number; item_name?: string }
 export interface AirdropPrize { item_id: number; name: string; quantity: number; probability: number; prize_type?: 'item'; value?: number; weight?: number; stock?: number }
 export interface AirdropConfig {
+  draw_mode?: 'probability'
   id: number; name: string; enabled: boolean; mode: 'daily' | 'once'; date?: string
   timing?: 'fixed' | 'random'
   effect?: string
@@ -18,7 +19,7 @@ export interface AirdropConfig {
   start_time: string; end_time: string; stay_seconds: number
   notify_start: ('browser' | 'group')[]; notify_end: ('browser' | 'group')[]; prizes: AirdropPrize[]
 }
-export interface AirdropStockSummary { total: number | null; remaining: number | null; awarded: number; prizes?: (AirdropPrize & { remaining_stock: number })[] }
+export interface AirdropStockSummary { total: number | null; remaining: number | null; awarded: number; searches?: number; prizes?: (AirdropPrize & { remaining_stock: number })[] }
 export interface AdminAirdrop extends AirdropConfig { stock_summary?: AirdropStockSummary; status?: 'pending' | 'active' | 'ended' | 'disabled' | 'exhausted' }
 export interface AirdropRun { draw_count?: number; entry_count?: number; next_entry_cost?: AirdropEntryCost; id: number; name: string; description?: string; participant_count?: number; effect?: string; lid_image_asset?: string; starts_at: string; ends_at: string; entered_at?: string; minimized?: boolean; wins?: number; max_wins_per_user?: number }
 export interface AirdropState { airdrops: AirdropRun[]; server_time: string }
@@ -76,7 +77,7 @@ function validEntryCost(cost?: AirdropEntryCost): boolean {
   return cost.kind === 'points' ? cost.quantity! <= 1e12 && !cost.item_id : cost.kind === 'item' && cost.quantity! <= 1e6 && Number.isSafeInteger(cost.item_id) && cost.item_id! > 0
 }
 export function validAirdrop(c: AirdropConfig): boolean {
-  return validEntryCost(c.entry_cost) && validEntryCost(c.reentry_cost) && !!c.name.trim() && ['daily', 'once'].includes(c.mode) && (c.mode !== 'once' || !!c.date && /^\d{4}-\d{2}-\d{2}$/.test(c.date)) &&
+  return (!c.draw_mode || c.draw_mode === 'probability') && (c.draw_mode !== 'probability' || c.prizes.every(p => Number.isSafeInteger(p.probability) && p.probability >= 0 && p.probability <= 1000000) && c.prizes.reduce((sum, p) => sum + p.probability, 0) <= 1000000 && new Set(c.prizes.map(p => p.item_id)).size === c.prizes.length) && validEntryCost(c.entry_cost) && validEntryCost(c.reentry_cost) && !!c.name.trim() && ['daily', 'once'].includes(c.mode) && (c.mode !== 'once' || !!c.date && /^\d{4}-\d{2}-\d{2}$/.test(c.date)) &&
     (!c.timing || ['fixed', 'random'].includes(c.timing)) &&
     (!c.audience || ['all', 'users'].includes(c.audience)) &&
     (c.audience === 'users' ? !!c.user_ids?.length && c.user_ids.length <= 500 && new Set(c.user_ids).size === c.user_ids.length && c.user_ids.every(id => Number.isSafeInteger(id) && id > 0) && ![...(c.notify_start || []), ...(c.notify_end || [])].includes('group') : !c.user_ids?.length) &&

@@ -212,7 +212,7 @@ onMounted(async () => {
   <UserPointsHost v-if="authStore.isAuthenticated" />
   <PersistentRemoteWidgets v-if="authStore.isAuthenticated" />
   <!-- 抽奖 / 任务推送连接挂在根上。菜单切换只换 RouterView，这条连接保持不动。 -->
-  <LotteryPromptHost v-if="authStore.isAuthenticated" />
+  <LotteryPromptHost v-if="authStore.isAuthenticated" :key="authStore.user?.id" :user-id="authStore.user?.id" />
   <PageNotificationStack />
   <Toast />
   <AnnouncementPopup />
