@@ -9,6 +9,12 @@ vi.mock('vue-i18n', () => ({
 }))
 
 describe('PaymentMethodSelector', () => {
+  it('uses the Tether USDT name, logo and green selected style', () => {
+    const wrapper = mount(PaymentMethodSelector, { props: { selected: 'bepusdt', methods: [{ type: 'bepusdt', fee_rate: 0, available: true }] } })
+    expect(wrapper.get('button').text()).toContain('Tether USDT')
+    expect(wrapper.get('button').classes()).toContain('border-[#26A17B]')
+    expect(wrapper.get('img').attributes('src')).toContain('usdt.svg')
+  })
   it('wraps large custom method collections without letting labels widen the selector', () => {
     const methods = Array.from({ length: 12 }, (_, index) => ({
       type: `custom_${index}`,

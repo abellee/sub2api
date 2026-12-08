@@ -59,7 +59,6 @@
               ></div>
               <AmountInput
                 v-model="amount"
-                :presets-only="selectedMethod === 'bepusdt'"
                 :amounts="[10, 20, 50, 100, 200, 500, 1000, 2000, 5000]"
                 :min="globalMinAmount"
                 :max="globalMaxAmount"
@@ -601,15 +600,16 @@ function amountFitsMethod(amt: number, methodType: string): boolean {
 // Visible methods decide the amount range shown to users.
 const globalMinAmount = computed(() => {
   const limits = Object.values(visibleMethods.value)
-  if (limits.length === 0) return 0
-  if (limits.some(limit => limit.single_min <= 0)) return 0
-  return Math.min(...limits.map(limit => limit.single_min))
+  const channelMin = limits.length && !limits.some(limit => limit.single_min <= 0)
+    ? Math.min(...limits.map(limit => limit.single_min)) : 0
+  return Math.max(checkout.value.global_min || 0, channelMin)
 })
 const globalMaxAmount = computed(() => {
   const limits = Object.values(visibleMethods.value)
-  if (limits.length === 0) return 0
-  if (limits.some(limit => limit.single_max <= 0)) return 0
-  return Math.max(...limits.map(limit => limit.single_max))
+  const channelMax = limits.length && !limits.some(limit => limit.single_max <= 0)
+    ? Math.max(...limits.map(limit => limit.single_max)) : 0
+  const systemMax = checkout.value.global_max || 0
+  return channelMax > 0 && systemMax > 0 ? Math.min(channelMax, systemMax) : channelMax || systemMax
 })
 
 // Selected method's limits (for validation and error messages)
@@ -701,6 +701,8 @@ const showActualPay = computed(() => feeRate.value > 0 || discountAmount.value >
 
 const amountError = computed(() => {
   if (validAmount.value <= 0) return ''
+  if (validAmount.value < globalMinAmount.value) return t('payment.amountTooLow', { min: formatSelectedPaymentAmount(globalMinAmount.value) })
+  if (globalMaxAmount.value > 0 && validAmount.value > globalMaxAmount.value) return t('payment.amountTooHigh', { max: formatSelectedPaymentAmount(globalMaxAmount.value) })
   // No method can handle this amount
   if (!enabledMethods.value.some((m) => amountFitsMethod(payBaseAmount.value, m))) {
     return t('payment.amountNoMethod')
@@ -716,7 +718,8 @@ const amountError = computed(() => {
 
 const canSubmit = computed(() =>
   validAmount.value > 0
-    && (selectedMethod.value !== 'bepusdt' || [10, 20, 50, 100, 200, 500, 1000, 2000, 5000].includes(validAmount.value))
+    && validAmount.value >= globalMinAmount.value
+    && (globalMaxAmount.value <= 0 || validAmount.value <= globalMaxAmount.value)
     && amountFitsMethod(payBaseAmount.value, selectedMethod.value)
     && selectedLimit.value?.available !== false
 )
@@ -780,6 +783,7 @@ const paymentButtonClass = computed(() => {
   if (isBuiltInWxpayMethod(m)) return 'btn-wxpay'
   if (m === 'stripe') return 'btn-stripe'
   if (m === 'airwallex') return 'btn-airwallex'
+  if (m === 'bepusdt') return 'btn-usdt'
   return 'btn-primary'
 })
 

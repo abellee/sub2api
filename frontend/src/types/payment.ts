@@ -30,6 +30,7 @@ export interface BEpusdtMethod {
 }
 
 export interface BEpusdtCheckout {
+  exchange_rate?: string
   status: number
   trade_type: string
   actual_amount: string

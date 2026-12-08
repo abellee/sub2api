@@ -46,6 +46,7 @@ type BEpusdtCheckout struct {
 	ActualAmount string      `json:"actual_amount"`
 	Address      string      `json:"address"`
 	ExpiresAt    int64       `json:"expires_at"`
+	ExchangeRate string      `json:"exchange_rate,omitempty"`
 	Network      struct {
 		Name    string `json:"name"`
 		Crypto  string `json:"crypto"`

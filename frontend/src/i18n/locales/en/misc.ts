@@ -319,7 +319,9 @@ export default {
     actualPay: 'Actual Payment',
     createOrder: 'Confirm Payment',
     crypto: {
-      title: 'USDT top-up',
+      title: 'Tether USDT top-up',
+      currentRate: 'Current reference rate',
+      rateHint: 'The rate is for reference. Send the exact USDT amount shown for this order.',
       selectNetwork: 'Choose a payment network',
       noNetworks: 'No networks available. Contact the administrator to configure a wallet and exchange rate.',
       network: 'Payment network',
@@ -329,7 +331,7 @@ export default {
       retry: 'Retry',
     },
     methods: {
-      bepusdt: 'BEpusdt (USDT)',
+      bepusdt: 'Tether USDT',
       easypay: 'EasyPay',
       alipay: 'Alipay',
       wxpay: 'WeChat Pay',

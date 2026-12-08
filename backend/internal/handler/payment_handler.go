@@ -109,6 +109,11 @@ func (h *PaymentHandler) GetCheckoutInfo(c *gin.Context) {
 		response.ErrorFrom(c, err)
 		return
 	}
+	// System recharge limits apply to the input amount, alongside channel limits.
+	limitsResp.GlobalMin = max(limitsResp.GlobalMin, cfg.MinAmount)
+	if cfg.MaxAmount > 0 && (limitsResp.GlobalMax <= 0 || cfg.MaxAmount < limitsResp.GlobalMax) {
+		limitsResp.GlobalMax = cfg.MaxAmount
+	}
 	alipayMobilePrecreateDeepLink := false
 	if cfg.AlipayMobilePrecreateDeepLink {
 		alipayMobilePrecreateDeepLink, err = h.configService.UsesOfficialAlipayVisibleMethod(ctx)

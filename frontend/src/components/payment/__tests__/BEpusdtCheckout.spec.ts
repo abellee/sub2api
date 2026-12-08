@@ -18,19 +18,27 @@ const initial: BEpusdtCheckout = {
 
 describe('BEpusdt checkout', () => {
   beforeEach(() => vi.clearAllMocks())
-  it('shows configured networks and the exact allocated amount after selection', async () => {
+  it('opens the exact payment QR and rate directly when only one network is configured', async () => {
     api.getBEpusdtCheckout.mockResolvedValue({ data: initial })
-    api.selectBEpusdtNetwork.mockResolvedValue({ data: { ...initial, address: 'TReceivingAddress', actual_amount: '10.01', trade_type: 'usdt.trc20', network: { name: 'TRC20', crypto: 'USDT', network: 'tron' } } })
+    api.selectBEpusdtNetwork.mockResolvedValue({ data: { ...initial, address: 'TReceivingAddress', actual_amount: '10.01', exchange_rate: '7', trade_type: 'usdt.trc20', network: { name: 'TRC20', crypto: 'USDT', network: 'tron' } } })
     const wrapper = mount(BEpusdtCheckoutView, { props: { orderId: 2 } })
     await flushPromises()
     expect(wrapper.text()).toContain('TRC20')
-    expect(wrapper.text()).toContain('≈ 10 USDT')
+    expect(api.selectBEpusdtNetwork).toHaveBeenCalledWith(2, 'tron')
+    expect(wrapper.text()).toContain('10.01 USDT')
+    expect(wrapper.get('[data-testid="usdt-exchange-rate"]').text()).toContain('1 USDT ≈ 7 CNY')
+    expect(wrapper.get('input').element.value).toBe('TReceivingAddress')
+    expect(toCanvas).toHaveBeenCalledWith(expect.anything(), 'TReceivingAddress', expect.anything())
+  })
+  it('keeps a choice when multiple networks are configured', async () => {
+    api.getBEpusdtCheckout.mockResolvedValue({ data: { ...initial, methods: [...initial.methods, { ...initial.methods[0], network: 'bsc', token_net_name: 'BEP20' }] } })
+    const wrapper = mount(BEpusdtCheckoutView, { props: { orderId: 2 } })
+    await flushPromises()
+    expect(wrapper.text()).toContain('BEP20')
+    expect(api.selectBEpusdtNetwork).not.toHaveBeenCalled()
     await wrapper.get('button').trigger('click')
     await flushPromises()
     expect(api.selectBEpusdtNetwork).toHaveBeenCalledWith(2, 'tron')
-    expect(wrapper.text()).toContain('10.01 USDT')
-    expect(wrapper.get('input').element.value).toBe('TReceivingAddress')
-    expect(toCanvas).toHaveBeenCalledWith(expect.anything(), 'TReceivingAddress', expect.anything())
   })
   it('restores an existing allocated payment without selecting another network', async () => {
     api.getBEpusdtCheckout.mockResolvedValue({ data: { ...initial, address: 'TExistingAddress', actual_amount: '10.02', trade_type: 'usdt.trc20' } })

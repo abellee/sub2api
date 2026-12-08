@@ -19,7 +19,9 @@
             ? 'cursor-not-allowed border-gray-200 bg-gray-50 opacity-50 dark:border-dark-700 dark:bg-dark-800/50'
             : selected === method.type
               ? methodSelectedClass(method.type)
-              : 'border-gray-300 bg-white text-gray-700 hover:border-gray-400 dark:border-dark-600 dark:bg-dark-800 dark:text-gray-200 dark:hover:border-dark-500',
+              : method.type === 'bepusdt'
+                ? 'border-[#26A17B]/40 bg-[#26A17B]/5 text-gray-700 hover:border-[#26A17B] dark:bg-[#26A17B]/10 dark:text-gray-200'
+                : 'border-gray-300 bg-white text-gray-700 hover:border-gray-400 dark:border-dark-600 dark:bg-dark-800 dark:text-gray-200 dark:hover:border-dark-500',
         ]"
         @click="method.available && emit('select', method.type)"
       >
@@ -51,6 +53,7 @@ import wxpayIcon from '@/assets/icons/wxpay.svg'
 import stripeIcon from '@/assets/icons/stripe.svg'
 import airwallexIcon from '@/assets/icons/airwallex.svg'
 import paymentIcon from '@/assets/icons/payment.svg'
+import usdtIcon from '@/assets/icons/usdt.svg'
 
 export interface PaymentMethodOption {
   type: string
@@ -71,6 +74,7 @@ const emit = defineEmits<{
 const { t } = useI18n()
 
 const METHOD_ICONS: Record<string, string> = {
+  bepusdt: usdtIcon,
   alipay: alipayIcon,
   wxpay: wxpayIcon,
   stripe: stripeIcon,
@@ -95,11 +99,12 @@ function methodIcon(type: string): string {
 }
 
 function methodLabel(method: PaymentMethodOption): string {
-  if (method.type === 'bepusdt') return 'BEpusdt (USDT)'
+  if (method.type === 'bepusdt') return 'Tether USDT'
   return method.display_name || t(`payment.methods.${method.type}`, method.type)
 }
 
 function methodSelectedClass(type: string): string {
+  if (type === 'bepusdt') return 'border-[#26A17B] bg-[#26A17B]/10 text-gray-900 shadow-sm dark:bg-[#26A17B]/20 dark:text-gray-100'
   if (isBuiltInAlipayMethod(type)) return 'border-[#02A9F1] bg-blue-50 text-gray-900 shadow-sm dark:bg-blue-950 dark:text-gray-100'
   if (isBuiltInWxpayMethod(type)) return 'border-[#09BB07] bg-green-50 text-gray-900 shadow-sm dark:bg-green-950 dark:text-gray-100'
   if (type === 'stripe') return 'border-[#676BE5] bg-indigo-50 text-gray-900 shadow-sm dark:bg-indigo-950 dark:text-gray-100'

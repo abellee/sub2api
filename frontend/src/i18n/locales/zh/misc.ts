@@ -343,7 +343,9 @@ export default {
     actualPay: '实付金额',
     createOrder: '确认支付',
     crypto: {
-      title: 'USDT 充值',
+      title: 'Tether USDT 充值',
+      currentRate: '当前参考汇率',
+      rateHint: '汇率仅供参考，请按本订单显示的精确 USDT 金额付款。',
       selectNetwork: '选择付款网络',
       noNetworks: '暂无可用网络，请联系管理员配置收款地址及汇率。',
       network: '付款网络',
@@ -353,7 +355,7 @@ export default {
       retry: '重试',
     },
     methods: {
-      bepusdt: 'BEpusdt (USDT)',
+      bepusdt: 'Tether USDT',
       easypay: '易支付',
       alipay: '支付宝',
       wxpay: '微信支付',

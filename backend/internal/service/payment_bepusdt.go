@@ -43,8 +43,24 @@ func (s *PaymentService) GetBEpusdtCheckout(ctx context.Context, orderID, userID
 	if err != nil {
 		return nil, err
 	}
-	if info.Status == 1 && info.TradeType == "" && order.Status == payment.OrderStatusPending && time.Now().Before(order.ExpiresAt) {
-		info.Methods, err = prov.Methods(ctx, info.TradeID)
+	if info.Status == 1 && order.Status == payment.OrderStatusPending && time.Now().Before(order.ExpiresAt) {
+		methods, methodErr := prov.Methods(ctx, info.TradeID)
+		if methodErr != nil {
+			// A quote outage must not hide an already allocated payment address.
+			if info.TradeType == "" {
+				return nil, methodErr
+			}
+			return info, nil
+		}
+		if info.TradeType == "" {
+			info.Methods = methods
+		}
+		for _, method := range methods {
+			if method.Network == info.Network.Network {
+				info.ExchangeRate = method.ExchangeRate
+				break
+			}
+		}
 	}
 	return info, err
 }

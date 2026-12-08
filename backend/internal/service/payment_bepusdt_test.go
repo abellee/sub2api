@@ -28,9 +28,9 @@ func TestBEpusdtCheckoutOwnershipAndNetworkSelection(t *testing.T) {
 		var data any
 		switch r.URL.Path {
 		case "/api/v1/pay/info":
-			data = map[string]any{"trade_id": "trade1", "order_id": "sub2_bepusdt", "money": "70.00", "fiat": "CNY", "status": 1, "trade_type": tradeType, "actual_amount": "10.01", "token": "TAddress"}
+			data = map[string]any{"trade_id": "trade1", "order_id": "sub2_bepusdt", "money": "70.00", "fiat": "CNY", "status": 1, "trade_type": tradeType, "actual_amount": "10.01", "token": "TAddress", "network": map[string]string{"crypto": "USDT", "network": "tron", "name": "TRC20"}}
 		case "/api/v1/pay/methods":
-			data = map[string]any{"methods": []map[string]string{{"currency": "USDT", "network": "tron", "actual_amount": "10"}}}
+			data = map[string]any{"methods": []map[string]string{{"currency": "USDT", "network": "tron", "actual_amount": "10", "exchange_rate": "7"}}}
 		case "/api/v1/pay/update-order":
 			updates++
 			tradeType = "usdt.trc20"
@@ -57,6 +57,7 @@ func TestBEpusdtCheckoutOwnershipAndNetworkSelection(t *testing.T) {
 	info, err := svc.SelectBEpusdtNetwork(ctx, order.ID, user.ID, "tron")
 	require.NoError(t, err)
 	require.Equal(t, "10.01", info.ActualAmount)
+	require.Equal(t, "7", info.ExchangeRate, "show the gateway quote without deriving it from the adjusted USDT amount")
 	require.Equal(t, 1, updates)
 	_, err = svc.SelectBEpusdtNetwork(ctx, order.ID, user.ID, "tron")
 	require.Equal(t, "INVALID_STATUS", infraerrors.Reason(err))
@@ -66,7 +67,11 @@ func TestBEpusdtCheckoutOwnershipAndNetworkSelection(t *testing.T) {
 	require.NotContains(t, masked[0].Config, "apiToken")
 	_, err = svc.validateOrderInput(ctx, CreateOrderRequest{PaymentType: payment.TypeBEpusdt, OrderType: payment.OrderTypeSubscription}, &PaymentConfig{})
 	require.Equal(t, "INVALID_ORDER_TYPE", infraerrors.Reason(err))
-	_, err = svc.validateOrderInput(ctx, CreateOrderRequest{PaymentType: payment.TypeBEpusdt, OrderType: payment.OrderTypeBalance, Amount: 11}, &PaymentConfig{})
+	_, err = svc.validateOrderInput(ctx, CreateOrderRequest{PaymentType: payment.TypeBEpusdt, OrderType: payment.OrderTypeBalance, Amount: 5.25}, &PaymentConfig{MinAmount: 5, MaxAmount: 100})
+	require.NoError(t, err)
+	_, err = svc.validateOrderInput(ctx, CreateOrderRequest{PaymentType: payment.TypeBEpusdt, OrderType: payment.OrderTypeBalance, Amount: 4.99}, &PaymentConfig{MinAmount: 5})
+	require.Equal(t, "INVALID_AMOUNT", infraerrors.Reason(err))
+	_, err = svc.validateOrderInput(ctx, CreateOrderRequest{PaymentType: payment.TypeBEpusdt, OrderType: payment.OrderTypeBalance, Amount: 100.01}, &PaymentConfig{MaxAmount: 100})
 	require.Equal(t, "INVALID_AMOUNT", infraerrors.Reason(err))
 	_, err = svc.validateOrderInput(ctx, CreateOrderRequest{PaymentType: payment.TypeBEpusdt, OrderType: payment.OrderTypeBalance, Amount: 10}, &PaymentConfig{})
 	require.NoError(t, err)

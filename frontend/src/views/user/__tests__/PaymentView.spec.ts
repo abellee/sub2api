@@ -320,22 +320,29 @@ describe('PaymentView help text', () => {
     return wrapper
   }
 
-  it('uses existing preset amounts for BEpusdt and stays on the recharge page', async () => {
-    getCheckoutInfo.mockReset().mockResolvedValue(checkoutInfoFixture({ methods: { bepusdt: checkoutInfoFixture().data.methods.wxpay } }))
-    createOrder.mockResolvedValue({ order_id: 2, amount: 20, pay_amount: 20, fee_rate: 0, expires_at: '2099-01-01T00:10:00Z', payment_type: 'bepusdt' })
+  it('allows custom USDT amounts above the system minimum and keeps preset buttons', async () => {
+    getCheckoutInfo.mockReset().mockResolvedValue(checkoutInfoFixture({ global_min: 5, global_max: 100, methods: { bepusdt: checkoutInfoFixture().data.methods.wxpay } }))
+    createOrder.mockResolvedValue({ order_id: 2, amount: 5.25, pay_amount: 5.25, fee_rate: 0, expires_at: '2099-01-01T00:10:00Z', payment_type: 'bepusdt' })
     const wrapper = shallowMount(PaymentView, { global: { stubs: {
       StudioLayout: { template: '<div><slot /></div>' }, Teleport: true, Transition: false,
     } } })
     await flushPromises()
     const input = wrapper.findComponent(AmountInput)
     expect(input.props('amounts')).toEqual([10, 20, 50, 100, 200, 500, 1000, 2000, 5000])
-    expect(input.props('presetsOnly')).toBe(true)
-    input.vm.$emit('update:modelValue', 20)
+    expect(input.props('min')).toBe(5)
+    input.vm.$emit('update:modelValue', 4.99)
     await flushPromises()
     const pay = wrapper.findAll('button').find(button => button.text().includes('payment.createOrder'))!
+    expect(pay.attributes('disabled')).toBeDefined()
+    expect(pay.classes()).toContain('btn-usdt')
+    input.vm.$emit('update:modelValue', 100.01)
+    await flushPromises()
+    expect(pay.attributes('disabled')).toBeDefined()
+    input.vm.$emit('update:modelValue', 5.25)
+    await flushPromises()
     await pay.trigger('click')
     await flushPromises()
-    expect(createOrder).toHaveBeenCalledWith(expect.objectContaining({ amount: 20, payment_type: 'bepusdt', order_type: 'balance' }))
+    expect(createOrder).toHaveBeenCalledWith(expect.objectContaining({ amount: 5.25, payment_type: 'bepusdt', order_type: 'balance' }))
     expect(wrapper.findComponent({ name: 'PaymentStatusPanel' }).exists()).toBe(true)
     expect(window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY)).toContain('bepusdt')
     wrapper.unmount()
