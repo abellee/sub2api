@@ -3,6 +3,19 @@ import { claimAirdrop, enterAirdrop, postponeAirdrop, closeAirdrop, saveAirdrop,
 import type { LotteryClient } from '../lotteryClient'
 beforeEach(() => { sessionStorage.clear(); localStorage.clear() })
 
+it('accepts overlapping thresholds above 100% in total, with per-prize bounds and unique items', () => {
+  const config: AirdropConfig = { id: 0, name: 'Overlap', enabled: true, mode: 'daily', start_time: '09:00', end_time: '18:00', stay_seconds: 60, notify_start: [], notify_end: [], prizes: [
+    { item_id: 7, name: 'A', quantity: 1, probability: 600000 },
+    { item_id: 8, name: 'B', quantity: 1, probability: 900000 }
+  ] }
+  for (const direct of [false, true]) {
+    const c: AirdropConfig = direct ? { ...config, draw_mode: 'probability', prizes: config.prizes.map(p => ({ ...p, prize_type: 'item', value: 1, weight: 0, stock: 10 })) } : config
+    expect(validAirdrop(c)).toBe(true)
+    for (const probability of [-1, 1000001, NaN, 1.5]) expect(validAirdrop({ ...c, prizes: [{ ...c.prizes[0]!, probability }, c.prizes[1]!] })).toBe(false)
+    expect(validAirdrop({ ...c, prizes: [c.prizes[0]!, { ...c.prizes[1]!, item_id: 7 }] })).toBe(false)
+  }
+})
+
 it('separates search limits from extra search permission and validates their configuration', () => {
   expect(canSearchAirdrop({ draw_count: 100 })).toBe(true)
   expect(canSearchAirdrop({ max_searches_per_user: 2, draw_count: 1 })).toBe(true)

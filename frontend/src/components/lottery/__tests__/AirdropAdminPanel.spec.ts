@@ -132,11 +132,13 @@ it('configures multiple items, chance, lifetime and independent notification cha
   await wrapper.findAll('button').find(b => b.text() === '添加道具')!.trigger('click')
   const second = wrapper.findAll('[data-testid="airdrop-prize-row"]')[1]!
   await second.get('select').setValue('8')
-  await second.get('[aria-label="空投资源概率"]').setValue('50')
+  await second.get('[aria-label="空投资源概率"]').setValue('101')
   await wrapper.get('form').trigger('submit'); expect(api.saveAirdrop).not.toHaveBeenCalled()
-  await second.get('[aria-label="空投资源概率"]').setValue('30')
+  await second.get('[aria-label="空投资源概率"]').setValue('90')
+  expect(wrapper.text()).toContain('每次用同一个随机值从上往下匹配')
+  expect(wrapper.text()).not.toContain('概率合计')
   await wrapper.get('form').trigger('submit'); await flushPromises()
-  expect(api.saveAirdrop).toHaveBeenCalledWith(client, expect.objectContaining({ name: 'Daily drop', effect: 'military', mode: 'daily', stay_seconds: 30, notify_start: ['browser'], notify_end: ['group'], prizes: [{ item_id: 7, name: 'Shield', quantity: 2, probability: 600000 }, { item_id: 8, name: 'Bonus', quantity: 1, probability: 300000 }] }))
+  expect(api.saveAirdrop).toHaveBeenCalledWith(client, expect.objectContaining({ name: 'Daily drop', effect: 'military', mode: 'daily', stay_seconds: 30, notify_start: ['browser'], notify_end: ['group'], prizes: [{ item_id: 7, name: 'Shield', quantity: 2, probability: 600000 }, { item_id: 8, name: 'Bonus', quantity: 1, probability: 900000 }] }))
 })
 
 it('saves lottery configuration and fixed hours with immediate-draw prizes', async () => {
@@ -188,7 +190,7 @@ it('expands legacy decay into individual prizes, preserves explicit zero, and re
   let drop: AirdropConfig = { id: 1, name: 'Independent rates', enabled: true, draw_mode: 'probability', repeat_win_decay_percent: 40, mode: 'daily', start_time: '09:00', end_time: '18:00', stay_seconds: 60, notify_start: [], notify_end: [], prizes: [
     { item_id: 7, name: 'A', quantity: 1, prize_type: 'item', value: 1, stock: 10, weight: 0, probability: 300000 },
     { item_id: 8, name: 'B', quantity: 1, prize_type: 'item', value: 1, stock: 10, weight: 0, probability: 300000, repeat_win_decay_percent: 0 },
-    { item_id: 9, name: 'C', quantity: 1, prize_type: 'item', value: 1, stock: 10, weight: 0, probability: 300000, repeat_win_decay_percent: 75 }
+    { item_id: 9, name: 'C', quantity: 1, prize_type: 'item', value: 1, stock: 10, weight: 0, probability: 900000, repeat_win_decay_percent: 75 }
   ] }
   api.listAdminAirdrops.mockImplementation(async () => ({ airdrops: [drop] }))
   api.fetchManagedItems.mockResolvedValue([])

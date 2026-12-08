@@ -107,7 +107,7 @@ func (s *Store) AirdropRepeatBlocked(ctx context.Context, c lottery.AirdropConfi
 
 // Only the locked run can consume its stock. A fixed participant cap also leaves
 // empty slots so early clicks do not automatically take every prize.
-func pickAirdropPrize(ctx context.Context, tx *sql.Tx, c lottery.AirdropConfig, runID, count int64, multiplier float64, uid int64, candidates []lottery.Participant) (*lottery.AirdropPrize, *int, error) {
+func pickAirdropPrize(ctx context.Context, tx *sql.Tx, c lottery.AirdropConfig, runID, count int64, multiplier float64, uid int64, candidates []lottery.Participant, probabilityRoll int) (*lottery.AirdropPrize, *int, error) {
 	used := make(map[int]int64)
 	userWins := make(map[int64]int)
 	rows, err := tx.QueryContext(ctx, `SELECT (result->>'prize_index')::int,count(*),count(*) FILTER(WHERE user_id=$2) FROM airdrop_claims WHERE run_id=$1 AND (result->>'won')::boolean AND result ? 'prize_index' GROUP BY 1`, runID, uid)
@@ -145,12 +145,8 @@ func pickAirdropPrize(ctx context.Context, tx *sql.Tx, c lottery.AirdropConfig, 
 		return nil, nil, nil
 	}
 	if c.DrawMode == "probability" {
-		roll, err := rand.Int(rand.Reader, big.NewInt(1000000))
-		if err != nil {
-			return nil, nil, err
-		}
-		index := c.ProbabilityPrizeIndex(int(roll.Int64()), userWins)
-		if index < 0 || remaining[index] <= 0 {
+		index := c.ProbabilityPrizeIndex(probabilityRoll, userWins, remaining)
+		if index < 0 {
 			return nil, nil, nil
 		}
 		prize := c.Prizes[index]

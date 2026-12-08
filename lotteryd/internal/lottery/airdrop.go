@@ -164,7 +164,6 @@ func (c AirdropConfig) Validate() error {
 	}
 	seen := map[int64]bool{}
 	names := map[string]bool{}
-	total := 0
 	weightSum := 0.0
 	for _, p := range c.Prizes {
 		if p.RepeatWinDecayPercent != nil {
@@ -185,7 +184,6 @@ func (c AirdropConfig) Validate() error {
 					return errors.New("道具不能重复，中奖概率须在 0%～100% 之间")
 				}
 				seen[p.ItemID] = true
-				total += p.Probability
 			}
 			if p.PrizeType != PrizeItem {
 				return errors.New("空投只能投放道具")
@@ -212,10 +210,6 @@ func (c AirdropConfig) Validate() error {
 			return invalid
 		}
 		seen[p.ItemID] = true
-		total += p.Probability
-	}
-	if total > 1000000 {
-		return errors.New("空投道具概率合计不能超过 100%")
 	}
 	return nil
 }
@@ -267,12 +261,15 @@ func (c AirdropConfig) Window(day time.Time) (time.Time, time.Time) {
 	return start, end
 }
 
-// Exhausted prizes keep their probability interval, which becomes an empty box.
-func (c AirdropConfig) ProbabilityPrizeIndex(roll int, wins map[int64]int) int {
+// Every prize compares the same roll against its own threshold; list order wins ties.
+func (c AirdropConfig) ProbabilityPrizeIndex(roll int, wins map[int64]int, remaining []int64) int {
 	if roll < 0 || roll >= 1000000 {
 		return -1
 	}
 	for i, prize := range c.Prizes {
+		if remaining != nil && (i >= len(remaining) || remaining[i] <= 0) {
+			continue
+		}
 		probability := prize.Probability
 		rate := c.RepeatWinDecayPercent
 		if prize.RepeatWinDecayPercent != nil {
@@ -284,21 +281,14 @@ func (c AirdropConfig) ProbabilityPrizeIndex(roll int, wins map[int64]int) int {
 		if roll < probability {
 			return i
 		}
-		roll -= probability
 	}
 	return -1
 }
 
 func (c AirdropConfig) Pick(roll int) *AirdropPrize {
-	if roll < 0 || roll >= 1000000 {
-		return nil
-	}
-	for _, p := range c.Prizes {
-		if roll < p.Probability {
-			prize := p
-			return &prize
-		}
-		roll -= p.Probability
+	if index := c.ProbabilityPrizeIndex(roll, nil, nil); index >= 0 {
+		prize := c.Prizes[index]
+		return &prize
 	}
 	return nil
 }

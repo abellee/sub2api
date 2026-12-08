@@ -82,6 +82,42 @@ func TestDirectProbabilityCannotOverissueStockWithConcurrentSearches(t *testing.
 	require.EqualValues(t, 12, list[0].StockSummary.Searches)
 }
 
+func TestOverlappingProbabilityPriorityStockAndWinLimit(t *testing.T) {
+	for _, limit := range []int{2, 10} {
+		t.Run(fmt.Sprint(limit), func(t *testing.T) {
+			s := storetest.Open(t)
+			ctx := context.Background()
+			secondItem, err := s.UpsertItem("overlap-second", "Second", "", "grant_points", `{"points":1}`)
+			require.NoError(t, err)
+			c, run := weightedAirdrop(t, s, func(c *lottery.AirdropConfig) {
+				c.DrawMode, c.MaxWinsPerUser = "probability", limit
+				c.Prizes[0].Probability, c.Prizes[0].Stock = 1000000, 1
+				c.Prizes = append(c.Prizes, lottery.AirdropPrize{ItemID: secondItem, Name: "Second", PrizeType: lottery.PrizeItem, Value: 1, Stock: 2, Probability: 1000000})
+			})
+			for i := 0; i < 6; i++ {
+				key := fmt.Sprint(i)
+				claim, err := s.ClaimAirdropAttempt(ctx, 2, run, nil, nil, key)
+				require.NoError(t, err)
+				require.Equal(t, i < min(limit, 3), claim.Won)
+				if claim.Won {
+					want := secondItem
+					if i == 0 {
+						want = c.Prizes[0].ItemID
+					}
+					require.Equal(t, want, claim.ItemID)
+				}
+				replay, err := s.ClaimAirdropAttempt(ctx, 2, run, nil, nil, key)
+				require.NoError(t, err)
+				require.Equal(t, claim, replay)
+			}
+			stock := airdropStock(t, s, c.ID)
+			require.EqualValues(t, min(limit, 3), stock.Awarded)
+			require.EqualValues(t, 3-min(limit, 3), *stock.Remaining)
+			require.EqualValues(t, 6, stock.Searches)
+		})
+	}
+}
+
 func TestRepeatWinDecayIsPerUserPrizeAndRun(t *testing.T) {
 	s := storetest.Open(t)
 	ctx := context.Background()

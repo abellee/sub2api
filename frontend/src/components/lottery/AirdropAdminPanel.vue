@@ -102,7 +102,6 @@ function changeVisibility() {
     form.value.notify_end = form.value.notify_end.filter(channel => channel !== 'group')
   }
 }
-const probabilityTotal = computed(() => config.value.prizes.reduce((sum, p) => sum + p.probability, 0) / 10000)
 async function loadAirdrops() {
   loading.value = true; error.value = ''
   try { list.value = (await listAdminAirdrops(props.client)).airdrops }
@@ -220,17 +219,17 @@ onMounted(load)
           <p v-if="itemsLoading" role="status" class="text-sm text-gray-500">道具库加载中…</p>
           <p v-else-if="itemsError" role="alert" class="text-sm text-red-600">道具库加载失败：{{ itemsError }} <button type="button" class="underline" :disabled="busy" @click="loadItems">重试加载道具</button></p>
           <LotteryPrizesEditor v-model="prizeDrafts" :available-items="items" :max-participants="form.max_participants" :weight-multiplier="totalWeightMultiplier(form.conditions || [], form.auto_bonus_percent || 0)" :has-conditions="!!form.conditions?.length" instant item-only probability />
-          <p class="text-xs text-gray-500">每个奖项单独设置中奖后概率降低比例，0% 表示不降低，100% 表示同一用户本期只能中该奖项一次。例如原概率 50%、降低比例 50%，每中一次后依次变为 25%、12.5%。各用户、各奖项独立计算，本期结束后重置；减少的概率归为空箱。修改后立即按本期已中奖次数计算。</p>
+          <p class="text-xs text-gray-500">每个奖项单独设置中奖后概率降低比例，0% 表示不降低，100% 表示同一用户本期只能中该奖项一次。例如原概率 50%、降低比例 50%，每中一次后依次变为 25%、12.5%。各用户、各奖项独立计算，本期结束后重置；缩小范围后，同一个随机值仍可匹配后面的奖项。修改后立即按本期已中奖次数计算。</p>
           <p class="text-xs text-gray-500">点击时立即开奖，在可搜寻次数内可再次开箱，达到每人中奖上限后不再发奖，库存按本期共用。每次搜寻按奖项概率及同奖项中奖后的降低比例开奖，条件仅用于判断参与资格，不放大中奖率。修改概率立即对本期生效，已发数量和库存不重置。每位道具中奖用户获得 1 件；物资发完后仍可按原消耗规则搜寻，结果为空箱，直到空投结束。</p>
         </fieldset>
-        <p v-if="!legacyPrizes" class="text-xs" :class="probabilityTotal > 100 ? 'text-red-600' : 'text-gray-500'">中奖概率合计 {{ probabilityTotal }}%，其余为空箱。最低可设 0.0001%；已发完奖品对应概率也为空箱。旧版权重不能自动换算为中奖率，请填写所需百分比。</p>
+        <p v-if="!legacyPrizes" class="text-xs text-gray-500">每项概率单独设置为 0%～100%，无需加总。每次只取一个随机值，从上往下匹配，优先发放第一个有库存且命中的奖项；发完的奖项直接跳过。未命中任何奖项、达到中奖上限或全部发完时为空箱。前面的概率范围会遮住后面重叠的部分，建议稀有奖在前、普通奖在后。最低可设 0.0001%；进行中的本期保留原奖项顺序。</p>
         <fieldset v-else class="space-y-3"><legend class="mb-2 text-sm font-medium">补给资源与出现概率</legend>
           <p v-if="itemsLoading" role="status" class="text-sm text-gray-500">道具库加载中…</p>
           <p v-else-if="itemsError" role="alert" class="text-sm text-red-600">道具库加载失败：{{ itemsError }} <button type="button" class="underline" :disabled="busy" @click="loadItems">重试加载道具</button></p>
           <p v-else-if="!items.length" class="text-sm text-gray-500">暂无已启用道具，请先到道具管理中配置。</p>
           <div v-for="(p, index) in form.prizes" :key="index" class="grid items-end gap-3 rounded-xl border border-gray-200 p-3 dark:border-dark-700 sm:grid-cols-[1fr_100px_110px_auto]" data-testid="airdrop-prize-row"><label><span class="input-label">道具</span><select v-model.number="p.item_id" aria-label="空投道具" class="input" :disabled="busy || itemsLoading" @change="p.name = items.find(i => i.id === p.item_id)?.name || ''"><option :value="0" disabled>请选择道具</option><option v-if="p.item_id && !items.some(item => item.id === p.item_id)" :value="p.item_id" disabled>{{ p.name }}（不可用）</option><option v-for="item in items" :key="item.id" :value="item.id">{{ item.name }}</option></select></label><label><span class="input-label">数量</span><input v-model.number="p.quantity" aria-label="空投道具数量" type="number" class="input" min="1" max="1000000" step="1" :disabled="busy" /></label><label><span class="input-label">概率（%）</span><input :value="p.probability / 10000" aria-label="空投资源概率" type="number" class="input" min="0" max="100" step="0.0001" :disabled="busy" @input="p.probability = ($event.target as HTMLInputElement).value === '' ? NaN : Math.round(Number(($event.target as HTMLInputElement).value) * 10000)" /></label><button type="button" class="btn btn-secondary" :disabled="busy" @click="form.prizes.splice(index, 1)">删除</button></div>
           <button type="button" class="btn btn-secondary btn-sm" :disabled="busy || form.prizes.length >= 20" @click="form.prizes.push({ item_id: 0, name: '', quantity: 1, probability: 0 })">添加道具</button>
-          <p class="text-xs" :class="probabilityTotal > 100 ? 'text-red-600' : 'text-gray-500'">概率合计 {{ probabilityTotal }}%，其余为空箱。每次最多领取一种资源，未中奖可再次开箱，达到每人中奖上限后停止。</p>
+          <p class="text-xs text-gray-500">每项概率单独设置，无需加总。每次用同一个随机值从上往下匹配，只领取第一个命中的奖项；前面的概率范围会遮住后面重叠的部分。未命中任何奖项或达到每人中奖上限时为空箱，仍可在可搜寻次数内继续搜寻。</p>
         </fieldset>
         <p v-if="formError" role="alert" class="text-sm text-red-600">{{ formError }}</p>
         <div class="flex justify-end gap-3"><button type="button" class="btn btn-secondary" :disabled="busy || assetUploading" @click="open = false">取消</button><button type="submit" class="btn btn-primary" :disabled="busy || assetUploading || !validAirdrop(config)">{{ busy ? '保存中…' : '保存' }}</button></div>

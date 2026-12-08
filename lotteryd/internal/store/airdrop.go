@@ -418,13 +418,13 @@ func (s *Store) claimAirdrop(ctx context.Context, uid, runID int64, usage *lotte
 	result.RunID = runID
 	roll := int(n.Int64())
 	if c.Prizes[0].PrizeType == "" && el.Weight > 1 {
-		total := 0
+		maximum := 0
 		for _, prize := range c.Prizes {
-			total += prize.Probability
+			maximum = max(maximum, prize.Probability)
 		}
-		chance := math.Min(1000000, float64(total)*el.Weight)
+		chance := math.Min(1000000, float64(maximum)*el.Weight)
 		if chance > 0 && float64(roll) < chance {
-			roll = int(float64(roll) / chance * float64(total))
+			roll = int(float64(roll) / chance * float64(maximum))
 		} else {
 			roll = 1000000
 		}
@@ -434,7 +434,7 @@ func (s *Store) claimAirdrop(ctx context.Context, uid, runID int64, usage *lotte
 		if played {
 			count--
 		}
-		p, result.PrizeIndex, err = pickAirdropPrize(ctx, tx, c, runID, count, el.Weight, uid, candidates)
+		p, result.PrizeIndex, err = pickAirdropPrize(ctx, tx, c, runID, count, el.Weight, uid, candidates, roll)
 		if err != nil {
 			return result, err
 		}
