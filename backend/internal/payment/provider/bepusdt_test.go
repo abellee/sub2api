@@ -32,9 +32,9 @@ func TestBEpusdtNativePayment(t *testing.T) {
 			require.Equal(t, "USDT", params["currencies"])
 			require.Equal(t, "CNY", params["fiat"])
 			require.Equal(t, float64(70), params["amount"])
-			require.InDelta(t, 600, params["timeout"], 2)
+			require.NotContains(t, params, "timeout", "use BEpusdt's configured timeout")
 			require.Equal(t, bepusdtSign(params, "secret"), params["signature"])
-			data = map[string]any{"trade_id": "trade1", "order_id": orderID}
+			data = map[string]any{"trade_id": "trade1", "order_id": orderID, "expiration_time": 1800}
 		case "/api/v1/pay/methods":
 			require.Equal(t, "USDT", params["currency"])
 			data = map[string]any{"methods": []map[string]any{{"currency": "USDT", "network": "tron", "token_net_name": "TRC20", "actual_amount": "10"}, {"currency": "USDC", "network": "base", "actual_amount": "10"}}}
@@ -65,6 +65,7 @@ func TestBEpusdtNativePayment(t *testing.T) {
 	created, err := b.CreatePayment(ctx, payment.CreatePaymentRequest{OrderID: orderID, Amount: "70.00", ReturnURL: "https://site.example/payment/result", ExpiresAt: time.Now().Add(10 * time.Minute)})
 	require.NoError(t, err)
 	require.Equal(t, "trade1", created.TradeNo)
+	require.WithinDuration(t, time.Now().Add(30*time.Minute), created.ExpiresAt, 2*time.Second)
 	require.Empty(t, created.PayURL, "gateway checkout is not exposed to the browser")
 	methods, err := b.Methods(ctx, created.TradeNo)
 	require.NoError(t, err)

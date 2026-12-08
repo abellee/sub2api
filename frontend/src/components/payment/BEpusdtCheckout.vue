@@ -33,6 +33,7 @@
             <span class="text-2xl font-bold tabular-nums text-gray-900 dark:text-white">{{ checkout.actual_amount }} USDT</span>
             <button type="button" class="btn btn-secondary btn-sm" @click="copy(checkout.actual_amount)">{{ t('common.copy') }}</button>
           </div>
+          <p class="mt-3 text-sm leading-6 text-amber-700 dark:text-amber-300" data-testid="usdt-amount-adjustment-hint">{{ t('payment.crypto.amountAdjustmentHint') }}</p>
         </div>
         <canvas ref="canvas" class="mx-auto max-w-full rounded-lg bg-white"></canvas>
         <div>

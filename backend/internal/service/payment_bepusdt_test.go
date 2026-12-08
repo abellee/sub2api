@@ -76,3 +76,36 @@ func TestBEpusdtCheckoutOwnershipAndNetworkSelection(t *testing.T) {
 	_, err = svc.validateOrderInput(ctx, CreateOrderRequest{PaymentType: payment.TypeBEpusdt, OrderType: payment.OrderTypeBalance, Amount: 10}, &PaymentConfig{})
 	require.NoError(t, err)
 }
+
+func TestBEpusdtOrderDeadlineFollowsGatewaySetting(t *testing.T) {
+	for _, minutes := range []int{30, 45} {
+		t.Run(strconv.Itoa(minutes), func(t *testing.T) {
+			ctx := context.Background()
+			client := newPaymentConfigServiceTestClient(t)
+			user, err := client.User.Create().SetEmail("timeout@example.com").SetPasswordHash("hash").SetUsername("timeout").Save(ctx)
+			require.NoError(t, err)
+			var outTradeNo string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				require.Equal(t, "/api/v1/order/create-order", r.URL.Path)
+				var params map[string]any
+				require.NoError(t, json.NewDecoder(r.Body).Decode(&params))
+				require.NotContains(t, params, "timeout")
+				require.NoError(t, json.NewEncoder(w).Encode(map[string]any{"status_code": 200, "data": map[string]any{"trade_id": "trade1", "order_id": outTradeNo, "expiration_time": minutes * 60}}))
+			}))
+			defer server.Close()
+			svc := &PaymentService{entClient: client}
+			cfg := &PaymentConfig{OrderTimeoutMin: 5, MaxPendingOrders: 3}
+			req := CreateOrderRequest{UserID: user.ID, PaymentType: payment.TypeBEpusdt, OrderType: payment.OrderTypeBalance, Amount: 10, ClientIP: "127.0.0.1", SrcHost: "site.example"}
+			sel := &payment.InstanceSelection{ProviderKey: payment.TypeBEpusdt, InstanceID: "1", Config: map[string]string{"apiBase": server.URL, "apiToken": "secret", "notifyUrl": "https://site.example/notify"}}
+			order, err := svc.createOrderInTx(ctx, req, &User{ID: user.ID, Email: user.Email, Username: user.Username}, nil, cfg, 10, 10, 0, 10, 0, sel)
+			require.NoError(t, err)
+			outTradeNo = order.OutTradeNo
+			resp, err := svc.invokeProvider(ctx, order, req, cfg, 10, "10.00", 10, nil, sel)
+			require.NoError(t, err)
+			persisted, err := client.PaymentOrder.Get(ctx, order.ID)
+			require.NoError(t, err)
+			require.WithinDuration(t, time.Now().Add(time.Duration(minutes)*time.Minute), persisted.ExpiresAt, 2*time.Second)
+			require.Equal(t, persisted.ExpiresAt.Unix(), resp.ExpiresAt.Unix(), "countdown and stored deadline must agree")
+		})
+	}
+}

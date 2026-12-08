@@ -329,6 +329,7 @@ describe('PaymentView help text', () => {
     await flushPromises()
     const input = wrapper.findComponent(AmountInput)
     expect(input.props('amounts')).toEqual([10, 20, 50, 100, 200, 500, 1000, 2000, 5000])
+    expect(wrapper.get('[data-testid="usdt-amount-adjustment-hint"]').text()).toBe('payment.crypto.amountAdjustmentHint')
     expect(input.props('min')).toBe(5)
     input.vm.$emit('update:modelValue', 4.99)
     await flushPromises()

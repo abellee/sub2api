@@ -326,6 +326,7 @@ export default {
       noNetworks: 'No networks available. Contact the administrator to configure a wallet and exchange rate.',
       network: 'Payment network',
       exactAmount: 'Send this exact amount',
+      amountAdjustmentHint: 'If pending orders share the same address and amount, the amount due increases in 0.01 USDT steps to distinguish them. Your account credit stays the same. Send exactly the amount shown for this order; underpayments and overpayments are not credited automatically.',
       address: 'Receiving address',
       transferHint: 'Send USDT only on the selected network and use the exact amount shown. Pay transfer fees separately so the address receives the full amount. Your balance updates after confirmation.',
       retry: 'Retry',

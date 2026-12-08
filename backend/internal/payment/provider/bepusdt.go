@@ -80,20 +80,19 @@ func (b *BEpusdt) CreatePayment(ctx context.Context, req payment.CreatePaymentRe
 		return nil, fmt.Errorf("invalid BEpusdt fiat amount")
 	}
 	params := map[string]any{"order_id": req.OrderID, "amount": amount, "fiat": "CNY", "currencies": "USDT", "name": req.Subject, "notify_url": b.notifyURL, "redirect_url": req.ReturnURL}
-	if !req.ExpiresAt.IsZero() {
-		params["timeout"] = int64(math.Ceil(time.Until(req.ExpiresAt).Seconds()))
-	}
 	var result struct {
-		TradeID string `json:"trade_id"`
-		OrderID string `json:"order_id"`
+		TradeID        string `json:"trade_id"`
+		OrderID        string `json:"order_id"`
+		ExpirationTime int64  `json:"expiration_time"`
 	}
 	if err := b.post(ctx, "/api/v1/order/create-order", params, true, &result); err != nil {
 		return nil, err
 	}
-	if result.TradeID == "" || result.OrderID != req.OrderID {
-		return nil, fmt.Errorf("BEpusdt create returned an invalid order identity")
+	if result.TradeID == "" || result.OrderID != req.OrderID || result.ExpirationTime <= 0 {
+		return nil, fmt.Errorf("BEpusdt create returned an invalid order identity or expiry")
 	}
-	return &payment.CreatePaymentResponse{TradeNo: result.TradeID}, nil
+	// Omit timeout so BEpusdt's current setting determines each new order's deadline.
+	return &payment.CreatePaymentResponse{TradeNo: result.TradeID, ExpiresAt: time.Now().Add(time.Duration(result.ExpirationTime) * time.Second)}, nil
 }
 
 func (b *BEpusdt) Checkout(ctx context.Context, tradeID string) (*BEpusdtCheckout, error) {

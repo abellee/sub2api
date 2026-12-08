@@ -26,6 +26,7 @@ describe('BEpusdt checkout', () => {
     expect(wrapper.text()).toContain('TRC20')
     expect(api.selectBEpusdtNetwork).toHaveBeenCalledWith(2, 'tron')
     expect(wrapper.text()).toContain('10.01 USDT')
+    expect(wrapper.get('[data-testid="usdt-amount-adjustment-hint"]').text()).toBe('payment.crypto.amountAdjustmentHint')
     expect(wrapper.get('[data-testid="usdt-exchange-rate"]').text()).toContain('1 USDT ≈ 7 CNY')
     expect(wrapper.get('input').element.value).toBe('TReceivingAddress')
     expect(toCanvas).toHaveBeenCalledWith(expect.anything(), 'TReceivingAddress', expect.anything())
