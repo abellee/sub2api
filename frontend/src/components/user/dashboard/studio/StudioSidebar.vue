@@ -145,6 +145,7 @@
             <span v-if="item.iconSvg" class="h-5 w-5 flex-shrink-0 sidebar-svg-icon" v-html="sanitizeSvg(item.iconSvg)"></span>
             <component v-else :is="item.icon" class="h-5 w-5 flex-shrink-0" />
             <span class="sidebar-label" :class="{ 'sidebar-label-collapsed': sidebarCollapsed }" :aria-hidden="sidebarCollapsed ? 'true' : 'false'">{{ item.label }}</span>
+            <PaymentChannelLogos v-if="item.path === '/purchase' && !sidebarCollapsed" />
             <!-- 状态角标（如抽奖的进行中/待开始/已开奖） -->
             <span
               v-if="item.badge"
@@ -171,6 +172,7 @@
             <span v-if="item.iconSvg" class="h-5 w-5 flex-shrink-0 sidebar-svg-icon" v-html="sanitizeSvg(item.iconSvg)"></span>
             <component v-else :is="item.icon" class="h-5 w-5 flex-shrink-0" />
             <span class="sidebar-label" :class="{ 'sidebar-label-collapsed': sidebarCollapsed }" :aria-hidden="sidebarCollapsed ? 'true' : 'false'">{{ item.label }}</span>
+            <PaymentChannelLogos v-if="item.path === '/purchase' && !sidebarCollapsed" />
             <!-- 状态角标（如抽奖的进行中/待开始/已开奖） -->
             <span
               v-if="item.badge"
@@ -221,6 +223,7 @@ import { sanitizeUrl } from '@/utils/url'
 import { FeatureFlags, isChannelMonitorVisibleToUser, makeSidebarFlag } from '@/utils/featureFlags'
 import { resolveSiteBillingMode } from '@/utils/siteBillingMode'
 import { useMenuStatus } from '@/composables/useMenuStatus'
+import PaymentChannelLogos from '@/components/payment/PaymentChannelLogos.vue'
 import UserNavSections from '@/components/layout/UserNavSections.vue'
 import { useUserMenuStore } from '@/stores/userMenu'
 import { groupUserMenu } from '@/utils/userMenu'

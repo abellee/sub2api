@@ -17,6 +17,7 @@ vi.mock('@/stores/userMenu', () => ({ useUserMenuStore: () => ({ load: () => Pro
 vi.mock('@/utils/featureFlags', () => ({ FeatureFlags: {}, makeSidebarFlag: () => () => false, isChannelMonitorVisibleToUser: () => false }))
 vi.mock('@/utils/siteBillingMode', () => ({ resolveSiteBillingMode: () => 'recharge_only' }))
 vi.mock('@/composables/useMenuStatus', () => ({ useMenuStatus: () => ({ lotteryVisible: ref(false), taskVisible: ref(false), lotteryPhase: ref(''), taskPhase: ref('') }) }))
+vi.mock('@/api/payment', () => ({ paymentAPI: { getLimits: vi.fn().mockResolvedValue({ data: { methods: {} } }) } }))
 vi.mock('../StudioAccountMenu.vue', () => ({ default: { props: ['expanded'], template: '<button class="account-stub" @click="$emit(\'holdOpen\', true)" />' } }))
 vi.mock('@/composables/useClipboard', () => ({ useClipboard: () => ({ copied: ref(false), copyToClipboard: vi.fn() }) }))
 vi.mock('@/api/admin/system', () => ({ performUpdate: vi.fn(), restartService: vi.fn(), getRollbackVersions: versionMocks.versions, rollback: versionMocks.rollback }))

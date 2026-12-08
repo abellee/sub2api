@@ -48,12 +48,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { METHOD_ORDER, isBuiltInAlipayMethod, isBuiltInWxpayMethod } from './providerConfig'
-import alipayIcon from '@/assets/icons/alipay.svg'
-import wxpayIcon from '@/assets/icons/wxpay.svg'
-import stripeIcon from '@/assets/icons/stripe.svg'
-import airwallexIcon from '@/assets/icons/airwallex.svg'
-import paymentIcon from '@/assets/icons/payment.svg'
-import usdtIcon from '@/assets/icons/usdt.svg'
+import { paymentMethodIcon as methodIcon } from './methodIcons'
 
 export interface PaymentMethodOption {
   type: string
@@ -73,15 +68,6 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 
-const METHOD_ICONS: Record<string, string> = {
-  bepusdt: usdtIcon,
-  alipay: alipayIcon,
-  wxpay: wxpayIcon,
-  stripe: stripeIcon,
-  airwallex: airwallexIcon,
-  credit_card: paymentIcon,
-}
-
 const sortedMethods = computed(() => {
   const order: readonly string[] = METHOD_ORDER
   return [...props.methods].sort((a, b) => {
@@ -90,13 +76,6 @@ const sortedMethods = computed(() => {
     return (ai === -1 ? 999 : ai) - (bi === -1 ? 999 : bi)
   })
 })
-
-function methodIcon(type: string): string {
-  if (isBuiltInAlipayMethod(type)) return METHOD_ICONS.alipay
-  if (isBuiltInWxpayMethod(type)) return METHOD_ICONS.wxpay
-  if (type === 'airwallex') return METHOD_ICONS.airwallex
-  return METHOD_ICONS[type] || paymentIcon
-}
 
 function methodLabel(method: PaymentMethodOption): string {
   if (method.type === 'bepusdt') return 'Tether USDT'
