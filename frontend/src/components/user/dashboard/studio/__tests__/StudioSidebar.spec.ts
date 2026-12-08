@@ -6,7 +6,8 @@ import AppSidebar from '@/components/layout/AppSidebar.vue'
 const versionMocks = vi.hoisted(() => ({ isAdmin: false, fetchVersion: vi.fn(), versions: vi.fn(), rollback: vi.fn() }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 vi.mock('vue-router', () => ({ useRoute: () => ({ path: '/dashboard' }), useRouter: () => ({ push: vi.fn() }) }))
-vi.mock('pinia', () => ({ storeToRefs: (store: unknown) => store }))
+vi.mock('pinia', async (importOriginal) => ({ ...await importOriginal<typeof import('pinia')>(), storeToRefs: (store: unknown) => store }))
+vi.mock('@/stores/payment', () => ({ usePaymentStore: () => ({ methodLimits: {}, fetchMethodLimits: vi.fn().mockResolvedValue(undefined) }) }))
 vi.mock('@/stores', () => ({
   useAppStore: () => ({ siteName: 'TokenFree', siteVersion: '0.2.19', currentVersion: '0.2.19', buildType: 'release', hasUpdate: false, versionLoading: false, fetchVersion: versionMocks.fetchVersion, publicSettingsLoaded: true, sidebarCollapsed: false, sidebarScrollTop: 0, cachedPublicSettings: {}, setMobileOpen: vi.fn() }),
   useAuthStore: () => ({ isAdmin: versionMocks.isAdmin }),

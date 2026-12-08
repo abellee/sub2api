@@ -1,17 +1,16 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { paymentAPI } from '@/api/payment'
-import type { MethodLimit } from '@/types/payment'
+import { usePaymentStore } from '@/stores/payment'
 import { getVisibleMethods } from './paymentFlow'
 import { METHOD_ORDER } from './providerConfig'
 import { paymentMethodIcon } from './methodIcons'
 
 const { t } = useI18n()
-const methods = ref<Record<string, MethodLimit>>({})
+const payment = usePaymentStore()
 const channels = computed(() => {
   const order: readonly string[] = METHOD_ORDER
-  return Object.entries(getVisibleMethods(methods.value))
+  return Object.entries(getVisibleMethods(payment.methodLimits))
     .filter(([, method]) => method.available !== false)
     .sort(([a], [b]) => (order.indexOf(a) < 0 ? order.length : order.indexOf(a)) - (order.indexOf(b) < 0 ? order.length : order.indexOf(b)))
     .map(([type, method]) => ({
@@ -22,8 +21,8 @@ const channels = computed(() => {
 })
 
 onMounted(async () => {
-  try { methods.value = (await paymentAPI.getLimits()).data.methods }
-  catch { /* Leave logos hidden when payment availability cannot be loaded. */ }
+  try { await payment.fetchMethodLimits() }
+  catch { /* Keep the last known channels when availability cannot be refreshed. */ }
 })
 </script>
 

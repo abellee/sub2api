@@ -6,7 +6,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { paymentAPI } from '@/api/payment'
-import type { PaymentConfig, PaymentOrder, SubscriptionPlan, CreateOrderRequest } from '@/types/payment'
+import type { PaymentConfig, PaymentOrder, SubscriptionPlan, CreateOrderRequest, MethodLimit } from '@/types/payment'
 
 export const usePaymentStore = defineStore('payment', () => {
   // ==================== State ====================
@@ -21,8 +21,22 @@ export const usePaymentStore = defineStore('payment', () => {
   const configLoading = ref(false)
   const configLoaded = ref(false)
   let configPromise: Promise<PaymentConfig | null> | null = null
+  const methodLimits = ref<Record<string, MethodLimit>>({})
+  let methodLimitsLoadedAt = 0
+  let methodLimitsPromise: Promise<void> | null = null
 
   // ==================== Actions ====================
+
+  function fetchMethodLimits(): Promise<void> {
+    if (methodLimitsPromise) return methodLimitsPromise
+    if (methodLimitsLoadedAt && Date.now() - methodLimitsLoadedAt < 60_000) return Promise.resolve()
+    // Keep the last result visible when the sidebar mounts again or refreshes.
+    methodLimitsPromise = paymentAPI.getLimits().then(response => {
+      methodLimits.value = response.data.methods
+      methodLimitsLoadedAt = Date.now()
+    }).finally(() => { methodLimitsPromise = null })
+    return methodLimitsPromise
+  }
 
   /** Fetch payment configuration */
   async function fetchConfig(force = false): Promise<PaymentConfig | null> {
@@ -99,6 +113,8 @@ export const usePaymentStore = defineStore('payment', () => {
     plans,
     configLoading,
     configLoaded,
+    methodLimits,
+    fetchMethodLimits,
     fetchConfig,
     fetchPlans,
     createOrder,
