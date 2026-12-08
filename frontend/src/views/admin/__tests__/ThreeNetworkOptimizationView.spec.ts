@@ -5,14 +5,24 @@ import type { ThreeNetworkStatus } from '@/api/admin/threeNetworkOptimization'
 
 const { getStatus, save, showError, showSuccess } = vi.hoisted(() => ({ getStatus: vi.fn(), save: vi.fn(), showError: vi.fn(), showSuccess: vi.fn() }))
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<slot />' } }))
-vi.mock('@/api/admin/threeNetworkOptimization', () => ({ threeNetworkOptimizationAPI: { status: getStatus, save } }))
+vi.mock('@/api/admin/threeNetworkOptimization', () => ({
+  threeNetworkOptimizationAPI: { status: getStatus, save },
+  defaultThreeNetworkNotifications: () => ({
+    direct: { lead_minutes: 30, warning: { browser: false, group: false, body: '' }, completed: { browser: false, group: false, body: '' } },
+    optimized: { lead_minutes: 30, warning: { browser: false, group: false, body: '' }, completed: { browser: false, group: false, body: '' } }
+  })
+}))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showError, showSuccess }) }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key, locale: { value: 'en' } }) }))
 
 const status = (): ThreeNetworkStatus => ({
   domain: 'cn.dontblockme.men', interval_minutes: 5, direct_threshold_gib: 100, api_key_configured: true, dns_configured: true,
   quota: { total_bytes: 2000 * 2 ** 30, used_bytes: 1550.65 * 2 ** 30, remaining_bytes: 449.35 * 2 ** 30, next_reset_at: '2026-12-21T02:42:18+08:00' },
-  mode: 'optimized', last_checked_at: '2026-12-09T00:00:00Z', next_check_at: '2026-12-09T00:05:00Z', last_switched_at: null, waiting_for_reset: false, last_error: ''
+  mode: 'optimized', last_checked_at: '2026-12-09T00:00:00Z', next_check_at: '2026-12-09T00:05:00Z', last_switched_at: null, waiting_for_reset: false, last_error: '',
+  notifications: {
+    direct: { lead_minutes: 30, warning: { browser: false, group: false, body: '' }, completed: { browser: false, group: false, body: '' } },
+    optimized: { lead_minutes: 30, warning: { browser: false, group: false, body: '' }, completed: { browser: false, group: false, body: '' } }
+  }, notifications_configured: true, estimated_direct_at: null, notification_error: ''
 })
 let wrapper: VueWrapper | undefined
 async function render() {
@@ -54,7 +64,7 @@ describe('ThreeNetworkOptimizationView', () => {
     save.mockResolvedValue({ ...status(), interval_minutes: 10, direct_threshold_gib: 80 })
     await view.get('form').trigger('submit')
     await flushPromises()
-    expect(save).toHaveBeenCalledWith({ api_key: 'kiwi-secret', interval_minutes: 10, direct_threshold_gib: 80 })
+    expect(save).toHaveBeenCalledWith({ api_key: 'kiwi-secret', interval_minutes: 10, direct_threshold_gib: 80, notifications: status().notifications })
     expect(view.find('[role="dialog"]').exists()).toBe(false)
     expect(view.get('[data-test="threshold"]').text()).toBe('80 GiB')
     await view.get('[data-test="settings"]').trigger('click')
@@ -73,6 +83,37 @@ describe('ThreeNetworkOptimizationView', () => {
     expect(view.find('[role="dialog"]').exists()).toBe(true)
     expect(view.get('[data-test="threshold"]').text()).toBe('100 GiB')
     expect(showError).toHaveBeenCalledOnce()
+  })
+
+  it('saves independent channels and content for each direction and stage', async () => {
+    const view = await render()
+    await view.get('[data-test="settings"]').trigger('click')
+    await view.get('[data-test="direct-lead"]').setValue(45)
+    await view.get('[data-test="direct-warning-browser"]').setValue(true)
+    await view.get('[data-test="direct-warning-body"]').setValue('流量即将不足')
+    await view.get('[data-test="optimized-completed-group"]').setValue(true)
+    await view.get('[data-test="optimized-completed-body"]').setValue('三网优化已恢复')
+    expect(status().notifications.direct.warning.browser).toBe(false)
+    await view.get('form').trigger('submit')
+    await flushPromises()
+    expect(save.mock.calls[0]![0].notifications).toEqual({
+      direct: { lead_minutes: 45, warning: { browser: true, group: false, body: '流量即将不足' }, completed: { browser: false, group: false, body: '' } },
+      optimized: { lead_minutes: 30, warning: { browser: false, group: false, body: '' }, completed: { browser: false, group: true, body: '三网优化已恢复' } }
+    })
+  })
+
+  it('keeps canceled notice edits out of saved settings and shows prediction errors', async () => {
+    getStatus.mockResolvedValue({ ...status(), estimated_direct_at: '2026-12-09T00:20:00Z', notification_error: '通知服务连接失败', notifications_configured: false })
+    const view = await render()
+    expect(view.find('[data-test="estimate"]').exists()).toBe(true)
+    expect(view.text()).toContain('通知服务连接失败')
+    await view.get('[data-test="settings"]').trigger('click')
+    expect(view.text()).toContain('admin.threeNetwork.configureNotifications')
+    await view.get('[data-test="direct-warning-browser"]').setValue(true)
+    await view.findAll('button').find(button => button.text() === 'common.cancel')!.trigger('click')
+    await view.get('[data-test="settings"]').trigger('click')
+    expect((view.get('[data-test="direct-warning-browser"]').element as HTMLInputElement).checked).toBe(false)
+    expect(save).not.toHaveBeenCalled()
   })
 
   it('shows the half-hour reset wait and retains stale data when a poll fails', async () => {

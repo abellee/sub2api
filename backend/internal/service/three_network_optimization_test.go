@@ -16,17 +16,19 @@ import (
 )
 
 type threeNetworkFixture struct {
-	svc        *ThreeNetworkOptimizationService
-	repo       *mockSettingRepo
-	now        time.Time
-	reset      int64
-	usedGiB    float64
-	multiplier float64
-	apiError   bool
-	records    []threeNetworkDNSRecord
-	queries    int
-	patches    int
-	patchError bool
+	svc                 *ThreeNetworkOptimizationService
+	repo                *mockSettingRepo
+	now                 time.Time
+	reset               int64
+	usedGiB             float64
+	multiplier          float64
+	apiError            bool
+	records             []threeNetworkDNSRecord
+	queries             int
+	patches             int
+	patchError          bool
+	notifications       []map[string]any
+	notificationFailure bool
 }
 
 func newThreeNetworkFixture(t *testing.T) *threeNetworkFixture {
@@ -37,6 +39,16 @@ func newThreeNetworkFixture(t *testing.T) *threeNetworkFixture {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
+		case r.URL.Path == "/push-api/v1/internal/notify":
+			require.Equal(t, "push-test-secret", r.Header.Get("X-Push-Token"))
+			var body map[string]any
+			require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+			f.notifications = append(f.notifications, body)
+			if f.notificationFailure {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			_, _ = w.Write([]byte(`{"delivered":1,"failed":0,"group":{"delivered":1,"failed":0}}`))
 		case r.URL.Path == "/getServiceInfo":
 			f.queries++
 			require.Equal(t, http.MethodPost, r.Method)
@@ -74,6 +86,7 @@ func newThreeNetworkFixture(t *testing.T) *threeNetworkFixture {
 	t.Cleanup(server.Close)
 	f.svc = NewThreeNetworkOptimizationService(f.repo, &plainEncryptor{}, &config.Config{ThreeNetworkOptimization: config.ThreeNetworkOptimizationConfig{DirectIP: "15.204.65.44", CloudflareAPIToken: "cf-test-secret"}}, nil, nil)
 	f.svc.httpClient, f.svc.kiwiURL, f.svc.cfURL = server.Client(), server.URL+"/getServiceInfo", server.URL
+	f.svc.dnsConfig.PushURL, f.svc.dnsConfig.PushToken = server.URL, "push-test-secret"
 	f.svc.now = func() time.Time { return f.now }
 	_, err := f.svc.SaveSettings(context.Background(), ThreeNetworkSettingsUpdate{APIKey: "kiwi-test-secret", IntervalMinutes: 1, DirectThresholdGiB: 100})
 	require.NoError(t, err)

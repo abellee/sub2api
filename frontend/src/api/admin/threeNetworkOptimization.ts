@@ -1,5 +1,27 @@
 import { apiClient } from '../client'
 
+export interface ThreeNetworkNotice {
+  browser: boolean
+  group: boolean
+  body: string
+}
+
+export interface ThreeNetworkRouteNotices {
+  lead_minutes: number
+  warning: ThreeNetworkNotice
+  completed: ThreeNetworkNotice
+}
+
+export interface ThreeNetworkNotifications {
+  direct: ThreeNetworkRouteNotices
+  optimized: ThreeNetworkRouteNotices
+}
+
+export const defaultThreeNetworkNotifications = (): ThreeNetworkNotifications => ({
+  direct: { lead_minutes: 30, warning: { browser: false, group: false, body: '' }, completed: { browser: false, group: false, body: '' } },
+  optimized: { lead_minutes: 30, warning: { browser: false, group: false, body: '' }, completed: { browser: false, group: false, body: '' } }
+})
+
 export interface ThreeNetworkStatus {
   domain: string
   interval_minutes: number
@@ -18,12 +40,17 @@ export interface ThreeNetworkStatus {
   last_switched_at: string | null
   waiting_for_reset: boolean
   last_error: string
+  notifications: ThreeNetworkNotifications
+  notifications_configured: boolean
+  estimated_direct_at: string | null
+  notification_error: string
 }
 
 export interface ThreeNetworkSettingsUpdate {
   api_key: string
   interval_minutes: number
   direct_threshold_gib: number
+  notifications: ThreeNetworkNotifications
 }
 
 export const threeNetworkOptimizationAPI = {

@@ -26,6 +26,8 @@
           <p v-if="!status.dns_configured" class="text-sm text-amber-600 dark:text-amber-400">{{ t('admin.threeNetwork.configureDNS') }}</p>
           <p v-if="status.waiting_for_reset" class="text-sm text-primary-600 dark:text-primary-400" data-test="waiting">{{ t('admin.threeNetwork.waitingReset') }}</p>
           <p v-if="status.last_error" class="text-sm text-red-600 dark:text-red-400" role="alert">{{ status.last_error }}</p>
+          <p v-if="status.notification_error" class="text-sm text-amber-600 dark:text-amber-400" role="alert">{{ status.notification_error }}</p>
+          <p v-if="status.estimated_direct_at && status.mode === 'optimized'" class="text-sm text-gray-500" data-test="estimate">{{ t('admin.threeNetwork.estimatedDirect', { time: formatTime(status.estimated_direct_at) }) }}</p>
           <p v-if="pollError" class="text-sm text-amber-600 dark:text-amber-400" role="alert">{{ t('admin.threeNetwork.pollFailed') }}</p>
         </div>
 
@@ -70,6 +72,26 @@
             {{ t('admin.threeNetwork.threshold') }} (GiB)
             <input v-model.number="draft.direct_threshold_gib" class="input mt-1 w-full" type="number" min="0.01" max="1000000" step="0.01" required />
           </label>
+          <p class="text-sm text-gray-500">{{ t('admin.threeNetwork.notificationHint') }}</p>
+          <p v-if="!status?.notifications_configured" class="text-sm text-amber-600 dark:text-amber-400">{{ t('admin.threeNetwork.configureNotifications') }}</p>
+          <fieldset v-for="direction in directions" :key="direction" class="space-y-3 rounded-lg border border-gray-200 p-3 dark:border-dark-700">
+            <legend class="px-1 text-sm font-medium">{{ t(`admin.threeNetwork.notify${direction === 'direct' ? 'Direct' : 'Optimized'}`) }}</legend>
+            <label class="block text-sm">
+              {{ t('admin.threeNetwork.leadMinutes') }}
+              <input v-model.number="draft.notifications[direction].lead_minutes" :data-test="`${direction}-lead`" class="input mt-1 w-full" type="number" min="1" max="10080" step="1" required />
+            </label>
+            <div v-for="stage in stages" :key="stage" class="space-y-2">
+              <p class="text-sm font-medium">{{ t(`admin.threeNetwork.${stage}`) }}</p>
+              <div class="flex gap-4 text-sm">
+                <label class="flex items-center gap-2"><input v-model="draft.notifications[direction][stage].browser" type="checkbox" :data-test="`${direction}-${stage}-browser`" />{{ t('admin.threeNetwork.browser') }}</label>
+                <label class="flex items-center gap-2"><input v-model="draft.notifications[direction][stage].group" type="checkbox" :data-test="`${direction}-${stage}-group`" />{{ t('admin.threeNetwork.group') }}</label>
+              </div>
+              <label class="block text-sm">
+                <span class="sr-only">{{ t('admin.threeNetwork.content') }}</span>
+                <textarea v-model="draft.notifications[direction][stage].body" :data-test="`${direction}-${stage}-body`" class="input w-full" rows="2" maxlength="350" :placeholder="t('admin.threeNetwork.contentPlaceholder')" />
+              </label>
+            </div>
+          </fieldset>
         </fieldset>
       </form>
       <template #footer>
@@ -86,7 +108,7 @@ import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
-import { threeNetworkOptimizationAPI, type ThreeNetworkSettingsUpdate, type ThreeNetworkStatus } from '@/api/admin/threeNetworkOptimization'
+import { defaultThreeNetworkNotifications, threeNetworkOptimizationAPI, type ThreeNetworkSettingsUpdate, type ThreeNetworkStatus } from '@/api/admin/threeNetworkOptimization'
 import { useAppStore } from '@/stores/app'
 import { extractApiErrorMessage } from '@/utils/apiError'
 
@@ -98,7 +120,9 @@ const loadError = ref(false)
 const pollError = ref(false)
 const showSettings = ref(false)
 const saving = ref(false)
-const draft = ref<ThreeNetworkSettingsUpdate>({ api_key: '', interval_minutes: 5, direct_threshold_gib: 100 })
+const directions = ['direct', 'optimized'] as const
+const stages = ['warning', 'completed'] as const
+const draft = ref<ThreeNetworkSettingsUpdate>({ api_key: '', interval_minutes: 5, direct_threshold_gib: 100, notifications: defaultThreeNetworkNotifications() })
 const routeLabel = computed(() => {
   if (status.value?.mode === 'optimized') return t('admin.threeNetwork.optimized')
   if (status.value?.mode === 'direct') return t('admin.threeNetwork.direct')
@@ -140,7 +164,7 @@ async function load() {
 }
 function openSettings() {
   if (!status.value) return
-  draft.value = { api_key: '', interval_minutes: status.value.interval_minutes, direct_threshold_gib: status.value.direct_threshold_gib }
+  draft.value = { api_key: '', interval_minutes: status.value.interval_minutes, direct_threshold_gib: status.value.direct_threshold_gib, notifications: JSON.parse(JSON.stringify(status.value.notifications)) }
   showSettings.value = true
 }
 function closeSettings() {

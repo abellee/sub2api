@@ -28,15 +28,17 @@ const (
 )
 
 type ThreeNetworkSettings struct {
-	IntervalMinutes    int     `json:"interval_minutes"`
-	DirectThresholdGiB float64 `json:"direct_threshold_gib"`
-	APIKeyConfigured   bool    `json:"api_key_configured"`
+	IntervalMinutes    int                       `json:"interval_minutes"`
+	DirectThresholdGiB float64                   `json:"direct_threshold_gib"`
+	APIKeyConfigured   bool                      `json:"api_key_configured"`
+	Notifications      ThreeNetworkNotifications `json:"notifications"`
 }
 
 type ThreeNetworkSettingsUpdate struct {
-	APIKey             string  `json:"api_key"`
-	IntervalMinutes    int     `json:"interval_minutes"`
-	DirectThresholdGiB float64 `json:"direct_threshold_gib"`
+	APIKey             string                     `json:"api_key"`
+	IntervalMinutes    int                        `json:"interval_minutes"`
+	DirectThresholdGiB float64                    `json:"direct_threshold_gib"`
+	Notifications      *ThreeNetworkNotifications `json:"notifications,omitempty"`
 }
 
 type threeNetworkConfig struct {
@@ -52,21 +54,27 @@ type ThreeNetworkQuota struct {
 }
 
 type ThreeNetworkState struct {
-	Quota            *ThreeNetworkQuota `json:"quota"`
-	Mode             string             `json:"mode"`
-	LastCheckedAt    *time.Time         `json:"last_checked_at"`
-	NextCheckAt      *time.Time         `json:"next_check_at"`
-	LastSwitchedAt   *time.Time         `json:"last_switched_at"`
-	WaitingForReset  bool               `json:"waiting_for_reset"`
-	LastError        string             `json:"last_error"`
-	DirectUntilReset int64              `json:"direct_until_reset,omitempty"`
+	Quota                 *ThreeNetworkQuota         `json:"quota"`
+	Mode                  string                     `json:"mode"`
+	LastCheckedAt         *time.Time                 `json:"last_checked_at"`
+	NextCheckAt           *time.Time                 `json:"next_check_at"`
+	LastSwitchedAt        *time.Time                 `json:"last_switched_at"`
+	WaitingForReset       bool                       `json:"waiting_for_reset"`
+	LastError             string                     `json:"last_error"`
+	DirectUntilReset      int64                      `json:"direct_until_reset,omitempty"`
+	EstimatedDirectAt     *time.Time                 `json:"estimated_direct_at"`
+	DirectWarningCycle    int64                      `json:"direct_warning_cycle,omitempty"`
+	OptimizedWarningCycle int64                      `json:"optimized_warning_cycle,omitempty"`
+	PendingNotifications  []threeNetworkNotification `json:"pending_notifications,omitempty"`
+	NotificationError     string                     `json:"notification_error"`
 }
 
 type ThreeNetworkStatus struct {
 	ThreeNetworkSettings
 	ThreeNetworkState
-	Domain        string `json:"domain"`
-	DNSConfigured bool   `json:"dns_configured"`
+	Domain                  string `json:"domain"`
+	DNSConfigured           bool   `json:"dns_configured"`
+	NotificationsConfigured bool   `json:"notifications_configured"`
 }
 
 // The user endpoint exposes only the cached route and traffic display data.
@@ -157,7 +165,7 @@ func (s *ThreeNetworkOptimizationService) Stop() {
 }
 
 func (s *ThreeNetworkOptimizationService) load(ctx context.Context) (threeNetworkConfig, ThreeNetworkState, error) {
-	cfg := threeNetworkConfig{ThreeNetworkSettings: ThreeNetworkSettings{IntervalMinutes: 5, DirectThresholdGiB: 100}}
+	cfg := threeNetworkConfig{ThreeNetworkSettings: ThreeNetworkSettings{IntervalMinutes: 5, DirectThresholdGiB: 100, Notifications: defaultThreeNetworkNotifications()}}
 	state := ThreeNetworkState{Mode: "unknown"}
 	values, err := s.repo.GetMultiple(ctx, []string{threeNetworkConfigKey, threeNetworkStateKey})
 	if err != nil {
@@ -181,7 +189,8 @@ func (s *ThreeNetworkOptimizationService) Status(ctx context.Context) (*ThreeNet
 	}
 	return &ThreeNetworkStatus{
 		ThreeNetworkSettings: cfg.ThreeNetworkSettings, ThreeNetworkState: state, Domain: ThreeNetworkDomain,
-		DNSConfigured: (s.dnsConfig.CloudflareAPIToken != "" || s.dnsConfig.CloudflareAPITokenFile != "") && net.ParseIP(s.dnsConfig.DirectIP).To4() != nil,
+		DNSConfigured:           (s.dnsConfig.CloudflareAPIToken != "" || s.dnsConfig.CloudflareAPITokenFile != "") && net.ParseIP(s.dnsConfig.DirectIP).To4() != nil,
+		NotificationsConfigured: s.dnsConfig.PushURL != "" && (s.dnsConfig.PushToken != "" || s.dnsConfig.PushTokenFile != ""),
 	}, nil
 }
 
@@ -191,6 +200,11 @@ func (s *ThreeNetworkOptimizationService) SaveSettings(ctx context.Context, in T
 	}
 	if math.IsNaN(in.DirectThresholdGiB) || math.IsInf(in.DirectThresholdGiB, 0) || in.DirectThresholdGiB <= 0 || in.DirectThresholdGiB > 1000000 {
 		return nil, infraerrors.BadRequest("INVALID_DIRECT_THRESHOLD", "直连切换阈值须大于 0，且不超过 1000000 GiB")
+	}
+	if in.Notifications != nil {
+		if err := in.Notifications.validate(); err != nil {
+			return nil, err
+		}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -213,6 +227,9 @@ func (s *ThreeNetworkOptimizationService) SaveSettings(ctx context.Context, in T
 		return nil, infraerrors.BadRequest("API_KEY_REQUIRED", "请输入搬瓦工 API Key")
 	}
 	cfg.IntervalMinutes, cfg.DirectThresholdGiB = in.IntervalMinutes, in.DirectThresholdGiB
+	if in.Notifications != nil {
+		cfg.Notifications = *in.Notifications
+	}
 	// Editing settings must not shorten the half-hour wait for a delayed reset.
 	if !state.WaitingForReset {
 		state.NextCheckAt = nil
@@ -259,7 +276,7 @@ func (s *ThreeNetworkOptimizationService) runDue(parent context.Context) error {
 	}
 	now := s.now().UTC()
 	if state.NextCheckAt != nil && now.Before(*state.NextCheckAt) {
-		return nil
+		return s.deliverNotifications(ctx, &state, now)
 	}
 	key, err := s.encryptor.Decrypt(cfg.EncryptedAPIKey)
 	if err != nil {
@@ -268,6 +285,7 @@ func (s *ThreeNetworkOptimizationService) runDue(parent context.Context) error {
 		var quota *ThreeNetworkQuota
 		quota, err = s.fetchQuota(ctx, key)
 		if err == nil {
+			state.EstimatedDirectAt = estimateThreeNetworkDirect(state, quota, cfg.DirectThresholdGiB, now)
 			state.Quota, state.LastCheckedAt = quota, &now
 			if state.DirectUntilReset > 0 && now.Unix() >= state.DirectUntilReset && quota.NextResetAt.Unix() > state.DirectUntilReset && quota.NextResetAt.After(now) {
 				state.DirectUntilReset = 0
@@ -296,7 +314,10 @@ func (s *ThreeNetworkOptimizationService) runDue(parent context.Context) error {
 	state.LastError = ""
 	if err != nil {
 		state.LastError = err.Error()
-		return s.saveState(ctx, state)
+		if err := s.saveState(ctx, state); err != nil {
+			return err
+		}
+		return s.deliverNotifications(ctx, &state, now)
 	}
 	// Persist the reset latch before changing DNS, so a restart cannot clear it.
 	if err := s.saveState(ctx, state); err != nil {
@@ -312,6 +333,13 @@ func (s *ThreeNetworkOptimizationService) runDue(parent context.Context) error {
 		state.LastError = err.Error()
 	} else if changed {
 		state.LastSwitchedAt = &now
+		state.queueNotification(cfg.Notifications, target, false, now, now)
 	}
-	return s.saveState(ctx, state)
+	if err == nil {
+		state.planWarnings(cfg.Notifications, now)
+	}
+	if err := s.saveState(ctx, state); err != nil {
+		return err
+	}
+	return s.deliverNotifications(ctx, &state, now)
 }

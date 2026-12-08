@@ -124,6 +124,9 @@ type ThreeNetworkOptimizationConfig struct {
 	CloudflareAPIToken     string `mapstructure:"cloudflare_api_token"`
 	CloudflareAPITokenFile string `mapstructure:"cloudflare_api_token_file"`
 	DirectIP               string `mapstructure:"direct_ip"`
+	PushURL                string `mapstructure:"push_url"`
+	PushToken              string `mapstructure:"push_token"`
+	PushTokenFile          string `mapstructure:"push_token_file"`
 }
 
 type AppCatalogConfig struct {
@@ -2475,6 +2478,9 @@ func setDefaults() {
 	viper.SetDefault("three_network_optimization.cloudflare_api_token", "")
 	viper.SetDefault("three_network_optimization.cloudflare_api_token_file", "")
 	viper.SetDefault("three_network_optimization.direct_ip", "")
+	viper.SetDefault("three_network_optimization.push_url", "")
+	viper.SetDefault("three_network_optimization.push_token", "")
+	viper.SetDefault("three_network_optimization.push_token_file", "")
 
 	// Ops (vNext)
 	viper.SetDefault("ops.enabled", true)

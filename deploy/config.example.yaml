@@ -12,6 +12,10 @@ three_network_optimization:
   direct_ip: ""
   cloudflare_api_token: ""
   cloudflare_api_token_file: ""
+  # 使用现有 push-notifier，token 与 PUSH_NOTIFY_TOKEN 相同。推荐通过只读文件提供。
+  push_url: ""
+  push_token: ""
+  push_token_file: ""
 
 # =============================================================================
 # Server Configuration
