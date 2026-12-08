@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import ItemDetailsTabs from '@/components/user/ItemDetailsTabs.vue'
 import { pointsAssetURL } from '@/api/pointsShop'
-import { activeAirdrops, type AirdropPoolPrize, type AirdropRun } from '@/api/airdrop'
+import type { AirdropRun } from '@/api/airdrop'
 import type { LotteryClient } from '@/api/lotteryClient'
 import { useAirdropPageLock } from './useAirdropPageLock'
 
@@ -10,27 +10,12 @@ const props = defineProps<{ run: AirdropRun; client: LotteryClient; preview?: bo
 const emit = defineEmits<{ close: [] }>()
 const panel = ref<HTMLElement>()
 const previous = document.activeElement as HTMLElement | null
-const prizes = ref<AirdropPoolPrize[] | undefined>(props.run.prize_pool)
+const prizes = computed(() => props.run.prize_pool)
 const selectedID = ref<number>()
 const selected = computed(() => prizes.value?.find(prize => prize.item_id === selectedID.value) || prizes.value?.[0])
 const failedCovers = ref(new Set<number>())
-const loading = ref(false), error = ref('')
 useAirdropPageLock(computed(() => true))
-watch(() => props.run.prize_pool, pool => { prizes.value = pool })
-let stopped = false
-async function refresh() {
-  if (props.preview || loading.value) return
-  loading.value = true; error.value = ''
-  try {
-    const state = await activeAirdrops(props.client)
-    if (stopped) return
-    const run = state.airdrops.find(run => run.id === props.run.id)
-    if (!run) { prizes.value = undefined; error.value = '本场空投已结束或暂不可查看'; return }
-    prizes.value = run.prize_pool
-  } catch {
-    if (!stopped) error.value = '物资清单刷新失败，下面可能是上次的数量，请重试'
-  } finally { if (!stopped) loading.value = false }
-}
+watch(() => props.run.id, () => { selectedID.value = undefined })
 function trapTab(event: KeyboardEvent) {
   const buttons = panel.value?.querySelectorAll<HTMLElement>('button:not(:disabled):not([tabindex="-1"]), [tabindex="0"]')
   if (!buttons?.length) return
@@ -42,8 +27,8 @@ function keydown(event: KeyboardEvent) {
   if (event.key === 'Escape') { event.stopImmediatePropagation(); emit('close') }
   if (event.key === 'Tab') trapTab(event)
 }
-onMounted(async () => { void refresh(); document.addEventListener('keydown', keydown, true); await nextTick(); panel.value?.focus() })
-onBeforeUnmount(() => { stopped = true; document.removeEventListener('keydown', keydown, true); previous?.focus() })
+onMounted(async () => { document.addEventListener('keydown', keydown, true); await nextTick(); panel.value?.focus() })
+onBeforeUnmount(() => { document.removeEventListener('keydown', keydown, true); previous?.focus() })
 </script>
 
 <template>
@@ -56,8 +41,6 @@ onBeforeUnmount(() => { stopped = true; document.removeEventListener('keydown', 
           <h2>本场空投物资清单</h2>
           <p class="battle-subtitle">{{ run.name }}{{ preview ? ' · 预览' : '' }}</p>
           <div class="pool-status"><span>物资种类 / {{ prizes?.length || 0 }}</span><span>点击查看详情</span></div>
-          <p v-if="loading" role="status" class="pool-note">正在更新剩余数量…</p>
-          <p v-if="error" role="alert" class="battle-error">{{ error }}</p>
           <ul v-if="prizes?.length" class="pool-grid" aria-label="本场空投物资">
             <li v-for="prize in prizes" :key="prize.item_id" data-testid="airdrop-pool-prize">
               <button type="button" class="pool-cell" :class="{ 'pool-cell-selected': selected?.item_id === prize.item_id, 'pool-cell-exhausted': prize.remaining_quantity === 0 }" :aria-pressed="selected?.item_id === prize.item_id" :aria-label="`查看${prize.name}详情`" @click="selectedID = prize.item_id">
@@ -72,15 +55,15 @@ onBeforeUnmount(() => { stopped = true; document.removeEventListener('keydown', 
               </button>
             </li>
           </ul>
-          <p v-else-if="!loading && !error" class="pool-note">物资清单暂不可用</p>
+          <p v-else class="pool-note">物资清单暂不可用</p>
           <section v-if="selected" class="pool-details" aria-label="道具详情" data-testid="airdrop-pool-details">
             <div class="pool-details-title"><h3>{{ selected.name }}</h3><span>每次中奖获得 {{ selected.quantity }} 件</span></div>
             <p v-if="selected.total_quantity != null" class="pool-note">本场共 {{ selected.total_quantity.toLocaleString() }} 件 · {{ selected.remaining_quantity === 0 ? '补给已耗尽' : `剩余 ${(selected.remaining_quantity || 0).toLocaleString()} 件` }}</p>
             <ItemDetailsTabs v-if="selected.use_mode || selected.effect || selected.description" :key="selected.item_id" :item="{ ...selected, description: selected.description || '' }" class="pool-item-details" />
             <p v-else class="pool-note">道具详情暂不可用</p>
           </section>
-          <p class="pool-note pool-footnote">{{ preview ? '仅预览，不会搜寻或发放奖品。' : '剩余数量为本场共用，其他用户中奖后也会减少。' }}</p>
-          <div class="pool-actions"><button v-if="!preview" type="button" class="battle-pool" data-testid="airdrop-pool-refresh" :disabled="loading" @click="refresh">刷新数量</button><button type="button" class="battle-enter" data-testid="airdrop-pool-back" @click="emit('close')">返回空投</button></div>
+          <p class="pool-note pool-footnote">{{ preview ? '仅预览，不会搜寻或发放奖品。' : '物资数量实时更新；剩余数量为本场共用，其他用户中奖后也会减少。' }}</p>
+          <div class="pool-actions"><button type="button" class="battle-enter" data-testid="airdrop-pool-back" @click="emit('close')">返回空投</button></div>
         </div>
         <div class="battle-bottomline"><span>资源由 TOKENFREE 提供</span><span>物资清单 / 仅供查阅</span></div>
       </section>

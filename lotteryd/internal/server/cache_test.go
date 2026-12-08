@@ -76,6 +76,12 @@ func TestSocketTabsShareChecksAndSkipAlreadyPromptedActivities(t *testing.T) {
 	h.broadcastEligibility(context.Background())
 	require.Equal(t, id, (<-a.send).Activity.ID)
 	require.Equal(t, id, (<-b.send).Activity.ID)
+	for _, client := range []*wsClient{a, b} {
+		state := <-client.send
+		require.Equal(t, "airdrop_state", state.Type)
+		require.NotNil(t, state.ServerTime)
+		require.Empty(t, state.Airdrops)
+	}
 	require.Equal(t, map[int64]bool{id: true}, commonSeen([]*wsClient{a, b}, false))
 	h.broadcastEligibility(context.Background())
 	require.Empty(t, a.send)

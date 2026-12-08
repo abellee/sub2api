@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { activeAirdrops, enterAirdrop, postponeAirdrop, closeAirdrop, claimAirdrop, canSearchAirdrop, entryCostText, type AirdropEntryCost, type AirdropRun, type AirdropClaim } from '@/api/airdrop'
+import { enterAirdrop, postponeAirdrop, closeAirdrop, claimAirdrop, canSearchAirdrop, entryCostText, type AirdropEntryCost, type AirdropRun, type AirdropClaim } from '@/api/airdrop'
 import type { ManagedItem } from '@/api/pointsShop'
 import type { ItemGrant } from '@/api/inventory'
 import type { LotteryClient } from '@/api/lotteryClient'
@@ -20,8 +20,8 @@ import AirdropArrivalBanner from './airdrop/AirdropArrivalBanner.vue'
 import { useAirdropMusic } from './airdrop/useAirdropMusic'
 import { formatAirdropCountdown } from './airdrop/countdown'
 
-const props = defineProps<{ client: LotteryClient; runs: AirdropRun[]; serverTime?: string; preview?: boolean; previewItem?: ManagedItem; userId?: number }>()
-const emit = defineEmits<{ active: [value: boolean]; claimed: [receipt: AirdropClaim] }>()
+const props = defineProps<{ client: LotteryClient; runs: AirdropRun[]; serverTime?: string; preview?: boolean; previewItem?: ManagedItem; userId?: number; belowNavigation?: boolean }>()
+const emit = defineEmits<{ active: [value: boolean]; claimed: [receipt: AirdropClaim]; refresh: [] }>()
 const previewGrant = computed<ItemGrant | undefined>(() => {
   const item = props.previewItem
   if (!item) return undefined
@@ -61,7 +61,7 @@ const closing = ref<AirdropRun | null>(null), closingBusy = ref(false), closeErr
 const postponements = new Map<number, Promise<unknown>>()
 const poolRun = ref<AirdropRun | null>(null)
 const scene = ref<AirdropRun | null>(null), receipt = ref<AirdropClaim | null>(null), revealed = ref(false), ready = ref(false)
-let serverBase = 0, monotonicBase = 0, poll = 0, ticker = 0, resultTimer = 0, stopped = false, inFlight = false
+let serverBase = 0, monotonicBase = 0, ticker = 0, resultTimer = 0, stopped = false
 const isOpen = (run: AirdropRun) => Date.parse(run.starts_at) <= clock.value && Date.parse(run.ends_at) > clock.value
 const remaining = (run: AirdropRun) => Math.max(0, Math.ceil((Date.parse(run.ends_at) - clock.value) / 1000))
 function apply(runs: AirdropRun[], time?: string) {
@@ -74,6 +74,7 @@ function apply(runs: AirdropRun[], time?: string) {
     const stale = local.count > (run.entry_count || 0) || local.draws > (run.draw_count || 0)
     return { ...run, wins: Math.max(run.wins || 0, local.wins), ...(stale ? { entry_count: local.count, draw_count: local.draws, next_entry_cost: local.cost, search_blocked_reason: local.draws > (run.draw_count || 0) ? local.blocked : run.search_blocked_reason ?? local.blocked } : {}) }
   })
+  if (poolRun.value) poolRun.value = list.value.find(run => run.id === poolRun.value?.id) || null
   for (const run of list.value) {
     if (scene.value?.id === run.id) scene.value = { ...scene.value, wins: Math.max(scene.value.wins || 0, run.wins || 0), max_wins_per_user: run.max_wins_per_user ?? scene.value.max_wins_per_user, prize_pool: run.prize_pool, max_searches_per_user: run.max_searches_per_user, allow_extra_search: run.allow_extra_search, next_entry_cost: run.next_entry_cost, search_blocked_reason: run.search_blocked_reason, draw_count: run.draw_count === undefined ? scene.value.draw_count : Math.max(scene.value.draw_count || 0, run.draw_count) }
     if (known.has(run.id)) continue
@@ -136,11 +137,6 @@ const searchBlockedReason = computed(() => scene.value?.search_blocked_reason ||
 const canRetry = computed(() => !!scene.value && isOpen(scene.value) && canSearchAirdrop(scene.value) && list.value.some(run => run.id === scene.value?.id))
 useAirdropPageLock(active)
 watch(active, value => emit('active', value), { immediate: true, flush: 'sync' })
-async function sync() {
-  if (props.preview || inFlight || document.hidden) return
-  inFlight = true
-  try { const state = await activeAirdrops(props.client); if (!stopped) apply(state.airdrops, state.server_time) } catch { /* Retry at the next poll or WebSocket update. */ } finally { inFlight = false }
-}
 function minimize(run: AirdropRun) {
   if (busy.value || entering.value) return
   prepareScene(run)
@@ -197,7 +193,7 @@ async function claim() {
     if (!props.preview && (result.won || run.next_entry_cost?.kind === 'item')) void refreshUserItems(true)
     if (!props.preview && run.next_entry_cost?.kind === 'points') void refreshUserPoints(true)
     resultTimer = window.setTimeout(opened, 20000)
-  } catch (e) { if (!stopped) { fadeIfUnavailable(e, run.id); error.value = e instanceof Error ? e.message : '获取补给失败，可重试'; void sync() } }
+  } catch (e) { if (!stopped) { fadeIfUnavailable(e, run.id); error.value = e instanceof Error ? e.message : '获取补给失败，可重试'; emit('refresh') } }
   finally { busy.value = false }
 }
 function opened() { if (receipt.value) { window.clearTimeout(resultTimer); revealed.value = true } }
@@ -208,17 +204,14 @@ async function retry() {
 }
 watch(clock, () => { if (closing.value && !isOpen(closing.value)) closing.value = null; if (scene.value && !isOpen(scene.value) && !busy.value && !receipt.value) scene.value = null })
 onMounted(() => {
-  void sync()
   ticker = window.setInterval(() => { if (serverBase) clock.value = serverBase + performance.now() - monotonicBase }, 250)
-  poll = window.setInterval(() => { void sync() }, 15000)
-  document.addEventListener('visibilitychange', sync)
 })
-onBeforeUnmount(() => { stopped = true; emit('active', false); window.clearInterval(poll); window.clearInterval(ticker); window.clearTimeout(resultTimer); document.removeEventListener('visibilitychange', sync) })
+onBeforeUnmount(() => { stopped = true; emit('active', false); window.clearInterval(ticker); window.clearTimeout(resultTimer) })
 </script>
 
 <template>
   <Teleport to="body">
-    <AirdropArrivalBanner v-if="arriving && !active" :remaining="arrivalRemaining" />
+    <AirdropArrivalBanner v-if="arriving && !scene && !invitation && !closing" :remaining="arrivalRemaining" :below-navigation="belowNavigation" @open="poolRun = arriving" />
     <AirdropBattleDialog v-if="invitation" :key="invitation.id" mode="invite" :name="invitation.name" :remaining="remaining(invitation)" :busy="entering" :error="error || music.error.value" :load-progress="progress.get(invitation.id) || 0" :load-failed="failed.has(invitation.id)" :entry-ready="loaded.has(invitation.id)" :music-playing="music.playing.value" :suspended="music.confirmation.value || !!closing || !!poolRun" @arrived="arrive(invitation)" :entry-cost="!canSearchAirdrop(invitation) ? '免费进入，仅可查看' : '免费'" :entry-count="invitation.draw_count" @music="toggleMusic(invitation)" @reload="reloadScene(invitation.id)" :show-prize-pool="true" @prize-pool="poolRun = invitation" @enter="enter(invitation)" @close="minimize(invitation)" />
     <div v-if="docks.length" class="airdrop-docks"><AirdropDock v-for="run in docks" :key="run.id" :name="run.name" :remaining="remaining(run)" :progress="progress.get(run.id) || 0" :failed="failed.has(run.id)" :busy="entering" :entry-cost="!canSearchAirdrop(run) ? '免费进入，仅可查看' : '免费'" :error="error" @prize-pool="poolRun = run" @enter="enter(run)" @retry="reloadScene(run.id)" @close="closing = run; closeError = ''" @open="expand(run)" /></div>
     <section v-for="run in renderRuns" :key="run.id" class="fullscreenDrop-overlay" :class="{ 'airdrop-preloading': scene?.id !== run.id }" :role="scene?.id === run.id ? 'dialog' : undefined" :aria-modal="scene?.id === run.id ? true : undefined" :aria-hidden="scene?.id !== run.id" aria-label="TokenFree 资源空投" :data-testid="scene?.id === run.id ? 'airdrop-fullscreen' : 'airdrop-preloader'">

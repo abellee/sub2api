@@ -409,18 +409,28 @@ func (s *Server) wsReadPump(c *wsClient) {
 			var m struct {
 				Type string `json:"type"`
 			}
-			if json.Unmarshal(data, &m) == nil && m.Type == "ping" {
-				s.wsHub.trySend(c, wsOutMessage{Type: "pong"})
+			if json.Unmarshal(data, &m) != nil {
+				continue
+			}
+			if m.Type == "ping" {
+				now := time.Now().UTC()
+				s.wsHub.trySend(c, wsOutMessage{Type: "pong", ServerTime: &now})
+			} else if m.Type == "airdrop_sync" {
+				ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+				list, err := s.App.ActiveAirdrops(app.WithUserUsageBearer(ctx, c.userID, c.bearer), c.userID, c.email, c.regAt, true)
+				cancel()
+				if err == nil {
+					c.mu.Lock()
+					c.airdropState = ""
+					s.wsHub.sendAirdrops(c, list)
+					c.mu.Unlock()
+				}
 			}
 		}
 	}
 }
 
 func (h *wsHub) sendAirdrops(c *wsClient, list []store.AirdropRun) {
-	if c.airdropState == "" && len(list) == 0 {
-		c.airdropState = "[]"
-		return
-	}
 	raw, err := json.Marshal(list)
 	if err != nil || string(raw) == c.airdropState {
 		return

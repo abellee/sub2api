@@ -11,24 +11,22 @@ beforeEach(() => vi.resetAllMocks())
 const body = new DOMWrapper(document.body)
 const client = {} as LotteryClient
 const run = { id: 8, name: 'Current supply', starts_at: '', ends_at: '', prize_pool: [{ item_id: 7, name: 'Shield', quantity: 2, total_quantity: 10, remaining_quantity: 8 }] }
-it('refreshes only the selected run, including sold-out and unlimited quantities', async () => {
-  api.activeAirdrops.mockResolvedValue({ airdrops: [{ ...run, id: 9, prize_pool: [{ ...run.prize_pool[0], name: 'Other run' }] }, { ...run, prize_pool: [{ ...run.prize_pool[0], remaining_quantity: 6 }] }] })
-  mount(AirdropPrizePoolDialog, { props: { client, run } }); await flushPromises()
+it('receives live quantities for the selected run without HTTP refreshes', async () => {
+  const wrapper = mount(AirdropPrizePoolDialog, { props: { client, run: { ...run, prize_pool: [{ ...run.prize_pool[0]!, remaining_quantity: 6 }] } } }); await flushPromises()
   expect(body.get('[data-testid="airdrop-prize-pool"]').text()).toContain('剩余 6 件')
   expect(body.get('[data-testid="airdrop-prize-pool"]').text()).not.toContain('Other run')
-  api.activeAirdrops.mockResolvedValue({ airdrops: [{ ...run, prize_pool: [{ ...run.prize_pool[0], remaining_quantity: 0 }, { item_id: 9, name: 'Legacy', quantity: 1, total_quantity: null, remaining_quantity: null }] }] })
-  await body.get('[data-testid="airdrop-pool-refresh"]').trigger('click'); await flushPromises()
+  await wrapper.setProps({ run: { ...run, prize_pool: [{ ...run.prize_pool[0]!, remaining_quantity: 0 }, { item_id: 9, name: 'Legacy', quantity: 1, total_quantity: null, remaining_quantity: null }] } }); await flushPromises()
   expect(body.get('[data-testid="airdrop-prize-pool"]').text()).toContain('补给已耗尽')
   expect(body.get('[data-testid="airdrop-prize-pool"]').text()).toContain('数量不限')
+  expect(api.activeAirdrops).not.toHaveBeenCalled()
+  expect(body.find('[data-testid="airdrop-pool-refresh"]').exists()).toBe(false)
 })
-it('reports refresh failure and supports retry without treating cached stock as current', async () => {
-  api.activeAirdrops.mockRejectedValueOnce(new Error('offline'))
-  mount(AirdropPrizePoolDialog, { props: { client, run } }); await flushPromises()
-  expect(body.get('[role="alert"]').text()).toContain('可能是上次的数量')
-  api.activeAirdrops.mockResolvedValue({ airdrops: [] })
-  await body.get('[data-testid="airdrop-pool-refresh"]').trigger('click'); await flushPromises()
-  expect(body.get('[role="alert"]').text()).toContain('已结束或暂不可查看')
+it('clears removed prizes when the pushed run changes', async () => {
+  const wrapper = mount(AirdropPrizePoolDialog, { props: { client, run } }); await flushPromises()
+  await wrapper.setProps({ run: { ...run, prize_pool: [] } })
+  expect(body.get('[data-testid="airdrop-prize-pool"]').text()).toContain('物资清单暂不可用')
   expect(body.find('[data-testid="airdrop-pool-prize"]').exists()).toBe(false)
+  expect(api.activeAirdrops).not.toHaveBeenCalled()
 })
 it('keeps preview local and returns focus within the dialog', async () => {
   const wrapper = mount(AirdropPrizePoolDialog, { props: { client, run, preview: true } }); await flushPromises()
@@ -74,14 +72,11 @@ it('shows real covers and changes the bottom details only when a prize is clicke
 })
 it('keeps the selected prize after a stock refresh and falls back when it disappears', async () => {
   const extra = { ...run.prize_pool[0]!, item_id: 9, name: 'Second' }
-  api.activeAirdrops.mockResolvedValue({ airdrops: [{ ...run, prize_pool: [...run.prize_pool, extra] }] })
-  mount(AirdropPrizePoolDialog, { props: { client, run } }); await flushPromises()
+  const wrapper = mount(AirdropPrizePoolDialog, { props: { client, run: { ...run, prize_pool: [...run.prize_pool, extra] } } }); await flushPromises()
   await body.findAll('.pool-cell')[1]!.trigger('click')
-  api.activeAirdrops.mockResolvedValue({ airdrops: [{ ...run, prize_pool: [...run.prize_pool, { ...extra, remaining_quantity: 3 }] }] })
-  await body.get('[data-testid="airdrop-pool-refresh"]').trigger('click'); await flushPromises()
+  await wrapper.setProps({ run: { ...run, prize_pool: [...run.prize_pool, { ...extra, remaining_quantity: 3 }] } }); await flushPromises()
   expect(body.get('[data-testid="airdrop-pool-details"]').text()).toContain('Second')
   expect(body.get('[data-testid="airdrop-pool-details"]').text()).toContain('剩余 3 件')
-  api.activeAirdrops.mockResolvedValue({ airdrops: [run] })
-  await body.get('[data-testid="airdrop-pool-refresh"]').trigger('click'); await flushPromises()
+  await wrapper.setProps({ run }); await flushPromises()
   expect(body.get('[data-testid="airdrop-pool-details"]').text()).toContain('Shield')
 })

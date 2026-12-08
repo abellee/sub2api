@@ -46,7 +46,12 @@ func TestWebSocketReceivesCommittedGrantWithoutWaitingForEligibilityTick(t *test
 	require.NoError(t, e.app.Store.AddUserItems(2, id, 2))
 	require.NoError(t, conn.SetReadDeadline(time.Now().Add(5*time.Second)))
 	var msg wsOutMessage
-	require.NoError(t, conn.ReadJSON(&msg))
+	for {
+		require.NoError(t, conn.ReadJSON(&msg))
+		if msg.Type == "item_granted" {
+			break
+		}
+	}
 	require.Equal(t, "item_granted", msg.Type)
 	require.NotNil(t, msg.ItemGrant)
 	require.EqualValues(t, 2, msg.ItemGrant.UserID)

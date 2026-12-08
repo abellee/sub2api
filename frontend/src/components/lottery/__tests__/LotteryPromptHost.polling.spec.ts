@@ -43,7 +43,7 @@ class FakeSocket {
   constructor() { sockets.push(this) }
   open() { this.readyState = FakeSocket.OPEN; this.onopen?.() }
   close() { this.readyState = 3; this.onclose?.() }
-  send() { window.setTimeout(() => this.message({ type: 'pong' }), 0) }
+  send = vi.fn(() => { window.setTimeout(() => this.message({ type: 'pong' }), 0) })
   message(data: unknown) { this.onmessage?.({ data: JSON.stringify(data) }) }
 }
 
@@ -52,7 +52,9 @@ describe('lottery prompt polling', () => {
   let hidden = false
 
   async function mountHost() {
-    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: { template: '<div />' } }, { path: '/next', component: { template: '<div />' } }] })
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', name: 'Home', component: { template: '<div />' } }, { path: '/next', component: { template: '<div />' } }] })
+    await router.push('/')
+    await router.isReady()
     wrapper = mount(LotteryPromptHost, {
       global: { plugins: [router], stubs: { LotteryWinModal: true, LotteryPromptModal: true, TaskPromptModal: true, ItemGrantModal: true, AirdropRewardModal: true } },
     })
@@ -103,6 +105,23 @@ describe('lottery prompt polling', () => {
     expect(mocks.refreshMenu).toHaveBeenCalledTimes(2)
     await vi.advanceTimersByTimeAsync(180_000)
     expect(mocks.sync).toHaveBeenCalledOnce()
+  })
+
+  it('updates the airdrop clock via socket heartbeat and requests missed state over the same socket', async () => {
+    const router = await mountHost(); sockets[0]!.open(); await flushPromises()
+    const airdrop = wrapper!.getComponent(AirdropHost)
+    expect(airdrop.props('belowNavigation')).toBe(true)
+    sockets[0]!.message({ type: 'airdrop_state', airdrops: [], server_time: '2026-12-08T00:00:00Z' })
+    await flushPromises()
+    sockets[0]!.message({ type: 'pong', server_time: '2026-12-08T00:00:25Z' })
+    await flushPromises()
+    expect(airdrop.props('serverTime')).toBe('2026-12-08T00:00:25Z')
+    airdrop.vm.$emit('refresh')
+    expect(sockets[0]!.send).toHaveBeenCalledWith(JSON.stringify({ type: 'airdrop_sync' }))
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(sockets[0]!.send).toHaveBeenCalledTimes(2)
+    await router.push('/next'); await flushPromises()
+    expect(airdrop.props('belowNavigation')).toBe(false)
   })
 
   it('queues received-item pushes once, refreshes inventory and opens My items', async () => {

@@ -141,6 +141,11 @@ let pongCheckTimer = 0
 let awaitingPong = false
 let winSafetyTimer = 0
 
+function requestAirdropSync() {
+  if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'airdrop_sync' }))
+  else reconnectNow()
+}
+
 function wsUrl(): string {
   const token = localStorage.getItem('auth_token') ?? ''
   return `${client.wsURL}/v1/ws?token=${encodeURIComponent(token)}`
@@ -218,6 +223,8 @@ function wsConnect() {
       }
       if (msg.type === 'airdrop_state') {
         airdrops.value = msg.airdrops || []; airdropServerTime.value = msg.server_time
+      } else if (msg.type === 'pong' && msg.server_time) {
+        airdropServerTime.value = msg.server_time
       } else if (msg.type === 'lottery_prompt' && msg.activity) {
         enqueue({ kind: 'lottery', id: msg.activity.id, activity: msg.activity })
       } else if (msg.type === 'task_prompt' && msg.task) {
@@ -311,6 +318,7 @@ function stopPolling() {
 
 function onVisibilityChange() {
   if (document.hidden) return
+  requestAirdropSync()
   // 页面重新可见：立即补偿重连/检查（后台标签页的定时器可能被浏览器节流）
   if (!ws || ws.readyState !== WebSocket.OPEN) reconnectNow()
   if ((!ws || ws.readyState !== WebSocket.OPEN) && !current.value) void runPromptCheck()
@@ -368,7 +376,7 @@ watch(() => route.path, () => {
 </script>
 
 <template>
-  <AirdropHost :client="client" :runs="airdrops" :server-time="airdropServerTime" :user-id="props.userId" @active="airdropActive = $event" @claimed="onAirdropClaimed" />
+  <AirdropHost :client="client" :runs="airdrops" :server-time="airdropServerTime" :user-id="props.userId" :below-navigation="route.name === 'Home'" @active="airdropActive = $event" @claimed="onAirdropClaimed" @refresh="requestAirdropSync" />
   <LotteryWinModal
     v-if="!itemWinReward"
     :win="shownWin"
