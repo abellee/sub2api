@@ -708,6 +708,7 @@ export default {
         tableDefaultPageSizeRangeError: 'Default rows per page must be between {min} and {max}',
         tablePageSizeOptionsFormatError: 'Invalid options format. Enter comma-separated integers between {min} and {max}',
         customEndpoints: {
+          threeNetworkOptimization: 'Three-network optimization',
           title: 'Custom Endpoints',
           description: 'Add additional API endpoint URLs for users to quickly copy on the API Keys page',
           itemLabel: 'Endpoint #{n}',

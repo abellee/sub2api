@@ -24,6 +24,16 @@ func (h *ThreeNetworkOptimizationHandler) Status(c *gin.Context) {
 	response.Success(c, status)
 }
 
+func (h *ThreeNetworkOptimizationHandler) UserStatus(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	status, err := h.svc.EndpointStatus(c.Request.Context())
+	if err != nil {
+		response.InternalError(c, "加载线路状态失败")
+		return
+	}
+	response.Success(c, status)
+}
+
 func (h *ThreeNetworkOptimizationHandler) SaveSettings(c *gin.Context) {
 	var in service.ThreeNetworkSettingsUpdate
 	if err := c.ShouldBindJSON(&in); err != nil {

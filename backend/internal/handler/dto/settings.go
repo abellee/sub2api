@@ -21,9 +21,10 @@ type CustomMenuItem struct {
 
 // CustomEndpoint represents an admin-configured API endpoint for quick copy.
 type CustomEndpoint struct {
-	Name        string `json:"name"`
-	Endpoint    string `json:"endpoint"`
-	Description string `json:"description"`
+	Name                     string `json:"name"`
+	Endpoint                 string `json:"endpoint"`
+	Description              string `json:"description"`
+	ThreeNetworkOptimization bool   `json:"three_network_optimization,omitempty"`
 }
 
 // SystemSettings represents the admin settings API response payload.

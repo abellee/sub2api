@@ -93,6 +93,9 @@ export default {
     description: '管理您的 API 密钥和访问令牌',
     searchPlaceholder: '搜索名称或Key...',
     endpoints: {
+      direct: '直连',
+      remainingTraffic: '剩余流量',
+      recoversAt: '恢复三网优化：{time}',
       title: 'API 端点',
       default: '默认',
       copied: '已复制',

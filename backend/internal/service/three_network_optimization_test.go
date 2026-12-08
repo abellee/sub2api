@@ -284,3 +284,41 @@ func TestThreeNetworkOptimizationRejectsInvalidQuota(t *testing.T) {
 		})
 	}
 }
+
+func TestThreeNetworkEndpointStatusUsesCachedDisplayDataOnly(t *testing.T) {
+	f := newThreeNetworkFixture(t)
+	f.usedGiB = 1950
+	f.run(t)
+	queries, patches := f.queries, f.patches
+	status, err := f.svc.EndpointStatus(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, "direct", status.Mode)
+	require.Equal(t, float64(50*(1<<30)), status.Quota.RemainingBytes)
+	require.Equal(t, f.reset, status.ResumesAt.Unix())
+	require.Equal(t, f.now, status.ServerTime)
+	require.Equal(t, queries, f.queries)
+	require.Equal(t, patches, f.patches)
+	raw, err := json.Marshal(status)
+	require.NoError(t, err)
+	var payload map[string]any
+	require.NoError(t, json.Unmarshal(raw, &payload))
+	require.Len(t, payload, 4)
+	for _, key := range []string{"mode", "quota", "resumes_at", "server_time"} {
+		require.Contains(t, payload, key)
+	}
+	require.NotContains(t, string(raw), "secret")
+	// The original reset deadline remains authoritative while reset confirmation is pending.
+	_, state, err := f.svc.load(context.Background())
+	require.NoError(t, err)
+	state.Quota.NextResetAt = state.Quota.NextResetAt.Add(30 * 24 * time.Hour)
+	require.NoError(t, f.svc.saveState(context.Background(), state))
+	status, err = f.svc.EndpointStatus(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, f.reset, status.ResumesAt.Unix())
+	delete(f.repo.data, threeNetworkStateKey)
+	status, err = f.svc.EndpointStatus(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, "unknown", status.Mode)
+	require.Nil(t, status.Quota)
+	require.Nil(t, status.ResumesAt)
+}

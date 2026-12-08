@@ -6527,6 +6527,10 @@
                           })
                         }}
                       </span>
+                      <label class="ml-auto mr-3 flex items-center gap-2 text-xs text-gray-600 dark:text-gray-400">
+                        <input v-model="ep.three_network_optimization" type="checkbox" data-testid="endpoint-three-network" />
+                        {{ t("admin.settings.site.customEndpoints.threeNetworkOptimization") }}
+                      </label>
                       <button
                         type="button"
                         class="rounded p-1 text-red-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20"
@@ -9908,6 +9912,7 @@ const form = reactive<SettingsForm>({
     name: string;
     endpoint: string;
     description: string;
+    three_network_optimization?: boolean;
   }>,
   frontend_url: "",
   smtp_host: "",

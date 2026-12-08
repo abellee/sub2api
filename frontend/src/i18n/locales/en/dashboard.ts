@@ -93,6 +93,9 @@ export default {
     description: 'Manage your API keys and access tokens',
     searchPlaceholder: 'Search name or key...',
     endpoints: {
+      direct: 'Direct',
+      remainingTraffic: 'Remaining traffic',
+      recoversAt: 'Optimized route resumes: {time}',
       title: 'API Endpoints',
       default: 'Default',
       copied: 'Copied',

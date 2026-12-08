@@ -34,6 +34,9 @@ func RegisterUserRoutes(
 		// 用户接口
 		user := authenticated.Group("/user")
 		{
+			if h.Admin != nil && h.Admin.ThreeNetworkOptimization != nil {
+				user.GET("/three-network-optimization", h.Admin.ThreeNetworkOptimization.UserStatus)
+			}
 			user.GET("/menu", handler.NewUserMenuHandler(newUIConfigStore()).Get)
 			user.GET("/profile", h.Auth.AffiliateIdentityContext(), h.User.GetProfile)
 			user.POST("/chat-group/binding-code", h.User.GetChatGroupBindingCode)

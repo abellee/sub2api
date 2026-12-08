@@ -69,6 +69,35 @@ type ThreeNetworkStatus struct {
 	DNSConfigured bool   `json:"dns_configured"`
 }
 
+// The user endpoint exposes only the cached route and traffic display data.
+type ThreeNetworkEndpointStatus struct {
+	Mode       string             `json:"mode"`
+	Quota      *ThreeNetworkQuota `json:"quota"`
+	ResumesAt  *time.Time         `json:"resumes_at"`
+	ServerTime time.Time          `json:"server_time"`
+}
+
+func (s *ThreeNetworkOptimizationService) EndpointStatus(ctx context.Context) (*ThreeNetworkEndpointStatus, error) {
+	values, err := s.repo.GetMultiple(ctx, []string{threeNetworkStateKey})
+	if err != nil {
+		return nil, err
+	}
+	state := ThreeNetworkState{Mode: "unknown"}
+	if raw := values[threeNetworkStateKey]; raw != "" {
+		if err := json.Unmarshal([]byte(raw), &state); err != nil {
+			return nil, err
+		}
+	}
+	status := &ThreeNetworkEndpointStatus{Mode: state.Mode, Quota: state.Quota, ServerTime: s.now().UTC()}
+	if state.DirectUntilReset > 0 {
+		at := time.Unix(state.DirectUntilReset, 0).UTC()
+		status.ResumesAt = &at
+	} else if state.Mode == "direct" && state.Quota != nil {
+		status.ResumesAt = &state.Quota.NextResetAt
+	}
+	return status, nil
+}
+
 type ThreeNetworkOptimizationService struct {
 	repo       SettingRepository
 	encryptor  SecretEncryptor

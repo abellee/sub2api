@@ -3,13 +3,34 @@
 package admin
 
 import (
+	"encoding/json"
 	"net/http"
 	"testing"
 
+	"github.com/Wei-Shaw/sub2api/internal/handler/dto"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 
 	"github.com/stretchr/testify/require"
 )
+
+func TestUpdateSettingsPreservesThreeNetworkEndpointFlag(t *testing.T) {
+	h, repo := newStepUpSwitchTestHandler(t, map[string]string{})
+	endpoints := []dto.CustomEndpoint{{Name: "快速线路", Endpoint: "https://cn.example.com", Description: "说明", ThreeNetworkOptimization: true}, {Name: "普通线路", Endpoint: "https://other.example.com"}}
+	rec := doUpdateSettings(t, h, map[string]any{"custom_endpoints": endpoints}, nil)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, endpoints, dto.ParseCustomEndpoints(repo.values[service.SettingKeyCustomEndpoints]))
+	var result struct {
+		Data struct {
+			CustomEndpoints []dto.CustomEndpoint `json:"custom_endpoints"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &result))
+	require.Equal(t, endpoints, result.Data.CustomEndpoints)
+	endpoints[0].ThreeNetworkOptimization = false
+	rec = doUpdateSettings(t, h, map[string]any{"custom_endpoints": endpoints}, nil)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.False(t, dto.ParseCustomEndpoints(repo.values[service.SettingKeyCustomEndpoints])[0].ThreeNetworkOptimization)
+}
 
 // Saving settings is a whole-document PUT. A client that sends only the field it
 // cares about must not reset everything else: a payload as small as

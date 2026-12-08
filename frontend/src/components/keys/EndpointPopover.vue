@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useClipboard } from '@/composables/useClipboard'
 import type { CustomEndpoint } from '@/types'
+import { useThreeNetworkEndpointStore } from '@/stores/threeNetworkEndpoint'
+import { formatBytes } from '@/utils/format'
+import { networkRecoveryCountdown } from '@/utils/threeNetworkEndpoint'
 
 const props = defineProps<{
   apiBaseUrl: string
@@ -12,11 +15,19 @@ const props = defineProps<{
 const { t } = useI18n()
 const { copyToClipboard } = useClipboard()
 const copiedEndpoint = ref<string | null>(null)
+const network = useThreeNetworkEndpointStore()
+const clock = ref(Date.now())
+const hasOptimizedEndpoint = computed(() => props.customEndpoints.some(item => item.three_network_optimization))
+const networkNow = computed(() => network.status ? Date.parse(network.status.server_time) + clock.value - network.receivedAt : clock.value)
+const recovery = computed(() => networkRecoveryCountdown(network.status?.resumes_at || null, networkNow.value))
+const remaining = computed(() => Math.max(0, network.status?.quota?.remaining_bytes || 0))
+const remainingPercent = computed(() => Math.min(100, remaining.value / (network.status?.quota?.total_bytes || 1) * 100))
+let statusTimer: ReturnType<typeof setInterval> | undefined
 
 let copiedResetTimer: number | undefined
 
 const allEndpoints = computed(() => {
-  const items: Array<{ name: string; endpoint: string; description: string; isDefault: boolean }> = []
+  const items: Array<CustomEndpoint & { isDefault: boolean }> = []
   if (props.apiBaseUrl) {
     items.push({
       name: t('keys.endpoints.title'),
@@ -56,7 +67,20 @@ function speedTestUrl(endpoint: string): string {
   return `https://www.tcptest.cn/http/${encodeURIComponent(endpoint)}`
 }
 
+function refreshNetwork() {
+  if (document.hidden || !hasOptimizedEndpoint.value) return
+  clock.value = Date.now()
+  void network.refresh()
+}
+watch(hasOptimizedEndpoint, refreshNetwork, { immediate: true })
+onMounted(() => {
+  statusTimer = setInterval(refreshNetwork, 60_000)
+  document.addEventListener('visibilitychange', refreshNetwork)
+})
+
 onBeforeUnmount(() => {
+  clearInterval(statusTimer)
+  document.removeEventListener('visibilitychange', refreshNetwork)
   if (copiedResetTimer !== undefined) {
     window.clearTimeout(copiedResetTimer)
   }
@@ -70,7 +94,14 @@ onBeforeUnmount(() => {
       :key="index"
       class="endpoint-item"
     >
-      <span class="endpoint-name">{{ item.name }}</span>
+      <span class="endpoint-name">{{ item.three_network_optimization && network.status?.mode === 'direct' ? t('keys.endpoints.direct') : item.name }}</span>
+      <template v-if="item.three_network_optimization && network.status">
+        <span v-if="network.status.mode === 'direct'" class="endpoint-recovery" :title="t('keys.endpoints.recoversAt', { time: network.status.resumes_at ? new Date(network.status.resumes_at).toLocaleString() : '—' })" data-testid="network-recovery">{{ recovery }}</span>
+        <span v-else-if="network.status.mode === 'optimized' && network.status.quota" class="endpoint-quota" role="progressbar" :aria-label="t('keys.endpoints.remainingTraffic')" :aria-valuenow="Math.round(remainingPercent)" :aria-valuemin="0" :aria-valuemax="100" :aria-valuetext="formatBytes(remaining)" :title="t('keys.endpoints.remainingTraffic')" data-testid="network-quota">
+          <span class="endpoint-quota-fill" :style="{ width: `${remainingPercent}%` }" aria-hidden="true"></span>
+          <span class="endpoint-quota-value">{{ formatBytes(remaining) }}</span>
+        </span>
+      </template>
       <span
         v-if="item.isDefault"
         class="endpoint-default"
@@ -144,6 +175,9 @@ onBeforeUnmount(() => {
 .endpoint-list{display:flex;flex-wrap:wrap;gap:8px 16px;min-width:0}
 .endpoint-item{display:flex;align-items:center;gap:8px;min-width:0;max-width:100%;padding:8px 10px;border-radius:8px;background:var(--keys-card-surface);font-size:12px;color:var(--studio-muted)}
 .endpoint-name{flex-shrink:0;font-weight:500;color:var(--studio-ink)}
+.endpoint-quota{position:relative;display:inline-flex;justify-content:center;min-width:76px;overflow:hidden;border-radius:5px;background:var(--studio-haze);font-size:10px;line-height:20px;color:var(--studio-ink);flex-shrink:0}
+.endpoint-quota-fill{position:absolute;inset:0 auto 0 0;background:#10b98140;transition:width .2s}.endpoint-quota-value{position:relative;padding:0 6px;font-variant-numeric:tabular-nums}
+.endpoint-recovery{padding:1px 6px;border-radius:5px;background:#f59e0b20;color:var(--studio-ink);font-size:11px;font-variant-numeric:tabular-nums;flex-shrink:0}
 .endpoint-default{flex-shrink:0;padding:2px 6px;border-radius:5px;background:var(--studio-haze);color:var(--studio-muted);font-size:10px;line-height:16px}
 .endpoint-divider{width:1px;height:12px;flex-shrink:0;background:color-mix(in srgb,var(--studio-muted) 25%,transparent)}
 .endpoint-address{min-width:0}.endpoint-url{min-width:0;overflow-wrap:anywhere;font-family:var(--font-mono,monospace);cursor:pointer;text-underline-offset:3px}

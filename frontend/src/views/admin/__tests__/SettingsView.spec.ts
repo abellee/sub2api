@@ -763,6 +763,23 @@ describe("admin SettingsView payment visible method controls", () => {
     wrapper.unmount();
   });
 
+  it("loads and saves the three-network flag without changing the endpoint name or URL", async () => {
+    const endpoints = [
+      { name: "快速线路", endpoint: "https://cn.example.com", description: "加速", three_network_optimization: true },
+      { name: "备用", endpoint: "https://backup.example.com", description: "" },
+    ];
+    getSettings.mockResolvedValue({ ...baseSettingsResponse, custom_endpoints: endpoints });
+    const wrapper = mountView(); await flushPromises();
+    const toggles = wrapper.findAll<HTMLInputElement>('[data-testid="endpoint-three-network"]');
+    expect(toggles.map(toggle => toggle.element.checked)).toEqual([true, false]);
+    await toggles[0].setValue(false); await toggles[1].setValue(true);
+    await wrapper.find("form").trigger("submit.prevent"); await flushPromises();
+    expect(updateSettings).toHaveBeenLastCalledWith(expect.objectContaining({ custom_endpoints: [
+      { ...endpoints[0], three_network_optimization: false }, { ...endpoints[1], three_network_optimization: true },
+    ] }));
+    wrapper.unmount();
+  });
+
   it("submits the compact home page toggle", async () => {
     const wrapper = mountView();
     await flushPromises();

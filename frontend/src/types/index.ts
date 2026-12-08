@@ -207,6 +207,7 @@ export interface CustomEndpoint {
   name: string
   endpoint: string
   description: string
+  three_network_optimization?: boolean
 }
 
 export interface LoginAgreementDocument {
