@@ -3,6 +3,7 @@ package handler
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -100,6 +101,7 @@ func TestModelSessionCaptureLeavesBusinessStatusHeadersAndBodyUnchanged(t *testi
 			var response auditcore.Event
 			var body []byte
 			var input []byte
+			var requestFinal, responseFinal int
 			for i, item := range items {
 				b, err := queue.Read(item.ID)
 				if err != nil {
@@ -115,9 +117,18 @@ func TestModelSessionCaptureLeavesBusinessStatusHeadersAndBodyUnchanged(t *testi
 				e := frame.Event
 				if e.Direction == "client-request" {
 					input = append(input, e.Body...)
+					if e.Final {
+						requestFinal++
+					}
 				}
 				if e.Direction == "client-response" {
 					body = append(body, e.Body...)
+					if e.Final {
+						responseFinal++
+						if len(e.Body) != 0 || e.Status != scenario.status || e.Failed != (scenario.streamError || scenario.panicValue || scenario.canceled) {
+							t.Fatalf("bad client response final marker %+v", e)
+						}
+					}
 				}
 				if e.Kind == "end" {
 					end = e
@@ -131,6 +142,9 @@ func TestModelSessionCaptureLeavesBusinessStatusHeadersAndBodyUnchanged(t *testi
 			}
 			if response.Status != scenario.status || response.Headers.Get("X-Business") != "unchanged" {
 				t.Fatalf("lost final response metadata %+v", response)
+			}
+			if requestFinal != 1 || responseFinal != 1 {
+				t.Fatalf("client directions not sealed once: request=%d response=%d", requestFinal, responseFinal)
 			}
 			if !bytes.Equal(body, []byte("data: hello\n\n")) || string(input) != "input" || !w.Flushed {
 				t.Fatal("buffer reuse, stream bytes or Flush changed")
@@ -180,13 +194,13 @@ func TestModelSessionCaptureUsesSDKSessionIdentity(t *testing.T) {
 	defer client.Close()
 	client.SetPolicy(auditcore.Policy{Version: 1, Enabled: true, Models: []string{"test-model"}})
 	cases := []struct {
-		name, body, header, session string
+		name, body, header, session, source string
 	}{
-		{"header", `{}`, "conversation", "conversation"},
-		{"body", `{"client_metadata":{"conversation_id":"conversation"}}`, "", "conversation"},
-		{"cache key", `{"prompt_cache_key":"shared-cache"}`, "", ""},
-		{"conflicting identities", `{"session_id":"different"}`, "conversation", ""},
-		{"missing identity", `{}`, "", ""},
+		{"header", `{}`, "conversation", "conversation", "header:x-conversation-id"},
+		{"body", `{"client_metadata":{"conversation_id":"conversation"}}`, "", "conversation", "body:client_metadata.conversation_id"},
+		{"cache key", `{"prompt_cache_key":"shared-cache"}`, "", "", "generated:missing"},
+		{"conflicting identities", `{"session_id":"different"}`, "conversation", "", "generated:conflict"},
+		{"missing identity", `{}`, "", "", "generated:missing"},
 	}
 	for i, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -241,9 +255,15 @@ func TestModelSessionCaptureUsesSDKSessionIdentity(t *testing.T) {
 		want := cases[meta.APIKeyID-1].session
 		if want != "" {
 			want = "session-" + auditcore.Digest([]byte(want))
+			want = "session-" + auditcore.Digest([]byte(fmt.Sprintf("session-v1:2:%d\x00%s", meta.APIKeyID, want)))
+			if meta.Session != want {
+				t.Errorf("%s: session = %q, want %q", cases[meta.APIKeyID-1].name, meta.Session, want)
+			}
+		} else if !strings.HasPrefix(meta.Session, "session-") || len(meta.Session) <= len("session-") {
+			t.Errorf("%s: missing generated session", cases[meta.APIKeyID-1].name)
 		}
-		if meta.Session != want {
-			t.Errorf("%s: session = %q, want %q", cases[meta.APIKeyID-1].name, meta.Session, want)
+		if meta.SessionSource != cases[meta.APIKeyID-1].source {
+			t.Errorf("%s: session source = %q", cases[meta.APIKeyID-1].name, meta.SessionSource)
 		}
 	}
 	if len(seen) != len(cases) {

@@ -1,37 +1,26 @@
 # Audit SDK ordered asynchronous handoff
 
-The main-site source pins SDK `2026.12.02.3`, commit
-`8b971cef013992f07bd9d4b5562aa1e28a873bc1`. This updates the source dependency;
+The main-site source pins SDK `2026.12.08.3`, commit
+`8c13f1564b5d7321a081411fef0b301605604b59`. This updates the source dependency;
 running services adopt it only after rebuilding and deploying the main site.
 The SDK reuses existing Relay connection settings and collection policies.
 Upgrading the main-site image does not update Relay or Console.
 
-Accepted capture frames now enter a local SQLite WAL queue before delivery.
+Accepted capture frames enter the SDK's dedicated PostgreSQL queue before delivery.
 Payloads, ordering indexes and per-frame retry counts live on disk, rather
 than retaining a Go index for every pending frame. Memory intake follows the
 Relay's `sdk_intake_bytes` exactly, including values above 256 MiB; the default
 is 68 MiB only when neither the live nor cached policy supplies a value.
 Lowering the limit preserves accepted data and rejects new frames while over
-the limit. Legacy `allow` settings do not bypass this protection. SQLite page
-cache and upload payload budgets remain independently bounded. The main site's
-SQLite dependency is also upgraded to the SDK's required version.
+the limit. Legacy `allow` settings do not bypass this protection. Upload
+payload budgets remain independently bounded.
 
-First startup migrates existing qlog data before sending queued events. Back up
-the entire spool after a clean shutdown and allow extra disk space and time
-for migration. Once migrated, the old SDK refuses to open the new queue; do
-not roll back by deleting the new database or restoring stale data over it.
-`pending/sdk-queue-v2.sqlite`, `-wal` and `-shm` belong together. Never copy or
-delete just one of these files while running. `sdk_index_persistence` remains
-syntactically compatible, but new indexes are local disk indexes reported as
-`index_backend=disk-bounded`; Redis snapshots no longer back the new queue.
-
-Queue retention and WAL checkpoints run on separate background connections.
-The 16 MiB WAL maintenance target is not a hard disk cap; blocked readers may
-delay reclamation. Ten actual delivery failures for a frame still retire and
-clean the whole request's remaining local data. See the SDK's release notes
-for [storage migration](../audit-sdk/docs/releases/sdk-2026.12.02.1.md),
-[maintenance](../audit-sdk/docs/releases/sdk-2026.12.02.2.md) and
-[Relay memory limits](../audit-sdk/docs/releases/sdk-2026.12.02.3.md).
+Storage is PostgreSQL-only, as in the previously pinned `2026.12.07.2`.
+Existing PostgreSQL spools and pending frames are preserved. Legacy SQLite/qlog
+spools are rejected, not imported or deleted. The SDK never uses the main-site
+business database implicitly. See the [storage release notes](../audit-sdk/docs/releases/sdk-2026.12.07.2.md).
+Ten actual delivery failures for a frame still retire and clean the whole
+request's remaining local data.
 
 The gateway calls `CaptureRequest`, `Part`, `ObserveUpstream` and `Complete`.
 Those calls copy mutable bytes/headers, establish context and assign request
@@ -43,6 +32,16 @@ without blocking business requests. Existing collection policy, credentials
 and connection settings are unchanged.
 The compatible `/responses` handler refreshes its saved context after capture
 starts, so account selection and forwarding retain the newly created session.
+
+The gateway already uses the direct capture API recommended by `2026.12.08.3`;
+no adapter rewrite is required. The SDK now emits a body-free Final marker for
+each client direction. Client-provided session IDs are scoped by user and API
+key. Missing identities use the user-message anchor chain, then a generated ID;
+generated IDs do not prove conversation continuity. Only fully captured
+successful requests claim anchors. The bounded memory index expires after 48
+hours and persists links to the SDK's own `sdk_session_links` table for warm-up.
+Planning runs off the business path without database reads. See the
+[SDK release notes](../audit-sdk/docs/releases/sdk-2026.12.08.3.md) for matching limits.
 
 `Complete` defers final response metadata and end until already-started body
 reads/closes have submitted their last observations. It returns without waiting
