@@ -8,8 +8,8 @@ vi.mock('@/api/admin/mediaService', () => ({ mediaServiceAPI: { agent } }))
 vi.mock('vue-i18n', async (importOriginal) => ({ ...(await importOriginal<typeof import('vue-i18n')>()), useI18n: () => ({ t: (key: string) => key }) }))
 
 const domains = [
-  { domain: 'cdn.example.com', count: 21, whitelisted: false },
-  { domain: 'other.example.com', count: 1, whitelisted: true },
+  { domain: 'example.com', count: 21, whitelisted: false },
+  { domain: 'example.net', count: 1, whitelisted: true },
 ]
 const url = 'https://cdn.example.com/image.png?signature=original%2Fvalue&expires=24'
 const link = { url, task_id: 'mtask_1', file_id: 'f0000', recorded_at: '2026-12-08T00:00:00Z' }
@@ -24,23 +24,23 @@ describe('Media upstream domains', () => {
     })
   })
 
-  it('groups by hostname, paginates on the server, and retains signed URLs', async () => {
+  it('groups by main domain, paginates on the server, and retains signed URLs', async () => {
     const wrapper = mount(MediaUpstreamLinks)
     await flushPromises()
     expect(wrapper.findAll('[data-testid=upstream-domain-row]')).toHaveLength(2)
     expect(wrapper.get('[data-testid=upstream-link-row] a').attributes('href')).toBe(url)
     await wrapper.findAll('[data-testid=upstream-domain-row]')[0].get('button').trigger('click')
     await flushPromises()
-    expect(agent).toHaveBeenLastCalledWith('GET', expect.stringContaining('domain=cdn.example.com'))
+    expect(agent).toHaveBeenLastCalledWith('GET', expect.stringContaining('domain=example.com'))
     wrapper.findComponent(Pagination).vm.$emit('update:page', 2)
     await flushPromises()
     expect(agent).toHaveBeenLastCalledWith('GET', expect.stringContaining('page=2'))
-    await wrapper.get('[data-testid="allow-cdn.example.com"]').trigger('click')
+    await wrapper.get('[data-testid="allow-example.com"]').trigger('click')
     await flushPromises()
-    expect(agent).toHaveBeenCalledWith('PUT', '/upstream-links/whitelist', { domain: 'cdn.example.com', allowed: true })
-    await wrapper.get('[data-testid="allow-other.example.com"]').trigger('click')
+    expect(agent).toHaveBeenCalledWith('PUT', '/upstream-links/whitelist', { domain: 'example.com', allowed: true })
+    await wrapper.get('[data-testid="allow-example.net"]').trigger('click')
     await flushPromises()
-    expect(agent).toHaveBeenCalledWith('PUT', '/upstream-links/whitelist', { domain: 'other.example.com', allowed: false })
+    expect(agent).toHaveBeenCalledWith('PUT', '/upstream-links/whitelist', { domain: 'example.net', allowed: false })
     wrapper.unmount()
   })
 

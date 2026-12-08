@@ -14,14 +14,14 @@ import (
 
 func TestItemGrantPushDeduplicatesAndCannotCrossUserIdentity(t *testing.T) {
 	h := newWSHub(nil)
-	c := &wsClient{userID: 2, send: make(chan wsOutMessage, 4)}
+	c := &wsClient{userID: 2, send: make(chan []byte, 4)}
 	grants := []store.ItemGrant{{ID: 1, UserID: 2, ItemID: 7}, {ID: 2, UserID: 0, ItemID: 8}, {ID: 3, UserID: 2, ItemID: 9}}
 	h.sendItemGrants(c, grants)
 	require.Len(t, c.send, 2)
-	first := <-c.send
+	first := readQueuedWSMessage(t, c)
 	require.Equal(t, "item_granted", first.Type)
 	require.EqualValues(t, 1, first.ItemGrant.ID)
-	require.EqualValues(t, 3, (<-c.send).ItemGrant.ID)
+	require.EqualValues(t, 3, readQueuedWSMessage(t, c).ItemGrant.ID)
 	h.sendItemGrants(c, grants)
 	require.Empty(t, c.send)
 }

@@ -37,6 +37,13 @@ export interface ShopProduct {
 }
 export type AssetSlot = 'cover' | 'active' | 'expired' | 'animation' | 'icon'
 const client = createDefaultLotteryClient()
+export interface ItemAnimationSettings { interval_seconds: number }
+export function fetchItemAnimationSettings(): Promise<ItemAnimationSettings> {
+  return unwrap(client.http.get('/v1/admin/points/items/settings'))
+}
+export function saveItemAnimationSettings(settings: ItemAnimationSettings): Promise<ItemAnimationSettings> {
+  return unwrap(client.http.put('/v1/admin/points/items/settings', settings))
+}
 export function pointsAssetURL(id: string) {
   return `${client.baseURL.replace(/\/$/, '')}/v1/points/assets/${encodeURIComponent(id)}`
 }

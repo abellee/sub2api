@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"sync"
 	"time"
@@ -24,10 +25,13 @@ import (
 // 前端另有 localStorage 去重）。
 
 const (
-	wsWriteWait  = 10 * time.Second
-	wsPongWait   = 60 * time.Second
-	wsPingPeriod = (wsPongWait * 9) / 10
-	wsTickEvery  = 30 * time.Second
+	wsWriteWait       = 10 * time.Second
+	wsPongWait        = 60 * time.Second
+	wsPingPeriod      = (wsPongWait * 9) / 10
+	wsTickEvery       = 30 * time.Second
+	wsMaxMessageBytes = 1 << 20
+	// Serialized messages bound each client's pending payloads to 8 MiB.
+	wsSendQueueSize = (8 << 20) / wsMaxMessageBytes
 )
 
 type wsOutMessage struct {
@@ -50,7 +54,8 @@ type wsClient struct {
 	email         string
 	role          string
 	regAt         *time.Time
-	send          chan wsOutMessage
+	send          chan []byte
+	done          chan struct{}
 	lastIDs       map[int64]bool // 已推送过的活动 ID
 	lastTaskIDs   map[int64]bool // 已推送过的任务 ID
 	lastWinIDs    map[int64]bool // 已见过的中奖 ID。连接后先记下存量，只推之后的新中奖。
@@ -82,6 +87,8 @@ func (h *wsHub) Wake() {
 
 // Run 阻塞运行 hub（cmd/lotteryd 里放独立 goroutine）。
 func (h *wsHub) Run(ctx context.Context) {
+	stop := context.AfterFunc(ctx, h.closeAll)
+	defer stop()
 	ticker := time.NewTicker(wsTickEvery)
 	defer ticker.Stop()
 	airTicker := time.NewTicker(time.Second)
@@ -108,8 +115,21 @@ func (h *wsHub) Run(ctx context.Context) {
 	}
 }
 
+func (h *wsHub) closeAll() {
+	h.mu.Lock()
+	clients := make([]*wsClient, 0, len(h.clients))
+	for c := range h.clients {
+		clients = append(clients, c)
+	}
+	h.mu.Unlock()
+	for _, c := range clients {
+		h.remove(c)
+	}
+}
+
 func (h *wsHub) add(c *wsClient) {
 	h.mu.Lock()
+	c.done = make(chan struct{})
 	h.clients[c] = struct{}{}
 	h.mu.Unlock()
 }
@@ -119,9 +139,12 @@ func (h *wsHub) remove(c *wsClient) {
 	if _, ok := h.clients[c]; ok {
 		delete(h.clients, c)
 		c.closed = true
-		close(c.send)
+		close(c.done)
 	}
 	h.mu.Unlock()
+	if c.conn != nil {
+		_ = c.conn.Close()
+	}
 }
 
 func (h *wsHub) broadcastEligibility(ctx context.Context) {
@@ -254,16 +277,34 @@ func (h *wsHub) sendWins(c *wsClient, wins []lottery.Winner) bool {
 
 func (h *wsHub) trySend(c *wsClient, msg wsOutMessage) bool {
 	h.mu.Lock()
-	if c.closed {
-		h.mu.Unlock()
+	closed := c.closed
+	h.mu.Unlock()
+	if closed {
+		return false
+	}
+	payload, err := json.Marshal(msg)
+	if err != nil || len(payload) > wsMaxMessageBytes {
+		slog.Warn("websocket message rejected", "user_id", c.userID, "type", msg.Type, "bytes", len(payload), "error", err)
+		h.remove(c)
 		return false
 	}
 	select {
-	case c.send <- msg:
-		h.mu.Unlock()
+	case <-c.done:
+		return false
+	case c.send <- payload:
 		return true
 	default:
-		h.mu.Unlock()
+	}
+	// Bursts wait for the writer without holding the hub lock or growing the queue.
+	timer := time.NewTimer(wsWriteWait)
+	defer timer.Stop()
+	select {
+	case <-c.done:
+		return false
+	case c.send <- payload:
+		return true
+	case <-timer.C:
+		slog.Warn("websocket slow client disconnected", "user_id", c.userID)
 		h.remove(c)
 		return false
 	}
@@ -349,14 +390,14 @@ func (s *Server) ServeWS(w http.ResponseWriter, r *http.Request) {
 		email:       claims.Email,
 		role:        claims.Role,
 		regAt:       claims.RegisteredAt,
-		send:        make(chan wsOutMessage, 32),
+		send:        make(chan []byte, wsSendQueueSize),
 		lastIDs:     map[int64]bool{},
 		lastTaskIDs: map[int64]bool{},
 	}
 	s.wsHub.add(c)
-	go s.wsHub.pushIfNew(r.Context(), c) // 连接建立立即推送一次
 	go s.wsWritePump(c)
-	s.wsReadPump(c) // 阻塞读（仅用于保活与退出），直到连接断开
+	go s.wsHub.pushIfNew(r.Context(), c) // 连接建立立即推送一次
+	s.wsReadPump(c)                      // 阻塞读（仅用于保活与退出），直到连接断开
 }
 
 func (s *Server) wsWritePump(c *wsClient) {
@@ -367,13 +408,11 @@ func (s *Server) wsWritePump(c *wsClient) {
 	}()
 	for {
 		select {
-		case msg, ok := <-c.send:
+		case <-c.done:
+			return
+		case msg := <-c.send:
 			_ = c.conn.SetWriteDeadline(time.Now().Add(wsWriteWait))
-			if !ok {
-				_ = c.conn.WriteMessage(websocket.CloseMessage, nil)
-				return
-			}
-			if err := c.conn.WriteJSON(msg); err != nil {
+			if err := c.conn.WriteMessage(websocket.TextMessage, msg); err != nil {
 				s.wsHub.remove(c)
 				return
 			}

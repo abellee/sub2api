@@ -5,7 +5,7 @@ import PointsItemsPanel from '../PointsItemsPanel.vue'
 import PointsProductsPanel from '../PointsProductsPanel.vue'
 import ItemUseAnimationPreview from '../ItemUseAnimationPreview.vue'
 
-const api = vi.hoisted(() => ({ fetchItemUsageOptions: vi.fn(), fetchManagedItems: vi.fn(), fetchShopProducts: vi.fn(), saveManagedItem: vi.fn(), duplicateManagedItem: vi.fn(), saveShopProduct: vi.fn(), setShopProductStatus: vi.fn(), showError: vi.fn(), showSuccess: vi.fn() }))
+const api = vi.hoisted(() => ({ fetchItemAnimationSettings: vi.fn(), saveItemAnimationSettings: vi.fn(), fetchItemUsageOptions: vi.fn(), fetchManagedItems: vi.fn(), fetchShopProducts: vi.fn(), saveManagedItem: vi.fn(), duplicateManagedItem: vi.fn(), saveShopProduct: vi.fn(), setShopProductStatus: vi.fn(), showError: vi.fn(), showSuccess: vi.fn() }))
 vi.mock('@/api/pointsShop', () => api)
 vi.mock('@/composables/useTheme', () => ({ useTheme: () => ({ isDark: ref(false) }) }))
 vi.mock('@/stores', () => ({ useAppStore: () => api }))
@@ -23,8 +23,32 @@ const global = { stubs: {
 } }
 const item = { id: 2, code: 'gift', name: 'Gift', description: 'A gift', cover_asset: 'a', active_asset: 'b', expired_asset: 'c', animation_asset: 'd' }
 const product = { id: 5, kind: 'custom' as const, item_id: null, icon_asset: 'icon', name: 'Custom gift', description: 'A gift', price: '100', status: 'draft' as const, sort_order: 0 }
+
+it('loads and saves one global per-user animation interval independently of item forms', async () => {
+  api.fetchItemAnimationSettings.mockResolvedValue({ interval_seconds: 15 })
+  const wrapper = mount(PointsItemsPanel, { global }); await flushPromises()
+  expect((wrapper.get('#item-animation-interval').element as HTMLInputElement).value).toBe('15')
+  await wrapper.get('#item-animation-interval').setValue(30)
+  await wrapper.get('[data-testid="item-animation-settings"] button').trigger('click'); await flushPromises()
+  expect(api.saveItemAnimationSettings).toHaveBeenLastCalledWith({ interval_seconds: 30 })
+  expect(api.saveManagedItem).not.toHaveBeenCalled()
+  await wrapper.get('#item-animation-interval').setValue(-1)
+  expect(wrapper.get('[data-testid="item-animation-settings"] button').attributes('disabled')).toBeDefined()
+  await wrapper.get('#item-animation-interval').setValue(0)
+  await wrapper.get('[data-testid="item-animation-settings"] button').trigger('click'); await flushPromises()
+  expect(api.saveItemAnimationSettings).toHaveBeenLastCalledWith({ interval_seconds: 0 })
+})
+
+it('keeps global animation settings disabled when loading fails and allows retry', async () => {
+  api.fetchItemAnimationSettings.mockRejectedValueOnce(new Error('settings unavailable'))
+  const wrapper = mount(PointsItemsPanel, { global }); await flushPromises()
+  expect(wrapper.get('#item-animation-interval').attributes('disabled')).toBeDefined()
+  expect(wrapper.findAll('article')).toHaveLength(1)
+  await wrapper.get('[data-testid="item-animation-settings"] button:last-child').trigger('click'); await flushPromises()
+  expect(wrapper.get('#item-animation-interval').attributes('disabled')).toBeUndefined()
+})
 enableAutoUnmount(afterEach)
-beforeEach(() => { vi.clearAllMocks(); api.duplicateManagedItem.mockResolvedValue({ id: 3 }); api.fetchItemUsageOptions.mockResolvedValue({ models: ['neon', 'flash'], groups: [{ id: 174, name: 'Gemini Ultra' }, { id: 175, name: 'Gemini Flash' }] }); api.fetchManagedItems.mockResolvedValue([item]); api.fetchShopProducts.mockResolvedValue([product]); api.saveManagedItem.mockResolvedValue(item); api.saveShopProduct.mockResolvedValue(product); api.setShopProductStatus.mockResolvedValue({ saved: true }) })
+beforeEach(() => { vi.clearAllMocks(); api.fetchItemAnimationSettings.mockResolvedValue({ interval_seconds: 0 }); api.saveItemAnimationSettings.mockImplementation(async value => value); api.duplicateManagedItem.mockResolvedValue({ id: 3 }); api.fetchItemUsageOptions.mockResolvedValue({ models: ['neon', 'flash'], groups: [{ id: 174, name: 'Gemini Ultra' }, { id: 175, name: 'Gemini Flash' }] }); api.fetchManagedItems.mockResolvedValue([item]); api.fetchShopProducts.mockResolvedValue([product]); api.saveManagedItem.mockResolvedValue(item); api.saveShopProduct.mockResolvedValue(product); api.setShopProductStatus.mockResolvedValue({ saved: true }) })
 
 it('duplicates the selected item through the server and refreshes the catalog', async () => {
   const wrapper = mount(PointsItemsPanel, { global }); await flushPromises()
@@ -328,7 +352,7 @@ it('configures distinct resource destinations and previews without changing inve
   const wrapper = mount(PointsItemsPanel, { global }); await flushPromises()
   await wrapper.get('article button').trigger('click'); await flushPromises()
   const options = wrapper.get('#item-animation-target').findAll('option').map(option => option.attributes('value'))
-  expect(options).toEqual(['auto', 'balance', 'points_overview', 'points_sidebar', 'items_overview', 'items_sidebar', 'center'])
+  expect(options).toEqual(['auto', 'balance', 'points_overview', 'points_sidebar', 'items_overview', 'items_sidebar', 'center', 'none', 'bottom_right'])
   await wrapper.get('[data-field="animation_asset"]').trigger('click')
   await wrapper.get('#item-animation-target').setValue('items_sidebar')
   await wrapper.get('[data-testid="preview-item-use"]').trigger('click'); await flushPromises()
@@ -340,6 +364,18 @@ it('configures distinct resource destinations and previews without changing inve
   const reopened = mount(PointsItemsPanel, { global }); await flushPromises()
   await reopened.get('article button').trigger('click'); await flushPromises()
   expect((reopened.get('#item-animation-target').element as HTMLSelectElement).value).toBe('points_overview')
+})
+
+it.each(['none', 'bottom_right'] as const)('saves and restores the %s animation destination', async target => {
+  const wrapper = mount(PointsItemsPanel, { global }); await flushPromises()
+  await wrapper.get('article button').trigger('click'); await flushPromises()
+  await wrapper.get('#item-animation-target').setValue(target)
+  await wrapper.get('form').trigger('submit'); await flushPromises()
+  expect(api.saveManagedItem).toHaveBeenLastCalledWith(expect.objectContaining({ animation_target: target }))
+  api.fetchManagedItems.mockResolvedValue([{ ...item, animation_target: target }])
+  const restored = mount(PointsItemsPanel, { global }); await flushPromises()
+  await restored.get('article button').trigger('click'); await flushPromises()
+  expect((restored.get('#item-animation-target').element as HTMLSelectElement).value).toBe(target)
 })
 
 it('defaults to event triggering and saves, restores and preserves explicit immediate balance use', async () => {

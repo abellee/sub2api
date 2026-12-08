@@ -54,6 +54,17 @@ func TestEffectAnimationConfigPersistsAndDoesNotExposeSeparateUseArtwork(t *test
 	require.NoError(t, err)
 	require.Equal(t, asset, items[0].AnimationAsset)
 	require.Nil(t, items[0].UseAnimationAsset)
+	for _, target := range []string{"none", "bottom_right"} {
+		saved.AnimationTarget = target
+		_, err = st.SaveManagedItem(saved)
+		require.NoError(t, err)
+		items, err = st.ListManagedItems()
+		require.NoError(t, err)
+		require.Equal(t, target, items[0].AnimationTarget)
+		page, err = st.Inventory(context.Background(), 2, 1, 20)
+		require.NoError(t, err)
+		require.Equal(t, target, page.Items[0].AnimationTarget)
+	}
 }
 
 func configureUseAnimation(t *testing.T, st *store.Store, id int64) {

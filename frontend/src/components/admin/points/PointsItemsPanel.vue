@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores'
-import { fetchManagedItems, saveManagedItem, duplicateManagedItem, type ManagedItem, type AssetSlot, type ItemUsageScope } from '@/api/pointsShop'
+import { fetchItemAnimationSettings, saveItemAnimationSettings, fetchManagedItems, saveManagedItem, duplicateManagedItem, type ManagedItem, type AssetSlot, type ItemUsageScope } from '@/api/pointsShop'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import PointsAssetUpload from './PointsAssetUpload.vue'
 import PointsAssetPreview from '@/components/user/PointsAssetPreview.vue'
@@ -17,6 +17,19 @@ import '@/styles/key-dialog.css'
 const { t } = useI18n()
 const app = useAppStore()
 const items = ref<ManagedItem[]>([])
+const animationInterval = ref(0), animationSettingsLoaded = ref(false), animationSettingsSaving = ref(false)
+const validAnimationInterval = computed(() => Number.isInteger(animationInterval.value) && animationInterval.value >= 0 && animationInterval.value <= 86400)
+async function loadAnimationSettings() {
+  try { animationInterval.value = (await fetchItemAnimationSettings()).interval_seconds; animationSettingsLoaded.value = true }
+  catch (err) { app.showError(err instanceof Error ? err.message : t('common.error')) }
+}
+async function saveAnimationSettings() {
+  if (!animationSettingsLoaded.value || !validAnimationInterval.value || animationSettingsSaving.value) return
+  animationSettingsSaving.value = true
+  try { animationInterval.value = (await saveItemAnimationSettings({ interval_seconds: animationInterval.value })).interval_seconds; app.showSuccess(t('common.saved')) }
+  catch (err) { app.showError(err instanceof Error ? err.message : t('common.error')) }
+  finally { animationSettingsSaving.value = false }
+}
 const previewUse = ref(false)
 const previewGrant = ref<ItemGrant | null>(null)
 function previewReceived(item: ManagedItem) {
@@ -93,6 +106,7 @@ async function save() {
   finally { saving.value = false }
 }
 onMounted(load)
+onMounted(loadAnimationSettings)
 </script>
 
 <template>
@@ -100,6 +114,11 @@ onMounted(load)
     <ItemUseAnimationPreview v-if="previewUse" :cover="form.cover_asset || previewAsset" :asset="previewAsset" :target="form.animation_target || 'auto'" :kind="effectKind" @close="previewUse = false" />
     <ItemGrantModal :grant="previewGrant" preview @close="previewGrant = null" />
     <div class="flex flex-wrap items-center justify-between gap-3"><div><h2 class="text-base font-semibold">{{ t('common.pointsCatalog.items') }}</h2><p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ t('common.pointsCatalog.itemHint') }}</p></div><button type="button" class="btn btn-primary" @click="edit()">{{ t('common.pointsCatalog.addItem') }}</button></div>
+    <section class="card space-y-3 p-4" data-testid="item-animation-settings">
+      <label for="item-animation-interval" class="input-label">{{ t('common.pointsCatalog.animationInterval') }}</label>
+      <div class="flex items-center gap-3"><input id="item-animation-interval" v-model.number="animationInterval" class="input w-40" type="number" min="0" max="86400" step="1" :disabled="!animationSettingsLoaded || animationSettingsSaving" /><button class="btn btn-secondary" type="button" :disabled="!animationSettingsLoaded || animationSettingsSaving || !validAnimationInterval" @click="saveAnimationSettings">{{ t('common.save') }}</button><button v-if="!animationSettingsLoaded" class="btn btn-secondary" type="button" @click="loadAnimationSettings">{{ t('common.tryAgain') }}</button></div>
+      <p class="text-xs text-gray-500">{{ t('common.pointsCatalog.animationIntervalHint') }}</p>
+    </section>
     <div v-if="loading" role="status">{{ t('common.loading') }}</div>
     <div v-else-if="failed" class="card space-y-3 p-5" role="alert"><p>{{ t('common.pointsCatalog.loadError') }}</p><button class="btn btn-secondary" type="button" @click="load">{{ t('common.tryAgain') }}</button></div>
     <p v-else-if="!items.length" class="card p-6 text-sm text-gray-500">{{ t('common.pointsCatalog.noItems') }}</p>

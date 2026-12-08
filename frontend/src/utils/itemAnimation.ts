@@ -1,4 +1,4 @@
-export const itemAnimationTargets = ['auto', 'balance', 'points_overview', 'points_sidebar', 'items_overview', 'items_sidebar', 'center'] as const
+export const itemAnimationTargets = ['auto', 'balance', 'points_overview', 'points_sidebar', 'items_overview', 'items_sidebar', 'center', 'none', 'bottom_right'] as const
 export type ItemAnimationTarget = typeof itemAnimationTargets[number]
 export interface AnimationPoint { x: number; y: number }
 
@@ -11,7 +11,7 @@ export function resolveItemAnimationTarget(target: ItemAnimationTarget, kind: st
 }
 
 export function visibleItemAnchor(target: ItemAnimationTarget, root: ParentNode = document): HTMLElement | null {
-  if (target === 'auto' || target === 'center') return null
+  if (target === 'auto' || target === 'center' || target === 'none' || target === 'bottom_right') return null
   const candidates: string[] = [target]
   if (target.startsWith('points_')) candidates.push(target === 'points_overview' ? 'points_sidebar' : 'points_overview')
   if (target.startsWith('items_')) candidates.push(target === 'items_overview' ? 'items_sidebar' : 'items_overview')

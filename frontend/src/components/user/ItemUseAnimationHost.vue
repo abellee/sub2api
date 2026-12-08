@@ -18,9 +18,18 @@ const storageKey = () => `item_effect_animation_${auth.user?.id}`
 function seen(): string[] {
   try { const ids: unknown = JSON.parse(localStorage.getItem(storageKey()) || '[]'); return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [] } catch { return [] }
 }
+function acknowledge(receipt: ItemEffectReceipt) {
+  acknowledged.add(receipt.id)
+  try { localStorage.setItem(storageKey(), JSON.stringify([...new Set([...seen(), receipt.id])].slice(-2000))) } catch { /* Session dedup still applies. */ }
+}
 function enqueue(receipt: ItemEffectReceipt) {
-  if (!receipt || receipt.user_id !== auth.user?.id || typeof receipt.id !== 'string' || !receipt.id || !Number.isSafeInteger(receipt.item_id) || receipt.item_id <= 0 || !receipt.animation_asset || !itemAnimationTargets.includes(receipt.target) || !Number.isFinite(Date.parse(receipt.completed_at)) || Date.now() - Date.parse(receipt.completed_at) > 900_000) return
+  if (!receipt || receipt.user_id !== auth.user?.id || typeof receipt.id !== 'string' || !receipt.id || !Number.isSafeInteger(receipt.item_id) || receipt.item_id <= 0 || (receipt.target !== 'none' && !receipt.animation_asset) || !itemAnimationTargets.includes(receipt.target) || !Number.isFinite(Date.parse(receipt.completed_at)) || Date.now() - Date.parse(receipt.completed_at) > 900_000) return
   if (acknowledged.has(receipt.id) || seen().includes(receipt.id) || current.value?.receipt.id === receipt.id || queue.value.some(item => item.id === receipt.id)) return
+  if (receipt.target === 'none') {
+    acknowledge(receipt)
+    arrived()
+    return
+  }
   queue.value.push(receipt)
 }
 async function poll() {
@@ -38,9 +47,8 @@ watch([() => queue.value.length, visible, () => current.value?.receipt.id], () =
   if (!visible.value || current.value || !queue.value.length) return
   const receipt = queue.value.shift()!
   // A socket replay or refresh never replays an animation already started in this browser.
-  acknowledged.add(receipt.id)
-  try { localStorage.setItem(storageKey(), JSON.stringify([...new Set([...seen(), receipt.id])].slice(-2000))) } catch { /* Session dedup still applies. */ }
-  window.dispatchEvent(new Event(CLOSE_USER_ITEMS_EVENT))
+  acknowledge(receipt)
+  if (receipt.target !== 'bottom_right') window.dispatchEvent(new Event(CLOSE_USER_ITEMS_EVENT))
   current.value = { receipt, origin: takeItemAnimationOrigin(receipt.user_id, receipt.item_id) }
 })
 function arrived() {

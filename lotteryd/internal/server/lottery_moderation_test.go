@@ -95,7 +95,7 @@ func TestLotteryBlacklistOnlyExcludesWinning(t *testing.T) {
 		require.True(t, view["conditions"].([]any)[0].(map[string]any)["satisfied"].(bool))
 		prompts := mustJSON(t, e.req(t, "GET", "/v1/eligibility", user, nil))["activities"].([]any)
 		require.Len(t, prompts, 1)
-		client := &wsClient{userID: userID, email: fmt.Sprintf("user%d@test.com", userID), bearer: user, send: make(chan wsOutMessage, 1), lastIDs: map[int64]bool{}}
+		client := &wsClient{userID: userID, email: fmt.Sprintf("user%d@test.com", userID), bearer: user, send: make(chan []byte, 1), lastIDs: map[int64]bool{}}
 		hub := newWSHub(New(e.app, e.secret, "test"))
 		require.True(t, hub.pushLottery(context.Background(), client))
 		require.Len(t, client.send, 1)

@@ -20,7 +20,7 @@ func (t *Tracker) directUpstreamURL(file remoteFile) bool {
 		return false
 	}
 	u, _ := url.Parse(file.URL) // readRemoteFile validated the stored mapping.
-	return slices.Contains(t.runtimeSettings.Active().UpstreamLinkWhitelist, strings.TrimSuffix(strings.ToLower(u.Hostname()), "."))
+	return slices.Contains(t.runtimeSettings.Active().UpstreamLinkWhitelist, config.UpstreamMainDomain(u.Hostname()))
 }
 
 func (t *Tracker) remoteMapping(taskID, fileID string) (remoteFile, error) {
@@ -133,7 +133,7 @@ func (h *ManagementHandler) handleUpstreamLinks(w http.ResponseWriter, r *http.R
 				return nil
 			}
 			u, _ := url.Parse(mapping.URL)
-			name := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+			name := config.UpstreamMainDomain(u.Hostname())
 			if domains[name] == nil {
 				domains[name] = &upstreamDomain{Domain: name}
 			}

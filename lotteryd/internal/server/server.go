@@ -209,6 +209,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /v1/admin/points/assets", s.requireAdmin(s.handleUploadPointsAsset))
 	mux.HandleFunc("GET /v1/points/assets/{id}", s.handlePointsAsset)
 	mux.Handle("GET /v1/admin/points/items", s.requireAdmin(s.handleManagedItems))
+	mux.Handle("GET /v1/admin/points/items/settings", s.requireAdmin(s.handleItemAnimationSettings))
+	mux.Handle("PUT /v1/admin/points/items/settings", s.requireAdmin(s.handleItemAnimationSettings))
 	mux.Handle("GET /v1/admin/points/items/grants", s.requireAdmin(s.handleItemGrantRecords))
 	mux.Handle("GET /v1/me/items/effects", s.requireUser(s.handleMyItemEffects))
 	mux.Handle("GET /v1/me/items", s.requireUser(s.handleMyInventory))

@@ -43,3 +43,25 @@ it('uses the center without a visible anchor and skips flight for reduced motion
   expect(wrapper.get('.item-use-result').attributes('style')).toContain(`left: ${innerWidth / 2}px`)
   expect(wrapper.get('.item-use-result').classes()).not.toContain('item-use-anchored')
 })
+
+it('plays directly in the bottom right without flight or highlighting page elements', async () => {
+  const animate = vi.fn()
+  Object.defineProperty(HTMLElement.prototype, 'animate', { configurable: true, value: animate })
+  const wrapper = mount(ItemUseAnimation, { props: { cover: 'cover', asset: 'effect', target: 'bottom_right', kind: 'usage_credit', origin: { x: 100, y: 100 } }, global: { stubs: { Teleport: true } } })
+  await flushPromises()
+  expect(wrapper.find('.item-use-flight').exists()).toBe(false)
+  expect(wrapper.get('.item-use-result').classes()).toContain('item-use-corner')
+  expect(wrapper.get('.item-use-result').attributes('style')).toBeUndefined()
+  expect(animate).not.toHaveBeenCalled()
+  expect(wrapper.emitted('arrived')).toHaveLength(1)
+  expect(wrapper.getComponent(PointsAssetPreview).props('asset')).toBe('effect')
+})
+
+it('renders no artwork and completes immediately for the none preview', async () => {
+  const wrapper = mount(ItemUseAnimation, { props: { cover: 'cover', asset: 'effect', target: 'none', kind: 'usage_credit' }, global: { stubs: { Teleport: true } } })
+  await flushPromises()
+  expect(wrapper.find('[data-testid="item-use-animation"]').exists()).toBe(false)
+  expect(wrapper.findComponent(PointsAssetPreview).exists()).toBe(false)
+  expect(wrapper.emitted('arrived')).toHaveLength(1)
+  expect(wrapper.emitted('complete')).toHaveLength(1)
+})

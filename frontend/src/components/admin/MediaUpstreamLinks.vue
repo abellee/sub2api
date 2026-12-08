@@ -9,7 +9,7 @@
     <p v-if="notice" role="status" class="text-sm text-green-600">{{ notice }}</p>
     <form class="flex flex-wrap items-end gap-3" @submit.prevent="setAllowed(newDomain, true)">
       <label for="upstream-domain" class="min-w-64 flex-1 text-sm">{{ t('mediaService.upstreamLinks.domain') }}
-        <input id="upstream-domain" v-model="newDomain" class="input mt-2 w-full" placeholder="cdn.example.com" required :disabled="saving" />
+        <input id="upstream-domain" v-model="newDomain" class="input mt-2 w-full" placeholder="example.com" required :disabled="saving" />
       </label>
       <button class="btn btn-primary" :disabled="loading || saving || !available">{{ t('mediaService.upstreamLinks.add') }}</button>
     </form>

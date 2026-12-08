@@ -42,9 +42,9 @@ func upstreamLinksRequest(mux *http.ServeMux, method, path, body, token string) 
 func TestUpstreamLinksGroupingPaginationAndWhitelist(t *testing.T) {
 	tracker, h, mux := upstreamLinksFixture(t)
 	for i := range 23 {
-		domain := "cdn.example.com"
+		domain := fmt.Sprintf("node%d.cdn.example.com", i)
 		if i == 22 {
-			domain = "other.example.com"
+			domain = "other.example.net"
 		}
 		path := filepath.Join(tracker.stager.Root, fmt.Sprintf("mtask_%02d", i), "f0000.remote")
 		if err := WriteState(path, remoteFile{URL: fmt.Sprintf("https://%s/image/%d?signature=original%%2Fvalue", domain, i), Header: http.Header{"Authorization": {"private-key"}}}); err != nil {
@@ -78,7 +78,7 @@ func TestUpstreamLinksGroupingPaginationAndWhitelist(t *testing.T) {
 		return out
 	}
 	first := get("?domain=cdn.example.com&page=1&page_size=20")
-	if first.Total != 22 || len(first.Links) != 20 || len(first.Domains) != 2 || first.Domains[0].Count != 22 || first.Links[0].TaskID != "mtask_21" || !strings.Contains(first.Links[0].URL, "signature=original%2Fvalue") {
+	if first.Total != 22 || len(first.Links) != 20 || len(first.Domains) != 2 || first.Domains[0].Domain != "example.com" || first.Domains[0].Count != 22 || first.Links[0].TaskID != "mtask_21" || !strings.Contains(first.Links[0].URL, "signature=original%2Fvalue") {
 		t.Fatal("wrong grouping or pagination", first)
 	}
 	second := get("?domain=cdn.example.com&page=2&page_size=20")
@@ -93,7 +93,7 @@ func TestUpstreamLinksGroupingPaginationAndWhitelist(t *testing.T) {
 			t.Fatal(query, w.Code)
 		}
 	}
-	for _, domain := range []string{" CDN.Example.com. ", "cdn.example.com", "empty.example.com"} {
+	for _, domain := range []string{" CDN.Example.com. ", "cdn.example.com", "empty.example.org"} {
 		w := upstreamLinksRequest(mux, "PUT", "/upstream-links/whitelist", fmt.Sprintf(`{"domain":%q,"allowed":true}`, domain), "admin")
 		if w.Code != 200 {
 			t.Fatal(w.Code, w.Body.String())
@@ -101,6 +101,11 @@ func TestUpstreamLinksGroupingPaginationAndWhitelist(t *testing.T) {
 	}
 	if len(h.Settings.Active().UpstreamLinkWhitelist) != 2 {
 		t.Fatal("not normalized/deduplicated")
+	}
+	for raw, want := range map[string]bool{"https://new.random.example.com/image": true, "https://example.com/image": true, "https://example.com.evil.org/image": false, "https://notexample.com/image": false} {
+		if got := tracker.directUpstreamURL(remoteFile{URL: raw}); got != want {
+			t.Fatalf("%s: direct=%v, want %v", raw, got, want)
+		}
 	}
 	groups := get("").Domains
 	if len(groups) != 3 || !groups[0].Whitelisted {
@@ -116,7 +121,7 @@ func TestUpstreamLinksGroupingPaginationAndWhitelist(t *testing.T) {
 		t.Fatal("removal failed")
 	}
 	restarted, err := config.OpenSettings(filepath.Join(h.Settings.Active().DataDir, "settings.json"), config.Config{})
-	if err != nil || len(restarted.Active().UpstreamLinkWhitelist) != 1 || restarted.Active().UpstreamLinkWhitelist[0] != "empty.example.com" {
+	if err != nil || len(restarted.Active().UpstreamLinkWhitelist) != 1 || restarted.Active().UpstreamLinkWhitelist[0] != "example.org" {
 		t.Fatal("whitelist did not survive restart", err)
 	}
 }
@@ -158,11 +163,11 @@ func TestUpstreamWhitelistPreservesOriginalURLsAcrossResultFormats(t *testing.T)
 	if err := tracker.prepareDownloadLinks(task); err != nil {
 		t.Fatal(err)
 	}
-	if !task.Files[0].Direct || formattedDownloadURL(task.Files[0]) != urls[0] || task.Files[1].Direct || task.Files[2].Direct {
-		t.Fatal("exact hostname or inline handling failed", task.Files)
+	if !task.Files[0].Direct || formattedDownloadURL(task.Files[0]) != urls[0] || !task.Files[1].Direct || task.Files[2].Direct {
+		t.Fatal("main domain or inline handling failed", task.Files)
 	}
-	if strings.Contains(render(urls[1]), "sub.cdn.example.com") {
-		t.Fatal("subdomain implicitly allowed")
+	if !strings.Contains(render(urls[1]), "sub.cdn.example.com") {
+		t.Fatal("subdomain was not allowed")
 	}
 	cb, err := BuildCallbackPayload(task)
 	if err != nil || !strings.Contains(string(cb), "X-Amz-Signature=keep%2Fexact") {

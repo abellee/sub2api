@@ -69,15 +69,15 @@ func TestSocketTabsShareChecksAndSkipAlreadyPromptedActivities(t *testing.T) {
 	input["conditions"] = []any{}
 	id := int64(mustJSON(t, e.req(t, "POST", "/v1/admin/activities", admin, input))["id"].(float64))
 	h := newWSHub(New(e.app, e.secret, "test"))
-	a := &wsClient{userID: 527, email: "user527@test.com", bearer: user, send: make(chan wsOutMessage, 4), lastIDs: map[int64]bool{}, lastTaskIDs: map[int64]bool{}}
-	b := &wsClient{userID: 527, email: a.email, bearer: user, send: make(chan wsOutMessage, 4), lastIDs: map[int64]bool{}, lastTaskIDs: map[int64]bool{}}
+	a := &wsClient{userID: 527, email: "user527@test.com", bearer: user, send: make(chan []byte, 4), lastIDs: map[int64]bool{}, lastTaskIDs: map[int64]bool{}}
+	b := &wsClient{userID: 527, email: a.email, bearer: user, send: make(chan []byte, 4), lastIDs: map[int64]bool{}, lastTaskIDs: map[int64]bool{}}
 	h.add(a)
 	h.add(b)
 	h.broadcastEligibility(context.Background())
-	require.Equal(t, id, (<-a.send).Activity.ID)
-	require.Equal(t, id, (<-b.send).Activity.ID)
+	require.Equal(t, id, readQueuedWSMessage(t, a).Activity.ID)
+	require.Equal(t, id, readQueuedWSMessage(t, b).Activity.ID)
 	for _, client := range []*wsClient{a, b} {
-		state := <-client.send
+		state := readQueuedWSMessage(t, client)
 		require.Equal(t, "airdrop_state", state.Type)
 		require.NotNil(t, state.ServerTime)
 		require.Empty(t, state.Airdrops)

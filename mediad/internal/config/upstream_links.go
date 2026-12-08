@@ -2,10 +2,12 @@ package config
 
 import (
 	"fmt"
+	"golang.org/x/net/publicsuffix"
+	"net/netip"
 	"strings"
 )
 
-// White-listed domains match one hostname, without a scheme, port, path or wildcard.
+// Whitelisted domains cover the registrable domain and all its subdomains.
 func NormalizeUpstreamDomain(domain string) (string, error) {
 	domain = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(domain)), ".")
 	if domain == "" || len(domain) > 253 {
@@ -21,7 +23,25 @@ func NormalizeUpstreamDomain(domain string) (string, error) {
 			}
 		}
 	}
-	return domain, nil
+	return UpstreamMainDomain(domain), nil
+}
+
+func UpstreamMainDomain(host string) string {
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	if _, err := netip.ParseAddr(host); err == nil {
+		return host
+	}
+	suffix, icann := publicsuffix.PublicSuffix(host)
+	// Private hosting suffixes belong to the same main domain (e.g. cloudfront.net).
+	for !icann && strings.Contains(suffix, ".") {
+		suffix = suffix[strings.IndexByte(suffix, '.')+1:]
+		_, icann = publicsuffix.PublicSuffix(suffix)
+	}
+	if host == suffix {
+		return host
+	}
+	prefix := strings.TrimSuffix(host, "."+suffix)
+	return prefix[strings.LastIndexByte(prefix, '.')+1:] + "." + suffix
 }
 
 func normalizeUpstreamWhitelist(domains []string) ([]string, error) {

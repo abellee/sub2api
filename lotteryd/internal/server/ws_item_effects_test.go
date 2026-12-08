@@ -15,14 +15,14 @@ import (
 
 func TestItemEffectMessagesDeduplicateAndStayWithinUser(t *testing.T) {
 	h := newWSHub(nil)
-	c := &wsClient{userID: 2, send: make(chan wsOutMessage, 4)}
+	c := &wsClient{userID: 2, send: make(chan []byte, 4)}
 	receipts := []store.ItemEffectReceipt{{ID: "a", UserID: 2, ItemID: 7, CompletedAt: time.Now()}, {ID: "foreign", UserID: 99999}, {ID: "b", UserID: 2, ItemID: 8, CompletedAt: time.Now()}}
 	h.sendItemEffects(c, receipts)
 	require.Len(t, c.send, 2)
-	msg := <-c.send
+	msg := readQueuedWSMessage(t, c)
 	require.Equal(t, "item_effect_completed", msg.Type)
 	require.Equal(t, "a", msg.ItemEffect.ID)
-	require.Equal(t, "b", (<-c.send).ItemEffect.ID)
+	require.Equal(t, "b", readQueuedWSMessage(t, c).ItemEffect.ID)
 	h.sendItemEffects(c, receipts)
 	require.Empty(t, c.send)
 }

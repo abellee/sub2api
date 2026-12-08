@@ -156,8 +156,9 @@ export default {
     pointsCatalog: {
       items: '道具管理', products: '商城商品', addItem: '添加道具', editItem: '编辑道具',
       itemCopied: '道具已复制',
+      animationInterval: '生效动画间隔（秒）', animationIntervalHint: '全局设置，按每个用户计算，覆盖其所有道具。间隔内的生效动画通知直接舍弃，不排队补发；奖励和扣费照常执行。0 表示不限制，最多 86400 秒。',
       itemHint: '配置封面、使用中、失效图和效果动画；可另上传通用动画，有效道具悬停时播放。',
-      animationTarget: '生效动画落点', animationTargetHint: '先飞到所选入口，再播放生效动画。入口不可见时改用同类入口，都不可见时在屏幕中央播放。', previewUse: '预览生效动画', usePreviewHint: '模拟预览，只播放动画。实际位置会随页面布局调整，不会发放奖励或消耗道具。', previewOnly: '动画预览', targetRegions: { sidebar: '左侧栏', overview: '概览余额卡片' }, animationTargets: { auto: '自动（按道具效果）', balance: '余额', points_overview: '积分 · 概览余额卡片', points_sidebar: '积分 · 左侧栏', items_overview: '背包 · 概览余额卡片', items_sidebar: '背包 · 左侧栏', center: '屏幕中央' },
+      animationTarget: '生效动画落点', animationTargetHint: '“无”不显示动画；“页面右下角”直接原地播放，不飞行，也不影响当前弹窗。其他落点先飞到所选入口；入口不可见时改用同类入口，都不可见时在屏幕中央播放。', previewUse: '预览生效动画', usePreviewHint: '模拟预览，只播放动画。实际位置会随页面布局调整，不会发放奖励或消耗道具。', previewOnly: '动画预览', targetRegions: { sidebar: '左侧栏', overview: '概览余额卡片' }, animationTargets: { auto: '自动（按道具效果）', balance: '余额', points_overview: '积分 · 概览余额卡片', points_sidebar: '积分 · 左侧栏', items_overview: '背包 · 概览余额卡片', items_sidebar: '背包 · 左侧栏', center: '屏幕中央', none: '无', bottom_right: '页面右下角' },
       code: '道具编号', codeHint: '使用字母、数字、下划线或短横线，创建后不可修改。', description: '简介',
       cover: '封面 SVG', active: '使用中 SVG', expired: '失效 SVG', animation: '效果动画（失效时）', generalAnimation: '通用动画（有效时，可选）',
       svgHint: 'SVG，最大 2 MB。', animationHint: 'SVG / Lottie JSON / .lottie，最大 8 MB；SVG 最大 2 MB。',

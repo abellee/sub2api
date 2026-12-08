@@ -67,11 +67,11 @@ func TestUpcomingAirdropsRespectVisibilityAndNeverAllowEarlyEntryOrClaims(t *tes
 	require.Zero(t, visits)
 	require.Zero(t, claims)
 	sv := New(e.app, e.secret, "test")
-	client := &wsClient{userID: 2, airdropState: "stale", send: make(chan wsOutMessage, 4)}
-	sv.wsHub.clients[client] = struct{}{}
+	client := &wsClient{userID: 2, airdropState: "stale", send: make(chan []byte, 4)}
+	sv.wsHub.add(client)
 	sv.wsHub.broadcastAirdrops(ctx)
 	require.Len(t, client.send, 1)
-	message := <-client.send
+	message := readQueuedWSMessage(t, client)
 	require.Len(t, message.Airdrops, 1)
 	require.Equal(t, "Upcoming", message.Airdrops[0].Name)
 }

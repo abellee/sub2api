@@ -32,11 +32,11 @@ func TestTargetedAirdropCannotLeakThroughHTTPWebSocketOrClaim(t *testing.T) {
 	response.Body.Close()
 	sv := New(e.app, e.secret, "test")
 	hub := sv.wsHub
-	client := &wsClient{userID: 2, airdropState: "stale", send: make(chan wsOutMessage, 4)}
-	hub.clients[client] = struct{}{}
+	client := &wsClient{userID: 2, airdropState: "stale", send: make(chan []byte, 4)}
+	hub.add(client)
 	hub.broadcastAirdrops(ctx)
 	require.Len(t, client.send, 1)
-	message := <-client.send
+	message := readQueuedWSMessage(t, client)
 	require.Equal(t, "airdrop_state", message.Type)
 	require.Empty(t, message.Airdrops)
 	require.NotEqual(t, "[]", hub.airdropGlobalState)
@@ -155,8 +155,8 @@ func TestAirdropClosedPanelCannotBeRestoredThroughHTTPOrWebSocket(t *testing.T) 
 		response.Body.Close()
 	}
 	sv := New(e.app, e.secret, "test")
-	client := &wsClient{userID: 2, airdropState: "stale", send: make(chan wsOutMessage, 4)}
-	sv.wsHub.clients[client] = struct{}{}
+	client := &wsClient{userID: 2, airdropState: "stale", send: make(chan []byte, 4)}
+	sv.wsHub.add(client)
 	sv.wsHub.broadcastAirdrops(ctx)
-	require.Empty(t, (<-client.send).Airdrops)
+	require.Empty(t, readQueuedWSMessage(t, client).Airdrops)
 }

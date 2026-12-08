@@ -16,6 +16,35 @@ CREATE TABLE IF NOT EXISTS item_effect_receipts (
  created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),completed_at TIMESTAMPTZ
 );
 CREATE INDEX IF NOT EXISTS item_effect_receipts_user ON item_effect_receipts(user_id,completed_at);
+ALTER TABLE item_effect_receipts ADD COLUMN IF NOT EXISTS notify_animation BOOLEAN NOT NULL DEFAULT TRUE;
+CREATE TABLE IF NOT EXISTS item_animation_settings (
+ id BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (id),
+ interval_seconds INTEGER NOT NULL DEFAULT 0 CHECK (interval_seconds BETWEEN 0 AND 86400)
+);
+INSERT INTO item_animation_settings(id) VALUES(TRUE) ON CONFLICT DO NOTHING;
+CREATE TABLE IF NOT EXISTS item_animation_users (
+ user_id BIGINT PRIMARY KEY,last_notified_at TIMESTAMPTZ NOT NULL
+);
+CREATE OR REPLACE FUNCTION limit_item_effect_animation() RETURNS TRIGGER LANGUAGE plpgsql AS $$
+DECLARE seconds INTEGER; accepted BOOLEAN;
+BEGIN
+ IF NEW.completed_at IS NULL THEN RETURN NULL; END IF;
+ IF TG_OP='UPDATE' THEN
+  IF OLD.completed_at IS NOT NULL THEN RETURN NULL; END IF;
+ END IF;
+ IF NEW.payload->>'target'='none' THEN RETURN NULL; END IF;
+ SELECT interval_seconds INTO seconds FROM item_animation_settings WHERE id=TRUE;
+ IF seconds=0 THEN RETURN NULL; END IF;
+ INSERT INTO item_animation_users(user_id,last_notified_at) VALUES(NEW.user_id,NEW.completed_at)
+ ON CONFLICT(user_id) DO UPDATE SET last_notified_at=EXCLUDED.last_notified_at
+ WHERE item_animation_users.last_notified_at+seconds*INTERVAL '1 second'<=EXCLUDED.last_notified_at
+ RETURNING TRUE INTO accepted;
+ UPDATE item_effect_receipts SET notify_animation=COALESCE(accepted,FALSE) WHERE id=NEW.id;
+ RETURN NULL;
+END $$;
+CREATE OR REPLACE TRIGGER item_effect_animation_interval
+ AFTER INSERT OR UPDATE OF completed_at ON item_effect_receipts
+ FOR EACH ROW EXECUTE FUNCTION limit_item_effect_animation();
 `
 
 type ItemEffectReceipt struct {
@@ -33,7 +62,7 @@ type ItemEffectReceipt struct {
 
 func validItemAnimationTarget(target string) bool {
 	switch target {
-	case "", "auto", "balance", "points_overview", "points_sidebar", "items_overview", "items_sidebar", "center":
+	case "", "auto", "balance", "points_overview", "points_sidebar", "items_overview", "items_sidebar", "center", "none", "bottom_right":
 		return true
 	}
 	return false
@@ -63,7 +92,7 @@ func recordItemEffect(ctx context.Context, tx *sql.Tx, eventID string, r EventRu
 }
 
 func (s *Store) RecentItemEffects(ctx context.Context, uid int64) ([]ItemEffectReceipt, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT payload,completed_at FROM item_effect_receipts WHERE user_id=$1 AND completed_at>=NOW()-INTERVAL '15 minutes' ORDER BY completed_at,id`, uid)
+	rows, err := s.db.QueryContext(ctx, `SELECT payload,completed_at FROM item_effect_receipts WHERE user_id=$1 AND notify_animation AND completed_at>=NOW()-INTERVAL '15 minutes' ORDER BY completed_at,id`, uid)
 	if err != nil {
 		return nil, err
 	}

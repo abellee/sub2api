@@ -29,7 +29,7 @@ func TestEligibilityUsesLiveUsageWithoutAdminKeyOrSnapshot(t *testing.T) {
 	require.True(t, views[0].(map[string]any)["eligible"].(bool))
 	require.Len(t, mustJSON(t, e.req(t, "GET", "/v1/eligibility", user, nil))["activities"], 1)
 	// WebSocket prompts use the same authenticated source.
-	c := &wsClient{userID: 527, email: "user527@test.com", bearer: user, send: make(chan wsOutMessage, 1), lastIDs: map[int64]bool{}}
+	c := &wsClient{userID: 527, email: "user527@test.com", bearer: user, send: make(chan []byte, 1), lastIDs: map[int64]bool{}}
 	h := newWSHub(New(e.app, e.secret, "test"))
 	require.True(t, h.pushLottery(context.Background(), c))
 	require.Len(t, c.send, 1)
