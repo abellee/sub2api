@@ -16,7 +16,9 @@
 
 签名任务查询接受 `response_format=state|openai_url|openai_b64_json|gemini`。标准结果仅在生成成功且主站确认结算后返回；`state` 只返回任务元数据。Gemini 保留原生响应并增加下载链接，OpenAI URL 替换为本服务的签名链接。
 
-客户端结果只返回已保存文件对应的本站签名地址（生产为 `https://d.tokenfree.dev`）。普通 JSON、Gemini、Base64/SSE、视频和任务查询统一处理全部附加字段与文字中的链接：能对应到私有文件映射的上游地址替换为本站地址，其余外部地址清空。文字、用量和有效的 Base64 签名保留；上游原始响应及文件映射仍只在服务端保存，内部错误诊断继续使用原文。
+客户端结果默认只返回已保存文件对应的本站签名地址（生产为 `https://d.tokenfree.dev`）。普通 JSON、Gemini、Base64/SSE、视频和任务查询统一处理全部附加字段与文字中的链接：能对应到私有文件映射的上游地址替换为本站地址，其余外部地址清空。文字、用量和有效的 Base64 签名保留；上游原始响应及文件映射仍只在服务端保存，内部错误诊断继续使用原文。
+
+媒体管理的“上游链接白名单”按域名列出仍保留的 `.remote` 文件映射，链接按记录时间倒序分页；查看列表不会请求上游。加入白名单后，该完整域名的文件地址直接回传，保留原始路径和签名参数，不包含额外鉴权请求头；不自动包含子域名。保存立即生效，重新查询已有任务也使用当前白名单；已发送给客户端或已写入主站下载记录的地址不会回写。移出后重新查询恢复反代。直链有效期仍由上游决定，加白不会延长有效期。此功能需同时更新主站与 mediad，无需数据库迁移。
 
 客户端查询自任务创建起有效 1 小时，过期返回 `410 task_query_expired` 和 `stop_polling: true`，应停止查询；这不会取消生成、删除任务或影响管理员恢复。同一任务各查询入口共享 3 秒的最小间隔，更换 API Key 不会重置，过快返回 `429 task_query_rate_limited` 和 `Retry-After`。创建响应提供 `query_expires_at`、`poll_interval_seconds`；查询响应头提供 `X-Task-Query-Expires-At`、`Retry-After`。主站转发客户端查询时设置受信头 `X-Media-Client-Query: status`，视频内容入口使用 `content`，已完成视频可立即取回；内部结算、同步等待和诊断不设置该头。公开 result 链接执行相同限制，已取得的文件下载链接不受查询频率限制。频率窗口在单个媒体服务进程内共享，服务重启会重置频率窗口，但任务的查询截止时间仍按持久保存的创建时间计算。
 
@@ -35,6 +37,8 @@
 管理接口使用 `Authorization: Bearer MEDIAD_MANAGEMENT_TOKEN`：
 
 - `GET/PUT /management/config`：全部运行设置。GET 隐藏密钥，PUT 空密钥保留旧值，保存后重启生效。
+- `GET /management/upstream-links?domain=&page=1&page_size=20`：域名统计和原始文件链接，单页最多 100 条，仅管理员可查看。
+- `GET/PUT /management/upstream-links/whitelist`：读取白名单；PUT 使用 `{"domain":"cdn.example.com","allowed":true}` 加入，`false` 移出，保存立即生效并持久化。
 - `GET /management/schemas`、`GET/PUT/DELETE /management/schemas/{id}`：完整生成规则。
 - `GET/PUT /management/callback`、`POST /management/callback/test`：通知设置及真实签名测试。
 - `POST /management/dry-run`：不调用上游的请求/响应预演。
@@ -53,6 +57,7 @@
 | data_dir / MEDIAD_DATA_DIR | ./data；任务、规则、通知配置及恢复凭证的私有目录 |
 | result_dir / MEDIAD_RESULT_DIR | 状态目录下 results；媒体文件实际存储目录 |
 | download_base_url / MEDIAD_DOWNLOAD_BASE_URL | 建议填 https://media.example.com；该域名应代理 /downloads/ 到服务 |
+| upstream_link_whitelist | 默认空；直接回传文件地址的完整域名列表，在媒体管理中添加或移除，保存立即生效 |
 | relay_secret / MEDIAD_RELAY_SECRET | 两端相同的随机共享密钥；空值禁用中转 |
 | management_token / MEDIAD_MANAGEMENT_TOKEN | 独立管理令牌；空值禁用管理 |
 | persist_credentials | true，可靠恢复必须开启 |

@@ -10,7 +10,7 @@ import (
 
 var resultURLPattern = regexp.MustCompile("(?i)https?://[^\\s<>\"'`\\[\\]{}()\\\\]+|^//[^\\s<>\"'`\\[\\]{}()\\\\]+")
 
-// Only saved download links may leave the service; provider mappings stay private.
+// Return saved links, exposing the original result URL only for whitelisted domains.
 func (h *RelayHandler) publicResult(task *Task, value any) any {
 	links := make(map[string]string, len(task.Files)*3)
 	base := ""
@@ -22,7 +22,7 @@ func (h *RelayHandler) publicResult(task *Task, value any) any {
 		if public == "" {
 			continue
 		}
-		if base != "" {
+		if base != "" && !file.Direct {
 			if parsed, err := url.Parse(public); err == nil {
 				public = base + "/downloads/" + task.ID + "/" + downloadFilename(file)
 				if parsed.RawQuery != "" {
@@ -30,9 +30,11 @@ func (h *RelayHandler) publicResult(task *Task, value any) any {
 				}
 			}
 		}
-		links[file.DownloadURL] = public
-		links[formattedDownloadURL(file)] = public
-		links[public] = public
+		if !file.Direct {
+			links[file.DownloadURL] = public
+			links[formattedDownloadURL(file)] = public
+			links[public] = public
+		}
 		if !file.Remote || h.tracker == nil || h.tracker.stager == nil || !safeID(task.ID) || !safeID(file.ID) {
 			continue
 		}
@@ -45,6 +47,14 @@ func (h *RelayHandler) publicResult(task *Task, value any) any {
 		if err != nil {
 			continue
 		}
+		if h.tracker.directUpstreamURL(mapping) {
+			public = mapping.URL
+		} else if file.Direct {
+			public = base + "/downloads/" + task.ID + "/" + downloadFilename(file) + "?token=" + downloadToken(task, file.ID)
+		}
+		links[file.DownloadURL] = public
+		links[formattedDownloadURL(file)] = public
+		links[public] = public
 		links[mapping.URL] = public
 		if upstream, err := url.Parse(mapping.URL); err == nil {
 			if origin, err := url.Parse(task.UpstreamURL); err == nil && origin.Scheme == upstream.Scheme && origin.Host == upstream.Host {

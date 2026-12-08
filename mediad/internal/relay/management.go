@@ -39,6 +39,9 @@ func (h *ManagementHandler) Register(mux *http.ServeMux) {
 		ConfigureMemoryLimit(h.Settings.Active().MemoryLimitMiB)
 		mux.Handle("GET /management/config", h.auth(h.handleConfig))
 		mux.Handle("PUT /management/config", h.auth(h.handleConfig))
+		mux.Handle("GET /management/upstream-links", h.auth(h.handleUpstreamLinks))
+		mux.Handle("GET /management/upstream-links/whitelist", h.auth(h.handleUpstreamWhitelist))
+		mux.Handle("PUT /management/upstream-links/whitelist", h.auth(h.handleUpstreamWhitelist))
 	}
 	mux.HandleFunc("GET /capabilities", h.handleCapabilities)
 	mux.Handle("PUT /management/schemas/{schemaID}", h.auth(h.handleSchemaPut))

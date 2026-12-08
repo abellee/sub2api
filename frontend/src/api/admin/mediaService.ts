@@ -16,6 +16,9 @@ export interface Binding {
   enabled: boolean
 }
 export interface DownloadRecord { id: string; user_id: number; task_id: string; file_id: string; model: string; download_url: string; content_type: string; size_bytes: number; created_at: string }
+export interface UpstreamDomain { domain: string; count: number; whitelisted: boolean; last_seen_at?: string }
+export interface UpstreamLink { url: string; task_id: string; file_id: string; recorded_at: string }
+export interface UpstreamLinksPage { domains: UpstreamDomain[]; links: UpstreamLink[]; domain: string; page: number; page_size: number; total: number }
 const base = '/admin/media-service'
 export const mediaServiceAPI = {
   async records(userID: number): Promise<{ records: DownloadRecord[] }> { return (await apiClient.get(`${base}/records`, { params: { user_id: userID } })).data },

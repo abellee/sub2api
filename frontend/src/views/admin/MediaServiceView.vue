@@ -49,6 +49,8 @@
         <details v-if="runtimeView"><summary class="cursor-pointer text-sm">{{ t('mediaService.activeSettings') }}</summary><pre class="mt-3 overflow-auto rounded bg-gray-50 p-3 text-xs dark:bg-dark-900">{{ pretty(runtimeView.active) }}</pre></details>
       </section>
 
+      <MediaUpstreamLinks v-else-if="tab === 'upstreamLinks'" />
+
       <section v-else-if="tab === 'rules'" class="card space-y-5 p-5">
         <div class="flex flex-wrap items-center gap-3"><h2 class="mr-auto text-lg font-medium">{{ t('mediaService.tabs.rules') }}</h2><button class="btn btn-secondary" :disabled="busy" @click="newRule('image')">{{ t('mediaService.imageTemplate') }}</button><button class="btn btn-secondary" :disabled="busy" @click="newRule('video')">{{ t('mediaService.videoTemplate') }}</button></div>
         <p class="text-sm text-gray-500">{{ t('mediaService.rulesHint') }}</p>
@@ -113,11 +115,12 @@ import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import MediaSettingInfo from '@/components/admin/MediaSettingInfo.vue'
+import MediaUpstreamLinks from '@/components/admin/MediaUpstreamLinks.vue'
 import { mediaServiceAPI as api, type Binding, type ConfigView, type Fields, type DownloadRecord } from '@/api/admin/mediaService'
 
 const { t } = useI18n()
 const preview = import.meta.env.DEV && import.meta.env.VITE_MEDIA_SERVICE_PREVIEW === 'true'
-const tabs = ['main', 'runtime', 'rules', 'bindings', 'callback', 'tasks', 'records'] as const
+const tabs = ['main', 'runtime', 'rules', 'bindings', 'callback', 'tasks', 'records', 'upstreamLinks'] as const
 type Tab = typeof tabs[number]
 const tab = ref<Tab>('main'), busy = ref(false), error = ref(''), notice = ref(''), output = ref('')
 const main = ref<Fields>({}), runtime = ref<Fields>({})

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -50,7 +51,7 @@ func TestSettingsPersistRedactAndLiveUpdate(t *testing.T) {
 	}
 	active := store.Active()
 	next.ManagementToken, next.RelaySecret = active.ManagementToken, active.RelaySecret
-	if active != next {
+	if !reflect.DeepEqual(active, next) {
 		t.Fatal("only part of the runtime settings applied")
 	}
 	reopened, err := OpenSettings(path, defaults)

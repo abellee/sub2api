@@ -22,6 +22,7 @@ import (
 
 // ResultFile describes a retained file or a private mapping to an upstream file.
 type ResultFile struct {
+	Direct      bool   `json:"direct,omitempty"`
 	Remote      bool   `json:"remote,omitempty"`
 	DownloadURL string `json:"download_url,omitempty"`
 	ID          string `json:"file_id"`
@@ -47,6 +48,9 @@ func downloadFilename(file ResultFile) string {
 
 // Keep the storage ID and signature stable so existing links remain valid.
 func formattedDownloadURL(file ResultFile) string {
+	if file.Direct {
+		return file.DownloadURL
+	}
 	u, err := url.Parse(file.DownloadURL)
 	if err != nil || file.DownloadURL == "" {
 		return file.DownloadURL
@@ -75,7 +79,18 @@ func (t *Tracker) prepareDownloadLinks(task *Task) error {
 		task.DownloadToken = hex.EncodeToString(token[:])
 	}
 	for i := range task.Files {
+		task.Files[i].Direct = false
 		task.Files[i].DownloadURL = strings.TrimRight(t.downloadBaseURL(), "/") + "/downloads/" + task.ID + "/" + downloadFilename(task.Files[i]) + "?token=" + downloadToken(task, task.Files[i].ID)
+		if task.Files[i].Remote && t.runtimeSettings != nil {
+			mapping, err := t.remoteMapping(task.ID, task.Files[i].ID)
+			if err != nil {
+				return err
+			}
+			if t.directUpstreamURL(mapping) {
+				task.Files[i].Direct = true
+				task.Files[i].DownloadURL = mapping.URL
+			}
+		}
 	}
 	if !t.saveResult(task) {
 		return fmt.Errorf("could not persist download links")

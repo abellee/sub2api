@@ -184,6 +184,10 @@ func allowedMediaAgent(method, path string) bool {
 	switch path {
 	case "/capabilities":
 		return method == "GET"
+	case "/upstream-links":
+		return method == "GET"
+	case "/upstream-links/whitelist":
+		return method == "GET" || method == "PUT"
 	case "/config", "/callback":
 		return method == "GET" || method == "PUT"
 	case "/schemas", "/tasks/pending":
@@ -238,6 +242,17 @@ func (h *MediaHubController) agent(c *gin.Context) {
 	endpoint := "/management" + path
 	if path == "/capabilities" {
 		endpoint = path
+	}
+	if path == "/upstream-links" {
+		query := url.Values{}
+		for _, key := range []string{"domain", "page", "page_size"} {
+			if value := c.Query(key); value != "" {
+				query.Set(key, value)
+			}
+		}
+		if len(query) > 0 {
+			endpoint += "?" + query.Encode()
+		}
 	}
 	out, err := h.client().Request(c.Request.Context(), method, endpoint, body)
 	if err != nil {
