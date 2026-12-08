@@ -4,7 +4,7 @@ import { ref } from 'vue'
 import StudioSidebar from '../StudioSidebar.vue'
 import AppSidebar from '@/components/layout/AppSidebar.vue'
 const versionMocks = vi.hoisted(() => ({ isAdmin: false, fetchVersion: vi.fn(), versions: vi.fn(), rollback: vi.fn(), showInfo: vi.fn() }))
-vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key === 'nav.teamUnavailable' ? '团队管理暂无开放' : key }) }))
+vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key === 'nav.teamUnavailable' ? '团队管理暂未开放' : key }) }))
 vi.mock('vue-router', () => ({ useRoute: () => ({ path: '/dashboard' }), useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('pinia', async (importOriginal) => ({ ...await importOriginal<typeof import('pinia')>(), storeToRefs: (store: unknown) => store }))
 vi.mock('@/stores/payment', () => ({ usePaymentStore: () => ({ methodLimits: {}, fetchMethodLimits: vi.fn().mockResolvedValue(undefined) }) }))
@@ -38,7 +38,7 @@ describe('StudioSidebar', () => {
         const team = wrapper.findAll('.sidebar-nav button').find(button => button.text() === 'nav.teamManagement')!
         expect(profile.element.nextElementSibling).toBe(team.element)
         await team.trigger('click')
-        expect(versionMocks.showInfo).toHaveBeenLastCalledWith('团队管理暂无开放')
+        expect(versionMocks.showInfo).toHaveBeenLastCalledWith('团队管理暂未开放')
       }
     },
   )

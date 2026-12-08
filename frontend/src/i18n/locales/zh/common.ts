@@ -325,7 +325,7 @@ export default {
     affiliateTransferRecords: '提取记录',
     profile: '个人资料',
     teamManagement: '团队管理',
-    teamUnavailable: '团队管理暂无开放',
+    teamUnavailable: '团队管理暂未开放',
     users: '用户管理',
     ranking: '排行榜',
     groups: '分组管理',
