@@ -331,6 +331,7 @@ func (s *PaymentService) ReconcilePendingPaymentOrders(ctx context.Context) (int
 			paymentorder.StatusEQ(OrderStatusPending),
 			paymentorder.ExpiresAtGT(now),
 			paymentorder.Or(
+				paymentorder.PaymentTypeEQ(payment.TypeBEpusdt),
 				paymentorder.PaymentTypeEQ(payment.TypeWxpay),
 				paymentorder.PaymentTypeHasPrefix(payment.TypeWxpay+"_"),
 				paymentorder.ProviderKeyEQ(payment.TypeWxpay),

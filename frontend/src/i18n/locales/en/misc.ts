@@ -318,7 +318,18 @@ export default {
     fee: 'Fee',
     actualPay: 'Actual Payment',
     createOrder: 'Confirm Payment',
+    crypto: {
+      title: 'USDT top-up',
+      selectNetwork: 'Choose a payment network',
+      noNetworks: 'No networks available. Contact the administrator to configure a wallet and exchange rate.',
+      network: 'Payment network',
+      exactAmount: 'Send this exact amount',
+      address: 'Receiving address',
+      transferHint: 'Send USDT only on the selected network and use the exact amount shown. Pay transfer fees separately so the address receives the full amount. Your balance updates after confirmation.',
+      retry: 'Retry',
+    },
     methods: {
+      bepusdt: 'BEpusdt (USDT)',
       easypay: 'EasyPay',
       alipay: 'Alipay',
       wxpay: 'WeChat Pay',

@@ -19,7 +19,25 @@ export type OrderStatus =
   | 'REFUNDED'
   | 'REFUND_FAILED'
 
-export type PaymentType = 'alipay' | 'wxpay' | 'alipay_direct' | 'wxpay_direct' | 'stripe' | 'easypay' | 'airwallex'
+export type PaymentType = 'alipay' | 'wxpay' | 'alipay_direct' | 'wxpay_direct' | 'stripe' | 'easypay' | 'airwallex' | 'bepusdt'
+
+export interface BEpusdtMethod {
+  currency: string
+  network: string
+  token_net_name: string
+  actual_amount: string
+  exchange_rate: string
+}
+
+export interface BEpusdtCheckout {
+  status: number
+  trade_type: string
+  actual_amount: string
+  address: string
+  expires_at: number
+  network: { name: string; crypto: string; network: string }
+  methods: BEpusdtMethod[]
+}
 
 export type OrderType = 'balance' | 'subscription'
 

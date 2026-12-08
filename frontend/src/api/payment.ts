@@ -5,6 +5,7 @@
 
 import { apiClient } from './client'
 import type {
+  BEpusdtCheckout,
   PaymentConfig,
   SubscriptionPlan,
   MethodLimitsResponse,
@@ -57,6 +58,15 @@ export const paymentAPI = {
   /** Get a specific order by ID */
   getOrder(id: number) {
     return apiClient.get<PaymentOrder>(`/payment/orders/${id}`)
+  },
+
+  /** Cancel a pending order */
+  getBEpusdtCheckout(id: number) {
+    return apiClient.get<BEpusdtCheckout>(`/payment/orders/${id}/bepusdt`)
+  },
+
+  selectBEpusdtNetwork(id: number, network: string) {
+    return apiClient.post<BEpusdtCheckout>(`/payment/orders/${id}/bepusdt/network`, { network })
   },
 
   /** Cancel a pending order */

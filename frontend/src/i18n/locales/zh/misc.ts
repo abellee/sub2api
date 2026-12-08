@@ -342,7 +342,18 @@ export default {
     fee: '手续费',
     actualPay: '实付金额',
     createOrder: '确认支付',
+    crypto: {
+      title: 'USDT 充值',
+      selectNetwork: '选择付款网络',
+      noNetworks: '暂无可用网络，请联系管理员配置收款地址及汇率。',
+      network: '付款网络',
+      exactAmount: '请转入以下精确金额',
+      address: '收款地址',
+      transferHint: '只转入所选网络的 USDT，金额需与页面完全一致。转账手续费由付款方承担，请确保地址实际收到完整金额。到账确认后会自动充值。',
+      retry: '重试',
+    },
     methods: {
+      bepusdt: 'BEpusdt (USDT)',
       easypay: '易支付',
       alipay: '支付宝',
       wxpay: '微信支付',

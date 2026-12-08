@@ -33,6 +33,14 @@ function createOrderResult(overrides: Partial<CreateOrderResult> = {}): CreateOr
 }
 
 describe('getVisibleMethods', () => {
+  it('keeps BEpusdt on the current page without an external payment URL', () => {
+    const result = decidePaymentLaunch(createOrderResult({ payment_type: 'bepusdt' }), {
+      visibleMethod: 'bepusdt', orderType: 'balance', isMobile: true,
+    })
+    expect(result.kind).toBe('bepusdt_waiting')
+    expect(result.paymentState.payUrl).toBe('')
+    expect(result.recovery.paymentType).toBe('bepusdt')
+  })
   it('normalizes provider aliases and keeps stripe as a top-level method', () => {
     const visible = getVisibleMethods({
       alipay_direct: methodLimit({ single_min: 5 }),

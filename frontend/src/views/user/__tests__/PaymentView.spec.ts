@@ -320,6 +320,27 @@ describe('PaymentView help text', () => {
     return wrapper
   }
 
+  it('uses existing preset amounts for BEpusdt and stays on the recharge page', async () => {
+    getCheckoutInfo.mockReset().mockResolvedValue(checkoutInfoFixture({ methods: { bepusdt: checkoutInfoFixture().data.methods.wxpay } }))
+    createOrder.mockResolvedValue({ order_id: 2, amount: 20, pay_amount: 20, fee_rate: 0, expires_at: '2099-01-01T00:10:00Z', payment_type: 'bepusdt' })
+    const wrapper = shallowMount(PaymentView, { global: { stubs: {
+      StudioLayout: { template: '<div><slot /></div>' }, Teleport: true, Transition: false,
+    } } })
+    await flushPromises()
+    const input = wrapper.findComponent(AmountInput)
+    expect(input.props('amounts')).toEqual([10, 20, 50, 100, 200, 500, 1000, 2000, 5000])
+    expect(input.props('presetsOnly')).toBe(true)
+    input.vm.$emit('update:modelValue', 20)
+    await flushPromises()
+    const pay = wrapper.findAll('button').find(button => button.text().includes('payment.createOrder'))!
+    await pay.trigger('click')
+    await flushPromises()
+    expect(createOrder).toHaveBeenCalledWith(expect.objectContaining({ amount: 20, payment_type: 'bepusdt', order_type: 'balance' }))
+    expect(wrapper.findComponent({ name: 'PaymentStatusPanel' }).exists()).toBe(true)
+    expect(window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY)).toContain('bepusdt')
+    wrapper.unmount()
+  })
+
   it('renders headings, emphasis, links, and lists in payment help without starting checkout', async () => {
     const wrapper = await mountHelp('## Recharge help\n\n**Read first**\n\n- [Contact support](https://example.com/help)')
     const help = wrapper.get('.markdown-body')
