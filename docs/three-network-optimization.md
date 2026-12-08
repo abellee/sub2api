@@ -33,6 +33,14 @@ three_network_optimization:
 
 缺少 DNS 凭据或主站地址时，页面仍能查询流量并显示配置提示，域名不切换。
 
+## HTTPS 自动续期
+
+搬瓦工的 HAProxy 只转发 TCP，HTTPS 在主站结束；两条线路实际使用主站的同一份 Let's Encrypt 证书，不在搬瓦工保存或续期证书。
+
+`cn.dontblockme.men` 改用 Cloudflare DNS 验证续期，不依赖 A 记录当前指向。现有 `acme-renew.timer` 每日运行，由 systemd `LoadCredential` 提供现有 Cloudflare Token。续期后先验证 OpenResty 配置，再平滑重载。
+
+相关文件：`deploy/ops/renew-acme-certificates.sh` 安装为 `/usr/local/sbin/renew-acme-certificates`，`acme-renew-cloudflare.conf` 安装为 `acme-renew.service.d/cloudflare.conf`。`reload-openresty-after-acme.sh` 同时安装到既有重载路径 `/usr/local/sbin/reload-openresty-after-acme`、`/usr/local/sbin/reload-openresty-cn-dontblockme`，修复迁服后路径缺失的问题。
+
 ## 本次验证
 
 - 后端切换测试通过，覆盖阈值相等/低于阈值、重置时间延迟或提前更新、查询失败、服务重启、修改设置、倍率换算、DNS 写入失败和多实例互斥。
