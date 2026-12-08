@@ -154,6 +154,17 @@
               {{ item.badge.text }}
             </span>
           </router-link>
+          <button
+            v-if="item.path === '/profile'"
+            type="button"
+            class="sidebar-link mb-1 w-full text-left"
+            :class="{ 'sidebar-link-collapsed': sidebarCollapsed }"
+            :title="sidebarCollapsed ? t('nav.teamManagement') : undefined"
+            @click="appStore.showInfo(t('nav.teamUnavailable'))"
+          >
+            <component :is="UsersIcon" class="h-5 w-5 flex-shrink-0" />
+            <span class="sidebar-label" :class="{ 'sidebar-label-collapsed': sidebarCollapsed }">{{ t('nav.teamManagement') }}</span>
+          </button>
         </UserNavSections>
       </template>
 
@@ -181,6 +192,17 @@
               {{ item.badge.text }}
             </span>
           </router-link>
+          <button
+            v-if="item.path === '/profile'"
+            type="button"
+            class="sidebar-link mb-1 w-full text-left"
+            :class="{ 'sidebar-link-collapsed': sidebarCollapsed }"
+            :title="sidebarCollapsed ? t('nav.teamManagement') : undefined"
+            @click="appStore.showInfo(t('nav.teamUnavailable'))"
+          >
+            <component :is="UsersIcon" class="h-5 w-5 flex-shrink-0" />
+            <span class="sidebar-label" :class="{ 'sidebar-label-collapsed': sidebarCollapsed }">{{ t('nav.teamManagement') }}</span>
+          </button>
         </UserNavSections>
       </template>
     </nav>

@@ -324,6 +324,8 @@ export default {
     affiliateRebateRecords: 'Rebate Records',
     affiliateTransferRecords: 'Transfer Records',
     profile: 'Profile',
+    teamManagement: 'Team Management',
+    teamUnavailable: 'Team management is not available yet',
     users: 'Users',
     ranking: 'Leaderboard',
     groups: 'Groups',

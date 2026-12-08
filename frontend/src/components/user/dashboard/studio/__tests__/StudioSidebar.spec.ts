@@ -3,13 +3,13 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { ref } from 'vue'
 import StudioSidebar from '../StudioSidebar.vue'
 import AppSidebar from '@/components/layout/AppSidebar.vue'
-const versionMocks = vi.hoisted(() => ({ isAdmin: false, fetchVersion: vi.fn(), versions: vi.fn(), rollback: vi.fn() }))
-vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
+const versionMocks = vi.hoisted(() => ({ isAdmin: false, fetchVersion: vi.fn(), versions: vi.fn(), rollback: vi.fn(), showInfo: vi.fn() }))
+vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key === 'nav.teamUnavailable' ? '团队管理暂无开放' : key }) }))
 vi.mock('vue-router', () => ({ useRoute: () => ({ path: '/dashboard' }), useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('pinia', async (importOriginal) => ({ ...await importOriginal<typeof import('pinia')>(), storeToRefs: (store: unknown) => store }))
 vi.mock('@/stores/payment', () => ({ usePaymentStore: () => ({ methodLimits: {}, fetchMethodLimits: vi.fn().mockResolvedValue(undefined) }) }))
 vi.mock('@/stores', () => ({
-  useAppStore: () => ({ siteName: 'TokenFree', siteVersion: '0.2.19', currentVersion: '0.2.19', buildType: 'release', hasUpdate: false, versionLoading: false, fetchVersion: versionMocks.fetchVersion, publicSettingsLoaded: true, sidebarCollapsed: false, sidebarScrollTop: 0, cachedPublicSettings: {}, setMobileOpen: vi.fn() }),
+  useAppStore: () => ({ siteName: 'TokenFree', siteVersion: '0.2.19', currentVersion: '0.2.19', buildType: 'release', hasUpdate: false, versionLoading: false, fetchVersion: versionMocks.fetchVersion, publicSettingsLoaded: true, sidebarCollapsed: false, sidebarScrollTop: 0, cachedPublicSettings: {}, setMobileOpen: vi.fn(), showInfo: versionMocks.showInfo }),
   useAuthStore: () => ({ isAdmin: versionMocks.isAdmin }),
   useAdminSettingsStore: () => ({ fetch: vi.fn(), customMenuItems: [] }), useOnboardingStore: () => ({ isCurrentStep: () => false }),
   useRemoteWidgetsStore: () => ({ sideVisible: ref(false), sideHasIcon: ref(false) })
@@ -26,6 +26,22 @@ beforeEach(() => { versionMocks.isAdmin = false; vi.clearAllMocks() })
 const wrappers: ReturnType<typeof mount>[] = []
 afterEach(() => { wrappers.forEach(wrapper => wrapper.unmount()); wrappers.length = 0; vi.useRealTimers() })
 describe('StudioSidebar', () => {
+  it.each([['management', AppSidebar], ['studio', StudioSidebar]] as const)(
+    'places team management directly after profile and shows its notice in the %s sidebar',
+    async (_, component) => {
+      for (const isAdmin of [false, true]) {
+        versionMocks.isAdmin = isAdmin
+        const wrapper = mount(component, { global: { stubs: { RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } } })
+        wrappers.push(wrapper)
+        await flushPromises()
+        const profile = wrapper.get('.sidebar-nav a[href="/profile"]')
+        const team = wrapper.findAll('.sidebar-nav button').find(button => button.text() === 'nav.teamManagement')!
+        expect(profile.element.nextElementSibling).toBe(team.element)
+        await team.trigger('click')
+        expect(versionMocks.showInfo).toHaveBeenLastCalledWith('团队管理暂无开放')
+      }
+    },
+  )
   it.each([['management', AppSidebar], ['studio', StudioSidebar]] as const)(
     'shows the admin personal dashboard alongside the management dashboard in the %s sidebar',
     async (_, component) => {
