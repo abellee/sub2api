@@ -16,6 +16,7 @@ import AirdropDock from './airdrop/AirdropDock.vue'
 import AirdropPrizePoolDialog from './airdrop/AirdropPrizePoolDialog.vue'
 import AirdropMusicButton from './airdrop/AirdropMusicButton.vue'
 import AirdropConfirmDialog from './airdrop/AirdropConfirmDialog.vue'
+import AirdropArrivalBanner from './airdrop/AirdropArrivalBanner.vue'
 import { useAirdropMusic } from './airdrop/useAirdropMusic'
 import { formatAirdropCountdown } from './airdrop/countdown'
 
@@ -86,6 +87,10 @@ function apply(runs: AirdropRun[], time?: string) {
 }
 watch(() => [props.runs, props.serverTime] as const, ([runs, time]) => apply(runs, time), { immediate: true })
 const visible = computed(() => list.value.filter(run => !closed.value.has(run.id) && isOpen(run)))
+const arriving = computed(() => clock.value > 0 ? list.value
+  .filter(run => !closed.value.has(run.id) && Date.parse(run.starts_at) > clock.value && Date.parse(run.ends_at) > Date.parse(run.starts_at))
+  .sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at) || a.id - b.id)[0] : undefined)
+const arrivalRemaining = computed(() => arriving.value ? Math.max(0, Math.ceil((Date.parse(arriving.value.starts_at) - clock.value) / 1000)) : 0)
 const musicAvailable = computed(() => !!musicRun.value && visible.value.some(run => run.id === musicRun.value?.id))
 watch([musicAvailable, musicRejected, () => scene.value?.id], ([available, rejected, sceneID]) => {
   if ((!available || rejected) && sceneID !== musicRun.value?.id) music.fadeOut()
@@ -213,6 +218,7 @@ onBeforeUnmount(() => { stopped = true; emit('active', false); window.clearInter
 
 <template>
   <Teleport to="body">
+    <AirdropArrivalBanner v-if="arriving && !active" :remaining="arrivalRemaining" />
     <AirdropBattleDialog v-if="invitation" :key="invitation.id" mode="invite" :name="invitation.name" :remaining="remaining(invitation)" :busy="entering" :error="error || music.error.value" :load-progress="progress.get(invitation.id) || 0" :load-failed="failed.has(invitation.id)" :entry-ready="loaded.has(invitation.id)" :music-playing="music.playing.value" :suspended="music.confirmation.value || !!closing || !!poolRun" @arrived="arrive(invitation)" :entry-cost="!canSearchAirdrop(invitation) ? '免费进入，仅可查看' : '免费'" :entry-count="invitation.draw_count" @music="toggleMusic(invitation)" @reload="reloadScene(invitation.id)" :show-prize-pool="true" @prize-pool="poolRun = invitation" @enter="enter(invitation)" @close="minimize(invitation)" />
     <div v-if="docks.length" class="airdrop-docks"><AirdropDock v-for="run in docks" :key="run.id" :name="run.name" :remaining="remaining(run)" :progress="progress.get(run.id) || 0" :failed="failed.has(run.id)" :busy="entering" :entry-cost="!canSearchAirdrop(run) ? '免费进入，仅可查看' : '免费'" :error="error" @prize-pool="poolRun = run" @enter="enter(run)" @retry="reloadScene(run.id)" @close="closing = run; closeError = ''" @open="expand(run)" /></div>
     <section v-for="run in renderRuns" :key="run.id" class="fullscreenDrop-overlay" :class="{ 'airdrop-preloading': scene?.id !== run.id }" :role="scene?.id === run.id ? 'dialog' : undefined" :aria-modal="scene?.id === run.id ? true : undefined" :aria-hidden="scene?.id !== run.id" aria-label="TokenFree 资源空投" :data-testid="scene?.id === run.id ? 'airdrop-fullscreen' : 'airdrop-preloader'">

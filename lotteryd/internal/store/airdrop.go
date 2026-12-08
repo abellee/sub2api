@@ -244,9 +244,10 @@ func (s *Store) SyncAirdrops(ctx context.Context, now time.Time) error {
 	}
 	return nil
 }
-func (s *Store) ActiveAirdrops(ctx context.Context, uid int64) ([]AirdropRun, error) {
+func (s *Store) ActiveAirdrops(ctx context.Context, uid int64, includeUpcoming ...bool) ([]AirdropRun, error) {
 	// uid=0 is only used by the internal scheduler to detect changes across all audiences.
-	rows, err := s.db.QueryContext(ctx, `SELECT r.id,r.snapshot,r.starts_at,r.ends_at,(SELECT count(DISTINCT user_id) FROM airdrop_claims x WHERE x.run_id=r.id),(SELECT count(*) FROM airdrop_claims x WHERE x.run_id=r.id AND x.user_id=$1 AND (x.result->>'won')::boolean),COALESCE((SELECT entry_count FROM airdrop_visits v WHERE v.run_id=r.id AND v.user_id=$1),0),(SELECT count(*) FROM airdrop_claims x WHERE x.run_id=r.id AND x.user_id=$1) FROM airdrop_runs r JOIN airdrop_configs c ON c.id=r.config_id WHERE NOT c.deleted AND (c.config->>'enabled')::boolean AND r.starts_at<=clock_timestamp() AND r.ends_at>clock_timestamp() AND NOT EXISTS(SELECT 1 FROM airdrop_visits v WHERE v.run_id=r.id AND v.user_id=$1 AND v.closed) AND ($1::bigint=0 OR COALESCE(r.snapshot->>'audience','all') IN ('','all') OR (r.snapshot->>'audience'='users' AND COALESCE(r.snapshot->'user_ids','[]'::jsonb) @> jsonb_build_array($1::bigint))) ORDER BY r.starts_at,r.id`, uid)
+	upcoming := len(includeUpcoming) > 0 && includeUpcoming[0]
+	rows, err := s.db.QueryContext(ctx, `SELECT r.id,r.snapshot,r.starts_at,r.ends_at,(SELECT count(DISTINCT user_id) FROM airdrop_claims x WHERE x.run_id=r.id),(SELECT count(*) FROM airdrop_claims x WHERE x.run_id=r.id AND x.user_id=$1 AND (x.result->>'won')::boolean),COALESCE((SELECT entry_count FROM airdrop_visits v WHERE v.run_id=r.id AND v.user_id=$1),0),(SELECT count(*) FROM airdrop_claims x WHERE x.run_id=r.id AND x.user_id=$1) FROM airdrop_runs r JOIN airdrop_configs c ON c.id=r.config_id WHERE NOT c.deleted AND (c.config->>'enabled')::boolean AND ($2::boolean OR r.starts_at<=clock_timestamp()) AND r.ends_at>clock_timestamp() AND NOT EXISTS(SELECT 1 FROM airdrop_visits v WHERE v.run_id=r.id AND v.user_id=$1 AND v.closed) AND ($1::bigint=0 OR COALESCE(r.snapshot->>'audience','all') IN ('','all') OR (r.snapshot->>'audience'='users' AND COALESCE(r.snapshot->'user_ids','[]'::jsonb) @> jsonb_build_array($1::bigint))) ORDER BY r.starts_at,r.id`, uid, upcoming)
 	if err != nil {
 		return nil, err
 	}

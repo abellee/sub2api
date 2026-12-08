@@ -28,8 +28,8 @@ func (ap *App) airdropUsage(ctx context.Context, c lottery.AirdropConfig, uid in
 	return usages[uid], nil
 }
 
-func (ap *App) ActiveAirdrops(ctx context.Context, uid int64, email string, registeredAt *time.Time) ([]store.AirdropRun, error) {
-	list, err := ap.Store.ActiveAirdrops(ctx, uid)
+func (ap *App) ActiveAirdrops(ctx context.Context, uid int64, email string, registeredAt *time.Time, includeUpcoming ...bool) ([]store.AirdropRun, error) {
+	list, err := ap.Store.ActiveAirdrops(ctx, uid, includeUpcoming...)
 	if err != nil {
 		return nil, err
 	}
@@ -56,6 +56,10 @@ func (ap *App) ActiveAirdrops(ctx context.Context, uid int64, email string, regi
 		}
 		eligible := a.Evaluate(usage, time.Now()).Eligible
 		if eligible && a.Visibility.ShowsTo(email, eligible) {
+			if r.StartsAt.After(time.Now()) {
+				out = append(out, r)
+				continue
+			}
 			deadline, entered, minimized, e := ap.Store.InviteAirdrop(ctx, uid, r.ID)
 			if errors.Is(e, store.ErrNotJoinable) {
 				continue

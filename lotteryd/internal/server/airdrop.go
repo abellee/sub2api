@@ -73,7 +73,7 @@ func (s *Server) handleActiveAirdrops(w http.ResponseWriter, r *http.Request, c 
 		shopError(w, err)
 		return
 	}
-	list, err := s.App.ActiveAirdrops(r.Context(), c.UserID, c.Email, c.RegisteredAt)
+	list, err := s.App.ActiveAirdrops(r.Context(), c.UserID, c.Email, c.RegisteredAt, r.URL.Query().Get("include_upcoming") == "true")
 	if err != nil {
 		shopError(w, err)
 		return

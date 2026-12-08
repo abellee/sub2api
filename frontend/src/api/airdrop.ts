@@ -43,7 +43,7 @@ export function saveAirdrop(client: LotteryClient, value: AdminAirdrop) {
   return unwrap<AirdropConfig>(value.id ? client.http.put(`/v1/admin/airdrops/${value.id}`, payload) : client.http.post('/v1/admin/airdrops', payload))
 }
 export function deleteAirdrop(client: LotteryClient, id: number) { return unwrap(client.http.delete(`/v1/admin/airdrops/${id}`)) }
-export function activeAirdrops(client: LotteryClient) { return unwrap<AirdropState>(client.http.get('/v1/airdrops')) }
+export function activeAirdrops(client: LotteryClient) { return unwrap<AirdropState>(client.http.get('/v1/airdrops', { params: { include_upcoming: true } })) }
 async function participateAirdrop<T>(client: LotteryClient, id: number, stage: string, attemptID?: string): Promise<T> {
   // Older servers ignore kind and could join an unrelated scheduled activity.
   const health = await unwrap<{ airdrop_entry_cost?: boolean }>(client.http.get('/health'))

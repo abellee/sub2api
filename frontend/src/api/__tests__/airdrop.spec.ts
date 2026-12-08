@@ -1,7 +1,14 @@
 import { beforeEach, expect, it, vi } from 'vitest'
-import { claimAirdrop, enterAirdrop, postponeAirdrop, closeAirdrop, saveAirdrop, canSearchAirdrop, validAirdrop, type AdminAirdrop, type AirdropConfig } from '../airdrop'
+import { activeAirdrops, claimAirdrop, enterAirdrop, postponeAirdrop, closeAirdrop, saveAirdrop, canSearchAirdrop, validAirdrop, type AdminAirdrop, type AirdropConfig } from '../airdrop'
 import type { LotteryClient } from '../lotteryClient'
 beforeEach(() => { sessionStorage.clear(); localStorage.clear() })
+
+it('requests upcoming airdrops and retains the server clock for the arrival banner', async () => {
+  const data = { airdrops: [], server_time: '2026-12-08T00:00:00Z' }
+  const get = vi.fn().mockResolvedValue({ data: { code: 0, data } })
+  expect(await activeAirdrops({ http: { get } } as unknown as LotteryClient)).toEqual(data)
+  expect(get).toHaveBeenCalledWith('/v1/airdrops', { params: { include_upcoming: true } })
+})
 
 it('accepts overlapping thresholds above 100% in total, with per-prize bounds and unique items', () => {
   const config: AirdropConfig = { id: 0, name: 'Overlap', enabled: true, mode: 'daily', start_time: '09:00', end_time: '18:00', stay_seconds: 60, notify_start: [], notify_end: [], prizes: [

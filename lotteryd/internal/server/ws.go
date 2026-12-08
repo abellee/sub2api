@@ -184,7 +184,7 @@ func (h *wsHub) pushGroup(ctx context.Context, clients []*wsClient) {
 	wins, winErr := h.sv.App.MyWinnings(first.userID)
 	grants, grantErr := h.sv.App.Store.RecentItemGrants(ctx, first.userID)
 	effects, effectErr := h.sv.App.Store.RecentItemEffects(ctx, first.userID)
-	airdrops, airErr := h.sv.App.ActiveAirdrops(usageCtx, first.userID, first.email, first.regAt)
+	airdrops, airErr := h.sv.App.ActiveAirdrops(usageCtx, first.userID, first.email, first.regAt, true)
 	for _, c := range clients {
 		if !h.sendLottery(c, activities) || !h.sendTasks(c, tasks) {
 			continue
@@ -431,7 +431,7 @@ func (h *wsHub) sendAirdrops(c *wsClient, list []store.AirdropRun) {
 	}
 }
 func (h *wsHub) broadcastAirdrops(ctx context.Context) {
-	list, err := h.sv.App.Store.ActiveAirdrops(ctx, 0)
+	list, err := h.sv.App.Store.ActiveAirdrops(ctx, 0, true)
 	if err != nil {
 		return
 	}
@@ -448,7 +448,7 @@ func (h *wsHub) broadcastAirdrops(ctx context.Context) {
 	h.mu.Unlock()
 	for uid, clients := range groups {
 		first := clients[0]
-		list, err := h.sv.App.ActiveAirdrops(app.WithUserUsageBearer(ctx, uid, first.bearer), uid, first.email, first.regAt)
+		list, err := h.sv.App.ActiveAirdrops(app.WithUserUsageBearer(ctx, uid, first.bearer), uid, first.email, first.regAt, true)
 		if err != nil {
 			continue
 		}
