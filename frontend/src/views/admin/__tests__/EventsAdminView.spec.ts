@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import EventsAdminView from '../EventsAdminView.vue'
 import { blankEventRule, type EventRule } from '@/api/events'
+import { itemEffectKinds } from '@/utils/itemEffects'
 
 const api = vi.hoisted(() => ({
   fetchEventCatalog: vi.fn(), fetchEventRules: vi.fn(), fetchEventSettings: vi.fn(), fetchEventLogs: vi.fn(),
@@ -200,6 +201,49 @@ it('requires one owned credit item for the current user and locks those fields',
   expect(wrapper.text()).toContain('common.events.creditRuleHint')
   await wrapper.get('form').trigger('submit'); await flushPromises()
   expect(api.saveEventRule).toHaveBeenCalledWith(expect.objectContaining({ recipient: 'user', action: expect.objectContaining({ item_id: 7, quantity: 1, consume_item: true }) }))
+})
+
+it('selects by effect with the same effect choices as item configuration and restores the saved selection', async () => {
+  const wrapper = render(); await flushPromises()
+  await wrapper.get('article button').trigger('click'); await flushPromises()
+  const action = wrapper.get('[data-testid="trigger-action"]')
+  await action.get('select').setValue('item_effect')
+  await action.get('[data-testid="effect-selection-mode"]').setValue('effect')
+  expect(action.get('[data-testid="effect-selection-kind"]').findAll('option').map(o => o.attributes('value'))).toEqual([...itemEffectKinds])
+  expect(action.get('input[max="1000000"]').attributes('disabled')).toBeDefined()
+  expect(action.get('input[type="checkbox"]').attributes('disabled')).toBeDefined()
+  expect(action.find('select:has(option[value="5"])').exists()).toBe(false)
+  await wrapper.get('form').trigger('submit'); await flushPromises()
+  expect(api.saveEventRule).toHaveBeenLastCalledWith(expect.objectContaining({ recipient: 'user', actions: [expect.objectContaining({ kind: 'item_effect', item_id: 0, effect_kind: 'usage_credit', quantity: 1, consume_item: true })] }))
+  await wrapper.get('article button').trigger('click'); await flushPromises()
+  expect(wrapper.get('[data-testid="effect-selection-mode"]').element).toHaveProperty('value', 'effect')
+  expect(wrapper.get('[data-testid="effect-selection-kind"]').element).toHaveProperty('value', 'usage_credit')
+  for (const kind of itemEffectKinds) {
+    await wrapper.get('[data-testid="effect-selection-kind"]').setValue(kind)
+    await wrapper.get('form').trigger('submit'); await flushPromises()
+    expect(api.saveEventRule).toHaveBeenLastCalledWith(expect.objectContaining({ action: expect.objectContaining({ effect_kind: kind, item_id: 0, consume_item: true }) }))
+    await wrapper.get('article button').trigger('click'); await flushPromises()
+  }
+  await wrapper.get('[data-testid="effect-selection-mode"]').setValue('item')
+  await wrapper.get('select:has(option[value="5"])').setValue('5')
+  await wrapper.get('form').trigger('submit'); await flushPromises()
+  expect(api.saveEventRule.mock.lastCall![0].action).toMatchObject({ kind: 'item_effect', item_id: 5 })
+  expect(api.saveEventRule.mock.lastCall![0].action.effect_kind).toBeUndefined()
+})
+
+it('supports effect selection without requiring a currently defined item and clears it on action changes', async () => {
+  api.fetchManagedItems.mockResolvedValue([])
+  const rule = first(); rule.action = { kind: 'item_effect', item_id: 0, effect_kind: 'usage_credit', quantity: 1, points: 0, consume_item: true }
+  api.fetchEventRules.mockResolvedValue([rule])
+  const wrapper = render(); await flushPromises()
+  await wrapper.get('article button').trigger('click'); await flushPromises()
+  await wrapper.get('form').trigger('submit'); await flushPromises()
+  expect(api.saveEventRule).toHaveBeenCalledOnce()
+  await wrapper.get('article button').trigger('click'); await flushPromises()
+  await wrapper.get('[data-testid="trigger-action"] select').setValue('grant_points')
+  await wrapper.get('input[max="1000000000000"]').setValue('10')
+  await wrapper.get('form').trigger('submit'); await flushPromises()
+  expect(api.saveEventRule.mock.lastCall![0].action.effect_kind).toBeUndefined()
 })
 
 it('deletes only after confirmation, keeps the trigger on failure and removes it on success', async () => {

@@ -1,4 +1,5 @@
 import { createDefaultLotteryClient, unwrap } from './lotteryClient'
+import type { ItemEffectKind } from '@/utils/itemEffects'
 
 export interface EventDefinition {
   code: string
@@ -17,6 +18,7 @@ export interface EventAction {
   kind: 'grant_points' | 'grant_item' | 'item_effect'
   points: number
   item_id: number
+  effect_kind?: ItemEffectKind
   quantity: number
   consume_item: boolean
   validity_duration?: number

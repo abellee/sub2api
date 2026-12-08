@@ -1,4 +1,5 @@
 import type { ItemAnimationTarget } from '@/utils/itemAnimation'
+import type { ItemEffectKind } from '@/utils/itemEffects'
 import { getModelStats } from './admin/dashboard'
 import { list as listGroups } from './admin/groups'
 import { createDefaultLotteryClient, unwrap } from './lotteryClient'
@@ -22,7 +23,7 @@ export interface ManagedItem {
   usage_scope?: ItemUsageScope
   use_mode?: 'passive' | 'active'
   requires_event?: boolean
-  effect?: { kind: 'none' | 'grant_balance' | 'grant_points' | 'grant_item' | 'usage_credit'; amount?: string; credit?: string; min_percent?: number; exhaust_percent?: number; points?: number; item_id?: number; quantity?: number }
+  effect?: { kind: 'none' | ItemEffectKind; amount?: string; credit?: string; min_percent?: number; exhaust_percent?: number; points?: number; item_id?: number; quantity?: number }
 }
 export interface ShopProduct {
   id: number

@@ -139,6 +139,7 @@ export default {
       commonFieldsHint: 'Conditions can only use fields shared by all selected events.', incompatibleField: 'Not supported by all selected events',
       points: 'Points', item: 'Item', quantity: 'Item quantity', consumeItem: 'Consume items owned by the user',
       itemEffectHint: 'Choose any trigger event. Items without effects or disabled items cannot be selected. The effect checks the event data at execution time. Ownership is required only when consumption is enabled.',
+      itemSelection: 'Item selection', specificItem: 'Specific item', byEffect: 'By effect', effectSelectionSummary: 'Select from inventory: {effect}', effectSelectionHint: 'Select one eligible item with this effect from the recipient’s inventory and use its own configuration. Items expiring sooner come first; for usage credit with equal expiry, prefer the larger available deduction. Each charge still uses only one item kind. Skip when none are eligible; extra items do not add probability rolls or trigger counts.',
       pointsSummary: 'Grant {amount} points', itemSummary: 'Grant {name} × {quantity}', effectSummary: 'Run {name} effect',
       conditions: 'Conditions', addCondition: 'Add condition', removeCondition: 'Remove condition', conditionsHint: 'All conditions must match before checking probability. Empty conditions match all users of this event. Missing fields do not match.',
       field: 'Field', operator: 'Comparison', value: 'Value',

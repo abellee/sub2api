@@ -105,6 +105,7 @@ type EventAction struct {
 	Kind             string `json:"kind"`
 	Points           int64  `json:"points"`
 	ItemID           int64  `json:"item_id"`
+	EffectKind       string `json:"effect_kind,omitempty"`
 	Quantity         int    `json:"quantity"`
 	ConsumeItem      bool   `json:"consume_item"`
 	ValidityDuration int64  `json:"validity_duration,omitempty"`
@@ -132,6 +133,7 @@ type EventRule struct {
 	EndsAt          string            `json:"ends_at"`
 	TotalTriggered  int64             `json:"total_triggered"`
 	ResolvedAction  *EventAction      `json:"resolved_action,omitempty"`
+	EffectItems     []EventEffectItem `json:"effect_items,omitempty"`
 }
 
 type EventRuleAction struct {
@@ -156,6 +158,7 @@ func (r EventRule) actionRules() []EventRule {
 		unit.Actions = nil
 		unit.Action, unit.Probability, unit.ActionIndex = a.EventAction, a.Probability, i
 		unit.ResolvedAction = nil
+		unit.EffectItems = nil
 		out = append(out, unit)
 	}
 	return out
@@ -253,6 +256,15 @@ func (r EventRule) Validate() error {
 	if _, err := itemValidity(r.Action); err != nil {
 		return err
 	}
+	if r.Action.EffectKind != "" {
+		if r.Action.Kind != "item_effect" || !validEventEffectKind(r.Action.EffectKind) || r.Action.ItemID != 0 || r.Action.Quantity != 1 || !r.Action.ConsumeItem {
+			return ErrInvalidEventRule
+		}
+		if r.Action.EffectKind == "usage_credit" && r.Recipient != "user" {
+			return ErrInvalidEventRule
+		}
+		return nil
+	}
 	switch r.Action.Kind {
 	case "grant_balance":
 		if effects.ValidateBalance(r.Action.Amount) != nil {
@@ -339,6 +351,7 @@ func (s *Store) validateSavedEventRule(ctx context.Context, r EventRule) error {
 
 func (s *Store) SaveEventRule(ctx context.Context, r EventRule) (EventRule, error) {
 	r.ResolvedAction = nil
+	r.EffectItems = nil
 	r.ActionIndex = 0
 	if err := r.Validate(); err != nil {
 		return r, err
@@ -464,23 +477,8 @@ func (s *Store) insertGameplayEvent(ctx context.Context, tx *sql.Tx, e events.Ev
 	}
 	rows.Close()
 	for i := range rules {
-		r := &rules[i]
-		if r.Action.Kind == "item_effect" {
-			var kind, params string
-			if err = tx.QueryRowContext(ctx, `SELECT kind,params_json FROM items WHERE id=$1`, r.Action.ItemID).Scan(&kind, &params); err != nil {
-				if !errors.Is(err, sql.ErrNoRows) {
-					return err
-				}
-				r.ResolvedAction = &EventAction{}
-				continue
-			}
-			var action EventAction
-			if err = json.Unmarshal([]byte(params), &action); err != nil {
-				r.ResolvedAction = &EventAction{}
-				continue
-			}
-			action.Kind = kind
-			r.ResolvedAction = &action
+		if err = snapshotEventItemEffects(ctx, tx, e, &rules[i]); err != nil {
+			return err
 		}
 	}
 	payload, err := json.Marshal(e)
@@ -655,6 +653,15 @@ func (s *Store) ProcessNextEvent(ctx context.Context) (_ bool, err error) {
 				return true, err
 			}
 		}
+	}
+	for i := range rules {
+		if isCreditRule(rules[i]) {
+			if err = s.selectEventEffectItem(ctx, tx, e, &rules[i]); err != nil {
+				return true, err
+			}
+		}
+	}
+	if hasCreditRules(rules) {
 		if err = s.rankCreditRules(ctx, tx, e, rules); err != nil {
 			return true, err
 		}
@@ -679,7 +686,7 @@ func (s *Store) ProcessNextEvent(ctx context.Context) (_ bool, err error) {
 		}
 	}
 	for _, r := range rules {
-		if triggered[r.ID] && (r.Action.Kind == "grant_item" || (r.ResolvedAction != nil && r.ResolvedAction.Kind == "grant_item")) {
+		if triggered[r.ID] && (r.Action.Kind == "grant_item" || r.Action.EffectKind == "grant_item" || (r.ResolvedAction != nil && r.ResolvedAction.Kind == "grant_item")) {
 			s.notifyItemGrants()
 			break
 		}
@@ -689,11 +696,7 @@ func (s *Store) ProcessNextEvent(ctx context.Context) (_ bool, err error) {
 func mustEventJSON(e events.Event) []byte { raw, _ := json.Marshal(e); return raw }
 
 func (s *Store) applyEventRule(ctx context.Context, tx *sql.Tx, e events.Event, r EventRule, secret string, rewardsEnabled bool, triggered map[int64]bool) error {
-	uid := e.UserID
-	if r.Recipient != "user" {
-		field := map[string]string{"inviter": "inviter_id", "invitee": "invitee_id", "actor": "actor_id"}[r.Recipient]
-		uid, _ = strconv.ParseInt(e.Data[field], 10, 64)
-	}
+	uid := eventRecipient(e, r)
 	status, reason := "applied", ""
 	now := time.Now().UTC()
 	day := now.In(time.FixedZone("CST", 8*3600)).Format("2006-01-02")
@@ -756,7 +759,12 @@ func (s *Store) applyEventRule(ctx context.Context, tx *sql.Tx, e events.Event, 
 			return err
 		}
 		var err error
-		amount, itemID, err = s.applyEventAction(ctx, tx, e, r, uid)
+		if r.Action.EffectKind != "" && !isCreditRule(r) {
+			err = s.selectEventEffectItem(ctx, tx, e, &r)
+		}
+		if err == nil {
+			amount, itemID, err = s.applyEventAction(ctx, tx, e, r, uid)
+		}
 		if err != nil {
 			if _, rollbackErr := tx.ExecContext(ctx, `ROLLBACK TO SAVEPOINT gameplay_action`); rollbackErr != nil {
 				return rollbackErr
@@ -804,6 +812,9 @@ func (s *Store) applyEventRule(ctx context.Context, tx *sql.Tx, e events.Event, 
 func (s *Store) applyEventAction(ctx context.Context, tx *sql.Tx, e events.Event, r EventRule, uid int64) (int64, int64, error) {
 	a := r.Action
 	if a.Kind == "item_effect" {
+		if a.EffectKind != "" && a.ItemID == 0 {
+			return 0, 0, errItemNotApplicable
+		}
 		var id int64
 		var scopeJSON []byte
 		var useMode string

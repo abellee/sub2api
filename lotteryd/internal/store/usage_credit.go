@@ -42,7 +42,7 @@ CREATE INDEX IF NOT EXISTS usage_credit_jobs_item_window ON usage_credit_jobs(us
 `
 
 func isCreditRule(r EventRule) bool {
-	return r.Action.Kind == "item_effect" && r.ResolvedAction != nil && r.ResolvedAction.Kind == "usage_credit"
+	return r.Action.Kind == "item_effect" && (r.Action.EffectKind == "usage_credit" || r.ResolvedAction != nil && r.ResolvedAction.Kind == "usage_credit")
 }
 func hasCreditRules(rules []EventRule) bool {
 	for _, r := range rules {
@@ -60,7 +60,7 @@ func (s *Store) rankCreditRules(ctx context.Context, tx *sql.Tx, e events.Event,
 		expires time.Time
 		cap     int64
 	}
-	ranks := map[[2]int64]rank{}
+	ranks := map[[3]int64]rank{}
 	for _, r := range rules {
 		if !isCreditRule(r) {
 			continue
@@ -93,11 +93,11 @@ func (s *Store) rankCreditRules(ctx context.Context, tx *sql.Tx, e events.Event,
 				value.expires = stock.ExpiresAt.Time
 			}
 		}
-		ranks[[2]int64{r.ID, int64(r.ActionIndex)}] = value
+		ranks[[3]int64{r.ID, int64(r.ActionIndex), r.Action.ItemID}] = value
 	}
 	sort.SliceStable(rules, func(i, j int) bool {
 		if isCreditRule(rules[i]) && isCreditRule(rules[j]) {
-			a, b := ranks[[2]int64{rules[i].ID, int64(rules[i].ActionIndex)}], ranks[[2]int64{rules[j].ID, int64(rules[j].ActionIndex)}]
+			a, b := ranks[[3]int64{rules[i].ID, int64(rules[i].ActionIndex), rules[i].Action.ItemID}], ranks[[3]int64{rules[j].ID, int64(rules[j].ActionIndex), rules[j].Action.ItemID}]
 			if (a.cap > 0) != (b.cap > 0) {
 				return a.cap > 0
 			}

@@ -139,6 +139,7 @@ export default {
       commonFieldsHint: '多选事件时只能使用它们共有的字段。', incompatibleField: '所选事件不全支持此字段',
       points: '积分数量', item: '道具', quantity: '道具数量', consumeItem: '执行时消耗用户持有的道具',
       itemEffectHint: '可自行选择触发事件；未绑定效果或已停用的道具不可选择。执行时由道具效果检查事件数据是否满足要求。不勾选消耗时无需持有道具。',
+      itemSelection: '道具选择方式', specificItem: '指定道具', byEffect: '按效果选择', effectSelectionSummary: '从背包选择：{effect}', effectSelectionHint: '从目标用户背包中选择一件符合条件的同效果道具，使用它自身的配置。优先使用快过期的道具；消费抵扣到期时间相同时优先选择可抵扣更多的，每笔消费仍只用一种。无可用道具则跳过，不会增加触发次数或重复抽取概率。',
       pointsSummary: '发放 {amount} 积分', itemSummary: '发放 {name} × {quantity}', effectSummary: '调用 {name} 效果',
       conditions: '筛选条件', addCondition: '添加条件', removeCondition: '移除条件', conditionsHint: '全部条件都满足后再判断概率。没有条件则适用于此事件的所有用户；字段缺失时不匹配。',
       field: '字段', operator: '比较方式', value: '条件值',

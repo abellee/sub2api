@@ -11,6 +11,7 @@ import {
   type EventDefinition, type EventLog, type EventRule, type EventRuleAction, type EventSettings, type EventCondition, type EventScope
 } from '@/api/events'
 import { fetchManagedItems, type ManagedItem } from '@/api/pointsShop'
+import { itemEffectKinds } from '@/utils/itemEffects'
 
 const { t, te } = useI18n()
 const app = useAppStore()
@@ -51,10 +52,13 @@ function itemUnavailableReason(item: ManagedItem, action: EventRuleAction): stri
   }
   return ''
 }
-const creditItem = (action: EventRuleAction) => action.kind === 'item_effect' && items.value.find(item => item.id === action.item_id)?.effect?.kind === 'usage_credit'
+const creditItem = (action: EventRuleAction) => action.kind === 'item_effect' && (action.effect_kind === 'usage_credit' || !action.effect_kind && items.value.find(item => item.id === action.item_id)?.effect?.kind === 'usage_credit')
 const hasCreditItem = computed(() => draftActions.value.some(creditItem))
-watch(() => draftActions.value.map(action => [action.item_id, action.kind, creditItem(action)]), () => {
-  for (const action of draftActions.value) if (creditItem(action)) { action.quantity = 1; action.consume_item = true; form.recipient = 'user' }
+watch(() => draftActions.value.map(action => [action.item_id, action.kind, action.effect_kind, creditItem(action)]), () => {
+  for (const action of draftActions.value) {
+    if (action.effect_kind || creditItem(action)) { action.quantity = 1; action.consume_item = true }
+    if (creditItem(action)) form.recipient = 'user'
+  }
 }, { deep: true })
 const maxLogPage = computed(() => Math.max(1, Math.ceil(logTotal.value / 20)))
 const operators: EventCondition['operator'][] = ['eq', 'ne', 'in', 'contains', 'gt', 'gte', 'lt', 'lte']
@@ -70,7 +74,9 @@ const valid = computed(() => {
     if (creditItem(action) && (action.quantity !== 1 || !action.consume_item || form.recipient !== 'user')) return false
     if (action.kind === 'grant_item' && !safeInteger(action.validity_duration ?? 0, 0, Math.floor(315360000 / ({ minute: 60, hour: 3600, day: 86400 }[action.validity_unit || 'minute'])))) return false
     if (action.kind === 'grant_points' && !safeInteger(action.points, 1)) return false
-    if (action.kind !== 'grant_points' && (!items.value.some(item => item.id === action.item_id && !itemUnavailableReason(item, action)) || !safeInteger(action.quantity, 1, 1_000_000))) return false
+    if (action.effect_kind) {
+      if (action.kind !== 'item_effect' || !itemEffectKinds.includes(action.effect_kind) || action.item_id !== 0 || action.quantity !== 1 || !action.consume_item) return false
+    } else if (action.kind !== 'grant_points' && (!items.value.some(item => item.id === action.item_id && !itemUnavailableReason(item, action)) || !safeInteger(action.quantity, 1, 1_000_000))) return false
   }
   if (form.conditions.some(condition => !commonFields.value.includes(condition.field) || !condition.value.trim())) return false
   if (startsAt.value && endsAt.value && new Date(startsAt.value) >= new Date(endsAt.value)) return false
@@ -91,6 +97,7 @@ function displayDate(value: string) { const date = new Date(value); return Numbe
 function rulesFor(code: string) { return rules.value.filter(rule => ruleEvents(rule).includes(code)) }
 function rewardLabel(action: EventRuleAction) {
   if (action.kind === 'grant_points') return t('common.events.pointsSummary', { amount: action.points })
+  if (action.effect_kind) return t('common.events.effectSelectionSummary', { effect: effectLabel(action.effect_kind) })
   const name = items.value.find(item => item.id === action.item_id)?.name || `#${action.item_id}`
   const label = t(action.kind === 'grant_item' ? 'common.events.itemSummary' : 'common.events.effectSummary', { name, quantity: action.quantity })
   return action.kind === 'grant_item' && action.validity_duration ? label + ' · ' + t('common.events.validitySummary', { duration: action.validity_duration, unit: t('common.events.validityUnits.' + action.validity_unit) }) : label
@@ -131,14 +138,16 @@ async function removeTrigger() {
   finally { saving.value = false }
 }
 
-function changeAction(action: EventRuleAction) { action.item_id = 0; action.consume_item = false; action.validity_duration = 0; action.validity_unit = 'minute' }
+function effectLabel(kind: string) { return t(kind === 'usage_credit' ? 'common.events.usageCredit' : 'common.events.actions.' + kind) }
+function changeAction(action: EventRuleAction) { action.effect_kind = undefined; action.item_id = 0; action.consume_item = false; action.validity_duration = 0; action.validity_unit = 'minute' }
+function changeItemSelection(action: EventRuleAction, mode: string) { action.item_id = 0; action.effect_kind = mode === 'effect' ? 'usage_credit' : undefined }
 function addAction() { if (draftActions.value.length < 12) draftActions.value.push({ ...blankEventRule().action, validity_duration: 0, validity_unit: 'minute', probability: 100, key: ++actionKey }) }
 function addCondition() { if (form.conditions.length < 12) form.conditions.push({ field: commonFields.value[0] || '', operator: 'eq', value: '' }) }
 async function save() {
   if (!valid.value || saving.value) return
   saving.value = true
   try {
-    const actions = draftActions.value.map(action => ({ kind: action.kind, points: action.points, item_id: action.item_id, quantity: action.quantity, consume_item: action.consume_item, ...(action.kind === 'grant_item' && action.validity_duration ? { validity_duration: action.validity_duration, validity_unit: action.validity_unit } : {}), probability: Math.round(action.probability * 10_000) }))
+    const actions = draftActions.value.map(action => ({ kind: action.kind, points: action.points, item_id: action.item_id, quantity: action.quantity, consume_item: action.consume_item, ...(action.effect_kind ? { effect_kind: action.effect_kind } : {}), ...(action.kind === 'grant_item' && action.validity_duration ? { validity_duration: action.validity_duration, validity_unit: action.validity_unit } : {}), probability: Math.round(action.probability * 10_000) }))
     const { probability: firstProbability, ...firstAction } = actions[0]!
     const saved = await saveEventRule({ ...form, name: form.name.trim(), event_type: eventTypes.value[0]!, event_types: [...eventTypes.value], actions, action: firstAction, probability: firstProbability,
       starts_at: startsAt.value ? new Date(startsAt.value).toISOString() : '', ends_at: endsAt.value ? new Date(endsAt.value).toISOString() : '' })
@@ -278,7 +287,13 @@ onMounted(load)
             <div class="flex items-center justify-between"><h4 class="text-sm font-medium">{{ t('common.events.actionNumber', { number: index + 1 }) }}</h4><button type="button" class="btn btn-secondary btn-sm" :disabled="saving || draftActions.length <= 1" :aria-label="t('common.events.removeAction')" data-testid="remove-action" @click="draftActions.splice(index, 1)">×</button></div>
             <div class="grid gap-3 sm:grid-cols-2"><label><span class="input-label">{{ t('common.events.reward') }}</span><select v-model="action.kind" class="input" :disabled="saving" @change="changeAction(action)"><option value="grant_points">{{ t('common.events.actions.grant_points') }}</option><option value="grant_item">{{ t('common.events.actions.grant_item') }}</option><option value="item_effect">{{ t('common.events.actions.item_effect') }}</option></select></label><label><span class="input-label">{{ t('common.events.probability') }}</span><input v-model.number="action.probability" class="input" type="number" min="0" max="100" step="0.0001" required :disabled="saving" /></label></div>
             <label v-if="action.kind === 'grant_points'" class="block"><span class="input-label">{{ t('common.events.points') }}</span><input v-model.number="action.points" class="input" type="number" min="1" max="1000000000000" step="1" required :disabled="saving" /></label>
-            <template v-else><div class="grid gap-4 sm:grid-cols-2"><label><span class="input-label">{{ t('common.events.item') }}</span><select v-model.number="action.item_id" class="input" required :disabled="saving || itemsLoading || itemsFailed"><option :value="0" disabled>{{ t('common.pointsCatalog.selectItem') }}</option><option v-for="item in items" :key="item.id" :value="item.id" :disabled="!!itemUnavailableReason(item, action)">{{ item.name }}{{ itemUnavailableReason(item, action) ? ` · ${itemUnavailableReason(item, action)}` : '' }}</option></select><p v-if="itemsLoading" role="status" class="mt-2 text-xs text-gray-500">{{ t('common.loading') }}</p><div v-else-if="itemsFailed" role="alert" class="mt-2 text-xs"><p>{{ t('common.events.loadError') }}</p><button type="button" class="btn btn-secondary btn-sm mt-1" @click="reloadItems">{{ t('common.tryAgain') }}</button></div><p v-else-if="!items.length" class="mt-2 text-xs text-gray-500">{{ t('common.pointsCatalog.noItems') }}</p></label><label><span class="input-label">{{ t('common.events.quantity') }}</span><input v-model.number="action.quantity" class="input" type="number" min="1" max="1000000" step="1" required :disabled="saving || creditItem(action)" /></label></div><template v-if="action.kind === 'item_effect'"><label class="mt-3 flex items-center gap-2 text-sm"><input v-model="action.consume_item" type="checkbox" :disabled="saving || creditItem(action)" />{{ t('common.events.consumeItem') }}</label><p class="mt-2 text-xs text-gray-500">{{ t(creditItem(action) ? 'common.events.creditRuleHint' : 'common.events.itemEffectHint') }}</p></template></template>
+            <template v-else>
+              <div v-if="action.kind === 'item_effect'" class="mb-3 grid gap-3 sm:grid-cols-2">
+                <label><span class="input-label">{{ t('common.events.itemSelection') }}</span><select :value="action.effect_kind ? 'effect' : 'item'" class="input" data-testid="effect-selection-mode" :disabled="saving" @change="changeItemSelection(action, ($event.target as HTMLSelectElement).value)"><option value="item">{{ t('common.events.specificItem') }}</option><option value="effect">{{ t('common.events.byEffect') }}</option></select></label>
+                <label v-if="action.effect_kind"><span class="input-label">{{ t('common.events.itemEffect') }}</span><select v-model="action.effect_kind" class="input" data-testid="effect-selection-kind" :disabled="saving"><option v-for="kind in itemEffectKinds" :key="kind" :value="kind">{{ effectLabel(kind) }}</option></select></label>
+              </div>
+              <p v-if="action.effect_kind" class="mb-3 text-xs text-gray-500">{{ t('common.events.effectSelectionHint') }}</p>
+              <div class="grid gap-4 sm:grid-cols-2"><label v-if="!action.effect_kind"><span class="input-label">{{ t('common.events.item') }}</span><select v-model.number="action.item_id" class="input" required :disabled="saving || itemsLoading || itemsFailed"><option :value="0" disabled>{{ t('common.pointsCatalog.selectItem') }}</option><option v-for="item in items" :key="item.id" :value="item.id" :disabled="!!itemUnavailableReason(item, action)">{{ item.name }}{{ itemUnavailableReason(item, action) ? ` · ${itemUnavailableReason(item, action)}` : '' }}</option></select><p v-if="itemsLoading" role="status" class="mt-2 text-xs text-gray-500">{{ t('common.loading') }}</p><div v-else-if="itemsFailed" role="alert" class="mt-2 text-xs"><p>{{ t('common.events.loadError') }}</p><button type="button" class="btn btn-secondary btn-sm mt-1" @click="reloadItems">{{ t('common.tryAgain') }}</button></div><p v-else-if="!items.length" class="mt-2 text-xs text-gray-500">{{ t('common.pointsCatalog.noItems') }}</p></label><label><span class="input-label">{{ t('common.events.quantity') }}</span><input v-model.number="action.quantity" class="input" type="number" min="1" max="1000000" step="1" required :disabled="saving || creditItem(action) || !!action.effect_kind" /></label></div><template v-if="action.kind === 'item_effect'"><label class="mt-3 flex items-center gap-2 text-sm"><input v-model="action.consume_item" type="checkbox" :disabled="saving || creditItem(action) || !!action.effect_kind" />{{ t('common.events.consumeItem') }}</label><p class="mt-2 text-xs text-gray-500">{{ t(creditItem(action) ? 'common.events.creditRuleHint' : 'common.events.itemEffectHint') }}</p></template></template>
             <div v-if="action.kind === 'grant_item'" class="space-y-2">
               <div class="grid gap-3 sm:grid-cols-2"><label><span class="input-label">{{ t('common.events.validityDuration') }}</span><input v-model.number="action.validity_duration" data-testid="item-validity-duration" class="input" type="number" min="0" :max="Math.floor(315360000 / ({ minute: 60, hour: 3600, day: 86400 }[action.validity_unit || 'minute']))" step="1" required :disabled="saving" /></label><label><span class="input-label">{{ t('common.events.validityUnit') }}</span><select v-model="action.validity_unit" data-testid="item-validity-unit" class="input" :disabled="saving"><option v-for="unit in (['minute', 'hour', 'day'] as const)" :key="unit" :value="unit">{{ t('common.events.validityUnits.' + unit) }}</option></select></label></div>
               <p class="text-xs text-gray-500">{{ t('common.events.validityHint') }}</p>

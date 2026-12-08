@@ -11,6 +11,7 @@ import ItemGrantModal from '@/components/user/ItemGrantModal.vue'
 import type { ItemGrant } from '@/api/inventory'
 import { isItemUsageScopeValid } from '@/utils/itemTimeWindow'
 import { itemAnimationTargets } from '@/utils/itemAnimation'
+import { itemEffectKinds, type ItemEffectKind } from '@/utils/itemEffects'
 import ItemUseAnimationPreview from './ItemUseAnimationPreview.vue'
 import '@/styles/key-dialog.css'
 
@@ -41,7 +42,7 @@ const revision = ref(0)
 const busy = reactive<Record<string, boolean>>({})
 const blank = (): ManagedItem & { general_animation_asset: string } => ({ id: 0, code: '', name: '', description: '', cover_asset: '', active_asset: '', expired_asset: '', animation_asset: '', general_animation_asset: '', use_mode: 'passive', requires_event: true, animation_target: 'auto' })
 const form = reactive(blank())
-const effectKind = ref<'none' | 'grant_balance' | 'grant_points' | 'grant_item' | 'usage_credit'>('none')
+const effectKind = ref<'none' | ItemEffectKind>('none')
 const effectPoints = ref(10), effectItemID = ref(0), effectQuantity = ref(1)
 const balanceAmount = ref('1')
 const credit = ref('1'), minPercent = ref(50), exhaustPercent = ref(10)
@@ -131,7 +132,7 @@ onMounted(loadAnimationSettings)
         <div><label for="item-name" class="input-label">{{ t('common.name') }}</label><input id="item-name" v-model="form.name" class="input" maxlength="100" required :disabled="saving" /></div>
         <div><label for="item-description" class="input-label">{{ t('common.pointsCatalog.description') }}</label><textarea id="item-description" v-model="form.description" class="input" rows="2" maxlength="2000" :disabled="saving"></textarea></div>
         <div class="space-y-3 rounded-xl border border-gray-200 p-4 dark:border-dark-700">
-          <div><label for="item-effect" class="input-label">{{ t('common.events.itemEffect') }}</label><select id="item-effect" v-model="effectKind" class="input" :disabled="saving"><option value="none">{{ t('common.events.noEffect') }}</option><option value="grant_points">{{ t('common.events.actions.grant_points') }}</option><option value="grant_item">{{ t('common.events.actions.grant_item') }}</option><option value="grant_balance">{{ t('common.events.actions.grant_balance') }}</option><option value="usage_credit">{{ t('common.events.usageCredit') }}</option></select><p class="mt-1 text-xs text-gray-500">{{ t('common.events.effectHint') }}</p></div>
+          <div><label for="item-effect" class="input-label">{{ t('common.events.itemEffect') }}</label><select id="item-effect" v-model="effectKind" class="input" :disabled="saving"><option value="none">{{ t('common.events.noEffect') }}</option><option v-for="kind in itemEffectKinds" :key="kind" :value="kind">{{ t(kind === 'usage_credit' ? 'common.events.usageCredit' : 'common.events.actions.' + kind) }}</option></select><p class="mt-1 text-xs text-gray-500">{{ t('common.events.effectHint') }}</p></div>
           <div v-if="effectKind === 'grant_balance'"><label for="item-balance" class="input-label">{{ t('common.events.effectBalance') }}</label><input id="item-balance" v-model="balanceAmount" class="input" type="text" inputmode="decimal" required :disabled="saving" /></div>
           <div v-if="effectKind === 'usage_credit'" class="space-y-3">
             <div><label for="item-credit" class="input-label">{{ t('common.events.creditAmount') }}</label><input id="item-credit" v-model="credit" class="input" type="text" inputmode="decimal" required :disabled="saving" /></div>
