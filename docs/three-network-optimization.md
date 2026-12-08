@@ -2,6 +2,8 @@
 
 管理员菜单「三网优化」管理 `cn.dontblockme.men`。右上角设置可填写搬瓦工 API Key、查询间隔（1–1440 分钟）和直连阈值（GiB）。VEID 固定为 `2252241`，搬瓦工地址为 `144.34.146.235`；不在源码内保存实际密钥。
 
+已于 2026-12-09 随 `0.2.28-tokenfree.dev.13` 上线。当前默认每 5 分钟查询，阈值 100 GiB；搬瓦工 API Key 已通过管理员接口加密保存，Cloudflare 凭据已配置。
+
 页面展示每月额度、已用/剩余流量、下次重置时间、当前线路及下次查询时间。页面刷新只读取已保存状态，不额外调用搬瓦工接口。后台任务不依赖浏览器保持打开；密钥复用现有 AES 加密器保存，不回传前端。
 
 ## 切换规则
@@ -22,14 +24,14 @@
 ```yaml
 three_network_optimization:
   direct_ip: "15.204.65.44"
-  cloudflare_api_token_file: "/run/secrets/cloudflare-token"
+  cloudflare_api_token_file: "/run/secrets/three-network-cloudflare-token"
 ```
 
 等效环境变量为 `THREE_NETWORK_OPTIMIZATION_DIRECT_IP`、`THREE_NETWORK_OPTIMIZATION_CLOUDFLARE_API_TOKEN_FILE`。也可通过 `THREE_NETWORK_OPTIMIZATION_CLOUDFLARE_API_TOKEN` 直接提供 Token。配置文件路径按容器内部填写。
 
-主站现有 Cloudflare Token 位于宿主机 `/etc/tokenfree-acme/cloudflare-token`，可以只读挂载到上面的容器路径。凭据需对 `dontblockme.men` 有区域读取和 DNS 读取/修改权限；不需要其他域名的写权限。
+主站现有 Cloudflare Token 位于宿主机 `/etc/tokenfree-acme/cloudflare-token`，已复制到受限目录 `/etc/sub2api-three-network/cloudflare-token` 并只读挂载到上面的容器路径。凭据需对 `dontblockme.men` 有区域读取和 DNS 读取/修改权限；不需要其他域名的写权限。
 
-首次启用前确认主站和搬瓦工均接受 `cn.dontblockme.men` 的 HTTPS 请求，证书有效，搬瓦工回源指向当前主站。该域名现有配置只开放模型接口，网站根路径返回 403 是既有行为。已有主站配置包含此域名，但本次功能开发未更改线上解析、安装证书或部署。
+主站和搬瓦工均已验证接受 `cn.dontblockme.men` 的 HTTPS 请求，证书有效，搬瓦工回源指向当前主站。该域名现有配置只开放模型接口，网站根路径返回 403 是既有行为。
 
 缺少 DNS 凭据或主站地址时，页面仍能查询流量并显示配置提示，域名不切换。
 
@@ -41,10 +43,13 @@ three_network_optimization:
 
 相关文件：`deploy/ops/renew-acme-certificates.sh` 安装为 `/usr/local/sbin/renew-acme-certificates`，`acme-renew-cloudflare.conf` 安装为 `acme-renew.service.d/cloudflare.conf`。`reload-openresty-after-acme.sh` 同时安装到既有重载路径 `/usr/local/sbin/reload-openresty-after-acme`、`/usr/local/sbin/reload-openresty-cn-dontblockme`，修复迁服后路径缺失的问题。
 
+本次已通过 DNS 验证成功签发并安装新证书，有效期到北京时间 2027-03-09 05:09；续期服务完整运行成功，定时器保持启用。计划于 2027-02-07 后自动续期，具体执行时间取决于每日定时检查。
+
 ## 本次验证
 
 - 后端切换测试通过，覆盖阈值相等/低于阈值、重置时间延迟或提前更新、查询失败、服务重启、修改设置、倍率换算、DNS 写入失败和多实例互斥。
 - 页面、菜单及中英文文案的 20 项测试通过，类型检查、相关文件 ESLint、前后端正式构建和生产环境文案插值检查通过。
 - 只读查询确认 Cloudflare 当前只有一条 `cn.dontblockme.men` A 记录，地址 `144.34.146.235`、代理关闭、TTL 自动。
-- 主站本地使用该域名验证 HTTPS 和 `/v1/models` 入口，证书校验成功；未携带 API Key 时返回 401。没有提交模型生成请求或查询任何用户任务。
-- 未部署本次代码，未修改线上 DNS；真实切换及供应商实际账期重置尚未验证。
+- 通过管理员用户 2 临时提高阈值，确认后台将真实 A 记录从 `144.34.146.235` 改为 `15.204.65.44`；测试后恢复正常阈值及本次测试前的等待状态，由后台将真实 A 记录切回搬瓦工。代理状态和 TTL 保持原值。
+- 仅使用用户 2 的 API Key 请求两条线路的 `/v1/models`，均返回 200；两条线路证书指纹一致且校验成功。没有提交模型生成请求或查询任何用户任务。
+- 测试未修改供应商流量重置时间；真实账期重置尚未发生，届时的自动回切仍需由后台实际执行。半小时等待规则已经隔离测试覆盖。
