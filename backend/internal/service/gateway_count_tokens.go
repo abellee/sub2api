@@ -41,6 +41,9 @@ func (s *GatewayService) ForwardCountTokens(ctx context.Context, c *gin.Context,
 		}
 	}
 	if account != nil && account.Platform == PlatformAnthropic {
+		if err := applyParsedGroupAnthropicTemperatureCompat(c, parsed); err != nil {
+			return err
+		}
 		if err := applyParsedGroupAnthropicThinkingCompat(c, parsed, validationModel); err != nil {
 			return err
 		}

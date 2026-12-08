@@ -149,6 +149,22 @@ func TestBindQQGroupUsesCurrentTimeAndOnlyWritesMembership(t *testing.T) {
 	require.Equal(t, 12.5, repo.written.Balance)
 }
 
+func TestBindQQGroupAcceptsAnyEmailDomain(t *testing.T) {
+	for _, email := range []string{"user2@qq.com", "user2@gmail.com", "user2@163.com", "user2@example.test"} {
+		t.Run(email, func(t *testing.T) {
+			repo := &qqGroupUserRepo{user: &User{ID: 2, Email: email}}
+			settings := &settingRepoStub{values: map[string]string{SettingKeyChatGroupID: "group"}}
+			svc := NewUserService(repo, settings, nil, nil)
+			user, err := svc.BindQQGroup(context.Background(), " "+strings.ToUpper(email)+" ", "group", "member", "")
+			require.NoError(t, err)
+			require.Equal(t, email, repo.lookupEmail)
+			require.Equal(t, email, user.Email)
+			require.Equal(t, "member", user.ChatGroupUserID)
+			require.NotNil(t, repo.written)
+		})
+	}
+}
+
 func TestBindQQGroupRejectsInvalidInputsAndNeverWritesOnFailure(t *testing.T) {
 	var emitted []events.Event
 	events.SetSink(func(e events.Event) { emitted = append(emitted, e) })
@@ -162,7 +178,9 @@ func TestBindQQGroupRejectsInvalidInputsAndNeverWritesOnFailure(t *testing.T) {
 		{name: "unset group", email: "user2@qq.com", groupID: "group", memberID: "member", status: 403},
 		{name: "missing setting", email: "user2@qq.com", groupID: "group", memberID: "member", settingErr: ErrSettingNotFound, status: 403},
 		{name: "setting failure", email: "user2@qq.com", groupID: "group", memberID: "member", settingErr: errors.New("database unavailable"), status: 500},
-		{name: "not QQ", email: "user2@example.test", groupID: "group", memberID: "member", status: 400},
+		{name: "blank email", email: " ", groupID: "group", memberID: "member", status: 400},
+		{name: "missing domain", email: "user2", groupID: "group", memberID: "member", status: 400},
+		{name: "long email", email: strings.Repeat("a", 243) + "@example.test", groupID: "group", memberID: "member", status: 400},
 		{name: "not an email", email: "@qq.com", groupID: "group", memberID: "member", status: 400},
 		{name: "display name", email: "User <user2@qq.com>", groupID: "group", memberID: "member", status: 400},
 		{name: "blank member", email: "user2@qq.com", groupID: "group", memberID: " ", status: 400},

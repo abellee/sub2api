@@ -64,8 +64,8 @@ func (s *UserService) BindQQGroup(ctx context.Context, email, groupID, memberID,
 		return nil, infraerrors.BadRequest("QQ_NICKNAME_TOO_LONG", "QQ 昵称不能超过 255 字节")
 	}
 	address, err := mail.ParseAddress(email)
-	if err != nil || address.Address != email || !strings.HasSuffix(email, "@qq.com") || len(email) > 254 {
-		return nil, infraerrors.BadRequest("INVALID_QQ_EMAIL", "请提供有效的 QQ 邮箱")
+	if err != nil || address.Address != email || len(email) > 254 {
+		return nil, infraerrors.BadRequest("INVALID_QQ_EMAIL", "请提供有效的邮箱")
 	}
 	if groupID == "" || memberID == "" || len(groupID) > 255 || len(memberID) > 255 {
 		return nil, infraerrors.BadRequest("INVALID_CHAT_GROUP_ID", "群标识和成员标识不能为空，且不能超过 255 字节")

@@ -728,6 +728,12 @@
           />
           <p class="input-hint">{{ t("admin.groups.form.rpmLimitHint") }}</p>
         </div>
+        <AnthropicTemperatureCompatField
+          v-if="createForm.platform === 'anthropic'"
+          ref="createTemperatureCompatRef"
+          v-model="createTemperatureCompat"
+          id-prefix="create-temperature-compat"
+        />
         <AnthropicThinkingCompatField
           v-if="createForm.platform === 'anthropic'"
           ref="createThinkingCompatRef"
@@ -2398,6 +2404,12 @@
           />
           <p class="input-hint">{{ t("admin.groups.form.rpmLimitHint") }}</p>
         </div>
+        <AnthropicTemperatureCompatField
+          v-if="editForm.platform === 'anthropic'"
+          ref="editTemperatureCompatRef"
+          v-model="editTemperatureCompat"
+          id-prefix="edit-temperature-compat"
+        />
         <AnthropicThinkingCompatField
           v-if="editForm.platform === 'anthropic'"
           ref="editThinkingCompatRef"
@@ -4543,7 +4555,8 @@ import GroupRPMOverridesModal from "@/components/admin/group/GroupRPMOverridesMo
 import GroupCapacityBadge from "@/components/common/GroupCapacityBadge.vue";
 import ReasoningEffortPolicyFields from "@/components/admin/group/ReasoningEffortPolicyFields.vue";
 import AnthropicThinkingCompatField from "@/components/admin/group/AnthropicThinkingCompatField.vue";
-import type { AnthropicThinkingCompat } from "@/types";
+import type { AnthropicThinkingCompat, AnthropicTemperatureCompat } from "@/types";
+import AnthropicTemperatureCompatField from "@/components/admin/group/AnthropicTemperatureCompatField.vue";
 import CodexManifestAccountsField from "@/components/admin/group/CodexManifestAccountsField.vue";
 import PricingEntryCard from "@/components/admin/channel/PricingEntryCard.vue";
 import type { PricingFormEntry } from "@/components/admin/channel/types";
@@ -5216,6 +5229,11 @@ const createMessagesDispatchDefaults = createDefaultMessagesDispatchFormState();
 const editMessagesDispatchDefaults = createDefaultMessagesDispatchFormState();
 const createModelAllowlistState = reactive(createInitialModelAllowlistState());
 const editModelAllowlistState = reactive(createInitialModelAllowlistState());
+const temperatureCompatDefaults = (): AnthropicTemperatureCompat => ({ enabled: false, temperature: 1 });
+const createTemperatureCompat = ref<AnthropicTemperatureCompat>(temperatureCompatDefaults());
+const editTemperatureCompat = ref<AnthropicTemperatureCompat>(temperatureCompatDefaults());
+const createTemperatureCompatRef = ref<{ validate: () => boolean; resetValidation: () => void } | null>(null);
+const editTemperatureCompatRef = ref<{ validate: () => boolean; resetValidation: () => void } | null>(null);
 const thinkingCompatDefaults = (): AnthropicThinkingCompat => ({ enabled: false, all_models: true, models: [] });
 const createThinkingCompat = ref<AnthropicThinkingCompat>(thinkingCompatDefaults());
 const editThinkingCompat = ref<AnthropicThinkingCompat>(thinkingCompatDefaults());
@@ -6359,7 +6377,9 @@ const closeCreateModal = () => {
   createForm.reasoning_effort_mappings = [];
   createReasoningEffortPolicyRef.value?.resetValidation();
   createThinkingCompat.value = thinkingCompatDefaults();
+  createTemperatureCompat.value = temperatureCompatDefaults();
   createThinkingCompatRef.value?.resetValidation();
+  createTemperatureCompatRef.value?.resetValidation();
   resetModelAllowlistState(createModelAllowlistState);
   createModelRoutingRules.value = [];
 };
@@ -6431,8 +6451,8 @@ const handleCreateGroup = async () => {
   }
   if (
     createForm.platform === "anthropic" &&
-    createThinkingCompatRef.value &&
-    !createThinkingCompatRef.value.validate()
+    ((createThinkingCompatRef.value && !createThinkingCompatRef.value.validate()) ||
+      (createTemperatureCompatRef.value && !createTemperatureCompatRef.value.validate()))
   ) {
     return;
   }
@@ -6492,6 +6512,7 @@ const handleCreateGroup = async () => {
         createModelRoutingRules.value,
       ),
       anthropic_thinking_compat: createForm.platform === "anthropic" ? createThinkingCompat.value : thinkingCompatDefaults(),
+      anthropic_temperature_compat: createForm.platform === "anthropic" ? createTemperatureCompat.value : temperatureCompatDefaults(),
       model_allowlist: buildModelAllowlistConfig(createModelAllowlistState),
       // 创建时固定账号 manifest 固定发送关闭状态（后端创建路径禁止开启）
       codex_models_manifest_config: createCodexManifestDefaults(),
@@ -6706,12 +6727,14 @@ const handleEdit = async (group: AdminGroup) => {
     group.reasoning_effort_mappings,
     group.platform,
   );
+  editTemperatureCompat.value = { ...temperatureCompatDefaults(), ...group.anthropic_temperature_compat };
   const savedThinkingCompat = group.anthropic_thinking_compat ?? thinkingCompatDefaults();
   editThinkingCompat.value = {
     ...savedThinkingCompat,
     models: [...(savedThinkingCompat.models ?? [])],
   };
   editThinkingCompatRef.value?.resetValidation();
+  editTemperatureCompatRef.value?.resetValidation();
   resetModelAllowlistState(editModelAllowlistState, group.model_allowlist);
   // 固定账号 manifest 配置：回显配置并异步解析已存账号名称（失败显示 #<id>）
   const savedCodexManifestConfig =
@@ -6783,7 +6806,9 @@ const closeEditModal = () => {
   resetMessagesDispatchFormState(editForm);
   editForm.allow_live = false;
   editThinkingCompat.value = thinkingCompatDefaults();
+  editTemperatureCompat.value = temperatureCompatDefaults();
   editThinkingCompatRef.value?.resetValidation();
+  editTemperatureCompatRef.value?.resetValidation();
   resetModelAllowlistState(editModelAllowlistState);
   editCodexManifestConfig.value = createCodexManifestDefaults();
   editCodexManifestAccountNames.value = {};
@@ -6805,8 +6830,8 @@ const handleUpdateGroup = async () => {
   }
   if (
     editForm.platform === "anthropic" &&
-    editThinkingCompatRef.value &&
-    !editThinkingCompatRef.value.validate()
+    ((editThinkingCompatRef.value && !editThinkingCompatRef.value.validate()) ||
+      (editTemperatureCompatRef.value && !editTemperatureCompatRef.value.validate()))
   ) {
     return;
   }
@@ -6876,6 +6901,7 @@ const handleUpdateGroup = async () => {
         editModelRoutingRules.value,
       ),
       anthropic_thinking_compat: editForm.platform === "anthropic" ? editThinkingCompat.value : thinkingCompatDefaults(),
+      anthropic_temperature_compat: editForm.platform === "anthropic" ? editTemperatureCompat.value : temperatureCompatDefaults(),
       model_allowlist: buildModelAllowlistConfig(editModelAllowlistState),
       // 非 openai 平台提交关闭状态，与后端归一化一致
       codex_models_manifest_config:
@@ -7326,7 +7352,9 @@ watch(
     createForm.allow_image_generation = defaultAllowImageGenerationForPlatform(newVal);
     resetDisabledBatchImagePricing(createForm);
     createThinkingCompat.value = thinkingCompatDefaults();
+    createTemperatureCompat.value = temperatureCompatDefaults();
     createThinkingCompatRef.value?.resetValidation();
+    createTemperatureCompatRef.value?.resetValidation();
     resetModelAllowlistState(createModelAllowlistState);
     loadModelAllowlistCandidates("create", 0, newVal);
   },
@@ -7351,8 +7379,10 @@ watch(
   (newVal) => {
     if (newVal !== "anthropic") {
       editThinkingCompat.value = thinkingCompatDefaults();
+      editTemperatureCompat.value = temperatureCompatDefaults();
     }
     editThinkingCompatRef.value?.resetValidation();
+    editTemperatureCompatRef.value?.resetValidation();
     if (!["anthropic", "antigravity"].includes(newVal)) {
       editForm.fallback_group_id_on_invalid_request = null;
     }

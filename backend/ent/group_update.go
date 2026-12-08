@@ -1224,6 +1224,20 @@ func (_u *GroupUpdate) SetNillableModelAllowlist(v *domain.GroupModelAllowlist) 
 	return _u
 }
 
+// SetAnthropicTemperatureCompat sets the "anthropic_temperature_compat" field.
+func (_u *GroupUpdate) SetAnthropicTemperatureCompat(v domain.GroupAnthropicTemperatureCompat) *GroupUpdate {
+	_u.mutation.SetAnthropicTemperatureCompat(v)
+	return _u
+}
+
+// SetNillableAnthropicTemperatureCompat sets the "anthropic_temperature_compat" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableAnthropicTemperatureCompat(v *domain.GroupAnthropicTemperatureCompat) *GroupUpdate {
+	if v != nil {
+		_u.SetAnthropicTemperatureCompat(*v)
+	}
+	return _u
+}
+
 // SetAnthropicThinkingCompat sets the "anthropic_thinking_compat" field.
 func (_u *GroupUpdate) SetAnthropicThinkingCompat(v domain.GroupAnthropicThinkingCompat) *GroupUpdate {
 	_u.mutation.SetAnthropicThinkingCompat(v)
@@ -2072,6 +2086,9 @@ func (_u *GroupUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.ModelAllowlist(); ok {
 		_spec.SetField(group.FieldModelAllowlist, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AnthropicTemperatureCompat(); ok {
+		_spec.SetField(group.FieldAnthropicTemperatureCompat, field.TypeJSON, value)
 	}
 	if value, ok := _u.mutation.AnthropicThinkingCompat(); ok {
 		_spec.SetField(group.FieldAnthropicThinkingCompat, field.TypeJSON, value)
@@ -3615,6 +3632,20 @@ func (_u *GroupUpdateOne) SetNillableModelAllowlist(v *domain.GroupModelAllowlis
 	return _u
 }
 
+// SetAnthropicTemperatureCompat sets the "anthropic_temperature_compat" field.
+func (_u *GroupUpdateOne) SetAnthropicTemperatureCompat(v domain.GroupAnthropicTemperatureCompat) *GroupUpdateOne {
+	_u.mutation.SetAnthropicTemperatureCompat(v)
+	return _u
+}
+
+// SetNillableAnthropicTemperatureCompat sets the "anthropic_temperature_compat" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableAnthropicTemperatureCompat(v *domain.GroupAnthropicTemperatureCompat) *GroupUpdateOne {
+	if v != nil {
+		_u.SetAnthropicTemperatureCompat(*v)
+	}
+	return _u
+}
+
 // SetAnthropicThinkingCompat sets the "anthropic_thinking_compat" field.
 func (_u *GroupUpdateOne) SetAnthropicThinkingCompat(v domain.GroupAnthropicThinkingCompat) *GroupUpdateOne {
 	_u.mutation.SetAnthropicThinkingCompat(v)
@@ -4493,6 +4524,9 @@ func (_u *GroupUpdateOne) sqlSave(ctx context.Context) (_node *Group, err error)
 	}
 	if value, ok := _u.mutation.ModelAllowlist(); ok {
 		_spec.SetField(group.FieldModelAllowlist, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AnthropicTemperatureCompat(); ok {
+		_spec.SetField(group.FieldAnthropicTemperatureCompat, field.TypeJSON, value)
 	}
 	if value, ok := _u.mutation.AnthropicThinkingCompat(); ok {
 		_spec.SetField(group.FieldAnthropicThinkingCompat, field.TypeJSON, value)

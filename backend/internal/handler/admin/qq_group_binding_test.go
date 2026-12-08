@@ -142,7 +142,9 @@ func TestQQGroupBindingHandler(t *testing.T) {
 		{`{"qq_email":"user2@qq.com","group_id":"wrong","member_id":"00098"}`, 403},
 		{`{"qq_email":"user2@qq.com","group_id":"00123"}`, 400},
 		{`{"qq_email":"user2@qq.com","group_id":123,"member_id":"00098"}`, 400},
-		{`{"qq_email":"user2@example.test","group_id":"00123","member_id":"00098"}`, 400},
+		{`{"qq_email":"user2@example.test","group_id":"00123","member_id":"00098"}`, 200},
+		{`{"qq_email":" User2@GMAIL.COM ","group_id":"00123","member_id":"00098"}`, 200},
+		{`{"qq_email":"not-an-email","group_id":"00123","member_id":"00098"}`, 400},
 	} {
 		t.Run(tc.body, func(t *testing.T) {
 			repo := &qqBindingUsers{}

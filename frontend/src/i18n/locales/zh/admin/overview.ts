@@ -1270,6 +1270,13 @@ export default {
         bufferRangeError: '安全缓冲应在 0 到 99.99 之间',
         sumTooHigh: '最低毛利率与安全缓冲之和必须小于 100%，否则将排除全部账号'
       },
+      temperatureCompat: {
+        title: 'Temperature 兼容',
+        hint: '开启后，将请求中已有的数字 temperature 替换为指定值，再进行模型校验；未传入时保持默认。',
+        value: '替换值',
+        valueHint: '范围 0–1。Sonnet 5.5 请设为 1；其他值仍须符合模型要求。此设置独立于思考参数转换。',
+        invalidValue: '请输入 0 到 1 之间的数字',
+      },
       thinkingCompat: {
         title: '旧版思考参数转换',
         hint: '将旧版 enabled 转为 adaptive；Sonnet 5.5 的 disabled 转为 between_tools，并移除旧的思考预算。',

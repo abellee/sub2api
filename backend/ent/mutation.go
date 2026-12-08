@@ -22267,6 +22267,7 @@ type GroupMutation struct {
 	default_mapped_model                    *string
 	messages_dispatch_model_config          *domain.OpenAIMessagesDispatchModelConfig
 	model_allowlist                         *domain.GroupModelAllowlist
+	anthropic_temperature_compat            *domain.GroupAnthropicTemperatureCompat
 	anthropic_thinking_compat               *domain.GroupAnthropicThinkingCompat
 	codex_models_manifest_config            *domain.GroupCodexModelsManifestConfig
 	rpm_limit                               *int
@@ -25698,6 +25699,42 @@ func (m *GroupMutation) ResetModelAllowlist() {
 	m.model_allowlist = nil
 }
 
+// SetAnthropicTemperatureCompat sets the "anthropic_temperature_compat" field.
+func (m *GroupMutation) SetAnthropicTemperatureCompat(datc domain.GroupAnthropicTemperatureCompat) {
+	m.anthropic_temperature_compat = &datc
+}
+
+// AnthropicTemperatureCompat returns the value of the "anthropic_temperature_compat" field in the mutation.
+func (m *GroupMutation) AnthropicTemperatureCompat() (r domain.GroupAnthropicTemperatureCompat, exists bool) {
+	v := m.anthropic_temperature_compat
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAnthropicTemperatureCompat returns the old "anthropic_temperature_compat" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldAnthropicTemperatureCompat(ctx context.Context) (v domain.GroupAnthropicTemperatureCompat, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAnthropicTemperatureCompat is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAnthropicTemperatureCompat requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAnthropicTemperatureCompat: %w", err)
+	}
+	return oldValue.AnthropicTemperatureCompat, nil
+}
+
+// ResetAnthropicTemperatureCompat resets all changes to the "anthropic_temperature_compat" field.
+func (m *GroupMutation) ResetAnthropicTemperatureCompat() {
+	m.anthropic_temperature_compat = nil
+}
+
 // SetAnthropicThinkingCompat sets the "anthropic_thinking_compat" field.
 func (m *GroupMutation) SetAnthropicThinkingCompat(datc domain.GroupAnthropicThinkingCompat) {
 	m.anthropic_thinking_compat = &datc
@@ -26455,7 +26492,7 @@ func (m *GroupMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *GroupMutation) Fields() []string {
-	fields := make([]string, 0, 77)
+	fields := make([]string, 0, 78)
 	if m.created_at != nil {
 		fields = append(fields, group.FieldCreatedAt)
 	}
@@ -26660,6 +26697,9 @@ func (m *GroupMutation) Fields() []string {
 	if m.model_allowlist != nil {
 		fields = append(fields, group.FieldModelAllowlist)
 	}
+	if m.anthropic_temperature_compat != nil {
+		fields = append(fields, group.FieldAnthropicTemperatureCompat)
+	}
 	if m.anthropic_thinking_compat != nil {
 		fields = append(fields, group.FieldAnthropicThinkingCompat)
 	}
@@ -26831,6 +26871,8 @@ func (m *GroupMutation) Field(name string) (ent.Value, bool) {
 		return m.MessagesDispatchModelConfig()
 	case group.FieldModelAllowlist:
 		return m.ModelAllowlist()
+	case group.FieldAnthropicTemperatureCompat:
+		return m.AnthropicTemperatureCompat()
 	case group.FieldAnthropicThinkingCompat:
 		return m.AnthropicThinkingCompat()
 	case group.FieldCodexModelsManifestConfig:
@@ -26994,6 +27036,8 @@ func (m *GroupMutation) OldField(ctx context.Context, name string) (ent.Value, e
 		return m.OldMessagesDispatchModelConfig(ctx)
 	case group.FieldModelAllowlist:
 		return m.OldModelAllowlist(ctx)
+	case group.FieldAnthropicTemperatureCompat:
+		return m.OldAnthropicTemperatureCompat(ctx)
 	case group.FieldAnthropicThinkingCompat:
 		return m.OldAnthropicThinkingCompat(ctx)
 	case group.FieldCodexModelsManifestConfig:
@@ -27496,6 +27540,13 @@ func (m *GroupMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetModelAllowlist(v)
+		return nil
+	case group.FieldAnthropicTemperatureCompat:
+		v, ok := value.(domain.GroupAnthropicTemperatureCompat)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAnthropicTemperatureCompat(v)
 		return nil
 	case group.FieldAnthropicThinkingCompat:
 		v, ok := value.(domain.GroupAnthropicThinkingCompat)
@@ -28286,6 +28337,9 @@ func (m *GroupMutation) ResetField(name string) error {
 		return nil
 	case group.FieldModelAllowlist:
 		m.ResetModelAllowlist()
+		return nil
+	case group.FieldAnthropicTemperatureCompat:
+		m.ResetAnthropicTemperatureCompat()
 		return nil
 	case group.FieldAnthropicThinkingCompat:
 		m.ResetAnthropicThinkingCompat()

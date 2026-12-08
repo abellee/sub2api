@@ -49,6 +49,8 @@ func (s *GatewayService) forwardResponsesWithGameplayObservation(
 		body = normalizedBody
 	}
 
+	body = applyGroupAnthropicTemperatureCompat(c, body)
+
 	// 1. Lower Codex client-side tools to function tools understood by Anthropic.
 	adaptedBody, clientToolMapping, err := adaptResponsesClientToolsForAnthropic(body)
 	if err != nil {

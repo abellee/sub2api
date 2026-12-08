@@ -39,6 +39,8 @@ func (s *GatewayService) forwardChatCompletionsWithGameplayObservation(
 		return nil, err
 	}
 
+	body = applyGroupAnthropicTemperatureCompat(c, body)
+
 	// 1. Parse Chat Completions request
 	var ccReq apicompat.ChatCompletionsRequest
 	if err := json.Unmarshal(body, &ccReq); err != nil {

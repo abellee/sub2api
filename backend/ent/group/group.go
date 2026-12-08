@@ -152,6 +152,8 @@ const (
 	FieldMessagesDispatchModelConfig = "messages_dispatch_model_config"
 	// FieldModelAllowlist holds the string denoting the model_allowlist field in the database.
 	FieldModelAllowlist = "model_allowlist"
+	// FieldAnthropicTemperatureCompat holds the string denoting the anthropic_temperature_compat field in the database.
+	FieldAnthropicTemperatureCompat = "anthropic_temperature_compat"
 	// FieldAnthropicThinkingCompat holds the string denoting the anthropic_thinking_compat field in the database.
 	FieldAnthropicThinkingCompat = "anthropic_thinking_compat"
 	// FieldCodexModelsManifestConfig holds the string denoting the codex_models_manifest_config field in the database.
@@ -313,6 +315,7 @@ var Columns = []string{
 	FieldDefaultMappedModel,
 	FieldMessagesDispatchModelConfig,
 	FieldModelAllowlist,
+	FieldAnthropicTemperatureCompat,
 	FieldAnthropicThinkingCompat,
 	FieldCodexModelsManifestConfig,
 	FieldRpmLimit,
@@ -469,6 +472,8 @@ var (
 	DefaultMessagesDispatchModelConfig domain.OpenAIMessagesDispatchModelConfig
 	// DefaultModelAllowlist holds the default value on creation for the "model_allowlist" field.
 	DefaultModelAllowlist domain.GroupModelAllowlist
+	// DefaultAnthropicTemperatureCompat holds the default value on creation for the "anthropic_temperature_compat" field.
+	DefaultAnthropicTemperatureCompat domain.GroupAnthropicTemperatureCompat
 	// DefaultAnthropicThinkingCompat holds the default value on creation for the "anthropic_thinking_compat" field.
 	DefaultAnthropicThinkingCompat domain.GroupAnthropicThinkingCompat
 	// DefaultCodexModelsManifestConfig holds the default value on creation for the "codex_models_manifest_config" field.

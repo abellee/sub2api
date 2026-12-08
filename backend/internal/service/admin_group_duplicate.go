@@ -163,6 +163,7 @@ func cloneGroupForDuplicate(source *Group, operationID string) *Group {
 			Enabled: source.ModelAllowlist.Enabled,
 			Models:  append([]string(nil), source.ModelAllowlist.Models...),
 		},
+		AnthropicTemperatureCompat: source.AnthropicTemperatureCompat,
 		AnthropicThinkingCompat: GroupAnthropicThinkingCompat{
 			Enabled:   source.AnthropicThinkingCompat.Enabled,
 			AllModels: source.AnthropicThinkingCompat.AllModels,

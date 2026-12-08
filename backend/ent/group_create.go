@@ -926,6 +926,20 @@ func (_c *GroupCreate) SetNillableModelAllowlist(v *domain.GroupModelAllowlist) 
 	return _c
 }
 
+// SetAnthropicTemperatureCompat sets the "anthropic_temperature_compat" field.
+func (_c *GroupCreate) SetAnthropicTemperatureCompat(v domain.GroupAnthropicTemperatureCompat) *GroupCreate {
+	_c.mutation.SetAnthropicTemperatureCompat(v)
+	return _c
+}
+
+// SetNillableAnthropicTemperatureCompat sets the "anthropic_temperature_compat" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableAnthropicTemperatureCompat(v *domain.GroupAnthropicTemperatureCompat) *GroupCreate {
+	if v != nil {
+		_c.SetAnthropicTemperatureCompat(*v)
+	}
+	return _c
+}
+
 // SetAnthropicThinkingCompat sets the "anthropic_thinking_compat" field.
 func (_c *GroupCreate) SetAnthropicThinkingCompat(v domain.GroupAnthropicThinkingCompat) *GroupCreate {
 	_c.mutation.SetAnthropicThinkingCompat(v)
@@ -1357,6 +1371,10 @@ func (_c *GroupCreate) defaults() error {
 		v := group.DefaultModelAllowlist
 		_c.mutation.SetModelAllowlist(v)
 	}
+	if _, ok := _c.mutation.AnthropicTemperatureCompat(); !ok {
+		v := group.DefaultAnthropicTemperatureCompat
+		_c.mutation.SetAnthropicTemperatureCompat(v)
+	}
 	if _, ok := _c.mutation.AnthropicThinkingCompat(); !ok {
 		v := group.DefaultAnthropicThinkingCompat
 		_c.mutation.SetAnthropicThinkingCompat(v)
@@ -1600,6 +1618,9 @@ func (_c *GroupCreate) check() error {
 	}
 	if _, ok := _c.mutation.ModelAllowlist(); !ok {
 		return &ValidationError{Name: "model_allowlist", err: errors.New(`ent: missing required field "Group.model_allowlist"`)}
+	}
+	if _, ok := _c.mutation.AnthropicTemperatureCompat(); !ok {
+		return &ValidationError{Name: "anthropic_temperature_compat", err: errors.New(`ent: missing required field "Group.anthropic_temperature_compat"`)}
 	}
 	if _, ok := _c.mutation.AnthropicThinkingCompat(); !ok {
 		return &ValidationError{Name: "anthropic_thinking_compat", err: errors.New(`ent: missing required field "Group.anthropic_thinking_compat"`)}
@@ -1936,6 +1957,10 @@ func (_c *GroupCreate) createSpec() (*Group, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.ModelAllowlist(); ok {
 		_spec.SetField(group.FieldModelAllowlist, field.TypeJSON, value)
 		_node.ModelAllowlist = value
+	}
+	if value, ok := _c.mutation.AnthropicTemperatureCompat(); ok {
+		_spec.SetField(group.FieldAnthropicTemperatureCompat, field.TypeJSON, value)
+		_node.AnthropicTemperatureCompat = value
 	}
 	if value, ok := _c.mutation.AnthropicThinkingCompat(); ok {
 		_spec.SetField(group.FieldAnthropicThinkingCompat, field.TypeJSON, value)
@@ -3194,6 +3219,18 @@ func (u *GroupUpsert) SetModelAllowlist(v domain.GroupModelAllowlist) *GroupUpse
 // UpdateModelAllowlist sets the "model_allowlist" field to the value that was provided on create.
 func (u *GroupUpsert) UpdateModelAllowlist() *GroupUpsert {
 	u.SetExcluded(group.FieldModelAllowlist)
+	return u
+}
+
+// SetAnthropicTemperatureCompat sets the "anthropic_temperature_compat" field.
+func (u *GroupUpsert) SetAnthropicTemperatureCompat(v domain.GroupAnthropicTemperatureCompat) *GroupUpsert {
+	u.Set(group.FieldAnthropicTemperatureCompat, v)
+	return u
+}
+
+// UpdateAnthropicTemperatureCompat sets the "anthropic_temperature_compat" field to the value that was provided on create.
+func (u *GroupUpsert) UpdateAnthropicTemperatureCompat() *GroupUpsert {
+	u.SetExcluded(group.FieldAnthropicTemperatureCompat)
 	return u
 }
 
@@ -4614,6 +4651,20 @@ func (u *GroupUpsertOne) SetModelAllowlist(v domain.GroupModelAllowlist) *GroupU
 func (u *GroupUpsertOne) UpdateModelAllowlist() *GroupUpsertOne {
 	return u.Update(func(s *GroupUpsert) {
 		s.UpdateModelAllowlist()
+	})
+}
+
+// SetAnthropicTemperatureCompat sets the "anthropic_temperature_compat" field.
+func (u *GroupUpsertOne) SetAnthropicTemperatureCompat(v domain.GroupAnthropicTemperatureCompat) *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetAnthropicTemperatureCompat(v)
+	})
+}
+
+// UpdateAnthropicTemperatureCompat sets the "anthropic_temperature_compat" field to the value that was provided on create.
+func (u *GroupUpsertOne) UpdateAnthropicTemperatureCompat() *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateAnthropicTemperatureCompat()
 	})
 }
 
@@ -6221,6 +6272,20 @@ func (u *GroupUpsertBulk) SetModelAllowlist(v domain.GroupModelAllowlist) *Group
 func (u *GroupUpsertBulk) UpdateModelAllowlist() *GroupUpsertBulk {
 	return u.Update(func(s *GroupUpsert) {
 		s.UpdateModelAllowlist()
+	})
+}
+
+// SetAnthropicTemperatureCompat sets the "anthropic_temperature_compat" field.
+func (u *GroupUpsertBulk) SetAnthropicTemperatureCompat(v domain.GroupAnthropicTemperatureCompat) *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetAnthropicTemperatureCompat(v)
+	})
+}
+
+// UpdateAnthropicTemperatureCompat sets the "anthropic_temperature_compat" field to the value that was provided on create.
+func (u *GroupUpsertBulk) UpdateAnthropicTemperatureCompat() *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateAnthropicTemperatureCompat()
 	})
 }
 

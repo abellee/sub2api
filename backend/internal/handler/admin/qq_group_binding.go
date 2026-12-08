@@ -41,7 +41,7 @@ type BindQQGroupRequest struct {
 func (h *UserHandler) BindQQGroup(c *gin.Context) {
 	var req BindQQGroupRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		response.BadRequest(c, "请提供 QQ 邮箱、群标识和成员标识")
+		response.BadRequest(c, "请提供邮箱、群标识和成员标识")
 		return
 	}
 	user, err := h.userService.BindQQGroup(service.WithGameplayActor(c.Request.Context(), getAdminIDFromContext(c)), req.QQEmail, req.GroupID, req.MemberID, req.QQNickname)

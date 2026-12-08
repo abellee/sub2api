@@ -296,6 +296,9 @@ func (Group) Fields() []ent.Field {
 			Default(domain.GroupModelAllowlist{}).
 			SchemaType(map[string]string{dialect.Postgres: "jsonb"}).
 			Comment("分组模型白名单：同时约束模型列表接口与请求准入"),
+		field.JSON("anthropic_temperature_compat", domain.GroupAnthropicTemperatureCompat{}).
+			Default(domain.GroupAnthropicTemperatureCompat{Temperature: 1}).
+			SchemaType(map[string]string{dialect.Postgres: "jsonb"}),
 		field.JSON("anthropic_thinking_compat", domain.GroupAnthropicThinkingCompat{}).
 			Default(domain.GroupAnthropicThinkingCompat{}).
 			SchemaType(map[string]string{dialect.Postgres: "jsonb"}),

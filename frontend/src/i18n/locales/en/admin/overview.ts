@@ -1273,6 +1273,13 @@ export default {
         bufferRangeError: 'Safety buffer must be between 0 and 99.99',
         sumTooHigh: 'Min gross margin plus safety buffer must be less than 100%, otherwise every account would be excluded'
       },
+      temperatureCompat: {
+        title: 'Temperature compatibility',
+        hint: 'Replace an explicit numeric temperature before model validation. Omitted temperatures keep the upstream default.',
+        value: 'Replacement value',
+        valueHint: 'Range: 0–1. Use 1 for Sonnet 5.5; other values must meet model requirements. Independent of thinking conversion.',
+        invalidValue: 'Enter a number between 0 and 1',
+      },
       thinkingCompat: {
         title: 'Legacy thinking conversion',
         hint: 'Convert enabled to adaptive, and Sonnet 5.5 disabled to between_tools, removing the legacy thinking budget.',

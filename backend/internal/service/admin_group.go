@@ -585,7 +585,12 @@ func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupIn
 	if err != nil {
 		return nil, err
 	}
+	temperatureCompat, err := normalizeGroupAnthropicTemperatureCompat(platform, input.AnthropicTemperatureCompat)
+	if err != nil {
+		return nil, err
+	}
 	group := &Group{
+		AnthropicTemperatureCompat:      temperatureCompat,
 		AnthropicThinkingCompat:         thinkingCompat,
 		Name:                            input.Name,
 		Description:                     input.Description,
@@ -1098,6 +1103,15 @@ func (s *adminServiceImpl) UpdateGroup(ctx context.Context, id int64, input *Upd
 		return nil, err
 	}
 	group.AnthropicThinkingCompat = thinkingCompat
+	temperatureCompat := group.AnthropicTemperatureCompat
+	if input.AnthropicTemperatureCompat != nil {
+		temperatureCompat = *input.AnthropicTemperatureCompat
+	}
+	temperatureCompat, err = normalizeGroupAnthropicTemperatureCompat(group.Platform, temperatureCompat)
+	if err != nil {
+		return nil, err
+	}
+	group.AnthropicTemperatureCompat = temperatureCompat
 	if input.CodexModelsManifestConfig != nil {
 		group.CodexModelsManifestConfig = *input.CodexModelsManifestConfig
 	}

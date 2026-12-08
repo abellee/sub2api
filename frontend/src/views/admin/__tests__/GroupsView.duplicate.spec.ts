@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AdminGroup } from '@/types'
 import GroupsView from '@/views/admin/GroupsView.vue'
 import AnthropicThinkingCompatField from '@/components/admin/group/AnthropicThinkingCompatField.vue'
+import AnthropicTemperatureCompatField from '@/components/admin/group/AnthropicTemperatureCompatField.vue'
 import GroupTagsModal from '@/components/admin/group/GroupTagsModal.vue'
 import { adminAPI } from '@/api/admin'
 
@@ -426,6 +427,55 @@ describe('GroupsView duplicate action', () => {
     expect(wrapper.find('[data-testid="group-composite-routes"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="group-rate-multipliers"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="group-rpm-overrides"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('loads and saves temperature compatibility independently of thinking conversion', async () => {
+    const config = { enabled: true, temperature: 1 }
+    const group: AdminGroup = { ...sourceGroup, platform: 'anthropic', anthropic_temperature_compat: config }
+    listGroups.mockResolvedValue({ items: [group], total: 1, page: 1, page_size: 20, pages: 1 })
+    updateGroup.mockResolvedValue(group)
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.findAll('button').find(button => button.text() === 'common.edit')!.trigger('click')
+    await flushPromises()
+    const field = wrapper.findComponent(AnthropicTemperatureCompatField)
+    expect(field.props('modelValue')).toEqual(config)
+    await field.get('input').setValue('0')
+    await wrapper.get('#edit-group-form').trigger('submit')
+    await flushPromises()
+    expect(updateGroup).toHaveBeenCalledWith(42, expect.objectContaining({
+      anthropic_temperature_compat: { enabled: true, temperature: 0 },
+      anthropic_thinking_compat: { enabled: false, all_models: true, models: [] },
+    }))
+    expect(config.temperature).toBe(1)
+    await wrapper.findAll('button').find(button => button.text() === 'common.edit')!.trigger('click')
+    await flushPromises()
+    await wrapper.findComponent(AnthropicTemperatureCompatField).get('button[role=switch]').trigger('click')
+    await wrapper.get('#edit-group-form').trigger('submit')
+    await flushPromises()
+    expect(updateGroup).toHaveBeenLastCalledWith(42, expect.objectContaining({ anthropic_temperature_compat: { enabled: false, temperature: 1 } }))
+    wrapper.unmount()
+  })
+
+  it('validates temperature before creating an Anthropic group', async () => {
+    vi.mocked(adminAPI.groups.create).mockResolvedValue({ ...sourceGroup, platform: 'anthropic' })
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.findAll('button').find(button => button.text() === 'admin.groups.createGroup')!.trigger('click')
+    await flushPromises()
+    const field = wrapper.findComponent(AnthropicTemperatureCompatField)
+    expect(field.props('modelValue')).toEqual({ enabled: false, temperature: 1 })
+    await field.get('button[role=switch]').trigger('click')
+    await wrapper.get('#create-group-form input[data-tour="group-form-name"]').setValue('Temperature group')
+    await field.get('input').setValue('')
+    await wrapper.get('#create-group-form').trigger('submit')
+    await flushPromises()
+    expect(adminAPI.groups.create).not.toHaveBeenCalled()
+    await field.get('input').setValue('1')
+    await wrapper.get('#create-group-form').trigger('submit')
+    await flushPromises()
+    expect(adminAPI.groups.create).toHaveBeenCalledWith(expect.objectContaining({ anthropic_temperature_compat: { enabled: true, temperature: 1 } }))
     wrapper.unmount()
   })
 

@@ -694,10 +694,16 @@ export interface AdminGroup extends Group {
   messages_dispatch_model_config?: OpenAIMessagesDispatchModelConfig
   model_allowlist?: ModelAllowlist
   anthropic_thinking_compat?: AnthropicThinkingCompat
+  anthropic_temperature_compat?: AnthropicTemperatureCompat
   codex_models_manifest_config?: CodexModelsManifestConfig
 
   // 分组排序
   sort_order: number
+}
+
+export interface AnthropicTemperatureCompat {
+  enabled: boolean
+  temperature: number
 }
 
 export interface AnthropicThinkingCompat {
@@ -897,6 +903,7 @@ export interface CreateGroupRequest {
   supported_model_scopes?: string[]
   model_allowlist?: ModelAllowlist
   anthropic_thinking_compat?: AnthropicThinkingCompat
+  anthropic_temperature_compat?: AnthropicTemperatureCompat
   codex_models_manifest_config?: CodexModelsManifestConfig
   allow_messages_dispatch?: boolean
   allow_live?: boolean
@@ -974,6 +981,7 @@ export interface UpdateGroupRequest {
   supported_model_scopes?: string[]
   model_allowlist?: ModelAllowlist
   anthropic_thinking_compat?: AnthropicThinkingCompat
+  anthropic_temperature_compat?: AnthropicTemperatureCompat
   codex_models_manifest_config?: CodexModelsManifestConfig
   allow_messages_dispatch?: boolean
   allow_live?: boolean
