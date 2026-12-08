@@ -12,6 +12,8 @@ const queue = ref<ItemEffectReceipt[]>([])
 const current = ref<{ receipt: ItemEffectReceipt; origin?: AnimationPoint } | null>(null)
 const visible = ref(!document.hidden)
 const acknowledged = new Set<string>()
+const maxAnimationAge = 10_000
+let visibleSince = Date.now()
 let generation = 0, pending = false
 let timer: ReturnType<typeof setInterval> | undefined
 const storageKey = () => `item_effect_animation_${auth.user?.id}`
@@ -23,14 +25,18 @@ function acknowledge(receipt: ItemEffectReceipt) {
   try { localStorage.setItem(storageKey(), JSON.stringify([...new Set([...seen(), receipt.id])].slice(-2000))) } catch { /* Session dedup still applies. */ }
 }
 function enqueue(receipt: ItemEffectReceipt) {
-  if (!receipt || receipt.user_id !== auth.user?.id || typeof receipt.id !== 'string' || !receipt.id || !Number.isSafeInteger(receipt.item_id) || receipt.item_id <= 0 || (receipt.target !== 'none' && !receipt.animation_asset) || !itemAnimationTargets.includes(receipt.target) || !Number.isFinite(Date.parse(receipt.completed_at)) || Date.now() - Date.parse(receipt.completed_at) > 900_000) return
+  if (!receipt || receipt.user_id !== auth.user?.id || typeof receipt.id !== 'string' || !receipt.id || !Number.isSafeInteger(receipt.item_id) || receipt.item_id <= 0 || (receipt.target !== 'none' && !receipt.animation_asset) || !itemAnimationTargets.includes(receipt.target)) return
+  const completedAt = Date.parse(receipt.completed_at)
+  if (document.hidden || !Number.isFinite(completedAt) || completedAt < visibleSince || Date.now() - completedAt > maxAnimationAge) return
   if (acknowledged.has(receipt.id) || seen().includes(receipt.id) || current.value?.receipt.id === receipt.id || queue.value.some(item => item.id === receipt.id)) return
   if (receipt.target === 'none') {
     acknowledge(receipt)
     arrived()
     return
   }
-  queue.value.push(receipt)
+  // Animations are transient: keep only the latest waiting effect, never a backlog.
+  queue.value.forEach(acknowledge)
+  queue.value = [receipt]
 }
 async function poll() {
   if (pending || !auth.user || document.hidden) return
@@ -40,7 +46,7 @@ async function poll() {
   finally { if (version === generation) pending = false }
 }
 watch(() => auth.user?.id, () => {
-  generation++; pending = false; queue.value = []; current.value = null; acknowledged.clear()
+  generation++; pending = false; visibleSince = Date.now(); queue.value = []; current.value = null; acknowledged.clear()
   if (auth.user) void poll()
 }, { immediate: true })
 watch([() => queue.value.length, visible, () => current.value?.receipt.id], () => {
@@ -48,6 +54,7 @@ watch([() => queue.value.length, visible, () => current.value?.receipt.id], () =
   const receipt = queue.value.shift()!
   // A socket replay or refresh never replays an animation already started in this browser.
   acknowledge(receipt)
+  if (Date.now() - Date.parse(receipt.completed_at) > maxAnimationAge) return
   if (receipt.target !== 'bottom_right') window.dispatchEvent(new Event(CLOSE_USER_ITEMS_EVENT))
   current.value = { receipt, origin: takeItemAnimationOrigin(receipt.user_id, receipt.item_id) }
 })
@@ -57,7 +64,13 @@ function arrived() {
   void refreshUserPoints(true)
 }
 function receive(event: Event) { enqueue((event as CustomEvent<ItemEffectReceipt>).detail) }
-function resume() { visible.value = !document.hidden; if (visible.value) void poll() }
+function resume() {
+  const wasVisible = visible.value
+  visible.value = !document.hidden
+  if (!visible.value) { queue.value = []; current.value = null; return }
+  if (!wasVisible) visibleSince = Date.now()
+  void poll()
+}
 onMounted(() => {
   window.addEventListener(ITEM_EFFECT_COMPLETED_EVENT, receive)
   window.addEventListener('focus', resume)
