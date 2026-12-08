@@ -49,6 +49,13 @@ func RegisterAdminRoutes(
 			admin.GET("/inflation-monitor/status", h.InflationMonitor.Statuses)
 			admin.POST("/inflation-monitor/:id/run", h.InflationMonitor.RunNow)
 		}
+		// 三网优化
+		if h.Admin.ThreeNetworkOptimization != nil {
+			threeNetwork := admin.Group("/three-network-optimization")
+			threeNetwork.GET("", h.Admin.ThreeNetworkOptimization.Status)
+			threeNetwork.PUT("/settings", h.Admin.ThreeNetworkOptimization.SaveSettings)
+		}
+
 		// 仪表盘
 		registerDashboardRoutes(admin, h)
 

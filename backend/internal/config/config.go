@@ -114,8 +114,16 @@ type Config struct {
 	IQDetect                IQDetectConfig                `mapstructure:"iq_detect"`
 	Lotteryd                LotterydConfig                `mapstructure:"lotteryd"`
 
+	ThreeNetworkOptimization ThreeNetworkOptimizationConfig `mapstructure:"three_network_optimization"`
+
 	// Enforce only API-key spending windows in simple mode.
 	SimpleModeKeyRateLimitEnabled bool `mapstructure:"simple_mode_key_rate_limit_enabled" yaml:"simple_mode_key_rate_limit_enabled"`
+}
+
+type ThreeNetworkOptimizationConfig struct {
+	CloudflareAPIToken     string `mapstructure:"cloudflare_api_token"`
+	CloudflareAPITokenFile string `mapstructure:"cloudflare_api_token_file"`
+	DirectIP               string `mapstructure:"direct_ip"`
 }
 
 type AppCatalogConfig struct {
@@ -2464,6 +2472,9 @@ func setDefaults() {
 	viper.SetDefault("image_storage.access_key_id", "")
 	viper.SetDefault("image_storage.secret_access_key", "")
 	viper.SetDefault("image_storage.public_base_url", "")
+	viper.SetDefault("three_network_optimization.cloudflare_api_token", "")
+	viper.SetDefault("three_network_optimization.cloudflare_api_token_file", "")
+	viper.SetDefault("three_network_optimization.direct_ip", "")
 
 	// Ops (vNext)
 	viper.SetDefault("ops.enabled", true)

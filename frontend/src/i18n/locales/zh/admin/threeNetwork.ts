@@ -1,0 +1,33 @@
+export default {
+  threeNetwork: {
+    title: '三网优化',
+    description: '查看搬瓦工流量，自动切换三网优化与主站直连。',
+    settingsTitle: '三网优化设置',
+    apiKey: '搬瓦工 API Key',
+    keyConfigured: '已配置，留空保留原密钥',
+    configureKey: '请点击右上角设置，填写搬瓦工 API Key。',
+    configureDNS: '域名切换尚未配置，请在服务器配置 Cloudflare 凭据及主站直连地址。',
+    currentRoute: '当前线路',
+    optimized: '搬瓦工 · 三网优化',
+    direct: '主站直连',
+    unknown: '尚未确认',
+    total: '每月额度',
+    used: '已用流量',
+    remaining: '剩余流量',
+    nextReset: '下次重置时间',
+    threshold: '直连切换阈值',
+    thresholdHint: '剩余流量低于此值时，域名自动切到主站直连，并保持到流量重置。',
+    interval: '查询间隔（分钟）',
+    minutes: '{count} 分钟',
+    lastChecked: '上次成功查询',
+    nextCheck: '下次查询',
+    waitingReset: '正在等待流量重置，每半小时检查一次；确认下次重置时间已更新后切回搬瓦工。',
+    resetRule: '到重置时间后立即检查；下次重置时间未更新时，每半小时再查，更新后且剩余流量达到阈值才切回搬瓦工。',
+    dnsDelay: '流量按 GiB 显示。域名切换受 DNS 缓存影响，已有连接不会自动迁移。',
+    loadFailed: '加载三网优化失败。',
+    pollFailed: '状态更新失败，当前显示上次结果，稍后自动重试。',
+    saveFailed: '保存设置失败。',
+    saved: '设置已保存。',
+    retry: '重试'
+  }
+}

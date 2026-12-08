@@ -6,6 +6,13 @@
 #
 # Documentation / 文档: https://github.com/Wei-Shaw/sub2api
 
+# cn.dontblockme.men 的流量监测与自动直连切换，凭据路径按容器内部填写。
+# 管理员页面填写搬瓦工 API Key；Cloudflare 凭据仅由服务器提供。
+three_network_optimization:
+  direct_ip: ""
+  cloudflare_api_token: ""
+  cloudflare_api_token_file: ""
+
 # =============================================================================
 # Server Configuration
 # 服务器配置

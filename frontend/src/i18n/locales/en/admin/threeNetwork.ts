@@ -1,0 +1,33 @@
+export default {
+  threeNetwork: {
+    title: 'Three-network Optimization',
+    description: 'Monitor BandwagonHost traffic and switch automatically between the relay and the main server.',
+    settingsTitle: 'Three-network settings',
+    apiKey: 'BandwagonHost API Key',
+    keyConfigured: 'Configured; leave blank to keep the current key',
+    configureKey: 'Open settings at the top right and enter the BandwagonHost API Key.',
+    configureDNS: 'DNS switching is not configured. Set the Cloudflare credentials and the main server IP on the server.',
+    currentRoute: 'Current route',
+    optimized: 'BandwagonHost relay',
+    direct: 'Main server direct',
+    unknown: 'Not confirmed',
+    total: 'Monthly allowance',
+    used: 'Traffic used',
+    remaining: 'Traffic remaining',
+    nextReset: 'Next reset',
+    threshold: 'Direct switch threshold',
+    thresholdHint: 'Switch to the main server when remaining traffic falls below this value, and stay there until traffic resets.',
+    interval: 'Query interval (minutes)',
+    minutes: '{count} minutes',
+    lastChecked: 'Last successful query',
+    nextCheck: 'Next query',
+    waitingReset: 'Waiting for the traffic reset. Check every 30 minutes and return to the relay once the next reset time advances.',
+    resetRule: 'Check at the reset time. If the next reset time has not advanced, check every 30 minutes. Return to the relay once it advances and remaining traffic meets the threshold.',
+    dnsDelay: 'Traffic is shown in GiB. DNS caches delay route changes; existing connections do not migrate automatically.',
+    loadFailed: 'Failed to load network optimization.',
+    pollFailed: 'Status refresh failed. Showing the previous result; retrying automatically.',
+    saveFailed: 'Failed to save settings.',
+    saved: 'Settings saved.',
+    retry: 'Retry'
+  }
+}

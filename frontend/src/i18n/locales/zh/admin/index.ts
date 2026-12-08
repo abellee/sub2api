@@ -1,6 +1,7 @@
 import overview from './overview'
 import accountMatching from './accountMatching'
 import logCollection from './logCollection'
+import threeNetwork from './threeNetwork'
 import channels from './channels'
 import accounts from './accounts'
 import resources from './resources'
@@ -19,6 +20,7 @@ import menuManagement from './menuManagement'
 export default {
   ...accountMatching,
   ...logCollection,
+  ...threeNetwork,
   ...overview,
   ...channels,
   ...accounts,

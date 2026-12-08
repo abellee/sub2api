@@ -91,6 +91,7 @@ func providePluginHostInfo(buildInfo handler.BuildInfo) service.PluginHostInfo {
 }
 
 func provideCleanup(
+	threeNetworkOptimization *service.ThreeNetworkOptimizationService,
 	inflationMonitor *service.InflationMonitorService,
 	entClient *ent.Client,
 	rdb *redis.Client,
@@ -159,6 +160,7 @@ func provideCleanup(
 
 		// 应用层清理步骤可并行执行，基础设施资源（Redis/Ent）最后按顺序关闭。
 		parallelSteps := []cleanupStep{
+			{"ThreeNetworkOptimization", func() error { threeNetworkOptimization.Stop(); return nil }},
 			{"InflationMonitor", func() error { inflationMonitor.Stop(); return nil }},
 			{"ContentSafetyBilling", func() error {
 				if contentSafetyBilling != nil {

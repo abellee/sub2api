@@ -898,6 +898,18 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/admin/three-network-optimization',
+    name: 'AdminThreeNetworkOptimization',
+    component: () => import('@/views/admin/ThreeNetworkOptimizationView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: true,
+      title: 'Three-network Optimization',
+      titleKey: 'admin.threeNetwork.title',
+      descriptionKey: 'admin.threeNetwork.description'
+    }
+  },
+  {
     path: '/admin/content-safety-billing',
     name: 'AdminContentSafetyBilling',
     component: () => import('@/views/admin/ContentSafetyBillingView.vue'),

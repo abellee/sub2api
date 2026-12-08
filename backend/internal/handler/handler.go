@@ -8,6 +8,8 @@ import (
 
 // AdminHandlers contains all admin-related HTTP handlers
 type AdminHandlers struct {
+	ThreeNetworkOptimization *admin.ThreeNetworkOptimizationHandler
+
 	AccountMatching        *admin.AccountMatchingHandler
 	Dashboard              *admin.DashboardHandler
 	User                   *admin.UserHandler
