@@ -12,7 +12,7 @@ const methods = ref<Record<string, MethodLimit>>({})
 const channels = computed(() => {
   const order: readonly string[] = METHOD_ORDER
   return Object.entries(getVisibleMethods(methods.value))
-    .filter(([, method]) => method.available)
+    .filter(([, method]) => method.available !== false)
     .sort(([a], [b]) => (order.indexOf(a) < 0 ? order.length : order.indexOf(a)) - (order.indexOf(b) < 0 ? order.length : order.indexOf(b)))
     .map(([type, method]) => ({
       type,

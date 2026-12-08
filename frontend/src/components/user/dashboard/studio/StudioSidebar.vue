@@ -137,7 +137,7 @@
           <router-link
             :to="item.path"
             class="sidebar-link mb-1"
-            :class="{ 'sidebar-link-active': isActive(item.path), 'sidebar-link-collapsed': sidebarCollapsed, 'sidebar-link-status': !!item.badge }"
+            :class="{ 'sidebar-link-active': isActive(item.path), 'sidebar-link-collapsed': sidebarCollapsed, 'sidebar-link-status': !!item.badge, 'sidebar-link-payment': item.path === '/purchase' }"
             :title="sidebarCollapsed ? [item.label, item.badge?.text].filter(Boolean).join('，') : undefined" :aria-label="[item.label, item.badge?.text].filter(Boolean).join('，')"
             :data-tour="item.path === '/keys' ? 'sidebar-my-keys' : undefined"
             @click="handleMenuItemClick(item.path)"
@@ -164,7 +164,7 @@
           <router-link
             :to="item.path"
             class="sidebar-link mb-1"
-            :class="{ 'sidebar-link-active': isActive(item.path), 'sidebar-link-collapsed': sidebarCollapsed, 'sidebar-link-status': !!item.badge }"
+            :class="{ 'sidebar-link-active': isActive(item.path), 'sidebar-link-collapsed': sidebarCollapsed, 'sidebar-link-status': !!item.badge, 'sidebar-link-payment': item.path === '/purchase' }"
             :title="sidebarCollapsed ? [item.label, item.badge?.text].filter(Boolean).join('，') : undefined" :aria-label="[item.label, item.badge?.text].filter(Boolean).join('，')"
             :data-tour="item.path === '/keys' ? 'sidebar-my-keys' : undefined"
             @click="handleMenuItemClick(item.path)"
