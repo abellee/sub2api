@@ -116,7 +116,7 @@ func (s *ThreeNetworkOptimizationService) cloudflare(ctx context.Context, token,
 	return nil
 }
 
-func (s *ThreeNetworkOptimizationService) reconcileDNS(ctx context.Context, target string) (string, bool, error) {
+func (s *ThreeNetworkOptimizationService) reconcileDNS(ctx context.Context, target string, beforeSwitch func() error) (string, bool, error) {
 	direct := net.ParseIP(s.dnsConfig.DirectIP)
 	if direct.To4() == nil || direct.String() == threeNetworkRelayIP {
 		return "unknown", false, errors.New("尚未配置有效的主站直连 IPv4 地址，域名未切换")
@@ -156,6 +156,9 @@ func (s *ThreeNetworkOptimizationService) reconcileDNS(ctx context.Context, targ
 	}
 	if mode == target {
 		return mode, false, nil
+	}
+	if err := beforeSwitch(); err != nil {
+		return mode, false, err
 	}
 	content := threeNetworkRelayIP
 	if target == "direct" {

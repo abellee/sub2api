@@ -5,6 +5,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -13,89 +14,106 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func enableThreeNetworkNotices(t *testing.T, f *threeNetworkFixture, interval int) {
+func enableThreeNetworkNotices(t *testing.T, f *threeNetworkFixture) {
 	t.Helper()
 	notices := defaultThreeNetworkNotifications()
 	for _, route := range []*ThreeNetworkRouteNotices{&notices.Direct, &notices.Optimized} {
-		route.Warning = ThreeNetworkNotice{Browser: true, Body: "线路即将切换"}
+		route.Warning = ThreeNetworkNotice{Browser: true, Body: "流量即将不足"}
+		route.Starting = ThreeNetworkNotice{Browser: true, Body: "线路正在切换"}
 		route.Completed = ThreeNetworkNotice{Group: true, Body: "线路已切换"}
 	}
-	_, err := f.svc.SaveSettings(context.Background(), ThreeNetworkSettingsUpdate{IntervalMinutes: interval, DirectThresholdGiB: 100, Notifications: &notices})
+	_, err := f.svc.SaveSettings(context.Background(), ThreeNetworkSettingsUpdate{IntervalMinutes: 1, DirectThresholdGiB: 100, Notifications: &notices})
 	require.NoError(t, err)
 }
 
-func TestThreeNetworkWarningAndCompletionDoNotDelaySwitches(t *testing.T) {
-	f := newThreeNetworkFixture(t)
-	f.reset = f.now.Add(2 * time.Hour).Unix()
-	enableThreeNetworkNotices(t, f, 1)
-	f.usedGiB = 1850
-	f.run(t)
-	require.Empty(t, f.notifications, "one sample cannot predict consumption")
-	f.now = f.now.Add(time.Minute)
-	f.usedGiB = 1855
-	status := f.run(t)
-	require.Equal(t, f.now.Add(9*time.Minute), *status.EstimatedDirectAt)
-	require.Len(t, f.notifications, 1)
-	require.Contains(t, f.notifications[0]["body"], "约 9 分钟后")
-	require.Equal(t, true, f.notifications[0]["browserNotification"])
-	require.NotContains(t, f.notifications[0], "groupNotification")
-	require.Zero(t, f.patches)
-	// Restart with the same persisted state: the warning is not replayed.
+func restartThreeNetwork(f *threeNetworkFixture) {
 	restarted := NewThreeNetworkOptimizationService(f.repo, &plainEncryptor{}, &config.Config{ThreeNetworkOptimization: f.svc.dnsConfig}, nil, nil)
 	restarted.httpClient, restarted.kiwiURL, restarted.cfURL, restarted.now = f.svc.httpClient, f.svc.kiwiURL, f.svc.cfURL, f.svc.now
 	f.svc = restarted
-	f.now = f.now.Add(time.Minute)
-	f.usedGiB = 1860
-	f.run(t)
-	require.Len(t, f.notifications, 1)
-	f.now = f.now.Add(time.Minute)
-	f.usedGiB = 1950
-	status = f.run(t)
-	require.Equal(t, "direct", status.Mode)
-	require.Equal(t, 1, f.patches, "a sudden usage increase must still switch immediately")
-	require.Len(t, f.notifications, 2)
-	require.Equal(t, false, f.notifications[1]["browserNotification"])
-	require.Contains(t, f.notifications[1]["groupNotification"].(map[string]any)["body"], "线路已切换")
-	require.Contains(t, f.notifications[1]["body"], "已切换为主站直连")
-	f.now = time.Unix(f.reset, 0).Add(-30 * time.Minute)
-	f.run(t)
-	require.Len(t, f.notifications, 3)
-	require.Contains(t, f.notifications[2]["body"], "须等待重置确认")
-	f.now = time.Unix(f.reset, 0)
-	status = f.run(t)
-	require.True(t, status.WaitingForReset)
-	require.Len(t, f.notifications, 3)
-	f.now = f.now.Add(30 * time.Minute)
-	f.reset = f.now.Add(30 * 24 * time.Hour).Unix()
-	f.usedGiB = 0
-	status = f.run(t)
-	require.Equal(t, "optimized", status.Mode)
-	require.Equal(t, 2, f.patches)
-	require.Len(t, f.notifications, 4)
-	require.Contains(t, f.notifications[3]["body"], "已切换为三网优化")
 }
 
-func TestThreeNetworkNoticesRetryPersistentlyWithoutHoldingSwitch(t *testing.T) {
+func TestThreeNetworkQuotaWarningAndSwitchStages(t *testing.T) {
 	f := newThreeNetworkFixture(t)
 	f.reset = f.now.Add(2 * time.Hour).Unix()
-	enableThreeNetworkNotices(t, f, 1)
-	f.notificationFailure = true
-	f.usedGiB = 1950
+	enableThreeNetworkNotices(t, f)
+	f.usedGiB = 1800 // Exactly 200 GiB remaining does not warn.
+	f.run(t)
+	require.Empty(t, f.notifications)
+	f.now = f.now.Add(time.Minute)
+	f.usedGiB = 1801
+	f.run(t)
+	require.Len(t, f.notifications, 1)
+	require.Contains(t, f.notifications[0]["body"], "剩余流量 199.00 GiB")
+	require.Contains(t, f.notifications[0]["body"], "预警阈值 200 GiB")
+	require.Equal(t, true, f.notifications[0]["browserNotification"])
+	require.NotContains(t, f.notifications[0], "groupNotification")
+	require.Zero(t, f.patches)
+	restartThreeNetwork(f)
+	f.now = f.now.Add(time.Minute)
+	f.usedGiB = 1900 // Equal to the actual switch threshold: no switch.
+	f.run(t)
+	require.Len(t, f.notifications, 1)
+	f.now = f.now.Add(time.Minute)
+	f.usedGiB = 1901
 	status := f.run(t)
 	require.Equal(t, "direct", status.Mode)
-	require.Len(t, status.PendingNotifications, 1)
-	require.NotEmpty(t, status.NotificationError)
-	require.Len(t, f.notifications, 1)
-	key := f.notifications[0]["dedupeKey"]
-	f.now = f.now.Add(time.Minute)
+	require.Len(t, f.notifications, 3)
+	require.Contains(t, f.notifications[1]["title"], "开始切换")
+	require.Contains(t, f.notifications[2]["title"], "切换完成")
+	require.Equal(t, []int{0, 0, 1}, f.notificationPatchCounts, "start must precede the DNS update")
+	require.Empty(t, status.SwitchTarget)
+	require.Nil(t, status.SwitchStartedAt)
+	f.now = time.Unix(f.reset, 0).UTC()
+	f.usedGiB = 0
 	status = f.run(t)
-	require.NotEmpty(t, status.NotificationError)
+	require.True(t, status.WaitingForReset)
+	require.Len(t, f.notifications, 3, "a reset not yet confirmed must not announce a switch")
+	f.now = f.now.Add(30 * time.Minute)
+	f.reset = f.now.Add(30 * 24 * time.Hour).Unix()
+	status = f.run(t)
+	require.Equal(t, "optimized", status.Mode)
+	require.Len(t, f.notifications, 5)
+	require.Contains(t, f.notifications[3]["body"], "正在切换为三网优化")
+	require.Contains(t, f.notifications[4]["body"], "已切换为三网优化")
+	require.Equal(t, []int{0, 0, 1, 1, 2}, f.notificationPatchCounts)
+}
+
+func TestThreeNetworkQuotaWarningNeedsNoPreviousSample(t *testing.T) {
+	f := newThreeNetworkFixture(t)
+	f.reset = f.now.Add(time.Hour).Unix()
+	enableThreeNetworkNotices(t, f)
+	f.usedGiB = 1850
+	f.run(t)
 	require.Len(t, f.notifications, 1)
+	require.Contains(t, f.notifications[0]["title"], "流量预警")
+	// A subsequent cycle can warn again, even when its first sample is already low.
+	f.now = f.now.Add(time.Hour)
+	f.reset = f.now.Add(time.Hour).Unix()
+	f.run(t)
+	require.Len(t, f.notifications, 2)
+}
+
+func TestThreeNetworkNoticeFailureDoesNotHoldSwitch(t *testing.T) {
+	f := newThreeNetworkFixture(t)
+	f.reset = f.now.Add(2 * time.Hour).Unix()
+	enableThreeNetworkNotices(t, f)
+	f.notificationFailure, f.usedGiB = true, 1950
+	status := f.run(t)
+	require.Equal(t, "direct", status.Mode)
+	require.NotEmpty(t, status.NotificationError)
+	require.Len(t, f.notifications, 2)
+	require.Len(t, status.PendingNotifications, 1)
+	require.Equal(t, "completed", status.PendingNotifications[0].Stage, "never send a late start notice after completion")
+	key := f.notifications[1]["dedupeKey"]
+	restartThreeNetwork(f)
+	f.now = f.now.Add(time.Minute)
+	f.run(t)
+	require.Len(t, f.notifications, 2)
 	f.notificationFailure = false
 	f.now = f.now.Add(4 * time.Minute)
 	status = f.run(t)
-	require.Len(t, f.notifications, 2)
-	require.Equal(t, key, f.notifications[1]["dedupeKey"])
+	require.Len(t, f.notifications, 3)
+	require.Equal(t, key, f.notifications[2]["dedupeKey"])
 	require.Empty(t, status.PendingNotifications)
 	require.Empty(t, status.NotificationError)
 	require.Equal(t, 1, f.patches)
@@ -104,95 +122,86 @@ func TestThreeNetworkNoticesRetryPersistentlyWithoutHoldingSwitch(t *testing.T) 
 	require.NotContains(t, string(raw), "push-test-secret")
 }
 
-func TestThreeNetworkFailedDNSDoesNotAnnounceCompletion(t *testing.T) {
-	f := newThreeNetworkFixture(t)
-	f.reset = f.now.Add(2 * time.Hour).Unix()
-	enableThreeNetworkNotices(t, f, 1)
-	f.patchError, f.usedGiB = true, 1950
-	status := f.run(t)
-	require.NotEmpty(t, status.LastError)
-	require.Empty(t, f.notifications)
-	f.patchError = false
-	f.now = f.now.Add(time.Minute)
-	f.run(t)
-	require.Len(t, f.notifications, 1)
-	require.Contains(t, f.notifications[0]["title"], "切换完成")
-}
-
-func TestThreeNetworkWarningDeadlineOverridesQueryInterval(t *testing.T) {
-	f := newThreeNetworkFixture(t)
-	f.reset = f.now.Add(2 * time.Hour).Unix()
-	enableThreeNetworkNotices(t, f, 60)
-	f.usedGiB = 1950
-	f.run(t)
-	f.now = f.now.Add(time.Hour)
-	status := f.run(t)
-	require.Equal(t, time.Unix(f.reset, 0).UTC().Add(-30*time.Minute), *status.NextCheckAt)
-	f.now = *status.NextCheckAt
-	f.run(t)
-	require.Len(t, f.notifications, 2)
-	require.Contains(t, f.notifications[1]["title"], "切换预警")
-}
-
-func TestThreeNetworkPredictionRejectsUnusableSamples(t *testing.T) {
-	now := time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC)
-	quota := ThreeNetworkQuota{TotalBytes: 2000 * (1 << 30), UsedBytes: 1800 * (1 << 30), RemainingBytes: 200 * (1 << 30), NextResetAt: now.Add(time.Hour)}
-	previousAt := now.Add(-time.Minute)
-	for _, name := range []string{"no-consumption", "counter-decreased", "new-period", "reset-before-threshold", "same-time", "already-direct"} {
-		t.Run(name, func(t *testing.T) {
-			previous := quota
-			state := ThreeNetworkState{Mode: "optimized", Quota: &previous, LastCheckedAt: &previousAt}
-			switch name {
-			case "counter-decreased":
-				previous.UsedBytes += 1 << 30
-			case "new-period":
-				previous.NextResetAt = previous.NextResetAt.Add(-time.Hour)
-			case "reset-before-threshold":
-				previous.UsedBytes -= 1 << 30
-			case "same-time":
-				state.LastCheckedAt = &now
-			case "already-direct":
-				state.Mode = "direct"
+func TestThreeNetworkStartIsNotRepeatedAfterDNSFailure(t *testing.T) {
+	for _, externallyCompleted := range []bool{false, true} {
+		t.Run(map[bool]string{false: "retry-update", true: "confirm-prior-update"}[externallyCompleted], func(t *testing.T) {
+			f := newThreeNetworkFixture(t)
+			f.reset = f.now.Add(time.Hour).Unix()
+			enableThreeNetworkNotices(t, f)
+			f.patchError, f.usedGiB = true, 1950
+			status := f.run(t)
+			require.NotEmpty(t, status.LastError)
+			require.Equal(t, "direct", status.SwitchTarget)
+			require.Len(t, f.notifications, 1)
+			require.Contains(t, f.notifications[0]["title"], "开始切换")
+			restartThreeNetwork(f)
+			f.patchError = false
+			if externallyCompleted {
+				f.records[0].Content = f.svc.dnsConfig.DirectIP
 			}
-			require.Nil(t, estimateThreeNetworkDirect(state, &quota, 100, now))
+			f.now = f.now.Add(time.Minute)
+			status = f.run(t)
+			require.Equal(t, "direct", status.Mode)
+			require.Len(t, f.notifications, 2)
+			require.Contains(t, f.notifications[1]["title"], "切换完成")
+			require.Empty(t, status.SwitchTarget)
 		})
 	}
 }
 
+func TestThreeNetworkUnsafeOrUnchangedDNSDoesNotAnnounceStart(t *testing.T) {
+	f := newThreeNetworkFixture(t)
+	enableThreeNetworkNotices(t, f)
+	f.run(t)
+	require.Empty(t, f.notifications)
+	f.now = f.now.Add(time.Minute)
+	f.records[0].Proxied, f.usedGiB = true, 1950
+	status := f.run(t)
+	require.NotEmpty(t, status.LastError)
+	require.Empty(t, f.notifications)
+	require.Zero(t, f.patches)
+}
+
 func TestThreeNetworkNoticeValidationAndLegacySettings(t *testing.T) {
 	f := newThreeNetworkFixture(t)
-	enableThreeNetworkNotices(t, f, 1)
-	_, err := f.svc.SaveSettings(context.Background(), ThreeNetworkSettingsUpdate{IntervalMinutes: 5, DirectThresholdGiB: 100})
-	require.NoError(t, err)
+	f.repo.data[threeNetworkConfigKey] = `{"encrypted_api_key":"ENC:kiwi-test-secret","interval_minutes":5,"direct_threshold_gib":500,"notifications":{"direct":{"lead_minutes":30,"warning":{"browser":true,"body":"原预警内容"}},"optimized":{"lead_minutes":45,"completed":{"group":true,"body":"已恢复"}}}}`
 	status, err := f.svc.Status(context.Background())
 	require.NoError(t, err)
-	require.True(t, status.Notifications.Direct.Warning.Browser, "old clients must preserve notice settings")
-	for _, change := range []func(*ThreeNetworkNotifications){
-		func(n *ThreeNetworkNotifications) { n.Direct.LeadMinutes = 0 },
-		func(n *ThreeNetworkNotifications) { n.Optimized.LeadMinutes = 10081 },
-		func(n *ThreeNetworkNotifications) { n.Direct.Completed.Body = strings.Repeat("😀", 176) },
-	} {
+	require.Equal(t, float64(1000), status.Notifications.WarningThresholdGiB)
+	require.True(t, status.Notifications.Direct.Warning.Browser)
+	require.Equal(t, "原预警内容", status.Notifications.Direct.Warning.Body)
+	require.True(t, status.Notifications.Optimized.Completed.Group)
+	require.False(t, status.Notifications.Direct.Starting.Browser)
+	_, err = f.svc.SaveSettings(context.Background(), ThreeNetworkSettingsUpdate{IntervalMinutes: 5, DirectThresholdGiB: 500})
+	require.NoError(t, err)
+	require.NotContains(t, f.repo.data[threeNetworkConfigKey], "lead_minutes")
+	for _, value := range []float64{0, -1, 100, math.NaN(), math.Inf(1), 2000001} {
 		notices := defaultThreeNetworkNotifications()
-		change(&notices)
+		notices.Direct.Warning.Browser, notices.WarningThresholdGiB = true, value
 		_, err := f.svc.SaveSettings(context.Background(), ThreeNetworkSettingsUpdate{IntervalMinutes: 5, DirectThresholdGiB: 100, Notifications: &notices})
 		require.Error(t, err)
 	}
+	notices := defaultThreeNetworkNotifications()
+	notices.Optimized.Starting.Body = strings.Repeat("😀", 176)
+	_, err = f.svc.SaveSettings(context.Background(), ThreeNetworkSettingsUpdate{IntervalMinutes: 5, DirectThresholdGiB: 100, Notifications: &notices})
+	require.Error(t, err)
 }
 
-func TestThreeNetworkExpiredPredictionIsNotSentLater(t *testing.T) {
+func TestThreeNetworkObsoleteAndStaleWarningsAreDiscarded(t *testing.T) {
 	f := newThreeNetworkFixture(t)
-	f.reset = f.now.Add(2 * time.Hour).Unix()
-	enableThreeNetworkNotices(t, f, 1)
-	f.usedGiB = 1850
-	f.run(t)
-	f.notificationFailure = true
-	f.now = f.now.Add(time.Minute)
-	f.usedGiB = 1890 // Predicted threshold in 15 seconds.
+	f.reset = f.now.Add(time.Hour).Unix()
+	enableThreeNetworkNotices(t, f)
+	f.usedGiB, f.notificationFailure = 1850, true
 	status := f.run(t)
 	require.Len(t, status.PendingNotifications, 1)
-	f.now = f.now.Add(time.Minute)
-	f.notificationFailure = false
+	status.PendingNotifications = append(status.PendingNotifications, threeNetworkNotification{Key: "three-network:direct:warning:old", Body: "旧时间预测"})
+	require.NoError(t, f.svc.saveState(context.Background(), status.ThreeNetworkState))
+	f.now = f.now.Add(5 * time.Minute)
+	f.usedGiB, f.notificationFailure = 1700, false
 	status = f.run(t)
 	require.Empty(t, status.PendingNotifications)
-	require.Len(t, f.notifications, 1, "expired prediction is not retried")
+	require.Len(t, f.notifications, 1)
+	raw, err := json.Marshal(status)
+	require.NoError(t, err)
+	require.NotContains(t, string(raw), "estimated_direct_at")
 }

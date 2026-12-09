@@ -27,7 +27,6 @@
           <p v-if="status.waiting_for_reset" class="text-sm text-primary-600 dark:text-primary-400" data-test="waiting">{{ t('admin.threeNetwork.waitingReset') }}</p>
           <p v-if="status.last_error" class="text-sm text-red-600 dark:text-red-400" role="alert">{{ status.last_error }}</p>
           <p v-if="status.notification_error" class="text-sm text-amber-600 dark:text-amber-400" role="alert">{{ status.notification_error }}</p>
-          <p v-if="status.estimated_direct_at && status.mode === 'optimized'" class="text-sm text-gray-500" data-test="estimate">{{ t('admin.threeNetwork.estimatedDirect', { time: formatTime(status.estimated_direct_at) }) }}</p>
           <p v-if="pollError" class="text-sm text-amber-600 dark:text-amber-400" role="alert">{{ t('admin.threeNetwork.pollFailed') }}</p>
         </div>
 
@@ -76,11 +75,11 @@
           <p v-if="!status?.notifications_configured" class="text-sm text-amber-600 dark:text-amber-400">{{ t('admin.threeNetwork.configureNotifications') }}</p>
           <fieldset v-for="direction in directions" :key="direction" class="space-y-3 rounded-lg border border-gray-200 p-3 dark:border-dark-700">
             <legend class="px-1 text-sm font-medium">{{ t(`admin.threeNetwork.notify${direction === 'direct' ? 'Direct' : 'Optimized'}`) }}</legend>
-            <label class="block text-sm">
-              {{ t('admin.threeNetwork.leadMinutes') }}
-              <input v-model.number="draft.notifications[direction].lead_minutes" :data-test="`${direction}-lead`" class="input mt-1 w-full" type="number" min="1" max="10080" step="1" required />
+            <label v-if="direction === 'direct'" class="block text-sm">
+              {{ t('admin.threeNetwork.warningThreshold') }} (GiB)
+              <input v-model.number="draft.notifications.warning_threshold_gib" data-test="warning-threshold" class="input mt-1 w-full" type="number" :min="draft.notifications.direct.warning.browser || draft.notifications.direct.warning.group ? draft.direct_threshold_gib + 0.01 : 0.01" max="2000000" step="0.01" required />
             </label>
-            <div v-for="stage in stages" :key="stage" class="space-y-2">
+            <div v-for="stage in stages(direction)" :key="stage" class="space-y-2">
               <p class="text-sm font-medium">{{ t(`admin.threeNetwork.${stage}`) }}</p>
               <div class="flex gap-4 text-sm">
                 <label class="flex items-center gap-2"><input v-model="draft.notifications[direction][stage].browser" type="checkbox" :data-test="`${direction}-${stage}-browser`" />{{ t('admin.threeNetwork.browser') }}</label>
@@ -121,7 +120,7 @@ const pollError = ref(false)
 const showSettings = ref(false)
 const saving = ref(false)
 const directions = ['direct', 'optimized'] as const
-const stages = ['warning', 'completed'] as const
+const stages = (direction: 'direct' | 'optimized') => direction === 'direct' ? ['warning', 'starting', 'completed'] as const : ['starting', 'completed'] as const
 const draft = ref<ThreeNetworkSettingsUpdate>({ api_key: '', interval_minutes: 5, direct_threshold_gib: 100, notifications: defaultThreeNetworkNotifications() })
 const routeLabel = computed(() => {
   if (status.value?.mode === 'optimized') return t('admin.threeNetwork.optimized')

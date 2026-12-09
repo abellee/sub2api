@@ -7,19 +7,21 @@ export interface ThreeNetworkNotice {
 }
 
 export interface ThreeNetworkRouteNotices {
-  lead_minutes: number
   warning: ThreeNetworkNotice
+  starting: ThreeNetworkNotice
   completed: ThreeNetworkNotice
 }
 
 export interface ThreeNetworkNotifications {
+  warning_threshold_gib: number
   direct: ThreeNetworkRouteNotices
   optimized: ThreeNetworkRouteNotices
 }
 
 export const defaultThreeNetworkNotifications = (): ThreeNetworkNotifications => ({
-  direct: { lead_minutes: 30, warning: { browser: false, group: false, body: '' }, completed: { browser: false, group: false, body: '' } },
-  optimized: { lead_minutes: 30, warning: { browser: false, group: false, body: '' }, completed: { browser: false, group: false, body: '' } }
+  warning_threshold_gib: 200,
+  direct: { warning: { browser: false, group: false, body: '' }, starting: { browser: false, group: false, body: '' }, completed: { browser: false, group: false, body: '' } },
+  optimized: { warning: { browser: false, group: false, body: '' }, starting: { browser: false, group: false, body: '' }, completed: { browser: false, group: false, body: '' } }
 })
 
 export interface ThreeNetworkStatus {
@@ -42,7 +44,6 @@ export interface ThreeNetworkStatus {
   last_error: string
   notifications: ThreeNetworkNotifications
   notifications_configured: boolean
-  estimated_direct_at: string | null
   notification_error: string
 }
 

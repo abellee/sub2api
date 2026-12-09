@@ -54,19 +54,19 @@ type ThreeNetworkQuota struct {
 }
 
 type ThreeNetworkState struct {
-	Quota                 *ThreeNetworkQuota         `json:"quota"`
-	Mode                  string                     `json:"mode"`
-	LastCheckedAt         *time.Time                 `json:"last_checked_at"`
-	NextCheckAt           *time.Time                 `json:"next_check_at"`
-	LastSwitchedAt        *time.Time                 `json:"last_switched_at"`
-	WaitingForReset       bool                       `json:"waiting_for_reset"`
-	LastError             string                     `json:"last_error"`
-	DirectUntilReset      int64                      `json:"direct_until_reset,omitempty"`
-	EstimatedDirectAt     *time.Time                 `json:"estimated_direct_at"`
-	DirectWarningCycle    int64                      `json:"direct_warning_cycle,omitempty"`
-	OptimizedWarningCycle int64                      `json:"optimized_warning_cycle,omitempty"`
-	PendingNotifications  []threeNetworkNotification `json:"pending_notifications,omitempty"`
-	NotificationError     string                     `json:"notification_error"`
+	Quota                *ThreeNetworkQuota         `json:"quota"`
+	Mode                 string                     `json:"mode"`
+	LastCheckedAt        *time.Time                 `json:"last_checked_at"`
+	NextCheckAt          *time.Time                 `json:"next_check_at"`
+	LastSwitchedAt       *time.Time                 `json:"last_switched_at"`
+	WaitingForReset      bool                       `json:"waiting_for_reset"`
+	LastError            string                     `json:"last_error"`
+	DirectUntilReset     int64                      `json:"direct_until_reset,omitempty"`
+	QuotaWarningCycle    int64                      `json:"quota_warning_cycle,omitempty"`
+	SwitchTarget         string                     `json:"switch_target,omitempty"`
+	SwitchStartedAt      *time.Time                 `json:"switch_started_at,omitempty"`
+	PendingNotifications []threeNetworkNotification `json:"pending_notifications,omitempty"`
+	NotificationError    string                     `json:"notification_error"`
 }
 
 type ThreeNetworkStatus struct {
@@ -165,7 +165,7 @@ func (s *ThreeNetworkOptimizationService) Stop() {
 }
 
 func (s *ThreeNetworkOptimizationService) load(ctx context.Context) (threeNetworkConfig, ThreeNetworkState, error) {
-	cfg := threeNetworkConfig{ThreeNetworkSettings: ThreeNetworkSettings{IntervalMinutes: 5, DirectThresholdGiB: 100, Notifications: defaultThreeNetworkNotifications()}}
+	cfg := threeNetworkConfig{ThreeNetworkSettings: ThreeNetworkSettings{IntervalMinutes: 5, DirectThresholdGiB: 100}}
 	state := ThreeNetworkState{Mode: "unknown"}
 	values, err := s.repo.GetMultiple(ctx, []string{threeNetworkConfigKey, threeNetworkStateKey})
 	if err != nil {
@@ -179,6 +179,9 @@ func (s *ThreeNetworkOptimizationService) load(ctx context.Context) (threeNetwor
 		}
 	}
 	cfg.APIKeyConfigured = cfg.EncryptedAPIKey != ""
+	if cfg.Notifications.WarningThresholdGiB == 0 {
+		cfg.Notifications.WarningThresholdGiB = cfg.DirectThresholdGiB * 2
+	}
 	return cfg, state, nil
 }
 
@@ -201,11 +204,6 @@ func (s *ThreeNetworkOptimizationService) SaveSettings(ctx context.Context, in T
 	if math.IsNaN(in.DirectThresholdGiB) || math.IsInf(in.DirectThresholdGiB, 0) || in.DirectThresholdGiB <= 0 || in.DirectThresholdGiB > 1000000 {
 		return nil, infraerrors.BadRequest("INVALID_DIRECT_THRESHOLD", "直连切换阈值须大于 0，且不超过 1000000 GiB")
 	}
-	if in.Notifications != nil {
-		if err := in.Notifications.validate(); err != nil {
-			return nil, err
-		}
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	release, acquired := tryAcquireSingletonLeaderLock(ctx, s.leader, s.db, threeNetworkLockKey, uuid.NewString(), 2*time.Minute)
@@ -215,6 +213,12 @@ func (s *ThreeNetworkOptimizationService) SaveSettings(ctx context.Context, in T
 	defer release()
 	cfg, state, err := s.load(ctx)
 	if err != nil {
+		return nil, err
+	}
+	if in.Notifications != nil {
+		cfg.Notifications = *in.Notifications
+	}
+	if err := cfg.Notifications.validate(in.DirectThresholdGiB); err != nil {
 		return nil, err
 	}
 	if in.APIKey != "" {
@@ -227,9 +231,6 @@ func (s *ThreeNetworkOptimizationService) SaveSettings(ctx context.Context, in T
 		return nil, infraerrors.BadRequest("API_KEY_REQUIRED", "请输入搬瓦工 API Key")
 	}
 	cfg.IntervalMinutes, cfg.DirectThresholdGiB = in.IntervalMinutes, in.DirectThresholdGiB
-	if in.Notifications != nil {
-		cfg.Notifications = *in.Notifications
-	}
 	// Editing settings must not shorten the half-hour wait for a delayed reset.
 	if !state.WaitingForReset {
 		state.NextCheckAt = nil
@@ -276,7 +277,7 @@ func (s *ThreeNetworkOptimizationService) runDue(parent context.Context) error {
 	}
 	now := s.now().UTC()
 	if state.NextCheckAt != nil && now.Before(*state.NextCheckAt) {
-		return s.deliverNotifications(ctx, &state, now)
+		return s.deliverNotifications(ctx, &state, cfg.Notifications, now)
 	}
 	key, err := s.encryptor.Decrypt(cfg.EncryptedAPIKey)
 	if err != nil {
@@ -285,7 +286,6 @@ func (s *ThreeNetworkOptimizationService) runDue(parent context.Context) error {
 		var quota *ThreeNetworkQuota
 		quota, err = s.fetchQuota(ctx, key)
 		if err == nil {
-			state.EstimatedDirectAt = estimateThreeNetworkDirect(state, quota, cfg.DirectThresholdGiB, now)
 			state.Quota, state.LastCheckedAt = quota, &now
 			if state.DirectUntilReset > 0 && now.Unix() >= state.DirectUntilReset && quota.NextResetAt.Unix() > state.DirectUntilReset && quota.NextResetAt.After(now) {
 				state.DirectUntilReset = 0
@@ -317,7 +317,7 @@ func (s *ThreeNetworkOptimizationService) runDue(parent context.Context) error {
 		if err := s.saveState(ctx, state); err != nil {
 			return err
 		}
-		return s.deliverNotifications(ctx, &state, now)
+		return s.deliverNotifications(ctx, &state, cfg.Notifications, now)
 	}
 	// Persist the reset latch before changing DNS, so a restart cannot clear it.
 	if err := s.saveState(ctx, state); err != nil {
@@ -327,19 +327,30 @@ func (s *ThreeNetworkOptimizationService) runDue(parent context.Context) error {
 	if state.DirectUntilReset > 0 {
 		target = "direct"
 	}
-	mode, changed, err := s.reconcileDNS(ctx, target)
+	mode, changed, err := s.reconcileDNS(ctx, target, func() error {
+		if state.SwitchTarget == target {
+			return nil
+		}
+		state.SwitchTarget, state.SwitchStartedAt = target, &now
+		state.queueNotification(cfg.Notifications, target, "starting", now)
+		if err := s.saveState(ctx, state); err != nil {
+			return err
+		}
+		return s.deliverNotifications(ctx, &state, cfg.Notifications, now)
+	})
 	state.Mode = mode
 	if err != nil {
 		state.LastError = err.Error()
-	} else if changed {
-		state.LastSwitchedAt = &now
-		state.queueNotification(cfg.Notifications, target, false, now, now)
-	}
-	if err == nil {
-		state.planWarnings(cfg.Notifications, now)
+	} else {
+		if changed || state.SwitchTarget == target {
+			state.LastSwitchedAt = &now
+			state.queueNotification(cfg.Notifications, target, "completed", now)
+		}
+		state.SwitchTarget, state.SwitchStartedAt = "", nil
+		state.planQuotaWarning(cfg.Notifications, now)
 	}
 	if err := s.saveState(ctx, state); err != nil {
 		return err
 	}
-	return s.deliverNotifications(ctx, &state, now)
+	return s.deliverNotifications(ctx, &state, cfg.Notifications, now)
 }

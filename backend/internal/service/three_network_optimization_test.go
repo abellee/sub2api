@@ -16,19 +16,20 @@ import (
 )
 
 type threeNetworkFixture struct {
-	svc                 *ThreeNetworkOptimizationService
-	repo                *mockSettingRepo
-	now                 time.Time
-	reset               int64
-	usedGiB             float64
-	multiplier          float64
-	apiError            bool
-	records             []threeNetworkDNSRecord
-	queries             int
-	patches             int
-	patchError          bool
-	notifications       []map[string]any
-	notificationFailure bool
+	svc                     *ThreeNetworkOptimizationService
+	repo                    *mockSettingRepo
+	now                     time.Time
+	reset                   int64
+	usedGiB                 float64
+	multiplier              float64
+	apiError                bool
+	records                 []threeNetworkDNSRecord
+	queries                 int
+	patches                 int
+	patchError              bool
+	notifications           []map[string]any
+	notificationPatchCounts []int
+	notificationFailure     bool
 }
 
 func newThreeNetworkFixture(t *testing.T) *threeNetworkFixture {
@@ -44,6 +45,7 @@ func newThreeNetworkFixture(t *testing.T) *threeNetworkFixture {
 			var body map[string]any
 			require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
 			f.notifications = append(f.notifications, body)
+			f.notificationPatchCounts = append(f.notificationPatchCounts, f.patches)
 			if f.notificationFailure {
 				w.WriteHeader(http.StatusServiceUnavailable)
 				return
