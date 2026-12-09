@@ -2,7 +2,7 @@
   <section class="card space-y-5 p-5" data-testid="upstream-links">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <h2 class="text-lg font-medium">{{ t('mediaService.tabs.upstreamLinks') }}</h2>
-      <button class="btn btn-secondary" :disabled="loading || saving" @click="load(1)">{{ t('mediaService.refresh') }}</button>
+      <button class="btn btn-secondary" :disabled="loading || saving" @click="load()">{{ t('mediaService.refresh') }}</button>
     </div>
     <p class="text-sm text-gray-500">{{ t('mediaService.upstreamLinks.hint') }}</p>
     <p v-if="error" role="alert" class="rounded bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950 dark:text-red-200">{{ error }}</p>
@@ -37,9 +37,9 @@
               <button class="text-primary-500" @click="copyLink(link.url)">{{ t('mediaService.upstreamLinks.copy') }}</button>
             </div>
           </article>
-          <p v-if="available && !links.length" class="py-4 text-sm text-gray-500">{{ t('mediaService.upstreamLinks.noLinks') }}</p>
+          <p v-if="available && !selected" class="py-4 text-sm text-gray-500">{{ t('mediaService.upstreamLinks.selectDomain') }}</p>
+          <p v-else-if="available && !links.length" class="py-4 text-sm text-gray-500">{{ t('mediaService.upstreamLinks.noLinks') }}</p>
         </template>
-        <Pagination v-if="available && total > 0 && !loading && !saving" :page="page" :page-size="pageSize" :total="total" :show-page-size-selector="false" @update:page="load" />
       </div>
     </div>
   </section>
@@ -48,34 +48,32 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import Pagination from '@/components/common/Pagination.vue'
 import { formatDateTime } from '@/utils/format'
 import { mediaServiceAPI as api, type UpstreamDomain, type UpstreamLink, type UpstreamLinksPage } from '@/api/admin/mediaService'
 
 const { t } = useI18n()
 const domains = ref<UpstreamDomain[]>([]), links = ref<UpstreamLink[]>([])
-const selected = ref(''), newDomain = ref(''), page = ref(1), total = ref(0)
-const pageSize = 20
+const selected = ref(''), newDomain = ref('')
 const loading = ref(false), saving = ref(false), available = ref(false), error = ref(''), notice = ref('')
 
-async function load(nextPage = 1) {
+async function load() {
   loading.value = true; error.value = ''
   try {
-    const query = new URLSearchParams({ page: String(nextPage), page_size: String(pageSize), domain: selected.value })
+    const query = new URLSearchParams({ page_size: '10', domain: selected.value })
     const result = await api.agent<UpstreamLinksPage>('GET', `/upstream-links?${query}`)
-    domains.value = result.domains; links.value = result.links; total.value = result.total; page.value = result.page; available.value = true
+    domains.value = result.domains; links.value = result.links; available.value = true
   } catch (e) {
     available.value = false; links.value = []
     error.value = `${t('mediaService.upstreamLinks.unavailable')} ${getMessage(e)}`
   } finally { loading.value = false }
 }
-async function selectDomain(domain: string) { selected.value = domain; await load(1) }
+async function selectDomain(domain: string) { selected.value = domain; await load() }
 function getMessage(e: unknown) { return e instanceof Error ? e.message : (e as { message?: string })?.message || t('mediaService.failed') }
 async function setAllowed(domain: string, allowed: boolean) {
   saving.value = true; error.value = ''; notice.value = ''
   try {
     await api.agent('PUT', '/upstream-links/whitelist', { domain, allowed })
-    newDomain.value = ''; notice.value = t('mediaService.saved'); await load(page.value)
+    newDomain.value = ''; notice.value = t('mediaService.saved'); await load()
   } catch (e) { error.value = getMessage(e) } finally { saving.value = false }
 }
 async function copyLink(url: string) {

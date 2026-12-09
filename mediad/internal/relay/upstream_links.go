@@ -1,6 +1,7 @@
 package relay
 
 import (
+	"cmp"
 	"errors"
 	"io/fs"
 	"mediad/internal/config"
@@ -46,6 +47,13 @@ type upstreamLink struct {
 	RecordedAt time.Time `json:"recorded_at"`
 }
 
+func compareUpstreamLinks(a, b upstreamLink) int {
+	if order := b.RecordedAt.Compare(a.RecordedAt); order != 0 {
+		return order
+	}
+	return cmp.Compare(a.TaskID+a.FileID, b.TaskID+b.FileID)
+}
+
 func (h *ManagementHandler) handleUpstreamWhitelist(w http.ResponseWriter, r *http.Request) {
 	h.tracker.settingsMu.Lock()
 	defer h.tracker.settingsMu.Unlock()
@@ -80,7 +88,7 @@ func (h *ManagementHandler) handleUpstreamWhitelist(w http.ResponseWriter, r *ht
 
 // Inspect private mappings only on an administrator's request; never fetch provider URLs here.
 func (h *ManagementHandler) handleUpstreamLinks(w http.ResponseWriter, r *http.Request) {
-	page, size := 1, 20
+	page, size := 1, 10
 	for key, dest := range map[string]*int{"page": &page, "page_size": &size} {
 		if raw := r.URL.Query().Get(key); raw != "" {
 			n, err := strconv.Atoi(raw)
@@ -105,6 +113,7 @@ func (h *ManagementHandler) handleUpstreamLinks(w http.ResponseWriter, r *http.R
 		domains[name] = &upstreamDomain{Domain: name, Whitelisted: true}
 	}
 	links := []upstreamLink{}
+	total, limit := 0, page*size
 	stager := h.tracker.stager
 	if stager != nil {
 		err := filepath.WalkDir(stager.Root, func(path string, entry fs.DirEntry, err error) error {
@@ -142,8 +151,17 @@ func (h *ManagementHandler) handleUpstreamLinks(w http.ResponseWriter, r *http.R
 			if info.ModTime().After(group.LastSeenAt) {
 				group.LastSeenAt = info.ModTime()
 			}
-			if domain == "" || name == domain {
-				links = append(links, upstreamLink{URL: mapping.URL, TaskID: taskID, FileID: fileID, RecordedAt: info.ModTime()})
+			if domain != "" && name == domain {
+				total++
+				link := upstreamLink{URL: mapping.URL, TaskID: taskID, FileID: fileID, RecordedAt: info.ModTime()}
+				index, _ := slices.BinarySearchFunc(links, link, compareUpstreamLinks)
+				if index < limit {
+					// Keep only the requested page and its predecessors, not every saved URL.
+					links = slices.Insert(links, index, link)
+					if len(links) > limit {
+						links = links[:limit]
+					}
+				}
 			}
 			return nil
 		})
@@ -162,14 +180,7 @@ func (h *ManagementHandler) handleUpstreamLinks(w http.ResponseWriter, r *http.R
 		}
 		return groups[i].Domain < groups[j].Domain
 	})
-	sort.Slice(links, func(i, j int) bool {
-		if !links[i].RecordedAt.Equal(links[j].RecordedAt) {
-			return links[i].RecordedAt.After(links[j].RecordedAt)
-		}
-		return links[i].TaskID+links[i].FileID < links[j].TaskID+links[j].FileID
-	})
-	total := len(links)
-	start := min((page-1)*size, total)
+	start := min((page-1)*size, len(links))
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, 200, map[string]any{"domains": groups, "links": links[start:min(start+size, total)], "domain": domain, "total": total, "page": page, "page_size": size})
+	writeJSON(w, 200, map[string]any{"domains": groups, "links": links[start:], "domain": domain, "total": total, "page": page, "page_size": size})
 }

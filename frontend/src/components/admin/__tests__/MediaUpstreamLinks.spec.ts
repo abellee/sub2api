@@ -1,7 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import MediaUpstreamLinks from '../MediaUpstreamLinks.vue'
-import Pagination from '@/components/common/Pagination.vue'
 
 const agent = vi.hoisted(() => vi.fn())
 vi.mock('@/api/admin/mediaService', () => ({ mediaServiceAPI: { agent } }))
@@ -20,21 +19,28 @@ describe('Media upstream domains', () => {
     agent.mockImplementation((_method, path) => {
       if (path === '/upstream-links/whitelist') return Promise.resolve({ domains: [] })
       const query = new URLSearchParams(path.split('?')[1])
-      return Promise.resolve({ domains, links: [link], total: 22, domain: query.get('domain') || '', page: Number(query.get('page') || 1), page_size: 20 })
+      return Promise.resolve({ domains, links: query.get('domain') ? [link] : [], total: 22, domain: query.get('domain') || '', page: 1, page_size: 10 })
     })
   })
 
-  it('groups by main domain, paginates on the server, and retains signed URLs', async () => {
+  it('loads domains first, fetches ten links on selection, and retains signed URLs', async () => {
     const wrapper = mount(MediaUpstreamLinks)
     await flushPromises()
     expect(wrapper.findAll('[data-testid=upstream-domain-row]')).toHaveLength(2)
-    expect(wrapper.get('[data-testid=upstream-link-row] a').attributes('href')).toBe(url)
+    expect(agent).toHaveBeenLastCalledWith('GET', '/upstream-links?page_size=10&domain=')
+    expect(wrapper.findAll('[data-testid=upstream-link-row]')).toHaveLength(0)
+    expect(wrapper.text()).toContain('mediaService.upstreamLinks.selectDomain')
     await wrapper.findAll('[data-testid=upstream-domain-row]')[0].get('button').trigger('click')
     await flushPromises()
-    expect(agent).toHaveBeenLastCalledWith('GET', expect.stringContaining('domain=example.com'))
-    wrapper.findComponent(Pagination).vm.$emit('update:page', 2)
+    expect(agent).toHaveBeenLastCalledWith('GET', '/upstream-links?page_size=10&domain=example.com')
+    expect(wrapper.get('[data-testid=upstream-link-row] a').attributes('href')).toBe(url)
+    await wrapper.findAll('[data-testid=upstream-domain-row]')[1].get('button').trigger('click')
     await flushPromises()
-    expect(agent).toHaveBeenLastCalledWith('GET', expect.stringContaining('page=2'))
+    expect(agent).toHaveBeenLastCalledWith('GET', '/upstream-links?page_size=10&domain=example.net')
+    await wrapper.get('.space-y-2 > button').trigger('click')
+    await flushPromises()
+    expect(agent).toHaveBeenLastCalledWith('GET', '/upstream-links?page_size=10&domain=')
+    expect(wrapper.findAll('[data-testid=upstream-link-row]')).toHaveLength(0)
     await wrapper.get('[data-testid="allow-example.com"]').trigger('click')
     await flushPromises()
     expect(agent).toHaveBeenCalledWith('PUT', '/upstream-links/whitelist', { domain: 'example.com', allowed: true })

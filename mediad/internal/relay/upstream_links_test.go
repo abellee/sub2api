@@ -77,6 +77,14 @@ func TestUpstreamLinksGroupingPaginationAndWhitelist(t *testing.T) {
 		}
 		return out
 	}
+	overview := get("")
+	if len(overview.Domains) != 2 || len(overview.Links) != 0 || overview.Total != 0 {
+		t.Fatal("overview should only load domains", overview)
+	}
+	latest := get("?domain=cdn.example.com")
+	if latest.Total != 22 || len(latest.Links) != 10 || latest.Links[0].TaskID != "mtask_21" || latest.Links[9].TaskID != "mtask_12" {
+		t.Fatal("domain should default to the latest ten links", latest)
+	}
 	first := get("?domain=cdn.example.com&page=1&page_size=20")
 	if first.Total != 22 || len(first.Links) != 20 || len(first.Domains) != 2 || first.Domains[0].Domain != "example.com" || first.Domains[0].Count != 22 || first.Links[0].TaskID != "mtask_21" || !strings.Contains(first.Links[0].URL, "signature=original%2Fvalue") {
 		t.Fatal("wrong grouping or pagination", first)

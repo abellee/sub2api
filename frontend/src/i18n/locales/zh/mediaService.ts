@@ -16,6 +16,7 @@ export default {
       proxy: '通过本站反代',
       noDomains: '暂无上游域名记录，可手动添加域名。',
       noLinks: '此域名暂无已保存的上游链接。',
+      selectDomain: '点击左侧域名查看最新 10 条链接。',
       copy: '复制链接',
       copied: '链接已复制',
       unavailable: '上游链接列表暂不可用，请确认主站与媒体服务已更新。',

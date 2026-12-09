@@ -16,6 +16,7 @@ export default {
       proxy: 'Proxied by this site',
       noDomains: 'No upstream domains recorded. You can add a hostname manually.',
       noLinks: 'No saved upstream links for this hostname.',
+      selectDomain: 'Select a domain to view its 10 latest links.',
       copy: 'Copy link',
       copied: 'Link copied',
       unavailable: 'Upstream links are unavailable. Check that both the main site and media service have been updated.',
