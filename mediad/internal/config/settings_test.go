@@ -22,6 +22,7 @@ func TestSettingsPersistRedactAndLiveUpdate(t *testing.T) {
 	next.MemoryLimitMiB = 2048
 	next.MaxSyncSeconds = 90
 	next.PollIntervalSeconds = 2
+	next.RecoveryPollIntervalSeconds = 60
 	next.MaxPollSeconds = 300
 	next.DownloadTimeoutSeconds = 45
 	next.DownloadAttempts = 5
@@ -80,6 +81,19 @@ func TestDiskUsageThresholdValidationAndDefault(t *testing.T) {
 	for _, n := range []int{0, 1, 85, 100, -1, 101} {
 		s.DiskUsageThresholdPercent = n
 		if err := s.Validate(); (err == nil) != (n >= 0 && n <= 100) {
+			t.Fatal(n, err)
+		}
+	}
+}
+
+func TestRecoveryPollIntervalValidationAndDefault(t *testing.T) {
+	s := DefaultSettings(Config{PersistCredentials: true})
+	if s.RecoveryPollIntervalSeconds != 0 {
+		t.Fatal("recovery polling must be opt-in")
+	}
+	for _, n := range []int{0, 1, 60, 1800, -1, 1801} {
+		s.RecoveryPollIntervalSeconds = n
+		if err := s.Validate(); (err == nil) != (n >= 0 && n <= 1800) {
 			t.Fatal(n, err)
 		}
 	}

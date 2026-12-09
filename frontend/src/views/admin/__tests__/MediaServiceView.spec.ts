@@ -91,6 +91,18 @@ describe('Media service administration', () => {
     expect(api.agent).toHaveBeenCalledWith('PUT', '/config', expect.objectContaining({ file_retention_minutes: minutes }))
     expect(wrapper.get('[role="status"]').text()).toBe('mediaService.saved')
   })
+  it.each([0, 60])('saves the recovery query interval of %s seconds online', async (seconds) => {
+    api.agent.mockResolvedValue({ settings: { recovery_poll_interval_seconds: 0 }, active: {}, restart_required: false, pending_fields: [] })
+    const wrapper = mountView(); await flushPromises()
+    await wrapper.get('[data-testid="tab-runtime"]').trigger('click'); await flushPromises()
+    const input = wrapper.get('[data-testid="runtime-recovery_poll_interval_seconds"]')
+    expect(input.attributes('min')).toBe('0')
+    expect(input.attributes('max')).toBe('1800')
+    await input.setValue(seconds)
+    await wrapper.get('form').trigger('submit'); await flushPromises()
+    expect(api.agent).toHaveBeenCalledWith('PUT', '/config', expect.objectContaining({ recovery_poll_interval_seconds: seconds }))
+    expect(wrapper.get('[role="status"]').text()).toBe('mediaService.saved')
+  })
   it.each([0, 85, 100])('saves the disk usage cleanup threshold of %s percent', async (threshold) => {
     api.agent.mockResolvedValue({ settings: { disk_usage_threshold_percent: 0 }, active: {}, restart_required: false, pending_fields: [] })
     const wrapper = mountView(); await flushPromises()

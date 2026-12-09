@@ -98,7 +98,7 @@ func (t *Tracker) run(id string) {
 			t.deliver(task)
 		}
 	}
-	if saved, ok := t.store.Get(id); ok && saved.Status == StatusProcessing {
+	if saved, ok := t.store.Get(id); ok && (saved.Status == StatusProcessing || saved.Status == StatusRecoveryRequired) {
 		t.trackLoop(id)
 	}
 }

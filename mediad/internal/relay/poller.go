@@ -175,7 +175,7 @@ func (t *Tracker) Track(task *Task) {
 func (t *Tracker) ResumeAll() int {
 	n := 0
 	for _, task := range t.store.ListAll() {
-		if task.Status == StatusRecoveryRequired {
+		if task.Status == StatusRecoveryRequired && (t.recoveryPollInterval() == 0 || task.UpstreamTaskID == "") {
 			continue
 		}
 		if task.CallbackState == CallbackConfirmed || task.CallbackState == CallbackExhausted {
@@ -188,12 +188,13 @@ func (t *Tracker) ResumeAll() int {
 }
 
 func (t *Tracker) trackLoop(taskID string) {
+	var lastRecoveryQuery time.Time
 	for {
 		if t.ctx.Err() != nil {
 			return
 		}
 		task, ok := t.store.Get(taskID)
-		if !ok || task.Status != StatusProcessing {
+		if !ok || (task.Status != StatusProcessing && task.Status != StatusRecoveryRequired) {
 			return
 		}
 		schema, ok := t.taskSchema(task)
@@ -205,6 +206,42 @@ func (t *Tracker) trackLoop(taskID string) {
 		var settingsChanged <-chan struct{}
 		if t.runtimeSettings != nil {
 			settingsChanged = t.runtimeSettings.Changed()
+		}
+		recovering := task.Status == StatusRecoveryRequired
+		queryCtx := t.ctx
+		cancelQuery := func() {}
+		if recovering {
+			interval := t.recoveryPollInterval()
+			if interval == 0 || task.UpstreamTaskID == "" || schema.Upstream.Query == nil {
+				return
+			}
+			since := task.CreatedAt
+			if task.RecoveryAt != nil {
+				since = *task.RecoveryAt
+			}
+			expires := since.Add(recoveryLifetime)
+			now := t.now()
+			if !now.Before(expires) {
+				return
+			}
+			previous := lastRecoveryQuery
+			if previous.IsZero() {
+				previous = since
+			}
+			if wait := min(previous.Add(interval).Sub(now), expires.Sub(now)); wait > 0 {
+				timer := time.NewTimer(wait)
+				select {
+				case <-t.ctx.Done():
+					timer.Stop()
+					return
+				case <-settingsChanged:
+					timer.Stop()
+				case <-timer.C:
+				}
+				continue
+			}
+			lastRecoveryQuery = now
+			queryCtx, cancelQuery = context.WithDeadline(t.ctx, expires)
 		}
 		interval, deadline := t.pollSettings()
 		if q := schema.Upstream.Query; q != nil {
@@ -219,7 +256,8 @@ func (t *Tracker) trackLoop(taskID string) {
 		if started.IsZero() {
 			started = task.CreatedAt
 		}
-		status, body, release, err := t.pollOnce(task, schema)
+		status, body, release, err := t.pollOnceContext(queryCtx, task, schema)
+		cancelQuery()
 		if err == nil {
 			switch ClassifyStatus(schema, status) {
 			case "succeeded":
@@ -248,13 +286,16 @@ func (t *Tracker) trackLoop(taskID string) {
 		}
 		body = nil
 		release()
+		if recovering {
+			continue
+		}
 		// 停机可能超过原等待上限，恢复时先查一次，不能丢掉已完成的结果。
 		if time.Since(started) > deadline {
 			if err != nil {
 				task.PrivateCause = "poll timeout; last upstream query: " + upstreamCause(err)
 			}
 			t.recovery(task, "poll_timeout: result is unknown; resume query after checking upstream")
-			return
+			continue
 		}
 		// 查询失败视为瞬时问题,持续重试直到 deadline,避免把上游抖动误判成失败。
 
@@ -266,6 +307,13 @@ func (t *Tracker) trackLoop(taskID string) {
 		case <-time.After(sleep):
 		}
 	}
+}
+
+func (t *Tracker) recoveryPollInterval() time.Duration {
+	if t.runtimeSettings == nil {
+		return 0
+	}
+	return time.Duration(t.runtimeSettings.Active().RecoveryPollIntervalSeconds) * time.Second
 }
 
 // pollOnce 查询一次上游任务状态,返回(状态串, 响应体, 错误)。

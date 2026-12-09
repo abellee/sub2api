@@ -90,6 +90,7 @@ func (h *ManagementHandler) handleConfig(w http.ResponseWriter, r *http.Request)
 		}
 		h.tracker.slots.setLimit(h.Settings.Active().MaxConcurrent)
 		ConfigureMemoryLimit(h.Settings.Active().MemoryLimitMiB)
+		h.tracker.ResumeAll()
 	}
 	view := h.Settings.View()
 	view["memory_status"] = memoryStatus()
