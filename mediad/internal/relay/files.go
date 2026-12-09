@@ -201,6 +201,21 @@ func (s *ResultStager) Stage(ctx context.Context, task *Task) ([]ResultFile, err
 func collectResultRefs(v any, key string, out *[]string) {
 	switch n := v.(type) {
 	case map[string]any:
+		if n["type"] == "thought" {
+			return
+		}
+		if n["type"] == "image" {
+			mime, _ := n["mime_type"].(string)
+			if !strings.HasPrefix(mime, "image/") {
+				return
+			}
+			if data, _ := n["data"].(string); data != "" {
+				*out = append(*out, "data:"+mime+";base64,"+data)
+			} else if uri, _ := n["uri"].(string); uri != "" {
+				*out = append(*out, uri)
+			}
+			return
+		}
 		// Gemini returns base64 and its MIME type together, possibly after text parts.
 		if key == "inlineData" || key == "inline_data" {
 			data, _ := n["data"].(string)

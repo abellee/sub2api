@@ -2,6 +2,7 @@ package relay
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -190,6 +191,19 @@ func (t *Tracker) consumeResponse(task *Task, schema *Schema) {
 	if err := t.loadSavedResults(t.ctx, task, true, false); err != nil {
 		t.recovery(task, "saved response unavailable")
 		return
+	}
+	if schema.Upstream.Create.Path == "/v1beta/interactions" && !json.Valid(task.Response) {
+		response, err := collectInteractionSSE(task.Response)
+		if err != nil {
+			t.recovery(task, "interaction stream incomplete; saved response needs verification")
+			return
+		}
+		task.Response = response
+		task.ResponseData = nil
+		task.ResponseSummary = nil
+		if !t.saveResult(task) {
+			return
+		}
 	}
 	if schema.Mode == "sync" {
 		quantity, unit, err := ExtractUsage(schema, task.Response)

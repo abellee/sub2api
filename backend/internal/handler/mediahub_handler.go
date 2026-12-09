@@ -222,7 +222,27 @@ func (h *MediaHubRelayHandler) Relay(c *gin.Context) {
 	}
 	model := gjson.GetBytes(metadata, "model").String()
 	if c.GetString(mediaProtocolKey) != "" {
-		if strings.HasPrefix(c.GetString(mediaProtocolKey), "gemini") {
+		if c.GetString(mediaProtocolKey) == "gemini_interactions" || c.GetString(mediaProtocolKey) == "gemini_interactions_async" {
+			if model == "" || gjson.GetBytes(metadata, "model").Type != gjson.String || !gjson.ValidBytes(metadata) {
+				mediaStandardError(c, 400, "model is required")
+				return
+			}
+			if !gjson.GetBytes(metadata, "input").Exists() {
+				mediaStandardError(c, 400, "input is required")
+				return
+			}
+			if service.GeminiImageGenerationDenied(apiKey.Group, metadata, model) {
+				mediaStandardError(c, 400, service.ImageGenerationPermissionMessage())
+				return
+			}
+			if decision := h.oai.checkSecurityAudit(c, requestLogger(c, "handler.gemini_interactions"), apiKey, subject, "gemini_interactions", model, metadata); decision != nil && !decision.AllowNextStage {
+				googleSecurityAuditError(c, decision)
+				return
+			}
+			if gjson.GetBytes(metadata, "background").Bool() || c.Query("async") == "true" {
+				c.Set(mediaProtocolKey, "gemini_interactions_async")
+			}
+		} else if strings.HasPrefix(c.GetString(mediaProtocolKey), "gemini") {
 			model = c.GetString(mediaModelKey)
 		} else if c.GetString(mediaProtocolKey) != "grok_video" {
 			if strings.HasSuffix(c.GetString(mediaProtocolKey), "_async") && gjson.GetBytes(metadata, "stream").Bool() {
@@ -286,6 +306,7 @@ func (h *MediaHubRelayHandler) Relay(c *gin.Context) {
 		ClientPath:      clientPath,
 		InboundEndpoint: c.Request.URL.EscapedPath(),
 		Protocol:        strings.TrimSuffix(c.GetString(mediaProtocolKey), "_async"),
+		APIRevision:     c.GetHeader("Api-Revision"),
 		Body:            body,
 		ContentType:     contentType,
 		UpstreamModel:   model,
@@ -462,6 +483,15 @@ func inflightEstimate(binding mediahub.Binding, model string, body []byte) servi
 		if size == "" {
 			size = gjson.GetBytes(body, "generationConfig.imageConfig.imageSize").String()
 		}
+		if size == "" {
+			size = gjson.GetBytes(body, "response_format.image_size").String()
+		}
+		if size == "" {
+			size = gjson.GetBytes(body, "generation_config.image_config.image_size").String()
+		}
+		if strings.EqualFold(size, "8K") {
+			size = "4K"
+		}
 		return service.InflightEstimateRequest{Model: model, Kind: service.InflightEstimateImage, Units: units, ImageSize: size}
 	}
 }
@@ -633,6 +663,10 @@ func mediaHubUsageResult(req mediahub.SettleRequest) (*service.OpenAIForwardResu
 		result.ImageSize = "1K"
 		if size, ok := req.Parameters["size"].(string); ok && size != "" {
 			result.ImageSize = size
+		}
+		if strings.EqualFold(result.ImageSize, "8K") {
+			// Existing group prices put dimensions above 2K in their highest tier.
+			result.ImageSize = "4K"
 		}
 	case mediahub.UnitToken:
 		result.Usage = service.OpenAIUsage{OutputTokens: int(math.Ceil(q))}

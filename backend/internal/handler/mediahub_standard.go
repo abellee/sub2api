@@ -150,6 +150,22 @@ func (h *MediaHubController) TryStandardGemini(c *gin.Context) bool {
 	return true
 }
 
+// GeminiInteractions keeps generation and files in mediad; account selection
+// and settlement use the existing main-site media bridge.
+func (h *MediaHubController) GeminiInteractions(c *gin.Context) {
+	if !h.standardEnabled(c) {
+		googlePlatformError(c, http.StatusNotFound, "Media relay is not enabled for this group")
+		return
+	}
+	key, _ := middleware.GetAPIKeyFromContext(c)
+	if key.Group == nil || key.Group.Platform != service.PlatformGemini {
+		googleError(c, http.StatusBadRequest, "Interactions requires a Gemini media group")
+		return
+	}
+	c.Set(mediaProtocolKey, "gemini_interactions")
+	h.relay.Relay(c)
+}
+
 func mediaStandardError(c *gin.Context, status int, message string, taskID ...string) {
 	response := gin.H{}
 	if strings.HasPrefix(c.GetString(mediaProtocolKey), "gemini") {
@@ -216,10 +232,18 @@ func (h *MediaHubRelayHandler) finishStandard(c *gin.Context, accepted *mediahub
 		format = "gemini"
 	}
 	stream := c.GetString(mediaProtocolKey) == "openai" && gjson.GetBytes(body, "stream").Bool()
+	if c.GetString(mediaProtocolKey) == "gemini_interactions" {
+		format = "gemini_interactions"
+		stream = gjson.GetBytes(body, "stream").Bool()
+	}
 	if stream {
-		format = "openai_sse"
-		if strings.HasSuffix(c.Request.URL.Path, "/images/edits") {
-			format = "openai_edit_sse"
+		if c.GetString(mediaProtocolKey) == "gemini_interactions" {
+			format = "gemini_interactions_sse"
+		} else {
+			format = "openai_sse"
+			if strings.HasSuffix(c.Request.URL.Path, "/images/edits") {
+				format = "openai_edit_sse"
+			}
 		}
 	}
 

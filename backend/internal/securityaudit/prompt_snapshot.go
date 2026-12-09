@@ -90,6 +90,8 @@ func extractProtocolSegments(protocol string, document any) []promptSegment {
 		return append(extractAnthropicSystem(root["system"]), extractMessages(root["messages"], clientInstructionRoles...)...)
 	case "gemini", "gemini_generate_content":
 		return extractGeminiRoot(root)
+	case "gemini_interactions":
+		return append(extractInstructions(root["system_instruction"]), extractResponses(root["input"])...)
 	case "openai_responses", "responses", "responses_websocket":
 		if frameType := stringValue(root["type"]); frameType != "" || protocol == "responses_websocket" {
 			if frameType != "response.create" {

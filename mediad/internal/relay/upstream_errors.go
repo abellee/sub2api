@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -108,6 +109,11 @@ func (t *Tracker) readUpstreamResponse(task *Task, phase string, resp *http.Resp
 		}
 	}
 	raw, readErr := io.ReadAll(io.LimitReader(body, limit+1))
+	if schema, ok := t.taskSchema(task); ok && !httpError && readErr == nil && schema.Upstream.Create.Path == "/v1beta/interactions" && strings.Contains(resp.Header.Get("Content-Type"), "text/event-stream") {
+		if response, err := collectInteractionSSE(raw); err == nil {
+			raw = response
+		}
+	}
 	tooLarge := int64(len(raw)) > limit
 	archive := readErr != nil || tooLarge
 	if schema, ok := t.taskSchema(task); ok && !httpError && !archive {

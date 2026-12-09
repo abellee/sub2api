@@ -63,6 +63,13 @@ func extractContentModerationInputCore(protocol string, body []byte, filterRemin
 		collector.collectLastResponsesInput(gjson.GetBytes(body, "input"), &parts, imagesPtr)
 	case ContentModerationProtocolGemini:
 		collector.collectLastGeminiContent(gjson.GetBytes(body, "contents"), &parts, imagesPtr)
+	case "gemini_interactions":
+		input := gjson.GetBytes(body, "input")
+		if input.IsArray() && gjson.GetBytes(body, "input.0.role").Exists() {
+			collector.collectLastRoleMessage(input, "user", &parts, imagesPtr)
+		} else {
+			collector.collectContentValue(input, &parts, imagesPtr)
+		}
 	case ContentModerationProtocolOpenAIImages:
 		collector.addModerationText(&parts, gjson.GetBytes(body, "prompt").String())
 		collector.collectContentValue(gjson.GetBytes(body, "images"), &parts, imagesPtr)

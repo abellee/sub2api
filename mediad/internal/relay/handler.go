@@ -74,6 +74,9 @@ func (h *RelayHandler) handleCreate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "unknown_schema", "schema is not registered")
 		return
 	}
+	if r.Header.Get(HeaderProtocol) == "gemini_interactions" {
+		schema = geminiInteractionsSchema(schema, r.Header.Get("X-Media-Api-Revision"))
+	}
 	streamed := canStreamRequest(schema, r, h.store)
 	need := r.ContentLength
 	limit := int64(MaxRelayBody)
@@ -144,6 +147,11 @@ func (h *RelayHandler) handleCreate(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = json.Unmarshal(compactRequestParameters(in.Body), &params)
 	}
+	if r.Header.Get(HeaderProtocol) == "gemini_interactions" {
+		if background, _ := params["background"].(bool); background {
+			schema.Mode = "async"
+		}
+	}
 	committed := false
 	defer func() {
 		if streamed && !committed {
@@ -164,6 +172,9 @@ func (h *RelayHandler) handleCreate(w http.ResponseWriter, r *http.Request) {
 		if image, ok := generation["imageConfig"].(map[string]any); ok {
 			task.Parameters["size"] = image["imageSize"]
 		}
+	}
+	if r.Header.Get(HeaderProtocol) == "gemini_interactions" {
+		task.Parameters["size"] = interactionImageSize(params)
 	}
 	fingerprint := sha256.Sum256(append([]byte(schema.ID+"\x00"+in.Model+"\x00"+in.UpstreamURL+"\x00"), body...))
 	task.Fingerprint = hex.EncodeToString(fingerprint[:])

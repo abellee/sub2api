@@ -39,7 +39,8 @@ func geminiImageGenerationDenied(c *gin.Context, geminiBody []byte, models ...st
 }
 
 func isGeminiImageGenerationIntent(geminiBody []byte, models ...string) bool {
-	return slices.ContainsFunc(models, isGeminiImageOutputModel) || geminiRequestAsksForImageOutput(geminiBody)
+	return slices.ContainsFunc(models, isGeminiImageOutputModel) || geminiRequestAsksForImageOutput(geminiBody) ||
+		gjson.GetBytes(geminiBody, "response_format.type").String() == "image"
 }
 
 // isGeminiImageOutputModel 匹配以图片为输出的 Gemini 模型名，与图片接口共用

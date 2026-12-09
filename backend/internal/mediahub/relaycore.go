@@ -33,6 +33,7 @@ type ForwardInput struct {
 	ClientQuery string
 	Wait        bool
 	Protocol    string
+	APIRevision string
 	// Body 是客户端原始请求体。
 	Body []byte
 	// ContentType 是客户端 Content-Type(multipart 原样传递)。
@@ -98,6 +99,9 @@ func Forward(ctx context.Context, client *http.Client, in ForwardInput) (*Forwar
 	}
 	if in.Protocol != "" {
 		req.Header.Set("X-Media-Protocol", in.Protocol)
+	}
+	if in.APIRevision != "" {
+		req.Header.Set("X-Media-Api-Revision", in.APIRevision)
 	}
 	if in.IdempotencyKey != "" {
 		req.Header.Set(HeaderIdempotencyKey, in.IdempotencyKey)

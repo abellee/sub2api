@@ -19,7 +19,7 @@ func (h *RelayHandler) handleStandardResult(w http.ResponseWriter, r *http.Reque
 		writeJSON(w, 200, h.publicResult(task, publicTaskView(task)))
 		return
 	}
-	if format != "openai_url" && format != "openai_b64_json" && format != "gemini" && format != "grok_video" && format != "openai_sse" && format != "openai_edit_sse" {
+	if format != "openai_url" && format != "openai_b64_json" && format != "gemini" && format != "grok_video" && format != "openai_sse" && format != "openai_edit_sse" && format != "gemini_interactions" && format != "gemini_interactions_sse" {
 		writeError(w, 400, "invalid_format", "unsupported result format")
 		return
 	}
@@ -53,6 +53,10 @@ func (h *RelayHandler) handleStandardResult(w http.ResponseWriter, r *http.Reque
 			return
 		}
 		writeError(w, 409, "result_pending", "result or settlement is pending")
+		return
+	}
+	if format == "gemini_interactions" || format == "gemini_interactions_sse" {
+		h.handleInteractionResult(w, r, task, format == "gemini_interactions_sse")
 		return
 	}
 	var files []io.Reader

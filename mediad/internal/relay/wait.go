@@ -9,8 +9,8 @@ import (
 )
 
 func (h *RelayHandler) waitStandardResult(w http.ResponseWriter, r *http.Request, task *Task, format string) {
-	stream := format == "openai_sse" || format == "openai_edit_sse"
-	if !stream && format != "openai_url" && format != "openai_b64_json" && format != "gemini" {
+	stream := format == "openai_sse" || format == "openai_edit_sse" || format == "gemini_interactions_sse"
+	if !stream && format != "openai_url" && format != "openai_b64_json" && format != "gemini" && format != "gemini_interactions" {
 		writeError(w, 400, "invalid_format", "unsupported result format")
 		return
 	}
