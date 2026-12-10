@@ -11,7 +11,7 @@
         <div v-for="mode in modes" :key="mode">
           <small>{{ t(`channelMonitorV2.cacheClients.${mode}`) }}</small>
           <Skeleton v-if="loading" :width="64" :height="24" />
-          <strong v-else :class="metricTextClass(cacheTone(metrics?.[`${mode}_cache_rate`], thresholds))">{{ formatStudioSplitCacheRate(metrics?.[`${mode}_cache_rate`]) }}</strong>
+          <strong v-else :class="metricTextClass(splitCacheTone(mode, metrics?.[`${mode}_cache_rate`], thresholds))">{{ formatStudioSplitCacheRate(metrics?.[`${mode}_cache_rate`]) }}</strong>
         </div>
       </div>
     </div>
@@ -30,7 +30,7 @@ import type { MonitorMetric } from '@/api/channelMonitorV2'
 import Skeleton from '@/components/common/Skeleton.vue'
 import { formatMonitorMs, formatMonitorPercent } from '@/features/channel-monitor-v2/monitorFormat'
 import { studioMetricsHaveActivity } from './studioBuckets'
-import { cacheTone, errorRateTone, formatStudioSplitCacheRate, metricTextClass, ttftTone, type StudioThresholds } from './studioFormat'
+import { splitCacheTone, errorRateTone, formatStudioSplitCacheRate, metricTextClass, ttftTone, type StudioThresholds } from './studioFormat'
 
 const props = defineProps<{ metrics?: MonitorMetric | null; loading: boolean; thresholds?: StudioThresholds | null }>()
 const { t } = useI18n()

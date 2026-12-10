@@ -8,23 +8,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/service"
 )
 
-// Return fixed client labels, never the raw User-Agent (which may contain private data).
-const channelMonitorV2ClientSQL = `CASE
- WHEN TRIM(COALESCE(ul.user_agent, '')) = '' THEN 'unknown'
- WHEN lower(ul.user_agent) LIKE '%codex_desktop%' THEN 'Codex Desktop'
- WHEN lower(ul.user_agent) LIKE '%codex_vscode%' THEN 'Codex VS Code'
- WHEN lower(ul.user_agent) LIKE '%codex%' THEN 'Codex'
- WHEN lower(ul.user_agent) ~ '(claude-cli|claude.code|claudecode)' THEN 'Claude Code'
- WHEN lower(ul.user_agent) LIKE '%opencode%' THEN 'OpenCode'
- WHEN lower(ul.user_agent) LIKE '%cursor%' THEN 'Cursor'
- WHEN lower(ul.user_agent) ~ '(roo-code|roo code)' THEN 'Roo Code'
- WHEN lower(ul.user_agent) LIKE '%cline%' THEN 'Cline'
- WHEN lower(ul.user_agent) ~ '(cherry.studio|cherrystudio)' THEN 'Cherry Studio'
- WHEN lower(ul.user_agent) ~ '(gemini-cli|gemini_cli)' THEN 'Gemini CLI'
- WHEN lower(ul.user_agent) ~ '(openai-python|anthropic/python)' THEN 'Python SDK'
- WHEN lower(ul.user_agent) ~ '(openai/js|anthropic/js)' THEN 'JavaScript SDK'
- WHEN lower(ul.user_agent) LIKE 'curl/%' THEN 'curl'
- ELSE 'other' END`
+const channelMonitorV2ClientSQL = `TRIM(COALESCE(ul.user_agent, ''))`
 
 func (r *channelMonitorV2Repository) GetCacheClients(ctx context.Context, filter service.ChannelMonitorV2Filter, cfg service.ChannelMonitorV2Config) (*service.ChannelMonitorV2CacheClients, error) {
 	result := &service.ChannelMonitorV2CacheClients{Items: []service.ChannelMonitorV2CacheClient{}}

@@ -56,20 +56,12 @@ input_tokens bigint DEFAULT 0, cache_creation_tokens bigint DEFAULT 0, cache_rea
 CREATE TABLE channel_monitor_v2_watermarks(id smallint PRIMARY KEY, usage_coverage_start timestamptz,
 error_coverage_start timestamptz, data_through timestamptz, last_successful_at timestamptz, backfill_cursor timestamptz);
 INSERT INTO groups VALUES (2,'openai'),(3,'anthropic'),(9,'openai');`)
-	for ua, want := range map[string]string{
-		"CODEX_DESKTOP/1.0": "Codex Desktop", "codex_vscode/1.0": "Codex VS Code",
-		"codex_cli_rs/1.0": "Codex", "Claude Code/2.0": "Claude Code",
-		"claude-cli/2.0": "Claude Code", "opencode/1.0": "OpenCode",
-		"Cursor/1.0": "Cursor", "roo-code/1.0": "Roo Code", "cline/1.0": "Cline",
-		"CherryStudio/1.0": "Cherry Studio", "gemini-cli/1.0": "Gemini CLI",
-		"OpenAI-Python/1.0": "Python SDK", "Anthropic/Python 1.0": "Python SDK",
-		"OpenAI/JS 1.0": "JavaScript SDK", "Anthropic/JS 1.0": "JavaScript SDK",
-		"curl/8.0": "curl", "custom-private-identity": "other", "  ": "unknown",
-	} {
+	for _, ua := range []string{"codex_cli_rs/1.0", "codex_cli_rs/2.0", "Claude Code/2.0", "custom-agent/1.0", "other", "unknown", ""} {
 		var got string
 		require.NoError(t, db.QueryRowContext(ctx, "SELECT "+channelMonitorV2ClientSQL+" FROM (SELECT $1::text AS user_agent) ul", ua).Scan(&got))
-		require.Equal(t, want, got, ua)
+		require.Equal(t, ua, got)
 	}
+
 	at := time.Now().UTC().Truncate(time.Hour).Add(-2 * time.Hour)
 	end := at.Add(time.Hour)
 	exec(`INSERT INTO channel_monitor_v2_watermarks VALUES (1,$1,$1,$2,$2,$1)`, at, end)
@@ -93,12 +85,12 @@ INSERT INTO groups VALUES (2,'openai'),(3,'anthropic'),(9,'openai');`)
 	cfg := service.ChannelMonitorV2Config{GroupIDs: []int64{2, 3}, Platforms: []service.ChannelMonitorV2PlatformConfig{{Platform: "openai", Enabled: true}}}
 	result, err := r.GetCacheClients(ctx, filter, cfg)
 	require.NoError(t, err)
-	require.Len(t, result.Items, 5)
-	want := map[string][2]float64{"sync/Codex": {2.0 / 3, .2}, "sync/Claude Code": {1.0 / 3, .8}, "stream/curl": {1.0 / 3, .2}, "stream/unknown": {1.0 / 3, .6}, "stream/other": {1.0 / 3, .2}}
-	rates := map[string]float64{"sync/Codex": .1, "sync/Claude Code": .25, "stream/curl": .5, "stream/unknown": 0, "stream/other": 0}
+	require.Len(t, result.Items, 6)
+	want := map[string][2]float64{"sync/codex_cli_rs/1.0": {1.0 / 3, .1}, "sync/codex_cli_rs/2.0": {1.0 / 3, .1}, "sync/claude-cli/2.1": {1.0 / 3, .8}, "stream/curl/8.0": {1.0 / 3, .2}, "stream/": {1.0 / 3, .6}, "stream/private-custom-agent/secret": {1.0 / 3, .2}}
+	rates := map[string]float64{"sync/codex_cli_rs/1.0": .2, "sync/codex_cli_rs/2.0": 0, "sync/claude-cli/2.1": .25, "stream/curl/8.0": .5, "stream/": 0, "stream/private-custom-agent/secret": 0}
 	for _, item := range result.Items {
 		shares, ok := want[item.RequestType+"/"+item.Client]
-		require.True(t, ok, "unexpected or private client label: %s", item.Client)
+		require.True(t, ok, "unexpected client UA: %s", item.Client)
 		require.InDelta(t, shares[0], item.RequestShare, .000001)
 		require.InDelta(t, shares[1], item.InputTokenShare, .000001)
 		require.InDelta(t, rates[item.RequestType+"/"+item.Client], item.CacheRate, .000001)
@@ -110,7 +102,7 @@ INSERT INTO groups VALUES (2,'openai'),(3,'anthropic'),(9,'openai');`)
 	require.NoError(t, err)
 	require.False(t, result.Coverage.CoverageComplete)
 	require.Equal(t, at.Add(30*time.Minute), result.Coverage.CoverageStart)
-	require.Equal(t, []service.ChannelMonitorV2CacheClient{{RequestType: "sync", Client: "Cursor", RequestShare: 1, InputTokenShare: 1}}, result.Items)
+	require.Equal(t, []service.ChannelMonitorV2CacheClient{{RequestType: "sync", Client: "Cursor/1.0", RequestShare: 1, InputTokenShare: 1}}, result.Items)
 	filter.AllowedGroupIDs = []int64{9}
 	result, err = r.GetCacheClients(ctx, filter, cfg)
 	require.NoError(t, err)

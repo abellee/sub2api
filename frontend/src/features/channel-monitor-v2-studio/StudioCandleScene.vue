@@ -19,8 +19,8 @@
         <dl v-if="intervalMetrics" class="candle-details">
           <div><dt>{{ t('channelMonitorV2.metrics.successRate') }}</dt><dd :class="metricTextClass(errorRateTone(1 - (intervalMetrics.success_rate ?? 1 - intervalMetrics.error_rate), thresholds))">{{ formatMonitorPercent(intervalMetrics.success_rate ?? 1 - intervalMetrics.error_rate) }}</dd></div>
           <div><dt>{{ t('channelMonitorV2.metrics.ttft') }}</dt><dd :class="metricTextClass(ttftTone(intervalMetrics.ttft.p50_ms, thresholds))">{{ formatMonitorMs(intervalMetrics.ttft.p50_ms) }}</dd></div>
-          <div><dt>{{ t('channelMonitorV2.metrics.syncCacheRate') }}</dt><dd :class="metricTextClass(cacheTone(intervalMetrics.sync_cache_rate, thresholds))">{{ formatStudioSplitCacheRate(intervalMetrics.sync_cache_rate) }}</dd></div>
-          <div><dt>{{ t('channelMonitorV2.metrics.streamCacheRate') }}</dt><dd :class="metricTextClass(cacheTone(intervalMetrics.stream_cache_rate, thresholds))">{{ formatStudioSplitCacheRate(intervalMetrics.stream_cache_rate) }}</dd></div>
+          <div><dt>{{ t('channelMonitorV2.metrics.streamCacheRate') }}</dt><dd :class="metricTextClass(splitCacheTone('stream', intervalMetrics.stream_cache_rate, thresholds))">{{ formatStudioSplitCacheRate(intervalMetrics.stream_cache_rate) }}</dd></div>
+          <div><dt>{{ t('channelMonitorV2.metrics.syncCacheRate') }}</dt><dd :class="metricTextClass(splitCacheTone('sync', intervalMetrics.sync_cache_rate, thresholds))">{{ formatStudioSplitCacheRate(intervalMetrics.sync_cache_rate) }}</dd></div>
         </dl>
         <p v-else class="candle-missing">{{ t('channelMonitorV2.matrix.noTraffic') }}</p>
         <span v-if="selectedSlot?.candle?.low_sample || selectedSlot?.syncCacheCandle?.low_sample" class="candle-low-sample">{{ t('channelMonitorV2.candles.lowSample') }}</span>
@@ -54,7 +54,7 @@ import type { MonitorCoverage, MonitorRange } from '@/api/channelMonitorV2'
 import Skeleton from '@/components/common/Skeleton.vue'
 import { useTheme } from '@/composables/useTheme'
 import { formatMonitorMs, formatMonitorPercent } from '@/features/channel-monitor-v2/monitorFormat'
-import { cacheTone, errorRateTone, formatStudioSplitCacheRate, metricTextClass, ttftTone, type StudioThresholds } from './studioFormat'
+import { splitCacheTone, errorRateTone, formatStudioSplitCacheRate, metricTextClass, ttftTone, type StudioThresholds } from './studioFormat'
 import StudioBrandIcon from './StudioBrandIcon.vue'
 import StudioCacheClientsPanel from './StudioCacheClientsPanel.vue'
 import { pickStudioCandleRow, studioCandleCellColor, studioCandleTracks, STUDIO_CANDLE_SERIES, STUDIO_CANDLE_TRACK_GAP, type StudioProjectedRow } from './studioCandles'

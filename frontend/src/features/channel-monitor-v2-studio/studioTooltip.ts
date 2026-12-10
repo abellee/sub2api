@@ -88,8 +88,8 @@ export function bucketTooltipLines(
     lines.push(t('channelMonitorV2.metrics.tpsValue', { value: formatMonitorTokensPerSecond(metrics.tpm) }))
   }
   lines.push(
-    `${t('channelMonitorV2.metrics.syncCacheRate')} ${formatStudioSplitCacheRate(metrics.sync_cache_rate)}`,
     `${t('channelMonitorV2.metrics.streamCacheRate')} ${formatStudioSplitCacheRate(metrics.stream_cache_rate)}`,
+    `${t('channelMonitorV2.metrics.syncCacheRate')} ${formatStudioSplitCacheRate(metrics.sync_cache_rate)}`,
     t('channelMonitorV2.metrics.errorRateValue', { value: formatStudioErrorRate(metrics, bucket.health) }),
   )
   if (options.showThroughput) {

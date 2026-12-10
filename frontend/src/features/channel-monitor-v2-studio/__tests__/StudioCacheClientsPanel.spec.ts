@@ -8,8 +8,8 @@ vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ isAdmin: false }) }))
 vi.mock('vue-i18n', async (original) => ({ ...await original<typeof import('vue-i18n')>(), useI18n: () => ({ t: (key: string) => key }) }))
 const group = { groupId: 2, label: 'Selected group', platform: 'openai' } as StudioGroupCard
 const response = { coverage: {}, items: [
-  { client: 'Codex', request_type: 'sync', request_share: .75, input_token_share: .25, cache_rate: .9 },
-  { client: 'Codex', request_type: 'stream', request_share: .5, input_token_share: .5, cache_rate: .2 },
+  { client: 'codex_cli_rs/1.0 (Windows)', request_type: 'sync', request_share: .75, input_token_share: .25, cache_rate: .9 },
+  { client: 'codex_cli_rs/1.0 (Windows)', request_type: 'stream', request_share: .5, input_token_share: .5, cache_rate: .2 },
   { client: 'unknown', request_type: 'stream', request_share: .5, input_token_share: .5, cache_rate: 0 },
 ] } as MonitorCacheClients
 let wrapper: VueWrapper | undefined
@@ -39,13 +39,14 @@ describe('hover client rates', () => {
     await vi.advanceTimersByTimeAsync(181)
     const rows = panel.findAll('.client-rate-group')
     expect(rows).toHaveLength(2)
-    expect(rows[0].text()).toContain('Codex')
-    expect(rows[0].findAll('strong').map(x => x.text())).toEqual(['90.0%', '20.0%'])
-    expect(rows[1].findAll('strong').map(x => x.text())).toEqual(['—', '0.00%'])
-    expect(rows[0].findAll('.client-rate-bar')[0].attributes('style')).toContain('height: 90%')
-    expect(rows[0].findAll('.client-rate-bar')[1].classes()).toContain('tone-critical')
-    expect(rows[1].findAll('.client-rate-bar')[0].classes()).toContain('tone-unknown')
-    expect(rows[0].findAll('strong')[1].classes().join(' ')).toContain('red')
+    expect(rows[0].text()).toContain('codex_cli_rs')
+    expect(rows[0].text()).not.toContain('/1.0 (Windows)')
+    expect(rows[0].findAll('strong').map(x => x.text())).toEqual(['20.0%', '90.0%'])
+    expect(rows[1].findAll('strong').map(x => x.text())).toEqual(['0.00%', '—'])
+    expect(rows[0].findAll('.client-rate-bar')[1].attributes('style')).toContain('height: 90%')
+    expect(rows[0].findAll('.client-rate-bar')[0].classes()).toContain('tone-critical')
+    expect(rows[1].findAll('.client-rate-bar')[1].classes()).toContain('tone-unknown')
+    expect(rows[0].findAll('strong')[0].classes().join(' ')).toContain('red')
     await panel.setProps({ group: null })
     await panel.setProps({ group })
     await vi.advanceTimersByTimeAsync(181)
@@ -63,7 +64,7 @@ describe('hover client rates', () => {
     finish(response)
     await vi.advanceTimersByTimeAsync(0)
     expect(first.aborted).toBe(true)
-    expect(panel.text()).not.toContain('Codex')
+    expect(panel.text()).not.toContain('codex_cli_rs')
     expect(panel.text()).toContain('Next group')
   })
 })

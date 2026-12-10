@@ -233,6 +233,15 @@ export function cacheTone(
   return 'healthy'
 }
 
+export function splitCacheTone(
+  mode: 'sync' | 'stream',
+  rate: number | null | undefined,
+  thresholds?: StudioThresholds | null,
+): StudioTone {
+  if (mode === 'sync') return rate != null && Number.isFinite(rate) && rate >= 0.7 ? 'healthy' : 'unknown'
+  return cacheTone(rate, thresholds)
+}
+
 /** Overall unknown means 样本不足: hide the three KPI numbers. */
 export function studioSampleInsufficient(health?: MonitorHealth | null): boolean {
   return health != null && healthTone(health.overall) === 'unknown'

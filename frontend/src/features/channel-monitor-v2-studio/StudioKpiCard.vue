@@ -61,7 +61,7 @@
       <div v-if="cacheMetrics" class="space-y-1.5">
         <div v-for="mode in cacheModes" :key="mode.key">
           <dt class="studio-kpi-metric-label text-[10px] font-semibold text-gray-400">{{ mode.label }}</dt>
-          <dd class="mt-0.5 text-[13px] font-semibold tabular-nums leading-tight" :class="metricTextClass(cacheTone(mode.rate, cacheThresholds))">
+          <dd class="mt-0.5 text-[13px] font-semibold tabular-nums leading-tight" :class="metricTextClass(splitCacheTone(mode.key, mode.rate, cacheThresholds))">
             {{ formatStudioSplitCacheRate(mode.rate) }}
             <button
               v-if="showCacheClients"
@@ -102,7 +102,7 @@ import StudioBrandIcon from './StudioBrandIcon.vue'
 import StudioSparkChart from './StudioSparkChart.vue'
 import { studioBrandFill, studioBrandIsInk } from './studioBrand'
 import type { StudioBucketPoint } from './studioBuckets'
-import { cacheTone, formatStudioSplitCacheRate, metricTextClass, type StudioAccent, type StudioTone, type StudioThresholds } from './studioFormat'
+import { splitCacheTone, formatStudioSplitCacheRate, metricTextClass, type StudioAccent, type StudioTone, type StudioThresholds } from './studioFormat'
 
 const props = withDefaults(
   defineProps<{
@@ -144,8 +144,8 @@ const props = withDefaults(
 const { t } = useI18n()
 const emit = defineEmits<{ 'cache-clients': [mode: 'sync' | 'stream'] }>()
 const cacheModes = computed(() => [
-  { key: 'sync', label: t('channelMonitorV2.metrics.syncCacheRate'), rate: props.cacheMetrics?.sync_cache_rate },
   { key: 'stream', label: t('channelMonitorV2.metrics.streamCacheRate'), rate: props.cacheMetrics?.stream_cache_rate },
+  { key: 'sync', label: t('channelMonitorV2.metrics.syncCacheRate'), rate: props.cacheMetrics?.sync_cache_rate },
 ] as const)
 
 const brandColor = computed(() => studioBrandFill(props.platform))

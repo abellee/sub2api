@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   cacheTone,
+  splitCacheTone,
   errorRateTone,
   metricRingProgress,
   overallToneFromRow,
@@ -465,5 +466,16 @@ describe('studioFormat', () => {
         health({ overall: 'critical' }),
       ),
     ).toBe('critical')
+  })
+})
+
+
+describe('split cache colors', () => {
+  it('keeps sync below 70% gray while retaining stream thresholds', () => {
+    for (const rate of [null, undefined, NaN, 0, .6999]) expect(splitCacheTone('sync', rate)).toBe('unknown')
+    expect(splitCacheTone('sync', .7)).toBe('healthy')
+    expect(splitCacheTone('sync', .9)).toBe('healthy')
+    expect(splitCacheTone('stream', 0)).toBe('critical')
+    expect(splitCacheTone('stream', .9)).toBe(cacheTone(.9))
   })
 })

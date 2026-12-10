@@ -15,16 +15,14 @@
       <p>{{ t('channelMonitorV2.cacheClients.failed') }}</p>
       <button type="button" class="mt-3 text-primary-500 underline" @click="load">{{ t('channelMonitorV2.cacheClients.retry') }}</button>
     </div>
-    <table v-else-if="clients.length" class="w-full text-xs">
+    <table v-else-if="clients.length" class="w-full table-fixed text-xs">
       <thead><tr class="border-b border-gray-200 text-gray-500 dark:border-dark-600 dark:text-dark-300">
         <th class="pb-2 text-left font-medium">{{ t('channelMonitorV2.cacheClients.client') }}</th>
-        <th class="pb-2 text-right font-medium">{{ t('channelMonitorV2.cacheClients.requestShare') }}</th>
-        <th class="pb-2 text-right font-medium">{{ t('channelMonitorV2.cacheClients.tokenShare') }}</th>
+        <th class="w-24 pb-2 text-right font-medium">{{ t('channelMonitorV2.metrics.cacheRate') }}</th>
       </tr></thead>
       <tbody><tr v-for="client in clients" :key="client.client" class="border-b border-gray-100 dark:border-dark-700">
-        <td class="py-3 pr-3 font-semibold text-gray-800 dark:text-dark-100">{{ clientLabel(client.client) }}</td>
-        <td class="py-3 pl-2 text-right tabular-nums text-gray-600 dark:text-dark-200">{{ formatStudioSplitCacheRate(client.request_share) }}</td>
-        <td class="py-3 pl-2 text-right tabular-nums text-gray-600 dark:text-dark-200">{{ formatStudioSplitCacheRate(client.input_token_share) }}</td>
+        <td class="break-words py-3 pr-3 font-semibold text-gray-800 [overflow-wrap:anywhere] dark:text-dark-100">{{ clientLabel(client.client) }}</td>
+        <td class="py-3 pl-2 text-right tabular-nums text-gray-600 dark:text-dark-200">{{ formatStudioSplitCacheRate(client.cache_rate) }}</td>
       </tr></tbody>
     </table>
     <p v-else class="py-8 text-center text-sm text-gray-500 dark:text-dark-300">{{ t('channelMonitorV2.cacheClients.empty') }}</p>
@@ -47,14 +45,16 @@ const { t } = useI18n()
 const auth = useAuthStore()
 const mode = ref(props.initialMode)
 const modes = computed(() => [
-  { key: 'sync', label: t('channelMonitorV2.metrics.syncCacheRate') },
   { key: 'stream', label: t('channelMonitorV2.metrics.streamCacheRate') },
+  { key: 'sync', label: t('channelMonitorV2.metrics.syncCacheRate') },
 ] as const)
 const data = ref<MonitorCacheClients | null>(null)
 const loading = ref(false)
 const failed = ref(false)
-const clients = computed(() => (data.value?.items || []).filter(client => client.request_type === mode.value))
-const clientLabel = (label: string) => ['other', 'unknown'].includes(label) ? t(`channelMonitorV2.cacheClients.${label}`) : label
+const clients = computed(() => (data.value?.items || [])
+  .filter(client => client.request_type === mode.value)
+  .sort((a, b) => (b.cache_rate ?? -1) - (a.cache_rate ?? -1)))
+const clientLabel = (label: string) => label.split('/', 1)[0]?.trim() || 'unknown'
 let controller: AbortController | null = null
 
 async function load() {

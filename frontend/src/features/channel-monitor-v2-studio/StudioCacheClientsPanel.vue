@@ -8,8 +8,8 @@
         <div class="client-bars">
           <div v-for="mode in modes" :key="mode" class="client-bar-column" :title="client[mode] ? `${t('channelMonitorV2.cacheClients.requestShare')} ${formatStudioSplitCacheRate(client[mode]?.request_share)}` : ''">
             <div class="client-bar-plot" role="img" :aria-label="`${clientLabel(client.name)} · ${t(mode === 'sync' ? 'channelMonitorV2.metrics.syncCacheRate' : 'channelMonitorV2.metrics.streamCacheRate')} ${formatStudioSplitCacheRate(client[mode]?.cache_rate)}`">
-              <div class="client-rate-bar" :class="`tone-${cacheTone(client[mode]?.cache_rate, thresholds)}`" :style="{ height: barPercent(client[mode]?.cache_rate) + '%' }"></div>
-              <strong :class="metricTextClass(cacheTone(client[mode]?.cache_rate, thresholds))" :style="{ bottom: `calc(${barPercent(client[mode]?.cache_rate)}% + 4px)` }">{{ formatStudioSplitCacheRate(client[mode]?.cache_rate) }}</strong>
+              <div class="client-rate-bar" :class="`tone-${splitCacheTone(mode, client[mode]?.cache_rate, thresholds)}`" :style="{ height: barPercent(client[mode]?.cache_rate) + '%' }"></div>
+              <strong :class="metricTextClass(splitCacheTone(mode, client[mode]?.cache_rate, thresholds))" :style="{ bottom: `calc(${barPercent(client[mode]?.cache_rate)}% + 4px)` }">{{ formatStudioSplitCacheRate(client[mode]?.cache_rate) }}</strong>
             </div>
             <small>{{ t(mode === 'sync' ? 'channelMonitorV2.cacheClients.sync' : 'channelMonitorV2.cacheClients.stream') }}</small>
           </div>
@@ -28,13 +28,13 @@ import { useI18n } from 'vue-i18n'
 import { getCacheClients, type MonitorCacheClient, type MonitorCacheClients, type MonitorRange } from '@/api/channelMonitorV2'
 import { useAuthStore } from '@/stores/auth'
 import Skeleton from '@/components/common/Skeleton.vue'
-import { cacheTone, formatStudioSplitCacheRate, metricTextClass, type StudioThresholds } from './studioFormat'
+import { splitCacheTone, formatStudioSplitCacheRate, metricTextClass, type StudioThresholds } from './studioFormat'
 import type { StudioGroupCard } from './useStudioGroupCards'
 
 const props = defineProps<{ group: StudioGroupCard | null; range: MonitorRange; thresholds?: StudioThresholds | null }>()
 const { t } = useI18n()
 const auth = useAuthStore()
-const modes = ['sync', 'stream'] as const
+const modes = ['stream', 'sync'] as const
 const barPercent = (rate?: number) => rate != null && Number.isFinite(rate) ? Math.min(100, Math.max(0, rate * 100)) : 0
 const data = ref<MonitorCacheClients | null>(null)
 const loading = ref(false)
@@ -48,7 +48,7 @@ const clients = computed(() => {
   }
   return [...rows.values()]
 })
-const clientLabel = (label: string) => ['other', 'unknown'].includes(label) ? t(`channelMonitorV2.cacheClients.${label}`) : label
+const clientLabel = (label: string) => label.split('/', 1)[0]?.trim() || 'unknown'
 const cache = new Map<string, { at: number; data: MonitorCacheClients }>()
 let controller: AbortController | null = null
 let timer: ReturnType<typeof setTimeout> | undefined
