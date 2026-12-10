@@ -114,7 +114,9 @@ func TestMediaImageReferenceSize(t *testing.T) {
 					bindings, err := mediahub.NewBindingStore(filepath.Join(t.TempDir(), "bindings.json"))
 					require.NoError(t, err)
 					require.NoError(t, bindings.Put(mediahub.Binding{GroupID: 3, SchemaID: "fixture", Enabled: true}))
-					relay := &MediaHubRelayHandler{bindings: bindings, cfg: MediaHubConfig{MediadBaseURL: media.URL, RelaySecret: "fixture", ForwardTimeout: 2 * time.Second}, client: media.Client(), upstreamResolver: func(int64, string) (string, string) { return "https://upstream.example", "fixture" }}
+					relay := &MediaHubRelayHandler{bindings: bindings, cfg: MediaHubConfig{MediadBaseURL: media.URL, RelaySecret: "fixture", ForwardTimeout: 2 * time.Second}, client: media.Client(), upstreamResolver: func(_ int64, model string) (string, string, string) {
+						return "https://upstream.example", "fixture", model
+					}}
 					controller := &MediaHubController{bindings: bindings, relay: relay}
 					router := gin.New()
 					router.POST("/v1/images/edits/*suffix", func(c *gin.Context) {

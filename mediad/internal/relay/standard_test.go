@@ -35,9 +35,13 @@ func TestStandardResultsAndGeminiImageCounting(t *testing.T) {
 				response = map[string]any{"candidates": []any{map[string]any{"content": map[string]any{"parts": []any{map[string]any{"text": "https://example.com is text, not a result"}, part}}}, map[string]any{"content": map[string]any{"parts": []any{part}}}}}
 			}
 			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				want := strings.ReplaceAll(createPath, "{model}", "gemini-3-pro-image")
+				want := strings.ReplaceAll(createPath, "{model}", "upstream-image")
 				if r.URL.Path != want || r.Header.Get("Authorization") != "Bearer sk-upstream-key" {
 					t.Error("upstream request mismatch", r.URL.Path)
+				}
+				var body map[string]any
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body["model"] != "upstream-image" {
+					t.Error("account model mapping lost", body, err)
 				}
 				_ = json.NewEncoder(w).Encode(response)
 			}))
@@ -70,7 +74,7 @@ func TestStandardResultsAndGeminiImageCounting(t *testing.T) {
 			h := NewRelayHandler(registry, store, tracker, relaySecret, nil)
 			h.Register(mux)
 			w := httptest.NewRecorder()
-			mux.ServeHTTP(w, signedRequest(t, "POST", "/relay/standard", []byte(`{"prompt":"test"}`), map[string]string{HeaderUpstreamURL: upstream.URL, HeaderModel: "gemini-3-pro-image", "Content-Type": "application/json"}))
+			mux.ServeHTTP(w, signedRequest(t, "POST", "/relay/standard", []byte(`{"model":"gemini-3-pro-image","prompt":"test"}`), map[string]string{HeaderUpstreamURL: upstream.URL, HeaderModel: "upstream-image", HeaderRequestedModel: "gemini-3-pro-image", "Content-Type": "application/json"}))
 			if w.Code != 202 {
 				t.Fatal(w.Code, w.Body.String())
 			}
@@ -79,6 +83,9 @@ func TestStandardResultsAndGeminiImageCounting(t *testing.T) {
 			id := accepted["task_id"].(string)
 			select {
 			case cb := <-callbacks:
+				if cb["model"] != "gemini-3-pro-image" {
+					t.Fatal("billing model changed", cb["model"])
+				}
 				want := float64(1)
 				if kind == "gemini" {
 					want = 2

@@ -78,9 +78,9 @@ type MediaHubRelayHandler struct {
 	settle   *mediahub.SettleServer
 	links    *mediahub.ResultLinkStore
 	client   *http.Client
-	// upstreamResolver 解析分组+模型对应的上游地址与凭证;
+	// upstreamResolver 返回上游地址、凭证和账号映射后的模型名;
 	// 生产实现走调度器(见 resolveUpstream),测试可注入。
-	upstreamResolver func(groupID int64, model string) (string, string)
+	upstreamResolver func(groupID int64, model string) (string, string, string)
 	// billingSink 是结算落点;生产为 mediaHubBillingSink,测试可替换。
 	billingSink mediahub.SettlementSink
 }
@@ -286,7 +286,7 @@ func (h *MediaHubRelayHandler) Relay(c *gin.Context) {
 
 	// 账号信息:mediahub 绑定分组,该分组下的 OpenAI 平台账号即 mediad 账号
 	// (Base URL 指向 mediad / 或由绑定配置直接指定上游)。
-	upstreamURL, credential := h.upstreamResolver(gid, model)
+	upstreamURL, credential, upstreamModel := h.upstreamResolver(gid, model)
 	if upstreamURL == "" || credential == "" {
 		c.JSON(http.StatusNotFound, gin.H{"error": gin.H{"type": "not_found_error", "message": "no media account configured for this group"}})
 		return
@@ -309,7 +309,8 @@ func (h *MediaHubRelayHandler) Relay(c *gin.Context) {
 		APIRevision:     c.GetHeader("Api-Revision"),
 		Body:            body,
 		ContentType:     contentType,
-		UpstreamModel:   model,
+		UpstreamModel:   upstreamModel,
+		RequestedModel:  model,
 		UserID:          subject.UserID,
 		KeyID:           apiKey.ID,
 		GroupID:         gid,
@@ -548,10 +549,10 @@ func (h *MediaHubRelayHandler) SettleCallback(c *gin.Context) {
 	h.settle.ServeHTTP(c.Writer, c.Request)
 }
 
-// resolveUpstream 解析该分组媒体请求的上游地址与凭证。
+// resolveUpstream 解析该分组媒体请求的上游地址、凭证与模型映射。
 // v1:经调度器选中分组内账号,取其平台 Base URL 与凭证;
 // 账号指向 mediad 或直接指向上游均可(组装规则决定最终形态)。
-func (h *MediaHubRelayHandler) resolveUpstream(groupID int64, model string) (string, string) {
+func (h *MediaHubRelayHandler) resolveUpstream(groupID int64, model string) (string, string, string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	gid := groupID
@@ -559,12 +560,12 @@ func (h *MediaHubRelayHandler) resolveUpstream(groupID int64, model string) (str
 	if err != nil || account == nil {
 		logger.L().Warn("mediahub: select account failed",
 			zap.Int64("group_id", groupID), zap.String("model", model), zap.Error(err))
-		return "", ""
+		return "", "", ""
 	}
 	if account.Platform == service.PlatformGrok {
-		return strings.TrimSuffix(strings.TrimRight(account.GetGrokMediaBaseURL(), "/"), "/v1"), account.GetCredential("api_key")
+		return strings.TrimSuffix(strings.TrimRight(account.GetGrokMediaBaseURL(), "/"), "/v1"), account.GetCredential("api_key"), account.GetMappedModel(model)
 	}
-	return account.GetBaseURL(), account.GetCredential("api_key")
+	return account.GetBaseURL(), account.GetCredential("api_key"), account.GetMappedModel(model)
 }
 
 func (h *MediaHubRelayHandler) selectAccount(ctx context.Context, groupID *int64, model string) (*service.Account, error) {

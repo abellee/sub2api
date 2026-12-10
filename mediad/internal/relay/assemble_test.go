@@ -130,6 +130,40 @@ func TestAssemblePassthroughPreservesBody(t *testing.T) {
 	}
 }
 
+func TestAssembleAccountModelMapping(t *testing.T) {
+	for _, mode := range []string{"passthrough", "mapped", "multipart", "static"} {
+		t.Run(mode, func(t *testing.T) {
+			schema := testSchema()
+			schema.Request.BodyMode = "passthrough"
+			if mode == "mapped" {
+				schema.Request.BodyMode = "mapped"
+			}
+			in := AssembleInput{Schema: schema, UpstreamURL: "https://upstream.example", Model: "seedance2.0-mini-q1-480p", RequestedModel: "seedance2.0-mini-480p-q1", ContentType: "application/json", Body: []byte(`{"model":"seedance2.0-mini-480p-q1","prompt":"ball"}`)}
+			if mode == "multipart" {
+				var body bytes.Buffer
+				writer := multipart.NewWriter(&body)
+				_ = writer.WriteField("model", in.RequestedModel)
+				_ = writer.WriteField("prompt", "ball")
+				_ = writer.Close()
+				in.Body, in.ContentType = body.Bytes(), writer.FormDataContentType()
+			}
+			want := in.Model
+			if mode == "static" {
+				want = "schema-model"
+				schema.Request.StaticFields["model"] = want
+			}
+			up, err := Assemble(in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var body map[string]any
+			if err = json.Unmarshal(up.Body, &body); err != nil || body["model"] != want || body["prompt"] != "ball" {
+				t.Fatal("account model mapping lost", string(up.Body), err)
+			}
+		})
+	}
+}
+
 func TestAssembleMultipartToDataURLs(t *testing.T) {
 	schema := testSchema()
 	schema.Request.BodyMode = "mapped"

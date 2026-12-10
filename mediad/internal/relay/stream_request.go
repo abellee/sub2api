@@ -54,7 +54,7 @@ func (h *RelayHandler) streamRequest(w http.ResponseWriter, r *http.Request, in 
 	for k, v := range in.Schema.Request.StaticFields {
 		replace[k] = v
 	}
-	if protocol := r.Header.Get(HeaderProtocol); protocol != "" && protocol != "gemini" {
+	if protocol := r.Header.Get(HeaderProtocol); protocol != "gemini" && (protocol != "" || in.RequestedModel != "") {
 		if _, static := replace["model"]; !static {
 			replace["model"] = in.Model
 		}

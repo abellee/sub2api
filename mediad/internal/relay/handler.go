@@ -29,6 +29,7 @@ const (
 	HeaderReservationID  = "X-Media-Reservation-Id"
 	HeaderProtocol       = "X-Media-Protocol"
 	HeaderModel          = "X-Media-Model"
+	HeaderRequestedModel = "X-Media-Requested-Model"
 	HeaderUserID         = "X-Sub2API-User-Id"
 	HeaderKeyID          = "X-Sub2API-Key-Id"
 	HeaderGroupID        = "X-Sub2API-Group-Id"
@@ -112,7 +113,7 @@ func (h *RelayHandler) handleCreate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	in := AssembleInput{Schema: schema, UpstreamURL: r.Header.Get(HeaderUpstreamURL), Credential: r.Header.Get(HeaderCredential), Method: schema.Upstream.Create.Method, ClientPath: "/" + r.PathValue("path"), Body: body, ContentType: r.Header.Get("Content-Type"), UserID: r.Header.Get(HeaderUserID), KeyID: r.Header.Get(HeaderKeyID), GroupID: r.Header.Get(HeaderGroupID), Model: r.Header.Get(HeaderModel)}
+	in := AssembleInput{Schema: schema, UpstreamURL: r.Header.Get(HeaderUpstreamURL), Credential: r.Header.Get(HeaderCredential), Method: schema.Upstream.Create.Method, ClientPath: "/" + r.PathValue("path"), Body: body, ContentType: r.Header.Get("Content-Type"), UserID: r.Header.Get(HeaderUserID), KeyID: r.Header.Get(HeaderKeyID), GroupID: r.Header.Get(HeaderGroupID), Model: r.Header.Get(HeaderModel), RequestedModel: r.Header.Get(HeaderRequestedModel)}
 	if in.UpstreamURL == "" || in.Credential == "" || in.UserID == "" || in.KeyID == "" {
 		writeError(w, 400, "missing_required_headers", "upstream and identity headers are required")
 		return
@@ -158,7 +159,7 @@ func (h *RelayHandler) handleCreate(w http.ResponseWriter, r *http.Request) {
 			_ = os.RemoveAll(h.store.payloadDir(id))
 		}
 	}()
-	task := &Task{ID: id, Schema: schema, SchemaID: schema.ID, SchemaVersion: schema.Version, Request: assembled, RequestData: ref, Model: in.Model, UserID: in.UserID, KeyID: in.KeyID, GroupID: in.GroupID, UpstreamURL: in.UpstreamURL, Credential: in.Credential, Status: StatusQueued, CreatedAt: h.now(), CallbackState: CallbackPending}
+	task := &Task{ID: id, Schema: schema, SchemaID: schema.ID, SchemaVersion: schema.Version, Request: assembled, RequestData: ref, Model: firstNonEmpty(in.RequestedModel, in.Model), UserID: in.UserID, KeyID: in.KeyID, GroupID: in.GroupID, UpstreamURL: in.UpstreamURL, Credential: in.Credential, Status: StatusQueued, CreatedAt: h.now(), CallbackState: CallbackPending}
 	task.InboundEndpoint = endpointPath(firstNonEmpty(r.Header.Get("X-Media-Inbound-Endpoint"), in.ClientPath))
 	task.ReservationID = r.Header.Get(HeaderReservationID)
 	task.UpstreamEndpoint = endpointPath(assembled.URL)

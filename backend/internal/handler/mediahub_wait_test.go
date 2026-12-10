@@ -103,7 +103,9 @@ func TestMediaLongGenerationContinuesThroughPollingWithoutResubmit(t *testing.T)
 			}
 			return mediaWaitResponse(200, `{"data":[{"url":"https://media.example/image.png"}]}`), nil
 		})}
-		h := &MediaHubRelayHandler{bindings: bindings, cfg: MediaHubConfig{MediadBaseURL: "http://media.example", ForwardTimeout: 15 * time.Minute}, client: client, upstreamResolver: func(int64, string) (string, string) { return "https://provider.example", "fixture" }}
+		h := &MediaHubRelayHandler{bindings: bindings, cfg: MediaHubConfig{MediadBaseURL: "http://media.example", ForwardTimeout: 15 * time.Minute}, client: client, upstreamResolver: func(_ int64, model string) (string, string, string) {
+			return "https://provider.example", "fixture", model
+		}}
 		controller := &MediaHubController{bindings: bindings, relay: h}
 		router := gin.New()
 		router.Use(func(c *gin.Context) {

@@ -23,10 +23,11 @@ type AssembleInput struct {
 	Body        []byte // 客户端原始 body(JSON 或 multipart)
 	ContentType string // 客户端 Content-Type
 
-	UserID  string
-	KeyID   string
-	GroupID string
-	Model   string
+	UserID         string
+	KeyID          string
+	GroupID        string
+	Model          string
+	RequestedModel string
 }
 
 // UpstreamRequest 是组装完成、即将发往上游的请求。
@@ -122,6 +123,10 @@ func buildPayload(in AssembleInput) ([]byte, string, error) {
 		if err := json.Unmarshal(in.Body, &clientFields); err != nil {
 			return nil, "", fmt.Errorf("client body is not valid JSON: %w", err)
 		}
+	}
+
+	if _, hasModel := clientFields["model"]; hasModel && in.RequestedModel != "" && in.Model != "" {
+		clientFields["model"] = in.Model
 	}
 
 	var upstream map[string]any

@@ -70,7 +70,7 @@ func TestMediaStandardEndpoints(t *testing.T) {
 			if err = bindings.Put(mediahub.Binding{GroupID: 3, SchemaID: "test", Enabled: true}); err != nil {
 				t.Fatal(err)
 			}
-			relay := &MediaHubRelayHandler{bindings: bindings, cfg: MediaHubConfig{MediadBaseURL: media.URL, RelaySecret: "test", ForwardTimeout: 2 * time.Second}, client: media.Client(), upstreamResolver: func(int64, string) (string, string) { return "https://upstream.example", "test" }}
+			relay := &MediaHubRelayHandler{bindings: bindings, cfg: MediaHubConfig{MediadBaseURL: media.URL, RelaySecret: "test", ForwardTimeout: 2 * time.Second}, client: media.Client(), upstreamResolver: func(_ int64, model string) (string, string, string) { return "https://upstream.example", "test", model }}
 			controller := &MediaHubController{bindings: bindings, relay: relay}
 			router := gin.New()
 			router.Use(func(c *gin.Context) {

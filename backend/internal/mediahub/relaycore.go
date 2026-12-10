@@ -41,6 +41,8 @@ type ForwardInput struct {
 
 	// UpstreamModel 是改写后的上游模型名。
 	UpstreamModel string
+	// RequestedModel 保留本站模型名，用于任务记录与计费。
+	RequestedModel string
 	// Identity 是受信身份头。
 	UserID  int64
 	KeyID   int64
@@ -96,6 +98,9 @@ func Forward(ctx context.Context, client *http.Client, in ForwardInput) (*Forwar
 	}
 	if in.UpstreamModel != "" {
 		req.Header.Set(HeaderModel, in.UpstreamModel)
+	}
+	if in.RequestedModel != "" {
+		req.Header.Set(HeaderRequestedModel, in.RequestedModel)
 	}
 	if in.Protocol != "" {
 		req.Header.Set("X-Media-Protocol", in.Protocol)

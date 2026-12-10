@@ -23,6 +23,7 @@ const (
 	HeaderIdempotencyKey = "X-Media-Idempotency-Key"
 	HeaderReservationID  = "X-Media-Reservation-Id"
 	HeaderModel          = "X-Media-Model"
+	HeaderRequestedModel = "X-Media-Requested-Model"
 	HeaderUserID         = "X-Sub2API-User-Id"
 	HeaderKeyID          = "X-Sub2API-Key-Id"
 	HeaderGroupID        = "X-Sub2API-Group-Id"

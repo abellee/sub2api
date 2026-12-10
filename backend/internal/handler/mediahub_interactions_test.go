@@ -43,7 +43,9 @@ func TestMediaGeminiInteractions_UsesMediaRelayAndPreservesParameters(t *testing
 	bindings, err := mediahub.NewBindingStore(filepath.Join(t.TempDir(), "bindings.json"))
 	require.NoError(t, err)
 	require.NoError(t, bindings.Put(mediahub.Binding{GroupID: 97, SchemaID: "gemini-existing", Enabled: true}))
-	relay := &MediaHubRelayHandler{bindings: bindings, cfg: MediaHubConfig{MediadBaseURL: media.URL, RelaySecret: "test", ForwardTimeout: 2 * time.Second}, client: media.Client(), upstreamResolver: func(int64, string) (string, string) { return "https://upstream.example", "supplier-key" }}
+	relay := &MediaHubRelayHandler{bindings: bindings, cfg: MediaHubConfig{MediadBaseURL: media.URL, RelaySecret: "test", ForwardTimeout: 2 * time.Second}, client: media.Client(), upstreamResolver: func(_ int64, model string) (string, string, string) {
+		return "https://upstream.example", "supplier-key", model
+	}}
 	controller := &MediaHubController{bindings: bindings, relay: relay}
 	router := gin.New()
 	router.Use(func(c *gin.Context) {
