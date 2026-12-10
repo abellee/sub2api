@@ -75,7 +75,10 @@
                 :selected="selectedMethod"
                 @select="selectedMethod = $event"
               />
-              <p v-if="selectedMethod === 'bepusdt'" class="mt-4 text-sm leading-6 text-amber-700 dark:text-amber-300" data-testid="usdt-amount-adjustment-hint">{{ t('payment.crypto.amountAdjustmentHint') }}</p>
+              <template v-if="selectedMethod === 'bepusdt'">
+                <p class="mt-4 text-sm font-medium leading-6 text-amber-700 dark:text-amber-300">{{ t('payment.crypto.networkHint') }}</p>
+                <p class="mt-2 text-sm leading-6 text-amber-700 dark:text-amber-300" data-testid="usdt-amount-adjustment-hint">{{ t('payment.crypto.amountAdjustmentHint') }}</p>
+              </template>
             </div>
             <div v-if="validAmount > 0" class="card p-6">
               <div class="space-y-2 text-sm">

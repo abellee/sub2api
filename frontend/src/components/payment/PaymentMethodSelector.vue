@@ -78,7 +78,7 @@ const sortedMethods = computed(() => {
 })
 
 function methodLabel(method: PaymentMethodOption): string {
-  if (method.type === 'bepusdt') return 'Tether USDT'
+  if (method.type === 'bepusdt') return t('payment.methods.bepusdt', 'USDT (BEP20)')
   return method.display_name || t(`payment.methods.${method.type}`, method.type)
 }
 

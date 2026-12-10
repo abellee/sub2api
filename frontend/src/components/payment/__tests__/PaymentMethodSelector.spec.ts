@@ -9,9 +9,9 @@ vi.mock('vue-i18n', () => ({
 }))
 
 describe('PaymentMethodSelector', () => {
-  it('uses the Tether USDT name, logo and green selected style', () => {
+  it('uses the USDT BEP20 name, logo and green selected style', () => {
     const wrapper = mount(PaymentMethodSelector, { props: { selected: 'bepusdt', methods: [{ type: 'bepusdt', fee_rate: 0, available: true }] } })
-    expect(wrapper.get('button').text()).toContain('Tether USDT')
+    expect(wrapper.get('button').text()).toContain('USDT (BEP20)')
     expect(wrapper.get('button').classes()).toContain('border-[#26A17B]')
     expect(wrapper.get('img').attributes('src')).toContain('usdt.svg')
   })
