@@ -376,7 +376,7 @@ func compactRequestParametersReader(reader io.Reader) []byte {
 			return false, nil
 		}
 		switch path[0] {
-		case "duration", "resolution", "size", "n", "generationConfig", "response_format", "generation_config", "background", "stream":
+		case "duration", "duration_seconds", "seconds", "resolution", "size", "n", "generationConfig", "response_format", "generation_config", "background", "stream":
 			return false, nil
 		}
 		if e := p.raw(path, io.Discard, len(path)); e != nil {

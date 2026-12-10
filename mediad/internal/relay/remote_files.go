@@ -154,6 +154,9 @@ func (s *ResultStager) saveRemote(ctx context.Context, task *Task, id, ref strin
 	if size > s.fileLimit() {
 		return ResultFile{}, fmt.Errorf("result exceeds maximum file size")
 	}
+	if ref == videoContentURL(task) && !strings.HasPrefix(ct, "video/") {
+		return ResultFile{}, fmt.Errorf("video content endpoint returned a non-video response")
+	}
 	meta := ResultFile{Remote: true, ID: id, Path: filepath.ToSlash(filepath.Join(task.ID, id)), Size: size, ContentType: ct}
 	dir := filepath.Join(s.Root, task.ID)
 	if err := os.MkdirAll(dir, 0700); err != nil {

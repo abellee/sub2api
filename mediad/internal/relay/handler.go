@@ -164,9 +164,15 @@ func (h *RelayHandler) handleCreate(w http.ResponseWriter, r *http.Request) {
 	task.ReservationID = r.Header.Get(HeaderReservationID)
 	task.UpstreamEndpoint = endpointPath(assembled.URL)
 	task.Parameters = map[string]any{}
-	for _, k := range []string{"duration", "resolution", "size", "n"} {
+	for _, k := range []string{"resolution", "size", "n"} {
 		if v, ok := params[k]; ok {
 			task.Parameters[k] = v
+		}
+	}
+	for _, k := range []string{"duration", "duration_seconds", "seconds"} {
+		if v, ok := params[k]; ok && v != nil {
+			task.Parameters["duration"] = v
+			break
 		}
 	}
 	if generation, ok := params["generationConfig"].(map[string]any); ok {

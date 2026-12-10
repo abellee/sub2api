@@ -115,6 +115,9 @@ func TestUpstreamLinksGroupingPaginationAndWhitelist(t *testing.T) {
 			t.Fatalf("%s: direct=%v, want %v", raw, got, want)
 		}
 	}
+	if tracker.directUpstreamURL(remoteFile{URL: "https://example.com/v1/videos/task/content", Header: http.Header{"Authorization": {"Bearer private"}}}) {
+		t.Fatal("authenticated content must stay behind the media proxy")
+	}
 	groups := get("").Domains
 	if len(groups) != 3 || !groups[0].Whitelisted {
 		t.Fatal(groups)

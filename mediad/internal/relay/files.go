@@ -159,6 +159,11 @@ func (s *ResultStager) Stage(ctx context.Context, task *Task) ([]ResultFile, err
 	refs := []string{}
 	collectResultRefs(task.Result, "", &refs)
 	if len(refs) == 0 {
+		if endpoint := videoContentURL(task); endpoint != "" {
+			refs = append(refs, endpoint)
+		}
+	}
+	if len(refs) == 0 {
 		return nil, fmt.Errorf("no result files; check response.result mapping")
 	}
 	files := make([]ResultFile, 0, len(refs))
@@ -196,6 +201,19 @@ func (s *ResultStager) Stage(ctx context.Context, task *Task) ([]ResultFile, err
 		files = append(files, meta)
 	}
 	return files, nil
+}
+
+// OpenAI video queries may return only status; the bytes live at /content.
+func videoContentURL(task *Task) string {
+	schema := task.Schema
+	if schema == nil || schema.Mode != "async" || schema.Upstream.Create.Path != "/v1/videos" || task.UpstreamTaskID == "" {
+		return ""
+	}
+	query := schema.Upstream.Query
+	if query == nil || query.Path != "/v1/videos/{task_id}" {
+		return ""
+	}
+	return BuildQueryURL(task.UpstreamURL, query.Path+"/content", task.UpstreamTaskID)
 }
 
 func collectResultRefs(v any, key string, out *[]string) {

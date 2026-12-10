@@ -17,7 +17,7 @@ import (
 )
 
 func (t *Tracker) directUpstreamURL(file remoteFile) bool {
-	if t.runtimeSettings == nil {
+	if t.runtimeSettings == nil || len(file.Header) > 0 {
 		return false
 	}
 	u, _ := url.Parse(file.URL) // readRemoteFile validated the stored mapping.
