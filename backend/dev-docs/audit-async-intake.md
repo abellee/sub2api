@@ -1,7 +1,7 @@
 # Audit SDK ordered asynchronous handoff
 
-The main-site source pins SDK `2026.12.08.3`, commit
-`8c13f1564b5d7321a081411fef0b301605604b59`. This updates the source dependency;
+The main-site source pins SDK `2026.12.11.1`, commit
+`327a6714464dcc24fc8cb44622f175a48f985bc2`. This updates the source dependency;
 running services adopt it only after rebuilding and deploying the main site.
 The SDK reuses existing Relay connection settings and collection policies.
 Upgrading the main-site image does not update Relay or Console.
@@ -20,7 +20,15 @@ Existing PostgreSQL spools and pending frames are preserved. Legacy SQLite/qlog
 spools are rejected, not imported or deleted. The SDK never uses the main-site
 business database implicitly. See the [storage release notes](../audit-sdk/docs/releases/sdk-2026.12.07.2.md).
 Ten actual delivery failures for a frame still retire and clean the whole
-request's remaining local data.
+request's remaining local data. Relay HTTP 423 pauses delivery without counting
+toward that limit. Disabling collection retains requests that Relay has not
+started; already-started requests keep draining. Re-enabling resumes the backlog.
+See [paused delivery](../audit-sdk/docs/releases/sdk-2026.12.09.1.md).
+
+New writes also check physical spool usage and filesystem free space. Background
+maintenance reclaims dead files and compacts fragmented payloads every five
+seconds within bounded work budgets, preserving unconfirmed data. See
+[disk admission and reclamation](../audit-sdk/docs/releases/sdk-2026.12.11.1.md).
 
 The gateway calls `CaptureRequest`, `Part`, `ObserveUpstream` and `Complete`.
 Those calls copy mutable bytes/headers, establish context and assign request
