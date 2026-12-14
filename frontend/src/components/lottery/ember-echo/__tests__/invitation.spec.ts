@@ -18,12 +18,13 @@ beforeEach(() => {
 })
 afterEach(() => vi.useRealTimers())
 const result = { condition: { dimension: 'token_usage' }, satisfied: false, detail: '近 7 天累计消耗 Token 量 ≥ 100' }
-function visit(runId: string, draft?: Partial<EmberDraft>, extra = {}) {
+function visit(runId: string, draft?: Partial<EmberDraft>, extra = {}, offline = false) {
   const server = Date.parse('2026-01-01T00:00:00Z')
   const get = vi.fn().mockResolvedValue({ data: { code: 0, data: {
     server_time: new Date(server).toISOString(), activity: { starts_at: new Date(server - 1000).toISOString(), draws_at: new Date(server + 65000).toISOString(), phase: 'joining', eligible: true, ...extra }
   } } })
   const post = vi.fn().mockResolvedValue({ data: { code: 0, data: { eligible: false, results: [result] } } })
+  if (offline) post.mockRejectedValueOnce(new Error('offline'))
   const client = { http: { get, post } } as unknown as LotteryClient
   const view = mount(EmberEchoLayout, { props: { runId, client, draft: draft as EmberDraft } })
   const layer = new DOMWrapper(document.querySelector('.ember-layer')!)
@@ -110,4 +111,32 @@ it('已开奖仅允许中奖用户查看奖励，退出不会撤销奖励', asyn
   await layer.get('.exit-button').trigger('click')
   await layer.get('dialog[aria-labelledby="exit-title"] .confirm').trigger('click')
   expect(post).not.toHaveBeenCalled()
+})
+
+it('新场次开启时提交一次，动画播放后显示服务端回执', async () => {
+  const { layer, get, post } = visit('-42')
+  await flushPromises()
+  expect(get).toHaveBeenCalledWith('/v1/embers/42')
+  post.mockResolvedValueOnce({ data: { code: 0, data: { amount_cents: 25, paid: false } } })
+  await layer.get('.enter-button').trigger('click')
+  await flushPromises()
+  expect(post).toHaveBeenCalledWith('/v1/embers/42/open')
+  expect(layer.find('.reward-panel').exists()).toBe(false)
+  opened()
+  await flushPromises()
+  expect(layer.get('.reward-panel').text()).toContain('0.25')
+  expect(layer.get('.reward-panel').text()).toContain('处理中')
+  expect(post).toHaveBeenCalledTimes(1)
+})
+
+it('预览接口不可用时标明模拟，仍可载入场景且不触发正式抽取', async () => {
+  const { layer, post, get } = visit('preview-01', { timing: 'random', stay_seconds: 60,
+    conditions: [{ dimension: 'token_usage', window_days: 7, bonus_mode: 'none' }] }, {}, true)
+  await flushPromises()
+  expect(layer.get('.eligibility').text()).toContain('仅演示')
+  await layer.get('.enter-button').trigger('click')
+  await flushPromises()
+  expect(layer.find('.cosmic-ruins.visible').exists()).toBe(true)
+  expect(post).toHaveBeenCalledTimes(1)
+  expect(get).not.toHaveBeenCalled()
 })

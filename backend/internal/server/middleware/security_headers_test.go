@@ -309,6 +309,12 @@ func TestNonceTemplate(t *testing.T) {
 }
 
 func TestEnhanceCSPPolicy(t *testing.T) {
+	t.Run("allow_wasm_decoders_without_javascript_eval", func(t *testing.T) {
+		policy := enhanceCSPPolicy(enhanceCSPPolicy("default-src 'self'; script-src 'self'"))
+		assert.Equal(t, 1, countDirectiveValue(policy, "script-src", "'wasm-unsafe-eval'"))
+		assert.Equal(t, 1, countDirectiveValue(policy, "connect-src", "blob:"))
+		assert.NotContains(t, policy, "'unsafe-eval'")
+	})
 	t.Run("adds_nonce_placeholder_if_missing", func(t *testing.T) {
 		policy := "default-src 'self'; script-src 'self'"
 		enhanced := enhanceCSPPolicy(policy)

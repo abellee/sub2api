@@ -38,7 +38,8 @@ function changeVisibility() {
   <fieldset :disabled="busy" class="space-y-3 rounded-xl border border-gray-200 p-4 dark:border-dark-700">
     <legend class="px-1 text-sm font-medium">参与规则</legend>
     <label class="block"><span class="input-label">最多参与人数（0 = 不限）</span><input v-model.number="form.max_participants" :aria-label="label + '人数上限'" type="number" min="0" step="1" class="input" /></label>
-    <label class="block"><span class="input-label">每人每期最多中奖次数</span><input v-model.number="form.max_wins_per_user" aria-label="每人每期最多中奖次数" type="number" min="1" max="1000000" step="1" class="input" /><span class="text-xs text-gray-500">{{ searchable ? '用于控制发奖成本；用户可在开箱面板查看当前及最多中奖次数。达到上限后仍可搜寻，但不再发奖。' : '达到上限后，本期不再发奖。' }}</span></label>
+    <label v-if="searchable" class="block"><span class="input-label">每人每期最多中奖次数</span><input v-model.number="form.max_wins_per_user" aria-label="每人每期最多中奖次数" type="number" min="1" max="1000000" step="1" class="input" /><span class="text-xs text-gray-500">用于控制发奖成本；用户可在开箱面板查看当前及最多中奖次数。达到上限后仍可搜寻，但不再发奖。</span></label>
+    <p v-else class="text-sm text-gray-500">每人每期可免费开启一次。</p>
     <template v-if="searchable">
       <label class="block"><span class="input-label">可搜寻次数（每人每期，0 = 不限）</span><input v-model.number="form.max_searches_per_user" aria-label="可搜寻次数" type="number" min="0" max="1000000" step="1" class="input" /><span class="text-xs text-gray-500">空箱也计次。次数只控制搜寻按钮，用户仍可进入活动查看。</span></label>
       <label class="flex items-center gap-2 text-sm"><input v-model="form.allow_extra_search" type="checkbox" aria-label="允许额外搜寻" />次数用完后允许额外搜寻</label>

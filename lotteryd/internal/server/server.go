@@ -38,6 +38,18 @@ func New(a *app.App, jwtSecret, version string) *Server {
 // RunWSHub 启动 WebSocket 推送循环（cmd/lotteryd 里放独立 goroutine）。
 func (s *Server) RunWSHub(ctx context.Context) {
 	go func() {
+		ticker := time.NewTicker(time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				s.App.RetryEmberPayments(ctx)
+			}
+		}
+	}()
+	go func() {
 		ticker := time.NewTicker(5 * time.Second)
 		defer ticker.Stop()
 		for {

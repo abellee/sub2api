@@ -4,6 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"lotteryd/internal/app"
+	"lotteryd/internal/sub2api"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -117,4 +120,87 @@ func TestEmberCountdown(t *testing.T) {
 	count, err := e.app.Store.CountParticipants(id)
 	require.NoError(t, err)
 	require.Zero(t, count)
+}
+
+func TestScheduledEmber(t *testing.T) {
+	e := newTestEnv(t)
+	defer e.srv.Close()
+	ctx := t.Context()
+	admin, user := signJWT(e.secret, 2, "admin"), signJWT(e.secret, 2, "user")
+	var calls int
+	payout := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/internal/ember/payout" {
+			t.Errorf("unexpected %s", r.URL.Path)
+			w.WriteHeader(404)
+			return
+		}
+		var body map[string]any
+		if json.NewDecoder(r.Body).Decode(&body) != nil || body["user_id"] != float64(2) || body["amount"] != "0.25" || body["winner_id"] == nil {
+			t.Errorf("unexpected payout %v", body)
+		}
+		calls++
+		if calls == 1 {
+			w.WriteHeader(503)
+			return
+		}
+		writeEnv(w, map[string]bool{"ok": true})
+	}))
+	defer payout.Close()
+	e.app.Cfg.InternalToken = "test-only"
+	now := time.Now().In(lottery.Beijing())
+	start := now.Add(-time.Hour)
+	config := lottery.AirdropConfig{Effect: "ember-echo", Name: "余烬回响", Mode: "once", Timing: "fixed", Date: start.Format("2006-01-02"), StartTime: start.Format("15:04"), EndTime: now.Add(time.Hour).Format("15:04"), StaySeconds: 60, Rewards: &lottery.EmberRewards{Budget: 0.25, Ranges: []lottery.EmberRange{{Min: 0.25, Max: 0.25, Probability: 100}}}}
+	create := mustJSON(t, e.req(t, "POST", "/v1/admin/embers", admin, config))
+	config.ID = int64(create["id"].(float64))
+	url := fmt.Sprintf("/v1/admin/embers/%d", config.ID)
+	require.NoError(t, e.app.Store.SyncAirdrops(ctx, now))
+	list, err := e.app.Store.ActiveAirdrops(ctx, 2)
+	require.NoError(t, err)
+	require.Empty(t, list)
+	require.Empty(t, mustJSON(t, e.req(t, "GET", "/v1/admin/airdrops", admin, nil))["airdrops"])
+	config.Enabled = true
+	mustJSON(t, e.req(t, "PUT", url, admin, config))
+	require.NoError(t, e.app.Store.SyncAirdrops(ctx, now))
+	list, err = e.app.ActiveAirdrops(ctx, 2, "user2@test.com", nil)
+	require.NoError(t, err)
+	require.Len(t, list, 1)
+	hub := New(e.app, e.secret, "test").wsHub
+	client := &wsClient{userID: 2, send: make(chan []byte, 4)}
+	hub.sendAirdrops(client, list)
+	msg := readQueuedWSMessage(t, client)
+	require.Len(t, msg.Embers, 1)
+	require.Empty(t, msg.Airdrops)
+	run := list[0].ID
+	path := fmt.Sprintf("/v1/embers/%d", run)
+	require.Equal(t, true, mustJSON(t, e.req(t, "GET", path, user, nil))["activity"].(map[string]any)["eligible"])
+	resp := e.req(t, "POST", fmt.Sprintf("/v1/airdrops/%d/claim", run), user, nil)
+	resp.Body.Close()
+	require.NotEqual(t, 200, resp.StatusCode)
+	config.Enabled = false
+	mustJSON(t, e.req(t, "PUT", url, admin, config))
+	resp = e.req(t, "POST", path+"/open", user, nil)
+	resp.Body.Close()
+	require.Equal(t, 409, resp.StatusCode)
+	config.Enabled = true
+	mustJSON(t, e.req(t, "PUT", url, admin, config))
+	e.app.Sub2API = sub2api.NewClient(payout.URL, "test")
+	for _, paid := range []bool{false, true, true} {
+		receipt := mustJSON(t, e.req(t, "POST", path+"/open", user, nil))
+		require.Equal(t, float64(25), receipt["amount_cents"])
+		require.Equal(t, paid, receipt["paid"])
+		if !paid {
+			tx, err := e.app.Store.Begin()
+			require.NoError(t, err)
+			_, err = tx.Exec(`UPDATE airdrop_claims SET created_at=now()-interval '1 minute' WHERE run_id=$1 AND user_id=2`, run)
+			require.NoError(t, err)
+			require.NoError(t, tx.Commit())
+			e.app.RetryEmberPayments(ctx)
+			require.Equal(t, 2, calls)
+		}
+	}
+	require.Equal(t, 2, calls)
+	list, err = e.app.ActiveAirdrops(ctx, 2, "user2@test.com", nil)
+	require.NoError(t, err)
+	require.Empty(t, list)
+	mustJSON(t, e.req(t, "DELETE", url, admin, nil))
 }

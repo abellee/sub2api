@@ -9,14 +9,15 @@ import EmberScene from './EmberScene.vue'
 import { useAirdropPageLock } from '../airdrop/useAirdropPageLock'
 import { useAuthStore } from '@/stores/auth'
 import { sceneAudio } from './audio'
-import { createPreviewPool, defaultRewards, previewDrawKey, type PreviewPool } from './rewards'
+import { createPreviewPool, defaultRewards, emberReceiptKey, previewDrawKey, type PreviewPool } from './rewards'
 
 const props = defineProps<{ runId: string; client?: LotteryClient; draft?: EmberDraft; title?: string; description?: string; pool?: PreviewPool; remainingAmount?: number }>()
-const { activity, check, error, pending, conditions, match, blocked, reward, seconds, upcoming, live, enter, leave } = useEmberInvitation(props)
+const { activity, receipt, simulated, check, error, pending, conditions, match, blocked, reward, seconds, upcoming, live, enter, leave } = useEmberInvitation(props)
 const previewPool = computed(() => {
   if (props.runId && props.runId !== 'preview-01') return
   return props.pool ?? createPreviewPool(defaultRewards())
 })
+provide(emberReceiptKey, receipt)
 provide(previewDrawKey, () => previewPool.value?.draw() ?? 0)
 const emit = defineEmits<{ exit: [] }>()
 const inScene = ref(false), ready = ref(false), failed = ref(false)
@@ -106,7 +107,7 @@ onUnmounted(mute)
       <Transition name="dissolve">
         <EmberEntry v-if="!inScene" :loaded="ready" :load-error="failed" :load-progress="progress"
           :remaining-amount="previewPool?.remaining ?? remainingAmount"
-          :conditions="conditions" :match="match" :blocked="blocked" :reward="reward" :joined="activity?.joined"
+          :simulated="simulated" :conditions="conditions" :match="match" :blocked="blocked" :reward="reward" :joined="activity?.joined"
           :pending="pending" :check-error="error" :title="title || activity?.name" :description="description || activity?.description"
           @check="check" @retry="retry" @exit="askExit" @enter="openScene">
           <EmberSoundButton :enabled="!!audio" @toggle="audio ? mute() : enableSound()" />
@@ -131,7 +132,8 @@ onUnmounted(mute)
     <div class="emblem" aria-hidden="true">✦</div>
     <h2 id="exit-title">确认退出星域？</h2>
     <p id="exit-info">
-      <template v-if="live || previewPool">退出后将无法再参与本场次余烬回响。<br>
+      <template v-if="receipt">退出不会影响本场开箱结果。</template>
+      <template v-else-if="live || previewPool">退出后将无法再参与本场次余烬回响。<br>
         <strong v-if="previewPool">当前为预览，可再次打开。</strong>
         <strong v-else-if="activity?.joined">本场报名也将取消。</strong>
       </template>

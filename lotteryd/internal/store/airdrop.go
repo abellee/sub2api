@@ -25,6 +25,7 @@ DO $$ BEGIN
   ALTER TABLE airdrop_claims ADD PRIMARY KEY(run_id,user_id,attempt_id);
  END IF;
 END $$;
+CREATE INDEX IF NOT EXISTS ember_unpaid ON airdrop_claims(created_at) WHERE result ? 'winner_id' AND NOT (result ? 'paid');
 CREATE TABLE IF NOT EXISTS airdrop_visits(run_id BIGINT NOT NULL REFERENCES airdrop_runs(id),user_id BIGINT NOT NULL,invite_deadline TIMESTAMPTZ NOT NULL,entered_at TIMESTAMPTZ,declined BOOLEAN NOT NULL DEFAULT false,PRIMARY KEY(run_id,user_id));
 ALTER TABLE airdrop_visits ADD COLUMN IF NOT EXISTS minimized BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE airdrop_visits ADD COLUMN IF NOT EXISTS closed BOOLEAN NOT NULL DEFAULT false;
@@ -58,6 +59,9 @@ type AirdropRun struct {
 	EndsAt              time.Time                `json:"ends_at"`
 }
 type AirdropClaim struct {
+	AmountCents         int64                    `json:"amount_cents,omitempty"`
+	WinnerID            int64                    `json:"winner_id,omitempty"`
+	Paid                bool                     `json:"paid,omitempty"`
 	MaxSearchesPerUser  int                      `json:"max_searches_per_user"`
 	AllowExtraSearch    bool                     `json:"allow_extra_search"`
 	DrawCount           int                      `json:"draw_count"`
@@ -151,7 +155,7 @@ func (s *Store) SaveAirdrop(ctx context.Context, c lottery.AirdropConfig) (lotte
 		err = tx.QueryRowContext(ctx, `INSERT INTO airdrop_configs(config) VALUES($1) RETURNING id`, raw).Scan(&c.ID)
 	} else {
 		var id int64
-		err = tx.QueryRowContext(ctx, `UPDATE airdrop_configs SET config=$2 WHERE id=$1 AND NOT deleted RETURNING id`, c.ID, raw).Scan(&id)
+		err = tx.QueryRowContext(ctx, `UPDATE airdrop_configs SET config=$2 WHERE id=$1 AND NOT deleted AND (COALESCE(config->>'effect','')='ember-echo')=$3 RETURNING id`, c.ID, raw, c.IsEmber()).Scan(&id)
 		if err == nil {
 			_, err = tx.ExecContext(ctx, `DELETE FROM airdrop_runs WHERE config_id=$1 AND starts_at>clock_timestamp()`, c.ID)
 		}
@@ -159,7 +163,7 @@ func (s *Store) SaveAirdrop(ctx context.Context, c lottery.AirdropConfig) (lotte
 			// Participation limits can change mid-run without replacing its prize stock snapshot.
 			_, err = tx.ExecContext(ctx, `UPDATE airdrop_runs SET snapshot=snapshot || jsonb_build_object('max_wins_per_user',$2::int,'max_searches_per_user',$3::int,'allow_extra_search',$4::boolean,'entry_cost',$5::jsonb->'entry_cost','reentry_cost',$5::jsonb->'reentry_cost','extra_search_cost',$5::jsonb->'extra_search_cost') WHERE config_id=$1 AND starts_at<=clock_timestamp() AND ends_at>clock_timestamp()`, c.ID, c.MaxWinsPerUser, c.MaxSearchesPerUser, c.AllowExtraSearch, raw)
 		}
-		if err == nil && !c.Enabled {
+		if err == nil && !c.Enabled && !c.IsEmber() {
 			_, err = tx.ExecContext(ctx, `UPDATE airdrop_runs SET ends_at=clock_timestamp() WHERE config_id=$1 AND starts_at<=clock_timestamp() AND ends_at>clock_timestamp()`, c.ID)
 		}
 		if err == nil && c.DrawMode == "probability" {
@@ -179,12 +183,15 @@ func (s *Store) SaveAirdrop(ctx context.Context, c lottery.AirdropConfig) (lotte
 	return c, tx.Commit()
 }
 func (s *Store) DeleteAirdrop(ctx context.Context, id int64) error {
+	return s.DeleteCampaign(ctx, id, false)
+}
+func (s *Store) DeleteCampaign(ctx context.Context, id int64, ember bool) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err = tx.ExecContext(ctx, `UPDATE airdrop_configs SET deleted=true WHERE id=$1`, id); err != nil {
+	if err = tx.QueryRowContext(ctx, `UPDATE airdrop_configs SET deleted=true WHERE id=$1 AND (COALESCE(config->>'effect','')='ember-echo')=$2 RETURNING id`, id, ember).Scan(&id); err != nil {
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, `DELETE FROM airdrop_runs WHERE config_id=$1 AND starts_at>clock_timestamp()`, id); err != nil {
@@ -280,6 +287,9 @@ func (s *Store) ActiveAirdrops(ctx context.Context, uid int64, includeUpcoming .
 	}
 	for i := range out {
 		r := &out[i]
+		if r.Config.IsEmber() {
+			continue
+		}
 		r.PrizePool, err = s.airdropPrizePool(ctx, r.ID, r.Config)
 		if err != nil {
 			return nil, err
@@ -346,7 +356,7 @@ func (s *Store) claimAirdrop(ctx context.Context, uid, runID int64, usage *lotte
 	if err = c.Validate(); err != nil {
 		return result, err
 	}
-	if !c.AllowsUser(uid) {
+	if c.IsEmber() != (attemptID == emberAttempt) || !c.AllowsUser(uid) {
 		return result, ErrNotJoinable
 	}
 	var closed bool
@@ -380,6 +390,9 @@ func (s *Store) claimAirdrop(ctx context.Context, uid, runID int64, usage *lotte
 	}
 	if c.MaxParticipants > 0 && count >= c.MaxParticipants && !played {
 		return result, ErrActivityFull
+	}
+	if c.IsEmber() {
+		return drawEmber(ctx, tx, c, runID, uid, usage.Email, el.Weight)
 	}
 	result.Wins, err = airdropUserWins(ctx, tx, uid, runID)
 	if err != nil {

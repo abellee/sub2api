@@ -60,3 +60,43 @@ func (s *Server) handleEmberExit(w http.ResponseWriter, r *http.Request, claims 
 	}
 	ok(w, map[string]bool{"exited": true})
 }
+
+func (s *Server) handleScheduledEmber(w http.ResponseWriter, r *http.Request, c *Claims) {
+	id, valid := shopPathID(w, r)
+	if !valid {
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	ctx := app.WithUserUsageBearer(r.Context(), c.UserID, strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+	switch {
+	case r.Method == "GET":
+		v, err := s.App.ScheduledEmber(ctx, id, c.UserID, c.Email, c.RegisteredAt)
+		if err != nil {
+			mapStoreError(w, err)
+			return
+		}
+		ok(w, map[string]any{"activity": v, "server_time": time.Now()})
+	case strings.HasSuffix(r.URL.Path, "/exit"):
+		cfg, err := s.App.Store.AirdropConfig(ctx, id)
+		if err != nil || !cfg.IsEmber() {
+			fail(w, 404, 404, "场次不存在")
+			return
+		}
+		if err = s.App.Store.CloseAirdrop(ctx, c.UserID, id); err != nil {
+			mapStoreError(w, err)
+			return
+		}
+		ok(w, map[string]bool{"exited": true})
+	default:
+		receipt, err := s.App.OpenScheduledEmber(ctx, id, c.UserID, c.Email, c.RegisteredAt)
+		if err == app.ErrSettlementDisabled {
+			fail(w, 403, 403, "当前环境未开放发奖")
+			return
+		}
+		if err != nil {
+			mapStoreError(w, err)
+			return
+		}
+		ok(w, map[string]any{"amount_cents": receipt.AmountCents, "paid": receipt.Paid})
+	}
+}

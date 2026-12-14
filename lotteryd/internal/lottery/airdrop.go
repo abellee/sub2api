@@ -19,6 +19,7 @@ type AirdropPrize struct {
 	RepeatWinDecayPercent *float64 `json:"repeat_win_decay_percent,omitempty"`
 }
 type AirdropConfig struct {
+	Rewards              *EmberRewards     `json:"rewards,omitempty"`
 	DrawMode             string            `json:"draw_mode,omitempty"`
 	EntryCost            *AirdropEntryCost `json:"entry_cost,omitempty"`
 	ReentryCost          *AirdropEntryCost `json:"reentry_cost,omitempty"`
@@ -114,7 +115,7 @@ func (c AirdropConfig) Validate() error {
 			}
 		}
 	}
-	if c.Effect != "" && c.Effect != "classic" && c.Effect != "military" {
+	if !c.IsEmber() && c.Effect != "" && c.Effect != "classic" && c.Effect != "military" {
 		return errors.New("不支持的空投特效")
 	}
 	if c.Audience != "" && c.Audience != "all" && c.Audience != "users" {
@@ -130,7 +131,7 @@ func (c AirdropConfig) Validate() error {
 		}
 		users[id] = true
 	}
-	if c.Name == "" || len([]rune(c.Name)) > 100 || len(c.Prizes) < 1 || len(c.Prizes) > 20 || c.StaySeconds < 1 || c.StaySeconds > 604800 {
+	if c.Name == "" || len([]rune(c.Name)) > 100 || !c.IsEmber() && len(c.Prizes) < 1 || len(c.Prizes) > 20 || c.StaySeconds < 1 || c.StaySeconds > 604800 {
 		return invalid
 	}
 	for _, channels := range [][]string{c.NotifyStart, c.NotifyEnd} {
@@ -160,6 +161,15 @@ func (c AirdropConfig) Validate() error {
 			return invalid
 		}
 	} else if c.Mode != "daily" {
+		return invalid
+	}
+	if c.IsEmber() {
+		if len(c.Prizes) != 0 || c.EntryCostFor(0).Kind != "none" || c.AllowExtraSearch || c.MaxSearchesPerUser != 0 || c.MaxWinsPerUser > 1 || ParticipationPoints(c.Conditions) > 0 || c.ExtraSearchCost != nil || c.ReentryCost != nil || c.DrawMode != "" {
+			return errors.New("余烬回响每人每期免费开启一次")
+		}
+		return c.Rewards.Validate()
+	}
+	if c.Rewards != nil {
 		return invalid
 	}
 	seen := map[int64]bool{}

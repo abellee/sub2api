@@ -3,11 +3,12 @@ import { inject, onMounted, ref } from 'vue'
 import { fetchMyWinnings, formatValue } from '@/api/lottery'
 import { createDefaultLotteryClient } from '@/api/lotteryClient'
 import { useAuthStore } from '@/stores/auth'
-import { previewDrawKey } from './rewards'
+import { emberReceiptKey, previewDrawKey } from './rewards'
 
 const props = defineProps<{ runId: string }>()
 defineEmits<{ exit: []; close: [] }>()
 const auth = useAuthStore()
+const receipt = inject(emberReceiptKey, null)
 const drawPreview = inject(previewDrawKey, null)
 const amount = ref<number>()
 const message = ref('正在核对本场奖励…')
@@ -18,6 +19,12 @@ onMounted(async () => {
   if (!runId || runId === 'preview-01') {
     amount.value = drawPreview?.()
     message.value = amount.value ? '演示奖励 · 仅供预览，不会入账' : '本次未抽中余额 · 仅供预览'
+    busy.value = false
+    return
+  }
+  if (receipt?.value) {
+    amount.value = receipt.value.amount_cents / 100
+    message.value = !amount.value ? '本次未抽中余额' : receipt.value.paid ? '本场余额奖励已到账' : '奖励记录已生成，余额仍在处理中'
     busy.value = false
     return
   }

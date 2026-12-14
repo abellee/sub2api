@@ -23,6 +23,7 @@ export type Model = keyof typeof paths
 export type Assets = Awaited<ReturnType<typeof loadAssets>>
 export async function loadAssets(renderer: T.WebGLRenderer, onProgress?: (progress: number) => void) {
   const manager = new T.LoadingManager()
+  manager.setURLModifier(url => url.endsWith('/basis_transcoder.js') ? `${url}?v=csp1` : url)
   manager.onProgress = (_url, loaded, total) => onProgress?.(Math.round((loaded / total) * 100))
   manager.onError = (url) => console.error('遗迹资源加载失败', url)
   const gltf = new GLTFLoader(manager).setMeshoptDecoder(MeshoptDecoder)

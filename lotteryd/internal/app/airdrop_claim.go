@@ -56,7 +56,10 @@ func (ap *App) ActiveAirdrops(ctx context.Context, uid int64, email string, regi
 		}
 		eligible := a.Evaluate(usage, time.Now()).Eligible
 		if eligible && a.Visibility.ShowsTo(email, eligible) {
-			if r.StartsAt.After(time.Now()) {
+			if r.Config.IsEmber() && r.DrawCount > 0 {
+				continue
+			}
+			if r.Config.IsEmber() || r.StartsAt.After(time.Now()) {
 				out = append(out, r)
 				continue
 			}
@@ -96,7 +99,7 @@ func (ap *App) ClaimAirdrop(ctx context.Context, uid, runID int64, email string,
 		if e != nil {
 			return result, e
 		}
-		if !c.AllowsUser(uid) {
+		if c.IsEmber() || !c.AllowsUser(uid) {
 			return result, store.ErrNotJoinable
 		}
 		if e := ap.Store.RequireAirdropEntry(ctx, uid, runID); e != nil {
@@ -138,7 +141,7 @@ func (ap *App) EnterAirdrop(ctx context.Context, uid, runID int64, email string,
 		return store.AirdropEntry{}, err
 	}
 	for _, run := range list {
-		if run.ID == runID {
+		if run.ID == runID && !run.Config.IsEmber() {
 			usage, e := ap.airdropUsage(FreshUserUsage(ctx), run.Config, uid, email, registeredAt)
 			if e != nil {
 				return store.AirdropEntry{}, e

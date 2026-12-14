@@ -3,6 +3,9 @@ import { ref, type InjectionKey } from 'vue'
 export type PreviewPool = ReturnType<typeof createPreviewPool>
 export const previewDrawKey: InjectionKey<() => number> = Symbol('emberPreviewDraw')
 
+export interface EmberReceipt { amount_cents: number; paid: boolean }
+export const emberReceiptKey: InjectionKey<Readonly<{ value: EmberReceipt | undefined }>> = Symbol('emberReceipt')
+
 export interface EmberRewards {
   budget: number
   ranges: { min: number; max: number; probability: number }[]
@@ -30,7 +33,8 @@ export function checkRewards({ budget, ranges }: EmberRewards) {
   const total = ranges.reduce((sum, r) => sum + units(r.probability, 10000), 0)
   const summary = { chance: total / 10000, empty: (1000000 - total) / 10000 }
   let error = ''
-  if (!validUnits(budget, 100)) error = '本期发放上限须大于 0，最多保留两位小数。'
+  if (!validUnits(budget, 100) || budget > 999999999) error = '本期发放上限须大于 0，最多保留两位小数。'
+  else if (ranges.length > 100) error = '最多可设置 100 档奖励。'
   else if (!ranges.length) error = '请至少添加一个奖励区间。'
   else if (ranges.some(r => !validUnits(r.min, 100) || !validUnits(r.max, 100))) error = '奖励金额须大于 0，最多保留两位小数。'
   else if (ranges.some(r => r.min > r.max)) error = '最低金额不能高于最高金额。'

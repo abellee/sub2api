@@ -61,6 +61,12 @@ func (ap *App) NotifyDueAirdrops(ctx context.Context, now time.Time) error {
 			title = "TokenFree 空投资源已撤离"
 			body = n.Run.Name + " 已撤离，请留意下一次资源补给。"
 		}
+		if c.IsEmber() {
+			title, body = "余烬回响已开启", n.Run.Name+" 已开启，前往星域唤醒余烬。"
+			if n.Stage == "ended" {
+				title, body = "余烬回响已结束", n.Run.Name+" 已结束。"
+			}
+		}
 		browser := n.Channel == "browser"
 		var group *push.GroupNotification
 		if n.Channel == "group" {

@@ -54,7 +54,7 @@ func (s *Store) EnterAirdropWithUsage(ctx context.Context, uid, runID int64, usa
 	if err = c.Validate(); err != nil {
 		return out, err
 	}
-	if !c.AllowsUser(uid) {
+	if c.IsEmber() || !c.AllowsUser(uid) {
 		return out, ErrNotJoinable
 	}
 	var accepted sql.NullTime

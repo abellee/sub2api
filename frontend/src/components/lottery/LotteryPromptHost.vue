@@ -46,7 +46,9 @@ const airdropServerTime = ref<string>()
 const airdropActive = ref(false)
 const airdropArriving = ref(false)
 const EmberCampaign = defineAsyncComponent(() => import('./ember-echo/EmberCampaign.vue'))
-const embers = ref<EmberRun[]>([])
+const legacyEmbers = ref<EmberRun[]>([])
+const scheduledEmbers = ref<EmberRun[]>([])
+const embers = computed(() => [...legacyEmbers.value, ...scheduledEmbers.value])
 const openedEmber = ref<number>()
 const inCampaign = computed(() => route.path?.startsWith('/campaign/ember-echo'))
 const onLotteryPage = computed(() => route.name === 'Lottery')
@@ -229,8 +231,10 @@ function wsConnect() {
         server_time?: string
       }
       if (msg.type === 'ember_state') {
-        embers.value = msg.embers || []; airdropServerTime.value = msg.server_time
+        legacyEmbers.value = msg.embers || []; airdropServerTime.value = msg.server_time
       } else if (msg.type === 'airdrop_state') {
+        // 定时投放与普通抽奖使用不同的编号序列，负数只在前端标识定时场次。
+        scheduledEmbers.value = (msg.embers || []).map(run => ({ ...run, id: -run.id }))
         airdrops.value = msg.airdrops || []; airdropServerTime.value = msg.server_time
       } else if (msg.type === 'pong' && msg.server_time) {
         airdropServerTime.value = msg.server_time
@@ -253,7 +257,8 @@ function wsConnect() {
     }
   }
   ws.onclose = () => {
-    embers.value = []
+    legacyEmbers.value = []
+    scheduledEmbers.value = []
     ws = null
     stopHeartbeat()
     if (!closedByUs) {

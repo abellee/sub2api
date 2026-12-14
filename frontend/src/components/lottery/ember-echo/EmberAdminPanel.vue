@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref, shallowRef, toRaw, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, ref, shallowRef, toRaw, watch } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { beijingToday } from '@/utils/beijingTime'
 import { validCampaignFields, type AirdropConfig } from '@/api/airdrop'
-import type { LotteryClient } from '@/api/lotteryClient'
+import { unwrap, type LotteryClient } from '@/api/lotteryClient'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import EmberArrival from './EmberArrival.vue'
 import EmberRewardsEditor from './EmberRewardsEditor.vue'
@@ -12,12 +12,17 @@ import IdleTrialBalance from './IdleTrialBalance.vue'
 import CampaignFields from '../CampaignFields.vue'
 
 const EmberEchoLayout = defineAsyncComponent(() => import('./EmberEchoLayout.vue'))
-defineProps<{ client: LotteryClient }>()
+const props = defineProps<{ client: LotteryClient }>()
 const auth = useAuthStore()
-type Draft = Omit<AirdropConfig, 'prizes'> & { rewards: EmberRewards }
+type Draft = Omit<AirdropConfig, 'prizes'> & { rewards: EmberRewards; status?: string; stock_summary?: unknown }
 const preview = shallowRef<{ draft: Draft; pool: PreviewPool } | null>(null)
 const pools = new WeakMap<EmberRewards, PreviewPool>()
 const drafts = ref<Draft[]>([])
+const remote = ref<Draft[]>([])
+const campaigns = computed(() => [...remote.value, ...drafts.value])
+const busy = ref(false)
+const statuses: Record<string, string> = { active: '进行中', pending: '待开启', ended: '本场已结束', disabled: '未启用' }
+const endpoint = '/v1/admin/embers'
 const open = ref(false)
 const deleting = ref<Draft>()
 const error = ref('')
@@ -58,7 +63,7 @@ try {
     const list = Array.isArray(saved) ? saved : [{ ...saved, id: 1 }]
     drafts.value = list.map(draft => {
       for (const field of ['max_searches_per_user', 'allow_extra_search', 'extra_search_cost', 'entry_cost', 'reentry_cost']) delete draft[field]
-      return { ...blank(), ...draft, rewards: draft.rewards ?? defaultRewards() }
+      return { ...blank(), ...draft, id: -Math.abs(draft.id), enabled: false, max_wins_per_user: 1, rewards: draft.rewards ?? defaultRewards() }
     })
   }
 } catch { error.value = '本地草稿读取失败' }
@@ -68,20 +73,42 @@ function edit(draft?: Draft) {
   error.value = ''
   open.value = true
 }
-function persist(next: Draft[]) {
-  try {
-    sessionStorage.setItem(key, JSON.stringify(next))
-    drafts.value = next
-    open.value = false
-    deleting.value = undefined
-    error.value = ''
-  } catch { error.value = '浏览器无法保存草稿，请检查存储空间。' }
+async function load() {
+  const { embers } = await unwrap<{ embers: Draft[] }>(props.client.http.get(endpoint))
+  remote.value = (embers ?? []).map(item => ({ ...blank(), ...item }))
 }
-function saveDraft() {
-  if (!canSave.value) return
-  const draft = { ...toRaw(form.value), name: form.value.name.trim() }
-  if (draft.id) persist(drafts.value.map(item => item.id === draft.id ? draft : item))
-  else persist([{ ...draft, id: Date.now() }, ...drafts.value])
+async function run(action: () => Promise<void>) {
+  if (busy.value) return
+  busy.value = true
+  error.value = ''
+  try { await action() }
+  catch (e) { error.value = e instanceof Error ? e.message : '操作未成功，请重试。' }
+  finally { busy.value = false }
+}
+onMounted(() => run(load))
+function removeLocal(id: number) {
+  drafts.value = drafts.value.filter(d => d.id !== id)
+  sessionStorage.setItem(key, JSON.stringify(drafts.value))
+}
+function save(draft: Draft) {
+  return run(async () => {
+    const payload = { ...draft, id: Math.max(0, draft.id), name: draft.name.trim() }
+    delete payload.status
+    delete payload.stock_summary
+    const http = props.client.http
+    await unwrap(payload.id ? http.put(`${endpoint}/${payload.id}`, payload) : http.post(endpoint, payload))
+    open.value = false
+    if (draft.id < 0) removeLocal(draft.id)
+    await load()
+  })
+}
+function remove(draft: Draft) {
+  return run(async () => {
+    if (draft.id < 0) removeLocal(draft.id)
+    else await unwrap(props.client.http.delete(`${endpoint}/${draft.id}`))
+    deleting.value = undefined
+    await load()
+  })
 }
 </script>
 
@@ -90,7 +117,7 @@ function saveDraft() {
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
         <h2 class="text-lg font-semibold">余烬回响</h2>
-        <p class="mt-1 text-sm text-gray-500">草稿仅保存在当前标签页。预览按配置模拟抽奖，不扣费、不发奖。</p>
+        <p class="mt-1 text-sm text-gray-500">启用后按北京时间自动开场。预览仅模拟开箱，不发奖。</p>
       </div>
       <div class="flex flex-wrap gap-2">
         <button type="button" class="btn btn-secondary" @click="toggleCountdown">{{ countdown ? '取消倒计时预览' : '预览开始倒计时' }}</button>
@@ -103,25 +130,26 @@ function saveDraft() {
       :blocked="open || !!preview" @open="openExample" />
     <IdleTrialBalance v-if="auth.isAdmin" />
     <p v-if="error && !open && !deleting" role="alert" class="text-sm text-red-600">{{ error }}</p>
-    <p v-if="!drafts.length" class="card p-6 text-sm text-gray-500">暂无余烬回响活动。</p>
-    <article v-for="draft in drafts" :key="draft.id" class="card space-y-3 p-5">
+    <p v-if="!campaigns.length && !busy" class="card p-6 text-sm text-gray-500">暂无余烬回响活动。</p>
+    <article v-for="draft in campaigns" :key="draft.id" class="card space-y-3 p-5">
       <div class="flex items-start justify-between gap-3">
         <h3 class="min-w-0 break-words font-medium">{{ draft.name }}</h3>
-        <span class="shrink-0 rounded-full bg-gray-100 px-2.5 py-1 text-xs text-gray-600 dark:bg-dark-700 dark:text-gray-300">本地草稿</span>
+        <span class="shrink-0 rounded-full bg-gray-100 px-2.5 py-1 text-xs text-gray-600 dark:bg-dark-700 dark:text-gray-300">{{ draft.id < 0 ? '本地草稿 · 编辑后保存' : statuses[draft.status || ''] || (draft.enabled ? '已启用' : '未启用') }}</span>
       </div>
       <p class="text-sm text-gray-500">{{ draft.mode === 'daily' ? '每天' : draft.date }} {{ draft.start_time }}–{{ draft.end_time }} · {{ draft.timing === 'fixed' ? '定时开放' : `随机开启 · 停留 ${draft.stay_seconds} 秒` }} · 北京时间</p>
       <p class="text-sm text-gray-500">投放范围：{{ draft.audience === 'users' ? `指定 ${draft.user_ids?.length} 位用户` : '全部用户' }} · 参与人数上限：{{ draft.max_participants || '不限' }}</p>
       <p class="text-sm text-gray-500">本期发放上限：${{ draft.rewards.budget.toFixed(2) }} · {{ draft.rewards.ranges.length }} 档奖励 · 中奖概率 {{ checkRewards(draft.rewards).chance }}%</p>
       <div class="flex flex-wrap gap-2">
         <button type="button" class="btn btn-secondary btn-sm" @click="showPreview(draft)">预览特效</button>
-        <button type="button" class="btn btn-secondary btn-sm" @click="edit(draft)">编辑</button>
+        <button v-if="draft.id > 0" type="button" class="btn btn-primary btn-sm" :disabled="busy" @click="save({ ...draft, enabled: !draft.enabled })">{{ draft.enabled ? '停用' : '启用' }}</button>
+        <button type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="edit(draft)">编辑</button>
         <button type="button" class="btn btn-secondary btn-sm text-red-600" @click="deleting = draft">删除</button>
       </div>
     </article>
     <BaseDialog :show="open" :title="form.id ? '编辑余烬回响' : '新增余烬回响'" width="medium-wide"
       :close-on-escape="!preview" @close="open = false">
-      <form id="ember-config" class="space-y-4" :inert="!!preview" @submit.prevent="saveDraft">
-        <CampaignFields :model-value="form" label="余烬回响" :client="client" :searchable="false">
+      <form id="ember-config" class="space-y-4" :inert="!!preview" @submit.prevent="canSave && save(form)">
+        <CampaignFields :model-value="form" label="余烬回响" :client="client" :searchable="false" :busy="busy">
           <EmberRewardsEditor v-model="form.rewards" :summary="rewardSummary" />
           <fieldset class="space-y-3 rounded-xl border border-gray-200 p-4 dark:border-dark-700">
             <legend class="px-1 text-sm font-medium">场景特效</legend>
@@ -131,19 +159,20 @@ function saveDraft() {
             <button type="button" class="btn btn-secondary btn-sm" :disabled="!!rewardSummary.error" @click="showPreview(form)">预览特效</button>
           </fieldset>
         </CampaignFields>
+        <p class="text-sm text-gray-500">{{ form.enabled ? '启用后按设定时间开放，当前已在固定开放时段内则立即开始。' : '保存后暂不开放，可在列表中点「启用」。' }}已开场的奖励和规则保持不变，修改从下场生效。</p>
         <p v-if="error" role="alert" class="text-sm text-red-600">{{ error }}</p>
       </form>
       <template #footer>
         <button type="button" class="btn btn-secondary" @click="open = false">取消</button>
-        <button type="submit" form="ember-config" class="btn btn-primary" :disabled="!canSave">保存草稿</button>
+        <button type="submit" form="ember-config" class="btn btn-primary" :disabled="!canSave || busy">{{ busy ? '保存中…' : form.enabled ? '保存并启用' : '保存' }}</button>
       </template>
     </BaseDialog>
     <BaseDialog :show="!!deleting" title="删除余烬回响" width="narrow" @close="deleting = undefined">
-      <p>确认删除「{{ deleting?.name }}」的本地草稿？</p>
+      <p>确认删除「{{ deleting?.name }}」{{ deleting && deleting.id < 0 ? '的本地草稿' : '' }}？</p>
       <p v-if="error" role="alert" class="text-sm text-red-600">{{ error }}</p>
       <template #footer>
         <button type="button" class="btn btn-secondary" @click="deleting = undefined">取消</button>
-        <button type="button" class="btn btn-danger" @click="persist(drafts.filter(item => item.id !== deleting?.id))">删除</button>
+        <button type="button" class="btn btn-danger" :disabled="busy" @click="deleting && remove(deleting)">删除</button>
       </template>
     </BaseDialog>
     <EmberEchoLayout v-if="preview" run-id="preview-01" :client="client" :draft="preview.draft" :pool="preview.pool" :title="preview.draft.name" :description="preview.draft.description" @exit="preview = null" />

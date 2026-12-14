@@ -15,7 +15,7 @@ const auth = useAuthStore()
 const run = computed(() => props.runId ? String(props.runId) : route.query.run_id)
 watch([run, () => auth.user?.id], async ([id, loggedIn], _, onCleanup) => {
   remaining.value = undefined
-  if (!loggedIn || typeof id !== 'string' || !/^[1-9]\d*$/.test(id)) return
+  if (!loggedIn || typeof id !== 'string' || !/^-?[1-9]\d*$/.test(id)) return
   const controller = new AbortController()
   onCleanup(() => controller.abort())
   try {

@@ -2,6 +2,7 @@ import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import type { AirdropConfig } from '@/api/airdrop'
 import type { ActivityView, ConditionEvalResult } from '@/api/lottery'
 import { unwrap, type LotteryClient } from '@/api/lotteryClient'
+import type { EmberReceipt } from './rewards'
 import { useAuthStore } from '@/stores/auth'
 
 export type EmberDraft = Omit<AirdropConfig, 'prizes'>
@@ -22,7 +23,9 @@ export function previewSeconds(draft?: EmberDraft) {
 export function useEmberInvitation(props: { runId: string; client?: LotteryClient; draft?: EmberDraft }) {
   const auth = useAuthStore()
   const preview = props.runId === 'preview-01'
-  const endpoint = `/v1/activities/${props.runId}/ember`
+  const scheduled = /^-[1-9]\d*$/.test(props.runId)
+  const receipt = shallowRef<EmberReceipt>()
+  const endpoint = scheduled ? `/v1/embers/${props.runId.slice(1)}` : `/v1/activities/${props.runId}/ember`
   const activity = shallowRef<ActivityView>()
   const assessment = shallowRef<Evaluation>()
   const now = ref(Date.now())
@@ -42,6 +45,7 @@ export function useEmberInvitation(props: { runId: string; client?: LotteryClien
     if (!assessment.value?.eligible) return assessment.value?.reason || '未满足参与条件'
     return ''
   })
+  const simulated = ref(false)
   async function check() {
     if (pending.value) return
     pending.value = true
@@ -58,7 +62,7 @@ export function useEmberInvitation(props: { runId: string; client?: LotteryClien
         assessment.value = excluded || hidden ? { ...result, eligible: false, reason: '当前账号不在本场邀请范围内' } : result
         return
       }
-      if (!client || !/^[1-9]\d*$/.test(props.runId)) {
+      if (!client || !/^-?[1-9]\d*$/.test(props.runId)) {
         error.value = client ? '场次无效' : '请登录后查看参与资格'
         return
       }
@@ -68,8 +72,15 @@ export function useEmberInvitation(props: { runId: string; client?: LotteryClien
       end.value = Date.parse(view.draws_at) + offset
       activity.value = view
       assessment.value = { eligible: view.joined || view.eligible, reason: view.eligible_reason, results: view.conditions ?? [] }
-    } catch {
-      error.value = '暂时无法核对本场参与资格'
+    } catch (e) {
+      console.error('余烬回响资格核对失败', e)
+      if (preview) {
+        simulated.value = true
+        assessment.value = { eligible: true, results: [] }
+      } else {
+        const status = (e as { status?: number }).status
+        error.value = status === 404 || status === 409 ? '本场活动已结束或已停用' : '暂时无法核对本场参与资格'
+      }
     } finally {
       now.value = Date.now()
       pending.value = false
@@ -93,13 +104,24 @@ export function useEmberInvitation(props: { runId: string; client?: LotteryClien
   async function enter() {
     tick()
     if (blocked.value) return false
+    if (scheduled) {
+      pending.value = true
+      try {
+        receipt.value = await unwrap<EmberReceipt>(props.client!.http.post(`${endpoint}/open`))
+        if (receipt.value.paid) void auth.refreshUser().catch(e => console.error('余额刷新失败', e))
+        return true
+      } catch (e) {
+        error.value = (e as { status?: number }).status === 403 ? '当前账号暂不可开启本场宝箱' : '开启未成功，请重新核对本场状态'
+        return false
+      } finally { pending.value = false }
+    }
     if (!preview && !reward.value) await check()
     return !blocked.value
   }
   const live = computed(() => activity.value?.phase === 'joining' && seconds.value > 0 && !upcoming.value)
   async function leave() {
     tick()
-    if (live.value) await unwrap(props.client!.http.post(`${endpoint}/exit`))
+    if (live.value && !receipt.value) await unwrap(props.client!.http.post(`${endpoint}/exit`))
   }
-  return { activity, check, error, pending, conditions, match, blocked, reward, seconds, upcoming, live, enter, leave }
+  return { activity, receipt, simulated, check, error, pending, conditions, match, blocked, reward, seconds, upcoming, live, enter, leave }
 }

@@ -58,6 +58,9 @@ var requiredCSPDirectiveValues = []struct {
 	// 插件配置 UI 使用同源 iframe；目标响应仍必须显式放开 X-Frame-Options，
 	// 因此这里只允许 'self' 不会使其他默认 DENY 的管理/API 页面可被嵌入。
 	{"frame-src", "'self'"},
+	// Meshopt and Basis decode the campaign assets in WebAssembly, including in blob workers.
+	{"script-src", "'wasm-unsafe-eval'"},
+	{"connect-src", "blob:"}, // GLTFLoader reads embedded model textures via blob URLs.
 	{"script-src", CloudflareInsightsDomain},
 	{"frame-src", WidgetDomain},
 	{"script-src", TencentCaptchaDomain},

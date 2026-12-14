@@ -7,10 +7,19 @@ import (
 	"lotteryd/internal/lottery"
 	"lotteryd/internal/store"
 	"net/http"
+	"slices"
+	"strings"
 	"time"
 )
 
 func (s *Server) registerAirdrops(mux *http.ServeMux) {
+	mux.Handle("GET /v1/admin/embers", s.requireAdmin(s.handleAdminAirdrops))
+	mux.Handle("POST /v1/admin/embers", s.requireAdmin(s.handleSaveAirdrop))
+	mux.Handle("PUT /v1/admin/embers/{id}", s.requireAdmin(s.handleSaveAirdrop))
+	mux.Handle("DELETE /v1/admin/embers/{id}", s.requireAdmin(s.handleDeleteAirdrop))
+	mux.Handle("GET /v1/embers/{id}", s.requireUser(s.handleScheduledEmber))
+	mux.Handle("POST /v1/embers/{id}/open", s.requireUser(s.handleScheduledEmber))
+	mux.Handle("POST /v1/embers/{id}/exit", s.requireUser(s.handleScheduledEmber))
 	mux.Handle("GET /v1/admin/airdrops", s.requireAdmin(s.handleAdminAirdrops))
 	mux.Handle("GET /v1/admin/airdrops/{id}/grants", s.requireAdmin(s.handleItemGrantRecords))
 	mux.Handle("GET /v1/admin/airdrops/{id}/participants", s.requireAdmin(s.handleAirdropParticipants))
@@ -26,6 +35,12 @@ func (s *Server) handleAdminAirdrops(w http.ResponseWriter, r *http.Request, _ *
 		shopError(w, err)
 		return
 	}
+	ember := r.URL.Path == "/v1/admin/embers"
+	list = slices.DeleteFunc(list, func(a store.AdminAirdrop) bool { return a.IsEmber() != ember })
+	if ember {
+		ok(w, map[string]any{"embers": list})
+		return
+	}
 	ok(w, map[string]any{"airdrops": list})
 }
 func (s *Server) handleSaveAirdrop(w http.ResponseWriter, r *http.Request, _ *Claims) {
@@ -34,6 +49,10 @@ func (s *Server) handleSaveAirdrop(w http.ResponseWriter, r *http.Request, _ *Cl
 	d.DisallowUnknownFields()
 	if err := d.Decode(&c); err != nil || d.Decode(new(any)) != io.EOF {
 		fail(w, 400, 400, "空投配置格式无效")
+		return
+	}
+	if c.IsEmber() != strings.HasPrefix(r.URL.Path, "/v1/admin/embers") {
+		fail(w, 400, 400, "活动类型不匹配")
 		return
 	}
 	if r.Method == "PUT" {
@@ -60,7 +79,7 @@ func (s *Server) handleDeleteAirdrop(w http.ResponseWriter, r *http.Request, _ *
 		fail(w, 400, 400, "invalid id")
 		return
 	}
-	if err = s.App.Store.DeleteAirdrop(r.Context(), id); err != nil {
+	if err = s.App.Store.DeleteCampaign(r.Context(), id, strings.HasPrefix(r.URL.Path, "/v1/admin/embers/")); err != nil {
 		shopError(w, err)
 		return
 	}
@@ -78,6 +97,7 @@ func (s *Server) handleActiveAirdrops(w http.ResponseWriter, r *http.Request, c 
 		shopError(w, err)
 		return
 	}
+	list = slices.DeleteFunc(list, func(a store.AirdropRun) bool { return a.Config.IsEmber() })
 	ok(w, map[string]any{"airdrops": list, "server_time": time.Now().UTC()})
 }
 func (s *Server) handleClaimAirdrop(w http.ResponseWriter, r *http.Request, c *Claims) {

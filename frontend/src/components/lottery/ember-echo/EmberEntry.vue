@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { ConditionEvalResult, ConditionMatch } from '@/api/lottery'
 
-defineProps<{ conditions: ConditionEvalResult[]; match: ConditionMatch; blocked: string; reward: boolean; joined?: boolean; pending: boolean; checkError: string; loaded: boolean; loadError: boolean; loadProgress: number; remainingAmount?: number; title?: string; description?: string }>()
+defineProps<{ simulated?: boolean; conditions: ConditionEvalResult[]; match: ConditionMatch; blocked: string; reward: boolean; joined?: boolean; pending: boolean; checkError: string; loaded: boolean; loadError: boolean; loadProgress: number; remainingAmount?: number; title?: string; description?: string }>()
 defineEmits<{ enter: []; check: []; retry: []; exit: [] }>()
 </script>
 
@@ -24,7 +24,8 @@ defineEmits<{ enter: []; check: []; retry: []; exit: [] }>()
       </p>
       <section class="eligibility" aria-label="参与条件">
         <header>参与条件
-          <span v-if="reward">已获得奖励</span>
+          <span v-if="simulated">仅演示 · 未核对实际资格</span>
+          <span v-else-if="reward">已获得奖励</span>
           <span v-else-if="joined">已报名</span>
           <span v-else-if="conditions.length">{{ match === 'any' ? '满足其一' : '全部满足' }}</span>
           <span v-else-if="!blocked">不限</span>

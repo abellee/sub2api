@@ -504,7 +504,15 @@ func (h *wsHub) sendAirdrops(c *wsClient, list []store.AirdropRun) {
 		return
 	}
 	now := time.Now().UTC()
-	if h.trySend(c, wsOutMessage{Type: "airdrop_state", Airdrops: list, ServerTime: &now}) {
+	msg := wsOutMessage{Type: "airdrop_state", ServerTime: &now}
+	for _, r := range list {
+		if r.Config.IsEmber() {
+			msg.Embers = append(msg.Embers, emberRun{ID: r.ID, StartsAt: r.StartsAt, DrawsAt: r.EndsAt})
+		} else {
+			msg.Airdrops = append(msg.Airdrops, r)
+		}
+	}
+	if h.trySend(c, msg) {
 		c.airdropState = string(raw)
 	}
 }
