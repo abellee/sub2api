@@ -1,25 +1,10 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useArrivalPosition } from '../useArrivalPosition'
 import { formatAirdropCountdown } from './countdown'
 
 const props = defineProps<{ remaining: number; belowNavigation?: boolean }>()
 defineEmits<{ open: [] }>()
-const navigationBottom = ref(0)
-let observer: ResizeObserver | undefined
-async function measureNavigation() {
-  observer?.disconnect()
-  await nextTick()
-  if (!props.belowNavigation) { navigationBottom.value = 0; return }
-  const navigation = document.querySelector('.tf-nav-bar')
-  if (!navigation) return
-  const measure = () => { navigationBottom.value = Math.max(0, navigation.getBoundingClientRect().bottom) }
-  measure()
-  observer = new ResizeObserver(measure)
-  observer.observe(navigation)
-}
-watch(() => props.belowNavigation, measureNavigation, { flush: 'post' })
-onMounted(measureNavigation)
-onBeforeUnmount(() => observer?.disconnect())
+const navigationBottom = useArrivalPosition(() => props.belowNavigation)
 </script>
 
 <template>

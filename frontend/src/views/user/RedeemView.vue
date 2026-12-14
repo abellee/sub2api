@@ -374,6 +374,7 @@ import { useSubscriptionStore } from '@/stores/subscriptions'
 import { redeemAPI, authAPI, type RedeemHistoryItem } from '@/api'
 import StudioLayout from '@/components/user/dashboard/studio/DashboardStudioLayout.vue'
 import Icon from '@/components/icons/Icon.vue'
+import { formatBalanceChange } from '@/utils/balanceHistory'
 import { formatDateTime } from '@/utils/format'
 
 const { t } = useI18n()
@@ -436,8 +437,7 @@ const getHistoryItemTitle = (item: RedeemHistoryItem) => {
 
 const formatHistoryValue = (item: RedeemHistoryItem) => {
   if (isBalanceType(item.type)) {
-    const sign = item.value >= 0 ? '+' : ''
-    return `${sign}$${item.value.toFixed(2)}`
+    return formatBalanceChange(item.value)
   } else if (isSubscriptionType(item.type)) {
     // 订阅类型显示有效天数和分组名称
     const days = item.validity_days || Math.round(item.value)

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { enterAirdrop, postponeAirdrop, closeAirdrop, claimAirdrop, canSearchAirdrop, entryCostText, type AirdropEntryCost, type AirdropRun, type AirdropClaim } from '@/api/airdrop'
 import type { ManagedItem } from '@/api/pointsShop'
 import type { ItemGrant } from '@/api/inventory'
@@ -16,18 +16,20 @@ import AirdropDock from './airdrop/AirdropDock.vue'
 import AirdropPrizePoolDialog from './airdrop/AirdropPrizePoolDialog.vue'
 import AirdropMusicButton from './airdrop/AirdropMusicButton.vue'
 import AirdropConfirmDialog from './airdrop/AirdropConfirmDialog.vue'
+import { useServerClock } from './airdrop/countdown'
 import AirdropArrivalBanner from './airdrop/AirdropArrivalBanner.vue'
 import { useAirdropMusic } from './airdrop/useAirdropMusic'
 import { formatAirdropCountdown } from './airdrop/countdown'
 
 const props = defineProps<{ client: LotteryClient; runs: AirdropRun[]; serverTime?: string; preview?: boolean; previewItem?: ManagedItem; userId?: number; belowNavigation?: boolean }>()
-const emit = defineEmits<{ active: [value: boolean]; claimed: [receipt: AirdropClaim]; refresh: [] }>()
+const emit = defineEmits<{ active: [value: boolean]; arriving: [value: boolean]; claimed: [receipt: AirdropClaim]; refresh: [] }>()
 const previewGrant = computed<ItemGrant | undefined>(() => {
   const item = props.previewItem
   if (!item) return undefined
   return { id: 0, user_id: 0, item_id: item.id, name: item.name, description: item.description, cover_asset: item.cover_asset, general_animation_asset: item.general_animation_asset || '', quantity: 1, created_at: '', use_mode: item.use_mode, requires_event: item.requires_event, usage_scope: item.usage_scope, effect: item.effect }
 })
-const list = ref<AirdropRun[]>([]), clock = ref(0), busy = ref(false), error = ref(''), entering = ref(false)
+const { clock, sync } = useServerClock()
+const list = ref<AirdropRun[]>([]), busy = ref(false), error = ref(''), entering = ref(false)
 const minimized = ref(new Set<number>()), known = new Set<number>()
 const music = useAirdropMusic()
 const musicRun = ref<AirdropRun | null>(null)
@@ -61,13 +63,11 @@ const closing = ref<AirdropRun | null>(null), closingBusy = ref(false), closeErr
 const postponements = new Map<number, Promise<unknown>>()
 const poolRun = ref<AirdropRun | null>(null)
 const scene = ref<AirdropRun | null>(null), receipt = ref<AirdropClaim | null>(null), revealed = ref(false), ready = ref(false)
-let serverBase = 0, monotonicBase = 0, ticker = 0, resultTimer = 0, stopped = false
+let resultTimer = 0, stopped = false
 const isOpen = (run: AirdropRun) => Date.parse(run.starts_at) <= clock.value && Date.parse(run.ends_at) > clock.value
 const remaining = (run: AirdropRun) => Math.max(0, Math.ceil((Date.parse(run.ends_at) - clock.value) / 1000))
 function apply(runs: AirdropRun[], time?: string) {
-  const ms = Date.parse(time || '')
-  if (!Number.isFinite(ms)) return
-  serverBase = ms; monotonicBase = performance.now(); clock.value = ms
+  if (!sync(time)) return
   list.value = runs.map(run => {
     const local = entryStates.get(run.id)
     if (!local) return run
@@ -91,6 +91,7 @@ const visible = computed(() => list.value.filter(run => !closed.value.has(run.id
 const arriving = computed(() => clock.value > 0 ? list.value
   .filter(run => !closed.value.has(run.id) && Date.parse(run.starts_at) > clock.value && Date.parse(run.ends_at) > Date.parse(run.starts_at))
   .sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at) || a.id - b.id)[0] : undefined)
+watch(arriving, run => emit('arriving', !!run), { immediate: true })
 const arrivalRemaining = computed(() => arriving.value ? Math.max(0, Math.ceil((Date.parse(arriving.value.starts_at) - clock.value) / 1000)) : 0)
 const musicAvailable = computed(() => !!musicRun.value && visible.value.some(run => run.id === musicRun.value?.id))
 watch([musicAvailable, musicRejected, () => scene.value?.id], ([available, rejected, sceneID]) => {
@@ -203,10 +204,7 @@ async function retry() {
   if (await enter(run)) reloadScene(run.id)
 }
 watch(clock, () => { if (closing.value && !isOpen(closing.value)) closing.value = null; if (scene.value && !isOpen(scene.value) && !busy.value && !receipt.value) scene.value = null })
-onMounted(() => {
-  ticker = window.setInterval(() => { if (serverBase) clock.value = serverBase + performance.now() - monotonicBase }, 250)
-})
-onBeforeUnmount(() => { stopped = true; emit('active', false); window.clearInterval(ticker); window.clearTimeout(resultTimer) })
+onBeforeUnmount(() => { stopped = true; emit('active', false); window.clearTimeout(resultTimer) })
 </script>
 
 <template>

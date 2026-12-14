@@ -55,6 +55,16 @@ describe('RedeemView refresh after redemption', () => {
     vi.restoreAllMocks()
   })
 
+  it('shows the reason and exact amount of a trial balance recovery', async () => {
+    const notes = '余烬回响 · 闲置试用余额回收'
+    getHistory.mockResolvedValue({ total: 1, items: [{ id: 1, type: 'admin_balance', value: -0.00000001, notes, used_at: '2026-12-15T01:07:08+08:00' }] })
+    const view = mount(RedeemView, { global: { stubs: { StudioLayout: { template: '<div><slot /></div>' }, Icon: true } } })
+    await flushPromises()
+    expect(view.text()).toContain(notes)
+    expect(view.text()).toContain('-$0.00000001')
+    view.unmount()
+  })
+
   it.each(['balance', 'concurrency', 'subscription'])(
     'keeps a successful %s redemption when profile refresh fails', async (type) => {
       redeem.mockResolvedValue({ type, value: 20, message: 'Code applied' })

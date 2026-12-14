@@ -360,6 +360,11 @@ func (ap *App) EligibilityList(ctx context.Context, userID int64, email string, 
 }
 
 func (ap *App) EligibilityListExcluding(ctx context.Context, userID int64, email string, registeredAt *time.Time, seen map[int64]bool) ([]ActivityView, error) {
+	return ap.PromptList(ctx, userID, email, registeredAt, seen, false)
+}
+
+// 只有实时提醒需要预告尚未开始的余烬场次。所有场次共用一次资格查询。
+func (ap *App) PromptList(ctx context.Context, userID int64, email string, registeredAt *time.Time, seen map[int64]bool, includeEmberPreview bool) ([]ActivityView, error) {
 	acts, err := ap.Store.ListActivities()
 	if err != nil {
 		return nil, err
@@ -367,7 +372,14 @@ func (ap *App) EligibilityListExcluding(ctx context.Context, userID int64, email
 	now := time.Now()
 	candidates := make([]lottery.Activity, 0, len(acts))
 	for _, a := range acts {
-		if seen[a.ID] || a.Status != "active" || !a.DrawnAt.IsZero() || !now.After(a.StartsAt) || !a.Visibility.ShowsTo(email, true) {
+		if seen[a.ID] || a.Status != "active" || !a.DrawnAt.IsZero() || !a.Visibility.ShowsTo(email, true) {
+			continue
+		}
+		if includeEmberPreview && isEmber(&a) {
+			if !now.Before(a.DrawsAt) {
+				continue
+			}
+		} else if !now.After(a.StartsAt) {
 			continue
 		}
 		candidates = append(candidates, a)
@@ -399,16 +411,6 @@ func (ap *App) EligibilityListExcluding(ctx context.Context, userID int64, email
 	out := make([]ActivityView, 0)
 	for i := range acts {
 		a := &acts[i]
-		if a.Status != "active" || !a.DrawnAt.IsZero() || !now.After(a.StartsAt) {
-			continue
-		}
-		if records.Removed[a.ID] || records.Joined[a.ID] {
-			continue
-		}
-		if a.MaxParticipants > 0 && records.Counts[a.ID] >= a.MaxParticipants {
-			continue
-		}
-
 		if err := ap.fillHistoricalRecharge(ctx, usages, userID, email, a.Conditions); err != nil {
 			return nil, err
 		}

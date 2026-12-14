@@ -80,3 +80,12 @@ describe('UserBalanceHistoryModal request ordering', () => {
     expect(wrapper.find('svg.animate-spin').exists()).toBe(false)
   })
 })
+
+it('保留余烬回收的扣款原因和实际金额', async () => {
+  const notes = '余烬回响 · 闲置试用余额回收'
+  mocks.getUserBalanceHistory.mockResolvedValue({ total: 1, total_recharged: 0, items: [{ id: 1, type: 'admin_balance', value: -0.1210953, notes }] })
+  const wrapper = await openDialog()
+  await flushPromises()
+  expect(wrapper.text()).toContain(notes)
+  expect(wrapper.text()).toContain('-$0.1210953')
+})

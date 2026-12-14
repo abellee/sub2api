@@ -34,7 +34,14 @@ const (
 	wsSendQueueSize = (8 << 20) / wsMaxMessageBytes
 )
 
+type emberRun struct {
+	ID       int64     `json:"id"`
+	StartsAt time.Time `json:"starts_at"`
+	DrawsAt  time.Time `json:"draws_at"`
+}
+
 type wsOutMessage struct {
+	Embers     []emberRun               `json:"embers,omitempty"`
 	Airdrops   []store.AirdropRun       `json:"airdrops,omitempty"`
 	ServerTime *time.Time               `json:"server_time,omitempty"`
 	Type       string                   `json:"type"` // lottery_prompt | task_prompt | lottery_win | item_granted | pong
@@ -63,6 +70,7 @@ type wsClient struct {
 	lastEffectIDs map[string]bool
 	lastGrantIDs  map[int64]bool
 	airdropState  string
+	emberState    string
 }
 
 type wsHub struct {
@@ -202,14 +210,14 @@ func (h *wsHub) pushGroup(ctx context.Context, clients []*wsClient) {
 	}
 	first := clients[0]
 	usageCtx := app.WithUserUsageBearer(ctx, first.userID, first.bearer)
-	activities, _ := h.sv.App.EligibilityListExcluding(usageCtx, first.userID, first.email, first.regAt, commonSeen(clients, false))
+	activities, activityErr := h.sv.App.PromptList(usageCtx, first.userID, first.email, first.regAt, commonSeen(clients, false), true)
 	tasks, _ := h.sv.App.TaskPromptListExcluding(ctx, first.userID, first.email, first.role, first.regAt, commonSeen(clients, true))
 	wins, winErr := h.sv.App.MyWinnings(first.userID)
 	grants, grantErr := h.sv.App.Store.RecentItemGrants(ctx, first.userID)
 	effects, effectErr := h.sv.App.Store.RecentItemEffects(ctx, first.userID)
 	airdrops, airErr := h.sv.App.ActiveAirdrops(usageCtx, first.userID, first.email, first.regAt, true)
 	for _, c := range clients {
-		if !h.sendLottery(c, activities) || !h.sendTasks(c, tasks) {
+		if (activityErr == nil && !h.sendLottery(c, activities)) || !h.sendTasks(c, tasks) {
 			continue
 		}
 		if winErr == nil {
@@ -311,7 +319,7 @@ func (h *wsHub) trySend(c *wsClient, msg wsOutMessage) bool {
 }
 
 func (h *wsHub) pushLottery(ctx context.Context, c *wsClient) bool {
-	views, err := h.sv.App.EligibilityListExcluding(app.WithUserUsageBearer(ctx, c.userID, c.bearer), c.userID, c.email, c.regAt, c.lastIDs)
+	views, err := h.sv.App.PromptList(app.WithUserUsageBearer(ctx, c.userID, c.bearer), c.userID, c.email, c.regAt, c.lastIDs, true)
 	if err != nil {
 		return true
 	}
@@ -322,8 +330,16 @@ func (h *wsHub) sendLottery(c *wsClient, views []app.ActivityView) bool {
 	if c.lastIDs == nil {
 		c.lastIDs = map[int64]bool{}
 	}
+	var runs []emberRun
+activities:
 	for i := range views {
 		v := &views[i]
+		for _, p := range v.Prizes {
+			if p.PrizeType == lottery.PrizeEmberBalance {
+				runs = append(runs, emberRun{v.ID, v.StartsAt, v.DrawsAt})
+				continue activities
+			}
+		}
 		if v.Phase != "joining" && v.Phase != "upcoming" {
 			continue
 		}
@@ -334,6 +350,18 @@ func (h *wsHub) sendLottery(c *wsClient, views []app.ActivityView) bool {
 		if !h.trySend(c, wsOutMessage{Type: "lottery_prompt", Activity: v}) {
 			return false
 		}
+	}
+	// 余烬发完整时间表，便于取消或改期时撤回旧提醒。普通抽奖仍按 ID 只推一次。
+	if len(runs) == 0 && c.emberState == "" {
+		return true
+	}
+	raw, _ := json.Marshal(runs)
+	if c.emberState != string(raw) {
+		now := time.Now().UTC()
+		if !h.trySend(c, wsOutMessage{Type: "ember_state", Embers: runs, ServerTime: &now}) {
+			return false
+		}
+		c.emberState = string(raw)
 	}
 	return true
 }
@@ -457,13 +485,14 @@ func (s *Server) wsReadPump(c *wsClient) {
 			} else if m.Type == "airdrop_sync" {
 				ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 				list, err := s.App.ActiveAirdrops(app.WithUserUsageBearer(ctx, c.userID, c.bearer), c.userID, c.email, c.regAt, true)
+				c.mu.Lock()
+				s.wsHub.pushLottery(ctx, c)
 				cancel()
 				if err == nil {
-					c.mu.Lock()
 					c.airdropState = ""
 					s.wsHub.sendAirdrops(c, list)
-					c.mu.Unlock()
 				}
+				c.mu.Unlock()
 			}
 		}
 	}

@@ -8,7 +8,7 @@
  *    页面失活导致定时器被节流时，依赖「重新可见/聚焦/网络恢复」事件立即补偿重连。
  *  - 回退：WS 断开期间退回轮询（路由切换 / 每 60s），双通道共用 localStorage 去重。
  */
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { createDefaultLotteryClient } from '../../api/lotteryClient'
 import { useLotteryPrompt } from '../../composables/useLotteryPrompt'
@@ -23,6 +23,7 @@ import LotteryPromptModal from './LotteryPromptModal.vue'
 import LotteryWinModal from './LotteryWinModal.vue'
 import TaskPromptModal from '../task/TaskPromptModal.vue'
 import ItemGrantModal from '../user/ItemGrantModal.vue'
+import EmberArrival, { type EmberRun } from './ember-echo/EmberArrival.vue'
 import AirdropHost from './AirdropHost.vue'
 import ItemRewardModal from './airdrop/AirdropRewardModal.vue'
 import type { AirdropRun, AirdropClaim } from '@/api/airdrop'
@@ -43,11 +44,16 @@ const itemPrompt = useItemGrantPrompt()
 const airdrops = ref<AirdropRun[]>([])
 const airdropServerTime = ref<string>()
 const airdropActive = ref(false)
+const airdropArriving = ref(false)
+const EmberCampaign = defineAsyncComponent(() => import('./ember-echo/EmberCampaign.vue'))
+const embers = ref<EmberRun[]>([])
+const openedEmber = ref<number>()
+const inCampaign = computed(() => route.path?.startsWith('/campaign/ember-echo'))
 const onLotteryPage = computed(() => route.name === 'Lottery')
-const shownWin = computed(() => entryPopupsHeld.value || airdropActive.value ? null : winPrompt.current.value)
+const shownWin = computed(() => entryPopupsHeld.value || openedEmber.value || airdropActive.value ? null : winPrompt.current.value)
 const itemWinReward = computed(() => shownWin.value?.prize_type === 'item' && shownWin.value.fulfillment === 'done' ? { item_id: shownWin.value.item_id, name: shownWin.value.prize_name, quantity: shownWin.value.value } : null)
 watch(() => winPrompt.current.value?.grant_id, id => { if (id) itemPrompt.acknowledge(id) }, { immediate: true })
-const shownGrant = computed(() => entryPopupsHeld.value || shownWin.value || airdropActive.value ? null : itemPrompt.current.value)
+const shownGrant = computed(() => entryPopupsHeld.value || shownWin.value || openedEmber.value || airdropActive.value ? null : itemPrompt.current.value)
 function onAirdropClaimed(receipt: AirdropClaim) { if (receipt.grant_id) itemPrompt.acknowledge(receipt.grant_id) }
 
 type PromptItem =
@@ -218,10 +224,13 @@ function wsConnect() {
         winner?: WinnerRecord
         item_effect?: ItemEffectReceipt
         item_grant?: ItemGrant
+        embers?: EmberRun[]
         airdrops?: AirdropRun[]
         server_time?: string
       }
-      if (msg.type === 'airdrop_state') {
+      if (msg.type === 'ember_state') {
+        embers.value = msg.embers || []; airdropServerTime.value = msg.server_time
+      } else if (msg.type === 'airdrop_state') {
         airdrops.value = msg.airdrops || []; airdropServerTime.value = msg.server_time
       } else if (msg.type === 'pong' && msg.server_time) {
         airdropServerTime.value = msg.server_time
@@ -244,6 +253,7 @@ function wsConnect() {
     }
   }
   ws.onclose = () => {
+    embers.value = []
     ws = null
     stopHeartbeat()
     if (!closedByUs) {
@@ -376,7 +386,11 @@ watch(() => route.path, () => {
 </script>
 
 <template>
-  <AirdropHost :client="client" :runs="airdrops" :server-time="airdropServerTime" :user-id="props.userId" :below-navigation="route.name === 'Home'" @active="airdropActive = $event" @claimed="onAirdropClaimed" @refresh="requestAirdropSync" />
+  <AirdropHost :client="client" :runs="airdrops" :server-time="airdropServerTime" :user-id="props.userId" :below-navigation="route.name === 'Home'" @arriving="airdropArriving = $event" @active="airdropActive = $event" @claimed="onAirdropClaimed" @refresh="requestAirdropSync" />
+  <EmberArrival v-if="embers.length && !inCampaign" :runs="embers" :server-time="airdropServerTime"
+    :below-navigation="route.name === 'Home'" :stacked="airdropArriving" :active-id="openedEmber" :blocked="airdropActive || entryPopupsHeld"
+    @open="openedEmber = $event" />
+  <EmberCampaign v-if="openedEmber && !inCampaign" :run-id="openedEmber" @exit="openedEmber = undefined" />
   <LotteryWinModal
     v-if="!itemWinReward"
     :win="shownWin"

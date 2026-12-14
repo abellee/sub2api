@@ -58,7 +58,7 @@ export function useLotteryPrompt(client: LotteryClient): UseLotteryPrompt {
     try {
       const activities = await fetchEligibility(client)
       storage.setItem(LAST_CHECK_KEY, JSON.stringify(Date.now()))
-      const next = activities.find((a) => !prompted.includes(a.id))
+      const next = activities.find((a) => !prompted.includes(a.id) && !a.prizes?.some(p => p.prize_type === 'ember_balance'))
       return next ?? null
     } catch {
       // lotteryd 不可用时静默跳过，不影响宿主页面。

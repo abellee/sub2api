@@ -1,7 +1,9 @@
 package server
 
 import (
+	"encoding/json"
 	"fmt"
+	"lotteryd/internal/app"
 	"testing"
 	"time"
 
@@ -71,4 +73,48 @@ func TestEmberInvitationExit(t *testing.T) {
 	checkCode("POST", expired+"/exit", user, nil, 409)
 	_, future := create(lottery.PrizeEmberBalance, end, end.Add(time.Hour))
 	checkCode("POST", future+"/exit", user, nil, 409)
+}
+
+func TestEmberCountdown(t *testing.T) {
+	e := newTestEnv(t)
+	defer e.srv.Close()
+	now := time.Now()
+	create := func(prize string, conditions ...lottery.ConditionDef) int64 {
+		id, err := e.app.Store.CreateActivity(&lottery.Activity{Name: "预告", StartsAt: now.Add(time.Hour), DrawsAt: now.Add(2 * time.Hour), ConditionMatch: lottery.MatchAll, Conditions: conditions, Prizes: []lottery.Prize{{Name: "余额", PrizeType: prize, Value: 1, Stock: 1, Weight: 1}}})
+		require.NoError(t, err)
+		return id
+	}
+	create(lottery.PrizeBalance)
+	create(lottery.PrizeEmberBalance, lottery.ConditionDef{Dimension: lottery.DimensionHistoricalRecharge, Threshold: 10, BonusMode: lottery.BonusNone})
+	id := create(lottery.PrizeEmberBalance)
+	ctx := app.WithUserUsageBearer(t.Context(), 2, signJWT(e.secret, 2, "user"))
+	ordinary, err := e.app.EligibilityList(ctx, 2, "user2@test.com", nil)
+	require.NoError(t, err)
+	require.Empty(t, ordinary)
+	views, err := e.app.PromptList(ctx, 2, "user2@test.com", nil, nil, true)
+	require.NoError(t, err)
+	require.Len(t, views, 1)
+	require.Equal(t, id, views[0].ID)
+	hub := newWSHub(nil)
+	c := &wsClient{send: make(chan []byte, 4)}
+	require.True(t, hub.sendLottery(c, views))
+	require.Len(t, c.send, 1)
+	var msg wsOutMessage
+	require.NoError(t, json.Unmarshal(<-c.send, &msg))
+	require.Equal(t, "ember_state", msg.Type)
+	require.NotNil(t, msg.ServerTime)
+	require.Len(t, msg.Embers, 1)
+	require.Equal(t, id, msg.Embers[0].ID)
+	require.Empty(t, c.lastIDs)
+	require.True(t, hub.sendLottery(c, views))
+	require.Empty(t, c.send)
+	require.True(t, hub.sendLottery(c, nil))
+	require.Len(t, c.send, 1)
+	var cancelled wsOutMessage
+	require.NoError(t, json.Unmarshal(<-c.send, &cancelled))
+	require.Equal(t, "ember_state", cancelled.Type)
+	require.Empty(t, cancelled.Embers)
+	count, err := e.app.Store.CountParticipants(id)
+	require.NoError(t, err)
+	require.Zero(t, count)
 }

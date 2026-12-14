@@ -1,16 +1,19 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { apiClient } from '@/api/client'
 import { useRoute, useRouter } from 'vue-router'
 import { createDefaultLotteryClient } from '@/api/lotteryClient'
 import EmberEchoLayout from './EmberEchoLayout.vue'
+const props = defineProps<{ runId?: number }>()
+const emit = defineEmits<{ exit: [] }>()
 const client = createDefaultLotteryClient()
 const route = useRoute()
 const router = useRouter()
 const remaining = ref<number>()
 const auth = useAuthStore()
-watch([() => route.query.run_id, () => auth.user?.id], async ([id, loggedIn], _, onCleanup) => {
+const run = computed(() => props.runId ? String(props.runId) : route.query.run_id)
+watch([run, () => auth.user?.id], async ([id, loggedIn], _, onCleanup) => {
   remaining.value = undefined
   if (!loggedIn || typeof id !== 'string' || !/^[1-9]\d*$/.test(id)) return
   const controller = new AbortController()
@@ -25,6 +28,6 @@ watch([() => route.query.run_id, () => auth.user?.id], async ([id, loggedIn], _,
 }, { immediate: true })
 </script>
 <template>
-  <div class="fixed inset-0 bg-cover bg-center" style="background-image: url(/campaign/ember-echo/entry/ruins-cover.jpg)" />
-  <EmberEchoLayout :remaining-amount="remaining" :client="auth.isAuthenticated ? client : undefined" :key="`${route.fullPath}:${auth.user?.id}`" :run-id="typeof route.query.run_id === 'string' ? route.query.run_id : 'preview-01'" @exit="router.replace('/home')" />
+  <div v-if="!runId" class="fixed inset-0 bg-cover bg-center" style="background-image: url(/campaign/ember-echo/entry/ruins-cover.jpg)" />
+  <EmberEchoLayout :remaining-amount="remaining" :client="auth.isAuthenticated ? client : undefined" :key="`${run}:${auth.user?.id}`" :run-id="typeof run === 'string' ? run : 'preview-01'" @exit="runId ? emit('exit') : router.replace('/home')" />
 </template>

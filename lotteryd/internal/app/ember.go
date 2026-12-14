@@ -32,19 +32,21 @@ func (ap *App) PreviewEmber(ctx context.Context, a *lottery.Activity, userID int
 	return ap.evaluateConditions(ctx, a, userID, email, registeredAt, time.Now(), nil)
 }
 
+func isEmber(a *lottery.Activity) bool {
+	for _, prize := range a.Prizes {
+		if prize.PrizeType == lottery.PrizeEmberBalance {
+			return true
+		}
+	}
+	return false
+}
+
 func (ap *App) EmberInvitation(ctx context.Context, id, userID int64, email, role string, registeredAt *time.Time) (*ActivityView, error) {
 	a, err := ap.Store.GetActivity(id)
 	if err != nil {
 		return nil, err
 	}
-	ember := false
-	for _, prize := range a.Prizes {
-		if prize.PrizeType == lottery.PrizeEmberBalance {
-			ember = true
-			break
-		}
-	}
-	if !ember || a.Status == "deleted" || (a.Status != "active" && a.DrawnAt.IsZero()) {
+	if !isEmber(a) || a.Status == "deleted" || (a.Status != "active" && a.DrawnAt.IsZero()) {
 		return nil, store.ErrNotFound
 	}
 	state, err := ap.Store.UserActivityRecords(userID)

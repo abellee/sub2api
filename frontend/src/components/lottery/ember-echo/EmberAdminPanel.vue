@@ -5,6 +5,7 @@ import { beijingToday } from '@/utils/beijingTime'
 import { validCampaignFields, type AirdropConfig } from '@/api/airdrop'
 import type { LotteryClient } from '@/api/lotteryClient'
 import BaseDialog from '@/components/common/BaseDialog.vue'
+import EmberArrival from './EmberArrival.vue'
 import EmberRewardsEditor from './EmberRewardsEditor.vue'
 import { checkRewards, createPreviewPool, defaultRewards, type EmberRewards, type PreviewPool } from './rewards'
 import IdleTrialBalance from './IdleTrialBalance.vue'
@@ -31,6 +32,14 @@ const blank = (): Draft => ({
   stay_seconds: 60, notify_start: [], notify_end: []
 })
 const example = blank()
+const countdown = ref<number>()
+function toggleCountdown() {
+  countdown.value = countdown.value ? undefined : Date.now()
+}
+function openExample() {
+  countdown.value = undefined
+  showPreview(example)
+}
 const form = ref(blank())
 // 预览余额不写入草稿。修改奖励配置后按新预算重新模拟。
 watch(() => form.value.rewards, rewards => pools.delete(rewards), { deep: true })
@@ -84,10 +93,14 @@ function saveDraft() {
         <p class="mt-1 text-sm text-gray-500">草稿仅保存在当前标签页。预览按配置模拟抽奖，不扣费、不发奖。</p>
       </div>
       <div class="flex flex-wrap gap-2">
-        <button type="button" class="btn btn-secondary" @click="showPreview(example)">预览入场邀请</button>
+        <button type="button" class="btn btn-secondary" @click="toggleCountdown">{{ countdown ? '取消倒计时预览' : '预览开始倒计时' }}</button>
+        <button type="button" class="btn btn-secondary" @click="openExample">预览入场邀请</button>
         <button type="button" class="btn btn-primary" @click="edit()">新增余烬回响</button>
       </div>
     </div>
+    <EmberArrival v-if="countdown" :server-time="new Date(countdown).toISOString()"
+      :runs="[{ id: 1, starts_at: new Date(countdown + 10000).toISOString(), draws_at: new Date(countdown + 610000).toISOString() }]"
+      :blocked="open || !!preview" @open="openExample" />
     <IdleTrialBalance v-if="auth.isAdmin" />
     <p v-if="error && !open && !deleting" role="alert" class="text-sm text-red-600">{{ error }}</p>
     <p v-if="!drafts.length" class="card p-6 text-sm text-gray-500">暂无余烬回响活动。</p>
