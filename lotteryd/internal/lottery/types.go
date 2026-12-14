@@ -34,9 +34,10 @@ const (
 
 // Prize types.
 const (
-	PrizeRedeemCode = "redeem_code" // 兑换码：中奖者自行兑换
-	PrizeItem       = "item"
-	PrizeBalance    = "balance" // 余额：开奖时直接入账并备注
+	PrizeRedeemCode   = "redeem_code" // 兑换码：中奖者自行兑换
+	PrizeItem         = "item"
+	PrizeEmberBalance = "ember_balance" // 从余烬回响奖池发放的余额
+	PrizeBalance      = "balance"       // 余额：开奖时直接入账并备注
 )
 
 // Fulfillment states of a winner record.
@@ -250,11 +251,14 @@ func (p Prize) Validate() error {
 	if p.Name == "" && p.PrizeType != PrizeItem {
 		return fmt.Errorf("name is required")
 	}
-	if p.PrizeType != PrizeRedeemCode && p.PrizeType != PrizeBalance && p.PrizeType != PrizeItem {
-		return fmt.Errorf("prize_type must be redeem_code or balance")
+	if p.PrizeType != PrizeRedeemCode && p.PrizeType != PrizeBalance && p.PrizeType != PrizeEmberBalance && p.PrizeType != PrizeItem {
+		return fmt.Errorf("unsupported prize_type")
 	}
 	if math.IsNaN(p.Value) || math.IsInf(p.Value, 0) || p.Value <= 0 {
 		return fmt.Errorf("value must be > 0")
+	}
+	if p.PrizeType == PrizeEmberBalance && (p.Value > 999999999999 || math.Round(p.Value*100)/100 != p.Value) {
+		return fmt.Errorf("余烬奖池金额最多保留两位小数")
 	}
 	if p.PrizeType == PrizeItem && (p.ItemID <= 0 || p.ItemID > 9007199254740991 || p.Value > 1000000 || math.Trunc(p.Value) != p.Value) {
 		return fmt.Errorf("请选择道具，数量须为 1～1000000 的整数")

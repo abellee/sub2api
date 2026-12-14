@@ -132,6 +132,7 @@ func registerRoutes(
 	v1 := r.Group("/api/v1")
 	v1.POST("/internal/usage/effects", h.Usage.RecordEffect(cfg.Lotteryd.Token))
 	v1.POST("/internal/usage/credit", h.Usage.ApplyUsageCredit(cfg.Lotteryd.Token))
+	v1.POST("/internal/ember/payout", h.Usage.ApplyEmberPayout(cfg.Lotteryd.Token))
 	v1.POST("/internal/items/balance", h.Usage.ApplyItemBalance(cfg.Lotteryd.Token))
 
 	// 面板 API 限流器：认证接口按用户 ID、公开接口按安全客户端 IP，

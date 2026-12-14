@@ -24,6 +24,7 @@ const props = defineProps<{
 
 const prizeTypeOptions = [
   { value: 'balance', label: '余额' },
+  { value: 'ember_balance', label: '余烬奖池余额' },
   { value: 'redeem_code', label: '兑换码' },
   { value: 'item', label: '道具' }
 ]
@@ -125,7 +126,7 @@ function chanceText(p: PrizeDraft): string {
         <div class="flex items-center gap-2">
           <span
             :class="['flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg',
-                     p.prize_type === 'balance'
+                     (p.prize_type === 'balance' || p.prize_type === 'ember_balance')
                        ? 'bg-amber-100 text-amber-600 dark:bg-amber-500/15 dark:text-amber-400'
                        : 'bg-primary-100 text-primary-600 dark:bg-primary-500/15 dark:text-primary-400']"
           >
@@ -146,11 +147,11 @@ function chanceText(p: PrizeDraft): string {
         </div>
         <!-- 第二行：类型 / 面额 / 权重 / 库存 -->
         <div class="mt-2.5 flex flex-wrap items-center gap-2 pl-11">
-          <LotterySelect v-if="!itemOnly" :model-value="p.prize_type" :options="prizeTypeOptions" class="!w-28" @update:model-value="changeType(p, $event)" />
+          <LotterySelect v-if="!itemOnly" :model-value="p.prize_type" :options="prizeTypeOptions" class="!w-36" @update:model-value="changeType(p, $event)" />
           <label v-if="p.prize_type === 'item'" class="flex items-center gap-1 text-xs text-gray-500 dark:text-dark-400">道具<select class="input !w-40" aria-label="选择奖品道具" :value="p.item_id || 0" :disabled="itemsLoading" @change="chooseItem(p, ($event.target as HTMLSelectElement).value)"><option :value="0" disabled>请选择道具</option><option v-if="p.item_id && !items.some(item => item.id === p.item_id)" :value="p.item_id" disabled>{{ p.name }}（已停用或不可用）</option><option v-for="item in items" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
           <label v-if="p.prize_type !== 'item'" class="flex items-center gap-1 text-xs text-gray-500 dark:text-dark-400" title="余额奖 = 入账金额（USD）；兑换码奖 = 生成兑换码的面额">
             面额
-            <input v-model.number="p.value" aria-label="奖品面额" type="number" min="0" step="any" class="input !w-24 !px-2" />
+            <input v-model.number="p.value" aria-label="奖品面额" type="number" min="0" :step="p.prize_type === 'ember_balance' ? '0.01' : 'any'" class="input !w-24 !px-2" />
           </label>
           <label v-if="probability" class="flex items-center gap-1 text-xs text-gray-500 dark:text-dark-400">
             中奖概率（%）
@@ -174,6 +175,7 @@ function chanceText(p: PrizeDraft): string {
           {{ chanceText(p) }}
         </p>
         <!-- 兑换码奖：预存码池 -->
+        <p v-if="p.prize_type === 'ember_balance'" class="mt-2 pl-11 text-xs text-gray-500">发放时从余烬回响奖池扣除。奖池不足时暂停该笔发放，补足后可重试。</p>
         <div v-if="p.prize_type === 'redeem_code'" class="mt-3 border-t border-gray-100 pt-3 dark:border-dark-700">
           <div class="mb-1 flex items-center justify-between">
             <span class="text-xs font-medium text-gray-500 dark:text-dark-400">

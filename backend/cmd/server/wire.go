@@ -148,6 +148,7 @@ func provideCleanup(
 	pluginManager *service.PluginManager,
 	costGuard *service.CostGuardService,
 	lotterydNotifier *service.LotterydNotifier,
+	idleTrialScheduler *service.IdleTrialScheduler,
 ) func() {
 	return func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -450,6 +451,7 @@ func provideCleanup(
 		}
 
 		infraSteps := []cleanupStep{
+			{"IdleTrialScheduler", func() error { idleTrialScheduler.Stop(); return nil }},
 			{"LotterydNotifier", func() error { lotterydNotifier.Stop(); return nil }},
 			{"Redis", func() error {
 				if rdb == nil {

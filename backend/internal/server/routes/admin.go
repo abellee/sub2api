@@ -404,6 +404,8 @@ func registerUserManagementRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 	users := admin.Group("/users")
 	{
 		users.GET("", h.Admin.User.List)
+		users.GET("/idle-trial-balances", h.Admin.User.GetIdleTrialBalances)
+		users.POST("/idle-trial-balances/recover", h.Admin.User.RecoverIdleTrials)
 		users.GET("/:id", h.Admin.User.GetByID)
 		users.POST("/:id/chat-group/binding", h.Admin.User.SetQQGroupBinding)
 		users.POST("/:id/auth-identities", h.Admin.User.BindAuthIdentity)

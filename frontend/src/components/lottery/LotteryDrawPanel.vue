@@ -305,7 +305,7 @@ onBeforeUnmount(() => {
                     </div>
                   </div>
                   <div class="mt-4 rounded-xl bg-primary-50 px-4 py-3 dark:bg-primary-900/30">
-                    <template v-if="a.won.prize_type === 'balance'">
+                    <template v-if="(a.won.prize_type === 'balance' || a.won.prize_type === 'ember_balance')">
                       <p class="text-sm text-primary-800 dark:text-primary-200">
                         +{{ formatValue(a.won.value) }} 余额已到账
                         <span v-if="a.won.note" class="text-primary-600 dark:text-primary-300">（{{ a.won.note }}）</span>
@@ -379,7 +379,7 @@ onBeforeUnmount(() => {
                   >
                     <span
                       :class="['flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl',
-                               p.prize_type === 'balance'
+                               (p.prize_type === 'balance' || p.prize_type === 'ember_balance')
                                  ? 'bg-amber-100 text-amber-600 dark:bg-amber-500/15 dark:text-amber-400'
                                  : 'bg-primary-100 text-primary-600 dark:bg-primary-500/15 dark:text-primary-400']"
                     >
@@ -387,7 +387,7 @@ onBeforeUnmount(() => {
                     </span>
                     <div class="min-w-0 flex-1">
                       <p class="text-sm font-medium text-gray-900 dark:text-gray-100">{{ p.name }}</p>
-                      <p class="text-xs text-gray-500 dark:text-dark-400">{{ p.prize_type === 'balance' ? '余额' : p.prize_type === 'item' ? '道具' : '兑换码' }} · {{ p.granted_count }}/{{ p.stock }} 已送出</p>
+                      <p class="text-xs text-gray-500 dark:text-dark-400">{{ (p.prize_type === 'balance' || p.prize_type === 'ember_balance') ? '余额' : p.prize_type === 'item' ? '道具' : '兑换码' }} · {{ p.granted_count }}/{{ p.stock }} 已送出</p>
                     </div>
                     <span class="font-mono text-lg font-bold text-primary-600 dark:text-primary-400">{{ p.prize_type === 'item' ? '×' : '' }}{{ formatValue(p.value) }}</span>
                   </div>
@@ -441,7 +441,7 @@ onBeforeUnmount(() => {
           <div class="flex items-start gap-3">
             <span
               :class="['mt-0.5 flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg',
-                       w.prize_type === 'balance'
+                       (w.prize_type === 'balance' || w.prize_type === 'ember_balance')
                          ? 'bg-amber-100 text-amber-600 dark:bg-amber-500/15 dark:text-amber-400'
                          : 'bg-primary-100 text-primary-600 dark:bg-primary-500/15 dark:text-primary-400']"
             >
@@ -460,10 +460,10 @@ onBeforeUnmount(() => {
                 </em>
               </div>
               <p class="mt-1 text-sm text-gray-500 dark:text-dark-400">
-                {{ w.prize_name }} · +{{ formatValue(w.value) }} {{ w.prize_type === 'balance' ? '余额' : w.prize_type === 'item' ? '件道具' : '兑换码' }}
+                {{ w.prize_name }} · +{{ formatValue(w.value) }} {{ (w.prize_type === 'balance' || w.prize_type === 'ember_balance') ? '余额' : w.prize_type === 'item' ? '件道具' : '兑换码' }}
                 <span v-if="w.created_at" class="ml-2 text-xs text-gray-400 dark:text-dark-500">{{ fmtDate(w.created_at) }}</span>
               </p>
-              <p v-if="w.prize_type === 'balance' && w.note" class="mt-1 text-xs text-gray-400 dark:text-dark-500">
+              <p v-if="(w.prize_type === 'balance' || w.prize_type === 'ember_balance') && w.note" class="mt-1 text-xs text-gray-400 dark:text-dark-500">
                 到账备注：{{ w.note }}
               </p>
               <code

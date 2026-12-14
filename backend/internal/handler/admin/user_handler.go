@@ -501,6 +501,47 @@ func (h *UserHandler) GetUserUsage(c *gin.Context) {
 	response.Success(c, stats)
 }
 
+func (h *UserHandler) RecoverIdleTrials(c *gin.Context) {
+	var req struct {
+		Day       string `json:"day" binding:"required,datetime=2006-01-02"`
+		Confirmed bool   `json:"confirmed" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "请确认本次回收的统计日期")
+		return
+	}
+	operator := getAdminIDFromContext(c)
+	if operator <= 0 {
+		response.Forbidden(c, "需要管理员身份")
+		return
+	}
+	if err := h.adminService.RecoverIdleTrials(c.Request.Context(), req.Day, operator); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, gin.H{"recovered": true})
+}
+
+// 不传 page 只查总额和人数，打开明细后才返回用户信息。
+func (h *UserHandler) GetIdleTrialBalances(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	var page int
+	if raw, ok := c.GetQuery("page"); ok {
+		n, err := strconv.ParseInt(raw, 10, 32)
+		if err != nil || n < 1 {
+			response.BadRequest(c, "Invalid page")
+			return
+		}
+		page = int(n)
+	}
+	result, err := h.adminService.GetIdleTrialBalances(c.Request.Context(), page)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, result)
+}
+
 // GetBalanceHistory handles getting user's balance/concurrency change history
 // GET /api/v1/admin/users/:id/balance-history
 // Query params:

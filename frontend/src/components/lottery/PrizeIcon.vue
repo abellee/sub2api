@@ -7,7 +7,7 @@ import { ref, watch } from 'vue'
 import { pointsAssetURL } from '@/api/pointsShop'
 
 const props = defineProps<{
-  type: 'balance' | 'redeem_code' | 'item'
+  type: 'balance' | 'ember_balance' | 'redeem_code' | 'item'
   coverAsset?: string
 }>()
 const failed = ref(false)
@@ -18,7 +18,7 @@ watch(() => props.coverAsset, () => { failed.value = false })
   <img v-if="type === 'item' && coverAsset && !failed" :src="pointsAssetURL(coverAsset)" alt="" class="object-contain" @error="failed = true" />
   <!-- Heroicons v2 outline: banknotes -->
   <svg
-    v-else-if="type === 'balance'"
+    v-else-if="type === 'balance' || type === 'ember_balance'"
     fill="none"
     viewBox="0 0 24 24"
     stroke-width="1.5"

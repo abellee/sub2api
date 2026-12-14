@@ -136,7 +136,7 @@ const frontConfetti = buildConfetti(80, 1)
           <p v-if="win.activity_name" class="mt-1 text-sm text-gray-500 dark:text-dark-400">{{ win.activity_name }}</p>
           <p class="mt-2 text-base font-semibold text-primary-600 dark:text-primary-300">{{ win.prize_name }}</p>
           <div class="mt-3 rounded-xl bg-primary-50 px-4 py-3 dark:bg-primary-900/30">
-            <p v-if="win.prize_type === 'balance'" class="text-sm text-primary-800 dark:text-primary-200">
+            <p v-if="(win.prize_type === 'balance' || win.prize_type === 'ember_balance')" class="text-sm text-primary-800 dark:text-primary-200">
               +{{ formatValue(win.value) }} 余额已到账
             </p>
             <p v-else-if="win.prize_type === 'item'" class="text-sm text-primary-800 dark:text-primary-200">{{ win.prize_name }} ×{{ win.value }} · {{ win.fulfillment === 'done' ? '已放入我的道具' : '等待发放' }}</p>

@@ -216,7 +216,7 @@ func (s *Store) InsertWinner(w *lottery.Winner) error {
 // UpdateWinnerFulfillment updates the fulfillment state of a winner record.
 func (s *Store) UpdateWinnerFulfillment(id int64, fulfillment, redeemCode, note, errMsg string) error {
 	_, err := s.db.Exec(
-		`UPDATE winners SET fulfillment=$1, redeem_code=$2, note=$3, error=$4 WHERE id=$5 AND NOT (prize_type='item' AND fulfillment='done')`,
+		`UPDATE winners SET fulfillment=$1, redeem_code=$2, note=$3, error=$4 WHERE id=$5 AND NOT (prize_type IN ('item','ember_balance') AND fulfillment='done')`,
 		fulfillment, redeemCode, note, errMsg, id,
 	)
 	return s.changed(err)

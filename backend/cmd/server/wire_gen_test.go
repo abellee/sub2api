@@ -109,6 +109,7 @@ func TestProvideCleanup_WithMinimalDependencies_NoPanic(t *testing.T) {
 		nil, // pluginManager
 		nil, // costGuard
 		nil, // lotterydNotifier
+		nil, // idleTrialScheduler
 	)
 
 	require.NotPanics(t, func() {

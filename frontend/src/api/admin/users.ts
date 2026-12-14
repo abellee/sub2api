@@ -305,6 +305,31 @@ export interface BalanceHistoryItem {
   group?: { id: number; name: string } | null
 }
 
+export interface IdleTrialBalances {
+  day: string
+  counted_at: string | null
+  recovered_at: string | null
+  recovered_amount: string
+  recovered_count: number
+  pool_balance: string
+  total_balance: string
+  total: number
+  page: number
+  page_size: number
+  items: { user_id: number; email: string; username: string; balance: string; recovered: boolean }[]
+}
+
+export async function recoverIdleTrials(day: string): Promise<void> {
+  await apiClient.post('/admin/users/idle-trial-balances/recover', { day, confirmed: true })
+}
+
+export async function getIdleTrialBalances(page?: number, signal?: AbortSignal): Promise<IdleTrialBalances> {
+  const { data } = await apiClient.get<IdleTrialBalances>('/admin/users/idle-trial-balances', {
+    params: { page }, signal
+  })
+  return data
+}
+
 // Balance history response extends pagination with total_recharged summary
 export interface BalanceHistoryResponse extends PaginatedResponse<BalanceHistoryItem> {
   total_recharged: number
@@ -454,6 +479,8 @@ export const usersAPI = {
   toggleStatus,
   getUserApiKeys,
   getUserUsageStats,
+  getIdleTrialBalances,
+  recoverIdleTrials,
   getUserBalanceHistory,
   replaceGroup,
   bindUserAuthIdentity,

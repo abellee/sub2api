@@ -87,8 +87,8 @@ function validEntryCost(cost?: AirdropEntryCost): boolean {
   if (!Number.isSafeInteger(cost.quantity) || cost.quantity! < 1) return false
   return cost.kind === 'points' ? cost.quantity! <= 1e12 && !cost.item_id : cost.kind === 'item' && cost.quantity! <= 1e6 && Number.isSafeInteger(cost.item_id) && cost.item_id! > 0
 }
-export function validAirdrop(c: AirdropConfig): boolean {
-  return (!c.draw_mode || c.draw_mode === 'probability') && (c.draw_mode !== 'probability' || c.prizes.every(p => Number.isSafeInteger(p.probability) && p.probability >= 0 && p.probability <= 1000000) && new Set(c.prizes.map(p => p.item_id)).size === c.prizes.length) && validEntryCost(c.entry_cost) && validEntryCost(c.extra_search_cost) && (c.allow_extra_search === undefined || typeof c.allow_extra_search === 'boolean') && !!c.name.trim() && ['daily', 'once'].includes(c.mode) && (c.mode !== 'once' || !!c.date && /^\d{4}-\d{2}-\d{2}$/.test(c.date)) &&
+export function validCampaignFields(c: Omit<AirdropConfig, 'prizes'>): boolean {
+  return validEntryCost(c.entry_cost) && validEntryCost(c.extra_search_cost) && (c.allow_extra_search === undefined || typeof c.allow_extra_search === 'boolean') && !!c.name.trim() && ['daily', 'once'].includes(c.mode) && (c.mode !== 'once' || !!c.date && /^\d{4}-\d{2}-\d{2}$/.test(c.date)) &&
     (!c.timing || ['fixed', 'random'].includes(c.timing)) &&
     (!c.audience || ['all', 'users'].includes(c.audience)) &&
     (c.audience === 'users' ? !!c.user_ids?.length && c.user_ids.length <= 500 && new Set(c.user_ids).size === c.user_ids.length && c.user_ids.every(id => Number.isSafeInteger(id) && id > 0) && ![...(c.notify_start || []), ...(c.notify_end || [])].includes('group') : !c.user_ids?.length) &&
@@ -97,10 +97,13 @@ export function validAirdrop(c: AirdropConfig): boolean {
     Number.isSafeInteger(c.max_participants ?? 0) && (c.max_participants ?? 0) >= 0 &&
     Number.isSafeInteger(c.max_wins_per_user ?? 1) && (c.max_wins_per_user ?? 1) >= 1 && (c.max_wins_per_user ?? 1) <= 1000000 &&
     Number.isSafeInteger(c.max_searches_per_user ?? 0) && (c.max_searches_per_user ?? 0) >= 0 && (c.max_searches_per_user ?? 0) <= 1000000 &&
+    ['unlimited', 'join_once', 'win_once'].includes(c.repeat_policy || 'unlimited') && (c.repeat_group?.trim().length ?? 0) <= 64 &&
+    ['all', 'any'].includes(c.condition_match || 'all') && Number.isFinite(c.auto_bonus_percent ?? 0) && (c.auto_bonus_percent ?? 0) >= 0 && (c.auto_bonus_percent ?? 0) <= 1000
+}
+export function validAirdrop(c: AirdropConfig): boolean {
+  return (!c.draw_mode || c.draw_mode === 'probability') && (c.draw_mode !== 'probability' || c.prizes.every(p => Number.isSafeInteger(p.probability) && p.probability >= 0 && p.probability <= 1000000) && new Set(c.prizes.map(p => p.item_id)).size === c.prizes.length) && validCampaignFields(c) &&
     Number.isFinite(c.repeat_win_decay_percent ?? 0) && (c.repeat_win_decay_percent ?? 0) >= 0 && (c.repeat_win_decay_percent ?? 0) <= 100 && (!(c.repeat_win_decay_percent ?? 0) || c.draw_mode === 'probability' && !!c.prizes[0]?.prize_type) &&
     c.prizes.every(p => Number.isFinite(p.repeat_win_decay_percent ?? 0) && (p.repeat_win_decay_percent ?? 0) >= 0 && (p.repeat_win_decay_percent ?? 0) <= 100 && (!(p.repeat_win_decay_percent ?? 0) || c.draw_mode === 'probability' && !!p.prize_type)) &&
-    ['unlimited', 'join_once', 'win_once'].includes(c.repeat_policy || 'unlimited') && (c.repeat_group?.trim().length ?? 0) <= 64 &&
-    ['all', 'any'].includes(c.condition_match || 'all') && Number.isFinite(c.auto_bonus_percent ?? 0) && (c.auto_bonus_percent ?? 0) >= 0 && (c.auto_bonus_percent ?? 0) <= 1000 &&
     c.prizes.length >= 1 && c.prizes.length <= 20 &&
     (c.prizes[0]?.prize_type ? c.prizes.every(p => p.prize_type === 'item' && Number.isSafeInteger(p.item_id) && p.item_id > 0 && Number.isSafeInteger(p.value) && p.value! >= 1 && p.value! <= 1000000 && Number.isFinite(p.weight) && p.weight! >= 0 && Number.isSafeInteger(p.stock) && p.stock! > 0) :
       new Set(c.prizes.map(p => p.item_id)).size === c.prizes.length && c.prizes.every(p => !p.prize_type && Number.isSafeInteger(p.item_id) && p.item_id > 0 && Number.isInteger(p.quantity) && p.quantity >= 1 && p.quantity <= 1000000 && Number.isInteger(p.probability) && p.probability >= 0 && p.probability <= 1000000))

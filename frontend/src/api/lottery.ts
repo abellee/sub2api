@@ -5,7 +5,7 @@ import { unwrap } from './lotteryClient'
 export type ConditionDimension = 'token_usage' | 'activity_days' | 'registered_days' | 'historical_recharge' | 'points_spend'
 export type ConditionMatch = 'all' | 'any'
 export type BonusMode = 'none' | 'manual' | 'auto'
-export type PrizeType = 'redeem_code' | 'balance' | 'item'
+export type PrizeType = 'redeem_code' | 'balance' | 'ember_balance' | 'item'
 export type ActivityPhase = 'upcoming' | 'joining' | 'drawn' | 'fulfilled'
 
 export interface ConditionDef {

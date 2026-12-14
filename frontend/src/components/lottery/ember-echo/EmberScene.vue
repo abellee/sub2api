@@ -1,0 +1,73 @@
+<script setup lang="ts">
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import EmberRewardDialog from './EmberRewardDialog.vue'
+import { mountCosmicRuins } from './scene'
+import type { sceneAudio } from './audio'
+import { chestSequence, type ChestOptions } from './chestSequence'
+
+const props = defineProps<{ active: boolean; runId: string; chestOptions?: ChestOptions; audio?: ReturnType<typeof sceneAudio> }>()
+const emit = defineEmits<{ progress: [number]; ready: []; error: []; exit: [] }>()
+const revealed = ref(false)
+const chest = chestSequence({ ...props.chestOptions, autoplay: false })
+watch(() => props.active, active => {
+  if (active && props.chestOptions?.autoplay !== false) chest.play()
+})
+defineExpose({ chest })
+
+let sceneDispose: (() => void) | undefined
+
+function control(event: KeyboardEvent) {
+  if (!props.active || revealed.value) return
+  if (event.target instanceof HTMLButtonElement && (event.code === 'Space' || event.code === 'Enter')) return
+  if (event.repeat || event.ctrlKey || event.altKey || event.metaKey) return
+  if (event.code === 'Space') {
+    event.preventDefault()
+    if (chest.paused) chest.resume()
+    else chest.pause()
+  } else if (event.code === 'KeyR') {
+    chest.reset()
+    chest.play()
+  } else if (event.code === 'Escape') emit('exit')
+  else if (event.code === 'Enter') chest.play()
+}
+const canvas = ref<HTMLCanvasElement | null>(null)
+onMounted(() => {
+  window.addEventListener('keydown', control)
+  if (!canvas.value) return
+  try {
+    sceneDispose = mountCosmicRuins(canvas.value, chest, () => props.audio?.update(chest), {
+      stageChanged: (stage) => { revealed.value = stage === 'OPEN' },
+      progress: (value) => { emit('progress', Math.min(99, value)) },
+      ready: () => { emit('ready') },
+      error: () => { emit('error') }
+    })
+  } catch (error) {
+    console.error('星域初始化失败', error)
+    emit('error')
+  }
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', control)
+  chest.reset()
+  props.audio?.update(chest)
+  sceneDispose?.()
+})
+</script>
+
+<template>
+  <main class="cosmic-ruins" aria-label="暗紫宇宙遗迹场景">
+    <canvas ref="canvas" tabindex="-1" aria-label="失落文明遗迹、星云与金色光束" />
+    <EmberRewardDialog v-if="revealed" :run-id="runId" @close="revealed = false" @exit="emit('exit')" />
+  </main>
+</template>
+
+<style scoped>
+.cosmic-ruins { position: absolute; inset: 0; overflow: hidden; background: #070611; }
+canvas { display: block; width: 100%; height: 100%; outline: none; }
+@font-face {
+  font-family: 'Ember Ritual';
+  src: url('/campaign/ember-echo/assets/fonts/ember-noto-serif-sc-subset.woff2') format('woff2');
+  font-weight: 600;
+  font-display: swap;
+}
+</style>

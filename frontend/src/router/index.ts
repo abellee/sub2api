@@ -32,6 +32,12 @@ const routes: RouteRecordRaw[] = [
 
   // ==================== Public Routes ====================
   {
+    path: '/campaign/ember-echo',
+    alias: '/campaign/ember-echo/experience',
+    component: () => import('@/components/lottery/ember-echo/EmberCampaign.vue'),
+    meta: { requiresAuth: false, title: '余烬回响 · TokenFree' }
+  },
+  {
     path: '/home',
     name: 'Home',
     component: () => import('@/views/TokenFreeHomeView.vue'),

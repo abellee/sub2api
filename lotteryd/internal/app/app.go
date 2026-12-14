@@ -1460,6 +1460,9 @@ func (ap *App) FulfillPending(ctx context.Context, a *lottery.Activity) error {
 		switch w.PrizeType {
 		case lottery.PrizeItem:
 			err = ap.Store.FulfillLotteryItem(ctx, w.ID)
+		case lottery.PrizeEmberBalance:
+			note = fmt.Sprintf("余烬奖池: %s +%s", a.Name, lottery.FormatValue(w.Value))
+			err = ap.Sub2API.ApplyEmberPayout(ctx, ap.Cfg.InternalToken, *w)
 		case lottery.PrizeBalance:
 			note = fmt.Sprintf("抽奖活动: %s +%s", a.Name, lottery.FormatValue(w.Value))
 			err = ap.Sub2API.AddBalance(ctx, w.UserID, w.Value, note)

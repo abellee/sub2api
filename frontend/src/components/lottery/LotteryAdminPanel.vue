@@ -1137,7 +1137,7 @@ onMounted(refresh)
           >
             <span
               :class="['flex h-6 w-6 items-center justify-center rounded-lg',
-                       p.prize_type === 'balance'
+                       (p.prize_type === 'balance' || p.prize_type === 'ember_balance')
                          ? 'bg-amber-100 text-amber-600 dark:bg-amber-500/15 dark:text-amber-400'
                          : 'bg-primary-100 text-primary-600 dark:bg-primary-500/15 dark:text-primary-400']"
             >
