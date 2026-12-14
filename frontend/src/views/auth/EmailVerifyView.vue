@@ -157,6 +157,7 @@
             class="text-sm text-primary-600 transition-colors hover:text-primary-500 disabled:cursor-not-allowed disabled:opacity-50 dark:text-primary-400 dark:hover:text-primary-300"
           >
             <span v-if="isSendingCode">{{ t('auth.sendingCode') }}</span>
+            <span v-else-if="!codeSent">{{ t('auth.sendCode') }}</span>
             <span v-else-if="captchaEnabled && !showResendTurnstile">
               {{ t('auth.clickToResend') }}
             </span>
@@ -565,6 +566,7 @@ async function sendCode(): Promise<void> {
     const response = isPendingOAuthFlow()
       ? await sendPendingOAuthVerifyCode(requestPayload)
       : await sendVerifyCode(requestPayload)
+    if (response === null) return
     requestSucceeded = true
 
     const pendingSendCodeSession = isPendingOAuthFlow()

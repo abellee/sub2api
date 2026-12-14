@@ -4,6 +4,7 @@
  */
 
 import { apiClient } from './client'
+import { postMail } from './mailCaptcha'
 import {
   getMockCurrentAdmin,
   isAdminAuthMockEnabled,
@@ -493,19 +494,14 @@ export function resolveWeChatOAuthStartStrict(
  */
 export async function sendVerifyCode(
   request: SendVerifyCodeRequest
-): Promise<SendVerifyCodeResponse> {
-  const { data } = await apiClient.post<SendVerifyCodeResponse>('/auth/send-verify-code', request)
-  return data
+): Promise<SendVerifyCodeResponse | null> {
+  return postMail<SendVerifyCodeResponse>('/auth/send-verify-code', request)
 }
 
 export async function sendPendingOAuthVerifyCode(
   request: SendVerifyCodeRequest
-): Promise<PendingOAuthSendVerifyCodeResponse> {
-  const { data } = await apiClient.post<PendingOAuthSendVerifyCodeResponse>(
-    '/auth/oauth/pending/send-verify-code',
-    request
-  )
-  return data
+): Promise<PendingOAuthSendVerifyCodeResponse | null> {
+  return postMail<PendingOAuthSendVerifyCodeResponse>('/auth/oauth/pending/send-verify-code', request)
 }
 
 /**
@@ -568,9 +564,8 @@ export interface ForgotPasswordResponse {
  * @param request - Email and optional Turnstile token
  * @returns Response with message
  */
-export async function forgotPassword(request: ForgotPasswordRequest): Promise<ForgotPasswordResponse> {
-  const { data } = await apiClient.post<ForgotPasswordResponse>('/auth/forgot-password', request)
-  return data
+export async function forgotPassword(request: ForgotPasswordRequest): Promise<ForgotPasswordResponse | null> {
+  return postMail<ForgotPasswordResponse>('/auth/forgot-password', request)
 }
 
 /**

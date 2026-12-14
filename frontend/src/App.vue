@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { RouterView, useRouter, useRoute } from 'vue-router'
 import { computed, onMounted, onBeforeUnmount, watch } from 'vue'
+import MailCaptchaDialog from '@/components/auth/MailCaptchaDialog.vue'
 import Toast from '@/components/common/Toast.vue'
 import NavigationProgress from '@/components/common/NavigationProgress.vue'
 import AdminComplianceDialog from '@/components/admin/AdminComplianceDialog.vue'
@@ -214,6 +215,7 @@ onMounted(async () => {
   <!-- 抽奖 / 任务推送连接挂在根上。菜单切换只换 RouterView，这条连接保持不动。 -->
   <LotteryPromptHost v-if="authStore.isAuthenticated" :key="authStore.user?.id" :user-id="authStore.user?.id" />
   <PageNotificationStack />
+  <MailCaptchaDialog :key="route.fullPath" />
   <Toast />
   <AnnouncementPopup />
   <AdminComplianceDialog />

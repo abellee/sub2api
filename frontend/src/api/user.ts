@@ -4,6 +4,7 @@
  */
 
 import { apiClient } from './client'
+import { postMail } from './mailCaptcha'
 import {
   resolveWeChatOAuthStartStrict,
   prepareOAuthBindAccessTokenCookie,
@@ -71,8 +72,8 @@ export async function changePassword(
  * Send verification code for adding a notify email
  * @param email - Email address to verify
  */
-export async function sendNotifyEmailCode(email: string): Promise<void> {
-  await apiClient.post('/user/notify-email/send-code', { email })
+export async function sendNotifyEmailCode(email: string): Promise<{ message: string } | null> {
+  return postMail<{ message: string }>('/user/notify-email/send-code', { email })
 }
 
 /**
@@ -102,8 +103,8 @@ export async function toggleNotifyEmail(email: string, disabled: boolean): Promi
   return data
 }
 
-export async function sendEmailBindingCode(email: string): Promise<void> {
-  await apiClient.post('/user/account-bindings/email/send-code', { email })
+export async function sendEmailBindingCode(email: string): Promise<{ message: string } | null> {
+  return postMail<{ message: string }>('/user/account-bindings/email/send-code', { email })
 }
 
 export async function bindEmailIdentity(payload: {

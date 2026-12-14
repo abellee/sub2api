@@ -132,7 +132,7 @@ const loadVerificationMethod = async () => {
 const handleSendCode = async () => {
   sendingCode.value = true
   try {
-    await totpAPI.sendVerifyCode()
+    if ((await totpAPI.sendVerifyCode()) === null) return
     if (disposed) return
     appStore.showSuccess(t('profile.totp.codeSent'))
     // Start cooldown

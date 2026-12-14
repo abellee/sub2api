@@ -4,6 +4,7 @@
  */
 
 import { apiClient } from './client'
+import { postMail } from './mailCaptcha'
 import type {
   TotpStatus,
   TotpSetupRequest,
@@ -36,9 +37,8 @@ export async function getVerificationMethod(): Promise<TotpVerificationMethod> {
  * Send email verification code for TOTP operations
  * @returns Success response
  */
-export async function sendVerifyCode(): Promise<{ success: boolean }> {
-  const { data } = await apiClient.post<{ success: boolean }>('/user/totp/send-code')
-  return data
+export async function sendVerifyCode(): Promise<{ success: boolean } | null> {
+  return postMail<{ success: boolean }>('/user/totp/send-code')
 }
 
 /**

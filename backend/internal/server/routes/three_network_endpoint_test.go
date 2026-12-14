@@ -18,7 +18,7 @@ func TestThreeNetworkEndpointStatusRequiresUserAuthentication(t *testing.T) {
 	h.Admin.ThreeNetworkOptimization = &admin.ThreeNetworkOptimizationHandler{}
 	RegisterUserRoutes(router.Group("/api/v1"), h, middleware.JWTAuthMiddleware(func(c *gin.Context) {
 		c.AbortWithStatus(http.StatusUnauthorized)
-	}), middleware.AuditLogMiddleware(mcpRouteNext), nil, nil)
+	}), middleware.AuditLogMiddleware(mcpRouteNext), nil, nil, nil)
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/user/three-network-optimization", nil))
 	require.Equal(t, http.StatusUnauthorized, rec.Code)

@@ -282,7 +282,7 @@ async function sendCodeFor(idx: number) {
   if (!pe) return
   pe.sending = true
   try {
-    await userAPI.sendNotifyEmailCode(pe.email)
+    if ((await userAPI.sendNotifyEmailCode(pe.email)) === null) return
     if (disposed || !pendingEmails.value.includes(pe)) return
     pe.codeSent = true
     pe.countdown = 60
@@ -336,7 +336,7 @@ const handleRemoveEmail = async (email: string) => {
 async function sendCodeForSaved(email: string) {
   sendingSavedCode.value = true
   try {
-    await userAPI.sendNotifyEmailCode(email)
+    if ((await userAPI.sendNotifyEmailCode(email)) === null) return
     if (disposed) return
     verifyingEmail.value = email
     verifyCode.value = ''

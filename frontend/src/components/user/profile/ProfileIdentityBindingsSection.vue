@@ -629,7 +629,7 @@ async function sendEmailCode(): Promise<void> {
   isEmailBindingFormDirty.value = true
   isSendingEmailCode.value = true
   try {
-    await sendEmailBindingCode(emailBindingForm.email)
+    if ((await sendEmailBindingCode(emailBindingForm.email)) === null) return
     appStore.showSuccess(t('profile.authBindings.codeSentTo', { email: emailBindingForm.email }))
   } catch (error) {
     appStore.showError((error as { message?: string }).message || t('auth.sendCodeFailed'))
