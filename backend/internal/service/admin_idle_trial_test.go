@@ -32,10 +32,12 @@ func TestIdleTrialBalancesPostgres(t *testing.T) {
 	require.NoError(t, err)
 	defer local.Close()
 	db = local
-	migration, err := os.ReadFile("../../migrations/290_ember_pool.sql")
-	require.NoError(t, err)
-	_, err = db.Exec(string(migration))
-	require.NoError(t, err)
+	for _, name := range []string{"290_ember_pool.sql", "291_ember_last_usage.sql"} {
+		migration, err := os.ReadFile("../../migrations/" + name)
+		require.NoError(t, err)
+		_, err = db.Exec(string(migration))
+		require.NoError(t, err)
+	}
 	client := dbent.NewClient(dbent.Driver(entsql.OpenDB(dialect.Postgres, db)))
 	svc := &adminServiceImpl{entClient: client}
 	ctx := context.Background()
@@ -46,16 +48,29 @@ func TestIdleTrialBalancesPostgres(t *testing.T) {
             status text default 'used', used_at timestamptz default now() - interval '360 hours', created_at timestamptz default now());
         CREATE TABLE payment_orders (user_id bigint, status text, paid_at timestamptz, order_type text default 'balance');
         CREATE TABLE user_affiliate_ledger (user_id bigint, action text);
-        CREATE TABLE api_keys (user_id bigint, last_used_at timestamptz);
+        CREATE TABLE api_keys (user_id bigint, last_used_at timestamptz, id bigserial primary key, deleted_at timestamptz);
+        CREATE TABLE usage_billing_dedup (api_key_id bigint, created_at timestamptz);
+        CREATE TABLE usage_billing_dedup_archive (api_key_id bigint, created_at timestamptz);
+        CREATE TABLE usage_dashboard_hourly_users (user_id bigint, bucket_start timestamptz);
         CREATE TABLE usage_logs (user_id bigint, created_at timestamptz);
         CREATE TABLE usage_dashboard_daily_users (user_id bigint, bucket_date date);
-        INSERT INTO users(id,email,username,balance) SELECT i, i||'@example.test', 'u'||i, 1 FROM generate_series(1,36) i;
-        INSERT INTO redeem_codes(used_by,value,notes) SELECT id,1,'抽奖活动: 新用户注册礼 +1' FROM users WHERE id<36;
+        INSERT INTO users(id,email,username,balance) SELECT i, i||'@example.test', 'u'||i, 1 FROM generate_series(1,38) i;
+        INSERT INTO redeem_codes(used_by,value,notes) SELECT id,1,'抽奖活动: 新用户注册礼 +1' FROM users WHERE id<>36;
+        UPDATE redeem_codes SET notes='抽奖活动: 新用户注册礼-上午场 +0.5' WHERE used_by=2;
+        UPDATE redeem_codes SET notes='抽奖活动: 新用户注册礼-下午场 +0.5' WHERE used_by=3;
+        UPDATE redeem_codes SET notes='抽奖活动: 新用户注册礼-晚间场 +0.5' WHERE used_by=4;
+        UPDATE redeem_codes SET used_at='2025-01-01' WHERE used_by BETWEEN 6 AND 10;
+        INSERT INTO api_keys(user_id,id,last_used_at,deleted_at) VALUES
+            (6,51,'2025-08-16 22:15:36+08',now()),(6,52,NULL,NULL),(7,53,NULL,now()),(37,54,NULL,now()),(38,55,NULL,NULL);
+        INSERT INTO usage_billing_dedup VALUES (51,'2025-08-16 22:15:48+08'),(54,now());
+        INSERT INTO usage_billing_dedup_archive VALUES (53,'2025-08-17 01:23:45+08'),(55,now());
+        INSERT INTO usage_dashboard_daily_users VALUES (6,'2025-08-16'),(8,'2025-08-17');
+        INSERT INTO usage_dashboard_hourly_users VALUES (6,'2025-08-16 22:00:00+08'),(9,'2025-08-17 23:00:00+08');
         INSERT INTO redeem_codes(used_by,value,notes) VALUES (36,1,'抽奖活动: 新用户注册礼补偿');
         UPDATE users SET balance=0.00000001 WHERE id=21;
         UPDATE redeem_codes SET notes='trail' WHERE used_by=21;
         INSERT INTO usage_logs VALUES (21,now()-interval '360 hours'),(22,now()-interval '359 hours');
-        INSERT INTO api_keys VALUES (23,now());
+        INSERT INTO api_keys (user_id,last_used_at) VALUES (23,now());
         UPDATE redeem_codes SET used_at=now()-interval '359 hours' WHERE used_by=24;
         UPDATE users SET total_recharged=1 WHERE id=25;
         INSERT INTO payment_orders(user_id,status,paid_at) VALUES (1,'PENDING',NULL),(26,'COMPLETED',NULL),(27,'REFUNDED',now());
@@ -79,6 +94,15 @@ func TestIdleTrialBalancesPostgres(t *testing.T) {
 		for i, item := range got.Items {
 			require.EqualValues(t, (page-1)*20+i+1, item.UserID)
 		}
+		if page == 1 {
+			for i, precision := range []string{"second", "second", "day", "hour", "none"} {
+				require.Equal(t, precision, got.Items[5+i].LastUsedPrecision)
+			}
+			require.Equal(t, "2025-08-16T14:15:48Z", got.Items[5].LastUsedAt.UTC().Format(time.RFC3339))
+			require.Equal(t, "2025-08-16T17:23:45Z", got.Items[6].LastUsedAt.UTC().Format(time.RFC3339))
+			require.Equal(t, "2025-08-16T16:00:00Z", got.Items[7].LastUsedAt.UTC().Format(time.RFC3339))
+			require.Nil(t, got.Items[9].LastUsedAt)
+		}
 		if page == 2 {
 			require.Equal(t, "0.00000001", got.Items[0].Balance)
 		}
@@ -87,7 +111,8 @@ func TestIdleTrialBalancesPostgres(t *testing.T) {
 	_, err = db.Exec(`UPDATE users SET frozen_balance=1 WHERE id=2;
         INSERT INTO payment_orders(user_id,status) VALUES (3,'PAID');
         UPDATE users SET balance=0.3 WHERE id=4;
-        INSERT INTO usage_logs VALUES(5,now());`)
+        INSERT INTO api_keys(user_id,id) VALUES(5,56);
+        INSERT INTO usage_billing_dedup VALUES(56,now());`)
 	require.NoError(t, err)
 	require.NoError(t, snapshotIdleTrials(ctx, client))
 	got, err := svc.GetIdleTrialBalances(ctx, 0)

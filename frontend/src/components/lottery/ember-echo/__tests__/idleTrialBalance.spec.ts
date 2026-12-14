@@ -6,7 +6,7 @@ import IdleTrialBalance from '../IdleTrialBalance.vue'
 vi.mock('@/api/admin/users', () => ({ getIdleTrialBalances: vi.fn(), recoverIdleTrials: vi.fn() }))
 const fetchBalances = vi.mocked(getIdleTrialBalances)
 const summary: IdleTrialBalances = { day: '2026-12-14', counted_at: '2026-12-13T16:10:00Z', recovered_at: null, recovered_amount: '0', recovered_count: 0, pool_balance: '30.00', total_balance: '21.00000001', total: 21, page: 0, page_size: 20, items: [] }
-const user = (id: number) => ({ recovered: false, user_id: id, email: `${id}@example.test`, username: `u${id}`, balance: '1.00000000' })
+const user = (id: number) => ({ last_used_at: null, last_used_precision: 'none' as const, recovered: false, user_id: id, email: `${id}@example.test`, username: `u${id}`, balance: '1.00000000' })
 function mountBalance() {
   return mount(IdleTrialBalance, { global: { stubs: {
     BaseDialog: { props: ['show'], template: '<div v-if="show" role="dialog"><slot/><slot name="footer"/><button class="close" @click="$emit(\'close\')"/></div>' },
@@ -98,5 +98,25 @@ it('过期批次重新读取统计，不自动提交新批次', async () => {
   expect(view.get('[role=alert]').text()).toContain('回收未确认')
   expect(view.findAll('button')[1].element.disabled).toBe(true)
   expect(vi.mocked(recoverIdleTrials).mock.calls).toEqual([[summary.day]])
+  view.unmount()
+})
+
+
+it('按北京时间和记录精度展示最近使用时间，旧批次与无记录分开显示', async () => {
+  const at = '2026-08-16T14:15:48.000Z'
+  fetchBalances.mockResolvedValueOnce(summary).mockResolvedValueOnce({ ...summary, page: 1, items: [
+    { ...user(1), last_used_at: at, last_used_precision: 'second' },
+    { ...user(2), last_used_at: at, last_used_precision: 'hour' },
+    { ...user(3), last_used_at: at, last_used_precision: 'day' },
+    user(4), { ...user(5), last_used_precision: '' }
+  ] })
+  const view = mountBalance()
+  await flushPromises()
+  await view.get('button').trigger('click')
+  await flushPromises()
+  expect(view.get('[role=dialog]').text()).toContain('2026/11/29 00:10:00')
+  expect(view.findAll('tbody tr').map(row => row.findAll('td')[1].text())).toEqual([
+    '2026/08/16 22:15:48', '2026/08/16 22 时段', '2026/08/16', '暂无使用记录', '本批未记录'
+  ])
   view.unmount()
 })

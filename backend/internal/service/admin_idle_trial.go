@@ -15,11 +15,13 @@ const idleTrialPageSize = 20
 
 // 用十进制字符串传输余额，保留数据库的 8 位小数精度。
 type IdleTrialUser struct {
-	UserID    int64  `json:"user_id"`
-	Email     string `json:"email"`
-	Username  string `json:"username"`
-	Balance   string `json:"balance"`
-	Recovered bool   `json:"recovered"`
+	UserID            int64      `json:"user_id"`
+	Email             string     `json:"email"`
+	Username          string     `json:"username"`
+	Balance           string     `json:"balance"`
+	Recovered         bool       `json:"recovered"`
+	LastUsedAt        *time.Time `json:"last_used_at"`
+	LastUsedPrecision string     `json:"last_used_precision"`
 }
 
 type IdleTrialBalances struct {
@@ -43,7 +45,8 @@ const idleTrialSQL = `
 WITH cutoff AS (SELECT NOW() - INTERVAL '360 hours' AS deadline), history AS (
     SELECT used_by, value, COALESCE(used_at, created_at) AS granted_at,
            type = 'admin_balance' AND (
-               notes = '抽奖活动: 新用户注册礼' OR notes LIKE '抽奖活动: 新用户注册礼 +%' OR lower(trim(notes)) IN ('试用','试用金','试用余额','试用额度','trial','trail')
+               notes ~ '^抽奖活动: 新用户注册礼(-(上午场|下午场|晚间场))?( [+][0-9]+([.][0-9]+)?)?$'
+               OR lower(trim(notes)) IN ('试用','试用金','试用余额','试用额度','trial','trail')
            ) AS trial,
            type = 'admin_balance' AND notes ~ '^(抽奖活动:|任务:|道具奖励|国庆活动|扶持马斯克)' AS reward
     FROM redeem_codes r
@@ -59,7 +62,7 @@ WITH cutoff AS (SELECT NOW() - INTERVAL '360 hours' AS deadline), history AS (
     GROUP BY used_by
     HAVING BOOL_OR(trial) AND BOOL_AND(COALESCE(trial OR reward, false))
        AND MAX(granted_at) <= (SELECT deadline FROM cutoff)
-), eligible AS (
+), candidates AS MATERIALIZED (
     SELECT u.id, u.balance AS account_balance, LEAST(u.balance, g.trial_amount) AS balance
     FROM grants g JOIN users u ON u.id = g.used_by
     WHERE u.deleted_at IS NULL AND u.role = 'user' AND u.balance > 0 AND u.total_recharged = 0 AND u.frozen_balance = 0
@@ -68,10 +71,35 @@ WITH cutoff AS (SELECT NOW() - INTERVAL '360 hours' AS deadline), history AS (
                       AND (p.paid_at IS NOT NULL OR p.status IN ('PAID','RECHARGING','COMPLETED','REFUND_REQUESTED','REFUNDING',
                           'REFUND_PENDING','PARTIALLY_REFUNDED','REFUNDED','REFUND_FAILED')))
       AND NOT EXISTS (SELECT 1 FROM user_affiliate_ledger a WHERE a.user_id = u.id AND a.action = 'transfer')
-      AND NOT EXISTS (SELECT 1 FROM api_keys k WHERE k.user_id = u.id AND k.last_used_at > (SELECT deadline FROM cutoff))
-      AND NOT EXISTS (SELECT 1 FROM usage_logs l WHERE l.user_id = u.id AND l.created_at > (SELECT deadline FROM cutoff))
-      AND NOT EXISTS (SELECT 1 FROM usage_dashboard_daily_users d WHERE d.user_id = u.id
-                      AND d.bucket_date > ((SELECT deadline FROM cutoff) AT TIME ZONE 'Asia/Shanghai')::date)
+), candidate_keys AS MATERIALIZED (
+    SELECT k.id,k.user_id,k.last_used_at FROM api_keys k JOIN candidates c ON c.id=k.user_id
+), key_usage AS (
+    -- 已删除的密钥也保留归属。按批次一次汇总，避免每个用户重复扫描历史计费表。
+    SELECT user_id,MAX(used_at) AS used_at FROM (
+        SELECT user_id,last_used_at AS used_at FROM candidate_keys
+        UNION ALL
+        SELECT k.user_id,MAX(b.created_at) FROM candidate_keys k JOIN usage_billing_dedup b ON b.api_key_id=k.id GROUP BY k.user_id
+        UNION ALL
+        SELECT k.user_id,MAX(b.created_at) FROM candidate_keys k JOIN usage_billing_dedup_archive b ON b.api_key_id=k.id GROUP BY k.user_id
+    ) events GROUP BY user_id
+), usage_times AS MATERIALIZED (
+    SELECT c.*, GREATEST(k.used_at,(SELECT MAX(l.created_at) FROM usage_logs l WHERE l.user_id=c.id)) AS exact_at,
+           h.hour_at, d.day_at
+    FROM candidates c LEFT JOIN key_usage k ON k.user_id=c.id
+    LEFT JOIN (SELECT user_id,MAX(bucket_start) AS hour_at FROM usage_dashboard_hourly_users GROUP BY user_id) h ON h.user_id=c.id
+    LEFT JOIN (SELECT user_id,MAX(bucket_date)::timestamp AT TIME ZONE 'Asia/Shanghai' AS day_at
+               FROM usage_dashboard_daily_users GROUP BY user_id) d ON d.user_id=c.id
+), latest_usage AS (
+    SELECT t.*,GREATEST(exact_at,hour_at,day_at) AS last_used_at FROM usage_times t
+), eligible AS (
+    SELECT id,account_balance,balance,last_used_at,
+           CASE WHEN last_used_at IS NULL THEN 'none' WHEN last_used_at=exact_at THEN 'second'
+                WHEN last_used_at=hour_at THEN 'hour' ELSE 'day' END AS last_used_precision
+    FROM latest_usage CROSS JOIN cutoff
+    -- 只剩整点或日期时，整个时间段都超过 15 天才可回收。
+    WHERE last_used_at IS NULL OR CASE WHEN last_used_at=exact_at THEN exact_at <= deadline
+        WHEN last_used_at=hour_at THEN hour_at + INTERVAL '1 hour' <= deadline
+        ELSE day_at + INTERVAL '24 hours' <= deadline END
 )`
 
 // 00:10 之前仍属于上一统计日，避免跨日操作旧批次。
@@ -98,8 +126,8 @@ func snapshotIdleTrials(ctx context.Context, client *dbent.Client) error {
 		return err
 	}
 	_, err = tx.ExecContext(ctx, idleTrialSQL+`, inserted AS (
-        INSERT INTO ember_snapshot_users(day,user_id,amount,account_balance)
-        SELECT `+emberDaySQL+`,id,balance,account_balance FROM eligible RETURNING amount
+        INSERT INTO ember_snapshot_users(day,user_id,amount,account_balance,last_used_at,last_used_precision)
+        SELECT `+emberDaySQL+`,id,balance,account_balance,last_used_at,last_used_precision FROM eligible RETURNING amount
     ) UPDATE ember_snapshots SET (total,amount)=(SELECT COUNT(*),COALESCE(SUM(amount),0) FROM inserted)
       WHERE day=`+emberDaySQL)
 	if err != nil {
@@ -119,9 +147,10 @@ func (s *adminServiceImpl) GetIdleTrialBalances(ctx context.Context, page int) (
 	}
 	rows, err := s.entClient.QueryContext(ctx, `SELECT p.balance::text, COALESCE(to_char(s.day,'YYYY-MM-DD'),''), s.counted_at, s.recovered_at,
         COALESCE(s.total,0),COALESCE(s.amount,0)::text,COALESCE(s.recovered_count,0),COALESCE(s.recovered_amount,0)::text,
-        COALESCE(d.user_id,0),COALESCE(u.email,''),COALESCE(u.username,''),COALESCE(d.amount,0)::text,COALESCE(d.recovered,false)
+        COALESCE(d.user_id,0),COALESCE(u.email,''),COALESCE(u.username,''),COALESCE(d.amount,0)::text,COALESCE(d.recovered,false),
+        d.last_used_at,COALESCE(d.last_used_precision,'')
         FROM ember_pool p LEFT JOIN ember_snapshots s ON s.day=`+emberDaySQL+`
-        LEFT JOIN LATERAL (SELECT user_id,amount,recovered FROM ember_snapshot_users WHERE day=s.day
+        LEFT JOIN LATERAL (SELECT user_id,amount,recovered,last_used_at,last_used_precision FROM ember_snapshot_users WHERE day=s.day
           ORDER BY amount DESC,user_id LIMIT $1 OFFSET $2) d ON true
         LEFT JOIN users u ON u.id=d.user_id AND u.deleted_at IS NULL
         WHERE p.id=1 ORDER BY d.amount DESC,d.user_id`, limit, offset)
@@ -132,7 +161,7 @@ func (s *adminServiceImpl) GetIdleTrialBalances(ctx context.Context, page int) (
 	out := &IdleTrialBalances{Page: page, PageSize: idleTrialPageSize, Items: make([]IdleTrialUser, 0, limit)}
 	for rows.Next() {
 		var user IdleTrialUser
-		if err := rows.Scan(&out.PoolBalance, &out.Day, &out.CountedAt, &out.RecoveredAt, &out.Total, &out.TotalBalance, &out.RecoveredCount, &out.RecoveredAmount, &user.UserID, &user.Email, &user.Username, &user.Balance, &user.Recovered); err != nil {
+		if err := rows.Scan(&out.PoolBalance, &out.Day, &out.CountedAt, &out.RecoveredAt, &out.Total, &out.TotalBalance, &out.RecoveredCount, &out.RecoveredAmount, &user.UserID, &user.Email, &user.Username, &user.Balance, &user.Recovered, &user.LastUsedAt, &user.LastUsedPrecision); err != nil {
 			return nil, err
 		}
 		if user.UserID != 0 {

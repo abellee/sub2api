@@ -316,7 +316,11 @@ export interface IdleTrialBalances {
   total: number
   page: number
   page_size: number
-  items: { user_id: number; email: string; username: string; balance: string; recovered: boolean }[]
+  items: {
+    user_id: number; email: string; username: string; balance: string; recovered: boolean
+    last_used_at: string | null
+    last_used_precision: 'second' | 'hour' | 'day' | 'none' | ''
+  }[]
 }
 
 export async function recoverIdleTrials(day: string): Promise<void> {
