@@ -35,6 +35,7 @@ const (
 )
 
 type emberRun struct {
+	Eligible bool      `json:"eligible"`
 	ID       int64     `json:"id"`
 	StartsAt time.Time `json:"starts_at"`
 	DrawsAt  time.Time `json:"draws_at"`
@@ -336,7 +337,7 @@ activities:
 		v := &views[i]
 		for _, p := range v.Prizes {
 			if p.PrizeType == lottery.PrizeEmberBalance {
-				runs = append(runs, emberRun{v.ID, v.StartsAt, v.DrawsAt})
+				runs = append(runs, emberRun{ID: v.ID, StartsAt: v.StartsAt, DrawsAt: v.DrawsAt, Eligible: v.Eligible})
 				continue activities
 			}
 		}
@@ -507,7 +508,7 @@ func (h *wsHub) sendAirdrops(c *wsClient, list []store.AirdropRun) {
 	msg := wsOutMessage{Type: "airdrop_state", ServerTime: &now}
 	for _, r := range list {
 		if r.Config.IsEmber() {
-			msg.Embers = append(msg.Embers, emberRun{ID: r.ID, StartsAt: r.StartsAt, DrawsAt: r.EndsAt})
+			msg.Embers = append(msg.Embers, emberRun{ID: r.ID, StartsAt: r.StartsAt, DrawsAt: r.EndsAt, Eligible: r.EmberEligible})
 		} else {
 			msg.Airdrops = append(msg.Airdrops, r)
 		}

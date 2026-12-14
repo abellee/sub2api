@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS airdrop_push_log(run_id BIGINT NOT NULL REFERENCES ai
 `
 
 type AirdropRun struct {
+	EmberEligible       bool                     `json:"ember_eligible,omitempty"`
 	MaxSearchesPerUser  int                      `json:"max_searches_per_user"`
 	AllowExtraSearch    bool                     `json:"allow_extra_search"`
 	DrawCount           int                      `json:"draw_count"`

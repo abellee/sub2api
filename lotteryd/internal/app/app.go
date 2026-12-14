@@ -415,7 +415,7 @@ func (ap *App) PromptList(ctx context.Context, userID int64, email string, regis
 			return nil, err
 		}
 		el := a.Evaluate(usages[userID], now)
-		if !el.Eligible {
+		if !el.Eligible && (!includeEmberPreview || !isEmber(a) || !a.Visibility.ShowsTo(email, false)) {
 			continue
 		}
 		// 重复参与策略：被排除的用户不弹引导窗
@@ -431,7 +431,7 @@ func (ap *App) PromptList(ctx context.Context, userID int64, email string, regis
 			StartsAt: a.StartsAt, DrawsAt: a.DrawsAt,
 			ConditionMatch: a.ConditionMatch,
 			Phase:          a.Phase(now),
-			Eligible:       true,
+			Eligible:       el.Eligible,
 			Weight:         1,
 			Conditions:     el.Results,
 			Prizes:         prizeViews(a.Prizes),

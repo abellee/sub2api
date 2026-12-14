@@ -1,3 +1,4 @@
+import { useEventBus } from '@vueuse/core'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { ref } from 'vue'
@@ -122,6 +123,20 @@ describe('lottery prompt polling', () => {
     expect(sockets[0]!.send).toHaveBeenCalledTimes(2)
     await router.push('/next'); await flushPromises()
     expect(airdrop.props('belowNavigation')).toBe(false)
+  })
+
+  it('forwards the current scheduled ember eligibility with the correct run id', async () => {
+    await mountHost()
+    sockets[0]!.open()
+    const received = vi.fn()
+    const off = useEventBus('ember-runs').on(received)
+    try {
+      for (const eligible of [false, true]) {
+        const run = { id: 42, eligible, starts_at: '2030-01-01T00:00:05Z', draws_at: '2030-01-01T00:01:00Z' }
+        sockets[0]!.message({ type: 'airdrop_state', embers: [run], server_time: '2030-01-01T00:00:00Z' })
+        expect(received.mock.lastCall?.[0]).toEqual([{ ...run, id: -42 }])
+      }
+    } finally { off() }
   })
 
   it('queues received-item pushes once, refreshes inventory and opens My items', async () => {

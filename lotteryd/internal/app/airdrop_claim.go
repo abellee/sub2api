@@ -55,11 +55,19 @@ func (ap *App) ActiveAirdrops(ctx context.Context, uid int64, email string, regi
 			return nil, e
 		}
 		eligible := a.Evaluate(usage, time.Now()).Eligible
-		if eligible && a.Visibility.ShowsTo(email, eligible) {
-			if r.Config.IsEmber() && r.DrawCount > 0 {
-				continue
+		if !a.Visibility.ShowsTo(email, eligible) {
+			continue
+		}
+		if r.Config.IsEmber() {
+			if r.DrawCount == 0 {
+				// 未达标也能收到公开邀请，资格变化时更新同一场次。
+				r.EmberEligible = eligible
+				out = append(out, r)
 			}
-			if r.Config.IsEmber() || r.StartsAt.After(time.Now()) {
+			continue
+		}
+		if eligible {
+			if r.StartsAt.After(time.Now()) {
 				out = append(out, r)
 				continue
 			}

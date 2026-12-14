@@ -3,7 +3,7 @@ import { computed, watch } from 'vue'
 import { formatAirdropCountdown, useServerClock } from '../airdrop/countdown'
 import { useArrivalPosition } from '../useArrivalPosition'
 
-export interface EmberRun { id: number; starts_at: string; draws_at: string }
+export interface EmberRun { id: number; eligible?: boolean; starts_at: string; draws_at: string }
 const props = defineProps<{ runs: EmberRun[]; serverTime?: string; activeId?: number; blocked?: boolean; stacked?: boolean; belowNavigation?: boolean }>()
 const emit = defineEmits<{ open: [id: number] }>()
 const navigationBottom = useArrivalPosition(() => props.belowNavigation)

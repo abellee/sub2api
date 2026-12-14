@@ -10,6 +10,7 @@
  */
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useEventBus } from '@vueuse/core'
 import { createDefaultLotteryClient } from '../../api/lotteryClient'
 import { useLotteryPrompt } from '../../composables/useLotteryPrompt'
 import { useTaskPrompt } from '../../composables/useTaskPrompt'
@@ -49,6 +50,7 @@ const EmberCampaign = defineAsyncComponent(() => import('./ember-echo/EmberCampa
 const legacyEmbers = ref<EmberRun[]>([])
 const scheduledEmbers = ref<EmberRun[]>([])
 const embers = computed(() => [...legacyEmbers.value, ...scheduledEmbers.value])
+const emberUpdates = useEventBus<EmberRun[]>('ember-runs')
 const openedEmber = ref<number>()
 const inCampaign = computed(() => route.path?.startsWith('/campaign/ember-echo'))
 const onLotteryPage = computed(() => route.name === 'Lottery')
@@ -231,10 +233,13 @@ function wsConnect() {
         server_time?: string
       }
       if (msg.type === 'ember_state') {
-        legacyEmbers.value = msg.embers || []; airdropServerTime.value = msg.server_time
+        legacyEmbers.value = msg.embers || []
+        emberUpdates.emit(legacyEmbers.value)
+        airdropServerTime.value = msg.server_time
       } else if (msg.type === 'airdrop_state') {
         // 定时投放与普通抽奖使用不同的编号序列，负数只在前端标识定时场次。
         scheduledEmbers.value = (msg.embers || []).map(run => ({ ...run, id: -run.id }))
+        emberUpdates.emit(scheduledEmbers.value)
         airdrops.value = msg.airdrops || []; airdropServerTime.value = msg.server_time
       } else if (msg.type === 'pong' && msg.server_time) {
         airdropServerTime.value = msg.server_time

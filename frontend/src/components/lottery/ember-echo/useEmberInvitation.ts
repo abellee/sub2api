@@ -1,4 +1,6 @@
-import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue'
+import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { useEventBus } from '@vueuse/core'
+import type { EmberRun } from './EmberArrival.vue'
 import type { AirdropConfig } from '@/api/airdrop'
 import type { ActivityView, ConditionEvalResult } from '@/api/lottery'
 import { unwrap, type LotteryClient } from '@/api/lotteryClient'
@@ -86,20 +88,35 @@ export function useEmberInvitation(props: { runId: string; client?: LotteryClien
       pending.value = false
     }
   }
+  // WS 只提示状态变化。按钮和条件明细始终采用本场邀请接口的核验结果。
+  const pushedEligibility = ref<boolean>()
+  useEventBus<EmberRun[]>('ember-runs').on(runs => {
+    const run = runs.find(item => item.id === Number(props.runId))
+    if (run) pushedEligibility.value = run.eligible
+  })
+  watch([pushedEligibility, pending], ([eligible, busy]) => {
+    if (eligible === undefined || busy) return
+    pushedEligibility.value = undefined
+    if (!receipt.value && !reward.value && seconds.value && eligible !== assessment.value?.eligible) void check()
+  })
   function tick() {
     const starting = upcoming.value
     now.value = Date.now()
     if (starting && !upcoming.value) void check()
   }
+  function onVisibilityChange() {
+    tick()
+    if (!document.hidden && !preview && live.value && !receipt.value && !assessment.value?.eligible) void check()
+  }
   let timer: number
   onMounted(() => {
     void check()
     timer = window.setInterval(tick, 500)
-    document.addEventListener('visibilitychange', tick)
+    document.addEventListener('visibilitychange', onVisibilityChange)
   })
   onUnmounted(() => {
     window.clearInterval(timer)
-    document.removeEventListener('visibilitychange', tick)
+    document.removeEventListener('visibilitychange', onVisibilityChange)
   })
   async function enter() {
     tick()

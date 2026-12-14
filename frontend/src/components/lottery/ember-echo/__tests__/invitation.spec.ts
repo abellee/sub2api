@@ -1,5 +1,6 @@
 import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { useEventBus } from '@vueuse/core'
 import type { LotteryClient } from '@/api/lotteryClient'
 import EmberEchoLayout from '../EmberEchoLayout.vue'
 import { previewSeconds, type EmberDraft } from '../useEmberInvitation'
@@ -139,4 +140,37 @@ it('预览接口不可用时标明模拟，仍可载入场景且不触发正式�
   expect(layer.find('.cosmic-ruins.visible').exists()).toBe(true)
   expect(post).toHaveBeenCalledTimes(1)
   expect(get).not.toHaveBeenCalled()
+})
+
+it('充值达标后原地复核同场资格，忽略其他场次和重复推送，不自动开箱', async () => {
+  const rule = { condition: { dimension: 'historical_recharge', threshold: 20 }, satisfied: false, detail: '历史累计充值 $19.00（要求 ≥ $20.00）' }
+  const { layer, get, post } = visit('-42', undefined, { eligible: false, conditions: [rule] })
+  await flushPromises()
+  const updates = useEventBus('ember-runs')
+  expect(layer.get('.enter-button').attributes('disabled')).toBeDefined()
+  updates.emit([{ id: 42, eligible: true }, { id: -42, eligible: false }])
+  await flushPromises()
+  expect(get).toHaveBeenCalledTimes(1)
+  get.mockResolvedValueOnce({ data: { code: 0, data: {
+    server_time: '2026-01-01T00:00:00Z', activity: { starts_at: '2025-12-31T23:59:59Z', draws_at: '2026-01-01T00:01:00Z', phase: 'joining',
+      eligible: true, conditions: [{ ...rule, detail: '历史累计充值 $20.00（要求 ≥ $20.00）', satisfied: true }] }
+  } } })
+  updates.emit([{ id: -42, eligible: true }])
+  await flushPromises()
+  expect(layer.get('.eligibility').text()).toContain('已满足')
+  expect(layer.get('.enter-button').attributes('disabled')).toBeUndefined()
+  updates.emit([{ id: -42, eligible: true }])
+  await flushPromises()
+  expect(get).toHaveBeenCalledTimes(2)
+  expect(post).not.toHaveBeenCalled()
+})
+
+it('未达标时切回页面补查资格，仍未达标则保持禁用', async () => {
+  const { layer, get, post } = visit('-42', undefined, { eligible: false })
+  await flushPromises()
+  document.dispatchEvent(new Event('visibilitychange'))
+  await flushPromises()
+  expect(get).toHaveBeenCalledTimes(2)
+  expect(layer.get('.enter-button').attributes('disabled')).toBeDefined()
+  expect(post).not.toHaveBeenCalled()
 })

@@ -88,7 +88,7 @@ func TestEmberCountdown(t *testing.T) {
 		return id
 	}
 	create(lottery.PrizeBalance)
-	create(lottery.PrizeEmberBalance, lottery.ConditionDef{Dimension: lottery.DimensionHistoricalRecharge, Threshold: 10, BonusMode: lottery.BonusNone})
+	lockedID := create(lottery.PrizeEmberBalance, lottery.ConditionDef{Dimension: lottery.DimensionHistoricalRecharge, Threshold: 10, BonusMode: lottery.BonusNone})
 	id := create(lottery.PrizeEmberBalance)
 	ctx := app.WithUserUsageBearer(t.Context(), 2, signJWT(e.secret, 2, "user"))
 	ordinary, err := e.app.EligibilityList(ctx, 2, "user2@test.com", nil)
@@ -96,8 +96,7 @@ func TestEmberCountdown(t *testing.T) {
 	require.Empty(t, ordinary)
 	views, err := e.app.PromptList(ctx, 2, "user2@test.com", nil, nil, true)
 	require.NoError(t, err)
-	require.Len(t, views, 1)
-	require.Equal(t, id, views[0].ID)
+	require.Len(t, views, 2)
 	hub := newWSHub(nil)
 	c := &wsClient{send: make(chan []byte, 4)}
 	require.True(t, hub.sendLottery(c, views))
@@ -106,8 +105,11 @@ func TestEmberCountdown(t *testing.T) {
 	require.NoError(t, json.Unmarshal(<-c.send, &msg))
 	require.Equal(t, "ember_state", msg.Type)
 	require.NotNil(t, msg.ServerTime)
-	require.Len(t, msg.Embers, 1)
-	require.Equal(t, id, msg.Embers[0].ID)
+	states := map[int64]bool{}
+	for _, run := range msg.Embers {
+		states[run.ID] = run.Eligible
+	}
+	require.Equal(t, map[int64]bool{id: true, lockedID: false}, states)
 	require.Empty(t, c.lastIDs)
 	require.True(t, hub.sendLottery(c, views))
 	require.Empty(t, c.send)
@@ -120,6 +122,60 @@ func TestEmberCountdown(t *testing.T) {
 	count, err := e.app.Store.CountParticipants(id)
 	require.NoError(t, err)
 	require.Zero(t, count)
+}
+
+func TestEmberRechargeUpdatesInvitation(t *testing.T) {
+	e := newTestEnv(t)
+	defer e.srv.Close()
+	e.app.Cfg.InternalToken = "test-only"
+	ctx := t.Context()
+	now := time.Now().In(lottery.Beijing())
+	start := now.Add(-time.Hour)
+	config := lottery.AirdropConfig{
+		Name: "余烬回响", Effect: "ember-echo", Enabled: true, Mode: "once", Timing: "fixed",
+		Date: start.Format("2006-01-02"), StartTime: start.Format("15:04"), EndTime: now.Add(time.Hour).Format("15:04"), StaySeconds: 60,
+		Audience: "users", UserIDs: []int64{2},
+		Conditions: []lottery.ConditionDef{{Dimension: lottery.DimensionHistoricalRecharge, Threshold: 20, BonusMode: lottery.BonusNone}},
+		Rewards:    &lottery.EmberRewards{Budget: 1, Ranges: []lottery.EmberRange{{Min: 1, Max: 1, Probability: 100}}},
+	}
+	for _, mode := range []string{lottery.VisibilityAll, lottery.VisibilityEligible} {
+		config.Visibility.Mode = mode
+		_, err := e.app.Store.SaveAirdrop(ctx, config)
+		require.NoError(t, err)
+	}
+	require.NoError(t, e.app.Store.SyncAirdrops(ctx, now))
+	user := signJWT(e.secret, 2, "user")
+	hub := New(e.app, e.secret, "test").wsHub
+	client := &wsClient{userID: 2, email: "user2@test.com", bearer: user, send: make(chan []byte, 4)}
+	hub.add(client)
+	push := func() []emberRun {
+		t.Helper()
+		hub.broadcastAirdrops(ctx)
+		require.Len(t, client.send, 1)
+		msg := readQueuedWSMessage(t, client)
+		require.Equal(t, "airdrop_state", msg.Type)
+		require.Empty(t, msg.Airdrops)
+		return msg.Embers
+	}
+	e.fake.recharged[2] = 19
+	runs := push()
+	require.Len(t, runs, 1)
+	require.False(t, runs[0].Eligible)
+	path := fmt.Sprintf("/v1/embers/%d", runs[0].ID)
+	resp := e.req(t, "POST", path+"/open", user, nil)
+	resp.Body.Close()
+	require.Equal(t, http.StatusForbidden, resp.StatusCode)
+	hub.broadcastAirdrops(ctx)
+	require.Empty(t, client.send)
+	e.fake.recharged[2] = 20
+	runs = push()
+	require.Len(t, runs, 2)
+	for _, run := range runs {
+		require.True(t, run.Eligible)
+	}
+	require.Equal(t, true, mustJSON(t, e.req(t, "GET", path, user, nil))["activity"].(map[string]any)["eligible"])
+	mustJSON(t, e.req(t, "POST", path+"/exit", user, nil))
+	require.Len(t, push(), 1)
 }
 
 func TestScheduledEmber(t *testing.T) {
