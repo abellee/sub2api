@@ -43,6 +43,38 @@ func (s *Store) HasParticipant(activityID, userID int64) (bool, error) {
 	return n > 0, err
 }
 
+// ExitEmber 与报名、开奖共用场次锁。未报名时也保留退出标记，不计入人数。
+func (s *Store) ExitEmber(activityID, userID int64, email string) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err = lockUndrawnActivity(tx, activityID); err != nil {
+		return err
+	}
+	var start, end string
+	err = tx.QueryRow(`SELECT starts_at, draws_at FROM activities WHERE id=$1 AND status='active'
+ AND EXISTS (SELECT 1 FROM prizes WHERE activity_id=$1 AND prize_type=$2)`, activityID, lottery.PrizeEmberBalance).Scan(&start, &end)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	now := time.Now()
+	if now.Before(parseTime(start)) || !now.Before(parseTime(end)) {
+		return ErrNotJoinable
+	}
+	_, err = tx.Exec(`INSERT INTO participants (activity_id,user_id,email,weight,joined_at,removed_at)
+ VALUES ($1,$2,$3,1,$4,$4) ON CONFLICT (activity_id,user_id) DO UPDATE
+ SET removed_at=EXCLUDED.removed_at WHERE participants.removed_at=''`, activityID, userID, email, fmtTime(now))
+	if err != nil {
+		return err
+	}
+	return s.changed(tx.Commit())
+}
+
 // AddParticipant joins a user into an activity. The uniqueness and capacity
 // checks run inside a transaction so concurrent joins cannot overbook.
 func (s *Store) AddParticipant(activityID, userID int64, email string, weight float64, maxParticipants int64) error {

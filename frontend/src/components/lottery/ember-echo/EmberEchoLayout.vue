@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, provide, ref, shallowRef, watch } from 'vue'
+import type { LotteryClient } from '@/api/lotteryClient'
+import { formatAirdropCountdown } from '../airdrop/countdown'
+import { useEmberInvitation, type EmberDraft } from './useEmberInvitation'
 import EmberSoundButton from './EmberSoundButton.vue'
 import EmberEntry from './EmberEntry.vue'
 import EmberScene from './EmberScene.vue'
@@ -8,7 +11,8 @@ import { useAuthStore } from '@/stores/auth'
 import { sceneAudio } from './audio'
 import { createPreviewPool, defaultRewards, previewDrawKey, type PreviewPool } from './rewards'
 
-const props = defineProps<{ runId: string; title?: string; description?: string; pool?: PreviewPool; remainingAmount?: number }>()
+const props = defineProps<{ runId: string; client?: LotteryClient; draft?: EmberDraft; title?: string; description?: string; pool?: PreviewPool; remainingAmount?: number }>()
+const { activity, check, error, pending, conditions, match, blocked, reward, seconds, upcoming, live, enter, leave } = useEmberInvitation(props)
 const previewPool = computed(() => {
   if (props.runId && props.runId !== 'preview-01') return
   return props.pool ?? createPreviewPool(defaultRewards())
@@ -28,6 +32,29 @@ const confirmation = ref<HTMLDialogElement>()
 const audio = shallowRef<ReturnType<typeof sceneAudio>>()
 const soundError = ref(false)
 const promptKey = computed(() => `ember_echo_music_asked_${auth.user?.id ?? 0}_${props.runId}`)
+
+const exitDialog = ref<HTMLDialogElement>()
+const leaving = ref(false), exitError = ref(false)
+async function openScene() {
+  if (ready.value && await enter()) inScene.value = true
+}
+function askExit() {
+  exitError.value = false
+  exitDialog.value?.showModal()
+}
+async function confirmExit() {
+  leaving.value = true
+  exitError.value = false
+  try {
+    await leave()
+    exitDialog.value?.close()
+    emit('exit')
+  } catch {
+    exitError.value = true
+  } finally {
+    leaving.value = false
+  }
+}
 
 function mute() {
   audio.value?.stop()
@@ -69,13 +96,19 @@ onUnmounted(mute)
 <template>
   <Teleport to="body">
     <div class="ember-layer" role="dialog" aria-modal="true" aria-label="余烬回响">
+      <div class="countdown" role="timer">
+        <span>{{ upcoming ? '距开启' : '距结束' }}</span>
+        <strong>{{ !activity && !previewPool ? '--:--:--' : formatAirdropCountdown(seconds) }}</strong>
+      </div>
       <EmberScene :key="attempt" :active="inScene" :audio="audio" :run-id="runId"
         :class="{ visible: inScene }" @progress="progress = Math.max(progress, $event)"
-        @ready="ready = true" @error="failed = true" @exit="emit('exit')" />
+        @ready="ready = true" @error="failed = true" @exit="askExit" />
       <Transition name="dissolve">
         <EmberEntry v-if="!inScene" :loaded="ready" :load-error="failed" :load-progress="progress"
           :remaining-amount="previewPool?.remaining ?? remainingAmount"
-          :title="title" :description="description" @retry="retry" @exit="emit('exit')" @enter="inScene = true">
+          :conditions="conditions" :match="match" :blocked="blocked" :reward="reward" :joined="activity?.joined"
+          :pending="pending" :check-error="error" :title="title || activity?.name" :description="description || activity?.description"
+          @check="check" @retry="retry" @exit="askExit" @enter="openScene">
           <EmberSoundButton :enabled="!!audio" @toggle="audio ? mute() : enableSound()" />
         </EmberEntry>
       </Transition>
@@ -94,12 +127,32 @@ onUnmounted(mute)
       <button type="button" class="confirm" @click="enableSound">开启音乐</button>
     </div>
   </dialog>
+  <dialog ref="exitDialog" aria-labelledby="exit-title" aria-describedby="exit-info" @keydown.stop @cancel="leaving && $event.preventDefault()">
+    <div class="emblem" aria-hidden="true">✦</div>
+    <h2 id="exit-title">确认退出星域？</h2>
+    <p id="exit-info">
+      <template v-if="live || previewPool">退出后将无法再参与本场次余烬回响。<br>
+        <strong v-if="previewPool">当前为预览，可再次打开。</strong>
+        <strong v-else-if="activity?.joined">本场报名也将取消。</strong>
+      </template>
+      <template v-else-if="reward">退出不会影响已获得的奖励。</template>
+      <template v-else>即将离开本场余烬回响。</template>
+    </p>
+    <p v-if="exitError" role="alert">退出未成功，请稍后重试。</p>
+    <div class="actions">
+      <button type="button" autofocus :disabled="leaving" @click="exitDialog?.close()">取消</button>
+      <button type="button" class="confirm" :disabled="leaving || pending" @click="confirmExit">{{ leaving ? '正在退出…' : '确认退出' }}</button>
+    </div>
+  </dialog>
     </div>
   </Teleport>
 </template>
 
 <style scoped>
 .ember-layer { position: fixed; inset: 0; z-index: 4500; isolation: isolate; }
+.countdown { position: absolute; top: max(12px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 4; display: flex; align-items: center; gap: 12px; white-space: nowrap; padding: 6px 24px; color: #dec7a1; font-size: 12px; letter-spacing: .12em; pointer-events: none; background: linear-gradient(90deg, transparent, #100b19ea 16% 84%, transparent); }
+.countdown::before, .countdown::after { content: ''; width: 5px; height: 5px; transform: rotate(45deg); background: #d3a462; box-shadow: 0 0 9px #dcac5c99; }
+.countdown strong { font: 600 18px/1.3 Georgia, serif; font-variant-numeric: tabular-nums; color: #ffe0a2; }
 .cosmic-ruins { opacity: 0; pointer-events: none; transition: opacity .85s ease; }
 .cosmic-ruins.visible { opacity: 1; pointer-events: auto; }
 .dissolve-leave-active { transition: opacity .8s ease, transform .9s ease; pointer-events: none; }

@@ -3,12 +3,14 @@ import { ref, watch } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { apiClient } from '@/api/client'
 import { useRoute, useRouter } from 'vue-router'
+import { createDefaultLotteryClient } from '@/api/lotteryClient'
 import EmberEchoLayout from './EmberEchoLayout.vue'
+const client = createDefaultLotteryClient()
 const route = useRoute()
 const router = useRouter()
 const remaining = ref<number>()
 const auth = useAuthStore()
-watch([() => route.query.run_id, () => auth.isAuthenticated], async ([id, loggedIn], _, onCleanup) => {
+watch([() => route.query.run_id, () => auth.user?.id], async ([id, loggedIn], _, onCleanup) => {
   remaining.value = undefined
   if (!loggedIn || typeof id !== 'string' || !/^[1-9]\d*$/.test(id)) return
   const controller = new AbortController()
@@ -24,5 +26,5 @@ watch([() => route.query.run_id, () => auth.isAuthenticated], async ([id, logged
 </script>
 <template>
   <div class="fixed inset-0 bg-cover bg-center" style="background-image: url(/campaign/ember-echo/entry/ruins-cover.jpg)" />
-  <EmberEchoLayout :remaining-amount="remaining" :key="route.fullPath" :run-id="typeof route.query.run_id === 'string' ? route.query.run_id : 'preview-01'" @exit="router.replace('/home')" />
+  <EmberEchoLayout :remaining-amount="remaining" :client="auth.isAuthenticated ? client : undefined" :key="`${route.fullPath}:${auth.user?.id}`" :run-id="typeof route.query.run_id === 'string' ? route.query.run_id : 'preview-01'" @exit="router.replace('/home')" />
 </template>

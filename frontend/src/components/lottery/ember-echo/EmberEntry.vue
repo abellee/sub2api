@@ -1,6 +1,8 @@
 <script setup lang="ts">
-defineProps<{ loaded: boolean; loadError: boolean; loadProgress: number; remainingAmount?: number; title?: string; description?: string }>()
-defineEmits<{ enter: []; retry: []; exit: [] }>()
+import type { ConditionEvalResult, ConditionMatch } from '@/api/lottery'
+
+defineProps<{ conditions: ConditionEvalResult[]; match: ConditionMatch; blocked: string; reward: boolean; joined?: boolean; pending: boolean; checkError: string; loaded: boolean; loadError: boolean; loadProgress: number; remainingAmount?: number; title?: string; description?: string }>()
+defineEmits<{ enter: []; check: []; retry: []; exit: [] }>()
 </script>
 
 <template>
@@ -20,24 +22,57 @@ defineEmits<{ enter: []; retry: []; exit: [] }>()
         <span>尚待唤醒的余烬</span>
         <strong>{{ remainingAmount.toLocaleString('en-US', { style: 'currency', currency: 'USD' }) }}</strong>
       </p>
+      <section class="eligibility" aria-label="参与条件">
+        <header>参与条件
+          <span v-if="reward">已获得奖励</span>
+          <span v-else-if="joined">已报名</span>
+          <span v-else-if="conditions.length">{{ match === 'any' ? '满足其一' : '全部满足' }}</span>
+          <span v-else-if="!blocked">不限</span>
+        </header>
+        <ul v-if="conditions.length">
+          <li v-for="(row, index) in conditions" :key="index">
+            <span>
+              <template v-if="row.condition.dimension === 'registered_days' && row.satisfied">
+                <template v-if="row.condition.min_registered_days">注册满 {{ row.condition.min_registered_days }} 天 · </template>
+                <template v-if="row.condition.max_registered_days">注册不超过 {{ row.condition.max_registered_days }} 天 · </template>
+              </template>
+              {{ row.detail }}
+            </span>
+            <span :class="{ unmet: !row.satisfied }">{{ row.satisfied ? '已满足' : '未满足' }}</span>
+          </li>
+        </ul>
+        <p v-if="blocked" role="status">{{ blocked }}
+          <button v-if="checkError" type="button" @click="$emit('check')">重新核对</button>
+        </p>
+      </section>
       <div class="entry-actions">
-        <button type="button" class="exit-button" @click="$emit('exit')">退出</button>
-        <button type="button" class="enter-button" :disabled="!loaded && !loadError" :aria-label="loadError ? '重新加载活动场景' : loaded ? '开启活动' : `场景载入 ${loadProgress}%`" @click="loadError ? $emit('retry') : $emit('enter')">
-          <span>{{ loadError ? '重新载入' : loaded ? '开启' : `星域载入 ${loadProgress}%` }}</span><b aria-hidden="true">{{ loaded ? '⟶' : '✧' }}</b>
+        <button type="button" class="exit-button" :disabled="pending" @click="$emit('exit')">退出</button>
+        <button type="button" class="enter-button" :disabled="!loadError && (!loaded || !!blocked)" :aria-label="loadError ? '重新加载活动场景' : loaded ? reward ? '查看奖励' : '开启活动' : `场景载入 ${loadProgress}%`" @click="loadError ? $emit('retry') : $emit('enter')">
+          <span>{{ loadError ? '重新载入' : loaded ? reward ? '查看奖励' : '开启' : `星域载入 ${loadProgress}%` }}</span><b aria-hidden="true">{{ loaded ? '⟶' : '✧' }}</b>
           <i class="button-progress" :style="{ transform: `scaleX(${loadProgress / 100})` }" aria-hidden="true"></i>
         </button>
       </div>
-      <p class="footnote">{{ loadError ? '星域未能载入 · 点击重试' : loaded ? '限时开启 · 探索遗迹，唤醒馈赠' : '正在校准星域坐标，请稍候' }}</p>
+      <p class="footnote">{{ loadError ? '星域未能载入 · 点击重试' : loaded ? blocked ? '' : '限时开启 · 探索遗迹，唤醒馈赠' : '正在校准星域坐标，请稍候' }}</p>
     </section>
   </div>
 </template>
 
 <style scoped>
-.event-entry { position: absolute; inset: 0; overflow-y: auto; padding: 18px 0; display: grid; place-items: center; color: #f2e6ce; font-family: Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif; }
+.event-entry { position: absolute; inset: 0; overflow-y: auto; padding: max(58px, calc(env(safe-area-inset-top) + 46px)) 0 18px; display: grid; place-items: center; color: #f2e6ce; font-family: Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif; }
 .veil { position: fixed; inset: 0; background: #070510a8; backdrop-filter: blur(5px); }
 .pool-balance { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 4px 14px; margin: 18px 0 0; padding: 9px 0; border-block: 1px solid #c59a552b; background: linear-gradient(90deg, transparent, #c5944310, transparent); color: #d3bb94; font-size: 12px; letter-spacing: .12em; }
 .pool-balance strong { font: 600 23px/1.25 Georgia, serif; font-variant-numeric: tabular-nums; letter-spacing: .02em; color: #ffe0a0; text-shadow: 0 0 16px #ffc35445; overflow-wrap: anywhere; }
-.pool-balance + .entry-actions { margin-top: 16px; }
+.eligibility { margin-top: 16px; color: #d9cdbf; font-size: 12px; line-height: 1.65; text-align: left; }
+.eligibility header, .eligibility li { display: flex; justify-content: space-between; gap: 12px; }
+.eligibility header { color: #edd2a4; font-size: 13px; letter-spacing: .06em; }
+.eligibility ul { margin: 6px 0 0; padding: 0; max-height: min(18vh, 132px); overflow: auto; }
+.eligibility li { padding: 3px 0; }
+.eligibility li span:last-child { flex: none; color: #edcc8d; }
+.eligibility li span.unmet, .eligibility p { color: #efad99; }
+.eligibility p { margin: 6px 0 0; }
+.eligibility button { color: #f0d195; margin-left: 8px; text-decoration: underline; }
+.footnote:empty { display: none; }
+@media (max-height: 770px) { .invite .sigil { margin: 12px auto 6px; transform: scale(.8); } .invite .divider { margin: 9px auto; } .invite .entry-actions { margin-top: 13px; } }
 .entry-actions { display: grid; grid-template-columns: 26% 1fr; gap: 12px; margin-top: 22px; }
 .exit-button { color: #dec7a1; border: 1px solid #bc986470; background: #21192980; border-radius: 3px; font-size: 14px; letter-spacing: .08em; cursor: pointer; }
 .exit-button:hover { border-color: #e5c58b; color: #ffe0a0; background: #342733; }
@@ -67,7 +102,7 @@ h1 { margin: 0; color: #f3e2c0; font-family: 'Ember Ritual', 'Noto Serif SC', 'S
 .enter-button:disabled > span, .enter-button:disabled > b { opacity: .78; }
 .enter-button b { font-size: 17px; font-weight: 400; }
 .enter-button:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 8px 29px #e5ae524d; filter: brightness(1.07); }
-.enter-button:disabled { opacity: .8; cursor: wait; }
+.enter-button:disabled { opacity: .8; cursor: not-allowed; }
 .enter-button:focus-visible, .exit-button:focus-visible { outline: 2px solid #f1cc7d; outline-offset: 4px; }
 .footnote { margin: 15px 0 0; color: #a79a88; font-size: 10px; letter-spacing: .1em; }
 h1, .description { overflow-wrap: anywhere; }

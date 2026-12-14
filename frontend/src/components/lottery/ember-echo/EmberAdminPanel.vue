@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onMounted, ref, shallowRef, toRaw, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, shallowRef, toRaw, watch } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { beijingToday } from '@/utils/beijingTime'
 import { validCampaignFields, type AirdropConfig } from '@/api/airdrop'
 import type { LotteryClient } from '@/api/lotteryClient'
-import { fetchManagedItems, type ManagedItem } from '@/api/pointsShop'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import EmberRewardsEditor from './EmberRewardsEditor.vue'
 import { checkRewards, createPreviewPool, defaultRewards, type EmberRewards, type PreviewPool } from './rewards'
@@ -17,7 +16,6 @@ const auth = useAuthStore()
 type Draft = Omit<AirdropConfig, 'prizes'> & { rewards: EmberRewards }
 const preview = shallowRef<{ draft: Draft; pool: PreviewPool } | null>(null)
 const pools = new WeakMap<EmberRewards, PreviewPool>()
-const items = ref<ManagedItem[]>([])
 const drafts = ref<Draft[]>([])
 const open = ref(false)
 const deleting = ref<Draft>()
@@ -25,8 +23,7 @@ const error = ref('')
 const key = `ember_echo_draft_${auth.user?.id ?? 'preview'}`
 const blank = (): Draft => ({
   id: 0, rewards: defaultRewards(), name: '余烬回响', description: '', enabled: false, effect: 'ember-echo',
-  max_participants: 0, max_searches_per_user: 0, max_wins_per_user: 1,
-  allow_extra_search: false, extra_search_cost: { kind: 'none' }, entry_cost: { kind: 'none' },
+  max_participants: 0, max_wins_per_user: 1,
   repeat_policy: 'unlimited', repeat_group: '', show_participant_count: false,
   condition_match: 'all', auto_bonus_percent: 0, conditions: [], blacklist: [],
   audience: 'all', user_ids: [], visibility: { mode: 'all', allowed_emails: [] },
@@ -50,7 +47,10 @@ try {
   if (raw) {
     const saved = JSON.parse(raw)
     const list = Array.isArray(saved) ? saved : [{ ...saved, id: 1 }]
-    drafts.value = list.map(draft => ({ ...draft, rewards: draft.rewards ?? defaultRewards() }))
+    drafts.value = list.map(draft => {
+      for (const field of ['max_searches_per_user', 'allow_extra_search', 'extra_search_cost', 'entry_cost', 'reentry_cost']) delete draft[field]
+      return { ...blank(), ...draft, rewards: draft.rewards ?? defaultRewards() }
+    })
   }
 } catch { error.value = '本地草稿读取失败' }
 
@@ -74,11 +74,6 @@ function saveDraft() {
   if (draft.id) persist(drafts.value.map(item => item.id === draft.id ? draft : item))
   else persist([{ ...draft, id: Date.now() }, ...drafts.value])
 }
-onMounted(async () => {
-  if (!auth.isAdmin) return
-  try { items.value = await fetchManagedItems(true) }
-  catch { error.value = '道具列表加载失败' }
-})
 </script>
 
 <template>
@@ -113,7 +108,7 @@ onMounted(async () => {
     <BaseDialog :show="open" :title="form.id ? '编辑余烬回响' : '新增余烬回响'" width="medium-wide"
       :close-on-escape="!preview" @close="open = false">
       <form id="ember-config" class="space-y-4" :inert="!!preview" @submit.prevent="saveDraft">
-        <CampaignFields :model-value="form" label="余烬回响" :client="client" :items="items">
+        <CampaignFields :model-value="form" label="余烬回响" :client="client" :searchable="false">
           <EmberRewardsEditor v-model="form.rewards" :summary="rewardSummary" />
           <fieldset class="space-y-3 rounded-xl border border-gray-200 p-4 dark:border-dark-700">
             <legend class="px-1 text-sm font-medium">场景特效</legend>
@@ -138,6 +133,6 @@ onMounted(async () => {
         <button type="button" class="btn btn-danger" @click="persist(drafts.filter(item => item.id !== deleting?.id))">删除</button>
       </template>
     </BaseDialog>
-    <EmberEchoLayout v-if="preview" run-id="preview-01" :pool="preview.pool" :title="preview.draft.name" :description="preview.draft.description" @exit="preview = null" />
+    <EmberEchoLayout v-if="preview" run-id="preview-01" :client="client" :draft="preview.draft" :pool="preview.pool" :title="preview.draft.name" :description="preview.draft.description" @exit="preview = null" />
   </section>
 </template>

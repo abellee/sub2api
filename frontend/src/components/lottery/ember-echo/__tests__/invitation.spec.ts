@@ -1,0 +1,113 @@
+import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { LotteryClient } from '@/api/lotteryClient'
+import EmberEchoLayout from '../EmberEchoLayout.vue'
+import { previewSeconds, type EmberDraft } from '../useEmberInvitation'
+
+let opened: () => void
+vi.mock('../scene', () => ({ mountCosmicRuins: (_canvas: unknown, _chest: unknown, _audio: unknown, events: { ready(): void; stageChanged(stage: string): void }) => {
+  events.ready()
+  opened = () => events.stageChanged('OPEN')
+} }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 2 } }) }))
+enableAutoUnmount(afterEach)
+beforeEach(() => {
+  sessionStorage.clear()
+  HTMLDialogElement.prototype.showModal = function () { this.open = true }
+  HTMLDialogElement.prototype.close = function () { this.open = false }
+})
+afterEach(() => vi.useRealTimers())
+const result = { condition: { dimension: 'token_usage' }, satisfied: false, detail: '近 7 天累计消耗 Token 量 ≥ 100' }
+function visit(runId: string, draft?: Partial<EmberDraft>, extra = {}) {
+  const server = Date.parse('2026-01-01T00:00:00Z')
+  const get = vi.fn().mockResolvedValue({ data: { code: 0, data: {
+    server_time: new Date(server).toISOString(), activity: { starts_at: new Date(server - 1000).toISOString(), draws_at: new Date(server + 65000).toISOString(), phase: 'joining', eligible: true, ...extra }
+  } } })
+  const post = vi.fn().mockResolvedValue({ data: { code: 0, data: { eligible: false, results: [result] } } })
+  const client = { http: { get, post } } as unknown as LotteryClient
+  const view = mount(EmberEchoLayout, { props: { runId, client, draft: draft as EmberDraft } })
+  const layer = new DOMWrapper(document.querySelector('.ember-layer')!)
+  return { view, layer, post, get }
+}
+
+it('模拟跨午夜的固定时段和随机停留，倒计时结束禁止新开启', async () => {
+  expect(previewSeconds({ timing: 'fixed', start_time: '23:50', end_time: '00:10' } as EmberDraft)).toBe(1200)
+  vi.useFakeTimers()
+  const { layer } = visit('preview-01', { timing: 'random', stay_seconds: 3 })
+  await vi.advanceTimersByTimeAsync(0)
+  expect(layer.get('.countdown strong').text()).toBe('00:00:03')
+  expect(layer.get('.enter-button').attributes('disabled')).toBeUndefined()
+  await vi.advanceTimersByTimeAsync(3000)
+  expect(layer.get('.countdown strong').text()).toBe('00:00:00')
+  expect(layer.get('.enter-button').attributes('disabled')).toBeDefined()
+})
+
+it('管理员预览显示不满足的条件，禁止开启，不调用正式退出接口', async () => {
+  const { view, layer, post } = visit('preview-01', { timing: 'random', stay_seconds: 60, conditions: [{ dimension: 'token_usage', window_days: 7, bonus_mode: 'none' }], condition_match: 'any' })
+  await flushPromises()
+  expect(layer.get('.eligibility').text()).toContain('满足其一')
+  expect(layer.get('.eligibility').text()).toContain('未满足')
+  expect(layer.get('.enter-button').attributes('disabled')).toBeDefined()
+  await layer.get('.exit-button').trigger('click')
+  await layer.get('dialog[aria-labelledby="exit-title"] .confirm').trigger('click')
+  await flushPromises()
+  expect(post).toHaveBeenCalledTimes(1)
+  expect(post.mock.calls[0][0]).toBe('/v1/admin/ember/preview')
+  expect(view.emitted('exit')).toHaveLength(1)
+})
+
+it('服务端校时，退出先确认，失败留在本场，可重试', async () => {
+  const { view, layer, post } = visit('12', undefined, { eligible: false, conditions: [result] })
+  await flushPromises()
+  expect(layer.get('.countdown strong').text()).toBe('00:01:05')
+  expect(layer.get('.enter-button').attributes('disabled')).toBeDefined()
+  await layer.get('.exit-button').trigger('click')
+  const dialog = layer.get('dialog[aria-labelledby="exit-title"]')
+  expect(dialog.text()).toContain('无法再参与本场次余烬回响')
+  await dialog.get('button').trigger('click')
+  expect(post).not.toHaveBeenCalled()
+  await layer.get('.exit-button').trigger('click')
+  post.mockRejectedValueOnce(new Error('offline'))
+  await dialog.get('.confirm').trigger('click')
+  await flushPromises()
+  expect(dialog.text()).toContain('退出未成功')
+  expect(view.emitted('exit')).toBeUndefined()
+  await dialog.get('.confirm').trigger('click')
+  await flushPromises()
+  expect(post).toHaveBeenCalledWith('/v1/activities/12/ember/exit')
+  expect(view.emitted('exit')).toHaveLength(1)
+})
+
+it('正式开启前复核条件，已失去资格时不进入星域', async () => {
+  const { layer, get, post } = visit('12')
+  await flushPromises()
+  get.mockRejectedValueOnce(new Error('offline'))
+  await layer.get('.enter-button').trigger('click')
+  await flushPromises()
+  expect(layer.get('.eligibility').text()).toContain('重新核对')
+  expect(layer.get('.enter-button').attributes('disabled')).toBeDefined()
+  expect(post).not.toHaveBeenCalled()
+})
+
+it('留在星域后有可见出口，且保留倒计时', async () => {
+  const { layer } = visit('preview-01')
+  await flushPromises()
+  await layer.get('.enter-button').trigger('click')
+  await flushPromises()
+  opened()
+  await flushPromises()
+  await layer.get('.stay').trigger('click')
+  expect(layer.find('.reward-panel').exists()).toBe(false)
+  expect(layer.get('.countdown').text()).toContain('距结束')
+  await layer.get('.leave-realm').trigger('click')
+  expect(layer.get('dialog[aria-labelledby="exit-title"]').attributes('open')).toBeDefined()
+})
+
+it('已开奖仅允许中奖用户查看奖励，退出不会撤销奖励', async () => {
+  const { layer, post } = visit('12', undefined, { phase: 'drawn', drawn_at: '2026-01-01T00:00:00Z', eligible: false, won: { value: 1 } })
+  await flushPromises()
+  expect(layer.get('.enter-button').text()).toContain('查看奖励')
+  await layer.get('.exit-button').trigger('click')
+  await layer.get('dialog[aria-labelledby="exit-title"] .confirm').trigger('click')
+  expect(post).not.toHaveBeenCalled()
+})

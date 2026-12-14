@@ -188,6 +188,9 @@ func (s *Server) Handler() http.Handler {
 
 	// User endpoints.
 	mux.Handle("GET /v1/activities", s.requireUser(s.handleListActivities))
+	mux.Handle("GET /v1/activities/{id}/ember", s.requireUser(s.handleEmberInvitation))
+	mux.Handle("POST /v1/activities/{id}/ember/exit", s.requireUser(s.handleEmberExit))
+	mux.Handle("POST /v1/admin/ember/preview", s.requireAdmin(s.handlePreviewEmber))
 	mux.Handle("GET /v1/activities/{id}/winners", s.requireUser(s.handleActivityWinners))
 	mux.Handle("POST /v1/activities/{id}/participate", s.requireUser(s.handleParticipate))
 	mux.Handle("GET /v1/my/winnings", s.requireUser(s.handleMyWinnings))

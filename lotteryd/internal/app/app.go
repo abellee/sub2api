@@ -317,18 +317,10 @@ func (ap *App) buildActivityView(ctx context.Context, a *lottery.Activity, userI
 	}
 	// 未参与的场次都评估资格，供参与按钮使用。列表本身不再按资格隐藏。
 	if !removed && !joined && !won && phaseNeedsEligibility(v.Phase) {
-		if usages == nil {
-			var loadErr error
-			usages, loadErr = ap.userUsageWindow(ctx, userID, email, []lottery.Activity{*a})
-			if loadErr != nil {
-				return nil, loadErr
-			}
-			applyRegistered(usages, userID, email, ap.registeredAt(ctx, userID, email, registeredAt))
-		}
-		if err := ap.fillHistoricalRecharge(ctx, usages, userID, email, a.Conditions); err != nil {
+		el, err := ap.evaluateConditions(ctx, a, userID, email, registeredAt, now, usages)
+		if err != nil {
 			return nil, err
 		}
-		el := a.Evaluate(usages[userID], now)
 		v.Eligible = el.Eligible
 		v.EligibleReason = el.Reason
 		v.Weight = el.Weight

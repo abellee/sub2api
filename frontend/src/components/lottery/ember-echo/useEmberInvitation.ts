@@ -1,0 +1,105 @@
+import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue'
+import type { AirdropConfig } from '@/api/airdrop'
+import type { ActivityView, ConditionEvalResult } from '@/api/lottery'
+import { unwrap, type LotteryClient } from '@/api/lotteryClient'
+import { useAuthStore } from '@/stores/auth'
+
+export type EmberDraft = Omit<AirdropConfig, 'prizes'>
+interface Evaluation { eligible: boolean; results: ConditionEvalResult[]; reason?: string }
+interface Invitation { activity: ActivityView; server_time: string }
+
+export function previewSeconds(draft?: EmberDraft) {
+  if (!draft) return 600
+  if (draft.timing !== 'fixed') return draft.stay_seconds
+  const minutes = (clock: string) => {
+    const [hour, minute] = clock.split(':').map(Number)
+    return hour * 60 + minute
+  }
+  const span = minutes(draft.end_time) - minutes(draft.start_time)
+  return (span > 0 ? span : span + 1440) * 60
+}
+
+export function useEmberInvitation(props: { runId: string; client?: LotteryClient; draft?: EmberDraft }) {
+  const auth = useAuthStore()
+  const preview = props.runId === 'preview-01'
+  const endpoint = `/v1/activities/${props.runId}/ember`
+  const activity = shallowRef<ActivityView>()
+  const assessment = shallowRef<Evaluation>()
+  const now = ref(Date.now())
+  const start = ref(0), end = ref(preview ? now.value + previewSeconds(props.draft) * 1000 : 0)
+  const pending = ref(false), error = ref('')
+  const upcoming = computed(() => start.value > now.value)
+  const seconds = computed(() => activity.value?.drawn_at ? 0 : Math.max(0, Math.ceil(((upcoming.value ? start.value : end.value) - now.value) / 1000)))
+  const reward = computed(() => !!activity.value?.won)
+  const match = computed(() => activity.value?.condition_match ?? props.draft?.condition_match ?? 'all')
+  const conditions = computed(() => assessment.value?.results ?? [])
+  const blocked = computed(() => {
+    if (pending.value) return '正在核对参与资格…'
+    if (error.value) return error.value
+    if (reward.value) return ''
+    if (upcoming.value) return '本场尚未开始'
+    if (!seconds.value || activity.value?.drawn_at || activity.value?.phase === 'drawn' || activity.value?.phase === 'fulfilled') return '本场已结束'
+    if (!assessment.value?.eligible) return assessment.value?.reason || '未满足参与条件'
+    return ''
+  })
+  async function check() {
+    if (pending.value) return
+    pending.value = true
+    error.value = ''
+    try {
+      const { draft, client } = props
+      if (preview) {
+        const rules = draft?.conditions ?? []
+        const result = rules.length ? await unwrap<Evaluation>(client!.http.post('/v1/admin/ember/preview', {
+          conditions: rules, condition_match: match.value
+        })) : { eligible: true, results: [] }
+        const excluded = draft?.audience === 'users' && !draft.user_ids?.includes(auth.user?.id ?? 0)
+        const hidden = draft?.visibility?.mode === 'partial' && !draft.visibility.allowed_emails?.some(email => email.toLowerCase() === auth.user?.email?.toLowerCase())
+        assessment.value = excluded || hidden ? { ...result, eligible: false, reason: '当前账号不在本场邀请范围内' } : result
+        return
+      }
+      if (!client || !/^[1-9]\d*$/.test(props.runId)) {
+        error.value = client ? '场次无效' : '请登录后查看参与资格'
+        return
+      }
+      const { activity: view, server_time } = await unwrap<Invitation>(client.http.get(endpoint))
+      const offset = Date.now() - Date.parse(server_time)
+      start.value = Date.parse(view.starts_at) + offset
+      end.value = Date.parse(view.draws_at) + offset
+      activity.value = view
+      assessment.value = { eligible: view.joined || view.eligible, reason: view.eligible_reason, results: view.conditions ?? [] }
+    } catch {
+      error.value = '暂时无法核对本场参与资格'
+    } finally {
+      now.value = Date.now()
+      pending.value = false
+    }
+  }
+  function tick() {
+    const starting = upcoming.value
+    now.value = Date.now()
+    if (starting && !upcoming.value) void check()
+  }
+  let timer: number
+  onMounted(() => {
+    void check()
+    timer = window.setInterval(tick, 500)
+    document.addEventListener('visibilitychange', tick)
+  })
+  onUnmounted(() => {
+    window.clearInterval(timer)
+    document.removeEventListener('visibilitychange', tick)
+  })
+  async function enter() {
+    tick()
+    if (blocked.value) return false
+    if (!preview && !reward.value) await check()
+    return !blocked.value
+  }
+  const live = computed(() => activity.value?.phase === 'joining' && seconds.value > 0 && !upcoming.value)
+  async function leave() {
+    tick()
+    if (live.value) await unwrap(props.client!.http.post(`${endpoint}/exit`))
+  }
+  return { activity, check, error, pending, conditions, match, blocked, reward, seconds, upcoming, live, enter, leave }
+}

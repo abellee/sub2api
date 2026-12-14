@@ -12,7 +12,7 @@ import AirdropEntryCostEditor from './airdrop/AirdropEntryCostEditor.vue'
 import LotteryConditionsEditor from './LotteryConditionsEditor.vue'
 
 const form = defineModel<Omit<AirdropConfig, 'prizes'>>({ required: true })
-withDefaults(defineProps<{ client: LotteryClient; items: ManagedItem[]; busy?: boolean; label?: string }>(), { label: '空投' })
+withDefaults(defineProps<{ client: LotteryClient; items?: ManagedItem[]; searchable?: boolean; busy?: boolean; label?: string }>(), { label: '空投', searchable: true, items: () => [] })
 const { isDark } = useTheme()
 const antTheme = computed(() => ({ algorithm: isDark.value ? theme.darkAlgorithm : theme.defaultAlgorithm, token: { zIndexPopupBase: 2300 } }))
 const visibilityEmails = computed({ get: () => form.value.visibility?.allowed_emails?.join('\n') || '', set: (value: string) => { form.value.visibility = { mode: form.value.visibility?.mode || 'all', allowed_emails: value.split(/[\n,，]/).map(email => email.trim()).filter(Boolean) } } })
@@ -38,11 +38,13 @@ function changeVisibility() {
   <fieldset :disabled="busy" class="space-y-3 rounded-xl border border-gray-200 p-4 dark:border-dark-700">
     <legend class="px-1 text-sm font-medium">参与规则</legend>
     <label class="block"><span class="input-label">最多参与人数（0 = 不限）</span><input v-model.number="form.max_participants" :aria-label="label + '人数上限'" type="number" min="0" step="1" class="input" /></label>
-    <label class="block"><span class="input-label">每人每期最多中奖次数</span><input v-model.number="form.max_wins_per_user" aria-label="每人每期最多中奖次数" type="number" min="1" max="1000000" step="1" class="input" /><span class="text-xs text-gray-500">用于控制发奖成本；用户可在开箱面板查看当前及最多中奖次数。达到上限后仍可搜寻，但不再发奖。</span></label>
-    <label class="block"><span class="input-label">可搜寻次数（每人每期，0 = 不限）</span><input v-model.number="form.max_searches_per_user" aria-label="可搜寻次数" type="number" min="0" max="1000000" step="1" class="input" /><span class="text-xs text-gray-500">空箱也计次。次数只控制搜寻按钮，用户仍可进入活动查看。</span></label>
-    <label class="flex items-center gap-2 text-sm"><input v-model="form.allow_extra_search" type="checkbox" aria-label="允许额外搜寻" />次数用完后允许额外搜寻</label>
-    <AirdropEntryCostEditor v-if="form.allow_extra_search" v-model="form.extra_search_cost!" label="额外搜寻消耗" :items="items" />
-    <p v-if="form.allow_extra_search" class="text-xs text-gray-500">进入始终免费；搜寻成功后才扣除费用，空箱也计次。额外消耗仅在可搜寻次数用完后生效，设为不限时不生效。</p>
+    <label class="block"><span class="input-label">每人每期最多中奖次数</span><input v-model.number="form.max_wins_per_user" aria-label="每人每期最多中奖次数" type="number" min="1" max="1000000" step="1" class="input" /><span class="text-xs text-gray-500">{{ searchable ? '用于控制发奖成本；用户可在开箱面板查看当前及最多中奖次数。达到上限后仍可搜寻，但不再发奖。' : '达到上限后，本期不再发奖。' }}</span></label>
+    <template v-if="searchable">
+      <label class="block"><span class="input-label">可搜寻次数（每人每期，0 = 不限）</span><input v-model.number="form.max_searches_per_user" aria-label="可搜寻次数" type="number" min="0" max="1000000" step="1" class="input" /><span class="text-xs text-gray-500">空箱也计次。次数只控制搜寻按钮，用户仍可进入活动查看。</span></label>
+      <label class="flex items-center gap-2 text-sm"><input v-model="form.allow_extra_search" type="checkbox" aria-label="允许额外搜寻" />次数用完后允许额外搜寻</label>
+      <AirdropEntryCostEditor v-if="form.allow_extra_search" v-model="form.extra_search_cost!" label="额外搜寻消耗" :items="items" />
+      <p v-if="form.allow_extra_search" class="text-xs text-gray-500">进入始终免费；搜寻成功后才扣除费用，空箱也计次。额外消耗仅在可搜寻次数用完后生效，设为不限时不生效。</p>
+    </template>
     <label class="flex items-center gap-2 text-sm"><input v-model="form.show_participant_count" type="checkbox" :aria-label="'显示' + label + '参与人数'" />显示参与人数</label>
     <label class="block"><span class="input-label">重复参与策略</span><select v-model="form.repeat_policy" :aria-label="label + '重复参与策略'" class="input"><option value="unlimited">不限（每期独立）</option><option value="join_once">限参与一次（该系列）</option><option value="win_once">中奖后不能再参与</option></select></label>
     <label class="block"><span class="input-label">共用参与组</span><input v-model="form.repeat_group" :aria-label="label + '共用参与组'" class="input" maxlength="64" placeholder="相同名称共用次数；留空只限制本配置" /></label>
@@ -52,8 +54,10 @@ function changeVisibility() {
     <p class="text-xs text-gray-500">黑名单用户可以参与，但不会中奖。投放范围与可见范围须同时满足。</p>
     <label class="block"><span class="input-label">条件关系</span><select v-model="form.condition_match" :aria-label="label + '条件关系'" class="input"><option value="all">全部满足</option><option value="any">满足其一</option></select></label>
     <label class="block"><span class="input-label">自动加成默认百分比</span><input v-model.number="form.auto_bonus_percent" :aria-label="label + '自动加成'" type="number" min="0" max="1000" step="any" class="input" /></label>
-    <AirdropEntryCostEditor v-model="form.entry_cost!" label="搜寻消耗" :items="items" />
-    <p class="text-xs text-gray-500">进入始终免费；点击开箱并成功完成搜寻后才扣费，失败不扣费，空箱也计次。所需道具从背包自动选择，优先消耗快到期的道具；积分或道具不足时不能搜寻，仍可进入查看。</p>
+    <template v-if="searchable">
+      <AirdropEntryCostEditor v-model="form.entry_cost!" label="搜寻消耗" :items="items" />
+      <p class="text-xs text-gray-500">进入始终免费；点击开箱并成功完成搜寻后才扣费，失败不扣费，空箱也计次。所需道具从背包自动选择，优先消耗快到期的道具；积分或道具不足时不能搜寻，仍可进入查看。</p>
+    </template>
     <LotteryConditionsEditor v-model="form.conditions!" :auto-bonus-percent="form.auto_bonus_percent" allow-historical-recharge />
   </fieldset>
   <slot />

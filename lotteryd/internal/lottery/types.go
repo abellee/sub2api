@@ -164,6 +164,21 @@ type Activity struct {
 	Prizes     []Prize        `json:"prizes"`
 }
 
+func (a *Activity) ValidateConditions() error {
+	if a.ConditionMatch != MatchAll && a.ConditionMatch != MatchAny {
+		return fmt.Errorf("condition_match must be all or any")
+	}
+	if len(a.Conditions) > 100 || ParticipationPoints(a.Conditions) > 1000000000000 {
+		return fmt.Errorf("参与条件或积分消耗超过上限")
+	}
+	for i, c := range a.Conditions {
+		if err := c.validate(); err != nil {
+			return fmt.Errorf("condition[%d]: %w", i, err)
+		}
+	}
+	return nil
+}
+
 func (a *Activity) Validate() error {
 	a.Blacklist = NormalizeBlacklist(a.Blacklist)
 	if a.Name == "" {
@@ -175,20 +190,12 @@ func (a *Activity) Validate() error {
 	if a.MaxParticipants < 0 {
 		return fmt.Errorf("max_participants must be >= 0")
 	}
-	if a.ConditionMatch != MatchAll && a.ConditionMatch != MatchAny {
-		return fmt.Errorf("condition_match must be all or any")
-	}
-	if len(a.Conditions) > 100 || ParticipationPoints(a.Conditions) > 1000000000000 {
-		return fmt.Errorf("参与条件或积分消耗超过上限")
+	if err := a.ValidateConditions(); err != nil {
+		return err
 	}
 	// 无可参与条件 = 任何登录用户均可参与，不做限制。
 	if len(a.Prizes) == 0 {
 		return fmt.Errorf("at least one prize is required")
-	}
-	for i, c := range a.Conditions {
-		if err := c.validate(); err != nil {
-			return fmt.Errorf("condition[%d]: %w", i, err)
-		}
 	}
 	seen := map[string]bool{}
 	a.Visibility = NormalizeItemVisibility(a.Visibility)
