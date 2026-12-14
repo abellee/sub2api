@@ -3,8 +3,11 @@ package store
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"lotteryd/internal/lottery"
 	"math/big"
 )
@@ -12,8 +15,17 @@ import (
 // 固定回执键，一人一场一次。冒号不能作为普通空投的客户端请求编号。
 const emberAttempt = "ember:open"
 
-func (s *Store) OpenEmber(ctx context.Context, uid, runID int64, usage *lottery.UserUsage) (AirdropClaim, error) {
-	return s.claimAirdrop(ctx, uid, runID, usage, nil, emberAttempt)
+var ErrEmberChanged = errors.New("参与规则已更新，请重新核对后开启")
+
+func emberVersion(c lottery.AirdropConfig) string {
+	c.NormalizeEntryCosts()
+	raw, _ := json.Marshal(c)
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:12])
+}
+
+func (s *Store) OpenEmber(ctx context.Context, uid, runID int64, usage *lottery.UserUsage, version string) (AirdropClaim, error) {
+	return s.claimAirdrop(ctx, uid, runID, usage, nil, emberAttempt, version)
 }
 
 // 调用方已锁定场次并复核资格。未到账的回执也占用本期预算。

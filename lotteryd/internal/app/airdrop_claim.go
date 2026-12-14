@@ -61,7 +61,7 @@ func (ap *App) ActiveAirdrops(ctx context.Context, uid int64, email string, regi
 		if r.Config.IsEmber() {
 			if r.DrawCount == 0 {
 				// 未达标也能收到公开邀请，资格变化时更新同一场次。
-				r.EmberEligible = eligible
+				r.EmberEligible = eligible && r.SearchBlockedReason == ""
 				out = append(out, r)
 			}
 			continue

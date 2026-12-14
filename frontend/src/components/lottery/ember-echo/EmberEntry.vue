@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import { entryCostText, type AirdropEntryCost } from '@/api/airdrop'
 import type { ConditionEvalResult, ConditionMatch } from '@/api/lottery'
 
-defineProps<{ simulated?: boolean; conditions: ConditionEvalResult[]; match: ConditionMatch; blocked: string; reward: boolean; joined?: boolean; pending: boolean; checkError: string; loaded: boolean; loadError: boolean; loadProgress: number; remainingAmount?: number; title?: string; description?: string }>()
+defineProps<{ simulated?: boolean; conditions: ConditionEvalResult[]; match: ConditionMatch; blocked: string; reward: boolean; joined?: boolean; pending: boolean; checkError: string; loaded: boolean; loadError: boolean; loadProgress: number; budget?: number; entryCost?: AirdropEntryCost; preview?: boolean; title?: string; description?: string }>()
 defineEmits<{ enter: []; check: []; retry: []; exit: [] }>()
 </script>
 
@@ -18,9 +19,9 @@ defineEmits<{ enter: []; check: []; retry: []; exit: [] }>()
       <div class="divider" aria-hidden="true"><span></span>✦<span></span></div>
       <p v-if="description" class="description">{{ description }}</p>
       <p v-else class="description">被遗忘的馈赠仍留存在星域深处。<br>循着余烬微光，开启一段新的探索。</p>
-      <p v-if="remainingAmount != null" class="pool-balance" aria-live="polite">
+      <p v-if="budget != null" class="pool-balance" aria-live="polite">
         <span>尚待唤醒的余烬</span>
-        <strong>{{ remainingAmount.toLocaleString('en-US', { style: 'currency', currency: 'USD' }) }}</strong>
+        <strong>{{ budget.toLocaleString('en-US', { style: 'currency', currency: 'USD' }) }}</strong>
       </p>
       <section class="eligibility" aria-label="参与条件">
         <header>参与条件
@@ -42,6 +43,8 @@ defineEmits<{ enter: []; check: []; retry: []; exit: [] }>()
             <span :class="{ unmet: !row.satisfied }">{{ row.satisfied ? '已满足' : '未满足' }}</span>
           </li>
         </ul>
+        <header v-if="entryCost && entryCost.kind !== 'none'" class="mt-2">参与消耗<span>{{ entryCostText(entryCost) }}</span></header>
+        <small v-if="entryCost && entryCost.kind !== 'none'">{{ preview ? '预览不扣费' : '开启后扣除，空箱也会消耗' }}</small>
         <p v-if="blocked" role="status">{{ blocked }}
           <button v-if="checkError" type="button" @click="$emit('check')">重新核对</button>
         </p>

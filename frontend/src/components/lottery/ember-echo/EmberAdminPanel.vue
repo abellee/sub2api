@@ -2,7 +2,8 @@
 import { computed, defineAsyncComponent, onMounted, ref, shallowRef, toRaw, watch } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { beijingToday } from '@/utils/beijingTime'
-import { validCampaignFields, type AirdropConfig } from '@/api/airdrop'
+import { fetchManagedItems, type ManagedItem } from '@/api/pointsShop'
+import { entryCostText, validCampaignFields, type AirdropConfig } from '@/api/airdrop'
 import { unwrap, type LotteryClient } from '@/api/lotteryClient'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import EmberArrival from './EmberArrival.vue'
@@ -29,7 +30,7 @@ const error = ref('')
 const key = `ember_echo_draft_${auth.user?.id ?? 'preview'}`
 const blank = (): Draft => ({
   id: 0, rewards: defaultRewards(), name: '余烬回响', description: '', enabled: false, effect: 'ember-echo',
-  max_participants: 0, max_wins_per_user: 1,
+  max_participants: 0, max_wins_per_user: 1, entry_cost: { kind: 'none' },
   repeat_policy: 'unlimited', repeat_group: '', show_participant_count: false,
   condition_match: 'all', auto_bonus_percent: 0, conditions: [], blacklist: [],
   audience: 'all', user_ids: [], visibility: { mode: 'all', allowed_emails: [] },
@@ -46,12 +47,21 @@ function openExample() {
   showPreview(example)
 }
 const form = ref(blank())
+const items = ref<ManagedItem[]>([])
+const itemError = ref(false)
+async function loadItems() {
+  itemError.value = false
+  try { items.value = await fetchManagedItems(true) }
+  catch { itemError.value = true }
+}
 // 预览余额不写入草稿。修改奖励配置后按新预算重新模拟。
 watch(() => form.value.rewards, rewards => pools.delete(rewards), { deep: true })
 function showPreview(draft: Draft) {
   const pool = pools.get(draft.rewards) ?? createPreviewPool(draft.rewards)
   pools.set(draft.rewards, pool)
-  preview.value = { draft, pool }
+  const cost = draft.entry_cost
+  const item = cost?.kind === 'item' && items.value.find(i => i.id === cost.item_id)
+  preview.value = { draft: item ? { ...draft, entry_cost: { ...cost, item_name: item.name } } : draft, pool }
 }
 
 const rewardSummary = computed(() => checkRewards(form.value.rewards))
@@ -72,6 +82,7 @@ function edit(draft?: Draft) {
   form.value = draft ? structuredClone(toRaw(draft)) : blank()
   error.value = ''
   open.value = true
+  void loadItems()
 }
 async function load() {
   const { embers } = await unwrap<{ embers: Draft[] }>(props.client.http.get(endpoint))
@@ -117,7 +128,7 @@ function remove(draft: Draft) {
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
         <h2 class="text-lg font-semibold">余烬回响</h2>
-        <p class="mt-1 text-sm text-gray-500">启用后按北京时间自动开场。预览仅模拟开箱，不发奖。</p>
+        <p class="mt-1 text-sm text-gray-500">启用后按北京时间自动开场。预览仅模拟开箱，不扣费、不发奖。</p>
       </div>
       <div class="flex flex-wrap gap-2">
         <button type="button" class="btn btn-secondary" @click="toggleCountdown">{{ countdown ? '取消倒计时预览' : '预览开始倒计时' }}</button>
@@ -138,7 +149,7 @@ function remove(draft: Draft) {
       </div>
       <p class="text-sm text-gray-500">{{ draft.mode === 'daily' ? '每天' : draft.date }} {{ draft.start_time }}–{{ draft.end_time }} · {{ draft.timing === 'fixed' ? '定时开放' : `随机开启 · 停留 ${draft.stay_seconds} 秒` }} · 北京时间</p>
       <p class="text-sm text-gray-500">投放范围：{{ draft.audience === 'users' ? `指定 ${draft.user_ids?.length} 位用户` : '全部用户' }} · 参与人数上限：{{ draft.max_participants || '不限' }}</p>
-      <p class="text-sm text-gray-500">本期发放上限：${{ draft.rewards.budget.toFixed(2) }} · {{ draft.rewards.ranges.length }} 档奖励 · 中奖概率 {{ checkRewards(draft.rewards).chance }}%</p>
+      <p class="text-sm text-gray-500">本期发放上限：${{ draft.rewards.budget.toFixed(2) }} · 参与消耗：{{ entryCostText(draft.entry_cost) }} · {{ draft.rewards.ranges.length }} 档奖励 · 中奖概率 {{ checkRewards(draft.rewards).chance }}%</p>
       <div class="flex flex-wrap gap-2">
         <button type="button" class="btn btn-secondary btn-sm" @click="showPreview(draft)">预览特效</button>
         <button v-if="draft.id > 0" type="button" class="btn btn-primary btn-sm" :disabled="busy" @click="save({ ...draft, enabled: !draft.enabled })">{{ draft.enabled ? '停用' : '启用' }}</button>
@@ -149,7 +160,8 @@ function remove(draft: Draft) {
     <BaseDialog :show="open" :title="form.id ? '编辑余烬回响' : '新增余烬回响'" width="medium-wide"
       :close-on-escape="!preview" @close="open = false">
       <form id="ember-config" class="space-y-4" :inert="!!preview" @submit.prevent="canSave && save(form)">
-        <CampaignFields :model-value="form" label="余烬回响" :client="client" :searchable="false" :busy="busy">
+        <CampaignFields :model-value="form" label="余烬回响" :client="client" :searchable="false" :busy="busy" :items="items">
+          <p v-if="itemError" class="text-sm text-red-600">道具库加载失败。<button type="button" class="underline" @click="loadItems">重试</button></p>
           <EmberRewardsEditor v-model="form.rewards" :summary="rewardSummary" />
           <fieldset class="space-y-3 rounded-xl border border-gray-200 p-4 dark:border-dark-700">
             <legend class="px-1 text-sm font-medium">场景特效</legend>
@@ -159,7 +171,7 @@ function remove(draft: Draft) {
             <button type="button" class="btn btn-secondary btn-sm" :disabled="!!rewardSummary.error" @click="showPreview(form)">预览特效</button>
           </fieldset>
         </CampaignFields>
-        <p class="text-sm text-gray-500">{{ form.enabled ? '启用后按设定时间开放，当前已在固定开放时段内则立即开始。' : '保存后暂不开放，可在列表中点「启用」。' }}已开场的奖励和规则保持不变，修改从下场生效。</p>
+        <p class="text-sm text-gray-500">{{ form.enabled ? '启用后按设定时间开放，当前已在固定开放时段内则立即开始。' : '保存后暂不开放，可在列表中点「启用」。' }}参与条件和消耗保存后立即生效。已开场的发放上限和奖励档位保持不变。</p>
         <p v-if="error" role="alert" class="text-sm text-red-600">{{ error }}</p>
       </form>
       <template #footer>

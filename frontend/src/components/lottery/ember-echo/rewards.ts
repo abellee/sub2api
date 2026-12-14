@@ -62,5 +62,5 @@ export function createPreviewPool(rewards: EmberRewards, random = Math.random) {
     }
     return 0
   }
-  return { draw, get remaining() { return cents.value / 100 } }
+  return { draw, budget: rewards.budget, get remaining() { return cents.value / 100 } }
 }

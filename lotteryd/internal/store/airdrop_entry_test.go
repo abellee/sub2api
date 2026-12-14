@@ -396,3 +396,65 @@ func TestAirdropPreviouslyPaidSearchIsNotChargedAgain(t *testing.T) {
 	require.NoError(t, err)
 	require.Zero(t, balance.Balance)
 }
+
+func TestEmberEntryCost(t *testing.T) {
+	for _, kind := range []string{"points", "item"} {
+		t.Run(kind, func(t *testing.T) {
+			s := storetest.Open(t)
+			ctx := t.Context()
+			c, id := weightedAirdrop(t, s, func(c *lottery.AirdropConfig) {
+				c.Effect = "ember-echo"
+				c.Prizes = nil
+				c.Rewards = &lottery.EmberRewards{Budget: 2, Ranges: []lottery.EmberRange{{Min: 1, Max: 1, Probability: 100}}}
+			})
+			runs, err := s.ActiveAirdrops(ctx, 2)
+			require.NoError(t, err)
+			old := runs[0].EmberVersion
+			cost := &lottery.AirdropEntryCost{Kind: kind, Quantity: 2}
+			if kind == "item" {
+				cost.ItemID, err = s.UpsertItem("ember-key", "星钥", "", "grant_points", `{"points":100}`)
+				require.NoError(t, err)
+				require.NoError(t, s.AddUserItems(2, cost.ItemID, 1))
+			}
+			c.EntryCost = cost
+			_, err = s.SaveAirdrop(ctx, c)
+			require.NoError(t, err)
+			runs, err = s.ActiveAirdrops(ctx, 2)
+			require.NoError(t, err)
+			require.Contains(t, runs[0].SearchBlockedReason, "开启需要")
+			version := runs[0].EmberVersion
+			_, err = s.OpenEmber(ctx, 2, id, nil, version)
+			require.Error(t, err)
+			if kind == "points" {
+				_, _, err = s.GrantPoints(2, 3, "test", "test", "initial", "", nil)
+				require.NoError(t, err)
+			} else {
+				require.NoError(t, s.AddUserItems(2, cost.ItemID, 2))
+			}
+			for _, v := range []string{"", old} {
+				_, err = s.OpenEmber(ctx, 2, id, nil, v)
+				require.ErrorIs(t, err, store.ErrEmberChanged)
+			}
+			for range 2 {
+				receipt, err := s.OpenEmber(ctx, 2, id, nil, version)
+				require.NoError(t, err)
+				require.EqualValues(t, 100, receipt.AmountCents)
+			}
+			if kind == "points" {
+				b, err := s.GetPointsBalance(2)
+				require.NoError(t, err)
+				require.EqualValues(t, 1, b.Balance)
+			} else {
+				page, err := s.Inventory(ctx, 2, 1, 20)
+				require.NoError(t, err)
+				require.EqualValues(t, 1, page.TotalQuantity)
+				tx, err := s.Begin()
+				require.NoError(t, err)
+				defer tx.Rollback()
+				var n int
+				require.NoError(t, tx.QueryRow(`SELECT count(*) FROM item_usage_records WHERE user_id=2 AND ref_type='ember_open' AND quantity=2`).Scan(&n))
+				require.Equal(t, 1, n)
+			}
+		})
+	}
+}

@@ -432,6 +432,10 @@ func mapStoreError(w http.ResponseWriter, err error) {
 		fail(w, http.StatusConflict, 409, "activity is not open for participation")
 	case errors.Is(err, store.ErrParticipantRemoved):
 		fail(w, http.StatusForbidden, 403, err.Error())
+	case errors.Is(err, store.ErrEmberChanged):
+		fail(w, http.StatusConflict, 409, err.Error())
+	case errors.Is(err, store.ErrInsufficientItem):
+		fail(w, http.StatusConflict, 409, "道具不足")
 	case errors.Is(err, store.ErrInsufficientPoints):
 		fail(w, http.StatusConflict, 409, "积分不足")
 	case errors.Is(err, store.ErrNotEligible):

@@ -174,6 +174,20 @@ func TestEmberRechargeUpdatesInvitation(t *testing.T) {
 		require.True(t, run.Eligible)
 	}
 	require.Equal(t, true, mustJSON(t, e.req(t, "GET", path, user, nil))["activity"].(map[string]any)["eligible"])
+	editedPath := fmt.Sprintf("/v1/embers/%d", runs[0].ID)
+	c, err := e.app.Store.AirdropConfig(ctx, runs[0].ID)
+	require.NoError(t, err)
+	c.Conditions = nil
+	_, err = e.app.Store.SaveAirdrop(ctx, c)
+	require.NoError(t, err)
+	updated := push()
+	require.Equal(t, runs[0].ID, updated[0].ID)
+	require.True(t, updated[0].Eligible)
+	require.NotEqual(t, runs[0].Version, updated[0].Version)
+	view := mustJSON(t, e.req(t, "GET", editedPath, user, nil))["activity"].(map[string]any)
+	require.Empty(t, view["conditions"])
+	require.Equal(t, updated[0].Version, view["ember_version"])
+	require.Equal(t, float64(1), view["ember_budget"])
 	mustJSON(t, e.req(t, "POST", path+"/exit", user, nil))
 	require.Len(t, push(), 1)
 }

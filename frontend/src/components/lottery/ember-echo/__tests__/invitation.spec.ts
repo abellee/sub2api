@@ -174,3 +174,25 @@ it('未达标时切回页面补查资格，仍未达标则保持禁用', async (
   expect(layer.get('.enter-button').attributes('disabled')).toBeDefined()
   expect(post).not.toHaveBeenCalled()
 })
+
+it('同场资格不变时也会移除旧条件，展示本场上限和最新费用，开箱提交看到的版本', async () => {
+  const { layer, get, post } = visit('-42', undefined, { conditions: [{ ...result, satisfied: true }], ember_version: 'old', ember_budget: 12.5 })
+  await flushPromises()
+  expect(layer.get('.pool-balance').text()).toContain('$12.50')
+  expect(layer.get('.eligibility').text()).toContain('Token')
+  get.mockResolvedValueOnce({ data: { code: 0, data: {
+    server_time: '2026-01-01T00:00:00Z', activity: { starts_at: '2025-12-31T23:59:59Z', draws_at: '2026-01-01T00:01:00Z', phase: 'joining',
+      eligible: true, conditions: [], ember_version: 'new', ember_budget: 12.5, entry_cost: { kind: 'item', item_name: '星钥', quantity: 2 } }
+  } } })
+  useEventBus('ember-runs').emit([{ id: -42, eligible: true, ember_version: 'new' }])
+  await flushPromises()
+  expect(layer.get('.eligibility').text()).not.toContain('Token')
+  expect(layer.get('.eligibility').text()).toContain('星钥 ×2')
+  expect(post).not.toHaveBeenCalled()
+  post.mockRejectedValueOnce({ status: 409 })
+  await layer.get('.enter-button').trigger('click')
+  await flushPromises()
+  expect(post).toHaveBeenCalledWith('/v1/embers/42/open?version=new')
+  expect(post).toHaveBeenCalledTimes(1)
+  expect(get).toHaveBeenCalledTimes(3)
+})

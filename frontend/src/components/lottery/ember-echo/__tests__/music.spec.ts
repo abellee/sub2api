@@ -27,17 +27,15 @@ describe('余烬回响音乐提示', () => {
     HTMLDialogElement.prototype.close = function () { this.open = false }
   })
 
-  it('邀请和开箱共用本期余额，金额含千分位，耗尽显示零，正式场次不借用预览金额', async () => {
+  it('邀请固定显示本期发放上限，模拟开箱不改变金额，正式场次不借用预览金额', async () => {
     const pool = createPreviewPool({ budget: 1200.5, ranges: [{ min: 1200.5, max: 1200.5, probability: 100 }] })
     const { view, layer } = visit('preview-01', pool)
     expect(layer.get('.pool-balance strong').text()).toBe('$1,200.50')
     pool.draw()
     await view.vm.$nextTick()
-    expect(layer.get('.pool-balance strong').text()).toBe('$0.00')
+    expect(layer.get('.pool-balance strong').text()).toBe('$1,200.50')
     await view.setProps({ runId: '12' })
     expect(layer.find('.pool-balance').exists()).toBe(false)
-    await view.setProps({ remainingAmount: 7.1 })
-    expect(layer.get('.pool-balance strong').text()).toBe('$7.10')
   })
 
   it('首次静音，取消后进入场景或刷新不重复询问，仍可手动开关', async () => {

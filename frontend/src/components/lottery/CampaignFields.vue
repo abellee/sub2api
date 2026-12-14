@@ -55,10 +55,9 @@ function changeVisibility() {
     <p class="text-xs text-gray-500">黑名单用户可以参与，但不会中奖。投放范围与可见范围须同时满足。</p>
     <label class="block"><span class="input-label">条件关系</span><select v-model="form.condition_match" :aria-label="label + '条件关系'" class="input"><option value="all">全部满足</option><option value="any">满足其一</option></select></label>
     <label class="block"><span class="input-label">自动加成默认百分比</span><input v-model.number="form.auto_bonus_percent" :aria-label="label + '自动加成'" type="number" min="0" max="1000" step="any" class="input" /></label>
-    <template v-if="searchable">
-      <AirdropEntryCostEditor v-model="form.entry_cost!" label="搜寻消耗" :items="items" />
-      <p class="text-xs text-gray-500">进入始终免费；点击开箱并成功完成搜寻后才扣费，失败不扣费，空箱也计次。所需道具从背包自动选择，优先消耗快到期的道具；积分或道具不足时不能搜寻，仍可进入查看。</p>
-    </template>
+    <AirdropEntryCostEditor v-model="form.entry_cost!" :label="searchable ? '搜寻消耗' : '参与消耗'" :items="items" />
+    <p v-if="searchable" class="text-xs text-gray-500">进入始终免费；点击开箱并成功完成搜寻后才扣费，失败不扣费，空箱也计次。所需道具从背包自动选择，优先消耗快到期的道具；积分或道具不足时不能搜寻，仍可进入查看。</p>
+    <p v-else class="text-xs text-gray-500">每人每场限开一次。开箱成功后扣除，空箱也扣，失败不扣。道具优先使用快到期的批次。</p>
     <LotteryConditionsEditor v-model="form.conditions!" :auto-bonus-percent="form.auto_bonus_percent" allow-historical-recharge />
   </fieldset>
   <slot />

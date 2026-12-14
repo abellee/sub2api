@@ -42,16 +42,18 @@ func (ap *App) ScheduledEmber(ctx context.Context, id, uid int64, email string, 
 			e.Eligible, e.Reason = false, "不符合本场重复参与规则"
 		case !available:
 			e.Eligible, e.Reason = false, "本场参与人数已满"
+		case e.Eligible && r.SearchBlockedReason != "":
+			e.Eligible, e.Reason = false, r.SearchBlockedReason
 		}
 		phase := "joining"
 		if time.Now().Before(r.StartsAt) {
 			phase = "upcoming"
 		}
-		return &ActivityView{ID: id, Name: r.Name, Description: r.Description, StartsAt: r.StartsAt, DrawsAt: r.EndsAt, Phase: phase, Eligible: e.Eligible, EligibleReason: e.Reason, Conditions: e.Results, ConditionMatch: a.ConditionMatch, ParticipantCount: r.ParticipantCount}, nil
+		return &ActivityView{EmberBudget: c.Rewards.Budget, EmberVersion: r.EmberVersion, EntryCost: &r.NextEntryCost, ID: id, Name: r.Name, Description: r.Description, StartsAt: r.StartsAt, DrawsAt: r.EndsAt, Phase: phase, Eligible: e.Eligible, EligibleReason: e.Reason, Conditions: e.Results, ConditionMatch: a.ConditionMatch, ParticipantCount: r.ParticipantCount}, nil
 	}
 	return nil, store.ErrNotJoinable
 }
-func (ap *App) OpenScheduledEmber(ctx context.Context, id, uid int64, email string, reg *time.Time) (store.AirdropClaim, error) {
+func (ap *App) OpenScheduledEmber(ctx context.Context, id, uid int64, email string, reg *time.Time, version string) (store.AirdropClaim, error) {
 	var result store.AirdropClaim
 	if ap.Cfg.DisableSettlement || ap.Cfg.InternalToken == "" {
 		return result, ErrSettlementDisabled
@@ -67,7 +69,7 @@ func (ap *App) OpenScheduledEmber(ctx context.Context, id, uid int64, email stri
 	if err != nil {
 		return result, err
 	}
-	result, err = ap.Store.OpenEmber(ctx, uid, id, usage)
+	result, err = ap.Store.OpenEmber(ctx, uid, id, usage, version)
 	if err == nil && result.Won && !result.Paid {
 		result.Paid = ap.payEmber(ctx, lottery.Winner{ID: result.WinnerID, ActivityID: id, UserID: uid, Value: float64(result.AmountCents) / 100})
 	}

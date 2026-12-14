@@ -19,7 +19,7 @@ func (c AirdropEntryCost) Validate() error {
 	if c.Kind == "item" && c.Quantity > 0 && c.Quantity <= 1000000 && c.ItemID > 0 && c.ItemID <= 9007199254740991 {
 		return nil
 	}
-	return errors.New("搜寻消耗无效，请选择积分或道具并填写正整数数量")
+	return errors.New("参与消耗无效，请选择积分或道具并填写正整数数量")
 }
 
 // Completed searches use the normal cost until the allowance is exhausted.

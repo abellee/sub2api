@@ -1,7 +1,9 @@
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useEventBus } from '@vueuse/core'
 import type { EmberRun } from './EmberArrival.vue'
-import type { AirdropConfig } from '@/api/airdrop'
+import { refreshUserItems } from '@/composables/useUserItems'
+import { refreshUserPoints } from '@/composables/useUserPoints'
+import type { AirdropConfig, AirdropEntryCost } from '@/api/airdrop'
 import type { ActivityView, ConditionEvalResult } from '@/api/lottery'
 import { unwrap, type LotteryClient } from '@/api/lotteryClient'
 import type { EmberReceipt } from './rewards'
@@ -9,7 +11,8 @@ import { useAuthStore } from '@/stores/auth'
 
 export type EmberDraft = Omit<AirdropConfig, 'prizes'>
 interface Evaluation { eligible: boolean; results: ConditionEvalResult[]; reason?: string }
-interface Invitation { activity: ActivityView; server_time: string }
+type EmberActivity = ActivityView & { ember_budget?: number; entry_cost?: AirdropEntryCost; ember_version?: string }
+interface Invitation { activity: EmberActivity; server_time: string }
 
 export function previewSeconds(draft?: EmberDraft) {
   if (!draft) return 600
@@ -28,7 +31,7 @@ export function useEmberInvitation(props: { runId: string; client?: LotteryClien
   const scheduled = /^-[1-9]\d*$/.test(props.runId)
   const receipt = shallowRef<EmberReceipt>()
   const endpoint = scheduled ? `/v1/embers/${props.runId.slice(1)}` : `/v1/activities/${props.runId}/ember`
-  const activity = shallowRef<ActivityView>()
+  const activity = shallowRef<EmberActivity>()
   const assessment = shallowRef<Evaluation>()
   const now = ref(Date.now())
   const start = ref(0), end = ref(preview ? now.value + previewSeconds(props.draft) * 1000 : 0)
@@ -89,15 +92,16 @@ export function useEmberInvitation(props: { runId: string; client?: LotteryClien
     }
   }
   // WS 只提示状态变化。按钮和条件明细始终采用本场邀请接口的核验结果。
-  const pushedEligibility = ref<boolean>()
+  const pushedRun = shallowRef<EmberRun>()
   useEventBus<EmberRun[]>('ember-runs').on(runs => {
     const run = runs.find(item => item.id === Number(props.runId))
-    if (run) pushedEligibility.value = run.eligible
+    if (run) pushedRun.value = run
   })
-  watch([pushedEligibility, pending], ([eligible, busy]) => {
-    if (eligible === undefined || busy) return
-    pushedEligibility.value = undefined
-    if (!receipt.value && !reward.value && seconds.value && eligible !== assessment.value?.eligible) void check()
+  watch([pushedRun, pending], ([run, busy]) => {
+    if (!run || busy) return
+    pushedRun.value = undefined
+    if (receipt.value || reward.value) return
+    if (error.value || run.eligible !== assessment.value?.eligible || run.ember_version !== activity.value?.ember_version) void check()
   })
   function tick() {
     const starting = upcoming.value
@@ -106,7 +110,7 @@ export function useEmberInvitation(props: { runId: string; client?: LotteryClien
   }
   function onVisibilityChange() {
     tick()
-    if (!document.hidden && !preview && live.value && !receipt.value && !assessment.value?.eligible) void check()
+    if (!document.hidden && !preview && live.value && !receipt.value && (scheduled || !assessment.value?.eligible)) void check()
   }
   let timer: number
   onMounted(() => {
@@ -124,11 +128,19 @@ export function useEmberInvitation(props: { runId: string; client?: LotteryClien
     if (scheduled) {
       pending.value = true
       try {
-        receipt.value = await unwrap<EmberReceipt>(props.client!.http.post(`${endpoint}/open`))
+        const { ember_version, entry_cost } = activity.value!
+        const query = ember_version ? `?version=${encodeURIComponent(ember_version)}` : ''
+        receipt.value = await unwrap<EmberReceipt>(props.client!.http.post(`${endpoint}/open${query}`))
+        if (entry_cost?.kind === 'points') void refreshUserPoints(true)
+        if (entry_cost?.kind === 'item') void refreshUserItems(true)
         if (receipt.value.paid) void auth.refreshUser().catch(e => console.error('余额刷新失败', e))
         return true
       } catch (e) {
-        error.value = (e as { status?: number }).status === 403 ? '当前账号暂不可开启本场宝箱' : '开启未成功，请重新核对本场状态'
+        const status = (e as { status?: number }).status
+        if (status === 403 || status === 409) {
+          pending.value = false
+          await check()
+        } else error.value = '开启未成功，请重新核对本场状态'
         return false
       } finally { pending.value = false }
     }

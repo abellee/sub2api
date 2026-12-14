@@ -35,6 +35,7 @@ const (
 )
 
 type emberRun struct {
+	Version  string    `json:"ember_version,omitempty"`
 	Eligible bool      `json:"eligible"`
 	ID       int64     `json:"id"`
 	StartsAt time.Time `json:"starts_at"`
@@ -508,7 +509,7 @@ func (h *wsHub) sendAirdrops(c *wsClient, list []store.AirdropRun) {
 	msg := wsOutMessage{Type: "airdrop_state", ServerTime: &now}
 	for _, r := range list {
 		if r.Config.IsEmber() {
-			msg.Embers = append(msg.Embers, emberRun{ID: r.ID, StartsAt: r.StartsAt, DrawsAt: r.EndsAt, Eligible: r.EmberEligible})
+			msg.Embers = append(msg.Embers, emberRun{ID: r.ID, StartsAt: r.StartsAt, DrawsAt: r.EndsAt, Eligible: r.EmberEligible, Version: r.EmberVersion})
 		} else {
 			msg.Airdrops = append(msg.Airdrops, r)
 		}

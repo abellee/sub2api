@@ -88,7 +88,7 @@ func (s *Server) handleScheduledEmber(w http.ResponseWriter, r *http.Request, c 
 		}
 		ok(w, map[string]bool{"exited": true})
 	default:
-		receipt, err := s.App.OpenScheduledEmber(ctx, id, c.UserID, c.Email, c.RegisteredAt)
+		receipt, err := s.App.OpenScheduledEmber(ctx, id, c.UserID, c.Email, c.RegisteredAt, r.URL.Query().Get("version"))
 		if err == app.ErrSettlementDisabled {
 			fail(w, 403, 403, "当前环境未开放发奖")
 			return

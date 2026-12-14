@@ -3,6 +3,7 @@ import { expect, it, vi } from 'vitest'
 import type { LotteryClient } from '@/api/lotteryClient'
 import EmberAdminPanel from '../EmberAdminPanel.vue'
 
+vi.mock('@/api/pointsShop', () => ({ fetchManagedItems: async () => [] }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 2 } }) }))
 
 function server() {
