@@ -4,7 +4,7 @@ import { emberButtonCost } from './rewards'
 import { entryCostText, type AirdropEntryCost } from '@/api/airdrop'
 import type { ConditionEvalResult, ConditionMatch } from '@/api/lottery'
 
-const props = defineProps<{ simulated?: boolean; conditions: ConditionEvalResult[]; match: ConditionMatch; blocked: string; reward: boolean; joined?: boolean; pending: boolean; checkError: string; loaded: boolean; loadError: boolean; loadProgress: number; budget?: number; entryCost?: AirdropEntryCost; extraEntryCost?: AirdropEntryCost; preview?: boolean; title?: string; description?: string; drawCount?: number; maxSearches?: number; extraSearches?: number; allowExtraSearch?: boolean; wins?: number; maxWins?: number }>()
+const props = defineProps<{ canDismiss?: boolean; simulated?: boolean; conditions: ConditionEvalResult[]; match: ConditionMatch; blocked: string; reward: boolean; joined?: boolean; pending: boolean; checkError: string; loaded: boolean; loadError: boolean; loadProgress: number; budget?: number; entryCost?: AirdropEntryCost; extraEntryCost?: AirdropEntryCost; preview?: boolean; title?: string; description?: string; drawCount?: number; maxSearches?: number; extraSearches?: number; allowExtraSearch?: boolean; wins?: number; maxWins?: number }>()
 const buttonCost = computed(() => props.loaded && !props.loadError && !props.reward ? emberButtonCost(props.entryCost) : '')
 const buttonLabel = computed(() => {
   if (props.loadError) return '重新加载活动场景'
@@ -12,7 +12,7 @@ const buttonLabel = computed(() => {
   if (props.reward) return '查看奖励'
   return buttonCost.value ? `开启活动，${buttonCost.value}` : '开启活动'
 })
-defineEmits<{ enter: []; check: []; retry: []; exit: [] }>()
+defineEmits<{ enter: []; check: []; retry: []; dismiss: []; exit: [] }>()
 </script>
 
 <template>
@@ -66,7 +66,8 @@ defineEmits<{ enter: []; check: []; retry: []; exit: [] }>()
         </p>
       </section>
       <div class="entry-actions">
-        <button type="button" class="exit-button" :disabled="pending" @click="$emit('exit')">退出</button>
+        <button v-if="canDismiss" type="button" class="exit-button" @click="$emit('dismiss')">关闭</button>
+        <button v-else type="button" class="exit-button" :disabled="pending" @click="$emit('exit')">退出</button>
         <button type="button" class="enter-button" :disabled="!loadError && (!loaded || !!blocked)" :aria-label="buttonLabel" @click="loadError ? $emit('retry') : $emit('enter')">
           <span>
             {{ loadError ? '重新载入' : loaded ? reward ? '查看奖励' : '开启' : `星域载入 ${loadProgress}%` }}
@@ -76,7 +77,8 @@ defineEmits<{ enter: []; check: []; retry: []; exit: [] }>()
           <i class="button-progress" :style="{ transform: `scaleX(${loadProgress / 100})` }" aria-hidden="true"></i>
         </button>
       </div>
-      <p class="footnote">{{ loadError ? '星域未能载入 · 点击重试' : loaded ? blocked ? '' : '限时开启 · 探索遗迹，唤醒馈赠' : '正在校准星域坐标，请稍候' }}</p>
+      <p v-if="canDismiss && !pending && !checkError" class="footnote">关闭不影响参与资格，开场时会再次提醒。</p>
+      <p v-else class="footnote">{{ loadError ? '星域未能载入 · 点击重试' : loaded ? blocked ? '' : '限时开启 · 探索遗迹，唤醒馈赠' : '正在校准星域坐标，请稍候' }}</p>
     </section>
   </div>
 </template>

@@ -23,6 +23,17 @@ it('按服务器时间展示最近一场，到点打开一次，再显示下一�
   expect(view.get('time').text()).toBe('00:01:07')
 })
 
+it('提前关闭邀请后恢复顶部倒计时，开场时仍会提醒一次', async () => {
+  const view = mountBanner()
+  await view.get('button').trigger('click')
+  await view.setProps({ activeId: 2 })
+  await vi.advanceTimersByTimeAsync(2000)
+  await view.setProps({ activeId: undefined })
+  expect(view.get('time').text()).toBe('00:00:03')
+  await vi.advanceTimersByTimeAsync(4000)
+  expect(view.emitted('open')).toEqual([[2], [2]])
+})
+
 it('提前查看并留在邀请内不会重复弹出', async () => {
   const view = mountBanner()
   await view.get('button').trigger('click')

@@ -61,6 +61,36 @@ it('管理员预览显示不满足的条件，禁止开启，不调用正式退�
   expect(view.emitted('exit')).toHaveLength(1)
 })
 
+it('开场前可直接关闭邀请，不调用退出接口', async () => {
+  const { view, layer, post } = visit('-42', undefined, { phase: 'upcoming', starts_at: '2026-01-01T00:00:20Z' })
+  await flushPromises()
+  expect(layer.get('.exit-button').text()).toBe('关闭')
+  expect(layer.get('.footnote').text()).toContain('不影响参与资格')
+  await layer.get('.exit-button').trigger('click')
+  expect(layer.get('dialog[aria-labelledby="exit-title"]').attributes('open')).toBeUndefined()
+  expect(view.emitted('exit')).toHaveLength(1)
+  expect(post).not.toHaveBeenCalled()
+})
+
+it('倒计时结束后按钮变为退出，确认前不放弃本场资格', async () => {
+  vi.useFakeTimers()
+  const { layer, get, post } = visit('-42', undefined, { phase: 'upcoming', starts_at: '2026-01-01T00:00:02Z' })
+  await vi.advanceTimersByTimeAsync(0)
+  expect(layer.get('.exit-button').text()).toBe('关闭')
+  get.mockResolvedValueOnce({ data: { code: 0, data: {
+    server_time: '2026-01-01T00:00:02Z', activity: { starts_at: '2026-01-01T00:00:02Z', draws_at: '2026-01-01T00:01:00Z', phase: 'joining', eligible: true }
+  } } })
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(layer.get('.exit-button').text()).toBe('退出')
+  await layer.get('.exit-button').trigger('click')
+  const dialog = layer.get('dialog[aria-labelledby="exit-title"]')
+  expect(dialog.attributes('open')).toBeDefined()
+  expect(dialog.text()).toContain('无法再参与本场')
+  expect(post).not.toHaveBeenCalled()
+  await dialog.get('.confirm').trigger('click')
+  expect(post).toHaveBeenCalledWith('/v1/embers/42/exit')
+})
+
 it('服务端校时，退出先确认，失败留在本场，可重试', async () => {
   const { view, layer, post } = visit('12', undefined, { eligible: false, conditions: [result] })
   await flushPromises()

@@ -132,6 +132,7 @@ onUnmounted(mute)
           :budget="previewPool?.budget ?? activity?.ember_budget" :draw-count="activity?.draw_count ?? 0" :max-searches="activity?.max_searches_per_user ?? draft?.max_searches_per_user" :extra-searches="activity?.extra_searches_per_user ?? draft?.extra_searches_per_user" :allow-extra-search="activity?.allow_extra_search ?? draft?.allow_extra_search" :wins="activity?.wins ?? 0" :max-wins="activity?.max_wins_per_user ?? draft?.max_wins_per_user" :entry-cost="draft?.entry_cost ?? activity?.entry_cost" :extra-entry-cost="draft?.extra_search_cost ?? activity?.extra_entry_cost" :preview="!!previewPool"
           :simulated="simulated" :conditions="conditions" :match="match" :blocked="blocked" :reward="reward" :joined="activity?.joined"
           :pending="pending" :check-error="error" :title="title || activity?.name" :description="description || activity?.description"
+          :can-dismiss="upcoming || (!activity && !previewPool)" @dismiss="emit('exit')"
           @check="check" @retry="retry" @exit="askExit" @enter="openScene">
           <EmberSoundButton :enabled="!!audio" @toggle="audio ? mute() : enableSound()" />
         </EmberEntry>
