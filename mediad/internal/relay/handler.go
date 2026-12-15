@@ -79,15 +79,14 @@ func (h *RelayHandler) handleCreate(w http.ResponseWriter, r *http.Request) {
 		schema = geminiInteractionsSchema(schema, r.Header.Get("X-Media-Api-Revision"))
 	}
 	streamed := canStreamRequest(schema, r, h.store)
-	need := r.ContentLength
-	limit := int64(MaxRelayBody)
-	if streamed {
-		need = 0
+	if r.ContentLength > MaxRelayBody {
+		writeError(w, 413, "body_too_large", "request exceeds maximum size")
+		return
 	}
-	release, err := reserveRequest(need, limit)
+	release, err := mediaMemory.reserveUpload(r.Context(), r.ContentLength, streamed)
 	if err != nil {
 		w.Header().Set("Retry-After", "3")
-		writeError(w, 503, "memory_busy", err.Error())
+		writeError(w, 503, "memory_busy", "not enough available memory; retry later")
 		return
 	}
 	defer release()

@@ -13,6 +13,8 @@ import (
 	"time"
 )
 
+const memoryHeadroom = 512 << 20
+
 type memoryBudget struct {
 	mu        sync.Mutex
 	reserved  int64
@@ -114,7 +116,7 @@ func (b *memoryBudget) try(n int64) (func(), bool) {
 	defer b.mu.Unlock()
 	// Leave memory for SSH, the OS, task metadata and other services. Subtract
 	// reservations too: admitted readers may not have allocated their buffers yet.
-	available := b.available() - (512 << 20)
+	available := b.available() - memoryHeadroom
 	if b.limit > 0 {
 		var used int64
 		if b.used != nil {
@@ -144,6 +146,25 @@ func (b *memoryBudget) wait(ctx context.Context, n int64) (func(), error) {
 		}
 	}
 }
+
+// Only wait at ingress, before reading the body or creating a task. Workers
+// already holding a result must still be able to wait until it can be parsed.
+func (b *memoryBudget) reserveUpload(ctx context.Context, size int64, streamed bool) (func(), error) {
+	// Passthrough JSON uses bounded buffers, even for large inline images.
+	need := int64(8 << 20)
+	if !streamed {
+		if size < 0 {
+			size = MaxRelayBody
+		}
+		need = bufferedRequestMemory(size)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 750*time.Millisecond)
+	defer cancel()
+	return b.wait(ctx, need)
+}
+
+func bufferedRequestMemory(size int64) int64 { return size*8 + (32 << 20) }
+
 func reserveRequest(size, limit int64) (func(), error) {
 	if size < 0 {
 		size = limit
@@ -151,26 +172,45 @@ func reserveRequest(size, limit int64) (func(), error) {
 	if size > limit {
 		return nil, fmt.Errorf("request exceeds maximum size")
 	}
-	release, ok := mediaMemory.try(size*8 + (32 << 20))
+	release, ok := mediaMemory.try(bufferedRequestMemory(size))
 	if !ok {
 		return nil, fmt.Errorf("not enough available memory; retry later")
 	}
 	return release, nil
 }
 
-// Inactive file cache is reclaimable; counting it as live payload memory can
-// stall every worker after the initial disk migration warms the page cache.
+// Count cold pages first. On a warm media node the entire file cache may be
+// active. Credit only half the remaining clean pages, at most half the safety
+// margin. Never depend on reclaiming kernel slabs or mapped/dirty pages.
 func cgroupAvailable(limit, current int64, stats string) int64 {
-	var cache int64
-	for _, line := range strings.Split(stats, "\n") {
-		fields := strings.Fields(line)
-		if len(fields) == 2 && (fields[0] == "inactive_file" || fields[0] == "total_inactive_file") {
-			n, err := strconv.ParseInt(fields[1], 10, 64)
-			if err == nil && n > cache {
-				cache = n
-			}
+	var inactive, active, dirty, writeback, mapped int64
+	for line := range strings.SplitSeq(stats, "\n") {
+		key, raw, ok := strings.Cut(line, " ")
+		if !ok {
+			continue
+		}
+		var dst *int64
+		switch strings.TrimPrefix(key, "total_") {
+		case "inactive_file":
+			dst = &inactive
+		case "active_file":
+			dst = &active
+		case "file_dirty", "dirty":
+			dst = &dirty
+		case "file_writeback", "writeback":
+			dst = &writeback
+		case "file_mapped", "mapped_file":
+			dst = &mapped
+		default:
+			continue
+		}
+		n, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
+		if err == nil && n > *dst {
+			*dst = min(n, current)
 		}
 	}
-	cache = min(max(cache, 0), current)
-	return max(0, limit-current+cache)
+	clean := max(0, min(inactive+active, current)-dirty-writeback-mapped)
+	cold := min(inactive, clean)
+	credit := cold + min((clean-cold)/2, memoryHeadroom/2)
+	return max(0, limit-current+credit)
 }

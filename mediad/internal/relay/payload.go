@@ -55,6 +55,11 @@ func (s *MemoryStore) savePayload(id, kind string, write func(io.Writer) error) 
 	if e != nil {
 		return nil, e
 	}
+	// The original response is a recovery copy. The live worker parses its
+	// own buffer, while request and result files are read immediately.
+	if kind == "response" {
+		discardFileCache(f, st.Size())
+	}
 	if e = f.Close(); e != nil {
 		return nil, e
 	}
@@ -107,7 +112,20 @@ func (s *MemoryStore) offload(task *Task) error {
 	}
 	return nil
 }
-func (s *MemoryStore) openPayload(id string, ref *payloadRef) (*os.File, error) {
+
+// Payloads are immutable and synced before publication. Keep hot metadata in
+// cache, but let the kernel reclaim large bodies after the reader is done.
+type payloadFile struct {
+	*os.File
+	size int64
+}
+
+func (f *payloadFile) Close() error {
+	discardFileCache(f.File, f.size)
+	return f.File.Close()
+}
+
+func (s *MemoryStore) openPayload(id string, ref *payloadRef) (*payloadFile, error) {
 	if !safeID(id) || ref == nil || !safeID(ref.Name) {
 		return nil, fmt.Errorf("invalid payload reference")
 	}
@@ -120,7 +138,7 @@ func (s *MemoryStore) openPayload(id string, ref *payloadRef) (*os.File, error) 
 		f.Close()
 		return nil, fmt.Errorf("payload size mismatch")
 	}
-	return f, nil
+	return &payloadFile{File: f, size: ref.Size}, nil
 }
 
 // Request bodies are decoded directly from disk into the HTTP connection.

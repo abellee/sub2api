@@ -53,6 +53,7 @@ func (t *Tracker) bufferedResponse(ctx context.Context, task *Task, phase string
 			return nil, noop, err
 		}
 		task.ResponseData = ref
+		task.ResponseSummary = nil
 		task.ResponseStatus = resp.StatusCode
 		if !t.saveResult(task) {
 			return nil, noop, ctx.Err()

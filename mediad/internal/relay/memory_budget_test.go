@@ -7,6 +7,7 @@ import (
 	"runtime/debug"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"mediad/internal/config"
@@ -106,4 +107,67 @@ func TestMemoryConfigAppliesToWaitingReadersAndPersists(t *testing.T) {
 	if mediaMemory.limit != 0 || debug.SetMemoryLimit(-1) != defaultGoMemoryLimit {
 		t.Fatal("automatic mode did not restore original GC budget")
 	}
+}
+
+func TestWarmFileCacheBudget(t *testing.T) {
+	const mib = 1 << 20
+	const limit = 4096 * mib
+	// Before the 6 GiB increase: 563 MiB free, 1140 MiB active, no inactive pages.
+	available := cgroupAvailable(limit, limit-563*mib, "active_file 1195376640\ninactive_file 0\nslab_reclaimable 664797184\n")
+	if available != (563+256)*mib {
+		t.Fatalf("warm cache: %d MiB", available/mib)
+	}
+	b := memoryBudget{available: func() int64 { return available }}
+	release, ok := b.try((20*8 + 32) * mib)
+	if !ok {
+		t.Fatal("20 MiB edit rejected with clean file cache")
+	}
+	defer release()
+	if _, ok := b.try(128 * mib); ok {
+		t.Fatal("ignored concurrent reservation")
+	}
+	for _, tc := range []struct {
+		stats  string
+		credit int64
+	}{
+		{"active_file 200\ntotal_active_file 200\ninactive_file 100\n", 200},
+		{"active_file 200\nfile_dirty 50\nfile_writeback 50\nfile_mapped 60\n", 20},
+		{"total_active_file 200\ntotal_dirty 100\ntotal_writeback 50\ntotal_mapped_file 50\n", 0},
+		{"inactive_file 250\nfile_dirty 300\n", 0},
+		{"file 500\nshmem 500\nslab_reclaimable 400\nactive_file -1\n", 0},
+	} {
+		if got := cgroupAvailable(1000, 800, tc.stats); got != 200+tc.credit {
+			t.Errorf("%q: available %d", tc.stats, got)
+		}
+	}
+}
+
+func TestUploadWaitsOnlyBeforeAdmission(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := memoryBudget{available: func() int64 { return memoryHeadroom + (40 << 20) }}
+		held, ok := b.try(40 << 20)
+		if !ok {
+			t.Fatal("initial reservation")
+		}
+		time.AfterFunc(100*time.Millisecond, held)
+		release, err := b.reserveUpload(t.Context(), 1<<20, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		release()
+		stream, err := b.reserveUpload(t.Context(), MaxRelayBody, true)
+		if err != nil || b.reserved != 8<<20 {
+			t.Fatalf("stream budget %d: %v", b.reserved, err)
+		}
+		start := time.Now()
+		if _, err := b.reserveUpload(t.Context(), 1<<20, false); err != context.DeadlineExceeded || time.Since(start) != 750*time.Millisecond {
+			t.Fatalf("wait was not bounded: %v", err)
+		}
+		stream()
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if _, err := b.reserveUpload(ctx, 0, true); err != context.Canceled || b.reserved != 0 {
+			t.Fatalf("canceled upload reserved %d: %v", b.reserved, err)
+		}
+	})
 }

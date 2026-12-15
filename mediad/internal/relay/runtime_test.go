@@ -200,3 +200,42 @@ func TestRuntimeSettingsReachWorkersWithoutMutatingActiveDownloads(t *testing.T)
 		t.Fatal("relay signing secret not updated")
 	}
 }
+
+func TestSuccessfulCreateReusesDurableResponse(t *testing.T) {
+	store, err := NewDiskStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tracker := NewTracker(store, nil, nil, nil)
+	defer tracker.Stop()
+	schema := testSchema()
+	schema.Mode = "sync"
+	schema.Response.Result = map[string]string{"images": "data"}
+	task := &Task{ID: "preserve_original", UserID: "2", KeyID: "2", Schema: schema, Status: StatusSubmitting, CreatedAt: time.Now()}
+	if err := store.Create(task); err != nil {
+		t.Fatal(err)
+	}
+	raw := `{"data":[{"b64_json":"` + strings.Repeat("AAAA", 1<<18) + `"}],"created":123}`
+	body, release, err := tracker.bufferedResponse(t.Context(), task, "create", &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(raw))}, 64<<20)
+	defer release()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := *task.ResponseData
+	task.Response = body
+	tracker.processResponse(task, schema, release)
+	reopened, err := NewDiskStore(store.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, ok := reopened.Get(task.ID)
+	if !ok || saved.Status != StatusSucceeded || saved.ResponseData == nil || *saved.ResponseData != ref || saved.ResultData == nil || saved.Usage == nil || saved.Usage.Quantity != 4 {
+		t.Fatal("original payload replaced or result lost")
+	}
+	if string(saved.ResponseSummary) != `{"data":[{"b64_json":""}],"created":123}` {
+		t.Fatalf("metadata changed: %.100s", saved.ResponseSummary)
+	}
+	if err := reopened.loadResults(saved); err != nil || string(saved.Response) != raw || saved.Result["images"] == nil {
+		t.Fatalf("unreadable saved result: %v", err)
+	}
+}

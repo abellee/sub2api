@@ -172,14 +172,10 @@ func (t *Tracker) submit(task *Task, schema *Schema) {
 		}
 		return
 	}
-	// 先保存原响应，提取/下载期间崩溃无需再次生成。
+	// bufferedResponse persisted the original before parsing. Use the bytes
+	// already covered by its reservation instead of writing and decoding again.
 	task.Response = body
-	if !t.saveResult(task) {
-		return
-	}
-	body = nil
-	release()
-	t.consumeResponse(task, schema)
+	t.processResponse(task, schema, release)
 }
 
 func (t *Tracker) consumeResponse(task *Task, schema *Schema) {
@@ -192,21 +188,31 @@ func (t *Tracker) consumeResponse(task *Task, schema *Schema) {
 		t.recovery(task, "saved response unavailable")
 		return
 	}
-	if schema.Upstream.Create.Path == "/v1beta/interactions" && !json.Valid(task.Response) {
-		response, err := collectInteractionSSE(task.Response)
+	t.processResponse(task, schema, release)
+}
+
+func (t *Tracker) processResponse(task *Task, schema *Schema, release func()) {
+	body := task.Response
+	interaction := schema.Upstream.Create.Path == "/v1beta/interactions"
+	if interaction && !json.Valid(body) {
+		response, err := collectInteractionSSE(body)
 		if err != nil {
 			t.recovery(task, "interaction stream incomplete; saved response needs verification")
 			return
 		}
+		body = response
 		task.Response = response
-		task.ResponseData = nil
-		task.ResponseSummary = nil
-		if !t.saveResult(task) {
-			return
+	}
+	// Interactions may have been converted from SSE to JSON. Persist the
+	// converted form via offload, just like a new response.
+	if task.ResponseData != nil && !interaction {
+		if len(task.ResponseSummary) == 0 {
+			task.ResponseSummary = compactResponse(body)
 		}
+		task.Response = nil
 	}
 	if schema.Mode == "sync" {
-		quantity, unit, err := ExtractUsage(schema, task.Response)
+		quantity, unit, err := ExtractUsage(schema, body)
 		if err == nil && quantity == 0 && schema.Response.Usage.Quantity == "$result_files" {
 			task.ResponseStatus = 200
 			t.complete(task, StatusFailed, nil, nil, "upstream returned no images")
@@ -216,7 +222,7 @@ func (t *Tracker) consumeResponse(task *Task, schema *Schema) {
 		if err == nil {
 			usage = &Usage{Quantity: quantity, Unit: unit}
 		}
-		task.Result = ExtractResult(schema, task.Response)
+		task.Result = ExtractResult(schema, body)
 		if !t.saveResult(task) {
 			return
 		}
@@ -224,7 +230,7 @@ func (t *Tracker) consumeResponse(task *Task, schema *Schema) {
 		t.complete(task, StatusSucceeded, usage, nil, "")
 		return
 	}
-	id, err := ExtractTaskID(schema, task.Response)
+	id, err := ExtractTaskID(schema, body)
 	if err != nil {
 		t.recovery(task, "cannot extract upstream task ID; saved response needs recovery")
 		return
