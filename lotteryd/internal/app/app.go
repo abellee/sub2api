@@ -80,19 +80,22 @@ type PrizeView struct {
 
 // ActivityView 用户/管理侧的活动视图。
 type ActivityView struct {
-	EmberBudget        float64                   `json:"ember_budget,omitempty"`
-	EmberVersion       string                    `json:"ember_version,omitempty"`
-	EntryCost          *lottery.AirdropEntryCost `json:"entry_cost,omitempty"`
-	MaxSearchesPerUser int                       `json:"max_searches_per_user"`
-	MaxWinsPerUser     int                       `json:"max_wins_per_user"`
-	DrawCount          int                       `json:"draw_count"`
-	Wins               int                       `json:"wins"`
-	ID                 int64                     `json:"id"`
-	Name               string                    `json:"name"`
-	Description        string                    `json:"description"`
-	StartsAt           time.Time                 `json:"starts_at"`
-	DrawsAt            time.Time                 `json:"draws_at"`
-	MaxParticipants    int64                     `json:"max_participants"`
+	EmberBudget          float64                   `json:"ember_budget,omitempty"`
+	EmberVersion         string                    `json:"ember_version,omitempty"`
+	EntryCost            *lottery.AirdropEntryCost `json:"entry_cost,omitempty"`
+	ExtraEntryCost       *lottery.AirdropEntryCost `json:"extra_entry_cost,omitempty"`
+	MaxSearchesPerUser   int                       `json:"max_searches_per_user"`
+	ExtraSearchesPerUser int                       `json:"extra_searches_per_user"`
+	AllowExtraSearch     bool                      `json:"allow_extra_search"`
+	MaxWinsPerUser       int                       `json:"max_wins_per_user"`
+	DrawCount            int                       `json:"draw_count"`
+	Wins                 int                       `json:"wins"`
+	ID                   int64                     `json:"id"`
+	Name                 string                    `json:"name"`
+	Description          string                    `json:"description"`
+	StartsAt             time.Time                 `json:"starts_at"`
+	DrawsAt              time.Time                 `json:"draws_at"`
+	MaxParticipants      int64                     `json:"max_participants"`
 	// ParticipantCount 关闭“显示参与人数”时为 nil，用户侧 JSON 不包含该字段。
 	ParticipantCount     *int64               `json:"participant_count,omitempty"`
 	ShowParticipantCount bool                 `json:"show_participant_count"`

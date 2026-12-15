@@ -44,7 +44,9 @@ const canRetry = computed(() => {
   if (!inScene.value || pending.value || !seconds.value || !conditions.value.every(row => row.satisfied)) return false
   const limit = receipt.value?.max_searches_per_user ?? activity.value?.max_searches_per_user ?? 0
   const count = receipt.value?.draw_count ?? activity.value?.draw_count ?? 0
-  return !limit || count < limit
+  const extra = receipt.value?.extra_searches_per_user ?? activity.value?.extra_searches_per_user ?? 0
+  const allowExtra = receipt.value?.allow_extra_search ?? activity.value?.allow_extra_search
+  return !limit || count < limit + (allowExtra ? extra : 0)
 })
 async function retryOpen() {
   if (await enter()) scene.value?.replay()
@@ -116,7 +118,7 @@ onUnmounted(mute)
         @ready="ready = true" @error="failed = true" @exit="askExit" @retry="retryOpen" />
       <Transition name="dissolve">
         <EmberEntry v-if="!inScene" :loaded="ready" :load-error="failed" :load-progress="progress"
-          :budget="previewPool?.budget ?? activity?.ember_budget" :entry-cost="draft?.entry_cost ?? activity?.entry_cost" :preview="!!previewPool"
+          :budget="previewPool?.budget ?? activity?.ember_budget" :draw-count="activity?.draw_count ?? 0" :max-searches="activity?.max_searches_per_user ?? draft?.max_searches_per_user" :extra-searches="activity?.extra_searches_per_user ?? draft?.extra_searches_per_user" :allow-extra-search="activity?.allow_extra_search ?? draft?.allow_extra_search" :wins="activity?.wins ?? 0" :max-wins="activity?.max_wins_per_user ?? draft?.max_wins_per_user" :entry-cost="draft?.entry_cost ?? activity?.entry_cost" :extra-entry-cost="draft?.extra_search_cost ?? activity?.extra_entry_cost" :preview="!!previewPool"
           :simulated="simulated" :conditions="conditions" :match="match" :blocked="blocked" :reward="reward" :joined="activity?.joined"
           :pending="pending" :check-error="error" :title="title || activity?.name" :description="description || activity?.description"
           @check="check" @retry="retry" @exit="askExit" @enter="openScene">

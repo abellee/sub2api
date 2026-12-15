@@ -25,7 +25,7 @@ func (c AirdropEntryCost) Validate() error {
 // Completed searches use the normal cost until the allowance is exhausted.
 func (c AirdropConfig) EntryCostFor(entries int) AirdropEntryCost {
 	if c.MaxSearchesPerUser > 0 && entries >= c.MaxSearchesPerUser {
-		if c.AllowExtraSearch && c.ExtraSearchCost != nil {
+		if c.AllowExtraSearch && c.ExtraSearchCost != nil && (c.ExtraSearchesPerUser == 0 || entries < c.MaxSearchesPerUser+c.ExtraSearchesPerUser) {
 			return *c.ExtraSearchCost
 		}
 		return AirdropEntryCost{Kind: "none"}

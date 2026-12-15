@@ -14,7 +14,7 @@ export interface AirdropConfig {
   lid_image_asset?: string
   description?: string; max_participants?: number; show_participant_count?: boolean
   max_wins_per_user?: number
-  max_searches_per_user?: number; allow_extra_search?: boolean; extra_search_cost?: AirdropEntryCost
+  max_searches_per_user?: number; extra_searches_per_user?: number; allow_extra_search?: boolean; extra_search_cost?: AirdropEntryCost
   entry_cost?: AirdropEntryCost; reentry_cost?: AirdropEntryCost
   repeat_policy?: RepeatPolicy; repeat_group?: string; visibility?: VisibilitySettings; blacklist?: string[]
   condition_match?: 'all' | 'any'; auto_bonus_percent?: number; conditions?: ConditionDef[]
@@ -24,9 +24,9 @@ export interface AirdropConfig {
 export interface AirdropStockSummary { total: number | null; remaining: number | null; awarded: number; searches?: number; prizes?: (AirdropPrize & { remaining_stock: number })[] }
 export interface AirdropPoolPrize extends Partial<Pick<ItemGrant, 'cover_asset' | 'description' | 'use_mode' | 'requires_event' | 'effect' | 'usage_scope'>> { item_id: number; name: string; quantity: number; total_quantity: number | null; remaining_quantity: number | null }
 export interface AdminAirdrop extends AirdropConfig { participant_count?: number; stock_summary?: AirdropStockSummary; status?: 'pending' | 'active' | 'ended' | 'disabled' | 'exhausted' }
-export interface AirdropRun { wins?: number; max_wins_per_user?: number; prize_pool?: AirdropPoolPrize[]; max_searches_per_user?: number; allow_extra_search?: boolean; draw_count?: number; entry_count?: number; next_entry_cost?: AirdropEntryCost; search_blocked_reason?: string; id: number; name: string; description?: string; participant_count?: number; effect?: string; lid_image_asset?: string; starts_at: string; ends_at: string; entered_at?: string; minimized?: boolean }
+export interface AirdropRun { wins?: number; max_wins_per_user?: number; prize_pool?: AirdropPoolPrize[]; max_searches_per_user?: number; extra_searches_per_user?: number; allow_extra_search?: boolean; draw_count?: number; entry_count?: number; next_entry_cost?: AirdropEntryCost; search_blocked_reason?: string; id: number; name: string; description?: string; participant_count?: number; effect?: string; lid_image_asset?: string; starts_at: string; ends_at: string; entered_at?: string; minimized?: boolean }
 export interface AirdropState { airdrops: AirdropRun[]; server_time: string }
-export interface AirdropClaim { wins?: number; max_wins_per_user?: number; max_searches_per_user?: number; allow_extra_search?: boolean; draw_count?: number; next_entry_cost?: AirdropEntryCost; search_blocked_reason?: string; run_id: number; won: boolean; item_id?: number; item?: ItemGrant; name?: string; quantity?: number; grant_id?: number; attempt_id?: string }
+export interface AirdropClaim { wins?: number; max_wins_per_user?: number; max_searches_per_user?: number; extra_searches_per_user?: number; allow_extra_search?: boolean; draw_count?: number; next_entry_cost?: AirdropEntryCost; search_blocked_reason?: string; run_id: number; won: boolean; item_id?: number; item?: ItemGrant; name?: string; quantity?: number; grant_id?: number; attempt_id?: string }
 export function canSearchAirdrop(run: Pick<AirdropRun, 'max_searches_per_user' | 'allow_extra_search' | 'draw_count'>): boolean {
   return !run.max_searches_per_user || (run.draw_count || 0) < run.max_searches_per_user || !!run.allow_extra_search
 }
@@ -101,7 +101,7 @@ export function validCampaignFields(c: Omit<AirdropConfig, 'prizes'>): boolean {
     Number.isInteger(c.stay_seconds) && c.stay_seconds >= 1 && c.stay_seconds <= 604800 &&
     Number.isSafeInteger(c.max_participants ?? 0) && (c.max_participants ?? 0) >= 0 &&
     Number.isSafeInteger(c.max_wins_per_user ?? 1) && (c.max_wins_per_user ?? 1) >= 1 && (c.max_wins_per_user ?? 1) <= 1000000 &&
-    Number.isSafeInteger(c.max_searches_per_user ?? 0) && (c.max_searches_per_user ?? 0) >= 0 && (c.max_searches_per_user ?? 0) <= 1000000 &&
+    Number.isSafeInteger(c.max_searches_per_user ?? 0) && (c.max_searches_per_user ?? 0) >= 0 && (c.max_searches_per_user ?? 0) <= 1000000 && Number.isSafeInteger(c.extra_searches_per_user ?? 0) && (c.extra_searches_per_user ?? 0) >= 0 && (c.extra_searches_per_user ?? 0) <= 1000000 && (!c.effect || c.effect !== 'ember-echo' || c.allow_extra_search || (c.extra_searches_per_user ?? 0) === 0) && (!c.effect || c.effect !== 'ember-echo' || !c.allow_extra_search || ((c.extra_searches_per_user ?? 0) > 0 && !!c.extra_search_cost && c.extra_search_cost.kind !== 'none')) &&
     ['unlimited', 'join_once', 'win_once'].includes(c.repeat_policy || 'unlimited') && (c.repeat_group?.trim().length ?? 0) <= 64 &&
     ['all', 'any'].includes(c.condition_match || 'all') && Number.isFinite(c.auto_bonus_percent ?? 0) && (c.auto_bonus_percent ?? 0) >= 0 && (c.auto_bonus_percent ?? 0) <= 1000
 }

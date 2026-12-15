@@ -47,7 +47,7 @@ func (ap *App) ScheduledEmber(ctx context.Context, id, uid int64, email string, 
 		if time.Now().Before(r.StartsAt) {
 			phase = "upcoming"
 		}
-		return &ActivityView{EmberBudget: c.Rewards.Budget, EmberVersion: r.EmberVersion, EntryCost: &r.NextEntryCost, MaxSearchesPerUser: r.MaxSearchesPerUser, MaxWinsPerUser: r.MaxWinsPerUser, DrawCount: r.DrawCount, Wins: r.Wins, ID: id, Name: r.Name, Description: r.Description, StartsAt: r.StartsAt, DrawsAt: r.EndsAt, Phase: phase, Eligible: e.Eligible, EligibleReason: e.Reason, Conditions: e.Results, ConditionMatch: a.ConditionMatch, ParticipantCount: r.ParticipantCount}, nil
+		return &ActivityView{EmberBudget: c.Rewards.Budget, EmberVersion: r.EmberVersion, EntryCost: &r.NextEntryCost, ExtraEntryCost: c.ExtraSearchCost, MaxSearchesPerUser: r.MaxSearchesPerUser, ExtraSearchesPerUser: r.ExtraSearchesPerUser, AllowExtraSearch: r.AllowExtraSearch, MaxWinsPerUser: r.MaxWinsPerUser, DrawCount: r.DrawCount, Wins: r.Wins, ID: id, Name: r.Name, Description: r.Description, StartsAt: r.StartsAt, DrawsAt: r.EndsAt, Phase: phase, Eligible: e.Eligible, EligibleReason: e.Reason, Conditions: e.Results, ConditionMatch: a.ConditionMatch, ParticipantCount: r.ParticipantCount}, nil
 	}
 	return nil, store.ErrNotJoinable
 }

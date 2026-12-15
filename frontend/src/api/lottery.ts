@@ -88,7 +88,10 @@ export interface ActivityView {
   ember_budget?: number
   ember_version?: string
   entry_cost?: { kind: 'none' | 'points' | 'item'; quantity?: number; item_id?: number; item_name?: string }
+  extra_entry_cost?: { kind: 'none' | 'points' | 'item'; quantity?: number; item_id?: number; item_name?: string }
   max_searches_per_user?: number
+  extra_searches_per_user?: number
+  allow_extra_search?: boolean
   max_wins_per_user?: number
   draw_count?: number
   wins?: number

@@ -25,6 +25,7 @@ type AirdropConfig struct {
 	ReentryCost          *AirdropEntryCost `json:"reentry_cost,omitempty"`
 	MaxWinsPerUser       int               `json:"max_wins_per_user,omitempty"`
 	MaxSearchesPerUser   int               `json:"max_searches_per_user,omitempty"`
+	ExtraSearchesPerUser int               `json:"extra_searches_per_user,omitempty"`
 	AllowExtraSearch     bool              `json:"allow_extra_search"`
 	ExtraSearchCost      *AirdropEntryCost `json:"extra_search_cost,omitempty"`
 	Timing               string            `json:"timing,omitempty"`
@@ -78,8 +79,8 @@ func (c AirdropConfig) Validate() error {
 	if c.MaxWinsPerUser < 0 || c.MaxWinsPerUser > 1000000 {
 		return errors.New("每人每期最多中奖次数须为 1～1000000 的整数")
 	}
-	if c.MaxSearchesPerUser < 0 || c.MaxSearchesPerUser > 1000000 {
-		return errors.New("可搜寻次数须为 0～1000000 的整数，0 表示不限")
+	if c.MaxSearchesPerUser < 0 || c.MaxSearchesPerUser > 1000000 || c.ExtraSearchesPerUser < 0 || c.ExtraSearchesPerUser > 1000000 {
+		return errors.New("可抽次数须为 0～1000000 的整数，0 表示不限")
 	}
 	if c.Timing != "" && c.Timing != "random" && c.Timing != "fixed" {
 		return errors.New("空投开启方式无效")
@@ -164,7 +165,7 @@ func (c AirdropConfig) Validate() error {
 		return invalid
 	}
 	if c.IsEmber() {
-		if len(c.Prizes) != 0 || c.AllowExtraSearch || ParticipationPoints(c.Conditions) > 0 || c.ExtraSearchCost != nil || c.ReentryCost != nil || c.DrawMode != "" {
+		if len(c.Prizes) != 0 || ParticipationPoints(c.Conditions) > 0 || c.ReentryCost != nil || c.DrawMode != "" || c.AllowExtraSearch && c.ExtraSearchesPerUser == 0 || c.AllowExtraSearch && c.ExtraSearchCost == nil || !c.AllowExtraSearch && c.ExtraSearchesPerUser > 0 {
 			return errors.New("余烬回响的次数或参与消耗配置无效")
 		}
 		return c.Rewards.Validate()
@@ -232,7 +233,16 @@ func (c AirdropConfig) WinLimit() int {
 }
 
 func (c AirdropConfig) CanSearch(draws int) bool {
-	return c.MaxSearchesPerUser == 0 || draws < c.MaxSearchesPerUser || c.AllowExtraSearch
+	if c.MaxSearchesPerUser == 0 || draws < c.MaxSearchesPerUser {
+		return true
+	}
+	if !c.AllowExtraSearch {
+		return false
+	}
+	if c.ExtraSearchesPerUser == 0 {
+		return true
+	}
+	return draws < c.MaxSearchesPerUser+c.ExtraSearchesPerUser
 }
 
 // Activity reuses the lottery's condition, visibility and blacklist rules.

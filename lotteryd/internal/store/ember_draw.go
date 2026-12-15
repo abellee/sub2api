@@ -44,6 +44,7 @@ func (s *Store) OpenEmber(ctx context.Context, uid, runID int64, usage *lottery.
 // 调用方已锁定场次并复核资格。未到账的回执也占用本期预算。
 func drawEmber(ctx context.Context, tx *sql.Tx, c lottery.AirdropConfig, runID, uid int64, email string, weight float64, wins int, result AirdropClaim) (AirdropClaim, error) {
 	result.RunID = runID
+	result.NextEntryCost = c.EntryCostFor(result.DrawCount)
 	var spent int64
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(sum((result->>'amount_cents')::bigint),0) FROM airdrop_claims WHERE run_id=$1`, runID).Scan(&spent); err != nil {
 		return result, err
@@ -75,6 +76,17 @@ func drawEmber(ctx context.Context, tx *sql.Tx, c lottery.AirdropConfig, runID, 
 		return result, err
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO airdrop_claims(run_id,user_id,result,attempt_id) VALUES($1,$2,$3,$4)`, runID, uid, raw, result.AttemptID); err != nil {
+		return result, err
+	}
+	result.SearchBlockedReason, err = airdropSearchBlocked(ctx, tx, uid, result.NextEntryCost)
+	if err != nil {
+		return result, err
+	}
+	raw, err = json.Marshal(result)
+	if err != nil {
+		return result, err
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE airdrop_claims SET result=$3 WHERE run_id=$1 AND user_id=$2 AND attempt_id=$4`, runID, uid, raw, result.AttemptID); err != nil {
 		return result, err
 	}
 	return result, tx.Commit()

@@ -18,7 +18,7 @@ const syncEmberRulesSQL = `UPDATE airdrop_runs r SET snapshot = r.snapshot || js
  'conditions',c.config->'conditions','condition_match',c.config->'condition_match',
  'auto_bonus_percent',c.config->'auto_bonus_percent','entry_cost',c.config->'entry_cost',
  'visibility',c.config->'visibility','audience',c.config->'audience','user_ids',c.config->'user_ids',
- 'max_participants',c.config->'max_participants','max_searches_per_user',c.config->'max_searches_per_user','max_wins_per_user',c.config->'max_wins_per_user','repeat_policy',c.config->'repeat_policy','repeat_group',c.config->'repeat_group')
+ 'max_participants',c.config->'max_participants','max_searches_per_user',c.config->'max_searches_per_user','extra_searches_per_user',c.config->'extra_searches_per_user','allow_extra_search',c.config->'allow_extra_search','extra_search_cost',c.config->'extra_search_cost','max_wins_per_user',c.config->'max_wins_per_user','repeat_policy',c.config->'repeat_policy','repeat_group',c.config->'repeat_group')
  FROM airdrop_configs c WHERE c.id=r.config_id AND NOT c.deleted AND c.config->>'effect'='ember-echo'
  AND r.starts_at<=now() AND r.ends_at>now()`
 
@@ -47,50 +47,52 @@ CREATE TABLE IF NOT EXISTS airdrop_push_log(run_id BIGINT NOT NULL REFERENCES ai
  OR r.snapshot->>'auto_bonus_percent' IS DISTINCT FROM c.config->>'auto_bonus_percent');`
 
 type AirdropRun struct {
-	EmberVersion        string                   `json:"ember_version,omitempty"`
-	EmberEligible       bool                     `json:"ember_eligible,omitempty"`
-	MaxSearchesPerUser  int                      `json:"max_searches_per_user"`
-	AllowExtraSearch    bool                     `json:"allow_extra_search"`
-	DrawCount           int                      `json:"draw_count"`
-	EntryCount          int                      `json:"entry_count"`
-	NextEntryCost       lottery.AirdropEntryCost `json:"next_entry_cost"`
-	SearchBlockedReason string                   `json:"search_blocked_reason"`
-	Minimized           bool                     `json:"minimized,omitempty"`
-	Wins                int                      `json:"wins"`
-	MaxWinsPerUser      int                      `json:"max_wins_per_user"`
-	InviteDeadline      *time.Time               `json:"invite_deadline,omitempty"`
-	EnteredAt           *time.Time               `json:"entered_at,omitempty"`
-	Description         string                   `json:"description,omitempty"`
-	ParticipantCount    *int64                   `json:"participant_count,omitempty"`
-	Config              lottery.AirdropConfig    `json:"-"`
-	PrizePool           []AirdropPoolPrize       `json:"prize_pool"`
-	ID                  int64                    `json:"id"`
-	Name                string                   `json:"name"`
-	Effect              string                   `json:"effect,omitempty"`
-	LidImageAsset       string                   `json:"lid_image_asset,omitempty"`
-	StartsAt            time.Time                `json:"starts_at"`
-	EndsAt              time.Time                `json:"ends_at"`
+	EmberVersion         string                   `json:"ember_version,omitempty"`
+	EmberEligible        bool                     `json:"ember_eligible,omitempty"`
+	MaxSearchesPerUser   int                      `json:"max_searches_per_user"`
+	ExtraSearchesPerUser int                      `json:"extra_searches_per_user"`
+	AllowExtraSearch     bool                     `json:"allow_extra_search"`
+	DrawCount            int                      `json:"draw_count"`
+	EntryCount           int                      `json:"entry_count"`
+	NextEntryCost        lottery.AirdropEntryCost `json:"next_entry_cost"`
+	SearchBlockedReason  string                   `json:"search_blocked_reason"`
+	Minimized            bool                     `json:"minimized,omitempty"`
+	Wins                 int                      `json:"wins"`
+	MaxWinsPerUser       int                      `json:"max_wins_per_user"`
+	InviteDeadline       *time.Time               `json:"invite_deadline,omitempty"`
+	EnteredAt            *time.Time               `json:"entered_at,omitempty"`
+	Description          string                   `json:"description,omitempty"`
+	ParticipantCount     *int64                   `json:"participant_count,omitempty"`
+	Config               lottery.AirdropConfig    `json:"-"`
+	PrizePool            []AirdropPoolPrize       `json:"prize_pool"`
+	ID                   int64                    `json:"id"`
+	Name                 string                   `json:"name"`
+	Effect               string                   `json:"effect,omitempty"`
+	LidImageAsset        string                   `json:"lid_image_asset,omitempty"`
+	StartsAt             time.Time                `json:"starts_at"`
+	EndsAt               time.Time                `json:"ends_at"`
 }
 type AirdropClaim struct {
-	AmountCents         int64                    `json:"amount_cents,omitempty"`
-	WinnerID            int64                    `json:"winner_id,omitempty"`
-	Paid                bool                     `json:"paid,omitempty"`
-	MaxSearchesPerUser  int                      `json:"max_searches_per_user"`
-	AllowExtraSearch    bool                     `json:"allow_extra_search"`
-	DrawCount           int                      `json:"draw_count"`
-	NextEntryCost       lottery.AirdropEntryCost `json:"next_entry_cost"`
-	SearchBlockedReason string                   `json:"search_blocked_reason"`
-	AttemptID           string                   `json:"attempt_id,omitempty"`
-	Wins                int                      `json:"wins"`
-	MaxWinsPerUser      int                      `json:"max_wins_per_user"`
-	PrizeIndex          *int                     `json:"prize_index,omitempty"`
-	RunID               int64                    `json:"run_id"`
-	Won                 bool                     `json:"won"`
-	ItemID              int64                    `json:"item_id,omitempty"`
-	Name                string                   `json:"name,omitempty"`
-	Quantity            int                      `json:"quantity,omitempty"`
-	GrantID             int64                    `json:"grant_id,omitempty"`
-	Item                *ItemGrant               `json:"item,omitempty"`
+	AmountCents          int64                    `json:"amount_cents,omitempty"`
+	WinnerID             int64                    `json:"winner_id,omitempty"`
+	Paid                 bool                     `json:"paid,omitempty"`
+	MaxSearchesPerUser   int                      `json:"max_searches_per_user"`
+	ExtraSearchesPerUser int                      `json:"extra_searches_per_user"`
+	AllowExtraSearch     bool                     `json:"allow_extra_search"`
+	DrawCount            int                      `json:"draw_count"`
+	NextEntryCost        lottery.AirdropEntryCost `json:"next_entry_cost"`
+	SearchBlockedReason  string                   `json:"search_blocked_reason"`
+	AttemptID            string                   `json:"attempt_id,omitempty"`
+	Wins                 int                      `json:"wins"`
+	MaxWinsPerUser       int                      `json:"max_wins_per_user"`
+	PrizeIndex           *int                     `json:"prize_index,omitempty"`
+	RunID                int64                    `json:"run_id"`
+	Won                  bool                     `json:"won"`
+	ItemID               int64                    `json:"item_id,omitempty"`
+	Name                 string                   `json:"name,omitempty"`
+	Quantity             int                      `json:"quantity,omitempty"`
+	GrantID              int64                    `json:"grant_id,omitempty"`
+	Item                 *ItemGrant               `json:"item,omitempty"`
 }
 
 func (s *Store) ListAirdrops(ctx context.Context) ([]lottery.AirdropConfig, error) {
@@ -176,7 +178,7 @@ func (s *Store) SaveAirdrop(ctx context.Context, c lottery.AirdropConfig) (lotte
 			_, err = tx.ExecContext(ctx, syncEmberRulesSQL+` AND c.id=$1`, c.ID)
 		} else if err == nil {
 			// Participation limits can change mid-run without replacing its prize stock snapshot.
-			_, err = tx.ExecContext(ctx, `UPDATE airdrop_runs SET snapshot=snapshot || jsonb_build_object('max_wins_per_user',$2::int,'max_searches_per_user',$3::int,'allow_extra_search',$4::boolean,'entry_cost',$5::jsonb->'entry_cost','reentry_cost',$5::jsonb->'reentry_cost','extra_search_cost',$5::jsonb->'extra_search_cost') WHERE config_id=$1 AND starts_at<=clock_timestamp() AND ends_at>clock_timestamp()`, c.ID, c.MaxWinsPerUser, c.MaxSearchesPerUser, c.AllowExtraSearch, raw)
+			_, err = tx.ExecContext(ctx, `UPDATE airdrop_runs SET snapshot=snapshot || jsonb_build_object('max_wins_per_user',$2::int,'max_searches_per_user',$3::int,'extra_searches_per_user',$4::int,'allow_extra_search',$5::boolean,'entry_cost',$6::jsonb->'entry_cost','reentry_cost',$6::jsonb->'reentry_cost','extra_search_cost',$6::jsonb->'extra_search_cost') WHERE config_id=$1 AND starts_at<=clock_timestamp() AND ends_at>clock_timestamp()`, c.ID, c.MaxWinsPerUser, c.MaxSearchesPerUser, c.ExtraSearchesPerUser, c.AllowExtraSearch, raw)
 		}
 		if err == nil && !c.Enabled && !c.IsEmber() {
 			_, err = tx.ExecContext(ctx, `UPDATE airdrop_runs SET ends_at=clock_timestamp() WHERE config_id=$1 AND starts_at<=clock_timestamp() AND ends_at>clock_timestamp()`, c.ID)
@@ -287,7 +289,7 @@ func (s *Store) ActiveAirdrops(ctx context.Context, uid int64, includeUpcoming .
 		}
 		r.Config.NormalizeEntryCosts()
 		r.MaxWinsPerUser = r.Config.WinLimit()
-		r.MaxSearchesPerUser, r.AllowExtraSearch = r.Config.MaxSearchesPerUser, r.Config.AllowExtraSearch
+		r.MaxSearchesPerUser, r.ExtraSearchesPerUser, r.AllowExtraSearch = r.Config.MaxSearchesPerUser, r.Config.ExtraSearchesPerUser, r.Config.AllowExtraSearch
 		r.Name, r.Description, r.Effect, r.LidImageAsset = r.Config.Name, r.Config.Description, r.Config.Effect, r.Config.LidImageAsset
 		if r.Config.ShowParticipantCount {
 			r.ParticipantCount = &count
@@ -304,7 +306,7 @@ func (s *Store) ActiveAirdrops(ctx context.Context, uid int64, includeUpcoming .
 		r := &out[i]
 		if r.Config.IsEmber() {
 			r.EmberVersion = emberVersion(r.Config)
-			r.NextEntryCost = r.Config.EntryCostFor(0)
+			r.NextEntryCost = r.Config.EntryCostFor(r.DrawCount)
 			if limit := emberLimit(r.Config, r.DrawCount); limit != nil {
 				r.SearchBlockedReason = limit.Error()
 			} else if uid > 0 {
@@ -424,7 +426,7 @@ func (s *Store) claimAirdrop(ctx context.Context, uid, runID int64, usage *lotte
 		if err = emberLimit(c, draws); err != nil {
 			return result, err
 		}
-		cost := c.EntryCostFor(0)
+		cost := c.EntryCostFor(draws)
 		if cost.Kind != "none" && version != emberVersion(c) {
 			return result, ErrEmberChanged
 		}
@@ -432,7 +434,7 @@ func (s *Store) claimAirdrop(ctx context.Context, uid, runID int64, usage *lotte
 			return result, err
 		}
 		result.DrawCount, result.Wins = draws+1, wins
-		result.MaxSearchesPerUser, result.MaxWinsPerUser, result.AttemptID = c.MaxSearchesPerUser, c.WinLimit(), attemptID
+		result.MaxSearchesPerUser, result.ExtraSearchesPerUser, result.AllowExtraSearch, result.MaxWinsPerUser, result.AttemptID = c.MaxSearchesPerUser, c.ExtraSearchesPerUser, c.AllowExtraSearch, c.WinLimit(), attemptID
 		return drawEmber(ctx, tx, c, runID, uid, usage.Email, el.Weight, wins, result)
 	}
 	result.Wins, err = airdropUserWins(ctx, tx, uid, runID)
@@ -440,7 +442,7 @@ func (s *Store) claimAirdrop(ctx context.Context, uid, runID int64, usage *lotte
 		return result, err
 	}
 	result.MaxWinsPerUser = c.WinLimit()
-	result.MaxSearchesPerUser, result.AllowExtraSearch = c.MaxSearchesPerUser, c.AllowExtraSearch
+	result.MaxSearchesPerUser, result.ExtraSearchesPerUser, result.AllowExtraSearch = c.MaxSearchesPerUser, c.ExtraSearchesPerUser, c.AllowExtraSearch
 	result.AttemptID = attemptID
 	var draws, reserved int
 	if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM airdrop_claims WHERE run_id=$1 AND user_id=$2`, runID, uid).Scan(&draws); err != nil {

@@ -11,7 +11,7 @@ import { useAuthStore } from '@/stores/auth'
 
 export type EmberDraft = Omit<AirdropConfig, 'prizes'>
 interface Evaluation { eligible: boolean; results: ConditionEvalResult[]; reason?: string }
-type EmberActivity = ActivityView & { ember_budget?: number; entry_cost?: AirdropEntryCost; ember_version?: string }
+type EmberActivity = ActivityView & { ember_budget?: number; entry_cost?: AirdropEntryCost; extra_entry_cost?: AirdropEntryCost; ember_version?: string }
 interface Invitation { activity: EmberActivity; server_time: string }
 
 export function previewSeconds(draft?: EmberDraft) {

@@ -3,7 +3,7 @@ import { ref, type InjectionKey } from 'vue'
 export type PreviewPool = ReturnType<typeof createPreviewPool>
 export const previewDrawKey: InjectionKey<() => number> = Symbol('emberPreviewDraw')
 
-export interface EmberReceipt { amount_cents: number; paid: boolean; draw_count?: number; wins?: number; max_searches_per_user?: number; max_wins_per_user?: number; won: boolean; attempt_id?: string }
+export interface EmberReceipt { amount_cents: number; paid: boolean; draw_count?: number; wins?: number; max_searches_per_user?: number; extra_searches_per_user?: number; allow_extra_search?: boolean; max_wins_per_user?: number; won: boolean; attempt_id?: string }
 export const emberReceiptKey: InjectionKey<Readonly<{ value: EmberReceipt | undefined }>> = Symbol('emberReceipt')
 
 export interface EmberRewards {

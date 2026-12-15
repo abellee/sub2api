@@ -105,7 +105,7 @@ func (s *Server) handleScheduledEmber(w http.ResponseWriter, r *http.Request, c 
 		ok(w, map[string]any{
 			"amount_cents": receipt.AmountCents, "paid": receipt.Paid,
 			"draw_count": receipt.DrawCount, "wins": receipt.Wins,
-			"max_searches_per_user": receipt.MaxSearchesPerUser, "max_wins_per_user": receipt.MaxWinsPerUser,
+			"max_searches_per_user": receipt.MaxSearchesPerUser, "extra_searches_per_user": receipt.ExtraSearchesPerUser, "allow_extra_search": receipt.AllowExtraSearch, "next_entry_cost": receipt.NextEntryCost, "search_blocked_reason": receipt.SearchBlockedReason, "max_wins_per_user": receipt.MaxWinsPerUser,
 		})
 	}
 }

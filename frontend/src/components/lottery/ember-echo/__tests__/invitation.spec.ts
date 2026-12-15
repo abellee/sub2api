@@ -114,6 +114,22 @@ it('已开奖仅允许中奖用户查看奖励，退出不会撤销奖励', asyn
   expect(post).not.toHaveBeenCalled()
 })
 
+it('入场邀请显示已开启次数、次数上限和继续开启消耗', async () => {
+  const { layer } = visit('-42', undefined, {
+    draw_count: 2, wins: 1, max_searches_per_user: 3, extra_searches_per_user: 2,
+    allow_extra_search: true, max_wins_per_user: 2,
+    entry_cost: { kind: 'points', quantity: 10 },
+    extra_entry_cost: { kind: 'item', item_name: '星钥', quantity: 1 },
+  })
+  await flushPromises()
+  expect(layer.get('.usage-summary').text()).toContain('已开启2 次')
+  expect(layer.get('.usage-summary').text()).toContain('基础次数3 次')
+  expect(layer.get('.usage-summary').text()).toContain('可继续2 次')
+  expect(layer.get('.usage-summary').text()).toContain('可中奖1 / 2 次')
+  expect(layer.get('.eligibility').text()).toContain('参与消耗10 积分')
+  expect(layer.get('.eligibility').text()).toContain('继续开启消耗：星钥 ×1（自动扣除）')
+})
+
 it('新场次开启时提交一次，动画播放后显示服务端回执', async () => {
   const { layer, get, post } = visit('-42')
   await flushPromises()

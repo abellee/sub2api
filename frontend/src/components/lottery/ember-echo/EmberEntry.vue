@@ -2,7 +2,7 @@
 import { entryCostText, type AirdropEntryCost } from '@/api/airdrop'
 import type { ConditionEvalResult, ConditionMatch } from '@/api/lottery'
 
-defineProps<{ simulated?: boolean; conditions: ConditionEvalResult[]; match: ConditionMatch; blocked: string; reward: boolean; joined?: boolean; pending: boolean; checkError: string; loaded: boolean; loadError: boolean; loadProgress: number; budget?: number; entryCost?: AirdropEntryCost; preview?: boolean; title?: string; description?: string }>()
+defineProps<{ simulated?: boolean; conditions: ConditionEvalResult[]; match: ConditionMatch; blocked: string; reward: boolean; joined?: boolean; pending: boolean; checkError: string; loaded: boolean; loadError: boolean; loadProgress: number; budget?: number; entryCost?: AirdropEntryCost; extraEntryCost?: AirdropEntryCost; preview?: boolean; title?: string; description?: string; drawCount?: number; maxSearches?: number; extraSearches?: number; allowExtraSearch?: boolean; wins?: number; maxWins?: number }>()
 defineEmits<{ enter: []; check: []; retry: []; exit: [] }>()
 </script>
 
@@ -23,6 +23,12 @@ defineEmits<{ enter: []; check: []; retry: []; exit: [] }>()
         <span>尚待唤醒的余烬</span>
         <strong>{{ budget.toLocaleString('en-US', { style: 'currency', currency: 'USD' }) }}</strong>
       </p>
+      <section v-if="drawCount != null || wins != null" class="usage-summary" aria-label="本场参与次数">
+        <div><span>已开启</span><strong>{{ drawCount ?? 0 }} 次</strong></div>
+        <div><span>可中奖</span><strong>{{ wins ?? 0 }} / {{ maxWins || '不限' }} 次</strong></div>
+        <div v-if="maxSearches" class="usage-note"><span>基础次数</span><strong>{{ maxSearches }} 次</strong></div>
+        <div v-if="allowExtraSearch" class="usage-note"><span>可继续</span><strong>{{ extraSearches || '不限' }} 次</strong></div>
+      </section>
       <section class="eligibility" aria-label="参与条件">
         <header>参与条件
           <span v-if="simulated">仅演示 · 未核对实际资格</span>
@@ -45,6 +51,7 @@ defineEmits<{ enter: []; check: []; retry: []; exit: [] }>()
         </ul>
         <header v-if="entryCost && entryCost.kind !== 'none'" class="mt-2">参与消耗<span>{{ entryCostText(entryCost) }}</span></header>
         <small v-if="entryCost && entryCost.kind !== 'none'">{{ preview ? '预览不扣费' : '开启后扣除，空箱也会消耗' }}</small>
+        <small v-if="allowExtraSearch && extraEntryCost && extraEntryCost.kind !== 'none'">基础次数用尽后，继续开启消耗：{{ entryCostText(extraEntryCost) }}</small>
         <p v-if="blocked" role="status">{{ blocked }}
           <button v-if="checkError" type="button" @click="$emit('check')">重新核对</button>
         </p>
@@ -66,7 +73,7 @@ defineEmits<{ enter: []; check: []; retry: []; exit: [] }>()
 .veil { position: fixed; inset: 0; background: #070510a8; backdrop-filter: blur(5px); }
 .pool-balance { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 4px 14px; margin: 18px 0 0; padding: 9px 0; border-block: 1px solid #c59a552b; background: linear-gradient(90deg, transparent, #c5944310, transparent); color: #d3bb94; font-size: 12px; letter-spacing: .12em; }
 .pool-balance strong { font: 600 23px/1.25 Georgia, serif; font-variant-numeric: tabular-nums; letter-spacing: .02em; color: #ffe0a0; text-shadow: 0 0 16px #ffc35445; overflow-wrap: anywhere; }
-.eligibility { margin-top: 16px; color: #d9cdbf; font-size: 12px; line-height: 1.65; text-align: left; }
+.usage-summary { display: grid; grid-template-columns: repeat(2, 1fr); gap: 7px; margin-top: 15px; padding: 10px 0; border-block: 1px solid #c59a552b; color: #d8c3a0; } .usage-summary div { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 5px 10px; background: #c5944309; } .usage-summary span { font-size: 11px; letter-spacing: .06em; } .usage-summary strong { color: #f6d795; font-variant-numeric: tabular-nums; font-weight: 600; } .usage-summary .usage-note { grid-column: span 2; padding-block: 2px; background: transparent; color: #a99a88; } .usage-summary .usage-note strong { color: #d3b981; font-size: 12px; } .eligibility { margin-top: 16px; color: #d9cdbf; font-size: 12px; line-height: 1.65; text-align: left; }
 .eligibility header, .eligibility li { display: flex; justify-content: space-between; gap: 12px; }
 .eligibility header { color: #edd2a4; font-size: 13px; letter-spacing: .06em; }
 .eligibility ul { margin: 6px 0 0; padding: 0; max-height: min(18vh, 132px); overflow: auto; }
