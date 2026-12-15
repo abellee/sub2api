@@ -5,8 +5,8 @@ import { createDefaultLotteryClient } from '@/api/lotteryClient'
 import { useAuthStore } from '@/stores/auth'
 import { emberReceiptKey, previewDrawKey } from './rewards'
 
-const props = defineProps<{ runId: string }>()
-defineEmits<{ exit: []; close: [] }>()
+const props = defineProps<{ runId: string; canRetry?: boolean }>()
+defineEmits<{ exit: []; close: []; retry: [] }>()
 const auth = useAuthStore()
 const receipt = inject(emberReceiptKey, null)
 const drawPreview = inject(previewDrawKey, null)
@@ -18,13 +18,13 @@ onMounted(async () => {
   const { runId } = props
   if (!runId || runId === 'preview-01') {
     amount.value = drawPreview?.()
-    message.value = amount.value ? '演示奖励 · 仅供预览，不会入账' : '本次未抽中余额 · 仅供预览'
+    message.value = amount.value ? '演示奖励 · 仅供预览，不会入账' : '这缕余烬尚未回应 · 仅供预览'
     busy.value = false
     return
   }
   if (receipt?.value) {
     amount.value = receipt.value.amount_cents / 100
-    message.value = !amount.value ? '本次未抽中余额' : receipt.value.paid ? '本场余额奖励已到账' : '奖励记录已生成，余额仍在处理中'
+    message.value = !amount.value ? '余烬尚未回应，下一缕光仍在星域深处。' : receipt.value.paid ? '本场余额奖励已到账' : '奖励记录已生成，余额仍在处理中'
     busy.value = false
     return
   }
@@ -62,6 +62,7 @@ onMounted(async () => {
       <p class="reward-message" aria-live="polite">{{ message }}</p>
       <div v-if="amount" class="reward-amount"><strong>+{{ formatValue(amount) }}</strong><span>余额</span></div>
       <div class="reward-actions">
+        <button v-if="canRetry" type="button" class="retry" :disabled="busy" @click="$emit('retry')">再唤醒一次</button>
         <button type="button" class="continue" @click="$emit('exit')">完成并退出</button>
         <button type="button" class="stay" :disabled="busy" @click="$emit('close')">留在星域</button>
       </div>
@@ -77,7 +78,7 @@ onMounted(async () => {
 .reward-sigil { display: block; color: #f2cb7d; font-size: 34px; text-shadow: 0 0 23px #ffc65b; }.reward-kicker { margin: 7px 0 10px; color: #bb9c6b; font-size: 9px; letter-spacing: .3em; }
 h2 { margin: 0; font: 600 27px/1.5 'Ember Ritual', 'Noto Serif SC', serif; letter-spacing: .12em; }.reward-message { min-height: 24px; margin: 9px 0 0; color: #cabda9; font-size: 13px; line-height: 1.7; }
 .reward-amount { display: grid; gap: 3px; margin: 21px 0 24px; color: #f4d18d; }.reward-amount strong { font: 500 42px/1.2 'Ember Ritual', 'Noto Serif SC', serif; text-shadow: 0 0 25px #da9f3e55; }.reward-amount span { color: #c6ae86; font-size: 12px; letter-spacing: .16em; }
-.reward-actions { display: flex; gap: 11px; }.reward-actions button { flex: 1; padding: 11px 6px; border-radius: 3px; cursor: pointer; font-size: 13px; letter-spacing: .06em; }.continue { color: #24190f; border: 1px solid #efcf91; background: linear-gradient(108deg, #e5c58b, #f0d9a8 49%, #d5b479); }.stay { color: #e2d1b5; border: 1px solid #bc986470; background: #211929; }.reward-actions button:disabled { opacity: .55; cursor: wait; }
+.reward-actions { display: flex; flex-wrap: wrap; gap: 11px; }.retry { width: 100%; color: #2a1b0d; border: 1px solid #efcf91; background: linear-gradient(108deg, #e8c27a, #c5934d); }.reward-actions button { flex: 1; padding: 11px 6px; border-radius: 3px; cursor: pointer; font-size: 13px; letter-spacing: .06em; }.continue { color: #24190f; border: 1px solid #efcf91; background: linear-gradient(108deg, #e5c58b, #f0d9a8 49%, #d5b479); }.stay { color: #e2d1b5; border: 1px solid #bc986470; background: #211929; }.reward-actions button:disabled { opacity: .55; cursor: wait; }
 @keyframes reveal { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .reward-backdrop { animation-duration: .01ms; } }
 </style>

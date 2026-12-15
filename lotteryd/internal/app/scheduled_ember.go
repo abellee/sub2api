@@ -36,8 +36,6 @@ func (ap *App) ScheduledEmber(ctx context.Context, id, uid int64, email string, 
 			return nil, err
 		}
 		switch {
-		case r.DrawCount > 0:
-			e.Eligible, e.Reason = false, "本场宝箱已开启"
 		case blocked:
 			e.Eligible, e.Reason = false, "不符合本场重复参与规则"
 		case !available:
@@ -49,11 +47,11 @@ func (ap *App) ScheduledEmber(ctx context.Context, id, uid int64, email string, 
 		if time.Now().Before(r.StartsAt) {
 			phase = "upcoming"
 		}
-		return &ActivityView{EmberBudget: c.Rewards.Budget, EmberVersion: r.EmberVersion, EntryCost: &r.NextEntryCost, ID: id, Name: r.Name, Description: r.Description, StartsAt: r.StartsAt, DrawsAt: r.EndsAt, Phase: phase, Eligible: e.Eligible, EligibleReason: e.Reason, Conditions: e.Results, ConditionMatch: a.ConditionMatch, ParticipantCount: r.ParticipantCount}, nil
+		return &ActivityView{EmberBudget: c.Rewards.Budget, EmberVersion: r.EmberVersion, EntryCost: &r.NextEntryCost, MaxSearchesPerUser: r.MaxSearchesPerUser, MaxWinsPerUser: r.MaxWinsPerUser, DrawCount: r.DrawCount, Wins: r.Wins, ID: id, Name: r.Name, Description: r.Description, StartsAt: r.StartsAt, DrawsAt: r.EndsAt, Phase: phase, Eligible: e.Eligible, EligibleReason: e.Reason, Conditions: e.Results, ConditionMatch: a.ConditionMatch, ParticipantCount: r.ParticipantCount}, nil
 	}
 	return nil, store.ErrNotJoinable
 }
-func (ap *App) OpenScheduledEmber(ctx context.Context, id, uid int64, email string, reg *time.Time, version string) (store.AirdropClaim, error) {
+func (ap *App) OpenScheduledEmber(ctx context.Context, id, uid int64, email string, reg *time.Time, version, attempt string) (store.AirdropClaim, error) {
 	var result store.AirdropClaim
 	if ap.Cfg.DisableSettlement || ap.Cfg.InternalToken == "" {
 		return result, ErrSettlementDisabled
@@ -69,7 +67,7 @@ func (ap *App) OpenScheduledEmber(ctx context.Context, id, uid int64, email stri
 	if err != nil {
 		return result, err
 	}
-	result, err = ap.Store.OpenEmber(ctx, uid, id, usage, version)
+	result, err = ap.Store.OpenEmber(ctx, uid, id, usage, version, attempt)
 	if err == nil && result.Won && !result.Paid {
 		result.Paid = ap.payEmber(ctx, lottery.Winner{ID: result.WinnerID, ActivityID: id, UserID: uid, Value: float64(result.AmountCents) / 100})
 	}
@@ -78,7 +76,7 @@ func (ap *App) OpenScheduledEmber(ctx context.Context, id, uid int64, email stri
 func (ap *App) payEmber(ctx context.Context, w lottery.Winner) bool {
 	err := ap.Sub2API.ApplyEmberPayout(ctx, ap.Cfg.InternalToken, w)
 	if err == nil {
-		err = ap.Store.MarkEmberPaid(ctx, w.UserID, w.ActivityID)
+		err = ap.Store.MarkEmberPaid(ctx, w.UserID, w.ActivityID, w.ID)
 	}
 	if err != nil {
 		slog.Warn("ember payout pending", "winner_id", w.ID, "err", err)

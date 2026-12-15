@@ -111,8 +111,9 @@ const currentAirdropRunSQL = `SELECT id,snapshot,starts_at,ends_at FROM airdrop_
 
 type AdminAirdrop struct {
 	lottery.AirdropConfig
-	StockSummary AirdropStockSummary `json:"stock_summary"`
-	Status       string              `json:"status"`
+	StockSummary     AirdropStockSummary `json:"stock_summary"`
+	ParticipantCount int64               `json:"participant_count"`
+	Status           string              `json:"status"`
 }
 
 // Stock resets for each scheduled run. Active runs use their saved prize snapshot,
@@ -122,9 +123,12 @@ func (s *Store) ListAdminAirdrops(ctx context.Context) ([]AdminAirdrop, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT c.id,r.snapshot,COALESCE(x.used,'{}'::jsonb),COALESCE(x.awarded,0),r.starts_at,r.ends_at,(SELECT count(*) FROM airdrop_claims WHERE run_id=r.id)
+	rows, err := s.db.QueryContext(ctx, `SELECT c.id,r.snapshot,COALESCE(x.used,'{}'::jsonb),COALESCE(x.awarded,0),r.starts_at,r.ends_at,stats.searches,stats.participants
 FROM airdrop_configs c
 LEFT JOIN LATERAL (`+currentAirdropRunSQL+`) r ON true
+LEFT JOIN LATERAL (
+ SELECT count(*) searches,count(DISTINCT user_id) participants FROM airdrop_claims WHERE run_id=r.id
+) stats ON true
 LEFT JOIN LATERAL (
  SELECT jsonb_object_agg(prize_index,wins) FILTER(WHERE prize_index IS NOT NULL) AS used,SUM(awarded) AS awarded
  FROM (SELECT result->>'prize_index' AS prize_index,COUNT(*) AS wins,SUM((result->>'quantity')::bigint) AS awarded
@@ -136,19 +140,20 @@ WHERE NOT c.deleted`)
 	}
 	defer rows.Close()
 	type stockState struct {
-		snapshot []byte
-		used     map[string]int64
-		awarded  int64
-		startsAt *time.Time
-		endsAt   *time.Time
-		searches int64
+		snapshot         []byte
+		used             map[string]int64
+		awarded          int64
+		startsAt         *time.Time
+		endsAt           *time.Time
+		searches         int64
+		participantCount int64
 	}
 	states := make(map[int64]stockState, len(configs))
 	for rows.Next() {
 		var id int64
 		var raw []byte
 		var state stockState
-		if err = rows.Scan(&id, &state.snapshot, &raw, &state.awarded, &state.startsAt, &state.endsAt, &state.searches); err != nil {
+		if err = rows.Scan(&id, &state.snapshot, &raw, &state.awarded, &state.startsAt, &state.endsAt, &state.searches, &state.participantCount); err != nil {
 			return nil, err
 		}
 		if err = json.Unmarshal(raw, &state.used); err != nil {
@@ -180,7 +185,7 @@ WHERE NOT c.deleted`)
 			}
 			summary.Total, summary.Remaining = &total, &remaining
 		}
-		out = append(out, AdminAirdrop{AirdropConfig: config, StockSummary: summary, Status: adminAirdropStatus(config, state.startsAt, state.endsAt, time.Now())})
+		out = append(out, AdminAirdrop{AirdropConfig: config, StockSummary: summary, ParticipantCount: state.participantCount, Status: adminAirdropStatus(config, state.startsAt, state.endsAt, time.Now())})
 	}
 	return out, nil
 }

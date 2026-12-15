@@ -18,7 +18,7 @@ const syncEmberRulesSQL = `UPDATE airdrop_runs r SET snapshot = r.snapshot || js
  'conditions',c.config->'conditions','condition_match',c.config->'condition_match',
  'auto_bonus_percent',c.config->'auto_bonus_percent','entry_cost',c.config->'entry_cost',
  'visibility',c.config->'visibility','audience',c.config->'audience','user_ids',c.config->'user_ids',
- 'max_participants',c.config->'max_participants','repeat_policy',c.config->'repeat_policy','repeat_group',c.config->'repeat_group')
+ 'max_participants',c.config->'max_participants','max_searches_per_user',c.config->'max_searches_per_user','max_wins_per_user',c.config->'max_wins_per_user','repeat_policy',c.config->'repeat_policy','repeat_group',c.config->'repeat_group')
  FROM airdrop_configs c WHERE c.id=r.config_id AND NOT c.deleted AND c.config->>'effect'='ember-echo'
  AND r.starts_at<=now() AND r.ends_at>now()`
 
@@ -305,7 +305,9 @@ func (s *Store) ActiveAirdrops(ctx context.Context, uid int64, includeUpcoming .
 		if r.Config.IsEmber() {
 			r.EmberVersion = emberVersion(r.Config)
 			r.NextEntryCost = r.Config.EntryCostFor(0)
-			if uid > 0 && r.DrawCount == 0 {
+			if limit := emberLimit(r.Config, r.DrawCount); limit != nil {
+				r.SearchBlockedReason = limit.Error()
+			} else if uid > 0 {
 				r.SearchBlockedReason, err = entryCostBlocked(ctx, s.db, uid, r.NextEntryCost, "开启")
 				if err != nil {
 					return nil, err
@@ -379,7 +381,7 @@ func (s *Store) claimAirdrop(ctx context.Context, uid, runID int64, usage *lotte
 	if err = c.Validate(); err != nil {
 		return result, err
 	}
-	if c.IsEmber() != (attemptID == emberAttempt) || !c.AllowsUser(uid) {
+	if c.IsEmber() != strings.HasPrefix(attemptID, "ember:") || !c.AllowsUser(uid) {
 		return result, ErrNotJoinable
 	}
 	var closed bool
@@ -415,15 +417,23 @@ func (s *Store) claimAirdrop(ctx context.Context, uid, runID int64, usage *lotte
 		return result, ErrActivityFull
 	}
 	if c.IsEmber() {
+		var draws, wins int
+		if err = tx.QueryRowContext(ctx, `SELECT count(*),count(*) FILTER (WHERE (result->>'won')::boolean) FROM airdrop_claims WHERE run_id=$1 AND user_id=$2`, runID, uid).Scan(&draws, &wins); err != nil {
+			return result, err
+		}
+		if err = emberLimit(c, draws); err != nil {
+			return result, err
+		}
 		cost := c.EntryCostFor(0)
-		// 旧页面或改价前的邀请不能授权新的扣费。重试已在读取回执时返回。
 		if cost.Kind != "none" && version != emberVersion(c) {
 			return result, ErrEmberChanged
 		}
-		if err = s.chargeEntry(ctx, tx, uid, runID, 1, cost, true); err != nil {
+		if err = s.chargeEntry(ctx, tx, uid, runID, draws+1, cost, true); err != nil {
 			return result, err
 		}
-		return drawEmber(ctx, tx, c, runID, uid, usage.Email, el.Weight)
+		result.DrawCount, result.Wins = draws+1, wins
+		result.MaxSearchesPerUser, result.MaxWinsPerUser, result.AttemptID = c.MaxSearchesPerUser, c.WinLimit(), attemptID
+		return drawEmber(ctx, tx, c, runID, uid, usage.Email, el.Weight, wins, result)
 	}
 	result.Wins, err = airdropUserWins(ctx, tx, uid, runID)
 	if err != nil {

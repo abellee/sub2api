@@ -88,7 +88,12 @@ func (s *Server) handleScheduledEmber(w http.ResponseWriter, r *http.Request, c 
 		}
 		ok(w, map[string]bool{"exited": true})
 	default:
-		receipt, err := s.App.OpenScheduledEmber(ctx, id, c.UserID, c.Email, c.RegisteredAt, r.URL.Query().Get("version"))
+		attempt := r.Header.Get("Idempotency-Key")
+		if attempt != "" && !validAirdropRequestID(attempt) {
+			fail(w, 400, 400, "开箱请求编号无效")
+			return
+		}
+		receipt, err := s.App.OpenScheduledEmber(ctx, id, c.UserID, c.Email, c.RegisteredAt, r.URL.Query().Get("version"), attempt)
 		if err == app.ErrSettlementDisabled {
 			fail(w, 403, 403, "当前环境未开放发奖")
 			return
@@ -97,6 +102,10 @@ func (s *Server) handleScheduledEmber(w http.ResponseWriter, r *http.Request, c 
 			mapStoreError(w, err)
 			return
 		}
-		ok(w, map[string]any{"amount_cents": receipt.AmountCents, "paid": receipt.Paid})
+		ok(w, map[string]any{
+			"amount_cents": receipt.AmountCents, "paid": receipt.Paid,
+			"draw_count": receipt.DrawCount, "wins": receipt.Wins,
+			"max_searches_per_user": receipt.MaxSearchesPerUser, "max_wins_per_user": receipt.MaxWinsPerUser,
+		})
 	}
 }

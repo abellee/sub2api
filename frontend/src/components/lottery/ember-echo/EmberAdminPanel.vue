@@ -11,12 +11,14 @@ import EmberRewardsEditor from './EmberRewardsEditor.vue'
 import { checkRewards, createPreviewPool, defaultRewards, type EmberRewards, type PreviewPool } from './rewards'
 import IdleTrialBalance from './IdleTrialBalance.vue'
 import CampaignFields from '../CampaignFields.vue'
+import EmberParticipants from './EmberParticipants.vue'
 
 const EmberEchoLayout = defineAsyncComponent(() => import('./EmberEchoLayout.vue'))
 const props = defineProps<{ client: LotteryClient }>()
 const auth = useAuthStore()
-type Draft = Omit<AirdropConfig, 'prizes'> & { rewards: EmberRewards; status?: string; stock_summary?: unknown }
+type Draft = Omit<AirdropConfig, 'prizes'> & { rewards: EmberRewards; participant_count?: number; status?: string; stock_summary?: unknown }
 const preview = shallowRef<{ draft: Draft; pool: PreviewPool } | null>(null)
+const participantsFor = ref<Draft | null>(null)
 const pools = new WeakMap<EmberRewards, PreviewPool>()
 const drafts = ref<Draft[]>([])
 const remote = ref<Draft[]>([])
@@ -30,7 +32,7 @@ const error = ref('')
 const key = `ember_echo_draft_${auth.user?.id ?? 'preview'}`
 const blank = (): Draft => ({
   id: 0, rewards: defaultRewards(), name: '余烬回响', description: '', enabled: false, effect: 'ember-echo',
-  max_participants: 0, max_wins_per_user: 1, entry_cost: { kind: 'none' },
+  max_participants: 0, max_wins_per_user: 1, max_searches_per_user: 0, entry_cost: { kind: 'none' },
   repeat_policy: 'unlimited', repeat_group: '', show_participant_count: false,
   condition_match: 'all', auto_bonus_percent: 0, conditions: [], blacklist: [],
   audience: 'all', user_ids: [], visibility: { mode: 'all', allowed_emails: [] },
@@ -72,8 +74,8 @@ try {
     const saved = JSON.parse(raw)
     const list = Array.isArray(saved) ? saved : [{ ...saved, id: 1 }]
     drafts.value = list.map(draft => {
-      for (const field of ['max_searches_per_user', 'allow_extra_search', 'extra_search_cost', 'entry_cost', 'reentry_cost']) delete draft[field]
-      return { ...blank(), ...draft, id: -Math.abs(draft.id), enabled: false, max_wins_per_user: 1, rewards: draft.rewards ?? defaultRewards() }
+      for (const field of ['allow_extra_search', 'extra_search_cost', 'reentry_cost']) delete draft[field]
+      return { ...blank(), ...draft, id: -Math.abs(draft.id), enabled: false, rewards: draft.rewards ?? defaultRewards() }
     })
   }
 } catch { error.value = '本地草稿读取失败' }
@@ -149,9 +151,9 @@ function remove(draft: Draft) {
       </div>
       <p class="text-sm text-gray-500">{{ draft.mode === 'daily' ? '每天' : draft.date }} {{ draft.start_time }}–{{ draft.end_time }} · {{ draft.timing === 'fixed' ? '定时开放' : `随机开启 · 停留 ${draft.stay_seconds} 秒` }} · 北京时间</p>
       <p class="text-sm text-gray-500">投放范围：{{ draft.audience === 'users' ? `指定 ${draft.user_ids?.length} 位用户` : '全部用户' }} · 参与人数上限：{{ draft.max_participants || '不限' }}</p>
-      <p class="text-sm text-gray-500">本期发放上限：${{ draft.rewards.budget.toFixed(2) }} · 参与消耗：{{ entryCostText(draft.entry_cost) }} · {{ draft.rewards.ranges.length }} 档奖励 · 中奖概率 {{ checkRewards(draft.rewards).chance }}%</p>
+      <p class="text-sm text-gray-500">本期发放上限：${{ draft.rewards.budget.toFixed(2) }} · 可抽 {{ draft.max_searches_per_user || '不限' }} 次 · 可中奖 {{ draft.max_wins_per_user || 1 }} 次 · 参与消耗：{{ entryCostText(draft.entry_cost) }} · {{ draft.rewards.ranges.length }} 档奖励 · 中奖概率 {{ checkRewards(draft.rewards).chance }}%</p>
       <div class="flex flex-wrap gap-2">
-        <button type="button" class="btn btn-secondary btn-sm" @click="showPreview(draft)">预览特效</button>
+        <button type="button" class="btn btn-secondary btn-sm" @click="showPreview(draft)">预览特效</button><button v-if="draft.id > 0" type="button" class="btn btn-secondary btn-sm" @click="participantsFor = draft">参与人数 {{ draft.participant_count || 0 }}</button>
         <button v-if="draft.id > 0" type="button" class="btn btn-primary btn-sm" :disabled="busy" @click="save({ ...draft, enabled: !draft.enabled })">{{ draft.enabled ? '停用' : '启用' }}</button>
         <button type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="edit(draft)">编辑</button>
         <button type="button" class="btn btn-secondary btn-sm text-red-600" @click="deleting = draft">删除</button>
@@ -160,7 +162,7 @@ function remove(draft: Draft) {
     <BaseDialog :show="open" :title="form.id ? '编辑余烬回响' : '新增余烬回响'" width="medium-wide"
       :close-on-escape="!preview" @close="open = false">
       <form id="ember-config" class="space-y-4" :inert="!!preview" @submit.prevent="canSave && save(form)">
-        <CampaignFields :model-value="form" label="余烬回响" :client="client" :searchable="false" :busy="busy" :items="items">
+        <CampaignFields :model-value="form" label="余烬回响" :client="client" :searchable="false" :show-limits="true" :busy="busy" :items="items">
           <p v-if="itemError" class="text-sm text-red-600">道具库加载失败。<button type="button" class="underline" @click="loadItems">重试</button></p>
           <EmberRewardsEditor v-model="form.rewards" :summary="rewardSummary" />
           <fieldset class="space-y-3 rounded-xl border border-gray-200 p-4 dark:border-dark-700">
@@ -179,6 +181,7 @@ function remove(draft: Draft) {
         <button type="submit" form="ember-config" class="btn btn-primary" :disabled="!canSave || busy">{{ busy ? '保存中…' : form.enabled ? '保存并启用' : '保存' }}</button>
       </template>
     </BaseDialog>
+    <BaseDialog :show="!!participantsFor" :title="`参与明细 · ${participantsFor?.name || ''}`" width="wide" :close-on-click-outside="true" @close="participantsFor = null"><EmberParticipants v-if="participantsFor" :key="participantsFor.id" :ember-id="participantsFor.id" :client="client" /></BaseDialog>
     <BaseDialog :show="!!deleting" title="删除余烬回响" width="narrow" @close="deleting = undefined">
       <p>确认删除「{{ deleting?.name }}」{{ deleting && deleting.id < 0 ? '的本地草稿' : '' }}？</p>
       <p v-if="error" role="alert" class="text-sm text-red-600">{{ error }}</p>

@@ -23,7 +23,7 @@ export interface AirdropConfig {
 }
 export interface AirdropStockSummary { total: number | null; remaining: number | null; awarded: number; searches?: number; prizes?: (AirdropPrize & { remaining_stock: number })[] }
 export interface AirdropPoolPrize extends Partial<Pick<ItemGrant, 'cover_asset' | 'description' | 'use_mode' | 'requires_event' | 'effect' | 'usage_scope'>> { item_id: number; name: string; quantity: number; total_quantity: number | null; remaining_quantity: number | null }
-export interface AdminAirdrop extends AirdropConfig { stock_summary?: AirdropStockSummary; status?: 'pending' | 'active' | 'ended' | 'disabled' | 'exhausted' }
+export interface AdminAirdrop extends AirdropConfig { participant_count?: number; stock_summary?: AirdropStockSummary; status?: 'pending' | 'active' | 'ended' | 'disabled' | 'exhausted' }
 export interface AirdropRun { wins?: number; max_wins_per_user?: number; prize_pool?: AirdropPoolPrize[]; max_searches_per_user?: number; allow_extra_search?: boolean; draw_count?: number; entry_count?: number; next_entry_cost?: AirdropEntryCost; search_blocked_reason?: string; id: number; name: string; description?: string; participant_count?: number; effect?: string; lid_image_asset?: string; starts_at: string; ends_at: string; entered_at?: string; minimized?: boolean }
 export interface AirdropState { airdrops: AirdropRun[]; server_time: string }
 export interface AirdropClaim { wins?: number; max_wins_per_user?: number; max_searches_per_user?: number; allow_extra_search?: boolean; draw_count?: number; next_entry_cost?: AirdropEntryCost; search_blocked_reason?: string; run_id: number; won: boolean; item_id?: number; item?: ItemGrant; name?: string; quantity?: number; grant_id?: number; attempt_id?: string }
@@ -35,6 +35,11 @@ export interface AirdropParticipant { user_id: number; email: string; notes: str
 export interface AirdropParticipantPage { items: AirdropParticipant[]; total: number; page: number; page_size: number }
 export function listAirdropParticipants(client: LotteryClient, id: number, page = 1) {
   return unwrap<AirdropParticipantPage>(client.http.get(`/v1/admin/airdrops/${id}/participants`, { params: { page } }))
+}
+export interface EmberParticipant { user_id: number; email: string; open_count: number; amount_cents: number; last_opened_at: string }
+export interface EmberParticipantPage { items: EmberParticipant[]; total: number; page: number; page_size: number }
+export function listEmberParticipants(client: LotteryClient, id: number, page = 1) {
+  return unwrap<EmberParticipantPage>(client.http.get(`/v1/admin/embers/${id}/participants`, { params: { page } }))
 }
 export function saveAirdrop(client: LotteryClient, value: AdminAirdrop) {
   const payload = { ...value }

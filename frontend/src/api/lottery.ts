@@ -85,6 +85,13 @@ export interface ActivityView {
   participant_count?: number
   show_participant_count?: boolean
   condition_match: ConditionMatch
+  ember_budget?: number
+  ember_version?: string
+  entry_cost?: { kind: 'none' | 'points' | 'item'; quantity?: number; item_id?: number; item_name?: string }
+  max_searches_per_user?: number
+  max_wins_per_user?: number
+  draw_count?: number
+  wins?: number
   phase: ActivityPhase
   conditions?: ConditionEvalResult[]
   eligible: boolean

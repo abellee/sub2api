@@ -164,8 +164,8 @@ func (c AirdropConfig) Validate() error {
 		return invalid
 	}
 	if c.IsEmber() {
-		if len(c.Prizes) != 0 || c.AllowExtraSearch || c.MaxSearchesPerUser != 0 || c.MaxWinsPerUser > 1 || ParticipationPoints(c.Conditions) > 0 || c.ExtraSearchCost != nil || c.ReentryCost != nil || c.DrawMode != "" {
-			return errors.New("余烬回响每人每期仅可开启一次")
+		if len(c.Prizes) != 0 || c.AllowExtraSearch || ParticipationPoints(c.Conditions) > 0 || c.ExtraSearchCost != nil || c.ReentryCost != nil || c.DrawMode != "" {
+			return errors.New("余烬回响的次数或参与消耗配置无效")
 		}
 		return c.Rewards.Validate()
 	}

@@ -271,6 +271,7 @@ func TestScheduledEmber(t *testing.T) {
 	require.Equal(t, 2, calls)
 	list, err = e.app.ActiveAirdrops(ctx, 2, "user2@test.com", nil)
 	require.NoError(t, err)
-	require.Empty(t, list)
+	require.Len(t, list, 1)
+	require.EqualValues(t, 1, list[0].DrawCount)
 	mustJSON(t, e.req(t, "DELETE", url, admin, nil))
 }

@@ -23,6 +23,7 @@ func (s *Server) registerAirdrops(mux *http.ServeMux) {
 	mux.Handle("GET /v1/admin/airdrops", s.requireAdmin(s.handleAdminAirdrops))
 	mux.Handle("GET /v1/admin/airdrops/{id}/grants", s.requireAdmin(s.handleItemGrantRecords))
 	mux.Handle("GET /v1/admin/airdrops/{id}/participants", s.requireAdmin(s.handleAirdropParticipants))
+	mux.Handle("GET /v1/admin/embers/{id}/participants", s.requireAdmin(s.handleEmberParticipants))
 	mux.Handle("POST /v1/admin/airdrops", s.requireAdmin(s.handleSaveAirdrop))
 	mux.Handle("PUT /v1/admin/airdrops/{id}", s.requireAdmin(s.handleSaveAirdrop))
 	mux.Handle("DELETE /v1/admin/airdrops/{id}", s.requireAdmin(s.handleDeleteAirdrop))

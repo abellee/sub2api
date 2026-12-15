@@ -21,6 +21,7 @@ provide(emberReceiptKey, receipt)
 provide(previewDrawKey, () => previewPool.value?.draw() ?? 0)
 const emit = defineEmits<{ exit: [] }>()
 const inScene = ref(false), ready = ref(false), failed = ref(false)
+const scene = ref<{ replay: () => void }>()
 const progress = ref(0), attempt = ref(0)
 useAirdropPageLock(ref(true))
 function retry() {
@@ -38,6 +39,15 @@ const exitDialog = ref<HTMLDialogElement>()
 const leaving = ref(false), exitError = ref(false)
 async function openScene() {
   if (ready.value && await enter()) inScene.value = true
+}
+const canRetry = computed(() => {
+  if (!inScene.value || pending.value || !seconds.value || !conditions.value.every(row => row.satisfied)) return false
+  const limit = receipt.value?.max_searches_per_user ?? activity.value?.max_searches_per_user ?? 0
+  const count = receipt.value?.draw_count ?? activity.value?.draw_count ?? 0
+  return !limit || count < limit
+})
+async function retryOpen() {
+  if (await enter()) scene.value?.replay()
 }
 function askExit() {
   exitError.value = false
@@ -101,9 +111,9 @@ onUnmounted(mute)
         <span>{{ upcoming ? '距开启' : '距结束' }}</span>
         <strong>{{ !activity && !previewPool ? '--:--:--' : formatAirdropCountdown(seconds) }}</strong>
       </div>
-      <EmberScene :key="attempt" :active="inScene" :audio="audio" :run-id="runId"
+      <EmberScene ref="scene" :key="attempt" :active="inScene" :can-retry="canRetry" :audio="audio" :run-id="runId"
         :class="{ visible: inScene }" @progress="progress = Math.max(progress, $event)"
-        @ready="ready = true" @error="failed = true" @exit="askExit" />
+        @ready="ready = true" @error="failed = true" @exit="askExit" @retry="retryOpen" />
       <Transition name="dissolve">
         <EmberEntry v-if="!inScene" :loaded="ready" :load-error="failed" :load-progress="progress"
           :budget="previewPool?.budget ?? activity?.ember_budget" :entry-cost="draft?.entry_cost ?? activity?.entry_cost" :preview="!!previewPool"
