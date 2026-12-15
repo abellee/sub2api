@@ -132,6 +132,8 @@ export function useEmberInvitation(props: { runId: string; client?: LotteryClien
         const query = ember_version ? `?version=${encodeURIComponent(ember_version)}` : ''
         const attempt = `ember-${crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`}`
         receipt.value = await unwrap<EmberReceipt>(props.client!.http.post(`${endpoint}/open${query}`, undefined, { headers: { 'Idempotency-Key': attempt } }))
+        // 回执给出下一次费用，本次扣费仍按提交前的费用刷新。
+        if (receipt.value.next_entry_cost) activity.value = { ...activity.value!, entry_cost: receipt.value.next_entry_cost }
         if (entry_cost?.kind === 'points') void refreshUserPoints(true)
         if (entry_cost?.kind === 'item') void refreshUserItems(true)
         if (receipt.value.paid) void auth.refreshUser().catch(e => console.error('余额刷新失败', e))

@@ -2,6 +2,7 @@ import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-u
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useEventBus } from '@vueuse/core'
 import type { LotteryClient } from '@/api/lotteryClient'
+import { refreshUserPoints } from '@/composables/useUserPoints'
 import EmberEchoLayout from '../EmberEchoLayout.vue'
 import { previewSeconds, type EmberDraft } from '../useEmberInvitation'
 
@@ -10,9 +11,11 @@ vi.mock('../scene', () => ({ mountCosmicRuins: (_canvas: unknown, _chest: unknow
   events.ready()
   opened = () => events.stageChanged('OPEN')
 } }))
+vi.mock('@/composables/useUserPoints', () => ({ refreshUserPoints: vi.fn() }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 2 } }) }))
 enableAutoUnmount(afterEach)
 beforeEach(() => {
+  vi.mocked(refreshUserPoints).mockClear()
   sessionStorage.clear()
   HTMLDialogElement.prototype.showModal = function () { this.open = true }
   HTMLDialogElement.prototype.close = function () { this.open = false }
@@ -126,8 +129,68 @@ it('入场邀请显示已开启次数、次数上限和继续开启消耗', asyn
   expect(layer.get('.usage-summary').text()).toContain('基础次数3 次')
   expect(layer.get('.usage-summary').text()).toContain('可继续2 次')
   expect(layer.get('.usage-summary').text()).toContain('可中奖1 / 2 次')
+  expect(layer.get('.enter-button').text()).toContain('消耗 10 积分')
   expect(layer.get('.eligibility').text()).toContain('参与消耗10 积分')
   expect(layer.get('.eligibility').text()).toContain('继续开启消耗：星钥 ×1（自动扣除）')
+})
+
+it('免费次数用完后，空箱显示下次积分消耗，付费再开后按新回执更新并刷新积分', async () => {
+  const { layer, post } = visit('-42', undefined, {
+    max_searches_per_user: 1, allow_extra_search: true, extra_searches_per_user: 2, entry_cost: { kind: 'none' },
+  })
+  await flushPromises()
+  expect(layer.get('.enter-button').text()).not.toContain('消耗')
+  post.mockResolvedValueOnce({ data: { code: 0, data: { amount_cents: 0, draw_count: 1, next_entry_cost: { kind: 'points', quantity: 15 } } } })
+  await layer.get('.enter-button').trigger('click')
+  await flushPromises()
+  opened()
+  await flushPromises()
+  expect(layer.get('.retry').text()).toContain('消耗 15 积分')
+  expect(refreshUserPoints).not.toHaveBeenCalled()
+  post.mockResolvedValueOnce({ data: { code: 0, data: { amount_cents: 25, draw_count: 2, next_entry_cost: { kind: 'none' } } } })
+  await layer.get('.retry').trigger('click')
+  await flushPromises()
+  opened()
+  await flushPromises()
+  expect(layer.get('.retry').text()).toBe('再唤醒一次')
+  expect(refreshUserPoints).toHaveBeenCalledTimes(1)
+  post.mockResolvedValueOnce({ data: { code: 0, data: { amount_cents: 0, draw_count: 3, next_entry_cost: { kind: 'none' } } } })
+  await layer.get('.retry').trigger('click')
+  await flushPromises()
+  opened()
+  await flushPromises()
+  expect(layer.find('.retry').exists()).toBe(false)
+  expect(refreshUserPoints).toHaveBeenCalledTimes(1)
+})
+
+it('中奖后积分不足时保留费用提示，禁止再次扣费', async () => {
+  const { layer, post } = visit('-42')
+  await flushPromises()
+  post.mockResolvedValueOnce({ data: { code: 0, data: {
+    amount_cents: 25, draw_count: 1, next_entry_cost: { kind: 'points', quantity: 20 }, search_blocked_reason: '积分不足，搜寻需要 20 积分',
+  } } })
+  await layer.get('.enter-button').trigger('click')
+  await flushPromises()
+  opened()
+  await flushPromises()
+  expect(layer.get('.retry').text()).toContain('消耗 20 积分')
+  expect(layer.get('.retry').attributes('disabled')).toBeDefined()
+  expect(layer.get('.retry-blocked').text()).toBe('积分不足，开启需要 20 积分')
+  expect(post).toHaveBeenCalledTimes(1)
+})
+
+it('预览按基础和额外次数切换按钮消耗，不提交真实开箱', async () => {
+  const { layer, post } = visit('preview-01', { timing: 'random', stay_seconds: 60, max_searches_per_user: 1,
+    entry_cost: { kind: 'points', quantity: 3 }, allow_extra_search: true, extra_searches_per_user: 1,
+    extra_search_cost: { kind: 'points', quantity: 8 } })
+  await flushPromises()
+  expect(layer.get('.enter-button').text()).toContain('消耗 3 积分')
+  await layer.get('.enter-button').trigger('click')
+  await flushPromises()
+  opened()
+  await flushPromises()
+  expect(layer.get('.retry').text()).toContain('消耗 8 积分')
+  expect(post).not.toHaveBeenCalled()
 })
 
 it('新场次开启时提交一次，动画播放后显示服务端回执', async () => {

@@ -5,7 +5,7 @@ import { mountCosmicRuins } from './scene'
 import type { sceneAudio } from './audio'
 import { chestSequence, type ChestOptions } from './chestSequence'
 
-const props = defineProps<{ active: boolean; runId: string; chestOptions?: ChestOptions; audio?: ReturnType<typeof sceneAudio>; canRetry?: boolean }>()
+const props = defineProps<{ active: boolean; runId: string; chestOptions?: ChestOptions; audio?: ReturnType<typeof sceneAudio>; canRetry?: boolean; retryCost?: string }>()
 const emit = defineEmits<{ progress: [number]; ready: []; error: []; exit: []; retry: [] }>()
 const revealed = ref(false)
 const stayed = ref(false)
@@ -64,7 +64,7 @@ onBeforeUnmount(() => {
 <template>
   <main class="cosmic-ruins" aria-label="暗紫宇宙遗迹场景">
     <canvas ref="canvas" tabindex="-1" aria-label="失落文明遗迹、星云与金色光束" />
-    <EmberRewardDialog v-if="revealed" :run-id="runId" :can-retry="canRetry" @retry="emit('retry')" @close="stay" @exit="emit('exit')" />
+    <EmberRewardDialog v-if="revealed" :run-id="runId" :can-retry="canRetry" :retry-cost="retryCost" @retry="emit('retry')" @close="stay" @exit="emit('exit')" />
     <button v-if="stayed" type="button" class="leave-realm" @click="emit('exit')">退出星域</button>
   </main>
 </template>

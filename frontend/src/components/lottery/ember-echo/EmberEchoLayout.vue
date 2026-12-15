@@ -9,7 +9,7 @@ import EmberScene from './EmberScene.vue'
 import { useAirdropPageLock } from '../airdrop/useAirdropPageLock'
 import { useAuthStore } from '@/stores/auth'
 import { sceneAudio } from './audio'
-import { createPreviewPool, defaultRewards, emberReceiptKey, previewDrawKey, type PreviewPool } from './rewards'
+import { createPreviewPool, defaultRewards, emberButtonCost, emberReceiptKey, previewDrawKey, type PreviewPool } from './rewards'
 
 const props = defineProps<{ runId: string; client?: LotteryClient; draft?: EmberDraft; title?: string; description?: string; pool?: PreviewPool }>()
 const { activity, receipt, simulated, check, error, pending, conditions, match, blocked, reward, seconds, upcoming, live, enter, leave } = useEmberInvitation(props)
@@ -18,7 +18,11 @@ const previewPool = computed(() => {
   return props.pool ?? createPreviewPool(defaultRewards())
 })
 provide(emberReceiptKey, receipt)
-provide(previewDrawKey, () => previewPool.value?.draw() ?? 0)
+const previewDraws = ref(0)
+provide(previewDrawKey, () => {
+  previewDraws.value++
+  return previewPool.value?.draw() ?? 0
+})
 const emit = defineEmits<{ exit: [] }>()
 const inScene = ref(false), ready = ref(false), failed = ref(false)
 const scene = ref<{ replay: () => void }>()
@@ -42,11 +46,18 @@ async function openScene() {
 }
 const canRetry = computed(() => {
   if (!inScene.value || pending.value || !seconds.value || !conditions.value.every(row => row.satisfied)) return false
-  const limit = receipt.value?.max_searches_per_user ?? activity.value?.max_searches_per_user ?? 0
-  const count = receipt.value?.draw_count ?? activity.value?.draw_count ?? 0
-  const extra = receipt.value?.extra_searches_per_user ?? activity.value?.extra_searches_per_user ?? 0
-  const allowExtra = receipt.value?.allow_extra_search ?? activity.value?.allow_extra_search
+  const rules = activity.value ?? props.draft
+  const limit = receipt.value?.max_searches_per_user ?? rules?.max_searches_per_user
+  const count = receipt.value?.draw_count ?? activity.value?.draw_count ?? previewDraws.value
+  const extra = receipt.value?.extra_searches_per_user ?? rules?.extra_searches_per_user ?? 0
+  const allowExtra = receipt.value?.allow_extra_search ?? rules?.allow_extra_search
   return !limit || count < limit + (allowExtra ? extra : 0)
+})
+const retryCost = computed(() => {
+  const draft = props.draft
+  if (!draft) return emberButtonCost(activity.value?.entry_cost)
+  const extra = draft.max_searches_per_user && previewDraws.value >= draft.max_searches_per_user
+  return emberButtonCost(extra ? draft.extra_search_cost : draft.entry_cost)
 })
 async function retryOpen() {
   if (await enter()) scene.value?.replay()
@@ -113,7 +124,7 @@ onUnmounted(mute)
         <span>{{ upcoming ? '距开启' : '距结束' }}</span>
         <strong>{{ !activity && !previewPool ? '--:--:--' : formatAirdropCountdown(seconds) }}</strong>
       </div>
-      <EmberScene ref="scene" :key="attempt" :active="inScene" :can-retry="canRetry" :audio="audio" :run-id="runId"
+      <EmberScene ref="scene" :key="attempt" :active="inScene" :can-retry="canRetry" :retry-cost="retryCost" :audio="audio" :run-id="runId"
         :class="{ visible: inScene }" @progress="progress = Math.max(progress, $event)"
         @ready="ready = true" @error="failed = true" @exit="askExit" @retry="retryOpen" />
       <Transition name="dissolve">

@@ -1,8 +1,17 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+import { emberButtonCost } from './rewards'
 import { entryCostText, type AirdropEntryCost } from '@/api/airdrop'
 import type { ConditionEvalResult, ConditionMatch } from '@/api/lottery'
 
-defineProps<{ simulated?: boolean; conditions: ConditionEvalResult[]; match: ConditionMatch; blocked: string; reward: boolean; joined?: boolean; pending: boolean; checkError: string; loaded: boolean; loadError: boolean; loadProgress: number; budget?: number; entryCost?: AirdropEntryCost; extraEntryCost?: AirdropEntryCost; preview?: boolean; title?: string; description?: string; drawCount?: number; maxSearches?: number; extraSearches?: number; allowExtraSearch?: boolean; wins?: number; maxWins?: number }>()
+const props = defineProps<{ simulated?: boolean; conditions: ConditionEvalResult[]; match: ConditionMatch; blocked: string; reward: boolean; joined?: boolean; pending: boolean; checkError: string; loaded: boolean; loadError: boolean; loadProgress: number; budget?: number; entryCost?: AirdropEntryCost; extraEntryCost?: AirdropEntryCost; preview?: boolean; title?: string; description?: string; drawCount?: number; maxSearches?: number; extraSearches?: number; allowExtraSearch?: boolean; wins?: number; maxWins?: number }>()
+const buttonCost = computed(() => props.loaded && !props.loadError && !props.reward ? emberButtonCost(props.entryCost) : '')
+const buttonLabel = computed(() => {
+  if (props.loadError) return '重新加载活动场景'
+  if (!props.loaded) return `场景载入 ${props.loadProgress}%`
+  if (props.reward) return '查看奖励'
+  return buttonCost.value ? `开启活动，${buttonCost.value}` : '开启活动'
+})
 defineEmits<{ enter: []; check: []; retry: []; exit: [] }>()
 </script>
 
@@ -58,8 +67,12 @@ defineEmits<{ enter: []; check: []; retry: []; exit: [] }>()
       </section>
       <div class="entry-actions">
         <button type="button" class="exit-button" :disabled="pending" @click="$emit('exit')">退出</button>
-        <button type="button" class="enter-button" :disabled="!loadError && (!loaded || !!blocked)" :aria-label="loadError ? '重新加载活动场景' : loaded ? reward ? '查看奖励' : '开启活动' : `场景载入 ${loadProgress}%`" @click="loadError ? $emit('retry') : $emit('enter')">
-          <span>{{ loadError ? '重新载入' : loaded ? reward ? '查看奖励' : '开启' : `星域载入 ${loadProgress}%` }}</span><b aria-hidden="true">{{ loaded ? '⟶' : '✧' }}</b>
+        <button type="button" class="enter-button" :disabled="!loadError && (!loaded || !!blocked)" :aria-label="buttonLabel" @click="loadError ? $emit('retry') : $emit('enter')">
+          <span>
+            {{ loadError ? '重新载入' : loaded ? reward ? '查看奖励' : '开启' : `星域载入 ${loadProgress}%` }}
+            <small v-if="buttonCost">{{ buttonCost }}</small>
+          </span>
+          <b aria-hidden="true">{{ loaded ? '⟶' : '✧' }}</b>
           <i class="button-progress" :style="{ transform: `scaleX(${loadProgress / 100})` }" aria-hidden="true"></i>
         </button>
       </div>
@@ -109,6 +122,7 @@ h1 { margin: 0; color: #f3e2c0; font-family: 'Ember Ritual', 'Noto Serif SC', 'S
 .enter-button { position: relative; overflow: hidden; display: flex; align-items: center; justify-content: center; gap: 22px; width: 100%; padding: 13px 8px; color: #21190f; border: 1px solid #efcf91; border-radius: 3px; background: linear-gradient(108deg, #e5c58b, #f0d9a8 49%, #d5b479); box-shadow: 0 5px 24px #daa95325; font-size: 14px; font-weight: 650; letter-spacing: .08em; cursor: pointer; transition: transform .2s, box-shadow .2s, filter .2s; }
 .button-progress { position: absolute; z-index: 0; inset: auto 0 0; height: 3px; transform-origin: left center; background: linear-gradient(90deg, #966c39, #fff0c3); box-shadow: 0 0 10px #efc475; transition: transform .18s ease; }
 .enter-button > span, .enter-button > b { position: relative; z-index: 1; }
+.enter-button small { display: block; margin-top: 3px; font-size: 12px; font-weight: 500; letter-spacing: .02em; overflow-wrap: anywhere; }
 .enter-button:disabled { color: #5b4930; border-color: #b89d73a0; background: linear-gradient(108deg, #a58655, #baa275 49%, #9a7d50); box-shadow: none; filter: saturate(.7); }
 .enter-button:disabled > span, .enter-button:disabled > b { opacity: .78; }
 .enter-button b { font-size: 17px; font-weight: 400; }
