@@ -31,7 +31,7 @@ function validUnits(value: number, scale: number) {
 
 export function checkRewards({ budget, ranges }: EmberRewards) {
   const total = ranges.reduce((sum, r) => sum + units(r.probability, 10000), 0)
-  const summary = { chance: total / 10000, empty: (1000000 - total) / 10000 }
+  const summary = { chance: total / 10000, empty: null as number | null }
   let error = ''
   if (!validUnits(budget, 100) || budget > 999999999) error = '本期发放上限须大于 0，最多保留两位小数。'
   else if (ranges.length > 100) error = '最多可设置 100 档奖励。'
@@ -41,18 +41,16 @@ export function checkRewards({ budget, ranges }: EmberRewards) {
   else if (ranges.some(r => r.max > budget)) error = '单次奖励不能超过本期发放上限。'
   else if (ranges.some((r, i) => ranges.slice(0, i).some(other => r.min <= other.max && r.max >= other.min))) error = '金额区间包含两端，不能重叠。'
   else if (ranges.some(r => !validUnits(r.probability, 10000))) error = '每档概率须大于 0，最多保留四位小数。'
-  else if (total > 1000000) error = '各档概率之和不能超过 100%。'
   return { ...summary, error }
 }
 
-// 同一期预览共用余额，预算不足时不把该档概率分配给其他档。
+// 同一期预览共用余额；概率按空投规则逐档独立判定，按顺序取首个命中的档位。
 export function createPreviewPool(rewards: EmberRewards, random = Math.random) {
   const cents = ref(units(rewards.budget, 100))
   function draw() {
-    let ticket = Math.floor(random() * 1000000)
+    const ticket = Math.floor(random() * 1000000)
     for (const range of rewards.ranges) {
-      ticket -= units(range.probability, 10000)
-      if (ticket >= 0) continue
+      if (ticket >= units(range.probability, 10000)) continue
       const min = units(range.min, 100)
       const max = Math.min(units(range.max, 100), cents.value)
       if (max < min) return 0

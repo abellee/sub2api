@@ -2,10 +2,10 @@
 import type { checkRewards, EmberRewards } from './rewards'
 
 const rewards = defineModel<EmberRewards>({ required: true })
-const props = defineProps<{ summary: ReturnType<typeof checkRewards> }>()
+defineProps<{ summary: ReturnType<typeof checkRewards> }>()
 function addRange() {
   const min = (Math.round(Math.max(0, ...rewards.value.ranges.map(r => r.max)) * 100) + 1) / 100
-  rewards.value.ranges.push({ min, max: min, probability: Math.max(0, props.summary.empty) })
+  rewards.value.ranges.push({ min, max: min, probability: 0.0001 })
 }
 </script>
 
@@ -32,10 +32,10 @@ function addRange() {
     </div>
     <div class="flex flex-wrap items-center justify-between gap-2">
       <button type="button" class="btn btn-sm btn-secondary" @click="addRange">添加区间</button>
-      <span class="text-sm tabular-nums" aria-live="polite">中奖 {{ summary.chance }}%<span v-if="summary.empty >= 0" class="ml-3 text-gray-500">空箱 {{ summary.empty }}%</span></span>
+      <span class="text-sm tabular-nums text-gray-500" aria-live="polite">各档概率独立判定，按顺序取首个命中档位</span>
     </div>
     <p v-if="summary.error" role="alert" class="text-sm text-red-600">{{ summary.error }}</p>
-    <p class="text-xs leading-5 text-gray-500 dark:text-gray-400">每次最多中一档，在区间内按分等概率抽取。最低和最高金额相同即为固定奖励，未分配的概率为空箱。</p>
+    <p class="text-xs leading-5 text-gray-500 dark:text-gray-400">每次最多中一档；各档概率独立判定，按配置顺序取首个命中档位；在区间内按分等概率抽取。最低和最高金额相同即为固定奖励。</p>
   </fieldset>
 </template>
 

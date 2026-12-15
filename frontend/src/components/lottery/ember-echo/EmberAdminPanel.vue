@@ -151,7 +151,7 @@ function remove(draft: Draft) {
       </div>
       <p class="text-sm text-gray-500">{{ draft.mode === 'daily' ? '每天' : draft.date }} {{ draft.start_time }}–{{ draft.end_time }} · {{ draft.timing === 'fixed' ? '定时开放' : `随机开启 · 停留 ${draft.stay_seconds} 秒` }} · 北京时间</p>
       <p class="text-sm text-gray-500">投放范围：{{ draft.audience === 'users' ? `指定 ${draft.user_ids?.length} 位用户` : '全部用户' }} · 参与人数上限：{{ draft.max_participants || '不限' }}</p>
-      <p class="text-sm text-gray-500">本期发放上限：${{ draft.rewards.budget.toFixed(2) }} · 可抽 {{ draft.max_searches_per_user || '不限' }} 次{{ draft.allow_extra_search ? ` · 额外 ${draft.extra_searches_per_user || 0} 次` : '' }} · 可中奖 {{ draft.max_wins_per_user || 1 }} 次 · 参与消耗：{{ entryCostText(draft.entry_cost) }} · {{ draft.rewards.ranges.length }} 档奖励 · 中奖概率 {{ checkRewards(draft.rewards).chance }}%</p>
+      <p class="text-sm text-gray-500">本期发放上限：${{ draft.rewards.budget.toFixed(2) }} · 可抽 {{ draft.max_searches_per_user || '不限' }} 次{{ draft.allow_extra_search ? ` · 额外 ${draft.extra_searches_per_user || 0} 次` : '' }} · 可中奖 {{ draft.max_wins_per_user || 1 }} 次 · 参与消耗：{{ entryCostText(draft.entry_cost) }} · {{ draft.rewards.ranges.length }} 档奖励 · 各档概率独立</p>
       <div class="flex flex-wrap gap-2">
         <button type="button" class="btn btn-secondary btn-sm" @click="showPreview(draft)">预览特效</button><button v-if="draft.id > 0" type="button" class="btn btn-secondary btn-sm" @click="participantsFor = draft">参与人数 {{ draft.participant_count || 0 }}</button>
         <button v-if="draft.id > 0" type="button" class="btn btn-primary btn-sm" :disabled="busy" @click="save({ ...draft, enabled: !draft.enabled })">{{ draft.enabled ? '停用' : '启用' }}</button>

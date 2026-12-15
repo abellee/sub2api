@@ -24,7 +24,6 @@ func (r *EmberRewards) Validate() error {
 	if r == nil || !validUnits(r.Budget, 100) || len(r.Ranges) == 0 || len(r.Ranges) > 100 {
 		return errors.New("请设置有效的发放上限和 1 至 100 档奖励")
 	}
-	var total int64
 	for i, v := range r.Ranges {
 		if !validUnits(v.Min, 100) || !validUnits(v.Max, 100) || v.Min > v.Max || v.Max > r.Budget || !validUnits(v.Probability, 10000) {
 			return errors.New("奖励区间、金额精度或概率无效")
@@ -34,24 +33,21 @@ func (r *EmberRewards) Validate() error {
 				return errors.New("奖励区间不能重叠")
 			}
 		}
-		total += units(v.Probability, 10000)
-	}
-	if total > 1000000 {
-		return errors.New("中奖概率之和超过 100%")
 	}
 	return nil
 }
 
-// 把加成分配给全部档位，中奖率达到 100% 后保留各档相对权重。
+// 与空投一致：每档都用同一个随机数独立比较概率，按配置顺序取首个命中的档位。
 func (r EmberRewards) Pick(roll, spent int64, weight float64) (int64, int64) {
-	var total int64
-	for _, v := range r.Ranges {
-		total += units(v.Probability, 10000)
+	if roll < 0 || roll >= 1000000 || weight <= 0 {
+		return 0, 0
 	}
-	ticket := int64(float64(roll) / math.Min(weight, 1000000/float64(total)))
 	for _, v := range r.Ranges {
-		ticket -= units(v.Probability, 10000)
-		if ticket < 0 {
+		probability := float64(units(v.Probability, 10000)) * weight
+		if probability > 1000000 {
+			probability = 1000000
+		}
+		if float64(roll) < probability {
 			return units(v.Min, 100), min(units(v.Max, 100), units(r.Budget, 100)-spent)
 		}
 	}

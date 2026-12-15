@@ -58,7 +58,7 @@ it('弹窗保存到服务端，支持单独启停、取消编辑和删除', asyn
   view.unmount()
 })
 
-it('编辑旧草稿时补充奖励配置，保存后仍可修改，概率超限时禁止预览和保存', async () => {
+it('编辑旧草稿时补充奖励配置，保存后仍可修改，各档概率独立判定', async () => {
   const key = 'ember_echo_draft_2'
   sessionStorage.setItem(key, JSON.stringify([{
     id: 5, name: '历史草稿', mode: 'daily', start_time: '10:00', end_time: '11:00', stay_seconds: 60
@@ -76,13 +76,12 @@ it('编辑旧草稿时补充奖励配置，保存后仍可修改，概率超限�
   await click('编辑')
   const save = view.get('[type=submit]')
   await view.get('[aria-label="第1档概率"]').setValue(80)
-  expect(save.attributes('disabled')).toBeDefined()
-  expect(view.get('[role=alert]').text()).toContain('超过 100%')
-  expect(view.findAll('form button').find(b => b.text() === '预览特效')!.attributes('disabled')).toBeDefined()
+  expect(save.attributes('disabled')).toBeUndefined()
+  expect(view.text()).toContain('各档概率独立判定')
+  expect(view.findAll('form button').find(b => b.text() === '预览特效')!.attributes('disabled')).toBeUndefined()
   await view.get('[aria-label="第1档概率"]').setValue(60)
-  expect(view.text()).toContain('空箱 10%')
   await click('添加区间')
-  expect(view.get<HTMLInputElement>('[aria-label="第4档概率"]').element.value).toBe('10')
+  expect(view.get<HTMLInputElement>('[aria-label="第4档概率"]').element.value).toBe('0.0001')
   await view.get('fieldset input').setValue(15)
   expect(save.attributes('disabled')).toBeUndefined()
   await view.get('form').trigger('submit')
