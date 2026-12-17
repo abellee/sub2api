@@ -13,7 +13,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestChannelMonitorV2SplitCachePostgres(t *testing.T) {
+func monitorPostgresDB(t *testing.T) *sql.DB {
+	t.Helper()
 	dsn := os.Getenv("OPS_SLA_TEST_DSN")
 	if dsn == "" {
 		t.Skip("set OPS_SLA_TEST_DSN to a disposable PostgreSQL database")
@@ -27,6 +28,12 @@ func TestChannelMonitorV2SplitCachePostgres(t *testing.T) {
 	_, err = db.ExecContext(ctx, "CREATE SCHEMA "+schema+"; SET search_path TO "+schema)
 	require.NoError(t, err)
 	t.Cleanup(func() { _, _ = db.ExecContext(ctx, "DROP SCHEMA "+schema+" CASCADE") })
+	return db
+}
+
+func TestChannelMonitorV2SplitCachePostgres(t *testing.T) {
+	db := monitorPostgresDB(t)
+	ctx := context.Background()
 	exec := func(query string, args ...any) {
 		t.Helper()
 		_, err := db.ExecContext(ctx, query, args...)
@@ -95,4 +102,50 @@ cache_read_tokens bigint DEFAULT 0, first_token_ms bigint, duration_ms bigint);`
 		require.InDelta(t, .1, *metric.SyncCacheRate, .000001)
 		require.InDelta(t, .75, *metric.StreamCacheRate, .000001)
 	}
+}
+
+func TestChannelMonitorV2ErrorWindowPostgres(t *testing.T) {
+	db := monitorPostgresDB(t)
+	body, err := migrations.FS.ReadFile("194_channel_monitor_v2.sql")
+	require.NoError(t, err)
+	_, err = db.Exec(string(body))
+	require.NoError(t, err)
+	_, err = db.Exec(`CREATE TABLE groups(id bigint PRIMARY KEY, platform text);
+        CREATE TABLE accounts(id bigint PRIMARY KEY, platform text);
+        INSERT INTO groups VALUES(2, 'composite');
+        INSERT INTO accounts VALUES(2, 'openai');
+        CREATE TABLE ops_error_logs (
+            id bigserial PRIMARY KEY, created_at timestamptz, request_id text, is_count_tokens boolean DEFAULT false,
+            group_id bigint DEFAULT 2, account_id bigint DEFAULT 2, user_id bigint DEFAULT 2,
+            platform text DEFAULT 'composite', requested_model text, model text DEFAULT 'm',
+            error_type text, error_owner text, status_code int, upstream_status_code int,
+            error_source text, error_message text, upstream_error_message text, upstream_error_detail text,
+            error_body text, upstream_errors jsonb);
+        INSERT INTO ops_error_logs(created_at, request_id, status_code, is_count_tokens, error_type, upstream_errors) VALUES
+        ('2026-01-01 09:59:59+00','old',500,false,NULL,NULL),
+        ('2026-01-01 10:00:00+00','old',200,false,NULL,NULL),
+        ('2026-01-01 09:59:59+00','retry',403,false,NULL,NULL),
+        ('2026-01-01 10:00:00+00','retry',500,false,NULL,NULL),
+        ('2026-01-01 10:00:05+00','retry',404,false,NULL,NULL),
+        ('2026-01-01 10:00:05+00','retry',429,false,NULL,'[{},{}]'),
+        ('2026-01-01 10:00:10+00','retry',401,true,NULL,NULL),
+        ('2026-01-01 10:00:00+00',NULL,401,false,NULL,NULL),
+        ('2026-01-01 10:00:01+00','',401,false,NULL,NULL),
+        ('2026-01-01 10:00:02+00','',401,false,NULL,NULL),
+        ('2026-01-01 10:00:59+00','policy',200,false,'cyber_policy',NULL),
+        ('2026-01-01 10:01:00+00','after',502,false,NULL,NULL)`)
+	require.NoError(t, err)
+	at := time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)
+	_, err = db.Exec(channelMonitorV2ErrorAggregationSQL, at, at.Add(time.Minute))
+	require.NoError(t, err)
+	var total, attempts, affected, personal int
+	err = db.QueryRow(`SELECT m.error_requests,m.upstream_attempt_count,m.upstream_affected_requests,u.error_requests
+        FROM channel_monitor_v2_metrics_1m m JOIN channel_monitor_v2_user_metrics_1m u USING(bucket_start,platform,group_id,model)
+        WHERE platform='openai' AND group_id=2 AND user_id=2 AND bucket_start=$1`, at).Scan(&total, &attempts, &affected, &personal)
+	require.NoError(t, err)
+	require.Equal(t, []int{5, 2, 1, 5}, []int{total, attempts, affected, personal})
+	var categories string
+	err = db.QueryRow(`SELECT string_agg(error_category || '=' || error_requests, ',' ORDER BY error_category) FROM channel_monitor_v2_error_metrics_1m`).Scan(&categories)
+	require.NoError(t, err)
+	require.Equal(t, "authentication=3,content_policy=1,rate_or_capacity=1", categories)
 }

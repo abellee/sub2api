@@ -3,12 +3,14 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/config"
 	middleware2 "github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
@@ -83,4 +85,39 @@ func TestAuthHandlerGetCurrentUserReturnsProfileCompatibilityFields(t *testing.T
 	require.True(t, ok)
 	require.Equal(t, "linuxdo", usernameSource["provider"])
 	require.Equal(t, "linuxdo", usernameSource["source"])
+}
+
+type currentUserCountingRepo struct {
+	*userHandlerRepoStub
+	reads int
+}
+
+func (r *currentUserCountingRepo) GetByID(ctx context.Context, id int64) (*service.User, error) {
+	r.reads++
+	return r.userHandlerRepoStub.GetByID(ctx, id)
+}
+
+func TestCurrentUserUsesOnlyThisRequestsJWTLookup(t *testing.T) {
+	cfg := &config.Config{}
+	cfg.JWT.Secret = "test-jwt-secret-32bytes-long!!!"
+	cfg.JWT.AccessTokenExpireMinutes = 60
+	now := time.Now()
+	user := &service.User{LastActiveAt: &now, ID: 2, Email: "me@example.com", Role: service.RoleUser, Status: service.StatusActive, TokenVersion: 1}
+	repo := &currentUserCountingRepo{userHandlerRepoStub: &userHandlerRepoStub{user: user}}
+	auth := service.NewAuthService(nil, repo, nil, nil, cfg, nil, nil, nil, nil, nil, nil, nil, nil)
+	users := service.NewUserService(repo, nil, nil, nil)
+	handler := &AuthHandler{userService: users}
+	r := gin.New()
+	r.GET("/api/v1/auth/me", gin.HandlerFunc(middleware2.NewJWTAuthMiddleware(auth, users, nil, nil)), handler.GetCurrentUser)
+	token, err := auth.GenerateToken(context.Background(), user)
+	require.NoError(t, err)
+	for i, code := range []int{http.StatusOK, http.StatusUnauthorized} {
+		req := httptest.NewRequest("GET", "/api/v1/auth/me", nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		require.Equal(t, code, rec.Code, rec.Body.String())
+		require.Equal(t, i+1, repo.reads)
+		user.TokenVersion++
+	}
 }

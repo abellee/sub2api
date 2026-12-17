@@ -282,7 +282,7 @@ func RegisterAuthRoutes(
 	// 面板全局按用户限流
 	authenticated.Use(panelRateLimiter.Global())
 	{
-		authenticated.GET("/auth/me", h.Auth.AffiliateIdentityContext(), h.Auth.GetCurrentUser)
+		authenticated.GET("/auth/me", h.Auth.CurrentUserAffiliateIdentity(), h.Auth.GetCurrentUser)
 		// 撤销所有会话（需要认证）
 		authenticated.POST("/auth/revoke-all-sessions", h.Auth.RevokeAllSessions)
 		authenticated.POST("/auth/oauth/bind-token", h.Auth.PrepareOAuthBindAccessTokenCookie)

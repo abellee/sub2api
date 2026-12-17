@@ -10,6 +10,15 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// Keep the user loaded by JWT validation in this request only.
+const currentJWTUserKey = "sub2api.currentJWTUser"
+
+func CurrentJWTUser(c *gin.Context) *service.User {
+	value, _ := c.Get(currentJWTUserKey)
+	user, _ := value.(*service.User)
+	return user
+}
+
 // NewJWTAuthMiddleware 创建 JWT 认证中间件
 func NewJWTAuthMiddleware(
 	authService *service.AuthService,
@@ -104,6 +113,9 @@ func jwtAuth(
 		c.Set(string(ContextKeyUserRole), user.Role)
 		c.Set(ContextKeyAuthEmail, user.Email)
 		c.Set(ContextKeySessionID, claims.SessionID)
+		if c.FullPath() == "/api/v1/auth/me" {
+			c.Set(currentJWTUserKey, user)
+		}
 		if activityToucher != nil {
 			activityToucher.TouchLastActiveForUser(c.Request.Context(), user)
 		}

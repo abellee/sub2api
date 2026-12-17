@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"net"
 	"net/http"
 	"strings"
 
@@ -33,6 +34,22 @@ func validAffiliateDevice(secret, value string) bool {
 		return false
 	}
 	return hmac.Equal([]byte(parts[1]), []byte(affiliateIdentityHash(secret, "cookie", parts[0])))
+}
+
+// Local services check bearer tokens without a browser cookie jar. Minting a
+// random device per check creates no reusable evidence and serializes all users.
+func (h *AuthHandler) CurrentUserAffiliateIdentity() gin.HandlerFunc {
+	record := h.AffiliateIdentityContext()
+	return func(c *gin.Context) {
+		binding := service.SessionBindingFromContext(c.Request.Context())
+		if binding != nil && net.ParseIP(binding.IP).IsLoopback() && net.ParseIP(c.RemoteIP()).IsLoopback() &&
+			c.GetHeader("Cookie") == "" && c.GetHeader("X-Affiliate-Fingerprint") == "" &&
+			c.GetHeader("Origin") == "" && c.GetHeader("Sec-Fetch-Mode") == "" {
+			c.Next()
+			return
+		}
+		record(c)
+	}
 }
 
 // Runs only on panel auth/profile endpoints; API keys never create device evidence.

@@ -13,7 +13,10 @@ import (
 	"github.com/lib/pq"
 )
 
-type channelMonitorV2Repository struct{ db *sql.DB }
+type channelMonitorV2Repository struct {
+	db      *sql.DB
+	buckets channelMonitorV2BucketCache
+}
 
 func NewChannelMonitorV2Repository(db *sql.DB) service.ChannelMonitorV2Repository {
 	return &channelMonitorV2Repository{db: db}
@@ -227,14 +230,11 @@ func (r *channelMonitorV2Repository) GetSnapshot(ctx context.Context, filter ser
 		return nil, err
 	}
 	effectiveFilter := channelMonitorV2CommonCoverageFilter(filter, *coverage)
-	facts, err := r.loadFacts(ctx, effectiveFilter, cfg, true)
+	data, err := r.loadBuckets(ctx, effectiveFilter, cfg, coverage.ComputedAt)
 	if err != nil {
 		return nil, err
 	}
-	histograms, err := r.loadHistograms(ctx, effectiveFilter, cfg, 0, true)
-	if err != nil {
-		return nil, err
-	}
+	facts, histograms := data.facts, data.histograms
 	byBucket := map[string]*metricAccumulator{}
 	total := newMetricAccumulator()
 	for _, fact := range facts {
@@ -375,14 +375,11 @@ func (r *channelMonitorV2Repository) GetMatrix(ctx context.Context, filter servi
 		return nil, err
 	}
 	effectiveFilter := channelMonitorV2CommonCoverageFilter(filter, *coverage)
-	facts, err := r.loadFacts(ctx, effectiveFilter, cfg, true)
+	data, err := r.loadBuckets(ctx, effectiveFilter, cfg, coverage.ComputedAt)
 	if err != nil {
 		return nil, err
 	}
-	histograms, err := r.loadHistograms(ctx, effectiveFilter, cfg, 0, true)
-	if err != nil {
-		return nil, err
-	}
+	facts, histograms := data.facts, data.histograms
 
 	seedGroupIDs := configuredChannelMonitorV2GroupIDs(filter, cfg)
 	// Empty config group list means all groups — load active groups so matrix seed

@@ -47,8 +47,8 @@
 
 ### Error dedup
 
-- Bound the `request_id IN candidate_ids` branch with  
-  `created_at >= $1 - INTERVAL '90 minutes' AND created_at < $2`.
+- Deduplicate eligible errors in the minute-aligned interval `[start, end)` by newest timestamp, then highest ID. An earlier error cannot win against one in the interval. A request with no eligible error in the interval contributes nothing.
+- Read error details and join group and account metadata after deduplication.
 
 ## Out of scope
 

@@ -67,3 +67,40 @@ func TestAffiliateIdentityHashSeparatesSignals(t *testing.T) {
 	require.NotEqual(t, affiliateIdentityHash("key", "ip", "same"), affiliateIdentityHash("key", "device", "same"))
 	require.False(t, validAffiliateDevice("key", strings.Repeat("a", 64)+".forged"))
 }
+
+func TestCurrentUserAffiliateIdentityLocalChecks(t *testing.T) {
+	cfg := &config.Config{}
+	cfg.JWT.Secret = "test-affiliate-secret"
+	handler := &AuthHandler{cfg: cfg}
+	for _, tc := range []struct {
+		name, remote, clientIP, header, value string
+		skip                                  bool
+	}{
+		{"local bearer", "127.0.0.1:1234", "127.0.0.1", "", "", true},
+		{"local ipv6", "[::1]:1234", "::1", "", "", true},
+		{"forwarded browser", "127.0.0.1:1234", "203.0.113.4", "", "", false},
+		{"external caller", "203.0.113.4:1234", "127.0.0.1", "", "", false},
+		{"fingerprint", "127.0.0.1:1234", "127.0.0.1", "X-Affiliate-Fingerprint", strings.Repeat("a", 64), false},
+		{"browser", "127.0.0.1:1234", "127.0.0.1", "Sec-Fetch-Mode", "cors", false},
+		{"cookie", "127.0.0.1:1234", "127.0.0.1", "Cookie", "session=browser", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			router := gin.New()
+			router.GET("/auth/me", handler.CurrentUserAffiliateIdentity(), func(c *gin.Context) {
+				id := service.AffiliateIdentityFromContext(c.Request.Context())
+				require.Equal(t, tc.skip, id == nil)
+				c.Status(http.StatusNoContent)
+			})
+			req := httptest.NewRequest("GET", "/auth/me", nil)
+			req.RemoteAddr = tc.remote
+			if tc.header != "" {
+				req.Header.Set(tc.header, tc.value)
+			}
+			req = req.WithContext(service.WithSessionBinding(req.Context(), &service.SessionBinding{IP: tc.clientIP}))
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+			require.Equal(t, http.StatusNoContent, rec.Code)
+			require.Equal(t, tc.skip, len(rec.Result().Cookies()) == 0)
+		})
+	}
+}
