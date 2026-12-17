@@ -210,7 +210,19 @@ func (h *MCPOAuthHandler) Token(c *gin.Context) {
 		RedirectURI: form.Get("redirect_uri"), CodeVerifier: form.Get("code_verifier"),
 		RefreshToken: form.Get("refresh_token"), Resource: form.Get("resource"), Scope: form.Get("scope"),
 	}
-	resource, err := h.oauthRequestResource(c.Request.Context(), input.Resource)
+	var resource string
+	var err error
+	if input.GrantType == "refresh_token" {
+		resource, err = h.oauthBaseURL()
+		if err == nil && (input.Resource == resource+"/media" || (input.Resource == "" && h.managementDisabled())) {
+			// Keep existing creative grants usable for task queries while generation is disabled.
+			resource += "/media"
+		} else if err == nil && h.managementDisabled() {
+			err = errors.New("Management MCP is disabled")
+		}
+	} else {
+		resource, err = h.oauthRequestResource(c.Request.Context(), input.Resource)
+	}
 	if err != nil {
 		mcpOAuthErrorResponse(c, http.StatusServiceUnavailable, "server_error", err.Error())
 		return
