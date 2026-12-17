@@ -22,7 +22,7 @@ export default {
   groupPlaceholder: '[non-default group]',
   preferredModel: 'Preferred model',
   autoModel: 'Automatic',
-  preferredHint: 'A named model takes priority. Otherwise use the preferred model when it supports the operation and resolution, or another available model in this group.',
+  preferredHint: 'A model named in your prompt takes priority. Otherwise, we use your preferred model if it supports the request, or another available model in this group.',
   modelServerPending: 'Update the server before saving preferred models.',
   copyExample: 'Copy prompt',
   groupBackups: 'Backup groups (optional)',

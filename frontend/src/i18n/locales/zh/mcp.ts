@@ -22,7 +22,7 @@ export default {
   groupPlaceholder: '[非默认分组名]',
   preferredModel: '主力模型',
   autoModel: '自动选择',
-  preferredHint: '点名模型时按提示词执行。未点名时优先使用主力模型，若不支持当前操作或分辨率，则在组内自动选择。',
+  preferredHint: '提示词指定的模型优先。未指定时，优先使用主力模型，无法满足本次请求时在组内自动选择。',
   modelServerPending: '当前服务器还不支持保存主力模型，请等服务更新后再保存。',
   copyExample: '复制提示词',
   groupBackups: '备用分组（可选）',

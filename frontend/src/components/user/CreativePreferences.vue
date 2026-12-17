@@ -84,7 +84,6 @@ function moveBackup(i: number, offset: number) {
   const list = draft.value!.backup_ids
   list.splice(i + offset, 0, ...list.splice(i, 1))
 }
-const selected = computed(() => draft.value && option(draft.value))
 const duplicate = computed(() => prefs.value?.entries.some(f => f !== original.value && f.alias.toLowerCase() === draft.value?.alias.trim().toLowerCase()))
 function publish() {
   if (!prefs.value) return
@@ -97,11 +96,10 @@ function changeGroup(value: SelectOption['value']) {
   removeBackup(f.id)
   f.preferred_model = ''
 }
-const specifications = computed(() => {
-  const caps = selected.value?.capabilities.filter(c => !draft.value?.preferred_model || c.model === draft.value.preferred_model) ?? []
-  return [...new Set(caps.map(c => c.kind))].map(kind => ({
-    kind, specs: [...new Set(caps.filter(c => c.kind === kind).map(c => c.spec))]
-  }))
+const canApply = computed(() => {
+  const f = draft.value
+  return !!f?.alias.trim() && !duplicate.value &&
+    !!option(f)?.capabilities.some(c => !f.preferred_model || c.model === f.preferred_model)
 })
 watch(prefs, () => { saved.value = false }, { deep: true, flush: 'sync' })
 async function load() {
@@ -136,7 +134,7 @@ function makeDefault(f: Favorite) {
 }
 function apply() {
   const f = draft.value
-  if (!prefs.value || !f || !selected.value || !f.alias.trim() || duplicate.value) return
+  if (!prefs.value || !f || !canApply.value) return
   f.alias = f.alias.trim()
   f.description = f.description.trim()
   if (f.default) entries(f.type).forEach(row => { row.default = false })
@@ -270,9 +268,6 @@ async function save() {
           <label for="personal-model">{{ t('mcp.preferredModel') }}</label>
           <Select id="personal-model" v-model="draft.preferred_model" :options="modelOptions(draft, draft.id, draft.preferred_model)" :aria-label="t('mcp.preferredModel')"
             dropdown-class="creative-dropdown" data-testid="preferred-model" />
-          <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs">
-            <span v-for="row in specifications" :key="row.kind" class="spec-label">{{ t('mcp.' + row.kind) }} · {{ row.specs.join(' / ') }}</span>
-          </div>
           <p class="text-xs leading-5 text-gray-500 dark:text-gray-400">{{ t('mcp.preferredHint') }}</p>
           <p v-if="draft.preferred_model && !supportsPreferredModel" class="text-xs text-amber-600">{{ t('mcp.modelServerPending') }}</p>
         </div>
@@ -310,7 +305,7 @@ async function save() {
           <Toggle id="personal-default" v-model="draft.default" />
         </div>
       </form>
-      <template #footer><div class="key-dialog-actions"><button class="key-dialog-button key-dialog-cancel" @click="close">{{ t('common.cancel') }}</button><button class="key-dialog-button key-dialog-primary" form="personal-mcp" :disabled="!selected || !draft?.alias.trim() || duplicate || !specifications.length" type="submit">{{ t('common.confirm') }}</button></div></template>
+      <template #footer><div class="key-dialog-actions"><button class="key-dialog-button key-dialog-cancel" @click="close">{{ t('common.cancel') }}</button><button class="key-dialog-button key-dialog-primary" form="personal-mcp" :disabled="!canApply" type="submit">{{ t('common.confirm') }}</button></div></template>
     </BaseDialog>
     <BaseDialog :show="!!removing" :title="t('mcp.removeGroupTitle')" width="narrow" @close="removing=undefined">
       <div class="key-dialog key-confirm"><span class="key-confirm-symbol"><Icon name="trash" size="md"/></span><p class="key-confirm-message">{{ t('mcp.removeGroupConfirm',{name:removing?.alias}) }}</p></div>
@@ -349,7 +344,6 @@ async function save() {
 #personal-default[aria-checked="true"] { background: var(--tf-console-action-gradient); }
 #personal-default[aria-checked="false"] { background: var(--key-form-line); }
 .backup-row + .backup-row { border-top: 1px solid var(--key-form-line); }
-.spec-label { color: var(--tf-console-active-ink); }
 
 .mode-switch {
   @apply grid w-full grid-cols-2 gap-1 rounded-xl p-1 text-xs font-medium sm:w-auto;
