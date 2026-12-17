@@ -111,9 +111,11 @@ type MCPOAuthGrant struct {
 	UserID       int64      `json:"-"`
 	TokenVersion int64      `json:"-"`
 	Resource     string     `json:"-"`
+	Creative     bool       `json:"creative,omitempty"`
 }
 
 type MCPPrincipal struct {
+	Owner       *User `json:"-"`
 	GrantID     string
 	UserID      int64
 	Role        string
@@ -526,6 +528,10 @@ func (s *MCPOAuthService) Token(ctx context.Context, input MCPOAuthTokenInput, r
 	if err != nil {
 		return nil, err
 	}
+	// Refresh may omit the resource, but can never move a grant to another resource.
+	if input.GrantType == "refresh_token" && input.Resource == "" && resource != "" && grant.Resource == resource+"/media" {
+		resource = grant.Resource
+	}
 	if grant.ClientID != input.ClientID || resource == "" || grant.Resource != resource || (input.Resource != "" && input.Resource != grant.Resource) {
 		return nil, mcpOAuthError("invalid_grant", "Token is not bound to this client and resource")
 	}
@@ -644,7 +650,7 @@ func (s *MCPOAuthService) Authenticate(ctx context.Context, raw string) (*MCPPri
 			return nil, err
 		}
 	}
-	return &MCPPrincipal{GrantID: grant.ID, UserID: user.ID, Role: user.Role, Scope: grant.Scope,
+	return &MCPPrincipal{Owner: user, GrantID: grant.ID, UserID: user.ID, Role: user.Role, Scope: grant.Scope,
 		ReadOnly: grant.ReadOnly, Concurrency: user.Concurrency, Email: user.Email, Resource: grant.Resource}, nil
 }
 
@@ -659,6 +665,7 @@ func (s *MCPOAuthService) ListGrants(ctx context.Context, userID int64) ([]*MCPO
 	}
 	for _, grant := range grants {
 		grant.Invalidated = mcpGrantInvalidated(grant, user)
+		grant.Creative = strings.HasSuffix(grant.Resource, "/mcp/media")
 	}
 	return grants, nil
 }

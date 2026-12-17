@@ -9,7 +9,7 @@ vi.mock('vue-router', () => ({ useRoute: () => ({ path: '/dashboard' }), useRout
 vi.mock('pinia', async (importOriginal) => ({ ...await importOriginal<typeof import('pinia')>(), storeToRefs: (store: unknown) => store }))
 vi.mock('@/stores/payment', () => ({ usePaymentStore: () => ({ methodLimits: {}, fetchMethodLimits: vi.fn().mockResolvedValue(undefined) }) }))
 vi.mock('@/stores', () => ({
-  useAppStore: () => ({ siteName: 'TokenFree', siteVersion: '0.2.19', currentVersion: '0.2.19', buildType: 'release', hasUpdate: false, versionLoading: false, fetchVersion: versionMocks.fetchVersion, publicSettingsLoaded: true, sidebarCollapsed: false, sidebarScrollTop: 0, cachedPublicSettings: {}, setMobileOpen: vi.fn(), showInfo: versionMocks.showInfo }),
+  useAppStore: () => ({ siteName: 'TokenFree', siteVersion: '0.2.19', currentVersion: '0.2.19', buildType: 'release', hasUpdate: false, versionLoading: false, fetchVersion: versionMocks.fetchVersion, publicSettingsLoaded: true, sidebarCollapsed: false, sidebarScrollTop: 0, cachedPublicSettings: { mcp_enabled: false }, setMobileOpen: vi.fn(), showInfo: versionMocks.showInfo }),
   useAuthStore: () => ({ isAdmin: versionMocks.isAdmin }),
   useAdminSettingsStore: () => ({ fetch: vi.fn(), customMenuItems: [] }), useOnboardingStore: () => ({ isCurrentStep: () => false }),
   useRemoteWidgetsStore: () => ({ sideVisible: ref(false), sideHasIcon: ref(false) })
@@ -35,6 +35,7 @@ describe('StudioSidebar', () => {
         wrappers.push(wrapper)
         await flushPromises()
         const profile = wrapper.get('.sidebar-nav a[href="/profile"]')
+        expect(wrapper.findAll('.sidebar-nav a[href="/settings/mcp"]')).toHaveLength(1)
         const team = wrapper.findAll('.sidebar-nav button').find(button => button.text() === 'nav.teamManagement')!
         expect(profile.element.nextElementSibling).toBe(team.element)
         await team.trigger('click')

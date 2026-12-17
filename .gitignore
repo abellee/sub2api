@@ -140,6 +140,7 @@ docs/*
 !docs/admin-api-keys.md
 !docs/qqbot-group-binding.md
 !docs/mcp.md
+!docs/creative-mcp.md
 !docs/PAYMENT.md
 !docs/PAYMENT_CN.md
 !docs/ADMIN_PAYMENT_INTEGRATION_API.md

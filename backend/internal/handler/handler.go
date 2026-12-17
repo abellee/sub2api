@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"database/sql"
 	"github.com/Wei-Shaw/sub2api/internal/handler/admin"
 	"github.com/Wei-Shaw/sub2api/internal/mediahub"
 	"github.com/Wei-Shaw/sub2api/internal/securityaudit"
@@ -57,6 +58,7 @@ type Handlers struct {
 	InflationMonitor *InflationMonitorHandler
 	MediaHub         *MediaHubController
 	MediaLinks       *mediahub.ResultLinkStore
+	CreativeDB       *sql.DB
 	Auth             *AuthHandler
 	User             *UserHandler
 	MCPOAuth         *MCPOAuthHandler

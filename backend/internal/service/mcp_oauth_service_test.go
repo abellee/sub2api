@@ -706,3 +706,47 @@ func TestRevokeAllUserTokensAlsoRevokesMCPGrants(t *testing.T) {
 	revoker.err = errors.New("database unavailable")
 	require.ErrorIs(t, auth.RevokeAllUserTokens(context.Background(), 7), revoker.err)
 }
+
+func TestCreativeOAuthGrantRemainsBoundToMedia(t *testing.T) {
+	f := newMCPOAuthFixture(t)
+	f.u.user.ID = 2
+	ctx := context.Background()
+	media := mcpTestResource + "/media"
+	f.authorize.Resource = media
+	readOnly := false
+	redirect, err := f.s.Decide(ctx, 2, MCPOAuthConsentInput{Authorization: f.authorize, Approved: true, Scope: MCPScopeUser, ReadOnly: &readOnly}, media)
+	require.NoError(t, err)
+	u, err := url.Parse(redirect)
+	require.NoError(t, err)
+	in := MCPOAuthTokenInput{GrantType: "authorization_code", ClientID: f.client.ClientID, Code: u.Query().Get("code"), RedirectURI: f.authorize.RedirectURI, CodeVerifier: f.verifier, Resource: media}
+	first, err := f.s.Token(ctx, in, media)
+	require.NoError(t, err)
+	refresh := MCPOAuthTokenInput{GrantType: "refresh_token", ClientID: f.client.ClientID, RefreshToken: first.RefreshToken, Resource: mcpTestResource}
+	_, err = f.s.Token(ctx, refresh, mcpTestResource)
+	requireMCPOAuthError(t, err, "invalid_grant")
+	refresh.Resource = ""
+	second, err := f.s.Token(ctx, refresh, mcpTestResource)
+	require.NoError(t, err)
+	p, err := f.s.Authenticate(ctx, second.AccessToken)
+	require.NoError(t, err)
+	require.Equal(t, media, p.Resource)
+	require.Equal(t, int64(2), p.Owner.ID)
+	grants, err := f.s.ListGrants(ctx, 2)
+	require.NoError(t, err)
+	require.Len(t, grants, 1)
+	require.True(t, grants[0].Creative)
+	body, err := json.Marshal(grants)
+	require.NoError(t, err)
+	require.NotContains(t, string(body), media)
+}
+
+func TestCreativeKeyOnlyInProcess(t *testing.T) {
+	key := &APIKey{Key: CreativeKeyPrefix + "2:4"}
+	s := new(APIKeyService)
+	ctx := context.Background()
+	_, err := s.GetByKey(ctx, key.Key)
+	require.ErrorIs(t, err, ErrAPIKeyNotFound)
+	got, err := s.GetByKey(WithCreativeIdentity(ctx, key), key.Key)
+	require.NoError(t, err)
+	require.Same(t, key, got)
+}

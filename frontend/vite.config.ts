@@ -316,6 +316,7 @@ export default defineConfig(({ mode }) => {
   // 加载环境变量
   const env = loadEnv(mode, process.cwd(), '')
   const backendUrl = env.VITE_DEV_PROXY_TARGET || 'http://localhost:8080'
+  const backendOrigin = new URL(backendUrl).origin
   const pushNotifierUrl = env.VITE_PUSH_PROXY_TARGET || 'http://127.0.0.1:8091'
   const devPort = Number(env.VITE_DEV_PORT || 3000)
   const appCatalogDirect = (process.env.VITE_APP_CATALOG_DIRECT || env.VITE_APP_CATALOG_DIRECT || '').trim()
@@ -433,7 +434,9 @@ export default defineConfig(({ mode }) => {
         },
         '/api': {
           target: backendUrl,
-          changeOrigin: true
+          changeOrigin: true,
+          // Production validates auth request origins as well as the Host header.
+          headers: { Origin: backendOrigin, Referer: `${backendOrigin}/` }
         },
         '/v1': {
           target: backendUrl,

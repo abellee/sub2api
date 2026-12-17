@@ -248,7 +248,7 @@ import { useMenuStatus } from '@/composables/useMenuStatus'
 import PaymentChannelLogos from '@/components/payment/PaymentChannelLogos.vue'
 import UserNavSections from '@/components/layout/UserNavSections.vue'
 import { useUserMenuStore } from '@/stores/userMenu'
-import { groupUserMenu } from '@/utils/userMenu'
+import { groupUserMenu, isMcpMenuPreview } from '@/utils/userMenu'
 
 interface NavItem {
   path: string
@@ -744,6 +744,8 @@ const purchaseNavLabel = computed(() => {
   }
 })
 const flagAffiliate = makeSidebarFlag(FeatureFlags.affiliate)
+const mcpEnabled = makeSidebarFlag(FeatureFlags.mcp)
+const flagMCP = () => mcpEnabled() || isMcpMenuPreview(appStore.cachedPublicSettings?.mcp_enabled)
 const flagRiskControl = makeSidebarFlag(FeatureFlags.riskControl)
 const flagPluginManagement = makeSidebarFlag(FeatureFlags.pluginManagement)
 const flagOpsMonitoring = () => adminSettingsStore.opsMonitoringEnabled
@@ -788,6 +790,7 @@ function buildSelfNavItems(withDashboard: boolean): NavItem[] {
     { path: '/profile', label: t('nav.profile'), icon: UserIcon },
     { path: '/model-plaza', label: t('nav.modelPlaza'), icon: ChannelIcon },
     { path: '/media-library', label: t('nav.mediaLibrary'), icon: MediaLibraryIcon },
+    { path: '/settings/mcp', label: t('mcp.title'), icon: MCPIcon, featureFlag: flagMCP },
     { path: '/docs/creative', label: t('nav.creativeDocs'), icon: CreativeDocsIcon },
     { path: '/redeem', label: t('nav.redeem'), icon: GiftIcon, hideInSimpleMode: true },
     ...customMenuItemsForUser.value.map((item): NavItem => ({
@@ -818,6 +821,7 @@ const personalNavSections = computed(() => groupUserMenu(personalNavItems.value,
 
 // Custom menu items filtered by visibility
 const MediaLibraryIcon = { render: () => h(Icon, { name: 'grid', size: 'md' }) }
+const MCPIcon = { render: () => h(Icon, { name: 'mcp' }) }
 const CreativeDocsIcon = { render: () => h(Icon, { name: 'book', size: 'md' }) }
 
 const customMenuItemsForUser = computed(() => {
@@ -931,6 +935,9 @@ const adminNavItems = computed((): NavItem[] => {
   if (authStore.isSimpleMode) {
     const filtered = visible.filter(item => !item.hideInSimpleMode)
     filtered.push({ path: '/keys', label: t('nav.apiKeys'), icon: KeyIcon })
+    if (flagMCP() && !userMenuStore.config.hidden_items?.includes('/settings/mcp')) {
+      filtered.push({ path: '/settings/mcp', label: t('mcp.title'), icon: MCPIcon })
+    }
     filtered.push({ path: '/admin/settings', label: t('nav.settings'), icon: CogIcon })
     for (const cm of customMenuItemsForAdmin.value) {
       filtered.push({ path: `/custom/${cm.id}`, label: cm.label, icon: null, iconSvg: cm.icon_svg })

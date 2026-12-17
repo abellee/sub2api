@@ -19,6 +19,7 @@ import (
 )
 
 type MCPOAuthHandler struct {
+	creative *Creative
 	oauth    *service.MCPOAuthService
 	totp     *service.TotpService
 	users    *service.UserService
@@ -36,6 +37,17 @@ func (h *MCPOAuthHandler) Service() *service.MCPOAuthService { return h.oauth }
 // forwarded headers. MCP stays disabled until MCP_PUBLIC_URL is set explicitly,
 // so upgrading never exposes client registration or management tools.
 func (h *MCPOAuthHandler) ResourceURL(_ context.Context) (string, error) {
+	if h.managementDisabled() {
+		return "", errors.New("Management MCP is disabled")
+	}
+	return h.oauthBaseURL()
+}
+
+func (h *MCPOAuthHandler) managementDisabled() bool {
+	return h.cfg != nil && h.cfg.MCP.ManagementDisabled
+}
+
+func (h *MCPOAuthHandler) oauthBaseURL() (string, error) {
 	if h.cfg == nil || !h.cfg.MCP.Enabled() {
 		return "", errors.New("MCP is disabled; set MCP_PUBLIC_URL to enable it")
 	}
@@ -44,6 +56,24 @@ func (h *MCPOAuthHandler) ResourceURL(_ context.Context) (string, error) {
 		return "", errors.New("MCP public URL is not configured correctly")
 	}
 	return configured.PublicURL, nil
+}
+
+func (h *MCPOAuthHandler) oauthRequestResource(ctx context.Context, requested string) (string, error) {
+	base, err := h.oauthBaseURL()
+	if err != nil {
+		return "", err
+	}
+	media := requested == base+"/media" || (h.managementDisabled() && h.creative != nil && h.creative.enabled(ctx))
+	if media {
+		if h.creative == nil || !h.creative.enabled(ctx) {
+			return "", errors.New("Creative MCP is not enabled")
+		}
+		return base + "/media", nil
+	}
+	if h.managementDisabled() {
+		return "", errors.New("Management MCP is disabled")
+	}
+	return base, nil
 }
 
 func (h *MCPOAuthHandler) frontendURL(ctx context.Context) string {
@@ -57,22 +87,54 @@ func (h *MCPOAuthHandler) frontendURL(ctx context.Context) string {
 }
 
 func (h *MCPOAuthHandler) ResourceMetadata(c *gin.Context) {
-	resource, ok := h.resource(c, true)
-	if !ok {
+	name := "Sub2API management"
+	var resource string
+	if strings.HasSuffix(c.Request.URL.Path, "/mcp/media") {
+		if h.creative == nil || !h.creative.enabled(c.Request.Context()) {
+			c.Status(http.StatusNotFound)
+			return
+		}
+		var err error
+		resource, err = h.oauthBaseURL()
+		if err != nil {
+			mcpOAuthErrorResponse(c, http.StatusServiceUnavailable, "server_error", err.Error())
+			return
+		}
+		resource += "/media"
+		name = "TokenFree Creative"
+	} else if h.managementDisabled() {
+		c.Status(http.StatusNotFound)
 		return
+	} else {
+		var ok bool
+		resource, ok = h.resource(c, true)
+		if !ok {
+			return
+		}
 	}
 	u, _ := url.Parse(resource)
 	issuer := u.Scheme + "://" + u.Host
 	c.JSON(http.StatusOK, oauthex.ProtectedResourceMetadata{
 		Resource: resource, AuthorizationServers: []string{issuer},
 		ScopesSupported: []string{service.MCPOAuthScope}, BearerMethodsSupported: []string{"header"},
-		ResourceName: "Sub2API management",
+		ResourceName: name,
 	})
 }
 
 func (h *MCPOAuthHandler) AuthorizationMetadata(c *gin.Context) {
-	resource, ok := h.resource(c, true)
-	if !ok {
+	var resource string
+	var err error
+	if h.managementDisabled() {
+		if h.creative == nil || !h.creative.enabled(c.Request.Context()) {
+			mcpOAuthErrorResponse(c, http.StatusServiceUnavailable, "server_error", "Creative MCP is not enabled")
+			return
+		}
+		resource, err = h.oauthBaseURL()
+	} else {
+		resource, err = h.ResourceURL(c.Request.Context())
+	}
+	if err != nil {
+		mcpOAuthErrorResponse(c, http.StatusServiceUnavailable, "server_error", err.Error())
 		return
 	}
 	u, _ := url.Parse(resource)
@@ -114,7 +176,12 @@ func mcpAuthorizationURL(frontend string) (string, error) {
 
 func (h *MCPOAuthHandler) Register(c *gin.Context) {
 	mcpOAuthNoStore(c)
-	if _, ok := h.resource(c, true); !ok {
+	if h.managementDisabled() {
+		if h.creative == nil || !h.creative.enabled(c.Request.Context()) {
+			mcpOAuthErrorResponse(c, http.StatusServiceUnavailable, "server_error", "Creative MCP is not enabled")
+			return
+		}
+	} else if _, ok := h.resource(c, true); !ok {
 		return
 	}
 	var input service.MCPOAuthRegisterInput
@@ -130,10 +197,6 @@ func (h *MCPOAuthHandler) Register(c *gin.Context) {
 
 func (h *MCPOAuthHandler) Token(c *gin.Context) {
 	mcpOAuthNoStore(c)
-	resource, ok := h.resource(c, true)
-	if !ok {
-		return
-	}
 	form, ok := mcpOAuthReadForm(c)
 	if !ok {
 		return
@@ -146,6 +209,11 @@ func (h *MCPOAuthHandler) Token(c *gin.Context) {
 		GrantType: form.Get("grant_type"), ClientID: form.Get("client_id"), Code: form.Get("code"),
 		RedirectURI: form.Get("redirect_uri"), CodeVerifier: form.Get("code_verifier"),
 		RefreshToken: form.Get("refresh_token"), Resource: form.Get("resource"), Scope: form.Get("scope"),
+	}
+	resource, err := h.oauthRequestResource(c.Request.Context(), input.Resource)
+	if err != nil {
+		mcpOAuthErrorResponse(c, http.StatusServiceUnavailable, "server_error", err.Error())
+		return
 	}
 	result, err := h.oauth.Token(c.Request.Context(), input, resource)
 	if mcpOAuthHandleError(c, err, true) {
@@ -177,10 +245,7 @@ func (h *MCPOAuthHandler) Preview(c *gin.Context) {
 		response.Unauthorized(c, "User not authenticated")
 		return
 	}
-	resource, ok := h.resource(c, false)
-	if !ok {
-		return
-	}
+
 	query := c.Request.URL.Query()
 	for _, values := range query {
 		if len(values) != 1 {
@@ -192,6 +257,11 @@ func (h *MCPOAuthHandler) Preview(c *gin.Context) {
 		ResponseType: query.Get("response_type"), ClientID: query.Get("client_id"), RedirectURI: query.Get("redirect_uri"),
 		Scope: query.Get("scope"), State: query.Get("state"), CodeChallenge: query.Get("code_challenge"),
 		CodeChallengeMethod: query.Get("code_challenge_method"), Resource: query.Get("resource"),
+	}
+	resource, err := h.oauthRequestResource(c.Request.Context(), input.Resource)
+	if err != nil {
+		mcpOAuthErrorResponse(c, http.StatusServiceUnavailable, "server_error", err.Error())
+		return
 	}
 	consent, err := h.oauth.Preview(c.Request.Context(), subject.UserID, input, resource)
 	if mcpOAuthHandleError(c, err, false) {
@@ -207,13 +277,21 @@ func (h *MCPOAuthHandler) Decide(c *gin.Context) {
 		response.Unauthorized(c, "User not authenticated")
 		return
 	}
-	resource, ok := h.resource(c, false)
-	if !ok {
-		return
-	}
+
 	var input service.MCPOAuthConsentInput
 	if !mcpOAuthReadJSON(c, &input, true) {
 		return
+	}
+	resource, err := h.oauthRequestResource(c.Request.Context(), input.Authorization.Resource)
+	if err != nil {
+		response.Error(c, http.StatusServiceUnavailable, err.Error())
+		return
+	}
+	if strings.HasSuffix(resource, "/media") {
+		if input.Approved && (input.Scope != service.MCPScopeUser || input.ReadOnly == nil || *input.ReadOnly || h.creative == nil || !h.creative.enabled(c.Request.Context())) {
+			response.Forbidden(c, "Creative MCP requires active personal billing consent")
+			return
+		}
 	}
 	if input.Approved && input.Scope == service.MCPScopeAdmin {
 		role, _ := middleware.GetUserRoleFromContext(c)
@@ -261,11 +339,19 @@ func (h *MCPOAuthHandler) ConnectionConfig(c *gin.Context) {
 		response.Unauthorized(c, "User not authenticated")
 		return
 	}
-	resource, ok := h.resource(c, false)
-	if !ok {
+	resource, err := h.oauthBaseURL()
+	if err != nil && !h.managementDisabled() {
+		response.Error(c, http.StatusServiceUnavailable, err.Error())
 		return
 	}
-	response.Success(c, gin.H{"resource": resource})
+	out := gin.H{"resource": ""}
+	if !h.managementDisabled() {
+		out["resource"] = resource
+	}
+	if h.creative != nil && h.creative.enabled(c.Request.Context()) {
+		out["media_resource"] = resource + "/media"
+	}
+	response.Success(c, out)
 }
 
 func (h *MCPOAuthHandler) RevokeGrant(c *gin.Context) {
@@ -283,7 +369,7 @@ func (h *MCPOAuthHandler) RevokeGrant(c *gin.Context) {
 }
 
 func (h *MCPOAuthHandler) resource(c *gin.Context, protocol bool) (string, bool) {
-	resource, err := h.ResourceURL(c.Request.Context())
+	resource, err := h.oauthBaseURL()
 	if err != nil {
 		if protocol {
 			mcpOAuthErrorResponse(c, http.StatusServiceUnavailable, "server_error", err.Error())

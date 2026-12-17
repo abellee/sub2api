@@ -290,6 +290,9 @@ func (h *MediaHubRelayHandler) Relay(c *gin.Context) {
 	routeSize := mediaModelSize(binding, protocol, metadata, imageSize)
 	upstreamURL, credential, upstreamModel := h.resolveUpstream(gid, model, routeSize)
 	if upstreamURL == "" || credential == "" {
+		if attempt, _ := c.Request.Context().Value(creativeAttemptKey{}).(*creativeAttempt); attempt != nil {
+			attempt.unavailable = true
+		}
 		c.JSON(http.StatusNotFound, gin.H{"error": gin.H{"type": "not_found_error", "message": "no media account configured for this group"}})
 		return
 	}
@@ -299,6 +302,9 @@ func (h *MediaHubRelayHandler) Relay(c *gin.Context) {
 	reservation := service.InflightReservationFromContext(c.Request.Context())
 	reservationID := reservation.KeepForAsync()
 
+	if attempt, _ := ctx.Value(creativeAttemptKey{}).(*creativeAttempt); attempt != nil {
+		attempt.sent = true
+	}
 	resp, err := mediahub.Forward(ctx, h.client, mediahub.ForwardInput{
 		MediadBaseURL:   h.cfg.MediadBaseURL,
 		RelaySecret:     h.cfg.RelaySecret,
@@ -324,6 +330,19 @@ func (h *MediaHubRelayHandler) Relay(c *gin.Context) {
 		return
 	}
 	if resp.StatusCode >= 400 {
+		if attempt, _ := ctx.Value(creativeAttemptKey{}).(*creativeAttempt); attempt != nil {
+			// A conflicting idempotency key or a transport failure may still point at an existing task.
+			switch resp.StatusCode {
+			case 400, 401, 403, 404, 413, 415, 422, 429:
+				attempt.rejected = true
+			}
+			if resp.StatusCode == 503 {
+				switch gjson.GetBytes(resp.Body, "error.type").String() {
+				case "storage_restart_pending", "relay_disabled", "memory_busy":
+					attempt.rejected = true
+				}
+			}
+		}
 		reservation.Release()
 		copyMediaTaskQueryHeaders(c, resp.Header)
 		h.directMediaError(c, resp.StatusCode, resp.Body, "")

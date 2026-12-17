@@ -19,6 +19,11 @@ import { isChannelMonitorVisibleToUser } from '@/utils/featureFlags'
  * Route definitions with lazy loading
  */
 const routes: RouteRecordRaw[] = [
+  ...(import.meta.env.DEV ? [{
+    path: '/__preview/mcp', name: 'MCPDemo', props: { preview: true },
+    component: () => import('@/views/user/MCPView.vue'),
+    meta: { requiresAuth: false, title: 'MCP Center', titleKey: 'mcp.title', descriptionKey: 'mcp.description' }
+  }] : []),
   // ==================== Setup Routes ====================
   {
     path: '/setup',

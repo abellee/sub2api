@@ -42,7 +42,7 @@ func Authenticate(tokens TokenAuthenticator, allowedOrigins []string, resourceUR
 			middleware.AbortWithError(c, http.StatusServiceUnavailable, "MCP_OAUTH_NOT_CONFIGURED", "MCP public URL is invalid")
 			return
 		}
-		challenge := fmt.Sprintf(`Bearer resource_metadata="%s://%s/.well-known/oauth-protected-resource/api/v1/mcp", scope="mcp"`, u.Scheme, u.Host)
+		challenge := fmt.Sprintf(`Bearer resource_metadata="%s://%s/.well-known/oauth-protected-resource%s", scope="mcp"`, u.Scheme, u.Host, u.Path)
 		if !originAllowed(c.Request, allowedOrigins) {
 			middleware.AbortWithError(c, http.StatusForbidden, "MCP_ORIGIN_DENIED", "Origin is not allowed for MCP")
 			return
@@ -87,6 +87,12 @@ func DispatchAuth(admin bool) gin.HandlerFunc {
 	}
 }
 
+func Principal(ctx context.Context) *service.MCPPrincipal {
+	if r, _ := ctx.Value(requestKey{}).(*authenticatedRequest); r != nil {
+		return r.principal
+	}
+	return nil
+}
 func setSubject(c *gin.Context, principal *service.MCPPrincipal) {
 	c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: principal.UserID, Concurrency: principal.Concurrency})
 	c.Set(string(middleware.ContextKeyUserRole), principal.Role)

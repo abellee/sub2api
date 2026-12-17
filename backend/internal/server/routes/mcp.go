@@ -36,6 +36,9 @@ func RegisterMCPRoutes(v1 *gin.RouterGroup, h *handler.Handlers, audit middlewar
 	handlers = append(handlers,
 		managementmcp.Authenticate(h.MCPOAuth.Service(), allowedOrigins, h.MCPOAuth.ResourceURL),
 		limiter.MCPTransport(), middleware.BackendModeUserGuard(settings))
+	if x := h.MediaHub.Creative(); x != nil {
+		v1.POST("/internal/creative/:tool", x.Internal, managementmcp.Authenticate(h.MCPOAuth.Service(), allowedOrigins, x.Resource), limiter.MCPTransport(), middleware.BackendModeUserGuard(settings), func(c *gin.Context) { x.Call(c, managementmcp.Principal(c.Request.Context())) })
+	}
 	mcp := v1.Group("/mcp", handlers...)
 	for _, method := range []string{"POST", "GET", "DELETE"} {
 		mcp.Handle(method, "", gin.WrapH(transport))
@@ -45,6 +48,7 @@ func RegisterMCPRoutes(v1 *gin.RouterGroup, h *handler.Handlers, audit middlewar
 // RegisterMCPOAuthRoutes exposes OAuth discovery and public-client protocol
 // endpoints. Browser consent and grant management live in the JWT user router.
 func RegisterMCPOAuthRoutes(r *gin.Engine, v1 *gin.RouterGroup, h *handler.Handlers, redisClient *redis.Client) {
+	r.GET("/.well-known/oauth-protected-resource/api/v1/mcp/media", h.MCPOAuth.ResourceMetadata)
 	r.GET("/.well-known/oauth-protected-resource/api/v1/mcp", h.MCPOAuth.ResourceMetadata)
 	r.GET("/.well-known/oauth-protected-resource", h.MCPOAuth.ResourceMetadata)
 	r.GET("/.well-known/oauth-authorization-server", h.MCPOAuth.AuthorizationMetadata)

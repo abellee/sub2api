@@ -17,9 +17,15 @@ export const USER_MENU_ITEMS = [
   { path: '/profile', labelKey: 'nav.profile' },
   { path: '/model-plaza', labelKey: 'nav.modelPlaza' },
   { path: '/media-library', labelKey: 'nav.mediaLibrary' },
+  { path: '/settings/mcp', labelKey: 'mcp.title' },
   { path: '/docs/creative', labelKey: 'nav.creativeDocs' },
   { path: '/redeem', labelKey: 'nav.redeem' },
 ] as const
+
+// Only the local console can preview MCP when the upstream service is off.
+export function isMcpMenuPreview(enabled?: boolean): boolean {
+  return import.meta.env.DEV && enabled === false
+}
 
 export interface UserNavSection<T> {
   id: string

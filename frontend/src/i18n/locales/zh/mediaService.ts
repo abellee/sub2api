@@ -23,7 +23,7 @@ export default {
       copied: '链接已复制',
       unavailable: '上游链接列表暂不可用，请确认主站与媒体服务已更新。',
     },
-    tabsLabel: '配置分类', tabs: { main: '主站连接与记录', runtime: '微服务运行参数', rules: '生成规则', bindings: '分组绑定', callback: '结果通知', tasks: '待处理任务', records: '下载记录', upstreamLinks: '上游链接白名单' },
+    tabsLabel: '配置分类', tabs: { creative: '创作 MCP', main: '主站连接与记录', runtime: '微服务运行参数', rules: '生成规则', bindings: '分组绑定', callback: '结果通知', tasks: '待处理任务', records: '下载记录', upstreamLinks: '上游链接白名单' },
     checkConnection: '检查连接', configured: '已设置', keepSecret: '留空保持原值',
     mainHint: '主站只记录下载链接、用户归属和文件信息，不保存媒体文件。管理连接保存后立即可用；中转及签名设置重启主站后生效。',
     containerMemoryLimit: '容器内存硬上限：{mib} MiB。页面预算不能突破此限制。',

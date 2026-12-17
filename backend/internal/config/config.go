@@ -165,10 +165,11 @@ func (c *Config) SimpleModeGroupIsolationEnabled() bool {
 // MCPConfig fixes the public resource URL used by OAuth discovery and tokens.
 // Setting it is also the explicit opt-in that enables MCP.
 type MCPConfig struct {
-	PublicURL string `mapstructure:"public_url"`
+	PublicURL          string `mapstructure:"public_url"`
+	ManagementDisabled bool   `mapstructure:"management_disabled"`
 }
 
-// Enabled reports whether the operator opted in to the management MCP endpoint.
+// Enabled reports whether the operator configured MCP OAuth.
 func (c MCPConfig) Enabled() bool { return strings.TrimSpace(c.PublicURL) != "" }
 
 // Validate normalizes the configured resource URL without trusting request headers.
@@ -2249,6 +2250,7 @@ func setDefaults() {
 	viper.SetDefault("cors.allowed_origins", []string{})
 	viper.SetDefault("cors.allow_credentials", true)
 	viper.SetDefault("mcp.public_url", "")
+	viper.SetDefault("mcp.management_disabled", false)
 
 	// WebAuthn / Passkeys are opt-in because every deployment must explicitly
 	// declare its relying-party domain and trusted browser origins.

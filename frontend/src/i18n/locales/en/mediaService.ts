@@ -23,7 +23,7 @@ export default {
       copied: 'Link copied',
       unavailable: 'Upstream links are unavailable. Check that both the main site and media service have been updated.',
     },
-    tabsLabel: 'Configuration sections', tabs: { main: 'Main site & records', runtime: 'Service settings', rules: 'Generation rules', bindings: 'Group bindings', callback: 'Result notifications', tasks: 'Pending tasks', records: 'Download records', upstreamLinks: 'Upstream link whitelist' },
+    tabsLabel: 'Configuration sections', tabs: { creative: 'Creative MCP', main: 'Main site & records', runtime: 'Service settings', rules: 'Generation rules', bindings: 'Group bindings', callback: 'Result notifications', tasks: 'Pending tasks', records: 'Download records', upstreamLinks: 'Upstream link whitelist' },
     checkConnection: 'Check connection', configured: 'Set', keepSecret: 'Leave blank to keep current value',
     mainHint: 'The main site stores links, owners and metadata. No media bytes are stored on the main site. Management connections apply immediately; restart for relay and signing settings.',
     containerMemoryLimit: 'Container hard memory limit: {mib} MiB. The application budget cannot override it.',

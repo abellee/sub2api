@@ -31,7 +31,7 @@ var userMenuBuiltinPaths = map[string]bool{
 	"/available-channels": true, "/monitor": true, "/subscriptions": true,
 	"/purchase": true, "/orders": true, "/lottery": true, "/tasks": true,
 	"/affiliate": true, "/profile": true, "/model-plaza": true, "/redeem": true,
-	"/docs/creative": true, "/media-library": true,
+	"/docs/creative": true, "/media-library": true, "/settings/mcp": true,
 	"/points-shop": true, "/item-center": true,
 }
 

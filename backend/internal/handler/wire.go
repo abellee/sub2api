@@ -248,6 +248,7 @@ func ProvideHandlers(
 	return &Handlers{
 		InflationMonitor: inflationMonitorHandler,
 		MediaLinks:       mediahub.NewResultLinkStore(mediaDB),
+		CreativeDB:       mediaDB,
 		Auth:             authHandler,
 		User:             userHandler,
 		MCPOAuth:         mcpOAuthHandler,

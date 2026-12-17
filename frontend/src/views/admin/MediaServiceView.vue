@@ -12,7 +12,8 @@
         <button v-for="item in tabs" :key="item" class="btn" :class="tab === item ? 'btn-primary' : 'btn-secondary'" :aria-current="tab === item ? 'page' : undefined" :data-testid="`tab-${item}`" @click="selectTab(item)">{{ t(`mediaService.tabs.${item}`) }}</button>
       </nav>
 
-      <section v-if="tab === 'main'" class="card space-y-5 p-5">
+      <CreativeMCP v-if="tab === 'creative'" />
+      <section v-else-if="tab === 'main'" class="card space-y-5 p-5">
         <h2 class="text-lg font-medium">{{ t('mediaService.tabs.main') }}</h2>
         <p class="text-sm text-gray-500">{{ t('mediaService.mainHint') }}</p>
         <p v-if="mainView?.restart_required" class="rounded bg-amber-50 p-3 text-sm text-amber-900" data-testid="main-restart">{{ t('mediaService.mainRestart') }} {{ mainView.pending_fields.map(fieldLabel).join('、') }}</p>
@@ -114,15 +115,17 @@
 import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
+import CreativeMCP from '@/components/admin/CreativeMCP.vue'
 import MediaSettingInfo from '@/components/admin/MediaSettingInfo.vue'
 import MediaUpstreamLinks from '@/components/admin/MediaUpstreamLinks.vue'
 import { mediaServiceAPI as api, type Binding, type ConfigView, type Fields, type DownloadRecord } from '@/api/admin/mediaService'
 
 const { t } = useI18n()
 const preview = import.meta.env.DEV && import.meta.env.VITE_MEDIA_SERVICE_PREVIEW === 'true'
-const tabs = ['main', 'runtime', 'rules', 'bindings', 'callback', 'tasks', 'records', 'upstreamLinks'] as const
+const tabs = ['main', 'runtime', 'rules', 'bindings', 'creative', 'callback', 'tasks', 'records', 'upstreamLinks'] as const
 type Tab = typeof tabs[number]
-const tab = ref<Tab>('main'), busy = ref(false), error = ref(''), notice = ref(''), output = ref('')
+const initialTab = new URLSearchParams(window.location.search).get('tab') === 'creative' ? 'creative' : 'main'
+const tab = ref<Tab>(initialTab), busy = ref(false), error = ref(''), notice = ref(''), output = ref('')
 const main = ref<Fields>({}), runtime = ref<Fields>({})
 const mainView = ref<ConfigView>(), runtimeView = ref<ConfigView>()
 type Field = { key: string; type?: string; min?: number; max?: number }

@@ -492,3 +492,25 @@ func TestMCPOAuthHandlerBrowserEndpointsRequireSession(t *testing.T) {
 	require.Zero(t, repo.reads)
 	require.Zero(t, repo.writes)
 }
+
+func TestMCPOAuthHandlerCreativeOnlyMetadata(t *testing.T) {
+	h, _, _, _ := newHandlerMCPFixture(t)
+	h.cfg.MCP.ManagementDisabled = true
+	_, err := h.ResourceURL(context.Background())
+	require.Error(t, err)
+	for path, status := range map[string]int{
+		"/.well-known/oauth-protected-resource/api/v1/mcp":       http.StatusNotFound,
+		"/.well-known/oauth-protected-resource/api/v1/mcp/media": http.StatusNotFound,
+	} {
+		c, rec := handlerMCPContext(t, http.MethodGet, path, "", "")
+		h.ResourceMetadata(c)
+		require.Equal(t, status, rec.Code)
+		if status == http.StatusOK {
+			require.Equal(t, handlerMCPResource+"/media", handlerMCPJSON(t, rec)["resource"])
+		}
+	}
+	c, rec := handlerMCPContext(t, http.MethodGet, "/user/mcp/config", "", "")
+	handlerMCPSubject(c, service.RoleUser)
+	h.ConnectionConfig(c)
+	require.Equal(t, map[string]any{"resource": ""}, handlerMCPJSON(t, rec)["data"])
+}

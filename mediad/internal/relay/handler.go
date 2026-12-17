@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -229,6 +230,15 @@ func (h *RelayHandler) handleTaskStatus(w http.ResponseWriter, r *http.Request) 
 	}
 	if err := h.verify(r, nil); err != nil {
 		writeError(w, 401, "invalid_signature", err.Error())
+		return
+	}
+	if digest, lookup := strings.CutPrefix(r.PathValue("taskID"), "lookup-"); lookup && len(digest) == 64 {
+		task, ok := h.store.FindByIdempotencyKey(digest)
+		if !ok || task.UserID != r.Header.Get(HeaderUserID) || task.KeyID != r.Header.Get(HeaderKeyID) || task.GroupID != r.Header.Get(HeaderGroupID) {
+			writeError(w, 404, "task_not_found", "task not found")
+			return
+		}
+		writeJSON(w, 200, map[string]string{"task_id": task.ID})
 		return
 	}
 	task, ok := h.ownedTask(r)

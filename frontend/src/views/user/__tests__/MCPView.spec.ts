@@ -6,6 +6,7 @@ import type { MCPGrant } from '@/api/mcp'
 const { getConnectionConfig, listGrants, revokeGrant, copyToClipboard, showSuccess } = vi.hoisted(() => ({
   getConnectionConfig: vi.fn(), listGrants: vi.fn(), revokeGrant: vi.fn(), copyToClipboard: vi.fn(), showSuccess: vi.fn()
 }))
+vi.mock('@/api/client', () => ({ apiClient: {} }))
 vi.mock('@/api/mcp', () => ({ mcpAPI: { getConnectionConfig, listGrants, revokeGrant } }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showSuccess }) }))
 vi.mock('@/composables/useClipboard', () => ({ useClipboard: () => ({ copyToClipboard }) }))
@@ -19,8 +20,9 @@ const item: MCPGrant = {
   revoked_at: null, invalidated: false
 }
 const mounted: ReturnType<typeof mount>[] = []
-function render() {
+function render(preview = false) {
   const wrapper = mount(MCPView, {
+    props: { preview },
     global: {
       stubs: {
         BaseDialog: {
@@ -43,6 +45,45 @@ beforeEach(() => {
 afterEach(() => { mounted.splice(0).forEach(wrapper => wrapper.unmount()) })
 
 describe('MCP OAuth connections', () => {
+  it('edits aliases, preserves drafts across tabs and isolates preview from account APIs', async () => {
+    const wrapper = render(true)
+    await vi.dynamicImportSettled()
+    await flushPromises()
+    await wrapper.get('[data-testid="add-image"]').trigger('click')
+    const alias = wrapper.get('#personal-mcp input[maxlength="40"]')
+    await alias.setValue('日常画图')
+    expect(wrapper.text()).toContain('mcp.duplicate')
+    await alias.setValue('速写')
+    await wrapper.get('#personal-mcp').trigger('submit')
+    await wrapper.get('[data-testid="tab-history"]').trigger('click')
+    await vi.dynamicImportSettled()
+    await flushPromises()
+    expect(wrapper.get('tbody').text()).toContain('$0.12')
+    expect(wrapper.get('tbody tr td:nth-child(5)').text()).toBe('—')
+    await wrapper.get('[data-testid="tab-preferences"]').trigger('click')
+    expect(wrapper.text()).toContain('速写')
+    await wrapper.get('[data-testid="save-preferences"]').trigger('click')
+    expect(wrapper.text()).toContain('mcp.savedDemo')
+    expect(getConnectionConfig).not.toHaveBeenCalled()
+    expect(listGrants).not.toHaveBeenCalled()
+  })
+  it('does not show preview data when creative MCP is disabled', async () => {
+    const wrapper = render()
+    await flushPromises()
+    await wrapper.get('[data-testid="tab-preferences"]').trigger('click')
+    expect(wrapper.text()).toContain('mcp.creativeClosed')
+    expect(wrapper.text()).not.toContain('日常画图')
+  })
+  it('copies a distinct creative resource and labels paid grants', async () => {
+    const resource = 'https://mcp.example.com/api/v1/mcp'
+    getConnectionConfig.mockResolvedValue({resource, media_resource: resource + '/media'})
+    listGrants.mockResolvedValue([{...item, creative: true, read_only: false}])
+    const wrapper = render()
+    await flushPromises()
+    expect(wrapper.text()).toContain('mcp.mediaAccess')
+    await wrapper.get('[data-testid="copy-media"]').trigger('click')
+    expect(copyToClipboard).toHaveBeenCalledWith(resource + '/media')
+  })
   it('shows OAuth instructions and only copies the server URL, without static credential creation', async () => {
     const wrapper = render()
     await flushPromises()

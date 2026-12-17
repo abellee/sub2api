@@ -762,8 +762,23 @@ func (s *APIKeyService) GetByID(ctx context.Context, id int64) (*APIKey, error) 
 	return apiKey, nil
 }
 
+// Creative billing identities are not credentials. Only an in-process gateway dispatch can select one.
+const CreativeKeyPrefix = "mcp:media:"
+
+type creativeIdentity struct{}
+
+func WithCreativeIdentity(ctx context.Context, key *APIKey) context.Context {
+	return context.WithValue(ctx, creativeIdentity{}, key)
+}
+
 // GetByKey 根据Key字符串获取API Key（用于认证）
 func (s *APIKeyService) GetByKey(ctx context.Context, key string) (*APIKey, error) {
+	if strings.HasPrefix(key, CreativeKeyPrefix) {
+		if k, _ := ctx.Value(creativeIdentity{}).(*APIKey); k != nil && k.Key == key {
+			return k, nil
+		}
+		return nil, ErrAPIKeyNotFound
+	}
 	// 非 UTF-8 的 key 不可能存在（生成和自定义的 key 都是 ASCII），且 Postgres 会以
 	// invalid byte sequence 拒绝该参数；直接按不存在处理，避免返回 500。
 	if len(key) == 0 || len(key) > MaxAPIKeyCredentialBytes || !utf8.ValidString(key) {
@@ -830,7 +845,7 @@ func (s *APIKeyService) Update(ctx context.Context, id int64, userID int64, req 
 	}
 
 	// 验证所有权
-	if apiKey.UserID != userID {
+	if apiKey.UserID != userID || strings.HasPrefix(apiKey.Key, CreativeKeyPrefix) {
 		return nil, ErrInsufficientPerms
 	}
 
@@ -989,7 +1004,7 @@ func (s *APIKeyService) Delete(ctx context.Context, id int64, userID int64) erro
 	}
 
 	// 验证当前用户是否为该 API Key 的所有者
-	if ownerID != userID {
+	if ownerID != userID || strings.HasPrefix(key, CreativeKeyPrefix) {
 		return ErrInsufficientPerms
 	}
 
@@ -1094,6 +1109,23 @@ func (s *APIKeyService) GetBillingGroupInfo(ctx context.Context, groupID int64, 
 	}
 	name, description := group.I18n.Localize(language, group.Name, group.Description)
 	return &BillingGroupInfo{Name: name, Description: description}, nil
+}
+
+// CreativeGroups returns active balance groups. A nil user is only for the administrator's rule editor.
+func (s *APIKeyService) CreativeGroups(ctx context.Context, user *User) (map[int64]*Group, error) {
+	groups, err := s.groupRepo.ListActive(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[int64]*Group, len(groups))
+	for i := range groups {
+		g := &groups[i]
+		if g.IsSubscriptionType() || user != nil && !s.canUserBindGroupInternal(user, g, nil) {
+			continue
+		}
+		out[g.ID] = g
+	}
+	return out, nil
 }
 
 // GetAvailableGroups 获取用户有权限绑定的分组列表

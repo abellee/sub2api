@@ -19,6 +19,7 @@ import (
 
 // MediaHubController serves configuration even when generation has not been enabled yet.
 type MediaHubController struct {
+	creative *Creative
 	settings *mediahub.SettingsStore
 	bindings *mediahub.BindingStore
 	relay    *MediaHubRelayHandler
@@ -68,6 +69,11 @@ func InitMediaHub(h *Handlers) error {
 	}
 	var err error
 	h.MediaHub, err = NewMediaHubController(path, DefaultMediaHubSettings(), h.OpenAIGateway, h.MediaLinks)
+	if err == nil && h.CreativeDB != nil && h.MCPOAuth != nil && h.APIKey != nil {
+		x := &Creative{db: h.CreativeDB, hub: h.MediaHub, oauth: h.MCPOAuth, keys: h.APIKey.apiKeyService}
+		h.MediaHub.creative = x
+		h.MCPOAuth.creative = x
+	}
 	if err == nil && h.MediaHub.relay != nil && h.Gateway != nil {
 		h.MediaHub.relay.accounts = h.Gateway.gatewayService
 	}
@@ -92,6 +98,11 @@ func (h *MediaHubController) Callback(c *gin.Context) {
 // RegisterAdmin must only be called on an authenticated administrator group.
 func (h *MediaHubController) RegisterAdmin(admin *gin.RouterGroup) {
 	g := admin.Group("/media-service")
+	if h.creative != nil {
+		g.GET("/creative", h.creative.adminRead)
+		g.PUT("/creative", h.creative.adminSave)
+		g.POST("/creative/preview", h.creative.adminPreview)
+	}
 	g.GET("/records", func(c *gin.Context) {
 		id, err := strconv.ParseInt(c.Query("user_id"), 10, 64)
 		if err != nil || id <= 0 {

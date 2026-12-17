@@ -231,6 +231,30 @@ func RegisterGatewayRoutes(
 		}
 	}
 
+	// Internal creation dispatch shares the admission chain, but can only use asynchronous media bindings.
+	if x := h.MediaHub.Creative(); x != nil {
+		inner := gin.New()
+		inner.Use(gin.Recovery(), bodyLimit, clientRequestID, opsErrorLogger, endpointNorm)
+		media := inner.Group("/v1", gin.HandlerFunc(apiKeyAuth), groupClientFilter, groupProtocol, groupModelAllowlist, rejectConflictingFields, requireGroupAnthropic)
+		for _, path := range []string{"/images/generations/async", "/images/edits/async"} {
+			media.POST(path, func(c *gin.Context) {
+				if !h.MediaHub.TryStandardImage(c, true) {
+					c.Status(503)
+				}
+			})
+		}
+		media.POST("/videos/generations", func(c *gin.Context) {
+			if !h.MediaHub.TryStandardVideo(c) {
+				c.Status(503)
+			}
+		})
+		inner.POST("/v1beta/models/*modelAction", middleware.APIKeyAuthWithSubscriptionGoogle(apiKeyService, subscriptionService, cfg), groupClientFilter, groupProtocol, groupModelAllowlist, rejectConflictingFields, requireGroupGoogle, func(c *gin.Context) {
+			if !h.MediaHub.TryStandardGemini(c) {
+				c.Status(503)
+			}
+		})
+		x.SetGateway(inner)
+	}
 	// API网关（Claude API兼容）
 	gateway := r.Group("/v1")
 	gateway.Use(groupBodyLimit)

@@ -74,6 +74,19 @@ afterEach(() => {
 })
 
 describe('MCP OAuth consent', () => {
+  it('explains media billing and limits even an administrator to personal creation', async () => {
+    auth.isAdmin = true
+    const media = { ...request, resource: request.resource + '/media' }
+    routeState.current.query = media
+    previewAuthorization.mockResolvedValue({ ...consent, resource: media.resource })
+    const wrapper = render()
+    await flushPromises()
+    expect(wrapper.text()).toContain('mcp.mediaConsent')
+    expect(wrapper.find('#mcp-consent-scope').exists()).toBe(false)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(authorize).toHaveBeenCalledWith({ authorization: media, approved: true, scope: 'user', read_only: false })
+  })
   it('previews the exact query, displays the client and full return address, and waits for explicit consent', async () => {
     const wrapper = render()
     await flushPromises()

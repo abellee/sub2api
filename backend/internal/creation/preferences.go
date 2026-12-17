@@ -1,0 +1,223 @@
+package creation
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+// Entries of each media type are stored in fallback order, independent of the default.
+type Favorite struct {
+	Type        string   `json:"type"`
+	ID          int64    `json:"id"`
+	Alias       string   `json:"alias"`
+	Description string   `json:"description"`
+	Default     bool     `json:"default"`
+	Models      []string `json:"models"`
+}
+type Preferences struct {
+	Version  int64      `json:"version"`
+	Custom   bool       `json:"custom"`
+	Fallback bool       `json:"fallback"`
+	Entries  []Favorite `json:"entries"`
+}
+type Capability struct {
+	Kind  string   `json:"kind"`
+	Model string   `json:"model"`
+	Spec  string   `json:"spec"`
+	Price *float64 `json:"base_price,omitempty"`
+}
+type Option struct {
+	ID           int64        `json:"id"`
+	Type         string       `json:"type"`
+	Name         string       `json:"name"`
+	Rate         float64      `json:"rate"`
+	Capabilities []Capability `json:"capabilities"`
+}
+
+func Family(kind string) string {
+	if IsVideo(kind) {
+		return Video
+	}
+	return Image
+}
+func (p *Preferences) Validate(options []Option) error {
+	if len(p.Entries) > 64 {
+		return errors.New("最多保存 64 个分组")
+	}
+	names := map[string]bool{}
+	used := map[[2]string]bool{}
+	defaults := map[string]bool{}
+	for i := range p.Entries {
+		f := &p.Entries[i]
+		if f.Models == nil {
+			f.Models = []string{}
+		}
+		f.Alias = strings.TrimSpace(f.Alias)
+		f.Description = strings.TrimSpace(f.Description)
+		name := strings.ToLower(f.Alias)
+		if name == "" || names[name] || utf8.RuneCountInString(name) > 40 || strings.IndexFunc(name, unicode.IsControl) >= 0 || utf8.RuneCountInString(f.Description) > 160 {
+			return errors.New("分组名称需唯一且不超过 40 字，描述最多 160 字")
+		}
+		names[name] = true
+		index := slices.IndexFunc(options, func(o Option) bool { return o.Type == f.Type && o.ID == f.ID })
+		if index < 0 && !p.Custom {
+			continue
+		}
+		if index < 0 {
+			return errors.New("所选分组已不可用，请移除后保存")
+		}
+		o := options[index]
+		if slices.ContainsFunc(p.Entries[:i], func(other Favorite) bool { return other.Type == f.Type && other.ID == f.ID }) {
+			return errors.New("同类分组不能重复添加")
+		}
+		if f.Default {
+			if defaults[f.Type] {
+				return errors.New("每类只能设置一个默认分组")
+			}
+			defaults[f.Type] = true
+		}
+		for _, m := range f.Models {
+			key := [2]string{f.Type, m}
+			if used[key] || !slices.ContainsFunc(o.Capabilities, func(c Capability) bool { return c.Model == m }) {
+				return errors.New("模型默认分组重复或不支持该模型")
+			}
+			used[key] = true
+		}
+	}
+	return nil
+}
+
+// Options enumerates only specifications the operator exposed. A more specific
+// rule overrides general ones, including when its group is unavailable to the user.
+func (c Config) Options(eligible func(int64, Rule) bool) []Option {
+	var out []Option
+	for _, r := range c.Rules {
+		if !r.Enabled || !r.Selectable || !c.Defaults[r.Kind].Enabled {
+			continue
+		}
+		specs := []string{"1K", "2K", "4K"}
+		if IsVideo(r.Kind) {
+			specs = []string{"480p", "720p", "1080p"}
+		}
+		for _, s := range specs {
+			if r.Spec != "" && r.Spec != s {
+				continue
+			}
+			if r.Spec == "" && slices.ContainsFunc(c.Rules, func(q Rule) bool { return q.Enabled && q.Kind == r.Kind && q.Model == r.Model && q.Spec == s }) {
+				continue
+			}
+			for _, id := range r.Groups {
+				if !eligible(id, r) {
+					continue
+				}
+				family := Family(r.Kind)
+				i := slices.IndexFunc(out, func(o Option) bool { return o.ID == id && o.Type == family })
+				if i < 0 {
+					i = len(out)
+					out = append(out, Option{ID: id, Type: family})
+				}
+				cap := Capability{Kind: r.Kind, Model: r.Model, Spec: s}
+				if !slices.Contains(out[i].Capabilities, cap) {
+					out[i].Capabilities = append(out[i].Capabilities, cap)
+				}
+			}
+		}
+	}
+	return out
+}
+
+// Personal selection never changes an explicitly requested model, resolution or group.
+func (c Config) Select(k string, a Input, p Preferences, options []Option) (Rule, Input, error) {
+	if !p.Custom || len(p.Entries) == 0 {
+		if a.Group != "" {
+			return Rule{}, a, errors.New("请先启用并配置个人分组")
+		}
+		return c.Match(k, a)
+	}
+	family := Family(k)
+	spec := a.Spec()
+	if spec == "" {
+		spec = c.Defaults[k].Spec
+	}
+	var primary *Favorite
+	for i := range p.Entries {
+		f := &p.Entries[i]
+		if f.Type != family {
+			continue
+		}
+		if a.Group != "" {
+			if strings.EqualFold(f.Alias, strings.TrimSpace(a.Group)) {
+				primary = f
+				break
+			}
+			continue
+		}
+		if a.Model != "" && slices.Contains(f.Models, a.Model) {
+			primary = f
+			break
+		}
+		if f.Default {
+			primary = f
+		}
+	}
+	if primary == nil {
+		if a.Group != "" {
+			return Rule{}, a, errors.New("未找到该名称的个人分组")
+		}
+		return c.Match(k, a)
+	}
+	matches := func(id int64, model string) string {
+		for _, o := range options {
+			if o.ID != id || o.Type != family {
+				continue
+			}
+			first := ""
+			for _, cap := range o.Capabilities {
+				if cap.Kind != k || cap.Spec != spec || model != "" && cap.Model != model {
+					continue
+				}
+				if cap.Model == c.Defaults[k].Model {
+					return cap.Model
+				}
+				if first == "" {
+					first = cap.Model
+				}
+			}
+			return first
+		}
+		return ""
+	}
+	order := []Favorite{*primary}
+	if a.Group == "" && p.Fallback {
+		for _, f := range p.Entries {
+			if f.Type == family && f.ID != primary.ID {
+				order = append(order, f)
+			}
+		}
+	}
+	ids := []int64{}
+	aliases := map[int64]string{}
+	for _, f := range order {
+		m := matches(f.ID, a.Model)
+		if m == "" {
+			continue
+		}
+		a.Model = m
+		ids = append(ids, f.ID)
+		aliases[f.ID] = f.Alias
+	}
+	if len(ids) == 0 && a.Group == "" && a.Model != "" && !slices.Contains(primary.Models, a.Model) {
+		return c.Match(k, a)
+	}
+	if len(ids) == 0 {
+		return Rule{}, a, errors.New("个人分组不可用或不支持该操作、模型及规格，请调整创作设置")
+	}
+	r, in, err := c.Match(k, a)
+	r.Groups = ids
+	r.Aliases = aliases
+	r.Failover = len(ids) > 1
+	return r, in, err
+}

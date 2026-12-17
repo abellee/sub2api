@@ -44,6 +44,17 @@ function render() {
 }
 
 describe('MenuManagementView', () => {
+  it('can assign and hide the MCP center as a built-in menu item', async () => {
+    render(); await flushPromises()
+    await wrapper.get('[data-testid="assign-/settings/mcp"]').setValue('api')
+    await wrapper.get('[data-testid="visible-/settings/mcp"]').trigger('click')
+    await wrapper.get('[data-testid="save-menu"]').trigger('click')
+    await flushPromises()
+    const { config } = useUserMenuStore()
+    expect(config.sections[0].items).toContain('/settings/mcp')
+    expect(config.hidden_items).toEqual(['/settings/mcp'])
+  })
+
   it('keeps the existing documentation menu without generating category entries', async () => {
     render(); await flushPromises()
     expect(wrapper.find('[data-testid="assign-/docs/creative"]').exists()).toBe(true)

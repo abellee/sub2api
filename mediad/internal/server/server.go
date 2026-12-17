@@ -78,6 +78,7 @@ func New(cfg config.Config, logger *log.Logger) (*Server, error) {
 	relayHandler := relay.NewRelayHandler(registry, store, tracker, cfg.RelaySecret, logger)
 	mux := http.NewServeMux()
 	relayHandler.Register(mux)
+	relay.RegisterCreativeAssets(mux, relayHandler, cfg.DataDir)
 	management := relay.NewManagementHandler(registry, store, tracker, cfg.ManagementToken)
 	management.Settings = settings
 	management.Register(mux)
@@ -113,6 +114,7 @@ func (s *Server) runMaintenance(ctx context.Context, errCh <-chan error) error {
 			changed = s.settings.Changed()
 			gc.Reset(time.Duration(s.settings.Active().GCMinutes) * time.Minute)
 		case <-expiry.C:
+			relay.ExpireCreativeAssets(s.dataDir)
 			s.tracker.ExpireRecovery()
 			if n, err := s.store.GCFiles(s.settings.FileRetentionMinutes(), s.settings.Active().ResultDir); err != nil {
 				s.logger.Printf("[mediad] file cleanup: %v", err)
