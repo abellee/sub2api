@@ -504,6 +504,7 @@ func TestMCPOAuthHandlerCreativeOnlyMetadata(t *testing.T) {
 	} {
 		c, rec := handlerMCPContext(t, http.MethodGet, path, "", "")
 		h.ResourceMetadata(c)
+		c.Writer.WriteHeaderNow()
 		require.Equal(t, status, rec.Code)
 		if status == http.StatusOK {
 			require.Equal(t, handlerMCPResource+"/media", handlerMCPJSON(t, rec)["resource"])
