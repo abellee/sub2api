@@ -52,6 +52,7 @@ func RegisterUserRoutes(
 				user.DELETE("/mcp/grants/:id", h.MCPOAuth.RevokeGrant)
 				user.GET("/mcp/authorize", h.MCPOAuth.Preview)
 				user.POST("/mcp/authorize", h.MCPOAuth.Decide)
+				user.POST("/mcp/authorize/status", h.MCPOAuth.ExchangeStatus)
 			}
 			user.PUT("/password", h.User.ChangePassword)
 			user.PUT("", h.User.UpdateProfile)

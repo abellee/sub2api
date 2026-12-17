@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Icon } from '@/components/icons'
 import { useClipboard } from '@/composables/useClipboard'
@@ -20,10 +20,36 @@ const command = computed(() => `codex mcp add tokenfree_mcp --url ${props.endpoi
 const prompt = computed(() => t('mcp.codexPrompt', { command: command.value }))
 const installLink = computed(() => `codex://new?prompt=${encodeURIComponent(prompt.value)}`)
 
-function showInstructions() {
-  launchRequested.value = true
-  if (instructions.value) instructions.value.open = true
+let launchTimer: ReturnType<typeof setTimeout> | undefined
+function cancelCheck() {
+  clearTimeout(launchTimer)
+  document.removeEventListener('visibilitychange', checkVisibility)
+  window.removeEventListener('pagehide', cancelCheck)
 }
+function checkVisibility() {
+  if (document.hidden) cancelCheck()
+}
+function showInstructions() {
+  if (props.preview) return
+  cancelCheck()
+  // Browsers don't expose installed protocol handlers. If we're still here,
+  // keep the manual prompt and copy action in view below the sticky header.
+  document.addEventListener('visibilitychange', checkVisibility)
+  window.addEventListener('pagehide', cancelCheck)
+  launchTimer = setTimeout(async () => {
+    cancelCheck()
+    launchRequested.value = true
+    await nextTick()
+    if (!instructions.value) return
+    instructions.value.open = true
+    instructions.value.scrollIntoView({
+      block: 'start',
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
+    })
+  }, 1600)
+}
+watch(method, () => { cancelCheck(); launchRequested.value = false })
+onBeforeUnmount(cancelCheck)
 </script>
 
 <template>
@@ -106,13 +132,13 @@ function showInstructions() {
           <li>{{ t('mcp.codexSend') }}</li>
           <li>{{ t('mcp.creativeAuth') }}</li>
         </ol>
-        <p v-if="launchRequested" role="status" class="text-primary-600 dark:text-primary-300">{{ t('mcp.codexFallback') }}</p>
-        <details ref="instructions">
+        <details ref="instructions" class="scroll-mt-28">
           <summary class="w-fit cursor-pointer text-gray-600 dark:text-gray-300">{{ t('mcp.showPrompt') }}</summary>
-          <p class="install-text" data-testid="codex-prompt">{{ prompt }}</p>
+          <p v-if="launchRequested" role="status" class="mt-3 text-primary-600 dark:text-primary-300">{{ t('mcp.codexFallback') }}</p>
           <button type="button" class="btn btn-ghost btn-sm" data-testid="copy-prompt" :disabled="preview" @click="copyToClipboard(prompt)">
             <Icon name="copy" size="sm" />{{ t('mcp.copyPrompt') }}
           </button>
+          <p class="install-text" data-testid="codex-prompt">{{ prompt }}</p>
         </details>
       </template>
       <template v-else-if="method === 'cli'">
@@ -131,6 +157,15 @@ function showInstructions() {
           <li>{{ t('mcp.creativeAuth') }}</li>
         </ol>
       </template>
+    </div>
+    <div class="mt-6 border-t border-gray-200 pt-5 dark:border-dark-700">
+      <div class="flex items-center justify-between gap-3">
+        <h3 class="flex items-center gap-2 font-semibold"><Icon name="chat" size="md" />{{ t('mcp.usageExample') }}</h3>
+        <button type="button" class="btn btn-ghost btn-sm" data-testid="copy-example" @click="copyToClipboard(t('mcp.examplePrompt'))">
+          <Icon name="copy" size="sm" />{{ t('mcp.copyExample') }}
+        </button>
+      </div>
+      <p class="mt-2 select-text break-words text-sm leading-6 text-gray-600 dark:text-gray-300" data-testid="usage-example">{{ t('mcp.examplePrompt') }}</p>
     </div>
   </section>
 </template>

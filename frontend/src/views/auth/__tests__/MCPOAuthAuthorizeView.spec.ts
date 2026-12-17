@@ -4,13 +4,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import MCPOAuthAuthorizeView from '../MCPOAuthAuthorizeView.vue'
 import type { MCPAuthorization, MCPConsent } from '@/api/mcp'
 
-const { auth, previewAuthorization, authorize, routeState, assign } = vi.hoisted(() => ({
+const { auth, previewAuthorization, authorize, exchangeComplete, routeState, assign } = vi.hoisted(() => ({
   auth: { isAdmin: false, user: { email: 'user@example.com' } },
-  previewAuthorization: vi.fn(), authorize: vi.fn(), assign: vi.fn(),
+  previewAuthorization: vi.fn(), authorize: vi.fn(), exchangeComplete: vi.fn(), assign: vi.fn(),
   routeState: { current: {} as { fullPath: string; query: Record<string, unknown> } }
 }))
 vi.mock('vue-router', () => ({ useRoute: () => routeState.current }))
-vi.mock('@/api/mcp', () => ({ mcpAPI: { previewAuthorization, authorize } }))
+vi.mock('@/api/mcp', () => ({ mcpAPI: { previewAuthorization, authorize, exchangeComplete } }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 vi.mock('@/components/auth/TotpStepUpDialog.vue', () => ({
@@ -68,12 +68,46 @@ beforeEach(() => {
   Object.defineProperty(window, 'location', { configurable: true, value: { ...originalLocation, assign } })
 })
 afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
   mounted.splice(0).forEach(wrapper => wrapper.unmount())
   document.body.innerHTML = ''
   Object.defineProperty(window, 'location', { configurable: true, value: originalLocation })
 })
 
 describe('MCP OAuth consent', () => {
+  it.each(['connected', 'blocked', 'timeout'] as const)('handles a local Codex callback when %s', async outcome => {
+    const uri = 'http://127.0.0.1:8877/callback'
+    routeState.current.query = { ...request, redirect_uri: uri }
+    previewAuthorization.mockResolvedValueOnce({ ...consent, client_name: 'Codex', redirect_uri: uri })
+    const callback = { opener: window, location: { replace: vi.fn() }, close: vi.fn() }
+    vi.spyOn(window, 'open').mockReturnValue(outcome === 'blocked' ? null : callback as unknown as Window)
+    const destination = uri + '?code=temporary&state=state'
+    authorize.mockResolvedValueOnce({ redirect_url: destination, receipt: 'receipt' })
+    exchangeComplete.mockResolvedValue(outcome === 'connected')
+    const wrapper = render()
+    await flushPromises()
+    vi.useFakeTimers()
+    await wrapper.get('form').trigger('submit')
+    await vi.advanceTimersByTimeAsync(0)
+    if (outcome === 'blocked') {
+      expect(assign).toHaveBeenCalledWith(destination)
+      expect(exchangeComplete).not.toHaveBeenCalled()
+      return
+    }
+    expect(callback.opener).toBeNull()
+    expect(callback.location.replace).toHaveBeenCalledWith(destination)
+    expect(wrapper.text()).toContain('mcp.exchange.waiting')
+    expect(wrapper.find('[data-testid="open-codex"]').exists()).toBe(false)
+    await vi.advanceTimersByTimeAsync(17000)
+    expect(exchangeComplete).toHaveBeenCalledWith('receipt')
+    expect(callback.close).toHaveBeenCalledTimes(outcome === 'connected' ? 1 : 0)
+    expect(wrapper.text()).toContain(outcome === 'connected' ? 'mcp.exchange.complete' : 'mcp.exchange.unconfirmed')
+    expect(wrapper.get('[data-testid="open-codex"]').attributes('href')).toBe('codex://')
+    expect(wrapper.html()).not.toContain('temporary')
+    expect(assign).not.toHaveBeenCalled()
+  })
+
   it('explains media billing and limits even an administrator to personal creation', async () => {
     auth.isAdmin = true
     const media = { ...request, resource: request.resource + '/media' }

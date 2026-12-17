@@ -417,9 +417,38 @@ func (s *MCPOAuthService) Preview(ctx context.Context, userID int64, input MCPOA
 }
 
 func (s *MCPOAuthService) Decide(ctx context.Context, userID int64, input MCPOAuthConsentInput, resource string) (string, error) {
+	result, err := s.DecideWithReceipt(ctx, userID, input, resource)
+	return result.RedirectURL, err
+}
+
+type MCPOAuthDecision struct {
+	RedirectURL string `json:"redirect_url"`
+	Receipt     string `json:"receipt,omitempty"`
+}
+
+// The browser can confirm the exchange without resending the authorization code.
+func (s *MCPOAuthService) ExchangeComplete(ctx context.Context, userID int64, receipt string) (bool, error) {
+	code, err := s.repo.GetCode(ctx, receipt)
+	if errors.Is(err, ErrMCPOAuthNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if code.ConsumedAt == nil {
+		return false, nil
+	}
+	grant, err := s.repo.GetGrant(ctx, code.GrantID)
+	if err != nil {
+		return false, err
+	}
+	return grant.UserID == userID && grant.RevokedAt == nil && time.Now().Before(grant.ExpiresAt), nil
+}
+
+func (s *MCPOAuthService) DecideWithReceipt(ctx context.Context, userID int64, input MCPOAuthConsentInput, resource string) (MCPOAuthDecision, error) {
 	client, user, err := s.validateAuthorization(ctx, userID, input.Authorization, resource)
 	if err != nil {
-		return "", err
+		return MCPOAuthDecision{}, err
 	}
 	redirect, _ := url.Parse(input.Authorization.RedirectURI)
 	query := redirect.Query()
@@ -434,24 +463,24 @@ func (s *MCPOAuthService) Decide(ctx context.Context, userID int64, input MCPOAu
 	if !input.Approved {
 		query.Set("error", "access_denied")
 		redirect.RawQuery = query.Encode()
-		return redirect.String(), nil
+		return MCPOAuthDecision{RedirectURL: redirect.String()}, nil
 	}
 	if input.Scope == "" {
 		input.Scope = MCPScopeUser
 	}
 	if input.Scope != MCPScopeUser && input.Scope != MCPScopeAdmin {
-		return "", mcpOAuthError("invalid_scope", "Management permission must be user or admin")
+		return MCPOAuthDecision{}, mcpOAuthError("invalid_scope", "Management permission must be user or admin")
 	}
 	if input.Scope == MCPScopeAdmin && !user.IsAdmin() {
-		return "", mcpOAuthError("access_denied", "Only administrators can authorize admin access")
+		return MCPOAuthDecision{}, mcpOAuthError("access_denied", "Only administrators can authorize admin access")
 	}
 	id, err := mcpOAuthSecret("")
 	if err != nil {
-		return "", err
+		return MCPOAuthDecision{}, err
 	}
 	rawCode, err := mcpOAuthSecret("mcp_code_")
 	if err != nil {
-		return "", err
+		return MCPOAuthDecision{}, err
 	}
 	now := time.Now().UTC()
 	grant := &MCPOAuthGrant{ID: id, ClientID: input.Authorization.ClientID, ClientName: client.Name,
@@ -464,11 +493,11 @@ func (s *MCPOAuthService) Decide(ctx context.Context, userID int64, input MCPOAu
 		RedirectURI: input.Authorization.RedirectURI, Resource: resource, CodeChallenge: input.Authorization.CodeChallenge,
 		ExpiresAt: now.Add(MCPOAuthCodeLifetime)}
 	if err := s.repo.CreateAuthorization(ctx, grant, code, MCPOAuthGrantLimit); err != nil {
-		return "", err
+		return MCPOAuthDecision{}, err
 	}
 	query.Set("code", rawCode)
 	redirect.RawQuery = query.Encode()
-	return redirect.String(), nil
+	return MCPOAuthDecision{RedirectURL: redirect.String(), Receipt: code.Hash}, nil
 }
 
 func (s *MCPOAuthService) Token(ctx context.Context, input MCPOAuthTokenInput, resource string) (*MCPOAuthTokenResponse, error) {

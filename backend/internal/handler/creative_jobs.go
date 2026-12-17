@@ -27,9 +27,9 @@ type creativeJob struct {
 	Alias               string    `json:"group,omitempty"`
 	Operation           string    `json:"operation_id"`
 	Task                string    `json:"task_id,omitempty"`
-	Kind                string    `json:"kind"`
-	Model               string    `json:"model"`
-	Spec                string    `json:"spec"`
+	Kind                string    `json:"kind,omitempty"`
+	Model               string    `json:"model,omitempty"`
+	Spec                string    `json:"spec,omitempty"`
 	Status              string    `json:"status"`
 	Created             time.Time `json:"created_at"`
 	Poll                int       `json:"poll_after_seconds,omitempty"`
@@ -53,7 +53,9 @@ func repeatCreative(j creativeJob, hash string) (any, error) {
 	return j, nil
 }
 
-const jobSelect = `SELECT operation_id,coalesce(task_id,''),kind,model,spec,status,created_at,fingerprint,coalesce(schema_id,''),coalesce(key_id,0),coalesce(group_id,0),group_alias FROM creative_mcp_jobs WHERE grant_id=$1 AND user_id=$2 `
+const jobSelect = `SELECT operation_id,coalesce(task_id,''),kind,model,spec,status,created_at,fingerprint,coalesce(schema_id,''),coalesce(key_id,0),coalesce(group_id,0),group_alias FROM `
+const jobWhere = ` WHERE grant_id=$1 AND user_id=$2 `
+const taskLookup = jobSelect + "creative_mcp_task_lookup" + jobWhere
 
 func scanJob(row interface{ Scan(...any) error }) (creativeJob, error) {
 	var j creativeJob
@@ -68,15 +70,15 @@ func scanJob(row interface{ Scan(...any) error }) (creativeJob, error) {
 }
 func (x *Creative) lookup(ctx context.Context, p *service.MCPPrincipal, a creation.Input) (creativeJob, error) {
 	if a.Operation != "" {
-		return scanJob(x.db.QueryRowContext(ctx, jobSelect+`AND operation_id=$3`, p.GrantID, p.UserID, a.Operation))
+		return scanJob(x.db.QueryRowContext(ctx, taskLookup+`AND operation_id=$3`, p.GrantID, p.UserID, a.Operation))
 	}
-	return scanJob(x.db.QueryRowContext(ctx, jobSelect+`AND task_id=$3`, p.GrantID, p.UserID, a.Task))
+	return scanJob(x.db.QueryRowContext(ctx, taskLookup+`AND task_id=$3`, p.GrantID, p.UserID, a.Task))
 }
 func (x *Creative) list(ctx context.Context, p *service.MCPPrincipal, limit int) (any, error) {
-	if limit < 1 || limit > 50 {
+	if limit < 1 || limit > 10 {
 		limit = 10
 	}
-	rows, err := x.db.QueryContext(ctx, jobSelect+`ORDER BY created_at DESC LIMIT $3`, p.GrantID, p.UserID, limit)
+	rows, err := x.db.QueryContext(ctx, jobSelect+"creative_mcp_jobs"+jobWhere+`ORDER BY created_at DESC, operation_id DESC LIMIT $3`, p.GrantID, p.UserID, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -163,9 +165,16 @@ func (x *Creative) generate(ctx context.Context, p *service.MCPPrincipal, user *
 			continue
 		}
 		j.Model = a.Model
-		_, err = x.db.ExecContext(ctx, `UPDATE creative_mcp_jobs SET key_id=$3,group_id=$4,schema_id=$5,group_alias=$6,group_name=$7,model=$8 WHERE grant_id=$1 AND operation_id=$2`, p.GrantID, j.Operation, j.key, j.group, j.schema, j.Alias, g.Name, j.Model)
+		updated, err := x.db.ExecContext(ctx, `UPDATE creative_mcp_jobs SET key_id=$3,group_id=$4,schema_id=$5,group_alias=$6,group_name=$7,model=$8 WHERE grant_id=$1 AND operation_id=$2`, p.GrantID, j.Operation, j.key, j.group, j.schema, j.Alias, g.Name, j.Model)
 		if err != nil {
 			return nil, err
+		}
+		// Another ten requests may have displaced this call while it was in flight.
+		if n, _ := updated.RowsAffected(); n == 0 {
+			_, err = x.db.ExecContext(ctx, `UPDATE creative_mcp_receipts SET key_id=$3,group_id=$4,schema_id=$5 WHERE grant_id=$1 AND operation_id=$2`, p.GrantID, j.Operation, j.key, j.group, j.schema)
+			if err != nil {
+				return nil, err
+			}
 		}
 		attempt := new(creativeAttempt)
 		call := context.WithValue(service.WithCreativeIdentity(ctx, key), creativeAttemptKey{}, attempt)
@@ -204,7 +213,13 @@ func (x *Creative) generate(ctx context.Context, p *service.MCPPrincipal, user *
 func (x *Creative) persist(ctx context.Context, p *service.MCPPrincipal, j creativeJob) {
 	save, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	_, err := x.db.ExecContext(save, `UPDATE creative_mcp_jobs SET task_id=coalesce(task_id,nullif($3,'')),status=$4 WHERE grant_id=$1 AND operation_id=$2 AND status NOT IN ('completed','failed','expired')`, p.GrantID, j.Operation, j.Task, j.Status)
+	const update = ` SET task_id=coalesce(task_id,nullif($3,'')),status=$4 WHERE grant_id=$1 AND operation_id=$2 AND status NOT IN ('completed','failed','expired')`
+	updated, err := x.db.ExecContext(save, "UPDATE creative_mcp_jobs"+update, p.GrantID, j.Operation, j.Task, j.Status)
+	if err == nil {
+		if n, _ := updated.RowsAffected(); n == 0 {
+			_, err = x.db.ExecContext(save, "UPDATE creative_mcp_receipts"+update, p.GrantID, j.Operation, j.Task, j.Status)
+		}
+	}
 	if err != nil {
 		log.Printf("[creative] saving job: %v", err)
 	}

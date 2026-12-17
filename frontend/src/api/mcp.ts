@@ -19,10 +19,11 @@ interface CreativeSettings {
   preferences: CreativePreferences
   options: CreativeOption[]
   defaults?: CreativeDefaults
+  supports_group_backups?: boolean
 }
 
 export interface CreativeOption { id: number; type: 'image'|'video'; name: string; rate: number; capabilities: { kind: string; model: string; spec: string; base_price?: number }[] }
-export interface CreativeFavorite { type: 'image'|'video'; id: number; alias: string; description: string; default: boolean; models: string[] }
+export interface CreativeFavorite { type: 'image'|'video'; id: number; alias: string; description: string; default: boolean; models: string[]; backup_ids?: number[] }
 export interface CreativePreferences { version: number; custom: boolean; fallback: boolean; entries: CreativeFavorite[] }
 
 export type MCPAccessScope = 'user' | 'admin'
@@ -100,8 +101,12 @@ export const mcpAPI = {
     const { data } = await apiClient.get<MCPConsent>('/user/mcp/authorize', { params: authorization })
     return data
   },
-  async authorize(input: MCPAuthorizationDecision): Promise<{ redirect_url: string }> {
-    const { data } = await apiClient.post<{ redirect_url: string }>('/user/mcp/authorize', input)
+  async exchangeComplete(receipt: string): Promise<boolean> {
+    const { data } = await apiClient.post<{ complete: boolean }>('/user/mcp/authorize/status', { receipt })
+    return data.complete
+  },
+  async authorize(input: MCPAuthorizationDecision): Promise<{ redirect_url: string; receipt?: string }> {
+    const { data } = await apiClient.post<{ redirect_url: string; receipt?: string }>('/user/mcp/authorize', input)
     return data
   }
 }

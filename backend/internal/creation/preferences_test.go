@@ -44,6 +44,44 @@ func TestCreativeUserDefaults(t *testing.T) {
 	}
 }
 
+func TestCreativeExplicitGroupBackups(t *testing.T) {
+	c := Initial()
+	c.Defaults[Image] = Defaults{Enabled: true, Model: "paint", Spec: "1K", Count: 1}
+	c.Rules = []Rule{
+		{Enabled: true, Selectable: true, Kind: Image, Model: "paint", Groups: []int64{1, 2, 3, 4}, BackupModels: map[int64]string{3: "alternative"}},
+	}
+	options := c.Options(func(int64, string, string) error { return nil })
+	p := Preferences{Custom: true, Entries: []Favorite{
+		{ID: 1, Alias: "daily", Type: Image, Default: true, BackupIDs: []int64{3, 2}},
+		{ID: 4, Alias: "other", Type: Image},
+	}}
+	if err := p.Validate(options); err != nil {
+		t.Fatal(err)
+	}
+	for _, in := range []Input{{}, {Group: "daily"}} {
+		r, a, err := c.Select(Image, in, p, options)
+		if err != nil || !r.Failover || !slices.Equal(r.Groups, []int64{1, 3, 2}) ||
+			r.ModelFor(3) != "alternative" || r.ModelFor(2) != "paint" || r.Aliases[3] != "daily" || a.Size != "1K" {
+			t.Fatal(r, a, err)
+		}
+	}
+	p.Fallback = true
+	r, a, err := c.Select(Image, Input{Model: "paint", Size: "4K"}, p, options)
+	if err != nil || !slices.Equal(r.Groups, []int64{1, 2}) || a.Size != "4K" {
+		t.Fatal(r, a, err)
+	}
+	r, _, err = c.Select(Image, Input{Group: "daily"}, p, options[1:])
+	if err != nil || !slices.Equal(r.Groups, []int64{3, 2}) || r.ModelFor(3) != "alternative" || r.ModelFor(2) != "paint" {
+		t.Fatal(r, err)
+	}
+	for _, ids := range [][]int64{{1}, {2, 2}, {98}, {99}} {
+		p.Entries[0].BackupIDs = ids
+		if p.Validate(append(options, Option{Type: Video, ID: 99})) == nil {
+			t.Fatalf("accepted invalid list %+v", ids)
+		}
+	}
+}
+
 func TestCreativePersonalGroups(t *testing.T) {
 	c := Initial()
 	c.Defaults[Image] = Defaults{Enabled: true, Model: "paint", Spec: "1K", Count: 1}

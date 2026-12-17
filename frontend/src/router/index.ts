@@ -23,6 +23,10 @@ const routes: RouteRecordRaw[] = [
     path: '/__preview/mcp', name: 'MCPDemo', props: { preview: true },
     component: () => import('@/views/user/MCPView.vue'),
     meta: { requiresAuth: false, title: 'MCP Center', titleKey: 'mcp.title', descriptionKey: 'mcp.description' }
+  }, {
+    path: '/__preview/mcp/complete', name: 'MCPCompleteDemo', props: { preview: true },
+    component: () => import('@/views/auth/MCPOAuthAuthorizeView.vue'),
+    meta: { requiresAuth: false, title: 'MCP', titleKey: 'mcp.title' }
   }] : []),
   // ==================== Setup Routes ====================
   {

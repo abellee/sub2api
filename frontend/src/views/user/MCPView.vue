@@ -156,7 +156,10 @@ function switchTab(next: Tab) {
 async function loadHistory() {
   historyLoading.value = true
   historyError.value = ''
-  try { records.value = import.meta.env.DEV && demo ? (await import('./mcpPreview')).previewHistory : await mcpAPI.getCreativeHistory() }
+  try {
+    const history = import.meta.env.DEV && demo ? (await import('./mcpPreview')).previewHistory : await mcpAPI.getCreativeHistory()
+    records.value = history.slice(0, 10)
+  }
   catch (e) { historyError.value = (e as { status?: number }).status === 404 ? t('mcp.creativeClosed') : errorMessage(e,t('mcp.fail')) }
   finally { historyLoading.value = false }
 }

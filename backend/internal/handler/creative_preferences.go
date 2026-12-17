@@ -97,9 +97,10 @@ func (x *Creative) preferences(c *gin.Context) {
 			return
 		}
 		response.Success(c, gin.H{
-			"preferences": p,
-			"options":     options,
-			"defaults":    cfg.UserDefaults(x.groupCheck(groups), func(id int64) string { return groups[id].Name }),
+			"supports_group_backups": true,
+			"preferences":            p,
+			"options":                options,
+			"defaults":               cfg.UserDefaults(x.groupCheck(groups), func(id int64) string { return groups[id].Name }),
 		})
 		return
 	}
@@ -149,7 +150,7 @@ func (x *Creative) recentCreations(ctx context.Context, uid int64) ([]gin.H, err
  FROM creative_mcp_jobs j JOIN mcp_oauth_grants g ON g.id=j.grant_id AND g.user_id=j.user_id
  LEFT JOIN LATERAL (SELECT actual_cost FROM usage_logs WHERE user_id=j.user_id AND api_key_id=j.key_id AND request_id='media_task_settle:'||j.task_id LIMIT 1) u ON true
  LEFT JOIN LATERAL (SELECT download_url FROM media_generation_files WHERE user_id=j.user_id AND api_key_id=j.key_id AND task_id=j.task_id AND ready AND deleted_at IS NULL ORDER BY file_id LIMIT 1) f ON true
- WHERE j.user_id=$1 ORDER BY j.created_at DESC LIMIT 50`, uid)
+ WHERE j.user_id=$1 ORDER BY j.created_at DESC,j.grant_id DESC,j.operation_id DESC LIMIT 10`, uid)
 	if err != nil {
 		return nil, err
 	}

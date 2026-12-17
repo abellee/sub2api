@@ -15,7 +15,7 @@ vi.mock('@/composables/useClipboard', () => ({ useClipboard: () => ({ copyToClip
 
 function render(locale = 'zh') {
   const i18n = createI18n({ legacy: false, locale, messages: { zh: { ...zhCommon, mcp: zh }, en: { ...enCommon, mcp: en } } })
-  return mount(CreativePreferences, { global: { plugins: [i18n], stubs: { BaseDialog: true, Icon: true } } })
+  return mount(CreativePreferences, { global: { plugins: [i18n], stubs: { BaseDialog: { props: ['show'], template: '<section v-if="show"><slot /><slot name="footer" /></section>' }, Icon: true } } })
 }
 
 beforeEach(() => {
@@ -91,6 +91,36 @@ it.each([false, true])('keeps the legacy Vite fallback admin-only (admin %s)', a
   } else {
     expect(wrapper.text()).toContain('暂时无法读取平台默认设置')
     expect(wrapper.text()).not.toContain('gpt-image-2')
+  }
+  wrapper.unmount()
+})
+
+it.each([true, false])('keeps ordered backups on the individual alias (server support %s)', async supported => {
+  const data = previewSettings()
+  data.supports_group_backups = supported
+  api.get.mockResolvedValueOnce({ data })
+  if (supported) api.put.mockResolvedValueOnce({ data: data.preferences })
+  const wrapper = render()
+  await flushPromises()
+  await wrapper.get('[data-testid="add-image"]').trigger('click')
+  await wrapper.get('#personal-mcp input[maxlength="40"]').setValue('速写')
+  const backup = wrapper.get('[data-testid="add-backup"]')
+  expect(backup.find('option[value="4"]').exists()).toBe(false)
+  expect(backup.find('option[value="5"]').exists()).toBe(false)
+  await backup.setValue('1')
+  expect(backup.find('option[value="1"]').exists()).toBe(false)
+  await backup.setValue('3')
+  await wrapper.get('#personal-mcp button[aria-label="下移"]').trigger('click')
+  await wrapper.get('#personal-mcp').trigger('submit')
+  expect(wrapper.text()).toContain('备用 1Gemini 创意组')
+  await wrapper.get('[data-testid="save-preferences"]').trigger('click')
+  await flushPromises()
+  if (supported) {
+    expect(api.put.mock.calls[0][1].entries.at(-1)).toMatchObject({ id: 4, backup_ids: [3, 1] })
+    expect(api.put.mock.calls[0][1].fallback).toBe(false)
+  } else {
+    expect(api.put).not.toHaveBeenCalled()
+    expect(wrapper.get('[role="alert"]').text()).toContain('还不支持保存备用分组')
   }
   wrapper.unmount()
 })

@@ -55,7 +55,7 @@ export function previewSettings() {
     video: { enabled: true, model: 'grok-imagine-video', spec: '720p', count: 0, duration: 5, ratio: '16:9', failover: true, candidates: [candidate(5), candidate(6)] },
     animate: { enabled: true, model: 'grok-imagine-video', spec: '1080p', count: 0, duration: 8, ratio: '9:16', failover: true, candidates: [candidate(7)] }
   }
-  return { options, preferences, defaults }
+  return { options, preferences, defaults, supports_group_backups: true }
 }
 const sample = previewSettings()
 export const previewHistory = sample.preferences.entries.map((f, i) => {

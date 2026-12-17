@@ -19,7 +19,8 @@ const platformRows = computed(() => creativeKinds.map(kind => ({
   video: kind === 'video' || kind === 'animate'
 })))
 const options = ref<Option[]>([])
-const draft = ref<Favorite>()
+const supportsGroupBackups = ref(false)
+const draft = ref<Favorite & { backup_ids: number[] }>()
 const original = ref<Favorite>()
 const removing = ref<Favorite>()
 const error = ref('')
@@ -30,6 +31,24 @@ const option = (f: Favorite) => options.value.find(o => o.type === f.type && o.i
 const available = (k: Family) => options.value.filter(o => o.type === k && !entries(k).some(f => f !== original.value && f.id === o.id))
 const models = (f: Favorite) => [...new Set(option(f)?.capabilities.map(c => c.model))]
 const allModels = (k: Family) => [...new Set(entries(k).flatMap(models))]
+const backupOptions = computed(() => {
+  const f = draft.value
+  return f ? options.value.filter(o => o.type === f.type && o.id !== f.id && !f.backup_ids.includes(o.id)) : []
+})
+function backupLabel(f: Favorite, id: number) {
+  const group = options.value.find(o => o.type === f.type && o.id === id)
+  if (!group) return t('mcp.unavailable')
+  return [group.name, ...new Set(group.capabilities.map(c => c.model)), '×' + group.rate].join(' · ')
+}
+function addBackup(event: Event) {
+  const select = event.target as HTMLSelectElement
+  draft.value?.backup_ids.push(Number(select.value))
+  select.value = ''
+}
+function moveBackup(i: number, offset: number) {
+  const list = draft.value!.backup_ids
+  list.splice(i + offset, 0, ...list.splice(i, 1))
+}
 const selected = computed(() => draft.value && option(draft.value))
 const duplicate = computed(() => prefs.value?.entries.some(f => f !== original.value && f.alias.toLowerCase() === draft.value?.alias.trim().toLowerCase()))
 const examples = computed(() => (prefs.value?.entries ?? []).filter(f => option(f)).slice(0,8).map(f => t(f.type === 'image' ? 'mcp.imageExample' : 'mcp.videoExample', {name:f.alias})))
@@ -43,13 +62,14 @@ async function load() {
     prefs.value = result.preferences
     defaults.value = result.defaults
     options.value = result.options
+    supportsGroupBackups.value = !!result.supports_group_backups
   } catch (e) { error.value = (e as Error).message || t('mcp.preferencesLoadFailed') }
   finally { busy.value = false }
 }
 onMounted(load)
 function edit(k: Family, f?: Favorite) {
   original.value = f
-  draft.value = f ? {...f, models:[...f.models]} : { type:k, id:available(k)[0].id, alias:'', description:'', default:!entries(k).length, models:[] }
+  draft.value = f ? {...f, models:[...f.models], backup_ids:[...(f.backup_ids ?? [])]} : { type:k, id:available(k)[0].id, alias:'', description:'', default:!entries(k).length, models:[], backup_ids:[] }
 }
 function makeDefault(f: Favorite) {
   for (const item of entries(f.type)) item.default = item === f
@@ -83,6 +103,10 @@ function changeModel(k: Family, model: string, e: Event) {
 }
 async function save() {
   if (!prefs.value) return
+  if (!supportsGroupBackups.value && prefs.value.entries.some(f => f.backup_ids?.length)) {
+    error.value = t('mcp.backupServerPending')
+    return
+  }
   busy.value = true
   error.value = ''
   try {
@@ -163,6 +187,9 @@ async function save() {
             <div class="flex flex-wrap items-center gap-2"><strong class="font-medium">{{ f.alias }}</strong><span v-if="f.default" class="rounded-md bg-primary-50 px-2 py-0.5 text-xs text-primary-700 dark:bg-primary-900/30 dark:text-primary-300">{{ t('mcp.defaultGroup') }}</span><span v-if="f.description" class="text-xs text-gray-400">{{ f.description }}</span></div>
             <div v-if="option(f)" class="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-500 dark:text-gray-400"><span>{{ option(f)?.name }}</span><span>·</span><span>{{ models(f).join(' / ') }}</span><span class="rounded bg-gray-100 px-1.5 py-0.5 font-mono dark:bg-dark-700">×{{ option(f)?.rate }}</span></div>
             <p v-else class="text-xs text-red-500">{{ t('mcp.unavailable') }}</p>
+            <p v-for="(id, i) in f.backup_ids" :key="id" class="mt-1.5 break-words text-xs text-gray-500 dark:text-gray-400">
+              <span class="mr-2 text-primary-600 dark:text-primary-300">{{ t('mcp.backupChoice', { n: i + 1 }) }}</span>{{ backupLabel(f, id) }}
+            </p>
           </div>
           <div class="flex w-full items-center gap-4 pl-11 text-xs sm:w-auto sm:pl-0"><button v-if="!f.default" class="text-primary-600 hover:underline dark:text-primary-300" @click="makeDefault(f)">{{ t('mcp.setDefault') }}</button><button class="text-gray-500 hover:text-primary-500 dark:text-gray-400" @click="edit(k,f)">{{ t('mcp.editGroup') }}</button><button class="text-gray-500 hover:text-red-500 dark:text-gray-400" @click="removing=f">{{ t('mcp.deleteGroup') }}</button></div>
         </div>
@@ -193,8 +220,23 @@ async function save() {
     </div>
     <BaseDialog :show="!!draft" :title="t(original?'mcp.editGroup':'mcp.addGroup')" width="narrow" @close="close">
       <form v-if="draft" id="personal-mcp" class="space-y-4" @submit.prevent="apply">
-        <label class="block">{{ t('mcp.historyGroup') }}<select v-model="draft.id" class="input mt-1 w-full"><option v-for="o in available(draft.type)" :key="o.id" :value="o.id">{{ o.name }} · ×{{ o.rate }}</option></select></label>
+        <label class="block">{{ t('mcp.historyGroup') }}<select v-model="draft.id" class="input mt-1 w-full" @change="draft.backup_ids = draft.backup_ids.filter(id => id !== draft?.id)"><option v-for="o in available(draft.type)" :key="o.id" :value="o.id">{{ o.name }} · ×{{ o.rate }}</option></select></label>
         <div v-if="selected" class="rounded-xl bg-gray-50 p-3 text-xs leading-6 dark:bg-dark-900"><div v-for="cap in [...new Set(selected.capabilities.map(c=>c.kind))]" :key="cap">{{ t(`mcp.${cap}`) }} · {{ [...new Set(selected.capabilities.filter(c=>c.kind===cap).map(c=>c.model+' '+c.spec))].join(' / ') }}</div></div>
+        <fieldset class="min-w-0 space-y-2">
+          <legend class="font-medium">{{ t('mcp.groupBackups') }}</legend>
+          <div v-for="(id, i) in draft.backup_ids" :key="id" class="flex items-center gap-2 text-xs">
+            <span class="min-w-0 flex-1 break-words">{{ i + 1 }}. {{ backupLabel(draft, id) }}</span>
+            <button type="button" class="p-1 disabled:opacity-30" :disabled="!i" :aria-label="t('mcp.up')" @click="moveBackup(i, -1)"><Icon name="arrowUp" size="sm" /></button>
+            <button type="button" class="p-1 disabled:opacity-30" :disabled="i === draft.backup_ids.length - 1" :aria-label="t('mcp.down')" @click="moveBackup(i, 1)"><Icon name="arrowDown" size="sm" /></button>
+            <button type="button" class="p-1 text-red-500" @click="draft.backup_ids.splice(i, 1)">{{ t('mcp.remove') }}</button>
+          </div>
+          <select v-if="draft.backup_ids.length < 15" data-testid="add-backup" class="input w-full" :aria-label="t('mcp.backup')" :disabled="!backupOptions.length" @change="addBackup">
+            <option value="" selected disabled>{{ t(backupOptions.length ? 'mcp.backup' : 'mcp.noBackup') }}</option>
+            <option v-for="o in backupOptions" :key="o.id" :value="o.id">{{ backupLabel(draft, o.id) }}</option>
+          </select>
+          <p class="text-xs leading-5 text-gray-500 dark:text-gray-400">{{ t('mcp.groupBackupsHint') }}</p>
+          <p v-if="!supportsGroupBackups && draft.backup_ids.length" class="text-xs text-amber-600">{{ t('mcp.backupServerPending') }}</p>
+        </fieldset>
         <label class="block">{{ t('mcp.groupAlias') }}<input v-model.trim="draft.alias" class="input mt-1 w-full" required maxlength="40" /></label>
         <p v-if="duplicate" class="text-xs text-red-500">{{ t('mcp.duplicate') }}</p>
         <label class="block">{{ t('mcp.groupDescription') }}<textarea v-model.trim="draft.description" class="input mt-1 w-full" maxlength="160" rows="2" /></label>

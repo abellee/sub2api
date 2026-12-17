@@ -37,6 +37,19 @@ func TestCreativePostgresConcurrency(t *testing.T) {
 	require.NoError(t, err)
 	_, err = db.Exec(string(mig))
 	require.NoError(t, err)
+	_, err = db.Exec(`INSERT INTO mcp_oauth_grants VALUES('grant-2b',2,'second');
+	INSERT INTO creative_mcp_jobs(grant_id,user_id,operation_id,fingerprint,kind,model,spec,config_version,created_at)
+	SELECT 'grant-2b',2,'old-'||i,'hash','image','old-model','1K',1,now()-i*interval '1 minute' FROM generate_series(1,13) i`)
+	require.NoError(t, err)
+	mig, err = os.ReadFile("../../migrations/293_creative_mcp_history_limit.sql")
+	require.NoError(t, err)
+	_, err = db.Exec(string(mig))
+	require.NoError(t, err)
+	var retained int
+	require.NoError(t, db.QueryRow("SELECT count(*) FROM creative_mcp_jobs WHERE user_id=2").Scan(&retained))
+	require.Equal(t, 10, retained)
+	_, err = db.Exec("DELETE FROM mcp_oauth_grants WHERE id='grant-2b'")
+	require.NoError(t, err)
 	bindings, err := mediahub.NewBindingStore(filepath.Join(t.TempDir(), "bindings.json"))
 	require.NoError(t, err)
 	require.NoError(t, bindings.Put(mediahub.Binding{Enabled: true, GroupID: 4, SchemaID: "paint"}))
@@ -97,4 +110,33 @@ func TestCreativePostgresConcurrency(t *testing.T) {
 	require.Zero(t, *items[0]["cost"].(*float64))
 	_, err = x.lookup(ctx, &service.MCPPrincipal{UserID: 2, GrantID: "other"}, a)
 	require.ErrorIs(t, err, sql.ErrNoRows)
+
+	_, err = db.Exec("INSERT INTO mcp_oauth_grants VALUES('grant-2b',2,'second')")
+	require.NoError(t, err)
+	var seq atomic.Int32
+	race(func() error {
+		i := seq.Add(1)
+		grant := []string{"grant-2", "grant-2b"}[i%2]
+		_, err := db.Exec(`INSERT INTO creative_mcp_jobs(grant_id,user_id,operation_id,fingerprint,kind,model,spec,config_version,created_at)
+		VALUES($1,2,$2::text,'test','image',$2::text,'1K',1,'2099-01-01'::timestamptz + $3 * interval '1 second')`, grant, fmt.Sprintf("new-%02d", i), i)
+		return err
+	})
+	require.NoError(t, db.QueryRow("SELECT count(*) FROM creative_mcp_jobs WHERE user_id=2").Scan(&retained))
+	require.Equal(t, 10, retained)
+	items, err = x.recentCreations(ctx, 2)
+	require.NoError(t, err)
+	require.Len(t, items, 10)
+	require.Equal(t, "new-16", items[0]["model"])
+	require.Equal(t, "new-07", items[9]["model"])
+	j, err = x.lookup(ctx, p, creation.Input{Task: "mtask_2"})
+	require.NoError(t, err)
+	require.Empty(t, j.Model)
+	j.Status = "completed"
+	x.persist(ctx, p, j)
+	result, err := x.generate(ctx, p, &service.User{ID: 2, Balance: 1}, a, creation.Rule{Kind: creation.Image}, nil, 1, "hash")
+	require.NoError(t, err)
+	require.Equal(t, "completed", result.(creativeJob).Status)
+	require.Equal(t, int32(1), calls.Load())
+	require.NoError(t, db.QueryRow("SELECT count(*) FROM creative_mcp_jobs WHERE user_id=2").Scan(&retained))
+	require.Equal(t, 10, retained)
 }

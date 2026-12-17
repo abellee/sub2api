@@ -16,6 +16,7 @@ type Favorite struct {
 	Description string   `json:"description"`
 	Default     bool     `json:"default"`
 	Models      []string `json:"models"`
+	BackupIDs   []int64  `json:"backup_ids,omitempty"`
 }
 type Preferences struct {
 	Version  int64      `json:"version"`
@@ -78,6 +79,19 @@ func (p *Preferences) Validate(options []Option) error {
 				return errors.New("每类只能设置一个默认分组")
 			}
 			defaults[f.Type] = true
+		}
+		if len(f.BackupIDs) > 15 {
+			return errors.New("每个分组最多添加 15 个备用组")
+		}
+		for j, id := range f.BackupIDs {
+			if id == f.ID || slices.Contains(f.BackupIDs[:j], id) {
+				return errors.New("主分组和备用组不能重复")
+			}
+			if p.Custom && !slices.ContainsFunc(options, func(other Option) bool {
+				return other.Type == f.Type && other.ID == id
+			}) {
+				return errors.New("备用组已不可用，请修改或移除")
+			}
 		}
 		for _, m := range f.Models {
 			key := [2]string{f.Type, m}
@@ -163,7 +177,7 @@ func (c Config) Options(check GroupCheck) []Option {
 	return out
 }
 
-// Personal selection never changes an explicitly requested model, resolution or group.
+// Explicit backups belong to the alias. The global fallback never overrides a named group.
 func (c Config) Select(k string, a Input, p Preferences, options []Option) (Rule, Input, error) {
 	if !p.Custom || len(p.Entries) == 0 {
 		if a.Group != "" {
@@ -225,7 +239,11 @@ func (c Config) Select(k string, a Input, p Preferences, options []Option) (Rule
 		return ""
 	}
 	order := []Favorite{*primary}
-	if a.Group == "" && p.Fallback {
+	if len(primary.BackupIDs) > 0 {
+		for _, id := range primary.BackupIDs {
+			order = append(order, Favorite{Type: family, ID: id, Alias: primary.Alias})
+		}
+	} else if a.Group == "" && p.Fallback {
 		for _, f := range p.Entries {
 			if f.Type == family && f.ID != primary.ID {
 				order = append(order, f)
@@ -234,12 +252,22 @@ func (c Config) Select(k string, a Input, p Preferences, options []Option) (Rule
 	}
 	ids := []int64{}
 	aliases := map[int64]string{}
+	requested := a.Model
+	overrides := map[int64]string{}
 	for _, f := range order {
 		m := matches(f.ID, a.Model)
+		// Only a user's own backup list may change an unspecified model.
+		if m == "" && len(primary.BackupIDs) > 0 && requested == "" && a.Model != "" {
+			m = matches(f.ID, "")
+		}
 		if m == "" {
 			continue
 		}
-		a.Model = m
+		if len(ids) == 0 {
+			a.Model = m
+		} else if m != a.Model {
+			overrides[f.ID] = m
+		}
 		ids = append(ids, f.ID)
 		aliases[f.ID] = f.Alias
 	}
@@ -251,5 +279,5 @@ func (c Config) Select(k string, a Input, p Preferences, options []Option) (Rule
 	}
 	// A selectable backup model may have no standalone platform rule.
 	in, err := c.resolveInput(k, a)
-	return Rule{Kind: k, Model: in.Model, Spec: spec, Groups: ids, Aliases: aliases, Failover: len(ids) > 1}, in, err
+	return Rule{Kind: k, Model: in.Model, Spec: spec, Groups: ids, Aliases: aliases, BackupModels: overrides, Failover: len(ids) > 1}, in, err
 }

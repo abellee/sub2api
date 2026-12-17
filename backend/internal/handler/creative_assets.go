@@ -112,7 +112,7 @@ func (x *Creative) references(ctx context.Context, p *service.MCPPrincipal, ids 
 			path = "/creative-assets/" + stored
 		} else {
 			var task, file string
-			err := x.db.QueryRowContext(ctx, `SELECT j.task_id,f.file_id,j.key_id FROM creative_mcp_jobs j JOIN media_generation_files f ON f.task_id=j.task_id AND f.api_key_id=j.key_id AND f.user_id=j.user_id WHERE j.grant_id=$1 AND j.user_id=$2 AND f.id=$3 AND f.ready AND f.deleted_at IS NULL AND f.content_type LIKE 'image/%'`, p.GrantID, p.UserID, id).Scan(&task, &file, &key)
+			err := x.db.QueryRowContext(ctx, `SELECT j.task_id,f.file_id,j.key_id FROM creative_mcp_task_lookup j JOIN media_generation_files f ON f.task_id=j.task_id AND f.api_key_id=j.key_id AND f.user_id=j.user_id WHERE j.grant_id=$1 AND j.user_id=$2 AND f.id=$3 AND f.ready AND f.deleted_at IS NULL AND f.content_type LIKE 'image/%'`, p.GrantID, p.UserID, id).Scan(&task, &file, &key)
 			if err != nil {
 				return nil, creativeIssue("请使用本授权下可访问的图片")
 			}

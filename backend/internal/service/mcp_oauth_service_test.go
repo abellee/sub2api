@@ -714,13 +714,22 @@ func TestCreativeOAuthGrantRemainsBoundToMedia(t *testing.T) {
 	media := mcpTestResource + "/media"
 	f.authorize.Resource = media
 	readOnly := false
-	redirect, err := f.s.Decide(ctx, 2, MCPOAuthConsentInput{Authorization: f.authorize, Approved: true, Scope: MCPScopeUser, ReadOnly: &readOnly}, media)
+	decision, err := f.s.DecideWithReceipt(ctx, 2, MCPOAuthConsentInput{Authorization: f.authorize, Approved: true, Scope: MCPScopeUser, ReadOnly: &readOnly}, media)
 	require.NoError(t, err)
-	u, err := url.Parse(redirect)
+	complete, err := f.s.ExchangeComplete(ctx, 2, decision.Receipt)
+	require.NoError(t, err)
+	require.False(t, complete)
+	u, err := url.Parse(decision.RedirectURL)
 	require.NoError(t, err)
 	in := MCPOAuthTokenInput{GrantType: "authorization_code", ClientID: f.client.ClientID, Code: u.Query().Get("code"), RedirectURI: f.authorize.RedirectURI, CodeVerifier: f.verifier, Resource: media}
 	first, err := f.s.Token(ctx, in, media)
 	require.NoError(t, err)
+	complete, err = f.s.ExchangeComplete(ctx, 2, decision.Receipt)
+	require.NoError(t, err)
+	require.True(t, complete)
+	complete, err = f.s.ExchangeComplete(ctx, 0, decision.Receipt)
+	require.NoError(t, err)
+	require.False(t, complete)
 	refresh := MCPOAuthTokenInput{GrantType: "refresh_token", ClientID: f.client.ClientID, RefreshToken: first.RefreshToken, Resource: mcpTestResource}
 	_, err = f.s.Token(ctx, refresh, mcpTestResource)
 	requireMCPOAuthError(t, err, "invalid_grant")

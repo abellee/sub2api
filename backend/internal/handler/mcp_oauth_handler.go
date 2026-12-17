@@ -323,12 +323,36 @@ func (h *MCPOAuthHandler) Decide(c *gin.Context) {
 			return
 		}
 	}
-	redirect, err := h.oauth.Decide(c.Request.Context(), subject.UserID, input, resource)
+	decision, err := h.oauth.DecideWithReceipt(c.Request.Context(), subject.UserID, input, resource)
 	if mcpOAuthHandleError(c, err, false) {
 		return
 	}
 	middleware.SetAuditAction(c, "user.mcp.authorize")
-	response.Success(c, gin.H{"redirect_url": redirect})
+	response.Success(c, decision)
+}
+
+func (h *MCPOAuthHandler) ExchangeStatus(c *gin.Context) {
+	mcpOAuthNoStore(c)
+	subject, ok := middleware.GetAuthSubjectFromContext(c)
+	if !ok {
+		response.Unauthorized(c, "User not authenticated")
+		return
+	}
+	var input struct {
+		Receipt string `json:"receipt"`
+	}
+	if !mcpOAuthReadJSON(c, &input, true) {
+		return
+	}
+	if len(input.Receipt) != 64 {
+		response.BadRequest(c, "Invalid receipt")
+		return
+	}
+	complete, err := h.oauth.ExchangeComplete(c.Request.Context(), subject.UserID, input.Receipt)
+	if response.ErrorFrom(c, err) {
+		return
+	}
+	response.Success(c, gin.H{"complete": complete})
 }
 
 func (h *MCPOAuthHandler) ListGrants(c *gin.Context) {

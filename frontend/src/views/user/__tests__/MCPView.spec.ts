@@ -3,13 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import MCPView from '../MCPView.vue'
 import type { MCPGrant } from '@/api/mcp'
 
-const { getConnectionConfig, listGrants, revokeGrant, copyToClipboard, showSuccess } = vi.hoisted(() => ({
-  getConnectionConfig: vi.fn(), listGrants: vi.fn(), revokeGrant: vi.fn(), copyToClipboard: vi.fn(), showSuccess: vi.fn()
+const { getConnectionConfig, getCreativeHistory, listGrants, revokeGrant, copyToClipboard, showSuccess } = vi.hoisted(() => ({
+  getConnectionConfig: vi.fn(), getCreativeHistory: vi.fn(), listGrants: vi.fn(), revokeGrant: vi.fn(), copyToClipboard: vi.fn(), showSuccess: vi.fn()
 }))
 vi.mock('@/api/client', () => ({ apiClient: {} }))
 vi.mock('@/api/mcp', async importOriginal => ({
   ...await importOriginal<typeof import('@/api/mcp')>(),
-  mcpAPI: { getConnectionConfig, listGrants, revokeGrant }
+  mcpAPI: { getConnectionConfig, getCreativeHistory, listGrants, revokeGrant }
 }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showSuccess }) }))
 vi.mock('@/composables/useClipboard', () => ({ useClipboard: () => ({ copyToClipboard }) }))
@@ -48,6 +48,18 @@ beforeEach(() => {
 afterEach(() => { mounted.splice(0).forEach(wrapper => wrapper.unmount()) })
 
 describe('MCP OAuth connections', () => {
+  it('limits history to the newest ten even with a legacy server', async () => {
+    getCreativeHistory.mockResolvedValueOnce(Array.from({ length: 15 }, (_, i) => ({
+      app: 'Codex', kind: 'image', model: 'model-' + i, status: 'completed', created_at: item.created_at
+    })))
+    const wrapper = render()
+    await flushPromises()
+    await wrapper.get('[data-testid="tab-history"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('tbody tr')).toHaveLength(10)
+    expect(wrapper.get('tbody').text()).toContain('model-9')
+    expect(wrapper.get('tbody').text()).not.toContain('model-10')
+  })
   it('edits aliases, preserves drafts across tabs and isolates preview from account APIs', async () => {
     const wrapper = render(true)
     await vi.dynamicImportSettled()
