@@ -328,3 +328,59 @@ func TestCreativeDisabledUploadGuidance(t *testing.T) {
 	}
 	require.NoError(t, m.ExpectationsWereMet())
 }
+
+type creativeAllowlistRepo struct{ service.GroupRepository }
+
+func (creativeAllowlistRepo) ListActive(context.Context) ([]service.Group, error) {
+	groups := []service.Group{}
+	for id, name := range []string{"Daily", "Backup", "Hidden", "Unbound", "Disabled", "Open", "Video"} {
+		groups = append(groups, service.Group{ID: int64(id + 1), Name: name, Platform: service.PlatformOpenAI, IsExclusive: name == "Hidden", ModelAllowlist: service.GroupModelAllowlist{Enabled: name != "Open", Models: []string{name + "-v2", "custom-*-1", "other"}}})
+	}
+	return groups, nil
+}
+
+func TestCreativeListGroupModels(t *testing.T) {
+	db, m, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+	bindings, err := mediahub.NewBindingStore(filepath.Join(t.TempDir(), "bindings.json"))
+	require.NoError(t, err)
+	for _, id := range []int64{1, 2, 3, 5, 6, 7} {
+		b := mediahub.Binding{GroupID: id, Enabled: id != 5, SchemaID: "image"}
+		if id == 7 {
+			b.VideoSchemaID = "video"
+			b.EstimateKind = "video"
+		}
+		require.NoError(t, bindings.Put(b))
+	}
+	x := Creative{db: db, keys: service.NewAPIKeyService(nil, nil, creativeAllowlistRepo{}, nil, nil, nil, &config.Config{}), hub: &MediaHubController{bindings: bindings, relay: &MediaHubRelayHandler{}}}
+	p := &service.MCPPrincipal{UserID: 2, Owner: &service.User{ID: 2}, Scope: service.MCPScopeUser, GrantID: "grant-2"}
+	call := func(name string, custom bool) *httptest.ResponseRecorder {
+		m.ExpectQuery("SELECT config,version FROM creative_mcp_config").WillReturnRows(sqlmock.NewRows([]string{"config", "version"}).AddRow(`{"enabled":true,"defaults":{"image":{"enabled":true,"model":"default-image"}}}`, 1))
+		prefs := fmt.Sprintf(`{"custom":%t,"entries":[{"type":"image","id":1,"alias":"主力","backup_ids":[2]},{"type":"image","id":3,"alias":"撤销"}]}`, custom)
+		m.ExpectQuery("SELECT preferences,version").WithArgs(int64(2)).WillReturnRows(sqlmock.NewRows([]string{"preferences", "version"}).AddRow(prefs, 1))
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		raw, err := json.Marshal(creation.Input{Group: name})
+		require.NoError(t, err)
+		c.Request = httptest.NewRequest("POST", "/", bytes.NewReader(raw))
+		c.Params = gin.Params{{Key: "tool", Value: "media_list_group_models"}}
+		x.Call(c, p)
+		return w
+	}
+	for _, name := range []string{"主力", "daily"} {
+		w := call(name, true)
+		require.Equal(t, 200, w.Code, w.Body.String())
+		require.JSONEq(t, `{"groups":[{"group":"Daily","aliases":["主力"],"allowlist_enabled":true,"models":["Daily-v2","custom-*-1","other"]}]}`, w.Body.String())
+	}
+	w := call("", false)
+	require.Equal(t, 200, w.Code, w.Body.String())
+	require.JSONEq(t, `{"groups":[{"group":"Daily","allowlist_enabled":true,"models":["Daily-v2","custom-*-1","other"]},{"group":"Backup","allowlist_enabled":true,"models":["Backup-v2","custom-*-1","other"]},{"group":"Open","allowlist_enabled":false,"models":[]}]}`, w.Body.String())
+	for _, name := range []string{"撤销", "Hidden", "Disabled", "Unbound", "Video", "Missing", "主力"} {
+		w := call(name, name != "主力")
+		require.Equal(t, 400, w.Code, name)
+		require.Contains(t, w.Body.String(), "未找到可用的创作分组")
+		require.NotContains(t, w.Body.String(), "models")
+	}
+	require.NoError(t, m.ExpectationsWereMet())
+}

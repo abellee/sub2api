@@ -28,6 +28,13 @@ func TestCreativeStreamableHTTP(t *testing.T) {
 			return
 		}
 		body, _ := io.ReadAll(r.Body)
+		if strings.HasSuffix(r.URL.Path, "/media_list_group_models") {
+			if gjson.GetBytes(body, "group").String() != "精品" {
+				t.Errorf("unexpected group query %s", body)
+			}
+			io.WriteString(w, `{"groups":[{"group":"Studio","allowlist_enabled":true,"models":["paint-*","Fine"]}]}`)
+			return
+		}
 		if r.URL.Path != "/api/v1/internal/creative/media_generate_image" || gjson.GetBytes(body, "prompt").String() != "tree" || gjson.GetBytes(body, "group").String() != "精品" {
 			t.Errorf("unexpected call %s %s", r.URL.Path, body)
 		}
@@ -56,7 +63,14 @@ func TestCreativeStreamableHTTP(t *testing.T) {
 		t.Fatal(w.Body.String())
 	}
 	w = rpc("tools/list", "{}", auth)
-	if n := gjson.Get(w.Body.String(), "result.tools.#").Int(); n != 8 {
+	if n := gjson.Get(w.Body.String(), "result.tools.#").Int(); n != 9 {
+		t.Fatal(w.Body.String())
+	}
+	if !gjson.Get(w.Body.String(), `result.tools.#(name=="media_list_group_models").annotations.readOnlyHint`).Bool() {
+		t.Fatal(w.Body.String())
+	}
+	w = rpc("tools/call", `{"name":"media_list_group_models","arguments":{"group":"精品"}}`, auth)
+	if gjson.Get(w.Body.String(), "result.structuredContent.groups.0.models").Raw != `["paint-*","Fine"]` {
 		t.Fatal(w.Body.String())
 	}
 	w = rpc("tools/call", `{"name":"media_generate_image","arguments":{"operation_id":"sample-002","prompt":"tree","group_id":4}}`, auth)

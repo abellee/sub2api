@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/creation"
+	"github.com/Wei-Shaw/sub2api/internal/mediahub"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
@@ -68,8 +69,12 @@ func (x *Creative) adminRead(c *gin.Context) {
 	response.Success(c, gin.H{"config": cfg, "endpoint": base, "ready": base != "" && x.hub.relay != nil && len(os.Getenv("CREATIVE_MCP_SECRET")) >= 32, "bindings": x.hub.bindings.List()})
 }
 func (x *Creative) schema(group int64, k string) string {
-	b, ok := x.hub.bindings.Get(group)
-	if !ok || !b.Enabled {
+	b, _ := x.hub.bindings.Get(group)
+	return creativeSchema(b, k)
+}
+
+func creativeSchema(b mediahub.Binding, k string) string {
+	if !b.Enabled {
 		return ""
 	}
 	if creation.IsVideo(k) {
@@ -82,27 +87,32 @@ func (x *Creative) schema(group int64, k string) string {
 }
 func (x *Creative) groupCheck(groups map[int64]*service.Group) creation.GroupCheck {
 	return func(id int64, kind, model string) error {
-		g := groups[id]
-		if g == nil {
-			return errors.New("不可用，请选择已启用的余额分组")
-		}
-		if x.schema(id, kind) == "" {
-			return errors.New("未启用对应的媒体绑定")
-		}
-		if !g.ModelAllowlist.Allows(model) {
-			return fmt.Errorf("未在白名单中开放模型 %s", model)
-		}
-		switch g.Platform {
-		case service.PlatformOpenAI, service.PlatformGrok:
-			return nil
-		case service.PlatformGemini:
-			if !creation.IsVideo(kind) && g.AllowImageGeneration {
-				return nil
-			}
-		}
-		return errors.New("不支持该创作操作")
+		b, _ := x.hub.bindings.Get(id)
+		return checkCreativeGroup(groups[id], b, kind, model)
 	}
 }
+
+func checkCreativeGroup(g *service.Group, b mediahub.Binding, kind, model string) error {
+	if g == nil {
+		return errors.New("不可用，请选择已启用的余额分组")
+	}
+	if creativeSchema(b, kind) == "" {
+		return errors.New("未启用对应的媒体绑定")
+	}
+	if !g.ModelAllowlist.Allows(model) {
+		return fmt.Errorf("未在白名单中开放模型 %s", model)
+	}
+	switch g.Platform {
+	case service.PlatformOpenAI, service.PlatformGrok:
+		return nil
+	case service.PlatformGemini:
+		if !creation.IsVideo(kind) && g.AllowImageGeneration {
+			return nil
+		}
+	}
+	return errors.New("不支持该创作操作")
+}
+
 func (x *Creative) adminSave(c *gin.Context) {
 	var cfg creation.Config
 	if c.ShouldBindJSON(&cfg) != nil {
@@ -246,10 +256,9 @@ func (x *Creative) execute(ctx context.Context, p *service.MCPPrincipal, tool st
 		return x.list(ctx, p, a.Limit)
 	}
 	var k, hash string
-	if tool != "media_prepare_upload" && tool != "media_list_models" && tool != "media_list_groups" {
-		if tool != "media_generate_image" && tool != "media_generate_video" {
-			return nil, creativeIssue("工具不存在")
-		}
+	switch tool {
+	case "media_prepare_upload", "media_list_models", "media_list_groups", "media_list_group_models":
+	case "media_generate_image", "media_generate_video":
 		var err error
 		k, err = a.Kind(tool)
 		if err != nil {
@@ -261,6 +270,8 @@ func (x *Creative) execute(ctx context.Context, p *service.MCPPrincipal, tool st
 		} else if !errors.Is(e, sql.ErrNoRows) {
 			return nil, e
 		}
+	default:
+		return nil, creativeIssue("工具不存在")
 	}
 	cfg, err := x.config(ctx)
 	if err != nil {
@@ -307,6 +318,9 @@ func (x *Creative) execute(ctx context.Context, p *service.MCPPrincipal, tool st
 	prefs, err := x.readPreferences(ctx, p.UserID)
 	if err != nil {
 		return nil, err
+	}
+	if tool == "media_list_group_models" {
+		return x.listGroupModels(cfg, allowed, prefs, a.Group)
 	}
 	var options []creation.Option
 	if prefs.Custom || tool == "media_list_groups" {

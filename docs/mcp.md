@@ -64,7 +64,7 @@ OAuth scope 为 `mcp`，实际工具权限由浏览器中确认的授权范围�
 | 范围 | 工具 | 用途 |
 | --- | --- | --- |
 | 个人 | `user_get_profile`、`user_get_platform_quotas` | 查看个人资料、余额、限额和平台额度 |
-| 个人 | `user_list_groups`、`user_list_channels` | 查看可用分组、渠道及模型 |
+| 个人 | `user_list_groups`、`user_list_group_models`、`user_list_channels` | 查看可用分组、指定分组的模型白名单和渠道信息 |
 | 个人 | `user_list_api_keys`、`user_get_api_key` | 查询自己的 API Key 元数据和限额 |
 | 个人 | `user_create_api_key`、`user_update_api_key`、`user_delete_api_key` | 创建、修改、停用或删除自己的 API Key |
 | 个人 | `user_list_usage`、`user_get_usage_stats`、`user_get_dashboard` | 查询请求明细、用量统计和仪表盘 |
@@ -77,6 +77,8 @@ OAuth scope 为 `mcp`，实际工具权限由浏览器中确认的授权范围�
 | 管理员 | `admin_list_subscriptions`、`admin_get_subscription`、`admin_assign_subscription`、`admin_extend_subscription`、`admin_revoke_subscription` | 查询、分配、延长和撤销订阅 |
 
 工具只开放明确列出的字段；不提供任意 HTTP 请求、任意 URL、密码/角色修改、身份绑定、上游凭证管理、备份恢复或支付工具。普通查询和修改结果会去除 API Key、上游令牌等凭证。`user_create_api_key` 的创建结果包含新 API Key，便于配置应用；不要将该结果公开分享。
+
+查询分组模型时，先用 `user_list_groups` 获取分组 ID，再调用 `user_list_group_models`，参数为 `{"id": 98}`（请替换为实际 ID）。只读授权即可查询。`models` 保留白名单顺序和通配符。`allowlist_enabled` 为 false 时返回空列表，表示未开启白名单。查询不检测上游在线状态。
 
 现有业务权限、资源归属、平台模式限制、管理合规确认、限流和操作审计继续生效。模型返回的建议不会绕过这些规则。MCP 的每次工具调用（包括只读查询）都会写入操作审计，认证方式为 `mcp_oauth`，并附带 `mcp_grant_id` 和 `mcp_tool`。
 

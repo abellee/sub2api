@@ -1128,6 +1128,22 @@ func (s *APIKeyService) CreativeGroups(ctx context.Context, user *User) (map[int
 	return out, nil
 }
 
+// GetAvailableGroup checks the same binding permissions as API key creation.
+func (s *APIKeyService) GetAvailableGroup(ctx context.Context, userID, groupID int64) (*Group, error) {
+	user, err := s.userRepo.GetByID(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	group, err := s.groupRepo.GetByIDLite(ctx, groupID)
+	if err != nil {
+		return nil, err
+	}
+	if !group.IsActive() || !s.canUserBindGroup(ctx, user, group) {
+		return nil, ErrGroupNotFound
+	}
+	return group, nil
+}
+
 // GetAvailableGroups 获取用户有权限绑定的分组列表
 // 返回用户可以选择的分组：
 // - 标准类型分组：公开的（非专属）或用户被明确允许的

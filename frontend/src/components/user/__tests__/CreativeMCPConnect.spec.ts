@@ -28,6 +28,8 @@ describe('Creative MCP installation', () => {
     expect(example).toContain('tokenfree_mcp')
     await wrapper.get('[data-testid="copy-example"]').trigger('click')
     expect(copyToClipboard).toHaveBeenLastCalledWith(example)
+    await wrapper.get('[data-testid="copy-models"]').trigger('click')
+    expect(copyToClipboard).toHaveBeenLastCalledWith(expect.stringMatching(/tokenfree_mcp.*(模型白名单|model allowlists)/))
     expect(wrapper.find('[data-testid="copy-command"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="copy-media"]').exists()).toBe(false)
     const link = wrapper.get('[data-testid="install-codex"]')

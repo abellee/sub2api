@@ -30,11 +30,13 @@ const examples = computed(() => {
   const name = alternate?.alias ?? t('mcp.groupPlaceholder')
   const both = alternate?.available.find(m => m !== (alternate.preferred_model || defaultModel)) ?? alternate?.available[0] ?? model
   const subject = t(k === 'image' ? 'mcp.exampleImage' : 'mcp.exampleVideo')
+  const queryGroup = primary?.alias || alternate?.alias || d?.candidates?.[0]?.name
   const rows = [
     { key: 'default', text: t('mcp.promptDefault', { subject }) },
     { key: 'model', text: t('mcp.promptModel', { subject, model }) },
     { key: 'group', text: t('mcp.promptGroup', { subject, name }) },
-    { key: 'both', text: t('mcp.promptBoth', { subject, name, model: both }) }
+    { key: 'both', text: t('mcp.promptBoth', { subject, name, model: both }) },
+    { key: 'models', text: queryGroup ? t('mcp.promptGroupModels', { name: queryGroup }) : t('mcp.promptAllGroupModels') }
   ]
   return { rows, hasPlaceholder: !alternativeModel || !alternate }
 })

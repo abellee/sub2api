@@ -68,6 +68,7 @@ it('saves the preferred model and updates examples when the default changes', as
   expect(wrapper.text()).toContain('不会更改默认设置')
   expect(wrapper.get('[data-testid="example-model"]').text()).toContain('gpt-image-2.5-flare')
   expect(wrapper.get('[data-testid="example-group"]').text()).toContain('精品画图')
+  expect(wrapper.get('[data-testid="example-models"]').text()).toMatch(/tokenfree_mcp.*日常画图.*模型白名单.*不要生成/)
   expect(wrapper.get('[data-testid="example-both"]').text()).toMatch(/tokenfree_mcp.*精品画图.*gpt-image-2.5-flare/)
   await wrapper.get('[data-testid="add-image"]').trigger('click')
   await wrapper.get('#personal-mcp input[maxlength="40"]').setValue('新分组')
@@ -88,6 +89,7 @@ it('saves the preferred model and updates examples when the default changes', as
   expect(wrapper.emitted('settings')).toHaveLength(2)
   await wrapper.get('.example-switch button:last-child').trigger('click')
   expect(wrapper.get('[data-testid="example-both"]').text()).toMatch(/tokenfree_mcp.*精品视频.*grok-imagine-video/)
+  expect(wrapper.get('[data-testid="example-models"]').text()).toContain('日常视频')
   wrapper.unmount()
 })
 

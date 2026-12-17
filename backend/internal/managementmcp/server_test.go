@@ -108,6 +108,7 @@ func TestMCPInitializeAndPermissionFilteredDiscovery(t *testing.T) {
 			names := toolNames(t, listed)
 			// Verify the permission boundary, not an exact catalogue size.
 			require.Contains(t, names, "user_get_profile")
+			require.Contains(t, names, "user_list_group_models")
 			if tc.hasAdmin {
 				require.Contains(t, names, "admin_get_dashboard")
 			} else {

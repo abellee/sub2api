@@ -207,3 +207,72 @@ func TestMCPDispatchRetainsBackendModeAndAdminCompliance(t *testing.T) {
 	require.Equal(t, http.StatusLocked, result.Result.Payload.HTTPStatus)
 	require.Contains(t, string(result.Result.Payload.Result), "ADMIN_COMPLIANCE_ACK_REQUIRED")
 }
+
+type mcpModelUserRepo struct{ service.UserRepository }
+
+func (mcpModelUserRepo) GetByID(_ context.Context, id int64) (*service.User, error) {
+	if id != 2 {
+		return nil, service.ErrUserNotFound
+	}
+	return &service.User{ID: id, AllowedGroups: []int64{1}}, nil
+}
+
+type mcpModelGroupRepo struct{ service.GroupRepository }
+
+func (mcpModelGroupRepo) GetByIDLite(_ context.Context, id int64) (*service.Group, error) {
+	g := &service.Group{ID: id, Name: "Specific", Status: service.StatusActive, IsExclusive: true, ModelAllowlist: service.GroupModelAllowlist{Enabled: true, Models: []string{"Custom-v2", "gpt-*-fast", "x.y"}}}
+	switch id {
+	case 1, 2:
+	case 3:
+		g.Status = "inactive"
+		g.IsExclusive = false
+	case 4:
+		g.IsExclusive = false
+		g.ModelAllowlist.Enabled = false
+	case 5, 6:
+		g.SubscriptionType = service.SubscriptionTypeSubscription
+	default:
+		return nil, service.ErrGroupNotFound
+	}
+	return g, nil
+}
+
+type mcpModelSubRepo struct {
+	service.UserSubscriptionRepository
+}
+
+func (mcpModelSubRepo) GetActiveByUserIDAndGroupID(_ context.Context, uid, gid int64) (*service.UserSubscription, error) {
+	if uid == 2 && gid == 5 {
+		return &service.UserSubscription{UserID: uid, GroupID: gid}, nil
+	}
+	return nil, service.ErrGroupNotFound
+}
+
+func TestMCPUserListGroupModels(t *testing.T) {
+	h := mcpRouteHandlers()
+	h.APIKey = handler.NewAPIKeyHandler(service.NewAPIKeyService(nil, mcpModelUserRepo{}, mcpModelGroupRepo{}, mcpModelSubRepo{}, nil, nil, nil))
+	principal := &service.MCPPrincipal{UserID: 2, Scope: service.MCPScopeUser, Role: service.RoleUser, GrantID: "grant-2", ReadOnly: true}
+	endpoint := newMCPRouteTestEndpoint(h, principal, nil, middleware.AuditLogMiddleware(mcpRouteNext))
+	for _, id := range []int{1, 2, 3, 4, 5, 6, 99} {
+		result := callMCPRouteTool(t, endpoint, "user_list_group_models", map[string]any{"id": id})
+		payload := result.Result.Payload
+		if id != 1 && id != 4 && id != 5 {
+			require.True(t, result.Result.IsError)
+			require.Equal(t, http.StatusNotFound, payload.HTTPStatus)
+			require.NotContains(t, string(payload.Result), "Specific")
+			require.NotContains(t, string(payload.Result), "Custom-v2")
+			continue
+		}
+		require.False(t, result.Result.IsError)
+		require.Equal(t, http.StatusOK, payload.HTTPStatus)
+		var data struct {
+			Data json.RawMessage `json:"data"`
+		}
+		require.NoError(t, json.Unmarshal(payload.Result, &data))
+		if id == 4 {
+			require.JSONEq(t, `{"group":"Specific","allowlist_enabled":false,"models":[]}`, string(data.Data))
+		} else {
+			require.JSONEq(t, `{"group":"Specific","allowlist_enabled":true,"models":["Custom-v2","gpt-*-fast","x.y"]}`, string(data.Data))
+		}
+	}
+}
