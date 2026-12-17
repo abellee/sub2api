@@ -96,7 +96,11 @@ func (x *Creative) preferences(c *gin.Context) {
 		if response.ErrorFrom(c, err) {
 			return
 		}
-		response.Success(c, gin.H{"preferences": p, "options": options})
+		response.Success(c, gin.H{
+			"preferences": p,
+			"options":     options,
+			"defaults":    cfg.UserDefaults(x.groupCheck(groups), func(id int64) string { return groups[id].Name }),
+		})
 		return
 	}
 	var p creation.Preferences

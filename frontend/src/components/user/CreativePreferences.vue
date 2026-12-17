@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { mcpAPI, type CreativeFavorite as Favorite, type CreativeOption as Option, type CreativePreferences as Preferences } from '@/api/mcp'
+import { creativeKinds, mcpAPI, type CreativeDefaults, type CreativeFavorite as Favorite, type CreativeOption as Option, type CreativePreferences as Preferences } from '@/api/mcp'
 import { Icon } from '@/components/icons'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import { useClipboard } from '@/composables/useClipboard'
@@ -12,6 +12,12 @@ const { copyToClipboard } = useClipboard()
 const types = ['image', 'video'] as const
 type Family = typeof types[number]
 const prefs = ref<Preferences>()
+const defaults = ref<CreativeDefaults>()
+const platformRows = computed(() => creativeKinds.map(kind => ({
+  kind,
+  settings: defaults.value?.[kind],
+  video: kind === 'video' || kind === 'animate'
+})))
 const options = ref<Option[]>([])
 const draft = ref<Favorite>()
 const original = ref<Favorite>()
@@ -35,6 +41,7 @@ async function load() {
     const result = import.meta.env.DEV && props.preview ? (await import('@/views/user/mcpPreview')).previewSettings() : await mcpAPI.getCreativePreferences()
     for (const entry of result.preferences.entries) entry.models ??= []
     prefs.value = result.preferences
+    defaults.value = result.defaults
     options.value = result.options
   } catch (e) { error.value = (e as Error).message || t('mcp.preferencesLoadFailed') }
   finally { busy.value = false }
@@ -89,13 +96,53 @@ async function save() {
 <template>
   <div v-if="!prefs" class="card p-6 text-sm"><p v-if="busy">{{ t('mcp.configLoading') }}</p><p v-else role="alert">{{ error }} <button class="btn btn-secondary" @click="load">{{ t('common.refresh') }}</button></p></div>
   <fieldset v-else class="min-w-0 space-y-5 text-sm" :disabled="busy">
-    <section class="card flex flex-wrap items-center justify-between gap-4 p-5">
-      <div><h2 class="text-base font-semibold">{{ t('mcp.preferencesTitle') }}</h2><p class="mt-1 text-xs leading-5 text-gray-500 dark:text-gray-400">{{ t('mcp.preferencesHint') }}</p></div>
-      <div class="inline-flex rounded-xl bg-gray-100 p-1 dark:bg-dark-900">
-        <button v-for="mode in [false,true]" :key="String(mode)" class="rounded-lg px-3 py-2 text-xs font-medium transition" :class="prefs.custom === mode ? 'bg-white text-primary-600 shadow-sm dark:bg-dark-700 dark:text-primary-300' : 'text-gray-500'" :aria-pressed="prefs.custom===mode" @click="prefs.custom=mode">{{ t(mode?'mcp.customPreferences':'mcp.followPlatform') }}</button>
+    <section class="flex flex-wrap items-center justify-between gap-3">
+      <div class="min-w-0 sm:flex-1">
+        <h2 id="creative-mode" class="text-base font-semibold">{{ t(prefs.custom ? 'mcp.preferencesTitle' : 'mcp.defaults') }}</h2>
+        <p class="mt-1 text-xs leading-5 text-gray-500 dark:text-gray-400">{{ t(prefs.custom ? 'mcp.preferencesHint' : 'mcp.followHint') }}</p>
+      </div>
+      <div class="mode-switch" role="group" aria-labelledby="creative-mode">
+        <button v-for="mode in [false, true]" :key="String(mode)" :aria-pressed="prefs.custom === mode" @click="prefs.custom = mode">
+          {{ t(mode ? 'mcp.customPreferences' : 'mcp.followPlatform') }}
+        </button>
       </div>
     </section>
-    <p v-if="!prefs.custom" class="card p-5 text-gray-500 dark:text-gray-400">{{ t('mcp.followHint') }}</p>
+    <section v-if="!prefs.custom" aria-labelledby="creative-mode" data-testid="platform-defaults">
+      <p v-if="!defaults" class="py-4 text-gray-500 dark:text-gray-400">{{ t('mcp.defaultsMissing') }}</p>
+      <div v-else class="platform-list">
+        <div class="default-row hidden text-xs text-gray-500 dark:text-gray-400 md:grid" aria-hidden="true">
+          <span>{{ t('mcp.operation') }}</span>
+          <span>{{ t('mcp.defaults') }}</span>
+          <span>{{ t('mcp.groupOrder') }}</span>
+        </div>
+        <div v-for="{ kind, settings, video } in platformRows" :key="kind" :data-testid="'default-' + kind" class="default-row grid">
+          <h3 class="font-semibold">{{ t('mcp.' + kind) }}</h3>
+          <template v-if="settings?.enabled">
+            <div>
+              <div class="font-medium"><span class="sr-only">{{ t('mcp.model') }}</span>{{ settings.model }}</div>
+              <div class="mt-1 flex flex-wrap gap-x-2 text-xs leading-5 text-gray-500 dark:text-gray-400">
+                <span><span class="sr-only">{{ t('mcp.spec') }}</span>{{ settings.spec }}</span>
+                <span aria-hidden="true">·</span>
+                <span><span class="sr-only">{{ t('mcp.aspectRatio') }}</span>{{ settings.ratio || t('mcp.autoRatio') }}</span>
+                <span aria-hidden="true">·</span>
+                <span>{{ video ? t('mcp.secondsValue', { n: settings.duration }) : t('mcp.imageCountValue', { n: settings.count }) }}</span>
+              </div>
+            </div>
+            <ol class="group-order" :aria-label="t('mcp.groupOrder')">
+              <li v-for="(candidate, index) in settings.candidates" :key="index">
+                <span class="order-label">{{ index ? t('mcp.backupChoice', { n: index }) : t('mcp.firstChoice') }}</span>
+                <span>{{ candidate.name }}</span>
+                <span class="text-xs text-gray-500 dark:text-gray-400">{{ candidate.model }}</span>
+              </li>
+              <li v-if="settings.candidates.length === 1" class="text-xs text-gray-500 dark:text-gray-400">
+                <span class="col-span-full">{{ t(settings.failover === false ? 'mcp.backupDisabled' : 'mcp.noBackup') }}</span>
+              </li>
+            </ol>
+          </template>
+          <span v-else class="text-gray-500 dark:text-gray-400 md:col-span-2">{{ t('mcp.defaultUnavailable') }}</span>
+        </div>
+      </div>
+    </section>
     <template v-else>
       <p v-if="!options.length" class="text-amber-600">{{ t('mcp.noOptions') }}</p>
       <section v-for="k in types" :key="k" class="card overflow-hidden">
@@ -139,7 +186,7 @@ async function save() {
         <button v-for="text in examples" :key="text" class="flex w-full items-center justify-between gap-3 rounded-lg bg-gray-50 px-3 py-2.5 text-left text-xs leading-5 hover:text-primary-600 dark:bg-dark-900" @click="copyToClipboard(text)">{{ text }}<Icon name="copy" size="sm"/></button>
       </section>
     </template>
-    <div class="sticky bottom-3 z-10 flex flex-wrap items-center justify-end gap-3 rounded-xl border border-gray-200 bg-white/95 p-3 shadow-sm backdrop-blur dark:border-dark-700 dark:bg-dark-800/95">
+    <div class="flex flex-wrap items-center justify-end gap-3" :class="{ 'sticky bottom-3 z-10 rounded-xl bg-white/95 p-3 shadow-sm backdrop-blur dark:bg-dark-800/95': prefs.custom }">
       <span v-if="error" role="alert" class="mr-auto text-red-600">{{ error }}</span><span v-else-if="saved" role="status" class="mr-auto text-emerald-600">{{ t(preview?'mcp.savedDemo':'mcp.preferencesSaved') }}</span>
       <button class="btn btn-secondary" v-if="prefs.custom" @click="prefs.custom=false">{{ t('mcp.reset') }}</button>
       <button class="btn btn-primary" data-testid="save-preferences" @click="save">{{ t('mcp.savePreferences') }}</button>
@@ -161,3 +208,56 @@ async function save() {
     </BaseDialog>
   </fieldset>
 </template>
+
+<style scoped>
+.mode-switch {
+  @apply grid w-full grid-cols-2 gap-1 rounded-xl p-1 text-xs font-medium sm:w-auto;
+  background: var(--tf-console-table-head);
+  color: var(--studio-muted, #69748d);
+}
+.mode-switch button { @apply rounded-lg px-3 py-2 transition; }
+.mode-switch button[aria-pressed="true"] {
+  background: var(--tf-console-surface);
+  color: var(--tf-console-active-ink);
+  box-shadow: var(--tf-console-card-shadow);
+}
+.platform-list {
+  overflow: hidden;
+  border-radius: 16px;
+  background: var(--tf-console-surface);
+  box-shadow: var(--tf-console-card-shadow);
+}
+.default-row {
+  @apply gap-3 px-4 py-4 md:gap-5 md:px-5 md:py-5;
+  overflow-wrap: anywhere;
+}
+.default-row:first-child { background: var(--tf-console-table-head); padding-block: 12px; }
+.default-row + .default-row { border-top: 1px solid var(--tf-console-line); }
+.group-order { display: grid; gap: 8px; container-type: inline-size; }
+.group-order li {
+  display: grid;
+  grid-template-columns: 5.9em 1fr 1fr;
+  align-items: center;
+  column-gap: 10px;
+  font-size: 13px;
+}
+.order-label {
+  @apply rounded-md px-1 py-0.5 text-center text-xs;
+  background: var(--tf-console-hover);
+  color: var(--studio-muted, #69748d);
+}
+.group-order li:first-child .order-label {
+  background: var(--tf-console-active-bg);
+  color: var(--tf-console-active-ink);
+}
+@media (min-width: 768px) {
+  .default-row { grid-template-columns: 1.1fr 2fr 4fr; }
+}
+@media (max-width: 767px) {
+  .default-row:nth-child(2) { border: 0; }
+}
+@container (max-width: 425px) {
+  .group-order li { grid-template-columns: 5.9em 1fr; }
+  .group-order li > :nth-child(3) { grid-column: 2; }
+}
+</style>

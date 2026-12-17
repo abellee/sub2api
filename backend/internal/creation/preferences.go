@@ -90,6 +90,39 @@ func (p *Preferences) Validate(options []Option) error {
 	return nil
 }
 
+type UserDefault struct {
+	Defaults
+	Failover   bool               `json:"failover"`
+	Candidates []DefaultCandidate `json:"candidates"`
+}
+
+type DefaultCandidate struct {
+	Name  string `json:"name"`
+	Model string `json:"model"`
+}
+
+// UserDefaults follows platform routing even for rules that aren't selectable.
+func (c Config) UserDefaults(check GroupCheck, groupName func(int64) string) map[string]UserDefault {
+	out := make(map[string]UserDefault, len(Kinds))
+	for _, kind := range Kinds {
+		rule, _, err := c.Match(kind, Input{})
+		if err != nil {
+			continue
+		}
+		d := UserDefault{Defaults: c.Defaults[kind], Failover: rule.Failover}
+		for _, id := range rule.Groups {
+			model := rule.ModelFor(id)
+			if check(id, kind, model) == nil {
+				d.Candidates = append(d.Candidates, DefaultCandidate{Name: groupName(id), Model: model})
+			}
+		}
+		if len(d.Candidates) > 0 {
+			out[kind] = d
+		}
+	}
+	return out
+}
+
 // Options enumerates only specifications the operator exposed. A more specific
 // rule overrides general ones, including when its group is unavailable to the user.
 func (c Config) Options(check GroupCheck) []Option {

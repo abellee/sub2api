@@ -1,0 +1,96 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import { beforeEach, expect, it, vi } from 'vitest'
+import en from '@/i18n/locales/en/mcp'
+import zh from '@/i18n/locales/zh/mcp'
+import zhCommon from '@/i18n/locales/zh/common'
+import enCommon from '@/i18n/locales/en/common'
+import { previewSettings } from '@/views/user/mcpPreview'
+import CreativePreferences from '../CreativePreferences.vue'
+
+const api = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn(), post: vi.fn(), isAdmin: false }))
+vi.mock('@/api/client', () => ({ apiClient: api }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => api }))
+vi.mock('@/composables/useClipboard', () => ({ useClipboard: () => ({ copyToClipboard: vi.fn() }) }))
+
+function render(locale = 'zh') {
+  const i18n = createI18n({ legacy: false, locale, messages: { zh: { ...zhCommon, mcp: zh }, en: { ...enCommon, mcp: en } } })
+  return mount(CreativePreferences, { global: { plugins: [i18n], stubs: { BaseDialog: true, Icon: true } } })
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  api.isAdmin = false
+})
+
+it('shows the four platform defaults without changing personal groups or saving defaults', async () => {
+  const data = previewSettings()
+  const original = structuredClone(data.preferences)
+  api.get.mockResolvedValueOnce({ data })
+  api.put.mockResolvedValueOnce({ data: { ...original, custom: false } })
+  const wrapper = render()
+  await flushPromises()
+  expect(wrapper.text()).toContain('日常画图')
+  const switchMode = wrapper.findAll('button[aria-pressed]').slice(0, 2)
+  await switchMode[0].trigger('click')
+  const defaults = wrapper.get('[data-testid="platform-defaults"]')
+  expect(defaults.findAll('input, select, button')).toHaveLength(0)
+  expect(defaults.get('[data-testid="default-image"]').text()).toMatch(/gpt-image-2.*2K.*1:1.*1 张/)
+  expect(defaults.get('[data-testid="default-edit"]').text()).toMatch(/Nano Banana Pro.*4K.*模型默认.*2 张/)
+  expect(defaults.get('[data-testid="default-video"]').text()).toMatch(/720p.*16:9.*5 秒/)
+  expect(defaults.get('[data-testid="default-animate"]').text()).toMatch(/1080p.*9:16.*8 秒/)
+  const order = defaults.get('[data-testid="default-image"] ol').findAll('li').map(row => row.text())
+  expect(order).toEqual(['首选GPT Image 普惠组gpt-image-2', '备用 1GPT Image 官方组gpt-image-2', '备用 2Gemini 创意组Nano Banana Pro'])
+  expect(defaults.get('[data-testid="default-edit"]').text()).toContain('未开启备用方案')
+  expect(defaults.get('[data-testid="default-animate"]').text()).toContain('暂无可用备用方案')
+  await switchMode[1].trigger('click')
+  expect(wrapper.text()).toContain('日常画图')
+  expect(wrapper.find('[data-testid="platform-defaults"]').exists()).toBe(false)
+  await switchMode[0].trigger('click')
+  await wrapper.get('[data-testid="save-preferences"]').trigger('click')
+  expect(api.put).toHaveBeenCalledWith('/user/mcp/preferences', { ...original, custom: false })
+  expect(api.get).toHaveBeenCalledTimes(1)
+  wrapper.unmount()
+})
+
+it('shows only available defaults, even with no selectable groups', async () => {
+  const { preferences, defaults } = previewSettings()
+  api.get.mockResolvedValueOnce({ data: {
+    preferences: { ...preferences, custom: false }, options: [],
+    defaults: { image: defaults.image, edit: defaults.edit, video: { ...defaults.video, enabled: false } }
+  } })
+  const wrapper = render('en')
+  await flushPromises()
+  expect(wrapper.get('[data-testid="default-image"]').text()).toMatch(/1 image/)
+  expect(wrapper.get('[data-testid="default-edit"]').text()).toMatch(/2 images/)
+  expect(wrapper.get('[data-testid="default-video"]').text()).toContain('Unavailable')
+  expect(wrapper.get('[data-testid="default-animate"]').text()).toContain('Unavailable')
+  expect(wrapper.text()).not.toContain('grok-imagine-video')
+  wrapper.unmount()
+})
+
+it.each([false, true])('keeps the legacy Vite fallback admin-only (admin %s)', async admin => {
+  const { preferences, options, defaults } = previewSettings()
+  api.isAdmin = admin
+  api.get.mockResolvedValueOnce({ data: { preferences: { ...preferences, custom: false }, options } })
+  if (admin) {
+    api.get.mockResolvedValueOnce({ data: { config: { defaults: { image: defaults.image } } } })
+    api.get.mockResolvedValueOnce({ data: options })
+    api.post.mockResolvedValueOnce({ data: { order: [1, 99, 3], models: { 1: 'gpt-image-2', 99: 'private', 3: 'alternate' } } })
+  }
+  const wrapper = render()
+  await vi.dynamicImportSettled()
+  await flushPromises()
+  expect(api.get).toHaveBeenCalledTimes(admin ? 3 : 1)
+  expect(api.post).toHaveBeenCalledTimes(admin ? 1 : 0)
+  if (admin) {
+    expect(api.get).toHaveBeenCalledWith('/admin/media-service/creative')
+    expect(api.post).toHaveBeenCalledWith('/admin/media-service/creative/preview', expect.objectContaining({ kind: 'image', input: {} }))
+    expect(wrapper.text()).toContain('备用 1Gemini 创意组alternate')
+    expect(wrapper.text()).not.toContain('private')
+  } else {
+    expect(wrapper.text()).toContain('暂时无法读取平台默认设置')
+    expect(wrapper.text()).not.toContain('gpt-image-2')
+  }
+  wrapper.unmount()
+})

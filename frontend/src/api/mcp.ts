@@ -1,5 +1,26 @@
 import { apiClient } from './client'
 
+export const creativeKinds = ['image', 'edit', 'video', 'animate'] as const
+export type CreativeKind = typeof creativeKinds[number]
+export interface CreativeDefault {
+  enabled: boolean
+  model: string
+  spec: string
+  ratio: string
+  count: number
+  duration: number
+}
+export interface CreativePlatformDefault extends CreativeDefault {
+  failover?: boolean
+  candidates: { name: string; model: string }[]
+}
+export type CreativeDefaults = Partial<Record<CreativeKind, CreativePlatformDefault>>
+interface CreativeSettings {
+  preferences: CreativePreferences
+  options: CreativeOption[]
+  defaults?: CreativeDefaults
+}
+
 export interface CreativeOption { id: number; type: 'image'|'video'; name: string; rate: number; capabilities: { kind: string; model: string; spec: string; base_price?: number }[] }
 export interface CreativeFavorite { type: 'image'|'video'; id: number; alias: string; description: string; default: boolean; models: string[] }
 export interface CreativePreferences { version: number; custom: boolean; fallback: boolean; entries: CreativeFavorite[] }
@@ -55,8 +76,13 @@ export const mcpAPI = {
     const { data } = await apiClient.get<MCPGrant[]>('/user/mcp/grants')
     return data
   },
-  async getCreativePreferences(): Promise<{preferences: CreativePreferences; options: CreativeOption[]}> {
-    const { data } = await apiClient.get<{ preferences: CreativePreferences; options: CreativeOption[] }>('/user/mcp/preferences')
+  async getCreativePreferences(): Promise<CreativeSettings> {
+    const { data } = await apiClient.get<CreativeSettings>('/user/mcp/preferences')
+    // Local Vite can point at a server that predates the defaults field.
+    if (import.meta.env.DEV && !data.defaults && (await import('@/stores/auth')).useAuthStore().isAdmin) {
+      const { previewPlatformDefaults } = await import('@/views/user/mcpPreview')
+      data.defaults = await previewPlatformDefaults().catch(() => undefined)
+    }
     return data
   },
   async saveCreativePreferences(preferences: CreativePreferences): Promise<CreativePreferences> {

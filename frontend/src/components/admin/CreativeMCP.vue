@@ -2,13 +2,11 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { apiClient } from '@/api/client'
+import { creativeKinds as kinds, type CreativeKind as Kind, type CreativeDefault as Defaults } from '@/api/mcp'
 import { getAll } from '@/api/admin/groups'
 import type { Binding } from '@/api/admin/mediaService'
 import type { AdminGroup } from '@/types'
 
-const kinds = ['image', 'edit', 'video', 'animate'] as const
-type Kind = typeof kinds[number]
-type Defaults = { enabled: boolean; model: string; spec: string; count: number; duration: number; ratio: string }
 type Rule = { selectable: boolean; enabled: boolean; name: string; kind: Kind; model: string; spec: string; groups: number[]; backup_models?: Record<number, string>; failover: boolean }
 type Config = { enabled: boolean; version: number; defaults: Record<Kind, Defaults>; rules: Rule[] }
 type View = { config: Config; endpoint: string; ready: boolean; bindings: Binding[] }

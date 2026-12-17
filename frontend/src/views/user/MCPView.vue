@@ -1,13 +1,13 @@
 <template>
-  <component :is="standalone ? 'main' : AppLayout" :class="standalone ? 'tokenfree-console min-h-screen bg-gray-50 p-4 dark:bg-dark-950 sm:p-8' : ''">
-    <div class="mx-auto max-w-5xl space-y-5 text-gray-900 dark:text-gray-100">
+  <component :is="standalone ? 'main' : StudioLayout" :class="standalone ? 'tokenfree-console min-h-screen bg-gray-50 p-4 text-gray-900 dark:bg-dark-950 dark:text-gray-100 sm:p-8' : ''">
+    <div class="mx-auto max-w-5xl space-y-5">
       <header v-if="standalone" class="flex flex-wrap items-center justify-between gap-4">
         <div class="flex items-center gap-3"><span class="rounded-2xl bg-primary-600 p-3 text-white"><Icon name="mcp" size="lg"/></span><div><h1 class="text-xl font-semibold">{{ t('mcp.title') }}</h1><p class="mt-1 text-xs text-gray-500">{{ t('mcp.description') }}</p></div></div>
         <div class="flex flex-wrap items-center gap-3 text-xs"><span class="rounded-lg bg-amber-50 px-3 py-2 text-amber-800">{{ t('mcp.demo') }}</span><a class="text-primary-600" href="/settings/mcp">{{ t('mcp.live') }} →</a></div>
       </header>
       <div v-else-if="demo" class="rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:bg-amber-900/30 dark:text-amber-200">{{ t('mcp.demo') }}</div>
-      <nav class="flex gap-2 overflow-x-auto border-b border-gray-200 dark:border-dark-700" :aria-label="t('mcp.title')">
-        <button v-for="item in tabs" :key="item.id" :data-testid="'tab-'+item.id" class="flex shrink-0 items-center gap-2 border-b-2 px-2 py-3 text-sm font-medium transition sm:px-4" :class="tab===item.id ? 'border-primary-600 text-primary-600 dark:text-primary-300' : 'border-transparent text-gray-500 hover:text-primary-500'" :aria-current="tab===item.id ? 'page' : undefined" @click="switchTab(item.id)"><Icon class="hidden sm:block" :name="item.icon" size="sm"/>{{ t(item.label) }}</button>
+      <nav class="mcp-tabs" :aria-label="t('mcp.title')">
+        <button v-for="item in tabs" :key="item.id" :data-testid="'tab-'+item.id" class="flex shrink-0 items-center justify-center gap-2 px-2 py-2.5 text-sm font-medium transition sm:px-4" :aria-current="tab===item.id ? 'page' : undefined" @click="switchTab(item.id)"><Icon class="hidden sm:block" :name="item.icon" size="sm"/>{{ t(item.label) }}</button>
       </nav>
       <div v-if="openedPrefs" v-show="tab==='preferences'">
         <CreativePreferences v-if="mediaEndpoint" :preview="demo" />
@@ -123,7 +123,7 @@ import CreativePreferences from '@/components/user/CreativePreferences.vue'
 import CreativeUpload from '@/components/user/CreativeUpload.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import { Icon } from '@/components/icons'
-import AppLayout from '@/components/layout/AppLayout.vue'
+import StudioLayout from '@/components/user/dashboard/studio/DashboardStudioLayout.vue'
 import { useClipboard } from '@/composables/useClipboard'
 import { useAppStore } from '@/stores/app'
 import { formatDate } from '@/utils/format'
@@ -253,3 +253,25 @@ onMounted(() => {
 })
 onBeforeUnmount(() => { unmounted = true })
 </script>
+
+<style scoped>
+main.tokenfree-console { --studio-muted: #69748d; }
+:global(.dark main.tokenfree-console) { --studio-muted: #a0abc4; }
+.mcp-tabs {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--tf-console-line);
+}
+.mcp-tabs button {
+  color: var(--studio-muted, #69748d);
+  border-bottom: 2px solid transparent;
+}
+.mcp-tabs button:hover, .mcp-tabs button[aria-current] {
+  color: var(--tf-console-active-ink);
+}
+.mcp-tabs button[aria-current] { border-color: currentColor; }
+@media (max-width: 640px) {
+  .mcp-tabs button { flex: 1 0 auto; padding-inline: 4px; font-size: 13px; }
+}
+</style>

@@ -1,4 +1,29 @@
-import type { CreativeOption, CreativePreferences } from '@/api/mcp'
+import { creativeKinds, type CreativeDefault, type CreativeDefaults, type CreativeKind, type CreativeOption, type CreativePreferences } from '@/api/mcp'
+import { apiClient } from '@/api/client'
+import { getAvailable } from '@/api/groups'
+
+// Use the server's read-only matching preview while Vite points to an older API.
+export async function previewPlatformDefaults(): Promise<CreativeDefaults> {
+  const path = '/admin/media-service/creative'
+  type Config = { defaults: Record<CreativeKind, CreativeDefault> }
+  type Match = { order: number[]; models: Record<number, string> }
+  const [{ data: { config } }, groups] = await Promise.all([
+    apiClient.get<{ config: Config }>(path), getAvailable()
+  ])
+  const names = new Map(groups.map(group => [group.id, group.name]))
+  const defaults: CreativeDefaults = {}
+  await Promise.all(creativeKinds.map(async kind => {
+    const d = config.defaults[kind]
+    if (!d?.enabled) return
+    const { data } = await apiClient.post<Match>(path + '/preview', { config, kind, input: {} })
+    const candidates = data.order.flatMap(id => {
+      const name = names.get(id)
+      return name ? [{ name, model: data.models[id] }] : []
+    })
+    if (candidates.length) defaults[kind] = { ...d, candidates }
+  }))
+  return defaults
+}
 
 export function previewSettings() {
   const options: CreativeOption[] = [
@@ -20,7 +45,17 @@ export function previewSettings() {
     {type:'video',id:5,alias:'日常视频',description:'动态短片',default:true,models:[]},
     {type:'video',id:6,alias:'精品视频',description:'产品展示',default:false,models:[]}
   ] }
-  return { options, preferences }
+  const candidate = (id: number) => {
+    const group = options.find(o => o.id === id)!
+    return { name: group.name, model: group.capabilities[0].model }
+  }
+  const defaults: CreativeDefaults = {
+    image: { enabled: true, model: 'gpt-image-2', spec: '2K', count: 1, duration: 0, ratio: '1:1', failover: true, candidates: [candidate(1), candidate(2), candidate(3)] },
+    edit: { enabled: true, model: 'Nano Banana Pro', spec: '4K', count: 2, duration: 0, ratio: '', failover: false, candidates: [candidate(3)] },
+    video: { enabled: true, model: 'grok-imagine-video', spec: '720p', count: 0, duration: 5, ratio: '16:9', failover: true, candidates: [candidate(5), candidate(6)] },
+    animate: { enabled: true, model: 'grok-imagine-video', spec: '1080p', count: 0, duration: 8, ratio: '9:16', failover: true, candidates: [candidate(7)] }
+  }
+  return { options, preferences, defaults }
 }
 const sample = previewSettings()
 export const previewHistory = sample.preferences.entries.map((f, i) => {

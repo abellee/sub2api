@@ -7,11 +7,14 @@ const { getConnectionConfig, listGrants, revokeGrant, copyToClipboard, showSucce
   getConnectionConfig: vi.fn(), listGrants: vi.fn(), revokeGrant: vi.fn(), copyToClipboard: vi.fn(), showSuccess: vi.fn()
 }))
 vi.mock('@/api/client', () => ({ apiClient: {} }))
-vi.mock('@/api/mcp', () => ({ mcpAPI: { getConnectionConfig, listGrants, revokeGrant } }))
+vi.mock('@/api/mcp', async importOriginal => ({
+  ...await importOriginal<typeof import('@/api/mcp')>(),
+  mcpAPI: { getConnectionConfig, listGrants, revokeGrant }
+}))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showSuccess }) }))
 vi.mock('@/composables/useClipboard', () => ({ useClipboard: () => ({ copyToClipboard }) }))
 vi.mock('@/utils/format', () => ({ formatDate: (value: string) => value }))
-vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot /></main>' } }))
+vi.mock('@/components/user/dashboard/studio/DashboardStudioLayout.vue', () => ({ default: { template: '<main class="studio-workspace"><slot /></main>' } }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 
 const item: MCPGrant = {
@@ -70,6 +73,7 @@ describe('MCP OAuth connections', () => {
   it('does not show preview data when creative MCP is disabled', async () => {
     const wrapper = render()
     await flushPromises()
+    expect(wrapper.classes()).toContain('studio-workspace')
     expect(wrapper.find('[data-testid="install-codex"]').exists()).toBe(false)
     await wrapper.get('[data-testid="tab-preferences"]').trigger('click')
     expect(wrapper.text()).toContain('mcp.creativeClosed')

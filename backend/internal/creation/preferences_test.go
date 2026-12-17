@@ -6,6 +6,44 @@ import (
 	"testing"
 )
 
+func TestCreativeUserDefaults(t *testing.T) {
+	c := Initial()
+	c.Defaults[Image] = Defaults{Enabled: true, Model: "paint", Spec: "4K", Ratio: "3:2", Count: 2}
+	c.Defaults[Edit] = Defaults{Model: "disabled", Spec: "1K", Count: 1}
+	c.Defaults[Video] = Defaults{Enabled: true, Model: "movie", Spec: "720p", Duration: 6}
+	c.Defaults[Animate] = Defaults{Enabled: true, Model: "private", Spec: "1080p", Duration: 8}
+	c.Rules = []Rule{
+		{Enabled: true, Kind: Image, Model: "paint", Groups: []int64{1}},
+		{Enabled: true, Kind: Image, Model: "paint", Spec: "4K", Groups: []int64{2, 3, 1}, Failover: true, BackupModels: map[int64]string{3: "backup"}},
+		{Enabled: true, Kind: Edit, Model: "disabled", Groups: []int64{3}},
+		{Enabled: true, Kind: Video, Model: "movie", Groups: []int64{4, 1}, Selectable: true},
+		{Enabled: true, Kind: Animate, Model: "private", Groups: []int64{2}},
+	}
+	check := func(id int64, kind, model string) error {
+		if id == 1 || id == 4 || (id == 3 && model == "backup") {
+			return nil
+		}
+		return errors.New("unavailable")
+	}
+	names := map[int64]string{1: "same model", 3: "alternate", 4: "movie group"}
+	name := func(id int64) string { return names[id] }
+	got := c.UserDefaults(check, name)
+	if len(got) != 2 || got[Image].Defaults != c.Defaults[Image] || got[Video].Defaults != c.Defaults[Video] {
+		t.Fatalf("unexpected platform defaults: %+v", got)
+	}
+	want := []DefaultCandidate{{Name: "alternate", Model: "backup"}, {Name: "same model", Model: "paint"}}
+	if !got[Image].Failover || !slices.Equal(got[Image].Candidates, want) {
+		t.Fatalf("expected only available groups in attempt order: %+v", got[Image])
+	}
+	if got[Video].Failover || !slices.Equal(got[Video].Candidates, []DefaultCandidate{{Name: "movie group", Model: "movie"}}) {
+		t.Fatalf("selectable groups must not enable failover: %+v", got[Video])
+	}
+	c.Rules[1].Failover = false
+	if _, ok := c.UserDefaults(check, name)[Image]; ok {
+		t.Fatal("used a disabled backup or less specific rule")
+	}
+}
+
 func TestCreativePersonalGroups(t *testing.T) {
 	c := Initial()
 	c.Defaults[Image] = Defaults{Enabled: true, Model: "paint", Spec: "1K", Count: 1}
