@@ -129,3 +129,29 @@ func TestCreativeUploadProgress(t *testing.T) {
 		}
 	}
 }
+
+func TestCreativeDisabledUploadMessage(t *testing.T) {
+	const message = "暂时无法下载，请先自行上传，用浏览器确认 HTTPS 链接能打开后发给我。"
+	main := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/auth") {
+			w.WriteHeader(204)
+			return
+		}
+		w.WriteHeader(403)
+		io.WriteString(w, `{"error":"`+message+`"}`)
+	}))
+	defer main.Close()
+	handler := (bridge{main.URL, "test-secret", main.Client()}).handler("")
+	for _, params := range []string{`{"name":"media_prepare_upload","arguments":{}}`, `{"name":"media_upload_image","arguments":{"image_base64":"eA=="}}`} {
+		r := httptest.NewRequest("POST", "http://localhost/api/v1/mcp/media", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":`+params+`}`))
+		r.Header.Set("Authorization", "Bearer grant-2")
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Accept", "application/json, text/event-stream")
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		result := gjson.Get(w.Body.String(), "result")
+		if !result.Get("isError").Bool() || result.Get("content.0.text").String() != message {
+			t.Fatal(w.Body.String())
+		}
+	}
+}

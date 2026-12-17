@@ -22,10 +22,11 @@ export interface CreativeSettings {
   options: CreativeOption[]
   defaults?: CreativeDefaults
   supports_group_backups?: boolean
+  supports_backup_models?: boolean
 }
 
 export interface CreativeOption { id: number; type: 'image'|'video'; name: string; rate: number; capabilities: { kind: string; model: string; spec: string; base_price?: number }[] }
-export interface CreativeFavorite { type: 'image'|'video'; id: number; alias: string; description: string; default: boolean; preferred_model?: string; backup_ids?: number[] }
+export interface CreativeFavorite { type: 'image'|'video'; id: number; alias: string; description: string; default: boolean; preferred_model?: string; backup_ids?: number[]; backup_models?: Record<number, string> }
 export interface CreativePreferences { version: number; custom: boolean; entries: CreativeFavorite[] }
 
 export type MCPAccessScope = 'user' | 'admin'
@@ -93,8 +94,9 @@ export const mcpAPI = {
     const { version, custom, entries } = preferences
     const { data } = await apiClient.put<CreativePreferences>('/user/mcp/preferences', {
       version, custom,
-      entries: entries.map(({ type, id, alias, description, default: isDefault, preferred_model, backup_ids }) =>
-        ({ type, id, alias, description, default: isDefault, preferred_model, backup_ids: backup_ids?.slice() }))
+      entries: entries.map(({ type, id, alias, description, default: isDefault, preferred_model, backup_ids, backup_models }) =>
+        ({ type, id, alias, description, default: isDefault, preferred_model, backup_ids: backup_ids?.slice(),
+          backup_models: backup_models && { ...backup_models } }))
     })
     return data
   },

@@ -10,13 +10,14 @@ import (
 
 // Only backups explicitly assigned to this favorite can follow it.
 type Favorite struct {
-	Type           string  `json:"type"`
-	ID             int64   `json:"id"`
-	Alias          string  `json:"alias"`
-	Description    string  `json:"description"`
-	Default        bool    `json:"default"`
-	PreferredModel string  `json:"preferred_model,omitempty"`
-	BackupIDs      []int64 `json:"backup_ids,omitempty"`
+	Type           string           `json:"type"`
+	ID             int64            `json:"id"`
+	Alias          string           `json:"alias"`
+	Description    string           `json:"description"`
+	Default        bool             `json:"default"`
+	PreferredModel string           `json:"preferred_model,omitempty"`
+	BackupIDs      []int64          `json:"backup_ids,omitempty"`
+	BackupModels   map[int64]string `json:"backup_models,omitempty"`
 }
 type Preferences struct {
 	Version int64      `json:"version"`
@@ -43,6 +44,15 @@ func Family(kind string) string {
 	}
 	return Image
 }
+func FindOption(options []Option, family string, id int64) *Option {
+	for i := range options {
+		if options[i].Type == family && options[i].ID == id {
+			return &options[i]
+		}
+	}
+	return nil
+}
+
 func (p *Preferences) Validate(options []Option) error {
 	if len(p.Entries) > 64 {
 		return errors.New("最多保存 64 个分组")
@@ -58,16 +68,12 @@ func (p *Preferences) Validate(options []Option) error {
 			return errors.New("分组名称需唯一且不超过 40 字，描述最多 160 字")
 		}
 		names[name] = true
-		index := slices.IndexFunc(options, func(o Option) bool { return o.Type == f.Type && o.ID == f.ID })
-		if index < 0 && !p.Custom {
+		o := FindOption(options, f.Type, f.ID)
+		if o == nil && !p.Custom {
 			continue
 		}
-		if index < 0 {
+		if o == nil {
 			return errors.New("所选分组已不可用，请移除后保存")
-		}
-		o := options[index]
-		if slices.ContainsFunc(p.Entries[:i], func(other Favorite) bool { return other.Type == f.Type && other.ID == f.ID }) {
-			return errors.New("同类分组不能重复添加")
 		}
 		if f.Default {
 			if defaults[f.Type] {
@@ -85,10 +91,20 @@ func (p *Preferences) Validate(options []Option) error {
 			if id == f.ID || slices.Contains(f.BackupIDs[:j], id) {
 				return errors.New("主分组和备用组不能重复")
 			}
-			if p.Custom && !slices.ContainsFunc(options, func(other Option) bool {
-				return other.Type == f.Type && other.ID == id
-			}) {
+			if !p.Custom {
+				continue
+			}
+			backup := FindOption(options, f.Type, id)
+			if backup == nil {
 				return errors.New("备用组已不可用，请修改或移除")
+			}
+			if m := f.BackupModels[id]; m != "" && !slices.ContainsFunc(backup.Capabilities, func(c Capability) bool { return c.Model == m }) {
+				return errors.New("备用组不支持所选模型，请重新选择")
+			}
+		}
+		for id := range f.BackupModels {
+			if !slices.Contains(f.BackupIDs, id) {
+				return errors.New("请先添加对应的备用组")
 			}
 		}
 	}
@@ -128,39 +144,90 @@ func (c Config) UserDefaults(check GroupCheck, groupName func(int64) string) map
 	return out
 }
 
-// Options enumerates only specifications the operator exposed. A more specific
-// rule overrides general ones, including when its group is unavailable to the user.
-func (c Config) Options(check GroupCheck) []Option {
+// GroupModels contains concrete model names from a user's active media bindings.
+type GroupModels struct {
+	ID     int64
+	Family string
+	Models []string
+}
+
+func specsFor(kind string) []string {
+	if IsVideo(kind) {
+		return []string{"480p", "720p", "1080p"}
+	}
+	return []string{"1K", "2K", "4K"}
+}
+
+// Options merges explicitly published rule models with each bound group's own catalog.
+// Explicit capabilities keep their resolution limits.
+func (c Config) Options(check GroupCheck, catalog ...GroupModels) []Option {
 	var out []Option
+	type groupKey struct {
+		id     int64
+		family string
+	}
+	bound := make(map[groupKey][]string, len(catalog))
+	for _, group := range catalog {
+		bound[groupKey{group.ID, group.Family}] = group.Models
+	}
+	indices := map[groupKey]int{}
+	add := func(id int64, cap Capability) {
+		key := groupKey{id, Family(cap.Kind)}
+		i, ok := indices[key]
+		if !ok {
+			i = len(out)
+			indices[key] = i
+			out = append(out, Option{ID: id, Type: key.family})
+		}
+		if !slices.Contains(out[i].Capabilities, cap) {
+			out[i].Capabilities = append(out[i].Capabilities, cap)
+		}
+	}
 	for _, r := range c.Rules {
-		if !r.Enabled || !r.Selectable || !c.Defaults[r.Kind].Enabled {
+		if !r.Enabled || !c.Defaults[r.Kind].Enabled {
 			continue
 		}
-		specs := []string{"1K", "2K", "4K"}
-		if IsVideo(r.Kind) {
-			specs = []string{"480p", "720p", "1080p"}
-		}
-		for _, s := range specs {
+		for _, s := range specsFor(r.Kind) {
 			if r.Spec != "" && r.Spec != s {
 				continue
 			}
 			if r.Spec == "" && slices.ContainsFunc(c.Rules, func(q Rule) bool { return q.Enabled && q.Kind == r.Kind && q.Model == r.Model && q.Spec == s }) {
 				continue
 			}
-			for _, id := range r.Groups {
+			for j, id := range r.Groups {
+				if j > 0 && !r.Failover && !r.Selectable {
+					break
+				}
 				model := r.ModelFor(id)
+				// Keep the rule's spec for catalog models. A bound group with
+				// no recognized model names can use its configured media rule.
+				if !r.Selectable {
+					names, ok := bound[groupKey{id, Family(r.Kind)}]
+					if !ok || len(names) > 0 && !slices.Contains(names, model) {
+						continue
+					}
+				}
 				if check(id, r.Kind, model) != nil {
 					continue
 				}
-				family := Family(r.Kind)
-				i := slices.IndexFunc(out, func(o Option) bool { return o.ID == id && o.Type == family })
-				if i < 0 {
-					i = len(out)
-					out = append(out, Option{ID: id, Type: family})
+				add(id, Capability{Kind: r.Kind, Model: model, Spec: s})
+			}
+		}
+	}
+	for _, group := range catalog {
+		for _, kind := range Kinds {
+			if Family(kind) != group.Family || !c.Defaults[kind].Enabled {
+				continue
+			}
+			for _, model := range group.Models {
+				if !modelName.MatchString(model) || check(group.ID, kind, model) != nil {
+					continue
 				}
-				cap := Capability{Kind: r.Kind, Model: model, Spec: s}
-				if !slices.Contains(out[i].Capabilities, cap) {
-					out[i].Capabilities = append(out[i].Capabilities, cap)
+				if i, ok := indices[groupKey{group.ID, group.Family}]; ok && slices.ContainsFunc(out[i].Capabilities, func(cap Capability) bool { return cap.Kind == kind && cap.Model == model }) {
+					continue
+				}
+				for _, spec := range specsFor(kind) {
+					add(group.ID, Capability{Kind: kind, Model: model, Spec: spec})
 				}
 			}
 		}
@@ -206,40 +273,36 @@ func (c Config) Select(k string, a Input, p Preferences, options []Option) (Rule
 		return c.Match(k, a)
 	}
 	matches := func(id int64, model, preferred string) string {
-		for _, o := range options {
-			if o.ID != id || o.Type != family {
+		o := FindOption(options, family, id)
+		if o == nil {
+			return ""
+		}
+		first := ""
+		for _, cap := range o.Capabilities {
+			if cap.Kind != k || cap.Spec != spec || model != "" && cap.Model != model {
 				continue
 			}
-			first := ""
-			for _, cap := range o.Capabilities {
-				if cap.Kind != k || cap.Spec != spec || model != "" && cap.Model != model {
-					continue
-				}
-				if cap.Model == preferred {
-					return cap.Model
-				}
-				if first == "" || cap.Model == c.Defaults[k].Model {
-					first = cap.Model
-				}
+			if cap.Model == preferred {
+				return cap.Model
 			}
-			return first
+			if first == "" || cap.Model == c.Defaults[k].Model {
+				first = cap.Model
+			}
 		}
-		return ""
+		return first
 	}
 	ids := make([]int64, 0, 1+len(primary.BackupIDs))
 	aliases := map[int64]string{}
 	overrides := map[int64]string{}
 	requested := a.Model
 	for i, id := range append([]int64{primary.ID}, primary.BackupIDs...) {
-		preferred := ""
-		if i == 0 {
-			preferred = primary.PreferredModel
+		// A named model overrides all preferences. An explicit backup model
+		// must support the current operation and resolution or we skip that backup.
+		model, preferred := requested, primary.PreferredModel
+		if i > 0 && requested == "" {
+			model, preferred = primary.BackupModels[id], a.Model
 		}
-		m := matches(id, a.Model, preferred)
-		// An explicit model stays pinned, even on a backup.
-		if m == "" && requested == "" && a.Model != "" {
-			m = matches(id, "", "")
-		}
+		m := matches(id, model, preferred)
 		if m == "" {
 			continue
 		}

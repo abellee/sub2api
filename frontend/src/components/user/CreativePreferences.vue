@@ -27,16 +27,17 @@ const platformRows = computed(() => creativeKinds.map(kind => ({
 })))
 const options = ref<Option[]>([])
 const supportsGroupBackups = ref(false)
-const draft = ref<Favorite & { backup_ids: number[] }>()
+const supportsBackupModels = ref(false)
+const draft = ref<Favorite & { backup_ids: number[]; backup_models: Record<number, string> }>()
 const original = ref<Favorite>()
 const removing = ref<Favorite>()
 const error = ref('')
 const saved = ref(false)
 const busy = ref(false)
 const entries = (k: Family) => prefs.value?.entries.filter(f => f.type === k) ?? []
-const option = (f: Favorite) => options.value.find(o => o.type === f.type && o.id === f.id)
-const available = (k: Family) => options.value.filter(o => o.type === k && !entries(k).some(f => f !== original.value && f.id === o.id))
-const models = (f: Favorite) => [...new Set(option(f)?.capabilities.map(c => c.model))]
+const option = (f: Favorite, id = f.id) => options.value.find(o => o.type === f.type && o.id === id)
+const available = (k: Family) => options.value.filter(o => o.type === k)
+const models = (f: Favorite, id = f.id) => [...new Set(option(f, id)?.capabilities.map(c => c.model))]
 function modelLabel(f: Favorite) {
   if (f.preferred_model) return f.preferred_model
   const availableModels = models(f)
@@ -45,31 +46,43 @@ function modelLabel(f: Favorite) {
 const groupOptions = computed(() => draft.value ? available(draft.value.type).map(o => ({
   value: o.id, label: o.name + ' · ×' + o.rate
 })) : [])
-const modelOptions = computed(() => {
-  const f = draft.value
-  if (!f) return []
-  const names = models(f)
+function modelOptions(f: Favorite, id: number, model?: string) {
+  const names = models(f, id)
   const auto = t('mcp.autoModel') + (names.length === 1 ? ' · ' + names[0] : '')
   const result: SelectOption[] = [{ value: '', label: auto }]
-  if (f.preferred_model && !names.includes(f.preferred_model)) {
-    result.push({ value: f.preferred_model, label: f.preferred_model + ' · ' + t('mcp.defaultUnavailable'), disabled: true })
+  if (model && !names.includes(model)) {
+    result.push({ value: model, label: model + ' · ' + t('mcp.defaultUnavailable'), disabled: true })
   }
   return result.concat(names.map(value => ({ value, label: value })))
-})
+}
 const backupOptions = computed(() => {
   const f = draft.value
   if (!f) return []
-  return options.value
-    .filter(o => o.type === f.type && o.id !== f.id && !f.backup_ids.includes(o.id))
+  return available(f.type)
+    .filter(o => o.id !== f.id && !f.backup_ids.includes(o.id))
     .map(o => ({ value: o.id, label: groupLabel(o) }))
 })
 function groupLabel(group: Option) {
   return [group.name, ...new Set(group.capabilities.map(c => c.model)), '×' + group.rate].join(' · ')
 }
 function backupLabel(f: Favorite, id: number) {
-  const group = options.value.find(o => o.type === f.type && o.id === id)
-  return group ? groupLabel(group) : t('mcp.unavailable')
+  const group = option(f, id)
+  if (!group) return t('mcp.unavailable')
+  const names = models(f, id)
+  const model = f.backup_models?.[id] || (names.length === 1 ? names[0] : t('mcp.autoModel'))
+  return [group.name, model, '×' + group.rate].join(' · ')
 }
+function setBackupModel(id: number, value: SelectOption['value']) {
+  const f = draft.value!
+  if (value) f.backup_models[id] = String(value)
+  else delete f.backup_models[id]
+}
+function removeBackup(id: number) {
+  const f = draft.value!
+  f.backup_ids = f.backup_ids.filter(other => other !== id)
+  delete f.backup_models[id]
+}
+const hasBackupModels = (f: Favorite) => !!Object.keys(f.backup_models ?? {}).length
 function moveBackup(i: number, offset: number) {
   const list = draft.value!.backup_ids
   list.splice(i + offset, 0, ...list.splice(i, 1))
@@ -84,7 +97,7 @@ function changeGroup(value: SelectOption['value']) {
   const f = draft.value!
   if (value === f.id) return
   f.id = Number(value)
-  f.backup_ids = f.backup_ids.filter(id => id !== f.id)
+  removeBackup(f.id)
   f.preferred_model = ''
 }
 const specifications = computed(() => {
@@ -103,6 +116,7 @@ async function load() {
     defaults.value = result.defaults
     options.value = result.options
     supportsGroupBackups.value = !!result.supports_group_backups
+    supportsBackupModels.value = !!result.supports_backup_models
     supportsPreferredModel.value = !!result.supports_preferred_model
     platformModels.value = result.platform_models
     publish()
@@ -112,7 +126,13 @@ async function load() {
 onMounted(load)
 function edit(k: Family, f?: Favorite) {
   original.value = f
-  draft.value = f ? {preferred_model:'', ...f, backup_ids:[...(f.backup_ids ?? [])]} : { type:k, preferred_model:'', id:available(k)[0].id, alias:'', description:'', default:!entries(k).length, backup_ids:[] }
+  if (f) {
+    draft.value = { preferred_model: '', ...f, backup_ids: [...(f.backup_ids ?? [])], backup_models: { ...f.backup_models } }
+    return
+  }
+  const groups = available(k)
+  const first = groups.find(o => !entries(k).some(row => row.id === o.id)) ?? groups[0]
+  draft.value = { type: k, preferred_model: '', id: first.id, alias: '', description: '', default: !entries(k).length, backup_ids: [], backup_models: {} }
 }
 function makeDefault(f: Favorite) {
   for (const item of entries(f.type)) item.default = item === f
@@ -140,6 +160,10 @@ async function save() {
   }
   if (!supportsGroupBackups.value && prefs.value.entries.some(f => f.backup_ids?.length)) {
     error.value = t('mcp.backupServerPending')
+    return
+  }
+  if (!supportsBackupModels.value && prefs.value.entries.some(hasBackupModels)) {
+    error.value = t('mcp.backupModelPending')
     return
   }
   busy.value = true
@@ -215,7 +239,7 @@ async function save() {
           <button class="btn btn-secondary btn-sm ml-auto gap-1.5" :data-testid="`add-${k}`" :disabled="!available(k).length" @click="edit(k)"><Icon name="plus" size="sm"/>{{ t('mcp.addGroup') }}</button>
         </header>
         <div v-if="!entries(k).length" class="pb-4 text-xs text-gray-500">{{ t('mcp.followPlatform') }}</div>
-        <div v-for="f in entries(k)" :key="f.id" class="personal-row flex flex-wrap items-center gap-x-4 gap-y-2">
+        <div v-for="f in entries(k)" :key="f.alias" class="personal-row flex flex-wrap items-center gap-x-4 gap-y-2">
           <button :title="t(f.default?'mcp.defaultGroup':'mcp.setDefault')" :aria-label="`${f.alias} · ${t('mcp.setDefault')}`" :aria-pressed="f.default" class="rounded-lg p-1 transition hover:bg-amber-50" :class="f.default?'text-amber-400':'text-gray-300 hover:text-amber-400 dark:text-gray-600'" @click="makeDefault(f)">
             <svg width="21" height="21" viewBox="0 0 24 24" stroke="currentColor" :fill="f.default?'currentColor':'none'" stroke-width="1.7" stroke-linejoin="round"><path d="M12 2l3 6.4 7 1-5 5 1.2 7L12 18l-6.2 3.4 1.2-7-5-5 7-1z"/></svg>
           </button>
@@ -246,7 +270,7 @@ async function save() {
         </div>
         <div class="space-y-2">
           <label for="personal-model">{{ t('mcp.preferredModel') }}</label>
-          <Select id="personal-model" v-model="draft.preferred_model" :options="modelOptions" :aria-label="t('mcp.preferredModel')"
+          <Select id="personal-model" v-model="draft.preferred_model" :options="modelOptions(draft, draft.id, draft.preferred_model)" :aria-label="t('mcp.preferredModel')"
             dropdown-class="creative-dropdown" data-testid="preferred-model" />
           <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs">
             <span v-for="row in specifications" :key="row.kind" class="spec-label">{{ t('mcp.' + row.kind) }} · {{ row.specs.join(' / ') }}</span>
@@ -256,11 +280,21 @@ async function save() {
         </div>
         <fieldset class="min-w-0 space-y-2">
           <legend class="font-medium">{{ t('mcp.groupBackups') }}</legend>
-          <div v-for="(id, i) in draft.backup_ids" :key="id" class="flex items-center gap-2 text-xs">
-            <span class="min-w-0 flex-1 break-words">{{ i + 1 }}. {{ backupLabel(draft, id) }}</span>
-            <button type="button" class="p-1 disabled:opacity-30" :disabled="!i" :aria-label="t('mcp.up')" @click="moveBackup(i, -1)"><Icon name="arrowUp" size="sm" /></button>
-            <button type="button" class="p-1 disabled:opacity-30" :disabled="i === draft.backup_ids.length - 1" :aria-label="t('mcp.down')" @click="moveBackup(i, 1)"><Icon name="arrowDown" size="sm" /></button>
-            <button type="button" class="p-1 text-red-500" @click="draft.backup_ids.splice(i, 1)">{{ t('mcp.remove') }}</button>
+          <div v-for="(id, i) in draft.backup_ids" :key="id" class="backup-row space-y-2 py-2 text-xs">
+            <div class="flex items-center gap-2">
+              <span class="min-w-0 flex-1 break-words font-medium">{{ i + 1 }}. {{ option(draft, id)?.name || t('mcp.unavailable') }}
+                <span v-if="option(draft, id)" class="ml-1 text-gray-500 dark:text-gray-400">×{{ option(draft, id)?.rate }}</span>
+              </span>
+              <button type="button" class="p-1 disabled:opacity-30" :disabled="!i" :aria-label="t('mcp.up')" @click="moveBackup(i, -1)"><Icon name="arrowUp" size="sm" /></button>
+              <button type="button" class="p-1 disabled:opacity-30" :disabled="i === draft.backup_ids.length - 1" :aria-label="t('mcp.down')" @click="moveBackup(i, 1)"><Icon name="arrowDown" size="sm" /></button>
+              <button type="button" class="p-1 text-red-500" @click="removeBackup(id)">{{ t('mcp.remove') }}</button>
+            </div>
+            <div v-if="option(draft, id)" class="flex items-center gap-3">
+              <label :for="'backup-model-' + id" class="shrink-0">{{ t('mcp.backupModel') }}</label>
+              <Select :id="'backup-model-' + id" class="min-w-0 flex-1" :model-value="draft.backup_models[id] || ''"
+                :aria-label="option(draft, id)?.name + ' · ' + t('mcp.backupModel')" dropdown-class="creative-dropdown"
+                :options="modelOptions(draft, id, draft.backup_models[id])" @update:model-value="setBackupModel(id, $event)" />
+            </div>
           </div>
           <Select v-if="draft.backup_ids.length < 15" :model-value="null" :options="backupOptions"
             :placeholder="t(backupOptions.length ? 'mcp.backup' : 'mcp.noBackup')" :aria-label="t('mcp.backup')"
@@ -268,6 +302,7 @@ async function save() {
             @update:model-value="draft.backup_ids.push(Number($event))" />
           <p class="text-xs leading-5 text-gray-500 dark:text-gray-400">{{ t('mcp.groupBackupsHint') }}</p>
           <p v-if="!supportsGroupBackups && draft.backup_ids.length" class="text-xs text-amber-600">{{ t('mcp.backupServerPending') }}</p>
+          <p v-else-if="!supportsBackupModels && hasBackupModels(draft)" class="text-xs text-amber-600">{{ t('mcp.backupModelPending') }}</p>
         </fieldset>
         <Input id="personal-alias" v-model="draft.alias" :label="t('mcp.groupAlias')" required maxlength="40"
           :error="duplicate ? t('mcp.duplicate') : undefined" />
@@ -315,6 +350,7 @@ async function save() {
 #personal-mcp :deep(.select-icon) { color: var(--key-form-muted); }
 #personal-default[aria-checked="true"] { background: var(--tf-console-action-gradient); }
 #personal-default[aria-checked="false"] { background: var(--key-form-line); }
+.backup-row + .backup-row { border-top: 1px solid var(--key-form-line); }
 .spec-label { color: var(--tf-console-active-ink); }
 
 .mode-switch {

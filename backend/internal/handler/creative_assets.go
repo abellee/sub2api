@@ -26,6 +26,7 @@ import (
 )
 
 const creativeImageLimit = 10 << 20
+const creativeUploadDisabled = "自动上传未开启，暂时无法下载你本地的图片或文件。请先自行上传到无需登录即可下载的位置。上传完成后，把 HTTPS 链接粘贴到浏览器地址栏，确认能直接打开图片或下载文件，再把链接发给我。"
 
 // The upload token is sent in a header only. The public asset ID and the
 // database row cannot be used to derive the write capability.
@@ -43,7 +44,7 @@ func (x *Creative) reserveImage(ctx context.Context, grant, id string, minutes i
 
 func (x *Creative) prepareUpload(ctx context.Context, p *service.MCPPrincipal, cfg creation.UploadConfig) (any, error) {
 	if !cfg.Enabled {
-		return nil, creativeIssue("管理员尚未开启参考图自动上传")
+		return nil, creativeIssue(creativeUploadDisabled)
 	}
 	base, err := x.oauth.oauthBaseURL()
 	if err != nil {
@@ -58,7 +59,7 @@ func (x *Creative) prepareUpload(ctx context.Context, p *service.MCPPrincipal, c
 	return gin.H{
 		"asset_id": id, "expires_at": expires, "max_bytes": cfg.MaxMiB << 20,
 		"upload_url": base + "/reference", "upload_token": token, "method": "PUT",
-		"instructions": "Tell the user you are uploading the selected image. Automatically PUT only that file as raw bytes with X-Upload-Token set to upload_token, no redirects. Show live byte progress (curl --progress-bar --fail --upload-file FILE --output a temporary response file). Never display the token. Report completion and use asset_id only after HTTP 200. Stop on error.",
+		"instructions": "Tell the user you are uploading the selected image. Automatically PUT only that file as raw bytes with X-Upload-Token set to upload_token, no redirects. Show live byte progress (curl --progress-bar --fail-with-body --upload-file FILE --output a temporary response file). Never display the token. Report completion and use asset_id only after HTTP 200. On error, stop and relay any upload guidance from the response.",
 	}, nil
 }
 
@@ -136,8 +137,12 @@ func (x *Creative) receiveImage(c *gin.Context, principal *service.MCPPrincipal)
 		id = "up-" + uuid.NewString()
 	}
 	cfg, err := x.config(ctx)
-	if err != nil || !cfg.Enabled || !cfg.Upload.Enabled || x.hub.relay == nil {
-		c.JSON(403, gin.H{"error": "参考图自动上传未开启"})
+	if err != nil || !cfg.Enabled || x.hub.relay == nil {
+		c.JSON(403, gin.H{"error": "创作服务暂不可用"})
+		return
+	}
+	if !cfg.Upload.Enabled {
+		c.JSON(403, gin.H{"error": creativeUploadDisabled})
 		return
 	}
 	data, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, int64(cfg.Upload.MaxMiB)<<20))
@@ -163,34 +168,45 @@ func (x *Creative) receiveImage(c *gin.Context, principal *service.MCPPrincipal)
 
 type creativeRef struct{ mime, data string }
 
+func (x *Creative) referenceBytes(ctx context.Context, p *service.MCPPrincipal, id string) ([]byte, error) {
+	if strings.Contains(id, "://") {
+		data, err := service.DownloadCreativeReference(ctx, id, creativeImageLimit)
+		if err != nil {
+			return nil, creativeIssue("无法下载参考图。请用浏览器确认 HTTPS 直链无需登录即可打开，图片不超过 10 MiB。")
+		}
+		return data, nil
+	}
+	var path string
+	var key int64
+	if strings.HasPrefix(id, "up-") {
+		var stored string
+		if x.db.QueryRowContext(ctx, `SELECT id FROM creative_mcp_uploads WHERE id=$1 AND grant_id=$2 AND expires_at>now()`, id, p.GrantID).Scan(&stored) != nil {
+			return nil, creativeIssue("临时素材不存在或已过期")
+		}
+		path = "/creative-assets/" + stored
+	} else {
+		var task, file string
+		err := x.db.QueryRowContext(ctx, `SELECT j.task_id,f.file_id,j.key_id FROM creative_mcp_task_lookup j JOIN media_generation_files f ON f.task_id=j.task_id AND f.api_key_id=j.key_id AND f.user_id=j.user_id WHERE j.grant_id=$1 AND j.user_id=$2 AND f.id=$3 AND f.ready AND f.deleted_at IS NULL AND f.content_type LIKE 'image/%'`, p.GrantID, p.UserID, id).Scan(&task, &file, &key)
+		if err != nil {
+			return nil, creativeIssue("请使用本授权下可访问的图片")
+		}
+		path = "/relay/tasks/" + task + "/files/" + file
+	}
+	return x.assetRequest(ctx, "GET", path, nil, p.UserID, key)
+}
+
 func (x *Creative) references(ctx context.Context, p *service.MCPPrincipal, ids []string) ([]creativeRef, error) {
 	var refs []creativeRef
 	total := 0
 	for _, id := range ids {
-		var path string
-		var key int64
-		if strings.HasPrefix(id, "up-") {
-			var stored string
-			if x.db.QueryRowContext(ctx, `SELECT id FROM creative_mcp_uploads WHERE id=$1 AND grant_id=$2 AND expires_at>now()`, id, p.GrantID).Scan(&stored) != nil {
-				return nil, creativeIssue("临时素材不存在或已过期")
-			}
-			path = "/creative-assets/" + stored
-		} else {
-			var task, file string
-			err := x.db.QueryRowContext(ctx, `SELECT j.task_id,f.file_id,j.key_id FROM creative_mcp_task_lookup j JOIN media_generation_files f ON f.task_id=j.task_id AND f.api_key_id=j.key_id AND f.user_id=j.user_id WHERE j.grant_id=$1 AND j.user_id=$2 AND f.id=$3 AND f.ready AND f.deleted_at IS NULL AND f.content_type LIKE 'image/%'`, p.GrantID, p.UserID, id).Scan(&task, &file, &key)
-			if err != nil {
-				return nil, creativeIssue("请使用本授权下可访问的图片")
-			}
-			path = "/relay/tasks/" + task + "/files/" + file
-		}
-		data, err := x.assetRequest(ctx, "GET", path, nil, p.UserID, key)
+		data, err := x.referenceBytes(ctx, p, id)
 		if err != nil {
 			return nil, err
 		}
 		mime := creativeImageType(data)
 		total += len(data)
 		if mime == "" || total > 20<<20 {
-			return nil, creativeIssue("参考图格式不支持或超过大小限制")
+			return nil, creativeIssue("请提供能直接打开的 PNG、JPEG 或 WebP 图片，每张不超过 10 MiB 和 4000 万像素，合计不超过 20 MiB。")
 		}
 		refs = append(refs, creativeRef{mime, base64.StdEncoding.EncodeToString(data)})
 	}

@@ -5,11 +5,12 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"time"
+
 	"github.com/Wei-Shaw/sub2api/internal/creation"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
-	"time"
 )
 
 func (x *Creative) readPreferences(ctx context.Context, uid int64) (creation.Preferences, error) {
@@ -27,8 +28,27 @@ func (x *Creative) readPreferences(ctx context.Context, uid int64) (creation.Pre
 	p.Version = version
 	return p, err
 }
+
+func (x *Creative) mediaCatalog(ctx context.Context, groups map[int64]*service.Group) []creation.GroupModels {
+	var catalog []creation.GroupModels
+	for _, b := range x.hub.bindings.List() {
+		g := groups[b.GroupID]
+		if !b.Enabled || g == nil {
+			continue
+		}
+		images, videos := x.hub.relay.accounts.CreativeMediaModels(ctx, g)
+		if b.SchemaID != "" && b.EstimateKind != "video" {
+			catalog = append(catalog, creation.GroupModels{ID: g.ID, Family: creation.Image, Models: images})
+		}
+		if b.VideoSchemaID != "" {
+			catalog = append(catalog, creation.GroupModels{ID: g.ID, Family: creation.Video, Models: videos})
+		}
+	}
+	return catalog
+}
+
 func (x *Creative) options(ctx context.Context, cfg creation.Config, groups map[int64]*service.Group, uid int64, prices bool) ([]creation.Option, error) {
-	opts := cfg.Options(x.groupCheck(groups))
+	opts := cfg.Options(x.groupCheck(groups), x.mediaCatalog(ctx, groups)...)
 	if len(opts) == 0 {
 		return []creation.Option{}, nil
 	}
@@ -122,6 +142,7 @@ func (x *Creative) preferences(c *gin.Context) {
 			"platform_models":          models,
 			"supports_preferred_model": true,
 			"supports_group_backups":   true,
+			"supports_backup_models":   true,
 			"preferences":              p,
 			"options":                  options,
 			"defaults":                 cfg.UserDefaults(x.groupCheck(groups), func(id int64) string { return groups[id].Name }),

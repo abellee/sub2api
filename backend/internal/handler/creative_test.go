@@ -237,3 +237,86 @@ func TestCreativeBackupAdmin(t *testing.T) {
 	cfg.Rules[0].Groups = []int64{98, 98}
 	require.Contains(t, call(x.adminSave, cfg).Body.String(), "在同一条规则中重复")
 }
+
+func TestCreativeAllBoundGroups(t *testing.T) {
+	bindings, err := mediahub.NewBindingStore(filepath.Join(t.TempDir(), "bindings.json"))
+	require.NoError(t, err)
+	for _, id := range []int64{1, 2, 3, 4, 5, 6, 7, 8} {
+		b := mediahub.Binding{Enabled: id != 4, GroupID: id, SchemaID: "image"}
+		if id == 2 || id == 3 {
+			b.VideoSchemaID = "video"
+		}
+		require.NoError(t, bindings.Put(b))
+	}
+	x := Creative{hub: &MediaHubController{bindings: bindings, relay: &MediaHubRelayHandler{}},
+		keys: service.NewAPIKeyService(nil, nil, nil, nil, nil, nil, &config.Config{})}
+	cfg := creation.Initial()
+	cfg.Defaults[creation.Image] = creation.Defaults{Enabled: true, Model: "gpt-image-2", Spec: "1K", Count: 1}
+	cfg.Defaults[creation.Video] = creation.Defaults{Enabled: true, Model: "grok-imagine-video", Spec: "720p", Duration: 5}
+	cfg.Rules = []creation.Rule{
+		{Enabled: true, Kind: creation.Image, Model: "gpt-image-2", Spec: "2K", Groups: []int64{1}},
+		{Enabled: true, Kind: creation.Image, Model: "paint", Spec: "1K", Groups: []int64{8}},
+	}
+	group := func(id int64, models ...string) *service.Group {
+		return &service.Group{ID: id, Name: fmt.Sprint(id), Platform: service.PlatformOpenAI, ModelAllowlist: service.GroupModelAllowlist{Enabled: true, Models: models}}
+	}
+	groups := map[int64]*service.Group{
+		1: group(1, "gpt-image-2", "gpt-5"),
+		2: group(2, "grok-imagine-video", "grok-imagine-image"),
+		3: group(3, "grok-imagine-video-1.5"),
+		4: group(4, "gpt-image-2"),
+		5: group(5, "muse-image-2.0", "gpt-image-2.5-flare", "grok-imagine-video"),
+		6: group(6, "gpt-5"),
+		7: group(7, "gpt-image-*"),
+		8: group(8, "paint"),
+		9: group(9, "gpt-image-2"),
+	}
+	groups[2].Platform = service.PlatformGrok
+	groups[5].ModelPricing = []service.ChannelModelPricing{{BillingMode: service.BillingModeImage, Models: []string{"not-allowed"}}}
+	for _, prices := range []bool{true, false} {
+		opts, err := x.options(context.Background(), cfg, groups, 2, prices)
+		require.NoError(t, err)
+		got := map[string]map[string]bool{}
+		for _, o := range opts {
+			key := fmt.Sprint(o.ID, o.Type)
+			got[key] = map[string]bool{}
+			for _, cap := range o.Capabilities {
+				require.Equal(t, o.Type, cap.Kind)
+				require.NotContains(t, cap.Model, "*")
+				got[key][cap.Model] = true
+			}
+		}
+		require.Len(t, got, 7)
+		require.Equal(t, "2K", creation.FindOption(opts, creation.Image, 1).Capabilities[0].Spec)
+		require.Equal(t, map[string]bool{"paint": true}, got["8image"])
+		require.Equal(t, map[string]bool{"gpt-image-2": true}, got["1image"])
+		require.Equal(t, map[string]bool{"grok-imagine-image": true}, got["2image"])
+		require.True(t, got["2video"]["grok-imagine-video"])
+		require.True(t, got["3video"]["grok-imagine-video-1.5"])
+		require.Equal(t, map[string]bool{"muse-image-2.0": true, "gpt-image-2.5-flare": true}, got["5image"])
+		require.True(t, got["7image"]["gpt-image-2"])
+	}
+}
+
+func TestCreativeDisabledUploadGuidance(t *testing.T) {
+	db, m, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+	x := Creative{db: db, hub: &MediaHubController{relay: &MediaHubRelayHandler{}}}
+	p := &service.MCPPrincipal{UserID: 2, GrantID: "grant-2", Scope: service.MCPScopeUser}
+	for _, tool := range []string{"media_prepare_upload", "media_upload_image"} {
+		m.ExpectQuery("SELECT config,version FROM creative_mcp_config").WillReturnRows(sqlmock.NewRows([]string{"config", "version"}).AddRow(`{"enabled":true,"upload":{"enabled":false}}`, 1))
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = httptest.NewRequest("POST", "/", bytes.NewBufferString("{}"))
+		c.Params = gin.Params{{Key: "tool", Value: tool}}
+		x.Call(c, p)
+		require.GreaterOrEqual(t, w.Code, 400)
+		msg := gjson.Get(w.Body.String(), "error").String()
+		for _, term := range []string{"暂时无法下载", "自行上传", "无需登录", "HTTPS", "浏览器", "打开", "发给我"} {
+			require.Contains(t, msg, term)
+		}
+		require.NotContains(t, w.Body.String(), "upload_token")
+	}
+	require.NoError(t, m.ExpectationsWereMet())
+}

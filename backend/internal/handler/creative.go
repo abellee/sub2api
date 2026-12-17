@@ -319,12 +319,20 @@ func (x *Creative) execute(ctx context.Context, p *service.MCPPrincipal, tool st
 		items := []gin.H{}
 		if prefs.Custom {
 			for _, f := range prefs.Entries {
-				for _, o := range options {
-					if o.ID == f.ID && o.Type == f.Type {
-						items = append(items, gin.H{"group": f.Alias, "type": f.Type, "description": f.Description, "default": f.Default, "preferred_model": f.PreferredModel, "rate": o.Rate, "capabilities": o.Capabilities})
-						break
+				o := creation.FindOption(options, f.Type, f.ID)
+				if o == nil {
+					continue
+				}
+				backups := []gin.H{}
+				for _, id := range f.BackupIDs {
+					if b := creation.FindOption(options, f.Type, id); b != nil {
+						backups = append(backups, gin.H{"name": b.Name, "model": f.BackupModels[id], "rate": b.Rate})
 					}
 				}
+				items = append(items, gin.H{
+					"group": f.Alias, "type": f.Type, "description": f.Description, "default": f.Default,
+					"preferred_model": f.PreferredModel, "rate": o.Rate, "capabilities": o.Capabilities, "backups": backups,
+				})
 			}
 		}
 		return gin.H{"custom": prefs.Custom, "groups": items}, nil

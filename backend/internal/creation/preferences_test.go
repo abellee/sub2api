@@ -193,7 +193,7 @@ func TestCreativePersonalGroups(t *testing.T) {
 		t.Fatal("disabled alias")
 	}
 	p.Custom = true
-	for _, bad := range []Favorite{{Type: Image, ID: 30, Alias: "DAILY"}, {Type: Image, ID: 10, Alias: "hidden"}, {Type: Image, ID: 30, Alias: "x", Default: true}, {Type: Image, ID: 20, Alias: "duplicate"}} {
+	for _, bad := range []Favorite{{Type: Image, ID: 30, Alias: "DAILY"}, {Type: Image, ID: 10, Alias: "hidden"}, {Type: Image, ID: 30, Alias: "x", Default: true}} {
 		p.Entries[1] = bad
 		if p.Validate(options) == nil {
 			t.Error(bad)
@@ -259,5 +259,55 @@ func TestCreativePersonalBackupModel(t *testing.T) {
 	}
 	if _, _, err := c.Match(Image, Input{Model: "muse"}); err == nil {
 		t.Fatal("backup exposed as a platform rule")
+	}
+}
+
+func TestCreativePersonalBackupModels(t *testing.T) {
+	cfg := Initial()
+	cfg.Defaults[Image] = Defaults{Enabled: true, Model: "paint", Spec: "1K", Count: 1}
+	cfg.Rules = []Rule{{Enabled: true, Selectable: true, Kind: Image, Model: "fine", Spec: "1K", Groups: []int64{2}}}
+	opts := cfg.Options(func(int64, string, string) error { return nil },
+		GroupModels{1, Image, []string{"paint"}},
+		GroupModels{2, Image, []string{"paint", "fine"}},
+		GroupModels{3, Image, []string{"paint", "sketch"}},
+	)
+	p := Preferences{Custom: true, Entries: []Favorite{
+		{Type: Image, ID: 1, Alias: "daily", Default: true, BackupIDs: []int64{2, 3}, BackupModels: map[int64]string{2: "fine", 3: "sketch"}},
+		{Type: Image, ID: 1, Alias: "direct", PreferredModel: "paint"},
+	}}
+	if err := p.Validate(opts); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		input  Input
+		groups []int64
+		models []string
+	}{
+		{Input{}, []int64{1, 2, 3}, []string{"paint", "fine", "sketch"}},
+		{Input{Group: "daily", Model: "paint"}, []int64{1, 2, 3}, []string{"paint", "paint", "paint"}},
+		{Input{Model: "sketch"}, []int64{3}, []string{"sketch"}},
+		{Input{Size: "4K"}, []int64{1, 3}, []string{"paint", "sketch"}},
+		{Input{Group: "direct"}, []int64{1}, []string{"paint"}},
+	} {
+		r, in, err := cfg.Select(Image, tc.input, p, opts)
+		if err != nil || !slices.Equal(r.Groups, tc.groups) || in.Model != tc.models[0] {
+			t.Fatal(tc, r, in, err)
+		}
+		for i, g := range r.Groups {
+			if r.ModelFor(g) != tc.models[i] {
+				t.Fatal(tc, r)
+			}
+		}
+	}
+	p.Entries[0].BackupIDs = []int64{3, 2}
+	r, _, err := cfg.Select(Image, Input{}, p, opts)
+	if err != nil || !slices.Equal(r.Groups, []int64{1, 3, 2}) || r.ModelFor(3) != "sketch" || r.ModelFor(2) != "fine" {
+		t.Fatal(r, err)
+	}
+	for _, bad := range []map[int64]string{{1: "paint"}, {2: "sketch"}, {99: "fine"}} {
+		p.Entries[0].BackupModels = bad
+		if p.Validate(opts) == nil {
+			t.Fatal("accepted invalid backup", bad)
+		}
 	}
 }
