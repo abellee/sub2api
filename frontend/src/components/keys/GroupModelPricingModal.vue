@@ -1,25 +1,20 @@
 <template>
   <BaseDialog :show="visible" :title="pricingTitle" width="extra-wide" @close="emit('close')">
-    <div
-      v-if="loading"
-      class="py-12 text-center text-sm text-gray-400 dark:text-dark-400"
-    >
-      {{ t('common.loading') }}
-    </div>
-    <PlazaGroupSection
-      v-else-if="pricingGroup"
-      :group="pricingGroup"
-      scrollable
-    />
-    <div
-      v-else
-      class="py-12 text-center text-sm text-gray-400 dark:text-dark-400"
-    >
-      {{ t('keys.modelPricingEmpty') }}
+    <template #title>
+      <span class="flex items-center gap-2.5">
+        <PlatformIcon v-if="pricingGroup" :platform="pricingGroup.platform as GroupPlatform" size="lg" aria-hidden="true" />
+        <span>{{ pricingTitle }}</span>
+      </span>
+    </template>
+    <div class="key-dialog key-pricing">
+      <PlazaGroupSection v-if="pricingGroup" :group="pricingGroup" dialog />
+      <p v-else class="py-12 text-center text-sm text-[var(--key-form-muted)]">
+        {{ t(loading ? 'common.loading' : 'keys.modelPricingEmpty') }}
+      </p>
     </div>
     <template #footer>
       <div class="flex justify-end">
-        <button type="button" class="btn btn-secondary" @click="emit('close')">
+        <button type="button" class="key-dialog-button key-dialog-cancel" @click="emit('close')">
           {{ t('common.close') }}
         </button>
       </div>
@@ -32,6 +27,9 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import BaseDialog from '@/components/common/BaseDialog.vue'
+import PlatformIcon from '@/components/common/PlatformIcon.vue'
+import type { GroupPlatform } from '@/types'
+import '@/styles/key-dialog.css'
 import PlazaGroupSection from '@/components/modelPlaza/PlazaGroupSection.vue'
 import { modelPlazaAPI, type ModelPlazaGroup } from '@/api/modelPlaza'
 

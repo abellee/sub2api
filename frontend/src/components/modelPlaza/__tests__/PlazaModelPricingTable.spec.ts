@@ -53,6 +53,7 @@ function mountTable(
   rateMultiplier: number,
   userRateMultiplier?: number | null,
   extraProps?: {
+    stacked?: boolean
     imageRateIndependent?: boolean
     imageRateMultiplier?: number | null
     videoRateIndependent?: boolean
@@ -67,6 +68,34 @@ function mountTable(
 }
 
 describe('PlazaModelPricingTable', () => {
+  it('密钥弹窗用同一组列上下对照官方和实付价格', () => {
+    const model = tokenModel({ name: 'provider/claude-sonnet-very-long-model-name-20261201' })
+    const wrapper = mountTable([model], 0.5, 0.2, { stacked: true })
+    const head = wrapper.get('thead')
+    expect(head.findAll('tr')).toHaveLength(1)
+    expect(head.text()).not.toMatch(/officialPrice|paidPrice|table.rate/)
+    const rows = wrapper.findAll('tbody tr')
+    expect(rows).toHaveLength(2)
+    expect(rows[0].get('[rowspan="2"] .model-plaza-table__name').text()).toBe(model.name)
+    expect(rows[0].get('th').text()).toBe('modelPlaza.table.officialShort')
+    expect(rows[0].findAll('td')[1].text()).toBe('$3.00')
+    expect(rows[1].get('th').text()).toBe('modelPlaza.table.paidShort')
+    expect(rows[1].findAll('td')).toHaveLength(4)
+    expect(rows[1].get('td').text()).toBe('$0.60')
+    wrapper.unmount()
+  })
+
+  it('密钥弹窗保留独立媒体实付价并移除倍率列', () => {
+    const model = tokenModel({ official_pricing: null })
+    model.pricing!.billing_mode = 'video'
+    model.pricing!.per_request_price = 2
+    const wrapper = mountTable([model], 0.5, null, { stacked: true, videoRateIndependent: true, videoRateMultiplier: 0.1 })
+    expect(wrapper.get('tbody').text()).toContain('$0.20')
+    expect(wrapper.findAll('tbody td')).toHaveLength(2)
+    expect(wrapper.text()).not.toContain('modelPlaza.table.rate')
+    wrapper.unmount()
+  })
+
   it('copies the exact model ID from the clicked pricing row', async () => {
     const model = tokenModel({
       name: 'provider/Model-v2',

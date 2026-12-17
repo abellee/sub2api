@@ -793,6 +793,8 @@ export default {
       current: 'CURRENT',
       to: 'to',
       timePricingRateHint: 'Effective rate {rate} × period multiplier {multiplier}',
+      officialShort: 'List',
+      paidShort: 'Paid',
       paidPrice: 'Your Price (Discounted)',
       officialPrice: 'Official Price',
       rate: 'Rate',

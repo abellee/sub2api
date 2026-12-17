@@ -1,28 +1,20 @@
 <template>
   <section
-    class="overflow-hidden rounded-2xl border bg-white shadow-card dark:bg-dark-800/50"
-    :class="[platformBorderStrongClass(group.platform)]"
+    :class="dialog ? 'pricing-dialog-group' : [
+      'overflow-hidden rounded-2xl border bg-white shadow-card dark:bg-dark-800/50',
+      platformBorderStrongClass(group.platform)
+    ]"
   >
-    <!-- 分组头部:品牌图标 | 名称与备注同行靠左 + 计费方式标签 | 倍率/专属/订阅徽章 -->
-    <header class="border-b border-gray-100 px-5 py-4 dark:border-dark-700/60">
+    <header :class="dialog ? 'pb-4' : 'border-b border-gray-100 px-5 py-4 dark:border-dark-700/60'">
       <div class="flex items-start gap-3">
-        <PlatformIcon :platform="group.platform as GroupPlatform" size="md" class="mt-0.5 shrink-0 text-gray-500 dark:text-gray-300" />
+        <PlatformIcon v-if="!dialog" :platform="group.platform as GroupPlatform" size="md" class="mt-0.5 shrink-0 text-gray-500 dark:text-gray-300" />
         <div class="min-w-0 flex-1">
-          <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <span class="text-base font-bold text-gray-900 dark:text-white">{{ group.name }}</span>
-            <span
-              v-if="group.user_rate_multiplier != null && group.user_rate_multiplier !== group.rate_multiplier"
-              class="text-xs text-gray-400 line-through dark:text-dark-500"
-            >
-              {{ group.rate_multiplier }}x
-            </span>
-            <span
-              class="rounded-full bg-gray-100 px-2.5 py-0.5 text-xs font-semibold text-gray-700 dark:bg-dark-700 dark:text-dark-200"
-            >
-              {{ group.user_rate_multiplier ?? group.rate_multiplier }}x
-            </span>
+          <div :class="dialog ? 'flex flex-wrap items-center gap-2' : 'flex flex-wrap items-baseline gap-x-3 gap-y-1'">
+            <p v-if="dialog && group.description" class="pricing-description">{{ group.description }}</p>
+            <span v-if="!dialog" class="text-base font-bold text-gray-900 dark:text-white">{{ group.name }}</span>
             <span
               v-if="group.is_exclusive"
+              :class="{ 'order-1': !dialog }"
               class="inline-flex items-center gap-1 rounded-md bg-purple-50 px-2 py-0.5 text-xs font-medium text-purple-600 dark:bg-purple-900/20 dark:text-purple-400"
             >
               <Icon name="shield" size="xs" class="h-3 w-3" />
@@ -30,18 +22,33 @@
             </span>
             <span
               v-if="group.subscription_type === 'subscription'"
+              :class="{ 'order-1': !dialog }"
               class="inline-flex items-center rounded-md bg-violet-50 px-2 py-0.5 text-xs font-medium text-violet-600 dark:bg-violet-900/20 dark:text-violet-400"
             >
               {{ t('modelPlaza.badges.subscription') }}
             </span>
-            <span
-              class="ml-auto inline-flex shrink-0 items-center rounded-md bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600 dark:bg-dark-700 dark:text-dark-300"
-            >
-              {{ billingTypeLabel }}
-            </span>
+            <div :class="dialog ? 'ml-auto flex items-center gap-2' : 'contents'">
+              <span
+                v-if="group.user_rate_multiplier != null && group.user_rate_multiplier !== group.rate_multiplier"
+                class="text-xs text-gray-400 line-through dark:text-dark-500"
+              >
+                {{ group.rate_multiplier }}x
+              </span>
+              <span
+                class="group-rate rounded-full bg-gray-100 px-2.5 py-0.5 text-xs font-semibold text-gray-700 dark:bg-dark-700 dark:text-dark-200"
+              >
+                {{ group.user_rate_multiplier ?? group.rate_multiplier }}x
+              </span>
+              <span
+                :class="{ 'order-2 ml-auto': !dialog }"
+                class="billing-type inline-flex shrink-0 items-center rounded-md bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600 dark:bg-dark-700 dark:text-dark-300"
+              >
+                {{ billingTypeLabel }}
+              </span>
+            </div>
           </div>
           <p
-            v-if="group.description"
+            v-if="!dialog && group.description"
             class="mt-1.5 whitespace-pre-line text-sm leading-relaxed text-gray-500 [overflow-wrap:anywhere] dark:text-dark-400"
           >
             {{ group.description }}
@@ -65,7 +72,7 @@
     </header>
 
     <!-- 模型价格表:整行(含 hover 底色/分区底色)顶到卡片边缘,左右留白由表格首列/末列的 padding 提供 -->
-    <div :style="scrollable ? { '--pz-body-max': 'min(52vh, 520px)' } : undefined">
+    <div>
       <PlazaModelPricingTable
         v-if="group.models.length > 0"
         :models="group.models"
@@ -78,7 +85,7 @@
         :video-rate-multiplier="group.video_rate_multiplier"
         :peak-window="peakWindow"
         :peak-rate-multiplier="group.peak_rate_multiplier"
-        :compact-model="scrollable"
+        :stacked="dialog"
       />
       <p v-else class="px-5 py-4 text-center text-sm text-gray-400 dark:text-dark-500">
         {{ t('modelPlaza.detail.noModels') }}
@@ -99,13 +106,10 @@ import { platformBorderStrongClass } from '@/utils/platformColors'
 import { hasPeakRate, formatPeakRateWindow, serverTimezoneLabel } from '@/utils/peak-rate'
 import { useAppStore } from '@/stores/app'
 
-const props = withDefaults(defineProps<{
+const props = defineProps<{
   group: ModelPlazaGroup
-  /** 模型较多时只在卡片内滚动(分组头部与表头固定),用于弹窗等受限空间。 */
-  scrollable?: boolean
-}>(), {
-  scrollable: false
-})
+  dialog?: boolean
+}>()
 
 const { t } = useI18n()
 const appStore = useAppStore()
@@ -148,3 +152,16 @@ const longContextNote = computed(() => {
 })
 
 </script>
+
+<style scoped>
+.pricing-description {
+  flex: 1 1 18rem;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--key-form-muted);
+}
+.pricing-dialog-group .billing-type { background: var(--key-form-field); color: var(--key-form-muted); }
+.pricing-dialog-group .group-rate { background: var(--key-form-haze); color: var(--tf-console-active-ink); }
+</style>

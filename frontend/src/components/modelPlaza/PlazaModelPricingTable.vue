@@ -1,10 +1,8 @@
 <template>
-  <div class="plaza-pricing-table" :style="accentStyle">
-    <!-- 主表:token / 按次 / 按视频计费 -->
-        <!-- 主表:token / 按次 / 按视频计费。表头固定,仅表体滚动 -->
+  <div class="plaza-pricing-table" :class="{ 'stacked-pricing': stacked }" :style="accentStyle">
     <div v-if="rows.length">
-      <table class="w-full table-fixed border-collapse text-sm tabular-nums">
-        <colgroup>
+      <table class="token-table w-full table-fixed border-collapse text-sm tabular-nums">
+        <colgroup v-if="!stacked">
           <col class="w-[18%]" />
           <col class="w-[12%]" />
           <col class="w-[10%]" />
@@ -16,7 +14,20 @@
           <col class="w-[9%]" />
           <col class="w-[6%]" />
         </colgroup>
-        <thead>
+        <thead v-if="stacked">
+          <tr>
+            <th class="model-heading" scope="col">
+              {{ t('modelPlaza.table.model') }}
+              <span>{{ t('modelPlaza.table.unitPerMillion') }}</span>
+            </th>
+            <th class="line-heading" aria-hidden="true"></th>
+            <th scope="col">{{ t('modelPlaza.table.input') }}</th>
+            <th scope="col">{{ t('modelPlaza.table.output') }}</th>
+            <th scope="col">{{ t('availableChannels.pricing.cacheWritePrice') }}</th>
+            <th scope="col">{{ t('availableChannels.pricing.cacheReadPrice') }}</th>
+          </tr>
+        </thead>
+        <thead v-else>
           <tr
             class="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-dark-400"
           >
@@ -67,31 +78,17 @@
             <th class="pz-bg px-2 pb-2 font-medium">{{ t('modelPlaza.table.cacheRead') }}</th>
           </tr>
         </thead>
-      </table>
-      <div class="pz-body-scroll">
-        <table class="w-full table-fixed border-collapse text-sm tabular-nums">
-          <colgroup>
-          <col class="w-[18%]" />
-          <col class="w-[12%]" />
-          <col class="w-[10%]" />
-          <col class="w-[8%]" />
-          <col class="w-[8%]" />
-          <col class="w-[10%]" />
-          <col class="w-[10%]" />
-          <col class="w-[9%]" />
-          <col class="w-[9%]" />
-          <col class="w-[6%]" />
-        </colgroup>
-          <tbody>
+        <tbody>
           <tr
-            v-for="{ model: m, period, key } in rows"
+            v-for="{ model: m, period, key, line } in rows"
             :key="key"
+            :class="stacked ? line : undefined"
             class="border-b border-gray-100 transition-colors last:border-b-0 hover:bg-gray-50/70 dark:border-dark-800 dark:hover:bg-dark-800/50"
           >
             <!-- 模型名 + 非 token 计费模式徽章;分时时段行额外标注时段 -->
-            <td class="model-plaza-table__model-cell border-r border-gray-100 py-2.5 pl-5 pr-4 align-middle dark:border-dark-700/60">
+            <td v-if="line !== 'paid'" :rowspan="stacked ? 2 : 1" class="model-plaza-table__model-cell border-r border-gray-100 py-2.5 pl-5 pr-4 align-middle dark:border-dark-700/60">
               <div class="flex flex-wrap items-center gap-1.5">
-                <span v-if="!compactModel" class="model-plaza-table__logo-wrap" aria-hidden="true">
+                <span v-if="!stacked" class="model-plaza-table__logo-wrap" aria-hidden="true">
                   <ModelIcon :model="m.platform" size="18px" />
                 </span>
                 <span class="inline-flex min-w-0 items-center gap-1">
@@ -119,7 +116,7 @@
                   {{ isLongContextExpanded(m) ? t('modelPlaza.table.closeLongContext') : t('modelPlaza.table.viewLongContext') }}
                 </button>
                 <div
-                  v-if="priceTabs(m).length > 1"
+                  v-if="!stacked && priceTabs(m).length > 1"
                   class="model-plaza-table__price-tabs mt-2 flex gap-1.5"
                   role="tablist"
                 >
@@ -186,9 +183,12 @@
               </div>
             </td>
 
+            <th v-if="stacked" scope="row" class="line-label">
+              {{ t(line === 'official' ? 'modelPlaza.table.officialShort' : 'modelPlaza.table.paidShort') }}
+            </th>
             <!-- 官方参考价不乘倍率；国内模型优先渠道价，其余模型优先官方目录。
                  按视频/按次行量纲不同,官方四列固定显示 - -->
-            <template v-if="billingMode(m) === BILLING_MODE_TOKEN">
+            <template v-if="line !== 'paid' && billingMode(m) === BILLING_MODE_TOKEN">
               <td
                 class="border-l border-gray-100 px-3 py-2.5 text-center align-middle font-mono text-xs text-gray-500 dark:border-dark-700/60 dark:text-dark-400"
               >
@@ -267,7 +267,7 @@
               </td>
             </template>
             <td
-              v-else
+              v-else-if="line !== 'paid'"
               colspan="4"
               class="border-l border-gray-100 px-3 py-2.5 text-center align-middle font-mono text-xs text-gray-500 dark:border-dark-700/60 dark:text-dark-400"
             >
@@ -275,7 +275,7 @@
             </td>
 
             <!-- token 计费:输入 / 输出 / 缓存(写入 | 读取) -->
-            <template v-if="billingMode(m) === BILLING_MODE_TOKEN">
+            <template v-if="line !== 'official' && billingMode(m) === BILLING_MODE_TOKEN">
               <td class="pz-cell border-l border-gray-100 px-3 py-2.5 align-middle font-mono font-semibold text-gray-900 dark:border-dark-700/60 dark:text-gray-50">
                 {{ paidPerMillion(priceFor(m, 'input_price'), period, currencyFor(m)) }}
                 <div
@@ -369,7 +369,7 @@
             </template>
 
             <!-- 按次 / 按视频计费:实付区整体合并,阶梯芯片或单一按次价 -->
-            <template v-else>
+            <template v-else-if="line !== 'official'">
               <td colspan="4" class="pz-cell border-l border-gray-100 px-3 py-2.5 align-middle dark:border-dark-700/60">
                 <div
                   v-if="requestIntervals(m).length"
@@ -397,6 +397,7 @@
 
             <!-- 折扣倍率(分时时段行展示 生效倍率×时段倍率;专属倍率划线展示原倍率) -->
             <td
+              v-if="!stacked"
               class="border-l border-gray-100 py-2.5 pl-3 pr-5 text-right align-middle font-mono text-xs dark:border-dark-700/60"
             >
               <span
@@ -418,41 +419,41 @@
             </td>
           </tr>
         </tbody>
-        </table>
-      </div>
+      </table>
     </div>
 
-    <!-- 按图片计费:独立表格,表头为具体分辨率,不展示官方价格 -->
-        <!-- 按图片计费:独立表格,表头为图片分辨率,不展示官方价格。表头固定,仅表体滚动 -->
-    <div v-if="imageRows.length" :class="rows.length ? 'mt-2 border-t border-gray-100 pt-2 dark:border-dark-700/60' : ''">
+    <!-- 图片和视频只有按分辨率的实付单价。 -->
+    <div
+      v-for="{ type, models: mediaModels, columns } in mediaTables"
+      :key="type"
+      class="media-pricing"
+      :class="{ 'mt-2 border-t border-gray-100 pt-2 dark:border-dark-700/60': rows.length || type === 'video' }"
+    >
       <table class="w-full table-fixed border-collapse text-sm tabular-nums">
         <thead>
           <tr class="border-b border-gray-200 text-xs font-semibold uppercase tracking-wider text-gray-500 dark:border-dark-700 dark:text-dark-400">
             <th class="py-2.5 pl-5 pr-4 text-left">{{ t('modelPlaza.table.model') }}</th>
             <th
-              v-for="col in imageColumns"
+              v-for="col in columns"
               :key="col"
               class="pz-bg px-3 py-2.5 text-center font-medium"
             >
               {{ col }}
             </th>
-            <th class="border-l border-gray-100 py-2.5 pl-3 pr-5 text-right dark:border-dark-700/60">
+            <th v-if="!stacked" class="border-l border-gray-100 py-2.5 pl-3 pr-5 text-right dark:border-dark-700/60">
               {{ t('modelPlaza.table.rate') }}
             </th>
           </tr>
         </thead>
-      </table>
-      <div class="pz-body-scroll">
-        <table class="w-full table-fixed border-collapse text-sm tabular-nums">
-          <tbody>
+        <tbody>
           <tr
-            v-for="m in imageRows"
+            v-for="m in mediaModels"
             :key="`${m.platform}:${m.name}`"
             class="border-b border-gray-100 transition-colors last:border-b-0 hover:bg-gray-50/70 dark:border-dark-800 dark:hover:bg-dark-800/50"
           >
             <td class="py-2.5 pl-5 pr-4 align-middle">
               <div class="flex flex-wrap items-center gap-1.5">
-                <span v-if="!compactModel" class="model-plaza-table__logo-wrap" aria-hidden="true">
+                <span v-if="!stacked" class="model-plaza-table__logo-wrap" aria-hidden="true">
                   <ModelIcon :model="m.platform" size="18px" />
                 </span>
                 <span class="model-plaza-table__name font-medium text-gray-900 dark:text-white">{{ m.name }}</span>
@@ -468,15 +469,16 @@
               </div>
             </td>
             <td
-              v-for="col in imageColumns"
+              v-for="col in columns"
               :key="col"
               class="pz-cell px-3 py-2.5 text-center align-middle"
             >
+              <span v-if="stacked" class="media-label">{{ col }}</span>
               <span class="whitespace-nowrap font-mono text-xs text-gray-800 dark:text-gray-200">
                 {{ mediaPriceFor(m, col) }}
               </span>
             </td>
-            <td class="border-l border-gray-100 py-2.5 pl-3 pr-5 text-right align-middle font-mono text-xs dark:border-dark-700/60">
+            <td v-if="!stacked" class="border-l border-gray-100 py-2.5 pl-3 pr-5 text-right align-middle font-mono text-xs dark:border-dark-700/60">
               <span
                 v-if="usesIndependentMediaRate(m)"
                 class="font-bold text-gray-700 dark:text-gray-300"
@@ -490,78 +492,7 @@
             </td>
           </tr>
         </tbody>
-        </table>
-      </div>
-    </div>
-    <!-- 按视频计费:独立表格,表头为视频分辨率,不展示官方价格。表头固定,仅表体滚动 -->
-    <div v-if="videoRows.length" :class="'mt-2 border-t border-gray-100 pt-2 dark:border-dark-700/60'">
-      <table class="w-full table-fixed border-collapse text-sm tabular-nums">
-        <thead>
-          <tr class="border-b border-gray-200 text-xs font-semibold uppercase tracking-wider text-gray-500 dark:border-dark-700 dark:text-dark-400">
-            <th class="py-2.5 pl-5 pr-4 text-left">{{ t('modelPlaza.table.model') }}</th>
-            <th
-              v-for="col in videoColumns"
-              :key="col"
-              class="pz-bg px-3 py-2.5 text-center font-medium"
-            >
-              {{ col }}
-            </th>
-            <th class="border-l border-gray-100 py-2.5 pl-3 pr-5 text-right dark:border-dark-700/60">
-              {{ t('modelPlaza.table.rate') }}
-            </th>
-          </tr>
-        </thead>
       </table>
-      <div class="pz-body-scroll">
-        <table class="w-full table-fixed border-collapse text-sm tabular-nums">
-          <tbody>
-          <tr
-            v-for="m in videoRows"
-            :key="`${m.platform}:${m.name}`"
-            class="border-b border-gray-100 transition-colors last:border-b-0 hover:bg-gray-50/70 dark:border-dark-800 dark:hover:bg-dark-800/50"
-          >
-            <td class="py-2.5 pl-5 pr-4 align-middle">
-              <div class="flex flex-wrap items-center gap-1.5">
-                <span v-if="!compactModel" class="model-plaza-table__logo-wrap" aria-hidden="true">
-                  <ModelIcon :model="m.platform" size="18px" />
-                </span>
-                <span class="font-medium text-gray-900 dark:text-white">{{ m.name }}</span>
-                <span
-                  v-if="platform && m.platform !== platform"
-                  :class="[
-                    'inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-medium',
-                    platformBadgeLightClass(m.platform)
-                  ]"
-                >
-                  {{ platformLabel(m.platform) }}
-                </span>
-              </div>
-            </td>
-            <td
-              v-for="col in videoColumns"
-              :key="col"
-              class="pz-cell px-3 py-2.5 text-center align-middle"
-            >
-              <span class="whitespace-nowrap font-mono text-xs text-gray-800 dark:text-gray-200">
-                {{ mediaPriceFor(m, col) }}
-              </span>
-            </td>
-            <td class="border-l border-gray-100 py-2.5 pl-3 pr-5 text-right align-middle font-mono text-xs dark:border-dark-700/60">
-              <span
-                v-if="usesIndependentMediaRate(m)"
-                class="font-bold text-gray-700 dark:text-gray-300"
-                >{{ requestRate(m) }}x</span
-              >
-              <template v-else-if="hasCustomRate">
-                <span class="mr-1 text-gray-400 line-through dark:text-dark-500">{{ rateMultiplier }}x</span>
-                <span class="font-bold text-primary-600 dark:text-primary-400">{{ effectiveRate }}x</span>
-              </template>
-              <span v-else class="font-bold text-gray-700 dark:text-gray-300">{{ effectiveRate }}x</span>
-            </td>
-          </tr>
-        </tbody>
-        </table>
-      </div>
     </div>
   </div>
 </template>
@@ -615,8 +546,8 @@ const props = withDefaults(defineProps<{
    */
   peakWindow?: string
   peakRateMultiplier?: number | null
-  /** 紧凑模型列:隐藏品牌 logo,只显示模型名(用于弹窗等紧凑场景)。 */
-  compactModel?: boolean
+  /** 密钥弹窗中每个模型共享一组价格列。 */
+  stacked?: boolean
 }>(), {
   platform: '',
   userRateMultiplier: null,
@@ -626,7 +557,7 @@ const props = withDefaults(defineProps<{
   videoRateMultiplier: null,
   peakWindow: '',
   peakRateMultiplier: null,
-  compactModel: false
+  stacked: false
 })
 
 const { t } = useI18n()
@@ -674,38 +605,23 @@ const expandedLongContext = ref<Record<string, boolean>>({})
 
 type PriceTab = { key: string; label: string; selectLabel: string; period: PlazaTimePricingPeriod | null; current: boolean }
 
-/** 表格行:每个模型一行,分时价格在模型单元格内用子 Tab 切换。 */
-interface PlazaRow {
-  model: PlazaModel
-  period: PlazaTimePricingPeriod | null
-  key: string
-}
+/** 模型广场并排显示，密钥弹窗上下对照，两处共用定价和时段选择。 */
+const rows = computed(() => {
+  const lines = props.stacked ? ['official', 'paid'] : ['combined']
+  return sortedModels.value.flatMap((model) => {
+    const mode = billingMode(model)
+    if (mode === BILLING_MODE_IMAGE || mode === BILLING_MODE_VIDEO) return []
+    const period = activePriceTab(model).period
+    return lines.map((line) => ({ model, period, line, key: `${modelKey(model)}:${line}` }))
+  })
+})
 
-/** 主表行:token / 按次;按图片/视频计费单独用分辨率表渲染。 */
-const rows = computed<PlazaRow[]>(() =>
-  sortedModels.value
-    .filter((m) => {
-      const mode = billingMode(m)
-      return mode !== BILLING_MODE_IMAGE && mode !== BILLING_MODE_VIDEO
-    })
-    .map((m) => ({ model: m, period: activePriceTab(m).period, key: `${m.platform}:${m.name}` }))
+const mediaTables = computed(() =>
+  [BILLING_MODE_IMAGE, BILLING_MODE_VIDEO].flatMap((type) => {
+    const models = sortedModels.value.filter((model) => billingMode(model) === type)
+    return models.length ? [{ type, models, columns: mediaColumnLabels(models) }] : []
+  })
 )
-
-/** 按图片计费的模型:独立表格,列为图片分辨率。 */
-const imageRows = computed<PlazaModel[]>(() =>
-  sortedModels.value.filter((m) => billingMode(m) === BILLING_MODE_IMAGE)
-)
-
-/** 按视频计费的模型:独立表格,列为视频分辨率。 */
-const videoRows = computed<PlazaModel[]>(() =>
-  sortedModels.value.filter((m) => billingMode(m) === BILLING_MODE_VIDEO)
-)
-
-/** 图片分辨率列 = 图片模型档位标签的并集,按出现顺序排列。 */
-const imageColumns = computed<string[]>(() => mediaColumnLabels(imageRows.value))
-
-/** 视频分辨率列 = 视频模型档位标签的并集,按出现顺序排列。 */
-const videoColumns = computed<string[]>(() => mediaColumnLabels(videoRows.value))
 
 function mediaColumnLabels(models: PlazaModel[]): string[] {
   const labels: string[] = []
@@ -1128,11 +1044,88 @@ tbody tr:hover .pz-cell {
   @apply mr-1 inline-block rounded bg-gray-100 px-1 font-sans text-[10px] font-medium leading-4 text-gray-500 dark:bg-dark-700 dark:text-dark-300;
 }
 
-/* 表体滚动容器:高度由外层通过 --pz-body-max 控制,未设置时不滚动 */
-.pz-body-scroll {
-  max-height: var(--pz-body-max, none);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
+/* 弹窗只有正文滚动，表头跟随正文固定。 */
+.plaza-pricing-table.stacked-pricing {
+  --pz-bg: color-mix(in srgb, var(--key-form-ink) 3.5%, transparent);
+  --pz-bg-hover: var(--pz-bg);
+  overflow-wrap: anywhere;
+}
+.stacked-pricing thead {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--key-form-field);
+  color: var(--key-form-muted);
+}
+.stacked-pricing thead th {
+  padding: 10px 4px;
+  font-size: 12px;
+  font-weight: 500;
+  text-align: center;
+}
+.stacked-pricing thead .model-heading {
+  width: 34%;
+  text-align: left;
+  padding-left: 12px;
+  border-radius: 10px 0 0 10px;
+}
+.model-heading span { margin-left: 6px; font-size: 11px; font-weight: 400; }
+.line-heading { width: 48px; }
+.stacked-pricing thead th:last-child { border-radius: 0 10px 10px 0; }
+.stacked-pricing tbody tr { background: transparent; border-color: var(--key-form-line); }
+.stacked-pricing tr.official { border-bottom: 0; }
+.stacked-pricing td, .line-label {
+  padding: 7px 4px;
+  border: 0;
+  text-align: center;
+}
+.line-label { font-size: 11px; font-weight: 500; color: var(--key-form-muted); }
+.paid .line-label { background: var(--pz-bg); color: var(--key-form-ink); }
+.stacked-pricing td.model-plaza-table__model-cell {
+  padding: 12px;
+  text-align: left;
+  border-right: 1px solid var(--key-form-line);
+}
+.stacked-pricing .model-plaza-table__name {
+  white-space: normal;
+  overflow: visible;
+  direction: ltr;
+  color: var(--key-form-ink);
+}
+.stacked-pricing .whitespace-nowrap { white-space: normal; }
+.stacked-pricing .model-plaza-table__price-select { display: block; min-width: 0; }
+.stacked-pricing .media-pricing table, .stacked-pricing .media-pricing tbody { display: block; }
+.stacked-pricing .media-pricing thead { display: none; }
+.stacked-pricing .media-pricing tr {
+  display: grid;
+  grid-template-columns: 34% repeat(auto-fit, minmax(112px, 1fr));
+  align-items: stretch;
+}
+.stacked-pricing .media-pricing td:first-child { text-align: left; padding: 12px; }
+.stacked-pricing .media-pricing tr:has(td:nth-child(n+5)) { grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); }
+.stacked-pricing .media-pricing tr:has(td:nth-child(n+5)) td:first-child { grid-column: 1 / -1; }
+.media-label { display: block; color: var(--key-form-muted); font-size: 11px; }
+@media (max-width: 760px) {
+  .stacked-pricing .token-table, .stacked-pricing thead, .stacked-pricing tbody { display: block; }
+  .stacked-pricing .token-table tr {
+    display: grid;
+    grid-template-columns: 36px repeat(4, minmax(0, 1fr));
+    align-items: center;
+  }
+  .stacked-pricing thead .model-heading, .stacked-pricing td.model-plaza-table__model-cell {
+    width: auto;
+    grid-column: 1 / -1;
+    padding: 10px 6px 4px;
+    border: 0;
+  }
+  .stacked-pricing thead .model-heading { padding: 6px 6px 0; border-radius: 8px 8px 0 0; }
+  .stacked-pricing thead th, .stacked-pricing td, .line-label { padding: 6px 1px; }
+  .stacked-pricing thead th { font-size: 11px; }
+  .stacked-pricing .line-heading { width: auto; }
+  .stacked-pricing td[colspan] { grid-column: 2 / -1; }
+  .stacked-pricing tr.paid { background: var(--pz-bg); }
+  .stacked-pricing .paid > *, .stacked-pricing .paid:hover .pz-cell { background: transparent; }
+  .stacked-pricing .media-pricing tr { grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); }
+  .stacked-pricing .media-pricing td:first-child { grid-column: 1 / -1; padding-inline: 6px; }
 }
 </style>

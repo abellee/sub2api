@@ -16,7 +16,7 @@
       class="flex shrink-0 items-start gap-2"
       :class="hasPeakRate && description ? 'row-span-2' : ''"
     >
-      <div class="flex shrink-0 flex-col items-end gap-1">
+      <div class="group-option-rates flex shrink-0 flex-col items-end gap-1">
         <!-- Rate pill (platform color) -->
         <span v-if="rateMultiplier !== undefined" :class="['inline-flex items-center whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold', ratePillClass]">
           <template v-if="hasCustomRate">

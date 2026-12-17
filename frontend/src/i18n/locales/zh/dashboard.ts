@@ -797,6 +797,8 @@ export default {
       current: '当前',
       to: '至',
       timePricingRateHint: '生效倍率 {rate} × 时段倍率 {multiplier}',
+      officialShort: '官方',
+      paidShort: '实付',
       paidPrice: '实付价格(折后)',
       officialPrice: '官方价格',
       rate: '折扣倍率',

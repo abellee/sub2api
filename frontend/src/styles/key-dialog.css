@@ -98,3 +98,22 @@
   .modal-overlay:has(.key-dialog) .modal-body { padding: 6px 18px 18px; }
   .modal-overlay:has(.key-dialog) .modal-footer { padding: 14px 18px; }
 }
+
+/* 密钥表单只滚动当前列表或设置，价格弹窗统一由正文滚动。 */
+.modal-overlay:has(.key-form) .modal-content { height: min(840px, 90dvh); max-height: 100%; }
+.modal-overlay:has(.key-form) .modal-body { min-height: 0; overflow: clip; padding-bottom: 0; }
+.modal-overlay:has(.key-pricing) .modal-content { max-height: min(90dvh, 100%); }
+.modal-overlay:has(.key-pricing) .modal-body { overscroll-behavior: contain; padding-top: 0; }
+.modal-overlay:has(.key-pricing) .modal-title { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 640px), (max-height: 500px) {
+  .modal-overlay:has(.key-form) .modal-content { height: 100%; }
+  .modal-overlay:has(.key-pricing) .modal-content { max-height: 100%; }
+  .modal-overlay:has(.key-form, .key-pricing) .modal-header { padding: 12px 14px 8px; }
+  .modal-overlay:has(.key-form, .key-pricing) .modal-title { font-size: 17px; }
+  .modal-overlay:has(.key-form, .key-pricing) .modal-body { padding-inline: 12px; }
+  .modal-overlay:has(.key-form, .key-pricing) .modal-footer { padding: 10px 14px; }
+}
+@media (max-height: 500px) {
+  .modal-overlay:has(.key-form, .key-pricing) .modal-header,
+  .modal-overlay:has(.key-form, .key-pricing) .modal-footer { padding-block: 4px; }
+}

@@ -1,43 +1,45 @@
 <template>
   <BaseDialog :show="show" :title="title" width="medium-wide" @close="emit('close')">
-    <form id="key-form" class="key-dialog key-form space-y-5" @submit.prevent="emit('submit')">
-      <!-- 第一行：名称 -->
-      <div>
-        <label for="key-form-name" class="input-label">{{ t('keys.nameLabel') }}</label>
-        <input
-          id="key-form-name"
-          v-model="formData.name"
-          type="text"
-          required
-          class="input"
-          :placeholder="t('keys.namePlaceholder')"
-          data-tour="key-form-name"
-          @input="nameEditedByUser = true"
-        />
-      </div>
-
-      <!-- 分组选择：创建/编辑共用，左侧分类 tab，右侧分组 list -->
-      <div class="space-y-2">
-        <label class="input-label">{{ t('keys.groupLabel') }}</label>
-        <!-- 全局搜索：置于分组区域最上方，过滤所有分类下的分组 -->
-        <div class="key-group-search relative shrink-0">
-          <Icon name="search" size="sm" class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+    <form id="key-form" class="key-dialog key-form" @keydown.esc="closeSettingsOnEscape" @submit.prevent="emit('submit')">
+      <div class="key-form-fields">
+        <div class="min-w-0">
+          <label for="key-form-name" class="input-label">{{ t('keys.nameLabel') }}</label>
           <input
-            v-model="groupSearch"
-            type="search"
-            class="input pl-9"
-            :placeholder="t('keys.searchGroup')"
-            :aria-label="t('keys.searchGroup')"
+            id="key-form-name"
+            v-model="formData.name"
+            type="text"
+            required
+            class="input"
+            :placeholder="t('keys.namePlaceholder')"
+            data-tour="key-form-name"
+            @input="nameEditedByUser = true"
           />
         </div>
+        <div class="min-w-0">
+          <label for="key-group-search" class="input-label">{{ t('keys.groupLabel') }}</label>
+          <div class="key-group-search relative">
+            <Icon name="search" size="sm" class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+            <input
+              id="key-group-search"
+              v-model="groupSearch"
+              type="search"
+              class="input pl-9"
+              :placeholder="t('keys.searchGroup')"
+              :aria-label="t('keys.searchGroup')"
+              @focus="showMore = false"
+            />
+          </div>
+        </div>
+      </div>
+
+      <div class="key-form-panels">
         <div
           data-tour="key-form-group"
           class="group-layout"
-          role="tablist"
-          :aria-label="t('keys.selectGroup')"
+          :inert="showMore"
         >
           <!-- 左侧：分类 tab -->
-          <nav class="group-layout-tabs" :aria-label="t('keys.selectGroup')">
+          <nav ref="groupTabsRef" class="group-layout-tabs" role="tablist" :aria-label="t('keys.selectGroup')">
             <button
               v-for="tab in groupTabs"
               :key="tab.id"
@@ -83,8 +85,8 @@
                       :class="{ 'group-row-selected': formData.group_id === option.value }"
                       :aria-pressed="formData.group_id === option.value"
                       @click="selectGroup(option)"
-                      @keydown.enter.prevent="selectGroup(option)"
-                      @keydown.space.prevent="selectGroup(option)"
+                      @keydown.enter.self.prevent="selectGroup(option)"
+                      @keydown.space.self.prevent="selectGroup(option)"
                     >
                       <GroupOptionItem
                         class="w-full"
@@ -132,7 +134,7 @@
                       <!-- 底部：标签(左) | 膨胀程度与模型价格入口(右) -->
                       <GroupUsageTierProgress :entries="option.usageTiers ?? []" />
                       <div class="group-row-footer">
-                        <div class="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+                        <div class="flex min-w-0 flex-wrap items-center gap-1.5">
                           <span
                             v-if="capFor(option.value) != null"
                             class="group-cap-tag"
@@ -156,7 +158,7 @@
                             </span>
                           </div>
                         </div>
-                        <div class="ml-auto flex shrink-0 items-center gap-2">
+                        <div class="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-2">
                           <span
                             v-if="option.inflationSummary"
                             class="group-inflation-tag"
@@ -190,26 +192,17 @@
         </div>
       </div>
 
-      <!-- 编辑模式：状态（编辑状态专属，直接展示） -->
-      <div v-if="isEdit" class="key-setting flex items-center justify-between gap-4">
-        <label class="input-label mb-0" for="key-status-switch">{{ t('keys.statusLabel') }}</label>
-        <div class="flex shrink-0 items-center gap-3">
-          <p class="input-hint">{{ t(statusEnabled ? 'common.active' : 'common.inactive') }}</p>
-          <Toggle
-            id="key-status-switch"
-            v-model="statusEnabled"
-            class="key-setting-switch"
-            :aria-label="t('keys.statusLabel')"
-          />
-        </div>
-      </div>
-
-      <div v-if="showMore" id="key-more-settings" class="key-more-settings">
-        <div class="more-settings-divider" role="separator" :aria-label="t('keys.moreSettings')">
-          <span class="more-settings-divider-text">{{ t('keys.moreSettings') }}</span>
-        </div>
-
-        <!-- Custom Key Section（仅创建模式） -->
+      <Transition name="key-settings">
+        <div
+          v-if="showMore"
+          id="key-more-settings"
+          ref="settingsPanel"
+          class="key-more-settings"
+          role="region"
+          tabindex="-1"
+          :aria-label="t('keys.moreSettings')"
+        >
+          <!-- Custom Key Section（仅创建模式） -->
           <div v-if="!isEdit" class="key-setting space-y-3">
             <div class="flex items-center justify-between">
               <label class="input-label mb-0">{{ t('keys.customKeyLabel') }}</label>
@@ -584,21 +577,35 @@
             </div>
           </div>
         </div>
+      </Transition>
 
-        <!-- 底部「更多设置」切换按钮：text 样式，填满窗口宽度 -->
+      <!-- 编辑模式：状态（编辑状态专属，直接展示） -->
+      <div v-if="isEdit" class="key-status flex items-center justify-between gap-4">
+        <label class="input-label mb-0" for="key-status-switch">{{ t('keys.statusLabel') }}</label>
+        <div class="flex shrink-0 items-center gap-3">
+          <p class="input-hint">{{ t(statusEnabled ? 'common.active' : 'common.inactive') }}</p>
+          <Toggle
+            id="key-status-switch"
+            v-model="statusEnabled"
+            class="key-setting-switch"
+            :aria-label="t('keys.statusLabel')"
+          />
+        </div>
+      </div>
+    </form>
+    <template #footer>
+      <div class="key-form-actions" @keydown.esc="closeSettingsOnEscape">
         <button
+          ref="settingsToggle"
           type="button"
           class="more-settings-toggle"
           :aria-expanded="showMore"
           aria-controls="key-more-settings"
-          @click="showMore = !showMore"
+          @click="toggleSettings"
         >
-          <Icon :name="showMore ? 'chevronUp' : 'chevronDown'" size="sm" />
+          <Icon :name="showMore ? 'chevronDown' : 'cog'" size="sm" />
           <span>{{ t('keys.moreSettings') }}</span>
         </button>
-    </form>
-    <template #footer>
-      <div class="key-form-actions">
         <button @click="emit('close')" type="button" class="btn key-form-cancel">
           {{ t('common.cancel') }}
         </button>
@@ -737,6 +744,21 @@ const RECOMMENDED_TAB = '__recommended__'
 
 // 创建和编辑共用更多设置折叠区
 const showMore = ref(false)
+const settingsPanel = ref<HTMLElement | null>(null)
+const settingsToggle = ref<HTMLButtonElement | null>(null)
+
+async function toggleSettings() {
+  showMore.value = !showMore.value
+  await nextTick()
+  if (showMore.value) settingsPanel.value?.focus({ preventScroll: true })
+  else settingsToggle.value?.focus()
+}
+
+function closeSettingsOnEscape(event: KeyboardEvent) {
+  if (!showMore.value) return
+  event.stopPropagation()
+  void toggleSettings()
+}
 
 // 名称是否由用户手动输入过；未输入过则选中分组时自动用分组名填充
 const nameEditedByUser = ref(false)
@@ -744,6 +766,7 @@ const nameEditedByUser = ref(false)
 // 分组选择内部状态
 const groupSearch = ref('')
 const activeCategoryTab = ref('')
+const groupTabsRef = ref<HTMLElement | null>(null)
 const groupListRef = ref<HTMLElement | null>(null)
 const pendingScrollToSelected = ref(false)
 
@@ -927,8 +950,11 @@ watch(
 
 // 切换分类 tab 时,重置右侧分组列表的滚动位置
 watch(activeCategoryTab, () => {
-  groupListRef.value?.scrollTo({ top: 0 })
-})
+  if (groupListRef.value) groupListRef.value.scrollTop = 0
+  groupTabsRef.value?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({
+    block: 'nearest', inline: 'nearest'
+  })
+}, { flush: 'post' })
 
 const scrollSelectedGroupIntoView = () => {
   const groupId = formData.value.group_id
@@ -1023,7 +1049,15 @@ const recommendationStarEmoji = (rating: number | undefined, index: number) => {
 </script>
 
 <style scoped>
-.key-form { min-width: 0; color: var(--key-form-ink); }
+.key-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  row-gap: 16px;
+  height: 100%;
+  min-width: 0;
+  color: var(--key-form-ink);
+}
 .key-form .input-label { color: var(--key-form-ink); font-size: 13px; font-weight: 500; }
 .key-form .input-hint { color: var(--key-form-muted); font-size: 12px; line-height: 1.7; }
 .key-form .input {
@@ -1042,18 +1076,24 @@ const recommendationStarEmoji = (rating: number | undefined, index: number) => {
 .key-form .input.border-red-500 { border-color: #ef4444; }
 .key-form textarea { resize: vertical; }
 .key-group-search .input { padding-left: 36px; }
-.group-layout { display: grid; grid-template-columns: 148px minmax(0, 1fr); gap: 18px; height: min(440px, 50vh); min-height: 220px; }
-.group-layout-tabs { display: flex; flex-direction: column; gap: 4px; min-width: 0; overflow-y: auto; padding: 2px; scrollbar-width: thin; }
+.key-form-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.key-form-panels, .key-more-settings { grid-area: 2 / 1; min-height: 0; }
+.group-layout { display: grid; grid-template-columns: 148px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 18px; height: 100%; padding-bottom: 14px; }
+.group-layout[inert] .group-layout-list, .group-layout[inert] .group-layout-tabs { overflow: hidden; }
+.key-status { position: relative; padding-bottom: 12px; background: var(--key-form-surface); }
+.group-layout-tabs { display: flex; flex-direction: column; gap: 4px; min-width: 0; overflow-y: auto; padding: 2px; overscroll-behavior: contain; }
+.key-form .group-layout .group-layout-tabs { scrollbar-width: none; }
+.key-form .group-layout .group-layout-tabs::-webkit-scrollbar { display: none; }
 .group-layout-tab { display: flex; flex-shrink: 0; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 9px; color: var(--key-form-muted); font-size: 13px; text-align: left; transition: background-color .15s, color .15s; }
 .group-layout-tab:hover { background: var(--key-form-haze); color: var(--key-form-ink); }
 .group-layout-tab-active { background: var(--key-form-haze); color: var(--tf-console-active-ink); font-weight: 600; }
 .group-layout-tab :deep(.text-gray-400) { color: var(--key-form-muted); }
 .group-layout-main { display: flex; min-width: 0; min-height: 0; }
-.group-layout-list { min-width: 0; flex: 1; overflow-y: auto; padding: 2px 5px 2px 2px; scrollbar-width: thin; overscroll-behavior: contain; scroll-behavior: smooth; }
+.group-layout-list { min-width: 0; flex: 1; overflow-y: auto; padding: 2px 5px 2px 2px; scrollbar-gutter: stable; overscroll-behavior: contain; }
 .group-row { display: flex; flex-direction: column; gap: 0; min-width: 0; width: 100%; padding: 14px 14px 0; border: 1px solid transparent; border-radius: 14px; background: var(--key-form-field); text-align: left; cursor: pointer; transition: border-color .15s, background-color .15s; }
 .group-row:hover { border-color: var(--key-form-line); background: var(--key-form-haze); }
 .group-row-selected { border-color: #8297f5; background: var(--key-form-haze); box-shadow: 0 0 0 1px #8297f533; }
-.group-row-footer { display: flex; align-items: center; gap: 8px; margin-top: 12px; padding: 10px 0; border-top: 1px solid var(--key-form-line); }
+.group-row-footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; padding: 10px 0; border-top: 1px solid var(--key-form-line); }
 .group-cap-tag { display: inline-flex; flex: none; align-items: center; padding: 2px 7px; border-radius: 6px; background: var(--key-form-haze); color: var(--tf-console-active-ink); font-size: 10px; font-weight: 500; white-space: nowrap; }
 .group-inflation-tag { padding: 2px 7px; border-radius: 6px; background: var(--key-form-haze); font-size: 10px; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .group-inflation-tag.healthy { color: #16a34a; }
@@ -1062,18 +1102,40 @@ const recommendationStarEmoji = (rating: number | undefined, index: number) => {
 .group-inflation-tag.none,.group-inflation-tag.unknown { color: var(--key-form-muted); }
 .group-pricing-link { display: inline-flex; align-items: center; gap: 4px; border-radius: 6px; padding: 4px 6px; color: var(--key-form-muted); font-size: 12px; font-weight: 500; white-space: nowrap; }
 .group-pricing-link:hover { color: var(--tf-console-active-ink); background: var(--key-form-haze); }
-.group-custom-tag { display: inline-flex; flex: none; align-items: center; padding: 2px 7px; border-radius: 6px; background: var(--key-form-haze); color: var(--key-form-muted); font-size: 10px; font-weight: 500; white-space: nowrap; cursor: help; }
+.group-custom-tag { display: inline-flex; max-width: 100%; overflow-wrap: anywhere; align-items: center; padding: 2px 7px; border-radius: 6px; background: var(--key-form-haze); color: var(--key-form-muted); font-size: 10px; font-weight: 500; cursor: help; }
 .recommendation-note { margin-top: 10px; padding: 10px 12px; border-radius: 9px; background: var(--key-form-haze); }
 .recommendation-note-label { color: var(--key-form-muted); font-size: 11px; font-weight: 500; }
 .recommendation-note-stars { display: flex; flex-shrink: 0; align-items: center; gap: 1px; }
 .recommendation-note-star { font-size: 12px; line-height: 1; }
 .recommendation-note-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; margin-top: 6px; color: var(--key-form-ink); font-size: 12px; line-height: 1.7; }
-.more-settings-toggle { display: flex; width: 100%; align-items: center; justify-content: center; gap: 6px; padding: 10px; border-radius: 9px; background: var(--key-form-field); color: var(--key-form-muted); font-size: 13px; transition: background-color .15s, color .15s; }
-.more-settings-toggle:hover { color: var(--tf-console-active-ink); background: var(--key-form-haze); }
-.more-settings-divider { display: flex; align-items: center; gap: 12px; margin: 4px 0; }
-.more-settings-divider::before,.more-settings-divider::after { content: ''; height: 1px; flex: 1; background: var(--key-form-line); }
-.more-settings-divider-text { color: var(--key-form-muted); font-size: 12px; font-weight: 500; }
-.key-more-settings { display: flex; flex-direction: column; gap: 16px; }
+.more-settings-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: auto;
+  padding: 10px 4px;
+  border-radius: 8px;
+  color: var(--key-form-muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+.more-settings-toggle:hover, .more-settings-toggle[aria-expanded=true] { color: var(--tf-console-active-ink); }
+.key-more-settings {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 2px 6px 16px 2px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--key-form-surface);
+  outline: none;
+}
+.key-settings-enter-active, .key-settings-leave-active { transition: transform .22s ease-out; }
+.key-settings-enter-from, .key-settings-leave-to { transform: translateY(100%); }
+@media (prefers-reduced-motion: reduce) {
+  .key-settings-enter-active, .key-settings-leave-active { transition: none; }
+}
 .key-setting { padding: 18px; border-radius: 14px; background: var(--key-form-field); }
 .key-setting .input { background: var(--key-form-surface); }
 .key-setting-switch { outline: none; }
@@ -1082,21 +1144,33 @@ const recommendationStarEmoji = (rating: number | undefined, index: number) => {
 .key-usage-summary { min-width: 0; background: var(--key-form-haze); }
 .key-expiration-preset { padding: 7px 12px; border-radius: 8px; background: var(--key-form-surface); color: var(--key-form-muted); font-size: 12px; transition: background-color .15s, color .15s; }
 .key-expiration-preset:hover,.key-expiration-preset[aria-pressed=true] { background: var(--key-form-haze); color: var(--tf-console-active-ink); }
-.key-form-actions { display: flex; justify-content: flex-end; gap: 10px; }
+.key-form-actions { display: flex; width: 100%; align-items: center; gap: 10px; }
 .key-form-actions .btn { min-width: 88px; border-radius: 10px; font-size: 13px; }
 .key-form-cancel { background: var(--key-form-field); color: var(--key-form-muted); box-shadow: none; }
 .key-form-cancel:hover { background: var(--key-form-haze); color: var(--key-form-ink); }
 .key-form .btn-secondary { border-color: var(--key-form-line); background: var(--key-form-surface); color: var(--key-form-ink); box-shadow: none; }
 .key-form button:focus-visible,.group-row:focus-visible,.key-form-cancel:focus-visible { outline: 2px solid #8297f5; outline-offset: 3px; }
-@media(max-width:640px) {
-  .group-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 14px; height: min(460px, 56vh); }
-  .group-layout-tabs { flex-direction: row; overflow-x: auto; padding: 2px 2px 6px; }
+@media (max-width: 640px) {
+  .key-form, .key-form-fields { gap: 10px; }
+  .key-form .input { min-width: 0; padding-right: 8px; }
+  .key-group-search .input { padding-left: 32px; }
+  .group-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 8px; padding-bottom: 8px; }
+  .group-layout-tabs { flex-direction: row; overflow: auto hidden; }
   .group-layout-tab { padding: 8px 10px; white-space: nowrap; }
   .group-layout-tab>span { flex: none; }
-  .group-row { padding: 12px 12px 0; }
-  .group-row-footer { flex-wrap: wrap; }
+  .group-row { padding: 12px 12px 0; overflow-wrap: anywhere; }
+  .group-row :deep(.groupOptionItemBadge), .group-row-footer span { max-width: 100%; white-space: normal; }
+  .group-row :deep(.group-option-rates) { max-width: 36vw; min-width: 0; flex-shrink: 1; }
+  .group-row :deep(.group-option-rates > span) { max-width: 100%; white-space: normal; }
   .key-setting { padding: 14px; }
-  .key-form-actions { width: 100%; }
-  .key-form-actions .btn { flex: 1; }
+  .key-form-actions { gap: 6px; }
+  .key-form-actions .btn { min-width: 0; padding-inline: 10px; white-space: nowrap; }
+  .more-settings-toggle { padding-inline: 0; }
+}
+@media (max-height: 500px) {
+  .key-form { gap: 6px; }
+  .key-form .input-label { margin-bottom: 2px; }
+  .key-form .input { min-height: 34px; padding-block: 5px; }
+  .key-status { padding-bottom: 4px; }
 }
 </style>

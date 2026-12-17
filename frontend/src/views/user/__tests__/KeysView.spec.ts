@@ -915,6 +915,27 @@ describe('user KeysView column settings', () => {
       expect(wrapper.findAllComponents({ name: 'Select' })[0].props('options')).toHaveLength(14)
     })
 
+    it('keeps the selected group, search and settings when switching panels', async () => {
+      const wrapper = await openCreate()
+      const fields = wrapper.get('.key-form-fields')
+      await fields.get('#key-form-name').setValue('My key')
+      const search = fields.get('input[type="search"]')
+      await search.setValue(availableGroups[0].name)
+      await wrapper.get('[data-group-id="1"]').trigger('click')
+      const toggle = wrapper.get('.key-form-actions .more-settings-toggle')
+      expect(toggle.attributes('aria-expanded')).toBe('false')
+      await toggle.trigger('click')
+      expect(toggle.attributes('aria-expanded')).toBe('true')
+      await wrapper.get('#key-more-settings [role="switch"]').trigger('click')
+      await wrapper.get('#key-more-settings').trigger('keydown', { key: 'Escape' })
+      expect(wrapper.find('#key-more-settings').exists()).toBe(false)
+      expect(selectedGroupIds(wrapper)).toEqual([1])
+      expect((search.element as HTMLInputElement).value).toBe(availableGroups[0].name)
+      await toggle.trigger('click')
+      expect(wrapper.get('#key-more-settings [role="switch"]').attributes('aria-checked')).toBe('true')
+      wrapper.unmount()
+    })
+
     it('submits the selected group without a provider step', async () => {
       const wrapper = await openCreate()
       await wrapper.get('[data-tour="key-form-name"]').setValue('My key')
