@@ -15,7 +15,12 @@ vi.mock('@/composables/useClipboard', () => ({ useClipboard: () => ({ copyToClip
 
 function render(locale = 'zh') {
   const i18n = createI18n({ legacy: false, locale, messages: { zh: { ...zhCommon, mcp: zh }, en: { ...enCommon, mcp: en } } })
-  return mount(CreativePreferences, { global: { plugins: [i18n], stubs: { BaseDialog: { props: ['show'], template: '<section v-if="show"><slot /><slot name="footer" /></section>' }, Icon: true } } })
+  return mount(CreativePreferences, { global: { plugins: [i18n], stubs: { teleport: true, BaseDialog: { props: ['show'], template: '<section v-if="show"><slot /><slot name="footer" /></section>' }, Icon: true } } })
+}
+
+async function openOptions(wrapper: ReturnType<typeof render>, selector: string) {
+  await wrapper.get(selector).trigger('click')
+  return wrapper.get('.creative-dropdown[role="listbox"]').findAll('[role="option"]')
 }
 
 beforeEach(() => {
@@ -53,7 +58,7 @@ it('shows the four platform defaults without changing personal groups or saving 
   wrapper.unmount()
 })
 
-it('saves a group model independently of per-model routing and updates examples', async () => {
+it('saves the preferred model and updates examples when the default changes', async () => {
   const data = previewSettings()
   api.get.mockResolvedValueOnce({ data })
   api.put.mockImplementationOnce((_url, preferences) => ({ data: preferences }))
@@ -66,16 +71,60 @@ it('saves a group model independently of per-model routing and updates examples'
   expect(wrapper.get('[data-testid="example-both"]').text()).toMatch(/tokenfree_mcp.*精品画图.*gpt-image-2.5-flare/)
   await wrapper.get('[data-testid="add-image"]').trigger('click')
   await wrapper.get('#personal-mcp input[maxlength="40"]').setValue('新分组')
-  await wrapper.get('[data-testid="preferred-model"]').setValue('gpt-image-2.5-flare')
-  await wrapper.get('#personal-mcp input[type=checkbox]').setValue(true)
+  const dialog = wrapper.get('#personal-mcp')
+  expect(dialog.find('select, input[type=checkbox]').exists()).toBe(false)
+  expect(dialog.findAll('.select-trigger')).toHaveLength(3)
+  const models = await openOptions(wrapper, '#personal-model')
+  await models.find(o => o.text() === 'gpt-image-2.5-flare')!.trigger('click')
+  await dialog.get('[role=switch]').trigger('click')
+  expect(dialog.get('[role=switch]').attributes('aria-checked')).toBe('true')
   await wrapper.get('#personal-mcp').trigger('submit')
   expect(wrapper.get('[data-testid="example-model"]').text()).toContain('「gpt-image-2」')
   await wrapper.get('[data-testid="save-preferences"]').trigger('click')
   await flushPromises()
-  expect(api.put.mock.calls[0][1].entries.at(-1)).toMatchObject({ id: 4, models: [], preferred_model: 'gpt-image-2.5-flare' })
+  expect(api.put.mock.calls[0][1].entries.at(-1)).toMatchObject({ id: 4, preferred_model: 'gpt-image-2.5-flare' })
   expect(wrapper.emitted('settings')).toHaveLength(2)
   await wrapper.get('.example-switch button:last-child').trigger('click')
   expect(wrapper.get('[data-testid="example-both"]').text()).toMatch(/tokenfree_mcp.*精品视频.*grok-imagine-video/)
+  wrapper.unmount()
+})
+
+it('ignores retired settings and does not suggest a platform-only model for a personal default', async () => {
+  const data = previewSettings()
+  Object.assign(data.preferences, { fallback: true })
+  Object.assign(data.preferences.entries[1], { models: ['gpt-image-2.5-flare'] })
+  data.options[0].capabilities = data.options[0].capabilities.filter(c => c.model === 'gpt-image-2')
+  api.get.mockResolvedValueOnce({ data })
+  api.put.mockImplementationOnce((_url, preferences) => ({ data: preferences }))
+  const wrapper = render()
+  await flushPromises()
+  expect(wrapper.text()).not.toContain('高级设置')
+  expect(wrapper.get('[data-testid="example-model"]').text()).toContain('[其他模型名]')
+  expect(wrapper.get('[data-testid="example-both"]').text()).toContain('gpt-image-2.5-flare')
+  await wrapper.get('[data-testid="save-preferences"]').trigger('click')
+  await flushPromises()
+  const saved = api.put.mock.calls[0][1]
+  expect(saved).not.toHaveProperty('fallback')
+  expect(saved.entries[1]).not.toHaveProperty('models')
+  wrapper.unmount()
+})
+
+it('clears conflicting backups and model when changing the group, but keeps them when reselecting', async () => {
+  const data = previewSettings()
+  data.preferences.entries[0].backup_ids = [4]
+  api.get.mockResolvedValueOnce({ data })
+  const wrapper = render()
+  await flushPromises()
+  await wrapper.findAll('button').find(b => b.text() === '编辑')!.trigger('click')
+  const dialog = wrapper.get('#personal-mcp')
+  const groups = await openOptions(wrapper, '#personal-group')
+  expect(groups).toHaveLength(2)
+  await groups[0].trigger('click')
+  expect(dialog.get('#personal-model').text()).toBe('gpt-image-2')
+  expect(dialog.get('fieldset').text()).toContain('高速组')
+  await (await openOptions(wrapper, '#personal-group'))[1].trigger('click')
+  expect(dialog.get('#personal-model').text()).toBe('自动选择')
+  expect(dialog.get('fieldset').text()).not.toContain('高速组')
   wrapper.unmount()
 })
 
@@ -142,12 +191,13 @@ it.each([true, false])('keeps ordered backups on the individual alias (server su
   await flushPromises()
   await wrapper.get('[data-testid="add-image"]').trigger('click')
   await wrapper.get('#personal-mcp input[maxlength="40"]').setValue('速写')
-  const backup = wrapper.get('[data-testid="add-backup"]')
-  expect(backup.find('option[value="4"]').exists()).toBe(false)
-  expect(backup.find('option[value="5"]').exists()).toBe(false)
-  await backup.setValue('1')
-  expect(backup.find('option[value="1"]').exists()).toBe(false)
-  await backup.setValue('3')
+  const selector = '[data-testid="add-backup"] button'
+  const first = await openOptions(wrapper, selector)
+  expect(first.map(o => o.text().split(' · ')[0])).toEqual(['GPT Image 普惠组', 'GPT Image 官方组', 'Gemini 创意组'])
+  await first[0].trigger('click')
+  const next = await openOptions(wrapper, selector)
+  expect(next.some(o => o.text().includes('普惠组'))).toBe(false)
+  await next.find(o => o.text().includes('Gemini'))!.trigger('click')
   await wrapper.get('#personal-mcp button[aria-label="下移"]').trigger('click')
   await wrapper.get('#personal-mcp').trigger('submit')
   expect(wrapper.text()).toContain('备用 1Gemini 创意组')
@@ -155,7 +205,6 @@ it.each([true, false])('keeps ordered backups on the individual alias (server su
   await flushPromises()
   if (supported) {
     expect(api.put.mock.calls[0][1].entries.at(-1)).toMatchObject({ id: 4, backup_ids: [3, 1] })
-    expect(api.put.mock.calls[0][1].fallback).toBe(false)
   } else {
     expect(api.put).not.toHaveBeenCalled()
     expect(wrapper.get('[role="alert"]').text()).toContain('还不支持保存备用分组')

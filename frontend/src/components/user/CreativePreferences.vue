@@ -4,6 +4,10 @@ import { useI18n } from 'vue-i18n'
 import { creativeKinds, mcpAPI, type CreativeSettings, type CreativeDefaults, type CreativeFavorite as Favorite, type CreativeOption as Option, type CreativePreferences as Preferences } from '@/api/mcp'
 import { Icon } from '@/components/icons'
 import BaseDialog from '@/components/common/BaseDialog.vue'
+import Input from '@/components/common/Input.vue'
+import TextArea from '@/components/common/TextArea.vue'
+import Select, { type SelectOption } from '@/components/common/Select.vue'
+import Toggle from '@/components/common/Toggle.vue'
 import CreativeExamples from './CreativeExamples.vue'
 import '@/styles/key-dialog.css'
 
@@ -38,20 +42,33 @@ function modelLabel(f: Favorite) {
   const availableModels = models(f)
   return availableModels.length === 1 ? availableModels[0] : t('mcp.autoModel')
 }
-const allModels = (k: Family) => [...new Set(entries(k).flatMap(models))]
+const groupOptions = computed(() => draft.value ? available(draft.value.type).map(o => ({
+  value: o.id, label: o.name + ' · ×' + o.rate
+})) : [])
+const modelOptions = computed(() => {
+  const f = draft.value
+  if (!f) return []
+  const names = models(f)
+  const auto = t('mcp.autoModel') + (names.length === 1 ? ' · ' + names[0] : '')
+  const result: SelectOption[] = [{ value: '', label: auto }]
+  if (f.preferred_model && !names.includes(f.preferred_model)) {
+    result.push({ value: f.preferred_model, label: f.preferred_model + ' · ' + t('mcp.defaultUnavailable'), disabled: true })
+  }
+  return result.concat(names.map(value => ({ value, label: value })))
+})
 const backupOptions = computed(() => {
   const f = draft.value
-  return f ? options.value.filter(o => o.type === f.type && o.id !== f.id && !f.backup_ids.includes(o.id)) : []
+  if (!f) return []
+  return options.value
+    .filter(o => o.type === f.type && o.id !== f.id && !f.backup_ids.includes(o.id))
+    .map(o => ({ value: o.id, label: groupLabel(o) }))
 })
-function backupLabel(f: Favorite, id: number) {
-  const group = options.value.find(o => o.type === f.type && o.id === id)
-  if (!group) return t('mcp.unavailable')
+function groupLabel(group: Option) {
   return [group.name, ...new Set(group.capabilities.map(c => c.model)), '×' + group.rate].join(' · ')
 }
-function addBackup(event: Event) {
-  const select = event.target as HTMLSelectElement
-  draft.value?.backup_ids.push(Number(select.value))
-  select.value = ''
+function backupLabel(f: Favorite, id: number) {
+  const group = options.value.find(o => o.type === f.type && o.id === id)
+  return group ? groupLabel(group) : t('mcp.unavailable')
 }
 function moveBackup(i: number, offset: number) {
   const list = draft.value!.backup_ids
@@ -63,8 +80,10 @@ function publish() {
   if (!prefs.value) return
   emit('settings', { preferences: structuredClone(toRaw(prefs.value)), defaults: defaults.value, options: options.value, platform_models: platformModels.value })
 }
-function changeGroup() {
+function changeGroup(value: SelectOption['value']) {
   const f = draft.value!
+  if (value === f.id) return
+  f.id = Number(value)
   f.backup_ids = f.backup_ids.filter(id => id !== f.id)
   f.preferred_model = ''
 }
@@ -80,7 +99,6 @@ async function load() {
   error.value = ''
   try {
     const result = import.meta.env.DEV && props.preview ? (await import('@/views/user/mcpPreview')).previewSettings() : await mcpAPI.getCreativePreferences()
-    for (const entry of result.preferences.entries) entry.models ??= []
     prefs.value = result.preferences
     defaults.value = result.defaults
     options.value = result.options
@@ -94,7 +112,7 @@ async function load() {
 onMounted(load)
 function edit(k: Family, f?: Favorite) {
   original.value = f
-  draft.value = f ? {preferred_model:'', ...f, models:[...f.models], backup_ids:[...(f.backup_ids ?? [])]} : { type:k, preferred_model:'', id:available(k)[0].id, alias:'', description:'', default:!entries(k).length, models:[], backup_ids:[] }
+  draft.value = f ? {preferred_model:'', ...f, backup_ids:[...(f.backup_ids ?? [])]} : { type:k, preferred_model:'', id:available(k)[0].id, alias:'', description:'', default:!entries(k).length, backup_ids:[] }
 }
 function makeDefault(f: Favorite) {
   for (const item of entries(f.type)) item.default = item === f
@@ -102,8 +120,9 @@ function makeDefault(f: Favorite) {
 function apply() {
   const f = draft.value
   if (!prefs.value || !f || !selected.value || !f.alias.trim() || duplicate.value) return
+  f.alias = f.alias.trim()
+  f.description = f.description.trim()
   if (f.default) entries(f.type).forEach(row => { row.default = false })
-  f.models = f.models.filter(model => models(f).includes(model))
   if (original.value) Object.assign(original.value, f)
   else prefs.value.entries.push(f)
   close()
@@ -112,19 +131,6 @@ function close() { draft.value = undefined; original.value = undefined }
 function remove() {
   if (prefs.value) prefs.value.entries = prefs.value.entries.filter(f => f !== removing.value)
   removing.value = undefined
-}
-function move(f: Favorite, offset: number) {
-  const list = prefs.value!.entries
-  const filtered = entries(f.type)
-  const i = list.indexOf(f), j = list.indexOf(filtered[filtered.indexOf(f) + offset])
-  if (j >= 0) [list[i], list[j]] = [list[j], list[i]]
-}
-function changeModel(k: Family, model: string, e: Event) {
-  const id = Number((e.target as HTMLSelectElement).value)
-  for (const f of entries(k)) {
-    f.models = f.models.filter(m => m !== model)
-    if (f.id === id) f.models.push(model)
-  }
 }
 async function save() {
   if (!prefs.value) return
@@ -224,20 +230,6 @@ async function save() {
           <div class="flex w-full items-center gap-4 pl-11 text-xs sm:w-auto sm:pl-0"><button v-if="!f.default" class="text-primary-600 hover:underline dark:text-primary-300" @click="makeDefault(f)">{{ t('mcp.setDefault') }}</button><button class="text-gray-500 hover:text-primary-500 dark:text-gray-400" @click="edit(k,f)">{{ t('mcp.editGroup') }}</button><button class="text-gray-500 hover:text-red-500 dark:text-gray-400" @click="removing=f">{{ t('mcp.deleteGroup') }}</button></div>
         </div>
       </section>
-      <details class="personal-section pt-5">
-        <summary class="cursor-pointer font-semibold">{{ t('mcp.advanced') }}</summary>
-        <label class="mt-5 flex items-center gap-2"><input v-model="prefs.fallback" type="checkbox"/>{{ t('mcp.groupFallback') }}</label>
-        <p class="mt-2 text-xs text-gray-500">{{ t('mcp.fallbackHint') }}</p>
-        <div class="mt-5 grid gap-6 md:grid-cols-2">
-          <div v-for="k in types" :key="k" class="space-y-3">
-            <h4 class="font-medium">{{ t(k==='image'?'mcp.imageGroups':'mcp.videoGroups') }}</h4>
-            <div v-if="prefs.fallback" class="space-y-1">
-              <div v-for="(f,i) in entries(k)" :key="f.id" class="flex items-center gap-3"><span class="mr-auto break-all">{{ i+1 }}. {{ f.alias }}</span><button :aria-label="t('mcp.up')" :disabled="i===0" class="disabled:opacity-30" @click="move(f,-1)"><Icon name="arrowUp" size="sm"/></button><button :aria-label="t('mcp.down')" :disabled="i===entries(k).length-1" class="disabled:opacity-30" @click="move(f,1)"><Icon name="arrowDown" size="sm"/></button></div>
-            </div>
-            <label v-for="m in allModels(k)" :key="m" class="block text-xs">{{ m }} · {{ t('mcp.defaultGroup') }}<select class="input mt-1 w-full" :value="entries(k).find(f=>f.models.includes(m))?.id || 0" @change="changeModel(k,m,$event)"><option value="0">{{ t('mcp.defaultValue') }}</option><option v-for="f in entries(k).filter(f=>models(f).includes(m))" :key="f.id" :value="f.id">{{ f.alias }}</option></select></label>
-          </div>
-        </div>
-      </details>
       <CreativeExamples :settings="{ preferences: prefs, options, defaults, platform_models: platformModels }" />
     </template>
     <div class="flex flex-wrap items-center justify-end gap-3" :class="{ 'preference-actions sticky bottom-0 z-10 py-3 backdrop-blur': prefs.custom }">
@@ -247,15 +239,15 @@ async function save() {
     </div>
     <BaseDialog :show="!!draft" :title="t(original?'mcp.editGroup':'mcp.addGroup')" width="normal" @close="close">
       <form v-if="draft" id="personal-mcp" class="key-dialog space-y-4 text-sm" @submit.prevent="apply">
-        <label class="block">{{ t('mcp.historyGroup') }}<select v-model="draft.id" class="input mt-1 w-full" @change="changeGroup"><option v-for="o in available(draft.type)" :key="o.id" :value="o.id">{{ o.name }} · ×{{ o.rate }}</option></select></label>
         <div class="space-y-2">
-          <label class="block">{{ t('mcp.preferredModel') }}
-            <select v-model="draft.preferred_model" class="input mt-1 w-full" data-testid="preferred-model">
-              <option value="">{{ t('mcp.autoModel') }}{{ models(draft).length === 1 ? ' · ' + models(draft)[0] : '' }}</option>
-              <option v-if="draft.preferred_model && !models(draft).includes(draft.preferred_model)" :value="draft.preferred_model" disabled>{{ draft.preferred_model }} · {{ t('mcp.defaultUnavailable') }}</option>
-              <option v-for="m in models(draft)" :key="m" :value="m">{{ m }}</option>
-            </select>
-          </label>
+          <label for="personal-group">{{ t('mcp.historyGroup') }}</label>
+          <Select id="personal-group" :model-value="draft.id" :options="groupOptions" :aria-label="t('mcp.historyGroup')"
+            :placeholder="t('mcp.unavailable')" dropdown-class="creative-dropdown" @update:model-value="changeGroup" />
+        </div>
+        <div class="space-y-2">
+          <label for="personal-model">{{ t('mcp.preferredModel') }}</label>
+          <Select id="personal-model" v-model="draft.preferred_model" :options="modelOptions" :aria-label="t('mcp.preferredModel')"
+            dropdown-class="creative-dropdown" data-testid="preferred-model" />
           <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs">
             <span v-for="row in specifications" :key="row.kind" class="spec-label">{{ t('mcp.' + row.kind) }} · {{ row.specs.join(' / ') }}</span>
           </div>
@@ -270,17 +262,20 @@ async function save() {
             <button type="button" class="p-1 disabled:opacity-30" :disabled="i === draft.backup_ids.length - 1" :aria-label="t('mcp.down')" @click="moveBackup(i, 1)"><Icon name="arrowDown" size="sm" /></button>
             <button type="button" class="p-1 text-red-500" @click="draft.backup_ids.splice(i, 1)">{{ t('mcp.remove') }}</button>
           </div>
-          <select v-if="draft.backup_ids.length < 15" data-testid="add-backup" class="input w-full" :aria-label="t('mcp.backup')" :disabled="!backupOptions.length" @change="addBackup">
-            <option value="" selected disabled>{{ t(backupOptions.length ? 'mcp.backup' : 'mcp.noBackup') }}</option>
-            <option v-for="o in backupOptions" :key="o.id" :value="o.id">{{ backupLabel(draft, o.id) }}</option>
-          </select>
+          <Select v-if="draft.backup_ids.length < 15" :model-value="null" :options="backupOptions"
+            :placeholder="t(backupOptions.length ? 'mcp.backup' : 'mcp.noBackup')" :aria-label="t('mcp.backup')"
+            :disabled="!backupOptions.length" dropdown-class="creative-dropdown" data-testid="add-backup"
+            @update:model-value="draft.backup_ids.push(Number($event))" />
           <p class="text-xs leading-5 text-gray-500 dark:text-gray-400">{{ t('mcp.groupBackupsHint') }}</p>
           <p v-if="!supportsGroupBackups && draft.backup_ids.length" class="text-xs text-amber-600">{{ t('mcp.backupServerPending') }}</p>
         </fieldset>
-        <label class="block">{{ t('mcp.groupAlias') }}<input v-model.trim="draft.alias" class="input mt-1 w-full" required maxlength="40" /></label>
-        <p v-if="duplicate" class="text-xs text-red-500">{{ t('mcp.duplicate') }}</p>
-        <label class="block">{{ t('mcp.groupDescription') }}<textarea v-model.trim="draft.description" class="input mt-1 w-full" maxlength="160" rows="2" /></label>
-        <label class="flex items-center gap-2"><input v-model="draft.default" type="checkbox"/>{{ t('mcp.setDefault') }}</label>
+        <Input id="personal-alias" v-model="draft.alias" :label="t('mcp.groupAlias')" required maxlength="40"
+          :error="duplicate ? t('mcp.duplicate') : undefined" />
+        <TextArea id="personal-description" v-model="draft.description" :label="t('mcp.groupDescription')" maxlength="160" rows="2" />
+        <div class="flex items-center justify-between gap-3">
+          <label for="personal-default" class="cursor-pointer">{{ t('mcp.setDefault') }}</label>
+          <Toggle id="personal-default" v-model="draft.default" />
+        </div>
       </form>
       <template #footer><div class="key-dialog-actions"><button class="key-dialog-button key-dialog-cancel" @click="close">{{ t('common.cancel') }}</button><button class="key-dialog-button key-dialog-primary" form="personal-mcp" :disabled="!selected || !draft?.alias.trim() || duplicate || !specifications.length" type="submit">{{ t('common.confirm') }}</button></div></template>
     </BaseDialog>
@@ -299,7 +294,9 @@ async function save() {
 .personal-row:last-child { border-radius: 0 0 16px 16px; }
 .personal-row:only-of-type { border-radius: 16px; }
 .preference-actions { background: var(--studio-nav-bg, var(--tf-console-chrome)); }
-#personal-mcp .input {
+#personal-mcp :deep(label), #personal-mcp legend { color: var(--key-form-ink); font-size: 13px; font-weight: 500; }
+#personal-mcp :deep(.input),
+#personal-mcp :deep(.select-trigger) {
   background: var(--key-form-field);
   border: 1px solid var(--key-form-line);
   color: var(--key-form-ink);
@@ -309,8 +306,15 @@ async function save() {
   font-size: 13px;
   box-shadow: none;
 }
-#personal-mcp .input:focus { border-color: var(--tf-console-active-ink); }
-#personal-mcp input[type=checkbox] { accent-color: #536eff; border-radius: 5px; }
+#personal-mcp :deep(.input:focus),
+#personal-mcp :deep(.select-trigger:focus-visible),
+#personal-mcp :deep(.select-trigger-open) {
+  border-color: var(--tf-console-active-ink);
+  box-shadow: 0 0 0 3px var(--key-form-haze);
+}
+#personal-mcp :deep(.select-icon) { color: var(--key-form-muted); }
+#personal-default[aria-checked="true"] { background: var(--tf-console-action-gradient); }
+#personal-default[aria-checked="false"] { background: var(--key-form-line); }
 .spec-label { color: var(--tf-console-active-ink); }
 
 .mode-switch {

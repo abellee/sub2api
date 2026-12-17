@@ -8,22 +8,20 @@ import (
 	"unicode/utf8"
 )
 
-// Entries of each media type are stored in fallback order, independent of the default.
+// Only backups explicitly assigned to this favorite can follow it.
 type Favorite struct {
-	Type           string   `json:"type"`
-	ID             int64    `json:"id"`
-	Alias          string   `json:"alias"`
-	Description    string   `json:"description"`
-	Default        bool     `json:"default"`
-	PreferredModel string   `json:"preferred_model,omitempty"`
-	Models         []string `json:"models"`
-	BackupIDs      []int64  `json:"backup_ids,omitempty"`
+	Type           string  `json:"type"`
+	ID             int64   `json:"id"`
+	Alias          string  `json:"alias"`
+	Description    string  `json:"description"`
+	Default        bool    `json:"default"`
+	PreferredModel string  `json:"preferred_model,omitempty"`
+	BackupIDs      []int64 `json:"backup_ids,omitempty"`
 }
 type Preferences struct {
-	Version  int64      `json:"version"`
-	Custom   bool       `json:"custom"`
-	Fallback bool       `json:"fallback"`
-	Entries  []Favorite `json:"entries"`
+	Version int64      `json:"version"`
+	Custom  bool       `json:"custom"`
+	Entries []Favorite `json:"entries"`
 }
 type Capability struct {
 	Kind  string   `json:"kind"`
@@ -50,13 +48,9 @@ func (p *Preferences) Validate(options []Option) error {
 		return errors.New("最多保存 64 个分组")
 	}
 	names := map[string]bool{}
-	used := map[[2]string]bool{}
 	defaults := map[string]bool{}
 	for i := range p.Entries {
 		f := &p.Entries[i]
-		if f.Models == nil {
-			f.Models = []string{}
-		}
 		f.Alias = strings.TrimSpace(f.Alias)
 		f.Description = strings.TrimSpace(f.Description)
 		name := strings.ToLower(f.Alias)
@@ -96,13 +90,6 @@ func (p *Preferences) Validate(options []Option) error {
 			}) {
 				return errors.New("备用组已不可用，请修改或移除")
 			}
-		}
-		for _, m := range f.Models {
-			key := [2]string{f.Type, m}
-			if used[key] || !slices.ContainsFunc(o.Capabilities, func(c Capability) bool { return c.Model == m }) {
-				return errors.New("模型默认分组重复或不支持该模型")
-			}
-			used[key] = true
 		}
 	}
 	return nil
@@ -181,7 +168,7 @@ func (c Config) Options(check GroupCheck) []Option {
 	return out
 }
 
-// Explicit backups belong to the alias. The global fallback never overrides a named group.
+// Use the platform only when no personal group is selected for this media type.
 func (c Config) Select(k string, a Input, p Preferences, options []Option) (Rule, Input, error) {
 	if !p.Custom || len(p.Entries) == 0 {
 		if a.Group != "" {
@@ -207,12 +194,9 @@ func (c Config) Select(k string, a Input, p Preferences, options []Option) (Rule
 			}
 			continue
 		}
-		if a.Model != "" && slices.Contains(f.Models, a.Model) {
-			primary = f
-			break
-		}
 		if f.Default {
 			primary = f
+			break
 		}
 	}
 	if primary == nil {
@@ -242,29 +226,19 @@ func (c Config) Select(k string, a Input, p Preferences, options []Option) (Rule
 		}
 		return ""
 	}
-	order := []Favorite{*primary}
-	if len(primary.BackupIDs) > 0 {
-		for _, id := range primary.BackupIDs {
-			order = append(order, Favorite{Type: family, ID: id, Alias: primary.Alias})
-		}
-	} else if a.Group == "" && p.Fallback {
-		for _, f := range p.Entries {
-			if f.Type == family && f.ID != primary.ID {
-				order = append(order, f)
-			}
-		}
-	}
-	ids := []int64{}
+	ids := make([]int64, 0, 1+len(primary.BackupIDs))
 	aliases := map[int64]string{}
-	requested := a.Model
 	overrides := map[int64]string{}
-	for _, f := range order {
-		// A preference only applies to a supported operation/spec. Explicit model
-		// requests stay pinned across every attempt.
-		m := matches(f.ID, a.Model, f.PreferredModel)
-		// Only a user's own backup list may change an unspecified model.
-		if m == "" && len(primary.BackupIDs) > 0 && requested == "" && a.Model != "" {
-			m = matches(f.ID, "", "")
+	requested := a.Model
+	for i, id := range append([]int64{primary.ID}, primary.BackupIDs...) {
+		preferred := ""
+		if i == 0 {
+			preferred = primary.PreferredModel
+		}
+		m := matches(id, a.Model, preferred)
+		// An explicit model stays pinned, even on a backup.
+		if m == "" && requested == "" && a.Model != "" {
+			m = matches(id, "", "")
 		}
 		if m == "" {
 			continue
@@ -272,16 +246,13 @@ func (c Config) Select(k string, a Input, p Preferences, options []Option) (Rule
 		if len(ids) == 0 {
 			a.Model = m
 		} else if m != a.Model {
-			overrides[f.ID] = m
+			overrides[id] = m
 		}
-		ids = append(ids, f.ID)
-		aliases[f.ID] = f.Alias
-	}
-	if len(ids) == 0 && a.Group == "" && a.Model != "" && !slices.Contains(primary.Models, a.Model) {
-		return c.Match(k, a)
+		ids = append(ids, id)
+		aliases[id] = primary.Alias
 	}
 	if len(ids) == 0 {
-		return Rule{}, a, errors.New("个人分组不可用或不支持该操作、模型及规格，请调整创作设置")
+		return Rule{}, a, errors.New("所选分组不可用或不支持本次请求，请指定其他分组或调整创作设置")
 	}
 	// A selectable backup model may have no standalone platform rule.
 	in, err := c.resolveInput(k, a)

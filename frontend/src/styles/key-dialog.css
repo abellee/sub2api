@@ -1,4 +1,4 @@
-.modal-overlay:has(.key-dialog), .points-filter-dropdown {
+.modal-overlay:has(.key-dialog), .points-filter-dropdown, .creative-dropdown {
   --key-form-surface: #fff;
   --key-form-field: #f7f8fc;
   --key-form-ink: #20273e;
@@ -11,7 +11,7 @@
   background: #080e2399;
   backdrop-filter: blur(8px);
 }
-.dark .modal-overlay:has(.key-dialog), .dark .points-filter-dropdown {
+.dark .modal-overlay:has(.key-dialog), .dark .points-filter-dropdown, .dark .creative-dropdown {
   --key-form-surface: #1b1e32;
   --key-form-field: #15192b;
   --key-form-ink: #e9edfa;
@@ -20,6 +20,29 @@
   --key-form-haze: #6f84ed16;
   color-scheme: dark;
 }
+.select-dropdown-portal.creative-dropdown {
+  width: min-content;
+  background: var(--key-form-surface);
+  color: var(--key-form-ink);
+  border-color: var(--key-form-line);
+  border-radius: 12px;
+  padding: 5px;
+  box-shadow: 0 12px 32px #080e2326;
+  outline: none;
+}
+.select-dropdown-portal.creative-dropdown .select-options {
+  padding: 0;
+  max-height: min(32dvh, 280px);
+  scrollbar-width: thin;
+  scrollbar-color: var(--key-form-line) transparent;
+}
+.select-dropdown-portal.creative-dropdown .select-search { border-color: var(--key-form-line); }
+.select-dropdown-portal.creative-dropdown .select-search-input { min-width: 0; color: var(--key-form-ink); font-size: 13px; }
+.select-dropdown-portal.creative-dropdown .select-option { padding: 9px 10px; border-radius: 8px; color: var(--key-form-ink); font-size: 13px; }
+.select-dropdown-portal.creative-dropdown .select-option-label { white-space: normal; overflow-wrap: anywhere; }
+.select-dropdown-portal.creative-dropdown .select-option:hover, .select-dropdown-portal.creative-dropdown .select-option-focused { background: var(--key-form-field); }
+.select-dropdown-portal.creative-dropdown .select-option-selected { color: var(--tf-console-active-ink); background: var(--key-form-haze); }
+.select-dropdown-portal.creative-dropdown .select-option svg { color: currentColor; flex-shrink: 0; }
 .modal-overlay:has(.key-dialog) .modal-content {
   background: var(--key-form-surface);
   color: var(--key-form-ink);

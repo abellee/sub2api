@@ -321,13 +321,13 @@ func (x *Creative) execute(ctx context.Context, p *service.MCPPrincipal, tool st
 			for _, f := range prefs.Entries {
 				for _, o := range options {
 					if o.ID == f.ID && o.Type == f.Type {
-						items = append(items, gin.H{"group": f.Alias, "type": f.Type, "description": f.Description, "default": f.Default, "default_for": f.Models, "preferred_model": f.PreferredModel, "rate": o.Rate, "capabilities": o.Capabilities})
+						items = append(items, gin.H{"group": f.Alias, "type": f.Type, "description": f.Description, "default": f.Default, "preferred_model": f.PreferredModel, "rate": o.Rate, "capabilities": o.Capabilities})
 						break
 					}
 				}
 			}
 		}
-		return gin.H{"custom": prefs.Custom, "groups": items, "fallback": prefs.Fallback}, nil
+		return gin.H{"custom": prefs.Custom, "groups": items}, nil
 	}
 	rule, params, err := cfg.Select(k, a, prefs, options)
 	if err != nil {

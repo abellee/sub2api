@@ -11,6 +11,7 @@
         :value="modelValue"
         :disabled="disabled"
         :required="required"
+        :maxlength="maxlength"
         :placeholder="placeholderText"
         :readonly="readonly"
         :rows="rows"
@@ -44,6 +45,7 @@ interface Props {
   placeholder?: string
   disabled?: boolean
   required?: boolean
+  maxlength?: number | string
   readonly?: boolean
   error?: string
   hint?: string

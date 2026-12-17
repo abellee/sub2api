@@ -25,8 +25,8 @@ export interface CreativeSettings {
 }
 
 export interface CreativeOption { id: number; type: 'image'|'video'; name: string; rate: number; capabilities: { kind: string; model: string; spec: string; base_price?: number }[] }
-export interface CreativeFavorite { type: 'image'|'video'; id: number; alias: string; description: string; default: boolean; models: string[]; preferred_model?: string; backup_ids?: number[] }
-export interface CreativePreferences { version: number; custom: boolean; fallback: boolean; entries: CreativeFavorite[] }
+export interface CreativeFavorite { type: 'image'|'video'; id: number; alias: string; description: string; default: boolean; preferred_model?: string; backup_ids?: number[] }
+export interface CreativePreferences { version: number; custom: boolean; entries: CreativeFavorite[] }
 
 export type MCPAccessScope = 'user' | 'admin'
 
@@ -89,7 +89,13 @@ export const mcpAPI = {
     return data
   },
   async saveCreativePreferences(preferences: CreativePreferences): Promise<CreativePreferences> {
-    const { data } = await apiClient.put<CreativePreferences>('/user/mcp/preferences', preferences)
+    // Older servers may still return retired personal routing settings.
+    const { version, custom, entries } = preferences
+    const { data } = await apiClient.put<CreativePreferences>('/user/mcp/preferences', {
+      version, custom,
+      entries: entries.map(({ type, id, alias, description, default: isDefault, preferred_model, backup_ids }) =>
+        ({ type, id, alias, description, default: isDefault, preferred_model, backup_ids: backup_ids?.slice() }))
+    })
     return data
   },
   async getCreativeHistory(): Promise<{app: string; created_at: string; model: string; kind: string; spec: string; alias: string; group: string; status: string; cost: number | null; url: string | null}[]> {

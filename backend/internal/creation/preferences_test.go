@@ -1,6 +1,7 @@
 package creation
 
 import (
+	"encoding/json"
 	"errors"
 	"slices"
 	"testing"
@@ -54,7 +55,7 @@ func TestCreativePreferredModel(t *testing.T) {
 	options := c.Options(func(int64, string, string) error { return nil })
 	p := Preferences{Custom: true, Entries: []Favorite{
 		{Type: Image, ID: 1, Alias: "daily", PreferredModel: "pro", Default: true},
-		{Type: Image, ID: 2, Alias: "studio", PreferredModel: "paint", Models: []string{"pro"}},
+		{Type: Image, ID: 2, Alias: "studio", PreferredModel: "paint"},
 	}}
 	if err := p.Validate(options); err != nil {
 		t.Fatal(err)
@@ -67,7 +68,7 @@ func TestCreativePreferredModel(t *testing.T) {
 		{Input{}, 1, "pro"},
 		{Input{Group: "daily", Size: "4K"}, 1, "paint"},
 		{Input{Group: "daily", Model: "paint"}, 1, "paint"},
-		{Input{Model: "pro"}, 2, "pro"},
+		{Input{Model: "pro"}, 1, "pro"},
 		{Input{Group: "studio"}, 2, "paint"},
 		{Input{Group: "daily", Model: "pro"}, 1, "pro"},
 	} {
@@ -117,7 +118,6 @@ func TestCreativeExplicitGroupBackups(t *testing.T) {
 			t.Fatal(r, a, err)
 		}
 	}
-	p.Fallback = true
 	r, a, err := c.Select(Image, Input{Model: "paint", Size: "4K"}, p, options)
 	if err != nil || !slices.Equal(r.Groups, []int64{1, 2}) || a.Size != "4K" {
 		t.Fatal(r, a, err)
@@ -155,7 +155,7 @@ func TestCreativePersonalGroups(t *testing.T) {
 	}
 	p := Preferences{Custom: true, Entries: []Favorite{
 		{Type: Image, Alias: " daily ", ID: 20, Default: true},
-		{Type: Image, Alias: "精品", ID: 30, Models: []string{"paint"}},
+		{Type: Image, Alias: "精品", ID: 30},
 		{Type: Video, Alias: "短片", ID: 40, Default: true},
 	}}
 	if err := p.Validate(options); err != nil {
@@ -167,7 +167,7 @@ func TestCreativePersonalGroups(t *testing.T) {
 		want []int64
 	}{
 		{Image, Input{}, []int64{20}}, {Video, Input{}, []int64{40}},
-		{Image, Input{Model: "paint"}, []int64{30}}, {Image, Input{Model: "other"}, []int64{12}},
+		{Image, Input{Model: "paint"}, []int64{20}}, {Image, Input{Model: "other"}, nil},
 		{Image, Input{Model: "paint", Group: "DAILY"}, []int64{20}},
 		{Image, Input{Group: "短片"}, nil}, {Image, Input{Group: "unknown"}, nil},
 		{Image, Input{Group: "精品", Size: "4K"}, nil}, {Image, Input{Group: "daily", Model: "other"}, nil},
@@ -177,12 +177,7 @@ func TestCreativePersonalGroups(t *testing.T) {
 			t.Errorf("%+v: %v %v", tc, r, err)
 		}
 	}
-	p.Fallback = true
-	r, _, err := c.Select(Image, Input{Model: "paint"}, p, options)
-	if err != nil || !slices.Equal(r.Groups, []int64{30, 20}) || r.Aliases[20] != "daily" {
-		t.Fatal(r, err)
-	}
-	r, _, err = c.Select(Image, Input{Group: "精品"}, p, options)
+	r, _, err := c.Select(Image, Input{Group: "精品"}, p, options)
 	if err != nil || r.Failover || len(r.Groups) != 1 {
 		t.Fatal(r, err)
 	}
@@ -198,11 +193,42 @@ func TestCreativePersonalGroups(t *testing.T) {
 		t.Fatal("disabled alias")
 	}
 	p.Custom = true
-	for _, bad := range []Favorite{{Type: Image, ID: 30, Alias: "DAILY"}, {Type: Image, ID: 10, Alias: "hidden"}, {Type: Image, ID: 30, Alias: "x", Default: true}, {Type: Image, ID: 30, Alias: "x", Models: []string{"other"}}, {Type: Image, ID: 20, Alias: "duplicate"}} {
+	for _, bad := range []Favorite{{Type: Image, ID: 30, Alias: "DAILY"}, {Type: Image, ID: 10, Alias: "hidden"}, {Type: Image, ID: 30, Alias: "x", Default: true}, {Type: Image, ID: 20, Alias: "duplicate"}} {
 		p.Entries[1] = bad
 		if p.Validate(options) == nil {
 			t.Error(bad)
 		}
+	}
+}
+
+func TestCreativeRetiredRoutingSettings(t *testing.T) {
+	var p Preferences
+	if err := json.Unmarshal([]byte(`{"custom":true,"fallback":true,"entries":[
+		{"id":1,"type":"image","alias":"daily","default":true},
+		{"id":2,"type":"image","alias":"other","models":["paint","old"]}
+	]}`), &p); err != nil {
+		t.Fatal(err)
+	}
+	c := Initial()
+	c.Defaults[Image] = Defaults{Enabled: true, Model: "paint", Spec: "1K", Count: 1}
+	c.Rules = []Rule{{Enabled: true, Selectable: true, Kind: Image, Model: "paint", Groups: []int64{2, 1}}}
+	options := c.Options(func(int64, string, string) error { return nil })
+	if err := p.Validate(options); err != nil {
+		t.Fatal(err)
+	}
+	for _, input := range []Input{{}, {Model: "paint"}} {
+		r, _, err := c.Select(Image, input, p, options)
+		if err != nil || r.Failover || !slices.Equal(r.Groups, []int64{1}) {
+			t.Fatal(r, err)
+		}
+		if _, _, err = c.Select(Image, input, p, options[:1]); err == nil {
+			t.Fatal("unavailable default must not switch groups")
+		}
+	}
+	p.Entries[0].Default = false
+	r, _, err := c.Select(Image, Input{}, p, options)
+	if err != nil || !slices.Equal(r.Groups, []int64{2}) {
+		t.Fatal("no default should use platform rules", r, err)
 	}
 }
 
@@ -211,14 +237,14 @@ func TestCreativePersonalBackupModel(t *testing.T) {
 	c.Defaults[Image] = Defaults{Enabled: true, Model: "paint", Spec: "1K", Count: 1}
 	c.Rules = []Rule{{Enabled: true, Selectable: true, Kind: Image, Model: "paint", Groups: []int64{98, 183}, BackupModels: map[int64]string{183: "muse"}}}
 	opts := c.Options(func(int64, string, string) error { return nil })
-	p := Preferences{Custom: true, Fallback: true, Entries: []Favorite{
+	p := Preferences{Custom: true, Entries: []Favorite{
 		{ID: 98, Type: Image, Alias: "main", Default: true},
-		{ID: 183, Type: Image, Alias: "alt", Models: []string{"muse"}},
+		{ID: 183, Type: Image, Alias: "alt"},
 	}}
 	if err := p.Validate(opts); err != nil {
 		t.Fatal(err)
 	}
-	for _, in := range []Input{{Group: "alt"}, {Model: "muse"}} {
+	for _, in := range []Input{{Group: "alt"}, {Group: "alt", Model: "muse"}} {
 		r, a, err := c.Select(Image, in, p, opts)
 		if err != nil || !slices.Equal(r.Groups, []int64{183}) || r.ModelFor(183) != "muse" || a.Model != "muse" || a.Size != "1K" {
 			t.Fatal(r, a, err)
@@ -229,7 +255,7 @@ func TestCreativePersonalBackupModel(t *testing.T) {
 	}
 	r, _, err := c.Select(Image, Input{}, p, opts)
 	if err != nil || !slices.Equal(r.Groups, []int64{98}) {
-		t.Fatal("personal fallback must stay on the same model", r, err)
+		t.Fatal("unexpected personal group", r, err)
 	}
 	if _, _, err := c.Match(Image, Input{Model: "muse"}); err == nil {
 		t.Fatal("backup exposed as a platform rule")

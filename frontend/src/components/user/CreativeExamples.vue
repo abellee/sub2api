@@ -14,8 +14,8 @@ const examples = computed(() => {
   const { preferences, options, defaults, platform_models } = props.settings ?? {}
   const k = kind.value
   const d = defaults?.[k]
-  const groups = (preferences?.custom ? preferences.entries : []).flatMap(f => {
-    if (f.type !== k) return []
+  const entries = preferences?.custom ? preferences.entries.filter(f => f.type === k) : []
+  const groups = entries.flatMap(f => {
     const caps = options?.find(o => o.type === k && o.id === f.id)?.capabilities ?? []
     const models = [...new Set(caps.filter(c => c.kind === k && (!d?.spec || c.spec === d.spec)).map(c => c.model))]
     return models.length ? [{ ...f, available: models }] : []
@@ -24,7 +24,7 @@ const examples = computed(() => {
   const alternate = groups.find(f => !f.default)
   const defaultModel = primary?.available.find(m => m === primary.preferred_model)
     ?? primary?.available.find(m => m === d?.model) ?? primary?.available[0] ?? d?.model
-  const models = [...(primary?.available ?? []), ...groups.flatMap(f => f.available.filter(m => f.models.includes(m))), ...(platform_models?.[k] ?? [])]
+  const models = entries.some(f => f.default) ? primary?.available ?? [] : platform_models?.[k] ?? []
   const alternativeModel = models.find(m => m !== defaultModel)
   const model = alternativeModel ?? t('mcp.modelPlaceholder')
   const name = alternate?.alias ?? t('mcp.groupPlaceholder')
