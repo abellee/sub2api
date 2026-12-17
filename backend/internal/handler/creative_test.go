@@ -143,6 +143,27 @@ func TestCreativeResume(t *testing.T) {
 	require.Equal(t, "mf2", job.Outputs[0]["asset_id"])
 	require.NoError(t, m.ExpectationsWereMet())
 }
+func TestCreativeGPTImageSize(t *testing.T) {
+	for _, tc := range []struct{ kind, size, ratio, want string }{
+		{creation.Image, "1K", "", "1024x1024"},
+		{creation.Image, "1K", "16:9", "1280x720"},
+		{creation.Edit, "2K", "3:4", "1536x2048"},
+		{creation.Edit, "4K", "9:16", "2160x3840"},
+	} {
+		a := creation.Input{Model: "gpt-image-2.5-flare", Size: tc.size, Ratio: tc.ratio}
+		_, b := creativePayload(service.PlatformOpenAI, tc.kind, a, nil)
+		require.Equal(t, tc.want, gjson.GetBytes(b, "size").String())
+		require.False(t, gjson.GetBytes(b, "aspect_ratio").Exists())
+	}
+	a := creation.Input{Model: "gpt-image-2", Size: "1K", Ratio: "8:1"}
+	_, b := creativePayload(service.PlatformOpenAI, creation.Image, a, nil)
+	require.Nil(t, b)
+	a.Model = "muse-image-2.0"
+	_, b = creativePayload(service.PlatformOpenAI, creation.Image, a, nil)
+	require.Equal(t, "1K", gjson.GetBytes(b, "size").String())
+	require.Equal(t, "8:1", gjson.GetBytes(b, "aspect_ratio").String())
+}
+
 func TestCreativePayload(t *testing.T) {
 	refs := []creativeRef{{"image/png", "aW1n"}}
 	a := creation.Input{Prompt: "tree", Model: "m", Ratio: "16:9", Resolution: "720p", Duration: 5}

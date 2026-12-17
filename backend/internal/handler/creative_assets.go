@@ -131,12 +131,23 @@ func (x *Creative) references(ctx context.Context, p *service.MCPPrincipal, ids 
 	}
 	return refs, nil
 }
+
+// GPT Image uses pixel dimensions for both generation and edits. Keep the
+// requested tier on the job and translate only the selected model's payload.
+var creativeGPTSizes = map[string][3]string{
+	"1:1":  {"1024x1024", "2048x2048", "2880x2880"},
+	"3:2":  {"1536x1024", "2160x1440", "3456x2304"},
+	"2:3":  {"1024x1536", "1440x2160", "2304x3456"},
+	"16:9": {"1280x720", "2560x1440", "3840x2160"},
+	"9:16": {"720x1280", "1440x2560", "2160x3840"},
+	"4:3":  {"1024x768", "2048x1536", "3200x2400"},
+	"3:4":  {"768x1024", "1536x2048", "2400x3200"},
+	"21:9": {"1280x544", "2560x1088", "3840x1600"},
+}
+
 func creativePayload(platform, k string, a creation.Input, refs []creativeRef) (string, []byte) {
 	path := "/v1/images/generations/async"
 	fields := gin.H{"model": a.Model, "prompt": a.Prompt}
-	if a.Ratio != "" {
-		fields["aspect_ratio"] = a.Ratio
-	}
 	var images []gin.H
 	for _, r := range refs {
 		images = append(images, gin.H{"image_url": "data:" + r.mime + ";base64," + r.data})
@@ -144,6 +155,9 @@ func creativePayload(platform, k string, a creation.Input, refs []creativeRef) (
 	switch {
 	case creation.IsVideo(k):
 		path = "/v1/videos/generations"
+		if a.Ratio != "" {
+			fields["aspect_ratio"] = a.Ratio
+		}
 		fields["duration"] = a.Duration
 		fields["resolution"] = a.Resolution
 		if len(images) == 1 {
@@ -163,6 +177,18 @@ func creativePayload(platform, k string, a creation.Input, refs []creativeRef) (
 		}
 		fields = gin.H{"contents": []gin.H{{"role": "user", "parts": parts}}, "generationConfig": gin.H{"imageConfig": settings, "responseModalities": []string{"IMAGE"}, "candidateCount": a.Count}}
 	default:
+		if service.IsGPTImageGenerationModel(a.Model) {
+			if a.Ratio == "" {
+				a.Ratio = "1:1"
+			}
+			sizes, ok := creativeGPTSizes[a.Ratio]
+			if !ok {
+				return "", nil
+			}
+			a.Size = sizes[map[string]int{"1K": 0, "2K": 1, "4K": 2}[a.Size]]
+		} else if a.Ratio != "" {
+			fields["aspect_ratio"] = a.Ratio
+		}
 		fields["size"] = a.Size
 		fields["n"] = a.Count
 		fields["response_format"] = "url"

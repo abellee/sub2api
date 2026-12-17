@@ -13,6 +13,7 @@
 ```nginx
 location = /api/v1/mcp/media {
     proxy_pass http://127.0.0.1:8098;
+    proxy_set_header Host $proxy_host;
     proxy_http_version 1.1;
     proxy_buffering off;
     proxy_read_timeout 70s;
@@ -22,6 +23,10 @@ location ^~ /api/v1/internal/creative/ { return 404; }
 ```
 
 只允许独立进程从内网访问主站 `/api/v1/internal/creative/`。公网入口应限制请求速率。登录用户上传页 `/settings/mcp?upload=...` 对应的 `/api/v1/user/mcp/upload/` 需要允许 10 MiB 图片请求体。
+
+创作服务监听本机时，转发给它的 `Host` 必须是本机地址。用 `$proxy_host` 传入 `127.0.0.1:8098`，不要沿用站点的 `$host` 或 `$http_host`，否则授权后初始化会返回 403。OAuth 的公开地址仍用公网域名。浏览器需要发送 `Origin` 时，在 `CREATIVE_MCP_ORIGINS` 中列出允许的来源。
+
+上线验收要通过公网地址连接。未授权返回 401 只说明能发现 OAuth 入口。用用户 2 授权后，确认初始化成功、工具列表包含 `media_generate_image`，并调用 `media_list_models` 检查主站响应。获准真实生图时，再提交一张图，用原操作编号查询到完成并下载打开。
 
 ## 管理员操作
 

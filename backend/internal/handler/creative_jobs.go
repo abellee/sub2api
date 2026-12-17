@@ -134,6 +134,10 @@ func (x *Creative) generate(ctx context.Context, p *service.MCPPrincipal, user *
 	for _, g := range groups {
 		a.Model = rule.ModelFor(g.ID)
 		path, body := creativePayload(g.Platform, j.Kind, a, refs)
+		if body == nil {
+			reason = "GPT Image 不支持此比例，请选择 1:1、3:2、2:3、16:9、9:16、4:3、3:4 或 21:9"
+			continue
+		}
 		b, _ := x.hub.bindings.Get(g.ID)
 		if creation.IsVideo(j.Kind) {
 			b.EstimateKind = "video"
