@@ -53,6 +53,44 @@ it('shows the four platform defaults without changing personal groups or saving 
   wrapper.unmount()
 })
 
+it('saves a group model independently of per-model routing and updates examples', async () => {
+  const data = previewSettings()
+  api.get.mockResolvedValueOnce({ data })
+  api.put.mockImplementationOnce((_url, preferences) => ({ data: preferences }))
+  const wrapper = render()
+  await flushPromises()
+  expect(wrapper.text()).toContain('主力模型 · grok-imagine-video')
+  expect(wrapper.text()).toContain('不会更改默认设置')
+  expect(wrapper.get('[data-testid="example-model"]').text()).toContain('gpt-image-2.5-flare')
+  expect(wrapper.get('[data-testid="example-group"]').text()).toContain('精品画图')
+  expect(wrapper.get('[data-testid="example-both"]').text()).toMatch(/tokenfree_mcp.*精品画图.*gpt-image-2.5-flare/)
+  await wrapper.get('[data-testid="add-image"]').trigger('click')
+  await wrapper.get('#personal-mcp input[maxlength="40"]').setValue('新分组')
+  await wrapper.get('[data-testid="preferred-model"]').setValue('gpt-image-2.5-flare')
+  await wrapper.get('#personal-mcp input[type=checkbox]').setValue(true)
+  await wrapper.get('#personal-mcp').trigger('submit')
+  expect(wrapper.get('[data-testid="example-model"]').text()).toContain('「gpt-image-2」')
+  await wrapper.get('[data-testid="save-preferences"]').trigger('click')
+  await flushPromises()
+  expect(api.put.mock.calls[0][1].entries.at(-1)).toMatchObject({ id: 4, models: [], preferred_model: 'gpt-image-2.5-flare' })
+  expect(wrapper.emitted('settings')).toHaveLength(2)
+  await wrapper.get('.example-switch button:last-child').trigger('click')
+  expect(wrapper.get('[data-testid="example-both"]').text()).toMatch(/tokenfree_mcp.*精品视频.*grok-imagine-video/)
+  wrapper.unmount()
+})
+
+it('blocks saving a preferred model on a legacy server', async () => {
+  const data = previewSettings()
+  data.supports_preferred_model = false
+  api.get.mockResolvedValueOnce({ data })
+  const wrapper = render()
+  await flushPromises()
+  await wrapper.get('[data-testid="save-preferences"]').trigger('click')
+  expect(api.put).not.toHaveBeenCalled()
+  expect(wrapper.get('[role="alert"]').text()).toContain('还不支持保存主力模型')
+  wrapper.unmount()
+})
+
 it('shows only available defaults, even with no selectable groups', async () => {
   const { preferences, defaults } = previewSettings()
   api.get.mockResolvedValueOnce({ data: {

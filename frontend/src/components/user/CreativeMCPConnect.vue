@@ -4,7 +4,10 @@ import { useI18n } from 'vue-i18n'
 import { Icon } from '@/components/icons'
 import { useClipboard } from '@/composables/useClipboard'
 
-const props = defineProps<{ endpoint: string; preview: boolean }>()
+import CreativeExamples from './CreativeExamples.vue'
+import type { CreativeSettings } from '@/api/mcp'
+
+const props = defineProps<{ endpoint: string; preview: boolean; settings?: CreativeSettings }>()
 const { t } = useI18n()
 const { copyToClipboard } = useClipboard()
 const methods = [
@@ -84,7 +87,7 @@ onBeforeUnmount(cancelCheck)
       <p v-if="preview" class="mt-1 text-xs text-amber-700 dark:text-amber-300">{{ t('mcp.installPreview') }}</p>
     </header>
 
-    <fieldset class="mt-6 grid min-w-0 grid-cols-3 rounded-xl bg-gray-100 p-1 dark:bg-dark-800">
+    <fieldset class="methods mt-6 grid min-w-0 grid-cols-3 rounded-xl p-1">
       <legend class="sr-only">{{ t('mcp.chooseMethod') }}</legend>
       <label v-for="item in methods" :key="item.id" class="cursor-pointer">
         <input
@@ -158,15 +161,7 @@ onBeforeUnmount(cancelCheck)
         </ol>
       </template>
     </div>
-    <div class="mt-6 border-t border-gray-200 pt-5 dark:border-dark-700">
-      <div class="flex items-center justify-between gap-3">
-        <h3 class="flex items-center gap-2 font-semibold"><Icon name="chat" size="md" />{{ t('mcp.usageExample') }}</h3>
-        <button type="button" class="btn btn-ghost btn-sm" data-testid="copy-example" @click="copyToClipboard(t('mcp.examplePrompt'))">
-          <Icon name="copy" size="sm" />{{ t('mcp.copyExample') }}
-        </button>
-      </div>
-      <p class="mt-2 select-text break-words text-sm leading-6 text-gray-600 dark:text-gray-300" data-testid="usage-example">{{ t('mcp.examplePrompt') }}</p>
-    </div>
+    <CreativeExamples :settings="settings" />
   </section>
 </template>
 
@@ -178,11 +173,14 @@ onBeforeUnmount(cancelCheck)
 .logo-tile {
   @apply flex h-16 w-16 items-center justify-center rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-dark-600 dark:bg-dark-800;
 }
+.methods, .install-text { background: var(--tf-console-table-head); }
 .method-label {
   @apply flex h-full items-center justify-center gap-2 rounded-lg px-1 py-2.5 text-center text-xs font-medium text-gray-600 transition hover:text-primary-600 dark:text-gray-300 sm:text-sm;
 }
 .peer:checked + .method-label {
-  @apply bg-white text-primary-700 shadow-sm dark:bg-dark-700 dark:text-primary-300;
+  background: var(--tf-console-surface);
+  color: var(--tf-console-active-ink);
+  box-shadow: var(--tf-console-card-shadow);
 }
 .peer:focus-visible + .method-label {
   @apply ring-2 ring-primary-500;
@@ -191,7 +189,7 @@ onBeforeUnmount(cancelCheck)
   @apply list-decimal space-y-2 pl-7 leading-6 text-gray-600 marker:text-primary-600 dark:text-gray-300 dark:marker:text-primary-300;
 }
 .install-text {
-  @apply my-3 block select-all whitespace-pre-wrap rounded-lg bg-gray-100 p-4 text-sm leading-relaxed text-gray-700 dark:bg-dark-800 dark:text-gray-200;
+  @apply my-3 block select-all whitespace-pre-wrap rounded-xl p-4 text-sm leading-relaxed;
   overflow-wrap: anywhere;
 }
 </style>

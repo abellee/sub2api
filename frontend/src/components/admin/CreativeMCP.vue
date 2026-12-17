@@ -8,7 +8,8 @@ import type { Binding } from '@/api/admin/mediaService'
 import type { AdminGroup } from '@/types'
 
 type Rule = { selectable: boolean; enabled: boolean; name: string; kind: Kind; model: string; spec: string; groups: number[]; backup_models?: Record<number, string>; failover: boolean }
-type Config = { enabled: boolean; version: number; defaults: Record<Kind, Defaults>; rules: Rule[] }
+type Upload = { enabled: boolean; max_mib: number; minutes: number }
+type Config = { upload: Upload; enabled: boolean; version: number; defaults: Record<Kind, Defaults>; rules: Rule[] }
 type View = { config: Config; endpoint: string; ready: boolean; bindings: Binding[] }
 type Match = { rule: string; order: number[]; unbound: number[]; models?: Record<number, string>; issues?: Record<number, string>; input: {model: string; size?: string; resolution?: string} }
 const { t } = useI18n()
@@ -17,6 +18,7 @@ const view = ref<View>()
 const cfg = computed(() => view.value?.config)
 const groups = ref<AdminGroup[]>([])
 const busy = ref(false)
+const supportsUpload = ref(false)
 const error = ref('')
 const saved = ref(false)
 const preview = reactive({kind: 'image' as Kind, model: '', spec: ''})
@@ -85,9 +87,17 @@ async function run(action: 'load' | 'save' | 'preview') {
     if (action === 'load') {
       const [result, all] = await Promise.all([apiClient.get<View>(path), getAll()])
       groups.value = all
+      supportsUpload.value = !!result.data.config.upload
+      result.data.config.upload ??= { enabled: false, max_mib: 10, minutes: 30 }
       view.value = result.data
     } else if (action === 'save') {
-      view.value!.config = (await apiClient.put<Config>(path, cfg.value)).data
+      const upload = cfg.value!.upload
+      if (upload.enabled && !supportsUpload.value) throw new Error(t('mcp.uploadPending'))
+      if (upload.enabled && (!Number.isInteger(upload.max_mib) || upload.max_mib < 1 || upload.max_mib > 10 || !Number.isInteger(upload.minutes) || upload.minutes < 1 || upload.minutes > 30)) {
+        throw new Error(t('mcp.uploadLimits'))
+      }
+      const { data } = await apiClient.put<Config>(path, cfg.value)
+      view.value!.config = { ...data, upload: data.upload ?? upload }
       saved.value = true
     } else {
       const {kind, model, spec} = preview
@@ -110,6 +120,19 @@ onMounted(() => run('load'))
       </div>
       <p class="text-gray-500">{{ t('mcp.configHint') }}</p>
       <p v-if="!view.ready" class="text-amber-600">{{ t('mcp.setup') }}</p>
+      <div class="space-y-3 border-t border-gray-200 pt-4 dark:border-dark-700">
+        <label class="flex cursor-pointer items-center gap-3 font-medium">
+          <input v-model="cfg.upload.enabled" class="peer sr-only" role="switch" type="checkbox" data-testid="auto-upload" />
+          <span class="w-10 rounded-full bg-gray-300 p-1 transition after:block after:h-4 after:w-4 after:rounded-full after:bg-white after:transition peer-checked:bg-primary-500 peer-checked:after:translate-x-4 peer-focus-visible:ring-2 dark:bg-dark-600"></span>
+          {{ t('mcp.autoUpload') }}
+        </label>
+        <p class="text-xs leading-5 text-gray-500 dark:text-gray-400">{{ t('mcp.uploadHint') }}</p>
+        <div v-if="cfg.upload.enabled" class="grid gap-4 sm:grid-cols-2">
+          <label>{{ t('mcp.uploadSize') }}<input v-model.number="cfg.upload.max_mib" type="number" min="1" max="10" class="input mt-1 w-full" data-testid="upload-size" /></label>
+          <label>{{ t('mcp.uploadMinutes') }}<input v-model.number="cfg.upload.minutes" type="number" min="1" max="30" class="input mt-1 w-full" data-testid="upload-minutes" /></label>
+          <p v-if="!supportsUpload" class="text-xs text-amber-600 sm:col-span-2">{{ t('mcp.uploadPending') }}</p>
+        </div>
+      </div>
       <datalist id="creative-models"><option v-for="m in models" :key="m" :value="m" /></datalist>
     </section>
     <section class="card space-y-4 p-5">

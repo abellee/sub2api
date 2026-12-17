@@ -96,11 +96,35 @@ func (x *Creative) preferences(c *gin.Context) {
 		if response.ErrorFrom(c, err) {
 			return
 		}
+		// Include models that can be requested without naming a personal group.
+		models := map[string][]string{}
+		check := x.groupCheck(groups)
+		for _, kind := range []string{creation.Image, creation.Video} {
+			seen := map[string]bool{}
+			for _, rule := range cfg.Rules {
+				if rule.Kind != kind || seen[rule.Model] {
+					continue
+				}
+				seen[rule.Model] = true
+				match, _, err := cfg.Match(kind, creation.Input{Model: rule.Model})
+				if err != nil {
+					continue
+				}
+				for _, id := range match.Groups {
+					if check(id, kind, match.ModelFor(id)) == nil {
+						models[kind] = append(models[kind], rule.Model)
+						break
+					}
+				}
+			}
+		}
 		response.Success(c, gin.H{
-			"supports_group_backups": true,
-			"preferences":            p,
-			"options":                options,
-			"defaults":               cfg.UserDefaults(x.groupCheck(groups), func(id int64) string { return groups[id].Name }),
+			"platform_models":          models,
+			"supports_preferred_model": true,
+			"supports_group_backups":   true,
+			"preferences":              p,
+			"options":                  options,
+			"defaults":                 cfg.UserDefaults(x.groupCheck(groups), func(id int64) string { return groups[id].Name }),
 		})
 		return
 	}

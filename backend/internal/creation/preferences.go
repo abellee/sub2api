@@ -10,13 +10,14 @@ import (
 
 // Entries of each media type are stored in fallback order, independent of the default.
 type Favorite struct {
-	Type        string   `json:"type"`
-	ID          int64    `json:"id"`
-	Alias       string   `json:"alias"`
-	Description string   `json:"description"`
-	Default     bool     `json:"default"`
-	Models      []string `json:"models"`
-	BackupIDs   []int64  `json:"backup_ids,omitempty"`
+	Type           string   `json:"type"`
+	ID             int64    `json:"id"`
+	Alias          string   `json:"alias"`
+	Description    string   `json:"description"`
+	Default        bool     `json:"default"`
+	PreferredModel string   `json:"preferred_model,omitempty"`
+	Models         []string `json:"models"`
+	BackupIDs      []int64  `json:"backup_ids,omitempty"`
 }
 type Preferences struct {
 	Version  int64      `json:"version"`
@@ -79,6 +80,9 @@ func (p *Preferences) Validate(options []Option) error {
 				return errors.New("每类只能设置一个默认分组")
 			}
 			defaults[f.Type] = true
+		}
+		if p.Custom && f.PreferredModel != "" && !slices.ContainsFunc(o.Capabilities, func(c Capability) bool { return c.Model == f.PreferredModel }) {
+			return errors.New("该分组不支持所选主力模型，请重新选择")
 		}
 		if len(f.BackupIDs) > 15 {
 			return errors.New("每个分组最多添加 15 个备用组")
@@ -217,7 +221,7 @@ func (c Config) Select(k string, a Input, p Preferences, options []Option) (Rule
 		}
 		return c.Match(k, a)
 	}
-	matches := func(id int64, model string) string {
+	matches := func(id int64, model, preferred string) string {
 		for _, o := range options {
 			if o.ID != id || o.Type != family {
 				continue
@@ -227,10 +231,10 @@ func (c Config) Select(k string, a Input, p Preferences, options []Option) (Rule
 				if cap.Kind != k || cap.Spec != spec || model != "" && cap.Model != model {
 					continue
 				}
-				if cap.Model == c.Defaults[k].Model {
+				if cap.Model == preferred {
 					return cap.Model
 				}
-				if first == "" {
+				if first == "" || cap.Model == c.Defaults[k].Model {
 					first = cap.Model
 				}
 			}
@@ -255,10 +259,12 @@ func (c Config) Select(k string, a Input, p Preferences, options []Option) (Rule
 	requested := a.Model
 	overrides := map[int64]string{}
 	for _, f := range order {
-		m := matches(f.ID, a.Model)
+		// A preference only applies to a supported operation/spec. Explicit model
+		// requests stay pinned across every attempt.
+		m := matches(f.ID, a.Model, f.PreferredModel)
 		// Only a user's own backup list may change an unspecified model.
 		if m == "" && len(primary.BackupIDs) > 0 && requested == "" && a.Model != "" {
-			m = matches(f.ID, "")
+			m = matches(f.ID, "", "")
 		}
 		if m == "" {
 			continue

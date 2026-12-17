@@ -44,6 +44,58 @@ func TestCreativeUserDefaults(t *testing.T) {
 	}
 }
 
+func TestCreativePreferredModel(t *testing.T) {
+	c := Initial()
+	c.Defaults[Image] = Defaults{Enabled: true, Model: "paint", Spec: "1K", Count: 1}
+	c.Rules = []Rule{
+		{Enabled: true, Selectable: true, Kind: Image, Model: "paint", Groups: []int64{1, 2}},
+		{Enabled: true, Selectable: true, Kind: Image, Model: "pro", Spec: "1K", Groups: []int64{1, 2}},
+	}
+	options := c.Options(func(int64, string, string) error { return nil })
+	p := Preferences{Custom: true, Entries: []Favorite{
+		{Type: Image, ID: 1, Alias: "daily", PreferredModel: "pro", Default: true},
+		{Type: Image, ID: 2, Alias: "studio", PreferredModel: "paint", Models: []string{"pro"}},
+	}}
+	if err := p.Validate(options); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		in    Input
+		group int64
+		model string
+	}{
+		{Input{}, 1, "pro"},
+		{Input{Group: "daily", Size: "4K"}, 1, "paint"},
+		{Input{Group: "daily", Model: "paint"}, 1, "paint"},
+		{Input{Model: "pro"}, 2, "pro"},
+		{Input{Group: "studio"}, 2, "paint"},
+		{Input{Group: "daily", Model: "pro"}, 1, "pro"},
+	} {
+		r, a, err := c.Select(Image, tc.in, p, options)
+		if err != nil || !slices.Equal(r.Groups, []int64{tc.group}) || a.Model != tc.model {
+			t.Fatal(tc, r, a, err)
+		}
+	}
+	p.Entries[0].PreferredModel = "unknown"
+	if p.Validate(options) == nil {
+		t.Fatal("unsupported preferred model")
+	}
+}
+
+func TestCreativeUploadLimits(t *testing.T) {
+	if Initial().Upload.Enabled {
+		t.Fatal("uploads must start disabled")
+	}
+	for _, u := range []UploadConfig{{true, 0, 30}, {true, 11, 1}, {true, 1, 0}, {true, 10, 31}} {
+		if u.Validate() == nil {
+			t.Fatal(u)
+		}
+	}
+	if err := (UploadConfig{true, 10, 30}).Validate(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestCreativeExplicitGroupBackups(t *testing.T) {
 	c := Initial()
 	c.Defaults[Image] = Defaults{Enabled: true, Model: "paint", Spec: "1K", Count: 1}

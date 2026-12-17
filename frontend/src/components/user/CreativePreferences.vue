@@ -1,14 +1,17 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch, toRaw } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { creativeKinds, mcpAPI, type CreativeDefaults, type CreativeFavorite as Favorite, type CreativeOption as Option, type CreativePreferences as Preferences } from '@/api/mcp'
+import { creativeKinds, mcpAPI, type CreativeSettings, type CreativeDefaults, type CreativeFavorite as Favorite, type CreativeOption as Option, type CreativePreferences as Preferences } from '@/api/mcp'
 import { Icon } from '@/components/icons'
 import BaseDialog from '@/components/common/BaseDialog.vue'
-import { useClipboard } from '@/composables/useClipboard'
+import CreativeExamples from './CreativeExamples.vue'
+import '@/styles/key-dialog.css'
 
 const props = defineProps<{ preview?: boolean }>()
 const { t } = useI18n()
-const { copyToClipboard } = useClipboard()
+const emit = defineEmits<{ settings: [value: CreativeSettings] }>()
+const platformModels = ref<CreativeSettings['platform_models']>()
+const supportsPreferredModel = ref(false)
 const types = ['image', 'video'] as const
 type Family = typeof types[number]
 const prefs = ref<Preferences>()
@@ -30,6 +33,11 @@ const entries = (k: Family) => prefs.value?.entries.filter(f => f.type === k) ??
 const option = (f: Favorite) => options.value.find(o => o.type === f.type && o.id === f.id)
 const available = (k: Family) => options.value.filter(o => o.type === k && !entries(k).some(f => f !== original.value && f.id === o.id))
 const models = (f: Favorite) => [...new Set(option(f)?.capabilities.map(c => c.model))]
+function modelLabel(f: Favorite) {
+  if (f.preferred_model) return f.preferred_model
+  const availableModels = models(f)
+  return availableModels.length === 1 ? availableModels[0] : t('mcp.autoModel')
+}
 const allModels = (k: Family) => [...new Set(entries(k).flatMap(models))]
 const backupOptions = computed(() => {
   const f = draft.value
@@ -51,7 +59,21 @@ function moveBackup(i: number, offset: number) {
 }
 const selected = computed(() => draft.value && option(draft.value))
 const duplicate = computed(() => prefs.value?.entries.some(f => f !== original.value && f.alias.toLowerCase() === draft.value?.alias.trim().toLowerCase()))
-const examples = computed(() => (prefs.value?.entries ?? []).filter(f => option(f)).slice(0,8).map(f => t(f.type === 'image' ? 'mcp.imageExample' : 'mcp.videoExample', {name:f.alias})))
+function publish() {
+  if (!prefs.value) return
+  emit('settings', { preferences: structuredClone(toRaw(prefs.value)), defaults: defaults.value, options: options.value, platform_models: platformModels.value })
+}
+function changeGroup() {
+  const f = draft.value!
+  f.backup_ids = f.backup_ids.filter(id => id !== f.id)
+  f.preferred_model = ''
+}
+const specifications = computed(() => {
+  const caps = selected.value?.capabilities.filter(c => !draft.value?.preferred_model || c.model === draft.value.preferred_model) ?? []
+  return [...new Set(caps.map(c => c.kind))].map(kind => ({
+    kind, specs: [...new Set(caps.filter(c => c.kind === kind).map(c => c.spec))]
+  }))
+})
 watch(prefs, () => { saved.value = false }, { deep: true, flush: 'sync' })
 async function load() {
   busy.value = true
@@ -63,13 +85,16 @@ async function load() {
     defaults.value = result.defaults
     options.value = result.options
     supportsGroupBackups.value = !!result.supports_group_backups
+    supportsPreferredModel.value = !!result.supports_preferred_model
+    platformModels.value = result.platform_models
+    publish()
   } catch (e) { error.value = (e as Error).message || t('mcp.preferencesLoadFailed') }
   finally { busy.value = false }
 }
 onMounted(load)
 function edit(k: Family, f?: Favorite) {
   original.value = f
-  draft.value = f ? {...f, models:[...f.models], backup_ids:[...(f.backup_ids ?? [])]} : { type:k, id:available(k)[0].id, alias:'', description:'', default:!entries(k).length, models:[], backup_ids:[] }
+  draft.value = f ? {preferred_model:'', ...f, models:[...f.models], backup_ids:[...(f.backup_ids ?? [])]} : { type:k, preferred_model:'', id:available(k)[0].id, alias:'', description:'', default:!entries(k).length, models:[], backup_ids:[] }
 }
 function makeDefault(f: Favorite) {
   for (const item of entries(f.type)) item.default = item === f
@@ -103,6 +128,10 @@ function changeModel(k: Family, model: string, e: Event) {
 }
 async function save() {
   if (!prefs.value) return
+  if (!supportsPreferredModel.value && prefs.value.entries.some(f => f.preferred_model)) {
+    error.value = t('mcp.modelServerPending')
+    return
+  }
   if (!supportsGroupBackups.value && prefs.value.entries.some(f => f.backup_ids?.length)) {
     error.value = t('mcp.backupServerPending')
     return
@@ -111,6 +140,7 @@ async function save() {
   error.value = ''
   try {
     if (!props.preview) prefs.value = await mcpAPI.saveCreativePreferences(prefs.value)
+    publish()
     saved.value = true
   } catch (e) { error.value = (e as Error).message || t('mcp.fail') }
   finally { busy.value = false }
@@ -118,7 +148,7 @@ async function save() {
 </script>
 
 <template>
-  <div v-if="!prefs" class="card p-6 text-sm"><p v-if="busy">{{ t('mcp.configLoading') }}</p><p v-else role="alert">{{ error }} <button class="btn btn-secondary" @click="load">{{ t('common.refresh') }}</button></p></div>
+  <div v-if="!prefs" class="py-6 text-sm"><p v-if="busy">{{ t('mcp.configLoading') }}</p><p v-else role="alert">{{ error }} <button class="btn btn-secondary" @click="load">{{ t('common.refresh') }}</button></p></div>
   <fieldset v-else class="min-w-0 space-y-5 text-sm" :disabled="busy">
     <section class="flex flex-wrap items-center justify-between gap-3">
       <div class="min-w-0 sm:flex-1">
@@ -169,8 +199,8 @@ async function save() {
     </section>
     <template v-else>
       <p v-if="!options.length" class="text-amber-600">{{ t('mcp.noOptions') }}</p>
-      <section v-for="k in types" :key="k" class="card overflow-hidden">
-        <header class="flex items-center gap-3 px-5 py-4">
+      <section v-for="k in types" :key="k" class="personal-section">
+        <header class="flex items-center gap-3 py-4">
           <span class="rounded-xl p-2.5" :class="k==='image' ? 'bg-sky-50 text-sky-600 dark:bg-sky-900/40 dark:text-sky-300' : 'bg-violet-50 text-violet-600 dark:bg-violet-900/40 dark:text-violet-300'">
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><template v-if="k==='image'"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="9" cy="9" r="2"/><path d="M4 18l5-5 3 3 4-5 5 5"/></template><template v-else><rect x="2" y="5" width="14" height="14" rx="3"/><path d="M16 10l6-4v12l-6-4z"/></template></svg>
           </span>
@@ -178,14 +208,14 @@ async function save() {
           <span class="text-xs text-gray-400">{{ entries(k).length }}</span>
           <button class="btn btn-secondary btn-sm ml-auto gap-1.5" :data-testid="`add-${k}`" :disabled="!available(k).length" @click="edit(k)"><Icon name="plus" size="sm"/>{{ t('mcp.addGroup') }}</button>
         </header>
-        <div v-if="!entries(k).length" class="mx-5 mb-5 rounded-xl border border-dashed border-gray-200 p-5 text-center text-gray-500 dark:border-dark-600">{{ t('mcp.followPlatform') }}</div>
-        <div v-for="f in entries(k)" :key="f.id" class="group flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-gray-100 px-5 py-4 dark:border-dark-700">
+        <div v-if="!entries(k).length" class="pb-4 text-xs text-gray-500">{{ t('mcp.followPlatform') }}</div>
+        <div v-for="f in entries(k)" :key="f.id" class="personal-row flex flex-wrap items-center gap-x-4 gap-y-2">
           <button :title="t(f.default?'mcp.defaultGroup':'mcp.setDefault')" :aria-label="`${f.alias} · ${t('mcp.setDefault')}`" :aria-pressed="f.default" class="rounded-lg p-1 transition hover:bg-amber-50" :class="f.default?'text-amber-400':'text-gray-300 hover:text-amber-400 dark:text-gray-600'" @click="makeDefault(f)">
             <svg width="21" height="21" viewBox="0 0 24 24" stroke="currentColor" :fill="f.default?'currentColor':'none'" stroke-width="1.7" stroke-linejoin="round"><path d="M12 2l3 6.4 7 1-5 5 1.2 7L12 18l-6.2 3.4 1.2-7-5-5 7-1z"/></svg>
           </button>
           <div class="min-w-0 flex-1 break-words">
             <div class="flex flex-wrap items-center gap-2"><strong class="font-medium">{{ f.alias }}</strong><span v-if="f.default" class="rounded-md bg-primary-50 px-2 py-0.5 text-xs text-primary-700 dark:bg-primary-900/30 dark:text-primary-300">{{ t('mcp.defaultGroup') }}</span><span v-if="f.description" class="text-xs text-gray-400">{{ f.description }}</span></div>
-            <div v-if="option(f)" class="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-500 dark:text-gray-400"><span>{{ option(f)?.name }}</span><span>·</span><span>{{ models(f).join(' / ') }}</span><span class="rounded bg-gray-100 px-1.5 py-0.5 font-mono dark:bg-dark-700">×{{ option(f)?.rate }}</span></div>
+            <div v-if="option(f)" class="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-500 dark:text-gray-400"><span>{{ option(f)?.name }}</span><span>·</span><span>{{ t('mcp.preferredModel') }} · {{ modelLabel(f) }}</span><span class="rounded bg-gray-100 px-1.5 py-0.5 font-mono dark:bg-dark-700">×{{ option(f)?.rate }}</span></div>
             <p v-else class="text-xs text-red-500">{{ t('mcp.unavailable') }}</p>
             <p v-for="(id, i) in f.backup_ids" :key="id" class="mt-1.5 break-words text-xs text-gray-500 dark:text-gray-400">
               <span class="mr-2 text-primary-600 dark:text-primary-300">{{ t('mcp.backupChoice', { n: i + 1 }) }}</span>{{ backupLabel(f, id) }}
@@ -194,7 +224,7 @@ async function save() {
           <div class="flex w-full items-center gap-4 pl-11 text-xs sm:w-auto sm:pl-0"><button v-if="!f.default" class="text-primary-600 hover:underline dark:text-primary-300" @click="makeDefault(f)">{{ t('mcp.setDefault') }}</button><button class="text-gray-500 hover:text-primary-500 dark:text-gray-400" @click="edit(k,f)">{{ t('mcp.editGroup') }}</button><button class="text-gray-500 hover:text-red-500 dark:text-gray-400" @click="removing=f">{{ t('mcp.deleteGroup') }}</button></div>
         </div>
       </section>
-      <details class="card p-5">
+      <details class="personal-section pt-5">
         <summary class="cursor-pointer font-semibold">{{ t('mcp.advanced') }}</summary>
         <label class="mt-5 flex items-center gap-2"><input v-model="prefs.fallback" type="checkbox"/>{{ t('mcp.groupFallback') }}</label>
         <p class="mt-2 text-xs text-gray-500">{{ t('mcp.fallbackHint') }}</p>
@@ -208,20 +238,30 @@ async function save() {
           </div>
         </div>
       </details>
-      <section v-if="examples.length" class="card space-y-2 p-5">
-        <h3 class="mb-3 flex items-center gap-2 font-semibold"><Icon name="chat" size="md"/>{{ t('mcp.examples') }}</h3>
-        <button v-for="text in examples" :key="text" class="flex w-full items-center justify-between gap-3 rounded-lg bg-gray-50 px-3 py-2.5 text-left text-xs leading-5 hover:text-primary-600 dark:bg-dark-900" @click="copyToClipboard(text)">{{ text }}<Icon name="copy" size="sm"/></button>
-      </section>
+      <CreativeExamples :settings="{ preferences: prefs, options, defaults, platform_models: platformModels }" />
     </template>
-    <div class="flex flex-wrap items-center justify-end gap-3" :class="{ 'sticky bottom-3 z-10 rounded-xl bg-white/95 p-3 shadow-sm backdrop-blur dark:bg-dark-800/95': prefs.custom }">
+    <div class="flex flex-wrap items-center justify-end gap-3" :class="{ 'preference-actions sticky bottom-0 z-10 py-3 backdrop-blur': prefs.custom }">
       <span v-if="error" role="alert" class="mr-auto text-red-600">{{ error }}</span><span v-else-if="saved" role="status" class="mr-auto text-emerald-600">{{ t(preview?'mcp.savedDemo':'mcp.preferencesSaved') }}</span>
       <button class="btn btn-secondary" v-if="prefs.custom" @click="prefs.custom=false">{{ t('mcp.reset') }}</button>
       <button class="btn btn-primary" data-testid="save-preferences" @click="save">{{ t('mcp.savePreferences') }}</button>
     </div>
-    <BaseDialog :show="!!draft" :title="t(original?'mcp.editGroup':'mcp.addGroup')" width="narrow" @close="close">
-      <form v-if="draft" id="personal-mcp" class="space-y-4" @submit.prevent="apply">
-        <label class="block">{{ t('mcp.historyGroup') }}<select v-model="draft.id" class="input mt-1 w-full" @change="draft.backup_ids = draft.backup_ids.filter(id => id !== draft?.id)"><option v-for="o in available(draft.type)" :key="o.id" :value="o.id">{{ o.name }} · ×{{ o.rate }}</option></select></label>
-        <div v-if="selected" class="rounded-xl bg-gray-50 p-3 text-xs leading-6 dark:bg-dark-900"><div v-for="cap in [...new Set(selected.capabilities.map(c=>c.kind))]" :key="cap">{{ t(`mcp.${cap}`) }} · {{ [...new Set(selected.capabilities.filter(c=>c.kind===cap).map(c=>c.model+' '+c.spec))].join(' / ') }}</div></div>
+    <BaseDialog :show="!!draft" :title="t(original?'mcp.editGroup':'mcp.addGroup')" width="normal" @close="close">
+      <form v-if="draft" id="personal-mcp" class="key-dialog space-y-4 text-sm" @submit.prevent="apply">
+        <label class="block">{{ t('mcp.historyGroup') }}<select v-model="draft.id" class="input mt-1 w-full" @change="changeGroup"><option v-for="o in available(draft.type)" :key="o.id" :value="o.id">{{ o.name }} · ×{{ o.rate }}</option></select></label>
+        <div class="space-y-2">
+          <label class="block">{{ t('mcp.preferredModel') }}
+            <select v-model="draft.preferred_model" class="input mt-1 w-full" data-testid="preferred-model">
+              <option value="">{{ t('mcp.autoModel') }}{{ models(draft).length === 1 ? ' · ' + models(draft)[0] : '' }}</option>
+              <option v-if="draft.preferred_model && !models(draft).includes(draft.preferred_model)" :value="draft.preferred_model" disabled>{{ draft.preferred_model }} · {{ t('mcp.defaultUnavailable') }}</option>
+              <option v-for="m in models(draft)" :key="m" :value="m">{{ m }}</option>
+            </select>
+          </label>
+          <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+            <span v-for="row in specifications" :key="row.kind" class="spec-label">{{ t('mcp.' + row.kind) }} · {{ row.specs.join(' / ') }}</span>
+          </div>
+          <p class="text-xs leading-5 text-gray-500 dark:text-gray-400">{{ t('mcp.preferredHint') }}</p>
+          <p v-if="draft.preferred_model && !supportsPreferredModel" class="text-xs text-amber-600">{{ t('mcp.modelServerPending') }}</p>
+        </div>
         <fieldset class="min-w-0 space-y-2">
           <legend class="font-medium">{{ t('mcp.groupBackups') }}</legend>
           <div v-for="(id, i) in draft.backup_ids" :key="id" class="flex items-center gap-2 text-xs">
@@ -242,16 +282,37 @@ async function save() {
         <label class="block">{{ t('mcp.groupDescription') }}<textarea v-model.trim="draft.description" class="input mt-1 w-full" maxlength="160" rows="2" /></label>
         <label class="flex items-center gap-2"><input v-model="draft.default" type="checkbox"/>{{ t('mcp.setDefault') }}</label>
       </form>
-      <template #footer><div class="flex justify-end gap-2"><button class="btn btn-secondary" @click="close">{{ t('common.cancel') }}</button><button class="btn btn-primary" form="personal-mcp" :disabled="!selected || !draft?.alias.trim() || duplicate" type="submit">{{ t('common.confirm') }}</button></div></template>
+      <template #footer><div class="key-dialog-actions"><button class="key-dialog-button key-dialog-cancel" @click="close">{{ t('common.cancel') }}</button><button class="key-dialog-button key-dialog-primary" form="personal-mcp" :disabled="!selected || !draft?.alias.trim() || duplicate || !specifications.length" type="submit">{{ t('common.confirm') }}</button></div></template>
     </BaseDialog>
     <BaseDialog :show="!!removing" :title="t('mcp.removeGroupTitle')" width="narrow" @close="removing=undefined">
-      <p>{{ t('mcp.removeGroupConfirm',{name:removing?.alias}) }}</p>
-      <template #footer><div class="flex justify-end gap-2"><button class="btn btn-secondary" @click="removing=undefined">{{ t('common.cancel') }}</button><button class="btn btn-danger" @click="remove">{{ t('mcp.deleteGroup') }}</button></div></template>
+      <div class="key-dialog key-confirm"><span class="key-confirm-symbol"><Icon name="trash" size="md"/></span><p class="key-confirm-message">{{ t('mcp.removeGroupConfirm',{name:removing?.alias}) }}</p></div>
+      <template #footer><div class="key-dialog-actions"><button class="key-dialog-button key-dialog-cancel" @click="removing=undefined">{{ t('common.cancel') }}</button><button class="key-dialog-button key-dialog-danger" @click="remove">{{ t('mcp.deleteGroup') }}</button></div></template>
     </BaseDialog>
   </fieldset>
 </template>
 
 <style scoped>
+.personal-section { border-top: 1px solid var(--tf-console-line); }
+.personal-row { padding: 16px; background: var(--tf-console-surface); overflow-wrap: anywhere; }
+.personal-row:first-of-type { border-radius: 16px 16px 0 0; }
+.personal-row + .personal-row { border-top: 1px solid var(--tf-console-line); }
+.personal-row:last-child { border-radius: 0 0 16px 16px; }
+.personal-row:only-of-type { border-radius: 16px; }
+.preference-actions { background: var(--studio-nav-bg, var(--tf-console-chrome)); }
+#personal-mcp .input {
+  background: var(--key-form-field);
+  border: 1px solid var(--key-form-line);
+  color: var(--key-form-ink);
+  border-radius: 10px;
+  min-height: 40px;
+  padding: 9px 12px;
+  font-size: 13px;
+  box-shadow: none;
+}
+#personal-mcp .input:focus { border-color: var(--tf-console-active-ink); }
+#personal-mcp input[type=checkbox] { accent-color: #536eff; border-radius: 5px; }
+.spec-label { color: var(--tf-console-active-ink); }
+
 .mode-switch {
   @apply grid w-full grid-cols-2 gap-1 rounded-xl p-1 text-xs font-medium sm:w-auto;
   background: var(--tf-console-table-head);

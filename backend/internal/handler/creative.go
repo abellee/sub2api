@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"strings"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/creation"
@@ -44,6 +43,7 @@ func (x *Creative) config(ctx context.Context) (creation.Config, error) {
 	if err != nil {
 		return cfg, err
 	}
+	cfg.Upload = creation.Initial().Upload
 	err = json.Unmarshal(raw, &cfg)
 	cfg.Version = version
 	return cfg, err
@@ -107,6 +107,10 @@ func (x *Creative) adminSave(c *gin.Context) {
 	var cfg creation.Config
 	if c.ShouldBindJSON(&cfg) != nil {
 		response.BadRequest(c, "无效的创作配置")
+		return
+	}
+	if err := cfg.Upload.Validate(); err != nil {
+		response.BadRequest(c, err.Error())
 		return
 	}
 	if cfg.Defaults == nil {
@@ -205,6 +209,10 @@ func (x *Creative) Call(c *gin.Context, p *service.MCPPrincipal) {
 		c.Status(204)
 		return
 	}
+	if tool == "media_upload_image" {
+		x.receiveImage(c, p)
+		return
+	}
 	var a creation.Input
 	dec := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20))
 	dec.DisallowUnknownFields()
@@ -262,7 +270,7 @@ func (x *Creative) execute(ctx context.Context, p *service.MCPPrincipal, tool st
 		return nil, creativeIssue("创作服务暂未开放")
 	}
 	if tool == "media_prepare_upload" {
-		return x.prepareUpload(ctx, p)
+		return x.prepareUpload(ctx, p, cfg.Upload)
 	}
 	user := p.Owner
 	if user == nil {
@@ -313,7 +321,7 @@ func (x *Creative) execute(ctx context.Context, p *service.MCPPrincipal, tool st
 			for _, f := range prefs.Entries {
 				for _, o := range options {
 					if o.ID == f.ID && o.Type == f.Type {
-						items = append(items, gin.H{"group": f.Alias, "type": f.Type, "description": f.Description, "default": f.Default, "default_for": f.Models, "rate": o.Rate, "capabilities": o.Capabilities})
+						items = append(items, gin.H{"group": f.Alias, "type": f.Type, "description": f.Description, "default": f.Default, "default_for": f.Models, "preferred_model": f.PreferredModel, "rate": o.Rate, "capabilities": o.Capabilities})
 						break
 					}
 				}
@@ -330,12 +338,4 @@ func (x *Creative) execute(ctx context.Context, p *service.MCPPrincipal, tool st
 		return nil, creativeIssue("该规格暂无可用的余额计费分组")
 	}
 	return x.generate(ctx, p, user, params, rule, gs, cfg.Version, hash)
-}
-func creativeURL(x *Creative, ctx context.Context, path string) string {
-	base := x.oauth.frontendURL(ctx)
-	if base == "" {
-		u, _ := x.oauth.ResourceURL(ctx)
-		base = strings.TrimSuffix(u, "/api/v1/mcp")
-	}
-	return base + path
 }

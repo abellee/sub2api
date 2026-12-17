@@ -9,7 +9,7 @@ const { getConnectionConfig, getCreativeHistory, listGrants, revokeGrant, copyTo
 vi.mock('@/api/client', () => ({ apiClient: {} }))
 vi.mock('@/api/mcp', async importOriginal => ({
   ...await importOriginal<typeof import('@/api/mcp')>(),
-  mcpAPI: { getConnectionConfig, getCreativeHistory, listGrants, revokeGrant }
+  mcpAPI: { getConnectionConfig, getCreativeHistory, listGrants, revokeGrant, getCreativePreferences: async () => ({ preferences: { custom: false, entries: [] }, options: [] }) }
 }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showSuccess }) }))
 vi.mock('@/composables/useClipboard', () => ({ useClipboard: () => ({ copyToClipboard }) }))
@@ -90,6 +90,15 @@ describe('MCP OAuth connections', () => {
     await wrapper.get('[data-testid="tab-preferences"]').trigger('click')
     expect(wrapper.text()).toContain('mcp.creativeClosed')
     expect(wrapper.text()).not.toContain('日常画图')
+  })
+  it('ignores old manual upload links and keeps the requested tab', async () => {
+    window.history.replaceState(null, '', '?upload=legacy&tab=history')
+    const wrapper = render(true)
+    window.history.replaceState(null, '', '/')
+    await vi.dynamicImportSettled()
+    await flushPromises()
+    expect(wrapper.get('[data-testid="tab-history"]').attributes('aria-current')).toBe('page')
+    expect(wrapper.find('input[type=file]').exists()).toBe(false)
   })
   it('does not offer to install the sample server in preview mode', async () => {
     const wrapper = render(true)

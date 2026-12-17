@@ -645,6 +645,19 @@ func mcpGrantInvalidated(grant *MCPOAuthGrant, user *User) bool {
 	return user == nil || !user.IsActive() || user.DeletedAt != nil || grant.TokenVersion != resolvedTokenVersion(user) || (grant.Scope == MCPScopeAdmin && !user.IsAdmin())
 }
 
+// CreativeUploadOwner rechecks the grant backing a temporary write-only
+// upload ticket. It never issues access credentials.
+func (s *MCPOAuthService) CreativeUploadOwner(ctx context.Context, id, resource string) (*User, error) {
+	g, err := s.repo.GetGrant(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if g == nil || g.Scope != MCPScopeUser || g.ReadOnly || g.Resource != resource {
+		return nil, ErrMCPOAuthInvalidToken
+	}
+	return s.validateGrant(ctx, g)
+}
+
 func (s *MCPOAuthService) Authenticate(ctx context.Context, raw string) (*MCPPrincipal, error) {
 	if !validMCPOAuthSecret(raw, "mcp_at_") {
 		return nil, ErrMCPOAuthInvalidToken

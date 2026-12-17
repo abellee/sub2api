@@ -34,6 +34,28 @@ it('previews a draft without saving, filters subscription groups and uses the la
   wrapper.unmount()
 })
 
+it('saves the upload switch and limits, rejecting invalid values', async () => {
+  api.put.mockClear()
+  const defaults = Object.fromEntries(['image', 'edit', 'video', 'animate'].map(kind => [kind, { enabled: false }]))
+  const config = { version: 2, enabled: false, defaults, rules: [], upload: { enabled: false, max_mib: 10, minutes: 30 } }
+  api.get.mockResolvedValueOnce({ data: { config, ready: true, bindings: [] } })
+  api.put.mockImplementationOnce((_url, data) => ({ data }))
+  const wrapper = mount(CreativeMCP)
+  await flushPromises()
+  expect(wrapper.find('[data-testid="upload-size"]').exists()).toBe(false)
+  await wrapper.get('[data-testid="auto-upload"]').setValue(true)
+  await wrapper.get('[data-testid="upload-size"]').setValue(11)
+  await wrapper.get('[data-testid="save"]').trigger('click')
+  expect(api.put).not.toHaveBeenCalled()
+  expect(wrapper.get('[role="alert"]').text()).toContain('mcp.uploadLimits')
+  await wrapper.get('[data-testid="upload-size"]').setValue(5)
+  await wrapper.get('[data-testid="upload-minutes"]').setValue(15)
+  await wrapper.get('[data-testid="save"]').trigger('click')
+  await flushPromises()
+  expect(api.put.mock.calls[0][1].upload).toEqual({ enabled: true, max_mib: 5, minutes: 15 })
+  wrapper.unmount()
+})
+
 it('saves and previews a backup model and keeps it with its group when reordering', async () => {
   const model = 'gpt-image-2.5-flare'
   const backup = 'muse-image-2.0'

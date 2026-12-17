@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"encoding/base64"
 	"github.com/tidwall/gjson"
 	"io"
 	"net/http"
@@ -54,7 +56,7 @@ func TestCreativeStreamableHTTP(t *testing.T) {
 		t.Fatal(w.Body.String())
 	}
 	w = rpc("tools/list", "{}", auth)
-	if n := gjson.Get(w.Body.String(), "result.tools.#").Int(); n != 7 {
+	if n := gjson.Get(w.Body.String(), "result.tools.#").Int(); n != 8 {
 		t.Fatal(w.Body.String())
 	}
 	w = rpc("tools/call", `{"name":"media_generate_image","arguments":{"operation_id":"sample-002","prompt":"tree","group_id":4}}`, auth)
@@ -65,5 +67,65 @@ func TestCreativeStreamableHTTP(t *testing.T) {
 	body := w.Body.String()
 	if calls.Load() != 1 || gjson.Get(body, "result.structuredContent.task_id").String() != "mtask_2" || strings.Contains(body, auth) || strings.Contains(body, "test-secret") {
 		t.Fatal(body)
+	}
+}
+
+func TestCreativeUploadProgress(t *testing.T) {
+	data := bytes.Repeat([]byte("test-image"), 110000)
+	main := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/auth") {
+			w.WriteHeader(204)
+			return
+		}
+		got, err := io.ReadAll(r.Body)
+		if err != nil || !bytes.Equal(got, data) || !strings.HasSuffix(r.URL.Path, "/media_upload_image") || r.Header.Get("Authorization") != "Bearer grant-2" {
+			t.Error("wrong binary upload")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"asset_id":"up-2","progress":100}`)
+	}))
+	defer main.Close()
+	h := (bridge{main.URL, "test-secret", main.Client()}).handler("")
+	for _, stream := range []bool{true, false} {
+		meta := ""
+		if stream {
+			meta = `"_meta":{"progressToken":"upload2"},`
+		}
+		raw := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{` + meta + `"name":"media_upload_image","arguments":{"image_base64":"` + base64.StdEncoding.EncodeToString(data) + `"}}}`
+		r := httptest.NewRequest("POST", "http://localhost/api/v1/mcp/media", strings.NewReader(raw))
+		r.Header.Set("Authorization", "Bearer grant-2")
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Accept", "application/json, text/event-stream")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		out := w.Body.String()
+		if w.Code != 200 || !strings.Contains(out, "up-2") || strings.Contains(out, "test-secret") {
+			t.Fatal(w.Code, out[:min(len(out), 500)])
+		}
+		if !stream {
+			if gjson.Get(out, "result.structuredContent.progress").Int() != 100 {
+				t.Fatal(out)
+			}
+			continue
+		}
+		last, n := -1, 0
+		for line := range strings.SplitSeq(out, "\n") {
+			if !strings.HasPrefix(line, "data:") {
+				continue
+			}
+			msg := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
+			if gjson.Get(msg, "method").String() != "notifications/progress" {
+				continue
+			}
+			v := int(gjson.Get(msg, "params.progress").Int())
+			if v <= last || n == 0 && v != 0 || gjson.Get(msg, "params.progressToken").String() != "upload2" {
+				t.Fatal(msg)
+			}
+			last = v
+			n++
+		}
+		if n < 4 || last != 100 {
+			t.Fatal(out)
+		}
 	}
 }

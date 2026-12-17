@@ -33,8 +33,6 @@ func (h *MediaHubController) RegisterUser(user *gin.RouterGroup) {
 		user.GET("/user/mcp/preferences", h.creative.preferences)
 		user.PUT("/user/mcp/preferences", h.creative.preferences)
 		user.GET("/user/mcp/history", h.creative.history)
-		user.GET("/user/mcp/upload/:id", h.creative.upload)
-		user.POST("/user/mcp/upload/:id", h.creative.upload)
 	}
 	g := user.Group("/media-files")
 	g.GET("", h.listLibrary)

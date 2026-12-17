@@ -37,6 +37,11 @@ func RegisterMCPRoutes(v1 *gin.RouterGroup, h *handler.Handlers, audit middlewar
 		managementmcp.Authenticate(h.MCPOAuth.Service(), allowedOrigins, h.MCPOAuth.ResourceURL),
 		limiter.MCPTransport(), middleware.BackendModeUserGuard(settings))
 	if x := h.MediaHub.Creative(); x != nil {
+		uploads := v1.Group("/mcp")
+		if redisClient != nil {
+			uploads.Use(ratelimit.NewRateLimiter(redisClient).LimitWithOptions("mcp-image-upload", 60, time.Minute, mcpRateLimitOptions))
+		}
+		uploads.PUT("/reference", x.UploadReference)
 		v1.POST("/internal/creative/:tool", x.Internal, managementmcp.Authenticate(h.MCPOAuth.Service(), allowedOrigins, x.Resource), limiter.MCPTransport(), middleware.BackendModeUserGuard(settings), func(c *gin.Context) { x.Call(c, managementmcp.Principal(c.Request.Context())) })
 	}
 	mcp := v1.Group("/mcp", handlers...)

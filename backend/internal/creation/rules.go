@@ -39,7 +39,21 @@ type Rule struct {
 	Groups       []int64          `json:"groups"`
 	Failover     bool             `json:"failover"`
 }
+type UploadConfig struct {
+	Enabled bool `json:"enabled"`
+	MaxMiB  int  `json:"max_mib"`
+	Minutes int  `json:"minutes"`
+}
+
+func (u UploadConfig) Validate() error {
+	if u.Enabled && (u.MaxMiB < 1 || u.MaxMiB > 10 || u.Minutes < 1 || u.Minutes > 30) {
+		return errors.New("参考图大小请设为 1–10 MiB，有效期请设为 1–30 分钟")
+	}
+	return nil
+}
+
 type Config struct {
+	Upload   UploadConfig        `json:"upload"`
 	Enabled  bool                `json:"enabled"`
 	Version  int64               `json:"version"`
 	Defaults map[string]Defaults `json:"defaults"`
@@ -47,7 +61,7 @@ type Config struct {
 }
 
 func Initial() Config {
-	c := Config{Defaults: map[string]Defaults{}, Rules: []Rule{}}
+	c := Config{Upload: UploadConfig{MaxMiB: 10, Minutes: 30}, Defaults: map[string]Defaults{}, Rules: []Rule{}}
 	for _, k := range Kinds {
 		d := Defaults{Spec: "1K", Count: 1}
 		if IsVideo(k) {

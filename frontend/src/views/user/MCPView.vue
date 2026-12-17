@@ -1,6 +1,6 @@
 <template>
   <component :is="standalone ? 'main' : StudioLayout" :class="standalone ? 'tokenfree-console min-h-screen bg-gray-50 p-4 text-gray-900 dark:bg-dark-950 dark:text-gray-100 sm:p-8' : ''">
-    <div class="mx-auto max-w-5xl space-y-5">
+    <div class="mcp-center mx-auto max-w-5xl space-y-5">
       <header v-if="standalone" class="flex flex-wrap items-center justify-between gap-4">
         <div class="flex items-center gap-3"><span class="rounded-2xl bg-primary-600 p-3 text-white"><Icon name="mcp" size="lg"/></span><div><h1 class="text-xl font-semibold">{{ t('mcp.title') }}</h1><p class="mt-1 text-xs text-gray-500">{{ t('mcp.description') }}</p></div></div>
         <div class="flex flex-wrap items-center gap-3 text-xs"><span class="rounded-lg bg-amber-50 px-3 py-2 text-amber-800">{{ t('mcp.demo') }}</span><a class="text-primary-600" href="/settings/mcp">{{ t('mcp.live') }} →</a></div>
@@ -9,32 +9,31 @@
       <nav class="mcp-tabs" :aria-label="t('mcp.title')">
         <button v-for="item in tabs" :key="item.id" :data-testid="'tab-'+item.id" class="flex shrink-0 items-center justify-center gap-2 px-2 py-2.5 text-sm font-medium transition sm:px-4" :aria-current="tab===item.id ? 'page' : undefined" @click="switchTab(item.id)"><Icon class="hidden sm:block" :name="item.icon" size="sm"/>{{ t(item.label) }}</button>
       </nav>
-      <div v-if="openedPrefs" v-show="tab==='preferences'">
-        <CreativePreferences v-if="mediaEndpoint" :preview="demo" />
-        <section v-else class="card p-5 text-sm">
+      <div v-if="openedPrefs && (mediaEndpoint || tab === 'preferences')" v-show="tab==='preferences'">
+        <CreativePreferences v-if="mediaEndpoint" :preview="demo" @settings="settings = $event" />
+        <section v-else class="py-5 text-sm">
           <p>{{ connectionError || t(connectionLoading ? 'mcp.configLoading' : 'mcp.creativeClosed') }}</p>
           <button v-if="connectionError" class="btn btn-secondary mt-3" @click="loadConnection">{{ t('common.refresh') }}</button>
           <a v-if="dev && !connectionLoading" class="mt-3 block text-primary-600" href="/__preview/mcp">{{ t('mcp.demo') }} →</a>
         </section>
       </div>
-      <section v-if="tab==='history'" class="card overflow-hidden p-5">
+      <section v-if="tab==='history'" class="history-section">
         <div class="mb-4 flex items-center justify-between"><h2 class="font-semibold">{{ t('mcp.historyTitle') }}</h2><button class="btn btn-secondary btn-sm" :disabled="historyLoading" @click="loadHistory">{{ t('common.refresh') }}</button></div>
         <p v-if="historyError" class="text-sm text-red-500" role="alert">{{ historyError }}</p>
         <p v-else-if="historyLoading || !records.length" class="py-10 text-center text-sm text-gray-500">{{ t(historyLoading?'mcp.loadingCalls':'mcp.historyEmpty') }}</p>
-        <div v-else class="overflow-x-auto"><table class="w-full whitespace-nowrap text-left text-sm">
+        <div v-else class="mcp-list"><table class="w-full text-left text-sm">
           <thead class="text-xs text-gray-500"><tr><th v-for="key in ['historyApp','model','historyGroup','jobStatus','historyCost','historyOutput']" :key="key" class="p-3">{{ t('mcp.'+key) }}</th></tr></thead>
-          <tbody><tr v-for="(row,i) in records" :key="i" class="border-t border-gray-100 dark:border-dark-700">
+          <tbody class="table-body"><tr v-for="(row,i) in records" :key="i" class="history-row">
             <td class="p-3">{{ row.app }}<div class="mt-1 text-xs text-gray-500">{{ formatDate(row.created_at) }}</div></td>
             <td class="p-3">{{ row.model }}<div class="mt-1 text-xs text-gray-500">{{ t('mcp.'+row.kind) }} · {{ row.spec }}</div></td>
             <td class="p-3">{{ row.alias || row.group || '—' }}<div v-if="row.alias" class="mt-1 text-xs text-gray-500">{{ row.group }}</div></td>
-            <td class="p-3" :class="row.status==='completed'?'text-emerald-600':'text-gray-500'">{{ t('mcp.jobs.'+row.status) }}</td>
-            <td class="p-3 font-mono">{{ row.cost == null ? '—' : '$'+row.cost }}</td>
+            <td class="p-3"><span class="mcp-status" :class="{ 'is-active': row.status === 'completed', 'is-failed': row.status === 'failed' }">{{ t('mcp.jobs.'+row.status) }}</span></td>
+            <td class="p-3 font-mono" :data-label="t('mcp.historyCost')">{{ row.cost == null ? '—' : '$'+row.cost }}</td>
             <td class="p-3"><a v-if="row.url" class="text-primary-600" :href="row.url" target="_blank" rel="noopener noreferrer">{{ t('mcp.historyOpen') }}</a><span v-else>—</span></td>
           </tr></tbody></table></div>
       </section>
       <div v-show="tab==='connect'" class="space-y-5">
-        <CreativeUpload v-if="uploadId" :id="uploadId" />
-        <CreativeMCPConnect v-if="mediaEndpoint" :endpoint="mediaEndpoint" :preview="demo" />
+        <CreativeMCPConnect v-if="mediaEndpoint" :endpoint="mediaEndpoint" :preview="demo" :settings="settings" />
         <p v-if="connectionLoading" role="status" class="py-5 text-sm">{{ t('mcp.connectionLoading') }}</p>
         <div v-else-if="connectionError" class="flex flex-wrap items-center gap-3 py-5">
           <p role="alert" class="text-sm text-red-600 dark:text-red-400">{{ connectionError }}</p>
@@ -66,26 +65,27 @@
           <p class="mt-4 text-sm text-gray-500 dark:text-gray-400">{{ t('mcp.capabilities') }}</p>
         </details>
       </div>
-      <section v-show="tab==='grants'" class="card" aria-labelledby="mcp-grants-title">
-        <div class="flex flex-wrap items-start justify-between gap-4 border-b border-gray-100 p-5 dark:border-dark-700 sm:p-6">
+      <section v-show="tab==='grants'" class="grant-section" aria-labelledby="mcp-grants-title">
+        <div class="flex flex-wrap items-start justify-between gap-4 pb-4">
           <div class="max-w-xl">
-            <h2 id="mcp-grants-title" class="text-lg font-semibold text-gray-900 dark:text-white">{{ t('mcp.grantsTitle') }}</h2>
+            <h2 id="mcp-grants-title" class="text-base font-semibold">{{ t('mcp.grantsTitle') }}</h2>
             <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ t('mcp.grantsDescription') }}</p>
           </div>
           <button data-testid="refresh-grants" type="button" class="btn btn-secondary" :disabled="loading || revoking" @click="loadGrants">{{ t('common.refresh') }}</button>
         </div>
-        <div class="p-5 sm:p-6" :aria-busy="loading">
+        <div class="mcp-list" :aria-busy="loading">
           <p v-if="loadError" role="alert" class="text-sm text-red-600 dark:text-red-400">{{ loadError }}</p>
           <p v-else-if="loading" role="status" class="py-8 text-center text-sm text-gray-500 dark:text-gray-400">{{ t('mcp.loading') }}</p>
-          <p v-else-if="grants.length === 0" class="rounded-xl border border-dashed border-gray-200 px-4 py-10 text-center text-sm text-gray-500 dark:border-dark-700 dark:text-gray-400">{{ t('mcp.empty') }}</p>
-          <ul v-else class="divide-y divide-gray-100 dark:divide-dark-700">
-            <li v-for="grant in grants" :key="grant.id" class="flex items-start justify-between gap-4 py-5 first:pt-0 last:pb-0" :data-grant-id="grant.id">
+          <p v-else-if="grants.length === 0" class="px-4 py-10 text-center text-sm text-gray-500 dark:text-gray-400">{{ t('mcp.empty') }}</p>
+          <ul v-else class="grant-list">
+            <li v-for="grant in grants" :key="grant.id" class="grant-item" :data-grant-id="grant.id">
+              <span class="grant-icon"><Icon name="mcp" size="lg" /></span>
               <div class="min-w-0 space-y-2">
                 <div class="flex flex-wrap items-center gap-2">
                   <span class="break-all font-medium text-gray-900 dark:text-white">{{ grant.client_name }}</span>
-                  <span class="rounded-md bg-gray-100 px-2 py-0.5 text-xs text-gray-600 dark:bg-dark-700 dark:text-gray-300">{{ grant.creative ? t('mcp.mediaTitle') : grant.scope === 'admin' ? t('mcp.adminScope') : t('mcp.userScope') }}</span>
-                  <span class="rounded-md bg-primary-50 px-2 py-0.5 text-xs text-primary-700 dark:bg-primary-900/20 dark:text-primary-300">{{ grant.creative ? t('mcp.mediaAccess') : grant.read_only ? t('mcp.readOnly') : t('mcp.readWrite') }}</span>
-                  <span class="text-xs" :class="isActive(grant) ? 'text-emerald-600 dark:text-emerald-400' : 'text-gray-500 dark:text-gray-400'">{{ grantStatus(grant) }}</span>
+                  <span class="grant-scope">{{ grant.creative ? t('mcp.mediaTitle') : grant.scope === 'admin' ? t('mcp.adminScope') : t('mcp.userScope') }}</span>
+                  <span class="grant-scope">{{ grant.creative ? t('mcp.mediaAccess') : grant.read_only ? t('mcp.readOnly') : t('mcp.readWrite') }}</span>
+                  <span class="mcp-status" :class="{ 'is-active': isActive(grant) }">{{ grantStatus(grant) }}</span>
                 </div>
                 <p class="truncate font-mono text-xs text-gray-500 dark:text-gray-400" :title="grant.client_id">{{ grant.client_id }}</p>
                 <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
@@ -102,12 +102,15 @@
     </div>
 
     <BaseDialog :show="!!revokeTarget" :title="t('mcp.revokeTitle')" width="narrow" :close-on-escape="!revoking" :show-close-button="!revoking" @close="closeRevoke">
-      <p class="text-sm text-gray-600 dark:text-gray-300">{{ t('mcp.revokeConfirm', { name: revokeTarget?.client_name || '' }) }}</p>
+      <div class="key-dialog key-confirm">
+        <span class="key-confirm-symbol"><Icon name="shield" size="md" /></span>
+        <p class="key-confirm-message">{{ t('mcp.revokeConfirm', { name: revokeTarget?.client_name || '' }) }}</p>
+      </div>
       <p v-if="revokeError" role="alert" class="mt-3 text-sm text-red-600 dark:text-red-400">{{ revokeError }}</p>
       <template #footer>
-        <div class="flex justify-end gap-3">
-          <button type="button" class="btn btn-secondary" :disabled="revoking" @click="closeRevoke">{{ t('common.cancel') }}</button>
-          <button data-testid="confirm-revoke" type="button" class="btn btn-danger" :disabled="revoking || loading" @click="revokeGrant">{{ revoking ? t('common.processing') : t('mcp.revoke') }}</button>
+        <div class="key-dialog-actions">
+          <button type="button" class="key-dialog-button key-dialog-cancel" :disabled="revoking" @click="closeRevoke">{{ t('common.cancel') }}</button>
+          <button data-testid="confirm-revoke" type="button" class="key-dialog-button key-dialog-danger" :disabled="revoking || loading" @click="revokeGrant">{{ revoking ? t('common.processing') : t('mcp.revoke') }}</button>
         </div>
       </template>
     </BaseDialog>
@@ -117,10 +120,10 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { mcpAPI, type MCPGrant } from '@/api/mcp'
+import { mcpAPI, type CreativeSettings, type MCPGrant } from '@/api/mcp'
 import CreativeMCPConnect from '@/components/user/CreativeMCPConnect.vue'
 import CreativePreferences from '@/components/user/CreativePreferences.vue'
-import CreativeUpload from '@/components/user/CreativeUpload.vue'
+import '@/styles/key-dialog.css'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import { Icon } from '@/components/icons'
 import StudioLayout from '@/components/user/dashboard/studio/DashboardStudioLayout.vue'
@@ -141,16 +144,16 @@ const tabs = [
 ] as const
 type Tab = typeof tabs[number]['id']
 const query = new URLSearchParams(window.location.search)
-const uploadId = standalone ? null : query.get('upload')
-const demo = standalone || (!uploadId && isMcpMenuPreview(appStore.cachedPublicSettings?.mcp_enabled))
-const tab = ref<Tab>(uploadId ? 'connect' : tabs.find(t=>t.id===query.get('tab'))?.id ?? (demo?'preferences':'connect'))
-const openedPrefs = ref(tab.value==='preferences')
+const demo = standalone || isMcpMenuPreview(appStore.cachedPublicSettings?.mcp_enabled)
+const tab = ref<Tab>(tabs.find(t=>t.id===query.get('tab'))?.id ?? (demo?'preferences':'connect'))
+const settings = ref<CreativeSettings>()
+const openedPrefs = ref(tab.value === 'preferences' || tab.value === 'connect')
 const historyLoading = ref(false)
 const historyError = ref('')
 const records = ref<Awaited<ReturnType<typeof mcpAPI.getCreativeHistory>>>([])
 function switchTab(next: Tab) {
   tab.value = next
-  if (next==='preferences') openedPrefs.value = true
+  if (next === 'preferences' || next === 'connect') openedPrefs.value = true
   if (next==='history' && !historyLoading.value) void loadHistory()
 }
 async function loadHistory() {
@@ -260,6 +263,35 @@ onBeforeUnmount(() => { unmounted = true })
 <style scoped>
 main.tokenfree-console { --studio-muted: #69748d; }
 :global(.dark main.tokenfree-console) { --studio-muted: #a0abc4; }
+.mcp-center { font-size: 14px; }
+.mcp-center :deep(.btn) { border-radius: 10px; font-size: 13px; font-weight: 500; box-shadow: none; }
+.mcp-center :deep(.btn-secondary) { color: var(--studio-ink, inherit); border: 1px solid var(--tf-console-line); background: var(--tf-console-surface); }
+.mcp-center :deep(.btn-secondary:hover) { color: var(--tf-console-active-ink); background: var(--tf-console-hover); }
+.mcp-center :deep(.input) { border: 1px solid var(--tf-console-line); border-radius: 10px; background: var(--tf-console-surface); color: inherit; box-shadow: none; }
+.mcp-center :deep(.input:focus) { border-color: var(--tf-console-active-ink); }
+.mcp-list { border-radius: 16px; background: var(--tf-console-surface); box-shadow: var(--tf-console-card-shadow); overflow: hidden; overflow-wrap: anywhere; }
+.mcp-status { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--studio-muted); }
+.mcp-status::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.mcp-status.is-active { color: #119773; }
+.mcp-status.is-failed { color: #e5484d; }
+.grant-item { display: grid; grid-template-columns: auto 1fr auto; gap: 16px; padding: 20px; align-items: start; }
+.grant-item + .grant-item, .history-row + .history-row { border-top: 1px solid var(--tf-console-line); }
+.grant-icon, .grant-scope { display: inline-grid; place-items: center; background: var(--tf-console-active-bg); color: var(--tf-console-active-ink); }
+.grant-icon { width: 42px; height: 42px; border-radius: 13px; }
+.grant-scope { border-radius: 6px; padding: 3px 7px; font-size: 12px; }
+.history-section th { font-weight: 500; color: var(--studio-muted); }
+.history-section :is(td,th) { padding: 15px 16px; font-size: 13px; }
+@media (max-width: 767px) {
+  .grant-item { grid-template-columns: minmax(0,1fr) auto; gap: 4px; padding: 16px 10px 16px 16px; }
+  .grant-icon, .history-section thead { display: none; }
+  .history-section table, .history-section tbody { display: block; }
+  .history-row { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 10px 16px; padding: 16px; }
+  .history-section td { padding: 0; }
+  .history-section td:nth-child(4) { grid-area: 1 / 2; }
+  .history-section td[data-label]::before { content: attr(data-label); color: var(--studio-muted); margin-right: 8px; }
+  .history-section td:nth-child(5) { grid-area: 2 / 2; }
+  .history-section td:nth-child(n+4) { text-align: right; }
+}
 .mcp-tabs {
   display: flex;
   gap: 4px;

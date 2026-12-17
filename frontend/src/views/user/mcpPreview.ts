@@ -38,8 +38,11 @@ export function previewSettings() {
     const video = id >= 5
     return { id, name, rate, type: video ? 'video' : 'image', capabilities: (video ? ['video','animate'] : ['image','edit']).flatMap(kind => (video ? ['480p','720p','1080p'] : ['1K','2K','4K']).map(spec => ({ kind, spec, model }))) }
   })
+  for (const group of options.filter(o => [1, 2, 4].includes(o.id))) {
+    group.capabilities.push(...group.capabilities.map(c => ({ ...c, model: 'gpt-image-2.5-flare' })))
+  }
   const preferences: CreativePreferences = { version: 0, custom: true, fallback: false, entries: [
-    {type:'image',id:1,alias:'日常画图',description:'随手画、日常配图',default:true,models:[]},
+    {type:'image',id:1,alias:'日常画图',preferred_model:'gpt-image-2',description:'随手画、日常配图',default:true,models:[]},
     {type:'image',id:2,alias:'精品画图',description:'商业海报、电商主图',default:false,models:[]},
     {type:'image',id:3,alias:'香蕉',description:'参考图编辑',default:false,models:[]},
     {type:'video',id:5,alias:'日常视频',description:'动态短片',default:true,models:[]},
@@ -55,7 +58,8 @@ export function previewSettings() {
     video: { enabled: true, model: 'grok-imagine-video', spec: '720p', count: 0, duration: 5, ratio: '16:9', failover: true, candidates: [candidate(5), candidate(6)] },
     animate: { enabled: true, model: 'grok-imagine-video', spec: '1080p', count: 0, duration: 8, ratio: '9:16', failover: true, candidates: [candidate(7)] }
   }
-  return { options, preferences, defaults, supports_group_backups: true }
+  return { options, preferences, defaults, supports_group_backups: true, supports_preferred_model: true,
+    platform_models: { image: ['gpt-image-2', 'gpt-image-2.5-flare'], video: ['grok-imagine-video'] } }
 }
 const sample = previewSettings()
 export const previewHistory = sample.preferences.entries.map((f, i) => {

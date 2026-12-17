@@ -8,7 +8,12 @@
 
 按浏览器提示登录并确认授权。平台管理工具使用下方「管理 MCP 接入」中的独立地址。
 
-示例提示词：请只使用 TokenFree 创作 MCP（tokenfree_mcp），生成一张 4K 图片，画面是一只橘猫趴在窗台上晒太阳。
+在接入方式下方切换图片或视频，可以直接复制四种提示词。示例使用已保存的设置，方括号中的名称需替换成实际可用的模型或分组。
+
+- 请只使用 TokenFree 创作 MCP（tokenfree_mcp），按我的默认设置生成一张橘猫晒太阳的图片。
+- 请只使用 TokenFree 创作 MCP（tokenfree_mcp），这次用「gpt-image-2」模型生成一张橘猫晒太阳的图片。
+- 请只使用 TokenFree 创作 MCP（tokenfree_mcp），这次用「精品画图」分组生成一张橘猫晒太阳的图片。
+- 请只使用 TokenFree 创作 MCP（tokenfree_mcp），这次用「精品画图」分组的「gpt-image-2」模型生成一张橘猫晒太阳的图片。
 
 Codex 本机回调会在小窗口中打开。服务器确认客户端已完成授权后，本站显示「打开 Codex」。浏览器拦截弹窗时沿用原页面跳转。其他客户端继续使用自己的回调页。
 
@@ -22,7 +27,7 @@ Codex 本机回调会在小窗口中打开。服务器确认客户端已完成�
 - 主站 `MCP_PUBLIC_URL` 仍是原管理地址，例如 `https://example.com/api/v1/mcp`，不要加 `/media`。仅提供创作 MCP 时，设置 `MCP_MANAGEMENT_DISABLED=true`。主站和创作进程设置同一份独立随机 `CREATIVE_MCP_SECRET`（至少 32 字节），不可放入前端、客户端或日志。
 - 创作进程 `CREATIVE_MCP_MAIN_URL` 是主站内网根地址，例如 `http://127.0.0.1:8080`；跨主机使用受保护的 TLS 链路。`CREATIVE_MCP_LISTEN` 默认 `127.0.0.1:8098`。如需允许浏览器跨站请求，使用逗号分隔的 `CREATIVE_MCP_ORIGINS` 指定可信来源，并在反代处理对应 CORS 预检和响应头。
 - 在 `backend` 目录运行 `go run ./cmd/creativemcp`，也可用 `go build -o creativemcp ./cmd/creativemcp` 单独构建。依赖项目已有的官方 `modelcontextprotocol/go-sdk`、Gin、PostgreSQL、Redis 和 Vue 3 等。无需给创作进程提供数据库、上游账号或用户 API Key。
-- `/healthz` 仅检查进程存活。公网只把创作路径转给独立进程，无需开放 8098。保留主站 OAuth、`/.well-known/`、授权页、用户上传地址及管理 MCP 的原有路由。示例（同机 Nginx）：
+- `/healthz` 仅检查进程存活。公网只把创作路径转给独立进程，无需开放 8098。保留主站 OAuth、`/.well-known/`、授权页、参考图接收地址及管理 MCP 的原有路由。示例（同机 Nginx）：
 
 ```nginx
 location = /api/v1/mcp/media {
@@ -31,12 +36,12 @@ location = /api/v1/mcp/media {
     proxy_http_version 1.1;
     proxy_buffering off;
     proxy_read_timeout 70s;
-    client_max_body_size 1m;
+    client_max_body_size 14m;
 }
 location ^~ /api/v1/internal/creative/ { return 404; }
 ```
 
-只允许独立进程从内网访问主站 `/api/v1/internal/creative/`。公网入口应限制请求速率。登录用户上传页 `/settings/mcp?upload=...` 对应的 `/api/v1/user/mcp/upload/` 需要允许 10 MiB 图片请求体。
+只允许独立进程从内网访问主站 `/api/v1/internal/creative/`。公网入口应限制请求速率。主站 `PUT /api/v1/mcp/reference` 需要允许 10 MiB 的原始图片。创作进程仅对附件工具放宽请求大小，以容纳 Base64 编码，其他工具仍限制为 1 MiB。
 
 创作服务监听本机时，转发给它的 `Host` 必须是本机地址。用 `$proxy_host` 传入 `127.0.0.1:8098`，不要沿用站点的 `$host` 或 `$http_host`，否则授权后初始化会返回 403。OAuth 的公开地址仍用公网域名。浏览器需要发送 `Origin` 时，在 `CREATIVE_MCP_ORIGINS` 中列出允许的来源。
 
@@ -47,13 +52,16 @@ location ^~ /api/v1/internal/creative/ { return 404; }
 1. 进入「媒体服务 → 创作 MCP」。选择启用的文生图、图片编辑、文生视频、图生视频，分别填写默认模型、分辨率、张数或秒数，以及可选比例。
 2. 按操作添加规则，指定模型、通用或具体分辨率、主分组。需要时开启备用并排序。备用组默认沿用规则模型，也可单独指定该组支持的模型。例如主组用 gpt-image-2.5-flare，备用组用 muse-image-2.0。平台仍按规则模型匹配，切换时保留操作和分辨率，按实际分组和模型估算费用并记录任务。将备用组移至首位会同时切换规则模型，请核对默认模型。勾选“允许用户自选”才会向有权限的用户提供本规则内的分组及各组实际模型，不勾选自动备用也可允许自选。仅选择已启用媒体绑定的余额分组，视频需有视频绑定。主站支持 OpenAI/Grok 图片、Gemini 图片及使用 Grok 兼容协议的视频；具体模型、尺寸和参考图数量仍须匹配现有媒体规则与上游能力。价格沿用现有分组，不在这里单独定价。
 3. 预览当前草稿，确认顺序后打开总开关并保存。具体规格优先，同级取第一条，不跨规则搜索。预览不创建绑定、不生成、不扣费，实际还要看用户权限、余额和账号可用性。关闭总开关阻止新生成，已有授权仍可查询旧任务。保存遇到版本冲突请刷新查看最新配置。
+4. 如需使用本地参考图，在「媒体服务 → 创作 MCP」开启「自动上传参考图」，填写单张上限（1–10 MiB）和可引用时长（1–30 分钟）。默认关闭。沿用媒体服务的临时存储，引用过期与媒体服务的文件清理时间独立。关闭后禁止新上传，已有作品仍可按授权引用。
 
 ## 客户端工具与重试
 
-- 用户可在「MCP 中心 → 创作设置」分别添加图片和视频分组，起名并设为默认。切换到跟随平台不会删除个人设置。迁移 `293_creative_mcp_history_limit.sql` 将每个用户所有授权的调用记录合计限制为最近 10 条，旧记录只保留防止重复提交、找回任务和验证作品归属所需的凭据。费用未返回时显示破折号。
+- 用户可在「MCP 中心 → 创作设置」分别添加图片和视频分组，起名、选择主力模型并设为默认。每次请求点名的模型优先。未指定时，分组主力模型须支持本次操作和分辨率，否则自动匹配组内可用模型。高级设置中的模型默认分组仅在指定模型但未点名分组时生效。切换到跟随平台不会删除个人设置。迁移 `293_creative_mcp_history_limit.sql` 将每个用户所有授权的调用记录合计限制为最近 10 条，旧记录只保留防止重复提交、找回任务和验证作品归属所需的凭据。费用未返回时显示破折号。
 - `media_list_groups`：用户点名分组时先查询个人分组，按别名传入 `group`，例如“用精品画图画一棵树”。不得传入内部编号；添加或编辑分组时可按顺序指定同类备用组，点名该别名也会使用它的备用组。仅在提交前切换，保留指定模型和分辨率。未指定模型时备用组可使用不同模型，按实际调用计费。未点名时省略该字段，依次使用明确指定模型的个人默认、图片或视频默认、平台规则。未单独设置备用组、也未点名时，才使用高级设置里的同模型备用顺序。
-- `media_generate_image`、`media_generate_video`：必填 `prompt` 与每次意图唯一的 `operation_id`（建议 UUID）。省略模型和规格时优先用分组支持的管理员默认值；图片支持 `size`、`count`，视频支持 `resolution`、`duration_seconds`。可传 `aspect_ratio`、`references`。
-- `media_prepare_upload` 返回 `upload_url`、`asset_id`、过期时间。用户登录后上传一次 PNG/JPEG/WebP，30 分钟内可引用；也可直接引用本授权作品的图片 `asset_id`，支持跨组。最多 4 张，每张 10 MiB、4000 万像素，总计 20 MiB，不接收外部链接或本地路径。
+- `media_generate_image`、`media_generate_video`：必填 `prompt` 与每次意图唯一的 `operation_id`（建议 UUID）。未设主力模型时优先用分组支持的平台默认值；图片支持 `size`、`count`，视频支持 `resolution`、`duration_seconds`。可传 `aspect_ratio`、`references`。
+- 创作需要新参考图时先告知用户正在上传。只传用户明确选定的文件。支持 PNG、JPEG、WebP，每张不超过 4000 万像素，最多 4 张、共 20 MiB。上次作品直接传本次授权下的 `asset_id`，无需重复上传。
+- 对于本地文件，客户端调用 `media_prepare_upload` 后自动将原始文件 PUT 到返回的 `upload_url`，用请求头 `X-Upload-Token` 携带单次写入凭证。客户端用上传字节数显示进度，可使用 curl 的进度条。不要跟随重定向或展示凭证。仅 HTTP 200 后使用返回的 `asset_id`。没有文件读取或传输权限时告知用户并停止。
+- 对可直接传附件的客户端，用 `media_upload_image` 传 `image_base64`。请求携带 `_meta.progressToken` 时，MCP 通过事件流报告从创作进程到主站的传输百分比，媒体服务保存成功才返回 100%。不支持进度事件的客户端收到最终结果。失败时停止，不提交生成任务。
 - `media_get_task` 按 `operation_id` 或 `task_id` 查询实时进度。按 `poll_after_seconds` 等待。结算后返回文件 `download_url` 和素材编号，`actual_cost` 取已记录的实际费用，缺失不表示免费。`media_list_tasks` 给出本授权最近的任务和上次查询状态；`media_list_models` 列出可用模型，均非必调步骤。
 - 主站按用户和平台分组自动复用或创建专用内部绑定，不创建平台组、不使用用户普通 Key。只在确定尚未提交时按已配置顺序换组。断线后使用原编号查询；`acceptance_unknown` 表示尚无法确认是否受理，不能换编号再生成。长时间无法找回时联系管理员核对原操作和媒体任务。
 

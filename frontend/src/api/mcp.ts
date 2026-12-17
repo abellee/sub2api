@@ -15,7 +15,9 @@ export interface CreativePlatformDefault extends CreativeDefault {
   candidates: { name: string; model: string }[]
 }
 export type CreativeDefaults = Partial<Record<CreativeKind, CreativePlatformDefault>>
-interface CreativeSettings {
+export interface CreativeSettings {
+  platform_models?: Partial<Record<'image' | 'video', string[]>>
+  supports_preferred_model?: boolean
   preferences: CreativePreferences
   options: CreativeOption[]
   defaults?: CreativeDefaults
@@ -23,7 +25,7 @@ interface CreativeSettings {
 }
 
 export interface CreativeOption { id: number; type: 'image'|'video'; name: string; rate: number; capabilities: { kind: string; model: string; spec: string; base_price?: number }[] }
-export interface CreativeFavorite { type: 'image'|'video'; id: number; alias: string; description: string; default: boolean; models: string[]; backup_ids?: number[] }
+export interface CreativeFavorite { type: 'image'|'video'; id: number; alias: string; description: string; default: boolean; models: string[]; preferred_model?: string; backup_ids?: number[] }
 export interface CreativePreferences { version: number; custom: boolean; fallback: boolean; entries: CreativeFavorite[] }
 
 export type MCPAccessScope = 'user' | 'admin'
