@@ -1102,7 +1102,7 @@ func (s *GeminiMessagesCompatService) forwardWithGameplayObservation(ctx context
 
 	clientDisconnect = clientDisconnect || billingDrain.disconnected()
 	// 图片生成计费
-	imageInputSize := s.extractImageInputSize(body)
+	imageInputSize := GeminiImageSize(body)
 	imageSize := normalizeOpenAIImageSizeTier(imageInputSize)
 	imageCount := resolveGeminiImageCount(c, originalModel, mappedModel)
 	// 客户端在收到结束分片前断开时只计已送达的图片：Claude 兼容流不向客户端转发图片。
@@ -1171,9 +1171,14 @@ func (s *GeminiMessagesCompatService) forwardNativeWithGameplayObservation(ctx c
 	// `thoughtSignature` to avoid frequent INVALID_ARGUMENT 400s.
 	body = ensureGeminiFunctionCallThoughtSignatures(body)
 
+	imageInputSize := GeminiImageSize(body)
 	mappedModel := originalModel
 	if account.Type == AccountTypeAPIKey || account.Type == AccountTypeServiceAccount {
-		mappedModel = account.GetMappedModel(originalModel)
+		if action == "countTokens" {
+			mappedModel = account.GetMappedModel(originalModel)
+		} else {
+			mappedModel = account.GetMappedImageModel(originalModel, imageInputSize)
+		}
 	}
 	if action != "countTokens" && geminiImageGenerationDenied(c, body, originalModel, mappedModel) {
 		return nil, s.writeGoogleError(c, http.StatusBadRequest, ImageGenerationPermissionMessage())
@@ -1679,7 +1684,6 @@ func (s *GeminiMessagesCompatService) forwardNativeWithGameplayObservation(ctx c
 	clientDisconnect = clientDisconnect || billingDrain.disconnected()
 
 	// 图片生成计费
-	imageInputSize := s.extractImageInputSize(body)
 	imageSize := normalizeOpenAIImageSizeTier(imageInputSize)
 	imageCount := resolveGeminiImageCount(c, originalModel, mappedModel)
 	// 客户端在收到结束分片前断开时只计已送达的图片。
@@ -4757,21 +4761,10 @@ func convertClaudeGenerationConfig(req map[string]any) map[string]any {
 	return out
 }
 
-func (s *GeminiMessagesCompatService) extractImageInputSize(body []byte) string {
-	var req struct {
-		GenerationConfig *struct {
-			ImageConfig *struct {
-				ImageSize string `json:"imageSize"`
-			} `json:"imageConfig"`
-		} `json:"generationConfig"`
+func GeminiImageSize(body []byte) string {
+	size := gjson.GetBytes(body, "generationConfig.imageConfig.imageSize").String()
+	if size == "" {
+		size = gjson.GetBytes(body, "generation_config.image_config.image_size").String()
 	}
-	if err := json.Unmarshal(body, &req); err != nil {
-		return ""
-	}
-
-	if req.GenerationConfig != nil && req.GenerationConfig.ImageConfig != nil {
-		return strings.TrimSpace(req.GenerationConfig.ImageConfig.ImageSize)
-	}
-
-	return ""
+	return strings.TrimSpace(size)
 }

@@ -55,7 +55,7 @@ func TestMediaGrokVideoLifecycle(t *testing.T) {
 	if err = bindings.Put(mediahub.Binding{GroupID: 3, SchemaID: "image-rule", VideoSchemaID: "video-rule", Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
-	relay := &MediaHubRelayHandler{bindings: bindings, cfg: MediaHubConfig{MediadBaseURL: media.URL, RelaySecret: "test", ForwardTimeout: time.Second}, client: media.Client(), upstreamResolver: func(_ int64, model string) (string, string, string) { return "https://example.com", "test", model }}
+	relay := &MediaHubRelayHandler{bindings: bindings, cfg: MediaHubConfig{MediadBaseURL: media.URL, RelaySecret: "test", ForwardTimeout: time.Second}, client: media.Client(), accountResolver: mediaTestResolver("https://example.com", "test")}
 	controller := &MediaHubController{bindings: bindings, relay: relay}
 	router := gin.New()
 	router.Use(func(c *gin.Context) {

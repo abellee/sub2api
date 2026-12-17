@@ -33,7 +33,13 @@ func TestMediaStandardEndpoints(t *testing.T) {
 				if r.Method == "POST" {
 					want := "gpt-image-2.6"
 					if strings.HasPrefix(protocol, "gemini") {
-						want = "gemini-3-pro-image"
+						want = "gemini-nano-banana-3-4k"
+						if protocol == "gemini_async" {
+							want = "gemini-nano-banana-3-8k"
+						}
+						if r.Header.Get(mediahub.HeaderRequestedModel) != "gemini-nano-banana-3" {
+							t.Error("billing model changed")
+						}
 					}
 					if protocol == "grok_image" {
 						want = "grok-imagine-image-quality"
@@ -70,7 +76,10 @@ func TestMediaStandardEndpoints(t *testing.T) {
 			if err = bindings.Put(mediahub.Binding{GroupID: 3, SchemaID: "test", Enabled: true}); err != nil {
 				t.Fatal(err)
 			}
-			relay := &MediaHubRelayHandler{bindings: bindings, cfg: MediaHubConfig{MediadBaseURL: media.URL, RelaySecret: "test", ForwardTimeout: 2 * time.Second}, client: media.Client(), upstreamResolver: func(_ int64, model string) (string, string, string) { return "https://upstream.example", "test", model }}
+			relay := &MediaHubRelayHandler{bindings: bindings, cfg: MediaHubConfig{MediadBaseURL: media.URL, RelaySecret: "test", ForwardTimeout: 2 * time.Second}, client: media.Client(), accountResolver: mediaTestResolver("https://upstream.example", "test")}
+			if strings.HasPrefix(protocol, "gemini") {
+				relay.accountResolver = geminiSizeResolver(t)
+			}
 			controller := &MediaHubController{bindings: bindings, relay: relay}
 			router := gin.New()
 			router.Use(func(c *gin.Context) {
@@ -88,11 +97,12 @@ func TestMediaStandardEndpoints(t *testing.T) {
 			router.POST("/v1beta/models/*modelAction", func(c *gin.Context) { controller.TryStandardGemini(c) })
 			path, body := "/v1/images/generations", `{"model":"gpt-image-2.6","prompt":"test","response_format":"url"}`
 			if strings.HasPrefix(protocol, "gemini") {
-				path = "/v1beta/models/gemini-3-pro-image:generateContent"
-				body = `{"contents":[{"parts":[{"text":"test"}]}]}`
+				path = "/v1beta/models/gemini-nano-banana-3:generateContent"
+				body = `{"contents":[{"parts":[{"text":"test"}]}],"generationConfig":{"imageConfig":{"imageSize":"4K"}}}`
 			}
 			if protocol == "gemini_async" {
 				path += "?async=true"
+				body = strings.Replace(body, "4K", "8K", 1)
 			}
 			if protocol == "openai_async" {
 				path += "/async"

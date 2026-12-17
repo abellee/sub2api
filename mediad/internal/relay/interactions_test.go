@@ -38,6 +38,9 @@ func TestGeminiInteractionsMediaLifecycle(t *testing.T) {
 					t.Error("incorrect upstream endpoint", r.URL.Path)
 				}
 				raw, _ := io.ReadAll(r.Body)
+				if !strings.Contains(string(raw), `"model":"gemini-nano-banana-3-2k"`) {
+					t.Error("missing upstream size variant")
+				}
 				if !strings.Contains(string(raw), `"future_field":9007199254740993`) || !strings.Contains(string(raw), `"background":"transparent"`) || !strings.Contains(string(raw), `"previous_interaction_id":"int_previous"`) {
 					t.Error("request parameters changed", string(raw))
 				}
@@ -97,7 +100,7 @@ func TestGeminiInteractionsMediaLifecycle(t *testing.T) {
 			handler.Register(mux)
 			body := []byte(fmt.Sprintf(`{"model":"gemini-nano-banana-3","input":"two red circles","response_format":{"type":"image","image_size":"2K","background":"transparent"},"stream":%t,"background":%t,"previous_interaction_id":"int_previous","future_field":9007199254740993}`, mode == "stream", mode == "background"))
 			w := httptest.NewRecorder()
-			mux.ServeHTTP(w, signedRequest(t, "POST", "/relay/existing-gemini", body, map[string]string{HeaderProtocol: "gemini_interactions", HeaderUpstreamURL: upstream.URL, HeaderCredential: "supplier-key", HeaderModel: "gemini-nano-banana-3", "Content-Type": "application/json"}))
+			mux.ServeHTTP(w, signedRequest(t, "POST", "/relay/existing-gemini", body, map[string]string{HeaderProtocol: "gemini_interactions", HeaderUpstreamURL: upstream.URL, HeaderCredential: "supplier-key", HeaderModel: "gemini-nano-banana-3-2k", HeaderRequestedModel: "gemini-nano-banana-3", "Content-Type": "application/json"}))
 			if w.Code != 202 {
 				t.Fatal(w.Code, w.Body.String())
 			}
@@ -106,6 +109,9 @@ func TestGeminiInteractionsMediaLifecycle(t *testing.T) {
 			id := accepted["task_id"].(string)
 			select {
 			case cb := <-callbacks:
+				if cb["model"] != "gemini-nano-banana-3" {
+					t.Fatal("billing model changed", cb["model"])
+				}
 				if cb["parameters"].(map[string]any)["size"] != "2K" {
 					t.Fatal("wrong billing size", cb["parameters"])
 				}

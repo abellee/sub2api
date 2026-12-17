@@ -336,7 +336,7 @@ func (s *GeminiMessagesCompatService) forwardClaudeBodyAsOpenAI(
 	clientDisconnect = clientDisconnect || billingDrain.disconnected()
 
 	imageCount := 0
-	imageInputSize := s.extractImageInputSize(claudeBody)
+	imageInputSize := GeminiImageSize(claudeBody)
 	imageSize := normalizeOpenAIImageSizeTier(imageInputSize)
 	if isImageGenerationModel(originalModel) {
 		imageCount = 1

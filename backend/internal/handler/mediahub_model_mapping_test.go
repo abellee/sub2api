@@ -33,14 +33,13 @@ func TestMediaRelaySendsMappedModelAndRetainsBillingModel(t *testing.T) {
 	bindings, err := mediahub.NewBindingStore(filepath.Join(t.TempDir(), "bindings.json"))
 	require.NoError(t, err)
 	require.NoError(t, bindings.Put(mediahub.Binding{GroupID: 177, SchemaID: "video", Enabled: true}))
-	account := &service.Account{Credentials: map[string]any{"model_mapping": map[string]any{requested: mapped}}}
+	account := mediaTestAccount("https://upstream.example", "fixture")
+	account.Credentials["model_mapping"] = map[string]any{requested: mapped}
 	relay := &MediaHubRelayHandler{
-		bindings: bindings,
-		cfg:      MediaHubConfig{MediadBaseURL: media.URL, ForwardTimeout: time.Second},
-		client:   media.Client(),
-		upstreamResolver: func(_ int64, model string) (string, string, string) {
-			return "https://upstream.example", "fixture", account.GetMappedModel(model)
-		},
+		bindings:        bindings,
+		cfg:             MediaHubConfig{MediadBaseURL: media.URL, ForwardTimeout: time.Second},
+		client:          media.Client(),
+		accountResolver: func(int64, string) *service.Account { return account },
 	}
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
@@ -51,4 +50,26 @@ func TestMediaRelaySendsMappedModelAndRetainsBillingModel(t *testing.T) {
 	c.Request.Header.Set("Content-Type", "application/json")
 	relay.Relay(c)
 	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+}
+
+func mediaTestAccount(baseURL, key string) *service.Account {
+	return &service.Account{Type: service.AccountTypeAPIKey, Credentials: map[string]any{"base_url": baseURL, "api_key": key}}
+}
+
+func mediaTestResolver(baseURL, key string) func(int64, string) *service.Account {
+	return func(int64, string) *service.Account { return mediaTestAccount(baseURL, key) }
+}
+
+func geminiSizeResolver(t *testing.T) func(int64, string) *service.Account {
+	t.Helper()
+	const base = "gemini-nano-banana-3"
+	account := mediaTestAccount("https://upstream.example", "supplier-key")
+	account.Platform = service.PlatformGemini
+	account.Credentials["model_mapping"] = map[string]any{
+		base: base, base + "-2k": base + "-2k", base + "-4k": base + "-4k", base + "-8k": base + "-8k",
+	}
+	return func(_ int64, model string) *service.Account {
+		require.Equal(t, base, model)
+		return account
+	}
 }

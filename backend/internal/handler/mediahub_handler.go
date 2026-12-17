@@ -78,9 +78,8 @@ type MediaHubRelayHandler struct {
 	settle   *mediahub.SettleServer
 	links    *mediahub.ResultLinkStore
 	client   *http.Client
-	// upstreamResolver 返回上游地址、凭证和账号映射后的模型名;
-	// 生产实现走调度器(见 resolveUpstream),测试可注入。
-	upstreamResolver func(groupID int64, model string) (string, string, string)
+	// Select by the requested model before resolving the upstream variant.
+	accountResolver func(groupID int64, model string) *service.Account
 	// billingSink 是结算落点;生产为 mediaHubBillingSink,测试可替换。
 	billingSink mediahub.SettlementSink
 }
@@ -142,7 +141,7 @@ func newMediaHubRelay(oai *OpenAIGatewayHandler, cfg MediaHubConfig) (*MediaHubR
 		bindings: bindings,
 		client:   &http.Client{Timeout: 0}, // 超时由请求 context 控制
 	}
-	h.upstreamResolver = h.resolveUpstream
+	h.accountResolver = h.resolveAccount
 	h.billingSink = &mediaHubBillingSink{h: h}
 	h.settle = mediahub.NewSettleServer(
 		func() string { return cfg.CallbackSecret },
@@ -269,13 +268,16 @@ func (h *MediaHubRelayHandler) Relay(c *gin.Context) {
 		model = "grok-imagine-video"
 	}
 
+	protocol := strings.TrimSuffix(c.GetString(mediaProtocolKey), "_async")
+	imageSize := mediaImageSize(protocol, metadata)
+
 	// 冻结:媒体生成为完成后计费,按绑定声明的估算口径在途预留,
 	// 防止并发击穿与弃单白嫖(查询/轮询不冻结,不拦截用户取回已付费结果)。
 	// h.oai 为 nil 仅出现在测试夹具(生产由 NewMediaHubRelay 强制非 nil)。
 	if h.oai != nil {
 		subscription, _ := middleware2.GetSubscriptionFromContext(c)
 		inflightDone, inflightErr := reserveInflightBalance(c, h.oai.billingCacheService, h.oai.gatewayService,
-			apiKey, subscription, inflightEstimate(binding, model, metadata))
+			apiKey, subscription, mediaInflightEstimate(binding, model, metadata, imageSize))
 		if inflightErr != nil {
 			status, code, message, _ := billingErrorDetails(inflightErr)
 			c.JSON(status, gin.H{"error": gin.H{"type": code, "message": message}})
@@ -284,9 +286,8 @@ func (h *MediaHubRelayHandler) Relay(c *gin.Context) {
 		defer inflightDone()
 	}
 
-	// 账号信息:mediahub 绑定分组,该分组下的 OpenAI 平台账号即 mediad 账号
-	// (Base URL 指向 mediad / 或由绑定配置直接指定上游)。
-	upstreamURL, credential, upstreamModel := h.upstreamResolver(gid, model)
+	// 先按用户请求的模型选择账号，再匹配这个账号的分辨率档位。
+	upstreamURL, credential, upstreamModel := h.resolveUpstream(gid, model, imageSize)
 	if upstreamURL == "" || credential == "" {
 		c.JSON(http.StatusNotFound, gin.H{"error": gin.H{"type": "not_found_error", "message": "no media account configured for this group"}})
 		return
@@ -305,7 +306,7 @@ func (h *MediaHubRelayHandler) Relay(c *gin.Context) {
 		Credential:      credential,
 		ClientPath:      clientPath,
 		InboundEndpoint: c.Request.URL.EscapedPath(),
-		Protocol:        strings.TrimSuffix(c.GetString(mediaProtocolKey), "_async"),
+		Protocol:        protocol,
 		APIRevision:     c.GetHeader("Api-Revision"),
 		Body:            body,
 		ContentType:     contentType,
@@ -460,6 +461,32 @@ func (h *MediaHubRelayHandler) deletedTaskResponse(c *gin.Context, userID int64,
 // inflightEstimate 按绑定声明的口径构造冻结估算:
 // image(默认,按张)/ video(按秒,duration 取自请求体)/ token。
 func inflightEstimate(binding mediahub.Binding, model string, body []byte) service.InflightEstimateRequest {
+	return mediaInflightEstimate(binding, model, body, mediaImageSize("", body))
+}
+
+func mediaImageSize(protocol string, body []byte) string {
+	switch protocol {
+	case "gemini":
+		return service.GeminiImageSize(body)
+	case "gemini_interactions":
+		if size := gjson.GetBytes(body, "response_format.image_size").String(); size != "" {
+			return size
+		}
+		return gjson.GetBytes(body, "generation_config.image_config.image_size").String()
+	case "":
+		if size := gjson.GetBytes(body, "size").String(); size != "" {
+			return size
+		}
+		if size := service.GeminiImageSize(body); size != "" {
+			return size
+		}
+		return gjson.GetBytes(body, "response_format.image_size").String()
+	default:
+		return gjson.GetBytes(body, "size").String()
+	}
+}
+
+func mediaInflightEstimate(binding mediahub.Binding, model string, body []byte, size string) service.InflightEstimateRequest {
 	switch strings.ToLower(strings.TrimSpace(binding.EstimateKind)) {
 	case "video":
 		duration := int(math.Ceil(gjson.GetBytes(body, "duration").Float()))
@@ -479,16 +506,6 @@ func inflightEstimate(binding mediahub.Binding, model string, body []byte) servi
 		}
 		if units <= 0 {
 			units = 1
-		}
-		size := gjson.GetBytes(body, "size").String()
-		if size == "" {
-			size = gjson.GetBytes(body, "generationConfig.imageConfig.imageSize").String()
-		}
-		if size == "" {
-			size = gjson.GetBytes(body, "response_format.image_size").String()
-		}
-		if size == "" {
-			size = gjson.GetBytes(body, "generation_config.image_config.image_size").String()
 		}
 		if strings.EqualFold(size, "8K") {
 			size = "4K"
@@ -549,10 +566,7 @@ func (h *MediaHubRelayHandler) SettleCallback(c *gin.Context) {
 	h.settle.ServeHTTP(c.Writer, c.Request)
 }
 
-// resolveUpstream 解析该分组媒体请求的上游地址、凭证与模型映射。
-// v1:经调度器选中分组内账号,取其平台 Base URL 与凭证;
-// 账号指向 mediad 或直接指向上游均可(组装规则决定最终形态)。
-func (h *MediaHubRelayHandler) resolveUpstream(groupID int64, model string) (string, string, string) {
+func (h *MediaHubRelayHandler) resolveAccount(groupID int64, model string) *service.Account {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	gid := groupID
@@ -560,12 +574,20 @@ func (h *MediaHubRelayHandler) resolveUpstream(groupID int64, model string) (str
 	if err != nil || account == nil {
 		logger.L().Warn("mediahub: select account failed",
 			zap.Int64("group_id", groupID), zap.String("model", model), zap.Error(err))
+		return nil
+	}
+	return account
+}
+
+func (h *MediaHubRelayHandler) resolveUpstream(groupID int64, model, imageSize string) (string, string, string) {
+	account := h.accountResolver(groupID, model)
+	if account == nil {
 		return "", "", ""
 	}
 	if account.Platform == service.PlatformGrok {
 		return strings.TrimSuffix(strings.TrimRight(account.GetGrokMediaBaseURL(), "/"), "/v1"), account.GetCredential("api_key"), account.GetMappedModel(model)
 	}
-	return account.GetBaseURL(), account.GetCredential("api_key"), account.GetMappedModel(model)
+	return account.GetBaseURL(), account.GetCredential("api_key"), account.GetMappedImageModel(model, imageSize)
 }
 
 func (h *MediaHubRelayHandler) selectAccount(ctx context.Context, groupID *int64, model string) (*service.Account, error) {

@@ -26,6 +26,8 @@ func TestMediaGeminiInteractions_UsesMediaRelayAndPreservesParameters(t *testing
 			posts++
 			raw, _ := io.ReadAll(r.Body)
 			require.Equal(t, body, string(raw))
+			require.Equal(t, "gemini-nano-banana-3-2k", r.Header.Get(mediahub.HeaderModel))
+			require.Equal(t, "gemini-nano-banana-3", r.Header.Get(mediahub.HeaderRequestedModel))
 			require.Equal(t, "gemini_interactions", r.Header.Get("X-Media-Protocol"))
 			require.Equal(t, "2026-05-20", r.Header.Get("X-Media-Api-Revision"))
 			require.Equal(t, "2", r.Header.Get(mediahub.HeaderUserID))
@@ -43,9 +45,7 @@ func TestMediaGeminiInteractions_UsesMediaRelayAndPreservesParameters(t *testing
 	bindings, err := mediahub.NewBindingStore(filepath.Join(t.TempDir(), "bindings.json"))
 	require.NoError(t, err)
 	require.NoError(t, bindings.Put(mediahub.Binding{GroupID: 97, SchemaID: "gemini-existing", Enabled: true}))
-	relay := &MediaHubRelayHandler{bindings: bindings, cfg: MediaHubConfig{MediadBaseURL: media.URL, RelaySecret: "test", ForwardTimeout: 2 * time.Second}, client: media.Client(), upstreamResolver: func(_ int64, model string) (string, string, string) {
-		return "https://upstream.example", "supplier-key", model
-	}}
+	relay := &MediaHubRelayHandler{bindings: bindings, cfg: MediaHubConfig{MediadBaseURL: media.URL, RelaySecret: "test", ForwardTimeout: 2 * time.Second}, client: media.Client(), accountResolver: geminiSizeResolver(t)}
 	controller := &MediaHubController{bindings: bindings, relay: relay}
 	router := gin.New()
 	router.Use(func(c *gin.Context) {
