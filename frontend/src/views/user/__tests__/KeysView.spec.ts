@@ -785,6 +785,39 @@ describe('user KeysView column settings', () => {
     expect(listKeys).toHaveBeenLastCalledWith(1, 20, { sort_by: 'created_at', sort_order: 'desc' }, expect.anything())
   })
 
+  it('loads recommendation and endpoint placeholders independently of the key list', async () => {
+    let finishSettings!: (value: unknown) => void
+    let finishRates!: (value: unknown) => void
+    getPublicSettings.mockReturnValueOnce(new Promise(resolve => { finishSettings = resolve }))
+    getAvailableGroups.mockResolvedValue([{ id: 1, name: 'Example', platform: 'openai', rate_multiplier: 1 }])
+    getGroupRecommendations.mockResolvedValue([{ group_id: 1, reason: 'Recommended', rating: 5 }])
+    getUserGroupRates.mockReturnValueOnce(new Promise(resolve => { finishRates = resolve }))
+    const wrapper = await mountView()
+    const recommendations = '[data-test="recommendations-skeleton"]'
+    const endpoints = '[data-test="endpoints-skeleton"]'
+    expect(wrapper.find(recommendations).exists()).toBe(true)
+    expect(wrapper.find(endpoints).exists()).toBe(true)
+    expect(wrapper.find('button.recommended-group-mini-card').exists()).toBe(false)
+    finishSettings({ api_base_url: 'https://api.example.com' })
+    await flushPromises()
+    expect(wrapper.find(endpoints).exists()).toBe(false)
+    expect(wrapper.find('[data-test="endpoint-popover"]').exists()).toBe(true)
+    expect(wrapper.find(recommendations).exists()).toBe(true)
+    finishRates({ 1: 0.25 })
+    await flushPromises()
+    expect(wrapper.find(recommendations).exists()).toBe(false)
+    expect(wrapper.get('button.recommended-group-mini-card').text()).toContain('0.25x')
+    wrapper.unmount()
+  })
+
+  it('clears both placeholders when no recommendations or addresses are available', async () => {
+    const wrapper = await mountView()
+    expect(wrapper.find('.keys-recommendations').exists()).toBe(false)
+    expect(wrapper.find('.keys-endpoint-skeleton').exists()).toBe(false)
+    expect(wrapper.find('[data-test="endpoint-popover"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('places controls in the header and the total opposite the endpoints', async () => {
     getPublicSettings.mockResolvedValue({
       api_base_url: 'https://api.example.com/v1',

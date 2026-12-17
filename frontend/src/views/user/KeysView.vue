@@ -66,7 +66,24 @@
       </div>
     </template>
     <div class="keys-page">
-      <section v-if="recommendedGroupOptions.length" class="keys-recommendations">
+      <section
+        v-if="recommendationsLoading"
+        class="keys-recommendations"
+        data-test="recommendations-skeleton"
+        role="status"
+        :aria-label="t('common.loading')"
+      >
+        <Skeleton :width="96" :height="24" />
+        <div class="recommended-group-mini-list" aria-hidden="true">
+          <div v-for="n in 3" :key="n" class="recommended-group-mini-card pointer-events-none">
+            <Skeleton width="78%" :height="20" />
+            <Skeleton :width="38" :height="14" />
+            <Skeleton :height="16" />
+            <Skeleton :width="48" :height="14" />
+          </div>
+        </div>
+      </section>
+      <section v-else-if="recommendedGroupOptions.length" class="keys-recommendations">
         <h2 class="recommended-groups-heading">{{ t('keys.recommendedGroups') }}</h2>
         <div class="recommended-group-mini-list">
           <button
@@ -93,8 +110,19 @@
       </section>
 
       <div class="keys-endpoint-row" data-test="keys-filter-row">
+        <div
+          v-if="endpointsLoading"
+          class="keys-endpoint-skeleton"
+          data-test="endpoints-skeleton"
+          role="status"
+          :aria-label="t('common.loading')"
+        >
+          <Skeleton :width="64" :height="16" />
+          <Skeleton class="min-w-0 flex-1" :height="14" />
+          <Skeleton :width="40" :height="18" />
+        </div>
         <EndpointPopover
-          v-if="publicSettings?.api_base_url || (publicSettings?.custom_endpoints?.length ?? 0) > 0"
+          v-else-if="publicSettings?.api_base_url || (publicSettings?.custom_endpoints?.length ?? 0) > 0"
           class="keys-endpoints min-w-0"
           :api-base-url="publicSettings?.api_base_url || ''"
           :custom-endpoints="publicSettings?.custom_endpoints || []"
@@ -1371,6 +1399,7 @@ import { keysAPI, authAPI, usageAPI, userGroupsAPI } from '@/api'
 import type { GroupCategory, GroupRecommendation, GroupTag } from '@/api/groups'
 import StudioLayout from '@/components/user/dashboard/studio/DashboardStudioLayout.vue'
 import BulkEditKeysModal from '@/components/keys/BulkEditKeysModal.vue'
+import Skeleton from '@/components/common/Skeleton.vue'
 import KeyCardGrid from '@/components/keys/KeyCardGrid.vue'
 import KeyCardOverlay from '@/components/keys/KeyCardOverlay.vue'
 import KeyInflationStatusButton from '@/components/keys/KeyInflationStatusButton.vue'
@@ -1583,6 +1612,8 @@ const handleBulkUpdated = (succeededIds: number[]) => {
 const groups = ref<Group[]>([])
 const loading = ref(false)
 const loadingMore = ref(false)
+const recommendationsLoading = ref(true)
+const endpointsLoading = ref(true)
 const loadMoreError = ref(false)
 const loadMoreSentinel = ref<HTMLElement | null>(null)
 const hasMore = computed(() => pagination.value.page < pagination.value.pages)
@@ -2302,6 +2333,8 @@ const loadPublicSettings = async () => {
     publicSettings.value = await authAPI.getPublicSettings()
   } catch (error) {
     console.error('Failed to load public settings:', error)
+  } finally {
+    endpointsLoading.value = false
   }
 }
 
@@ -2706,10 +2739,10 @@ onMounted(() => {
   }
   loadSavedColumns()
   loadApiKeys()
-  loadGroups()
-  loadGroupRecommendations()
+  void Promise.all([loadGroups(), loadGroupRecommendations(), loadUserGroupRates()]).finally(() => {
+    recommendationsLoading.value = false
+  })
   loadGroupCategories()
-  loadUserGroupRates()
   void loadUsageTierProgress()
   loadPublicSettings()
   void loadInflationSummaries()
@@ -2749,11 +2782,36 @@ onUnmounted(() => {
 .keys-page{display:flex;flex-direction:column;gap:24px;min-width:0}
 .keys-summary-actions{display:flex;align-items:center;flex-shrink:0;gap:12px;margin-left:auto}.keys-bulk-actions{flex-shrink:0;gap:8px;font-size:12px}.keys-bulk-actions .studio-action:disabled{opacity:.4;cursor:default}
 .keys-endpoint-row{display:flex;align-items:center;justify-content:space-between;gap:16px;min-width:0}
+.keys-endpoint-skeleton {
+  display: flex;
+  align-items: center;
+  width: min(100%, 340px);
+  min-width: 0;
+  padding: 9px 10px;
+  gap: 12px;
+  background: var(--keys-card-surface);
+  border-radius: 8px;
+}
 .keys-endpoints :deep(.pointer-events-none){max-width:min(24rem,calc(100vw - 80px))}
 .keys-total{flex-shrink:0;font-size:12px;color:var(--studio-muted);white-space:nowrap;font-variant-numeric:tabular-nums}
 .keys-load-more{display:flex;justify-content:center;align-items:center;min-height:32px;color:var(--studio-muted);font-size:12px}.studio-retry{color:var(--tf-console-active-ink);text-decoration:underline;text-underline-offset:3px}
 @media(max-width:1400px){.keys-header-controls{flex-basis:100%}}
-@media(max-width:640px){.keys-header-controls{gap:8px;justify-content:flex-end}.keys-header-search{width:100%}.keys-header-select{flex:1;min-width:120px;width:auto}.keys-endpoint-row{align-items:flex-start;flex-wrap:wrap}.keys-summary-actions{width:auto;justify-content:flex-end}.keys-bulk-actions{width:auto;justify-content:flex-start}.keys-page{gap:18px}}
+@media (max-width: 640px) {
+  .keys-header-controls { gap: 8px; justify-content: flex-end; }
+  .keys-header-search { width: 100%; }
+  .keys-header-select { flex: 1; min-width: 0; width: auto; }
+  .keys-header-select :deep(.select-trigger) { padding-inline: 5px; }
+  .keys-page { gap: 18px; }
+  .keys-summary-actions { width: auto; justify-content: flex-end; }
+  .keys-bulk-actions { width: auto; justify-content: flex-start; }
+  .keys-endpoint-row { align-items: flex-start; flex-wrap: wrap; }
+  .keys-endpoints, .keys-endpoint-skeleton { width: 100%; }
+  .keys-endpoints :deep(.endpoint-item) { flex-wrap: wrap; width: 100%; }
+  .keys-endpoints :deep(.endpoint-address) { flex: 1 1 210px; }
+  .keys-endpoints :deep(.endpoint-divider) { display: none; }
+  .keys-endpoints :deep(.endpoint-name) { max-width: 100%; overflow-wrap: anywhere; }
+  .keys-endpoints :deep(.pointer-events-none) { max-width: 100%; }
+}
 
 .group-picker-trigger {
   @apply flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-left text-sm text-gray-900 transition-all duration-200 hover:border-gray-300 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/30 dark:border-dark-600 dark:bg-dark-800 dark:text-gray-100 dark:hover:border-dark-500;

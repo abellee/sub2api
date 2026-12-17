@@ -32,7 +32,7 @@
         </div>
       </div>
 
-      <div class="key-form-panels">
+      <div class="key-form-panels" @click.self="showMore && toggleSettings()">
         <div
           data-tour="key-form-group"
           class="group-layout"
@@ -1050,6 +1050,7 @@ const recommendationStarEmoji = (rating: number | undefined, index: number) => {
 
 <style scoped>
 .key-form {
+  container-type: size;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
@@ -1079,6 +1080,7 @@ const recommendationStarEmoji = (rating: number | undefined, index: number) => {
 .key-form-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .key-form-panels, .key-more-settings { grid-area: 2 / 1; min-height: 0; }
 .group-layout { display: grid; grid-template-columns: 148px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 18px; height: 100%; padding-bottom: 14px; }
+.group-layout[inert] { opacity: .55; }
 .group-layout[inert] .group-layout-list, .group-layout[inert] .group-layout-tabs { overflow: hidden; }
 .key-status { position: relative; padding-bottom: 12px; background: var(--key-form-surface); }
 .group-layout-tabs { display: flex; flex-direction: column; gap: 4px; min-width: 0; overflow-y: auto; padding: 2px; overscroll-behavior: contain; }
@@ -1122,10 +1124,15 @@ const recommendationStarEmoji = (rating: number | undefined, index: number) => {
 .more-settings-toggle:hover, .more-settings-toggle[aria-expanded=true] { color: var(--tf-console-active-ink); }
 .key-more-settings {
   position: relative;
+  align-self: end;
+  height: 50%;
+  height: min(50cqh, 85%);
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 2px 6px 16px 2px;
+  gap: 10px;
+  border-top: 1px solid var(--key-form-line);
+  box-shadow: 0 -12px 20px -16px rgb(20 30 72 / 25%);
+  padding: 14px 6px 14px 2px;
   overflow-y: auto;
   overscroll-behavior: contain;
   background: var(--key-form-surface);
@@ -1162,12 +1169,21 @@ const recommendationStarEmoji = (rating: number | undefined, index: number) => {
   .group-row :deep(.groupOptionItemBadge), .group-row-footer span { max-width: 100%; white-space: normal; }
   .group-row :deep(.group-option-rates) { max-width: 36vw; min-width: 0; flex-shrink: 1; }
   .group-row :deep(.group-option-rates > span) { max-width: 100%; white-space: normal; }
-  .key-setting { padding: 14px; }
+  .key-more-settings { padding: 10px 2px; gap: 8px; }
+  .key-setting { padding: 12px; overflow-wrap: anywhere; }
+  .key-setting .input { max-width: 100%; }
   .key-form-actions { gap: 6px; }
   .key-form-actions .btn { min-width: 0; padding-inline: 10px; white-space: nowrap; }
   .more-settings-toggle { padding-inline: 0; }
 }
+@media (max-width: 359px) {
+  .key-form-actions .btn { padding-inline: 7px; gap: 4px; }
+  .key-form-actions .btn, .more-settings-toggle { font-size: 12px; }
+  .key-group-search .input { padding-right: 2px; }
+}
 @media (max-height: 500px) {
+  .key-setting { padding: 10px 12px; }
+  .key-more-settings { padding-block: 8px; gap: 8px; }
   .key-form { gap: 6px; }
   .key-form .input-label { margin-bottom: 2px; }
   .key-form .input { min-height: 34px; padding-block: 5px; }
