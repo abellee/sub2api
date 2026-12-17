@@ -107,26 +107,42 @@ async function render() {
 }
 
 describe('pinned announcements', () => {
-  it('keeps the selected emoji separate from the title and resets the next create form', async () => {
+  it('applies pinned only as a list filter and clears it when switching to an ordinary status', async () => {
+    const wrapper = await renderPage()
+    const filter = wrapper.getComponent(Select)
+    expect(filter.props('options').map((item: { value: string }) => item.value)).toContain('pinned')
+    filter.vm.$emit('update:modelValue', 'pinned')
+    filter.vm.$emit('change', 'pinned')
+    await flushPromises()
+    expect(mocks.list.mock.lastCall?.[0]).toBe(1)
+    expect(mocks.list.mock.lastCall?.[2]).toMatchObject({ pinned_only: true })
+    expect(mocks.list.mock.lastCall?.[2].status).toBeUndefined()
+    filter.vm.$emit('update:modelValue', 'active')
+    filter.vm.$emit('change', 'active')
+    await flushPromises()
+    expect(mocks.list.mock.lastCall?.[2].status).toBe('active')
+    expect(mocks.list.mock.lastCall?.[2].pinned_only).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it.each([false, true])('saves an icon independently of pinned=%s and resets the next form', async (pinned) => {
     const wrapper = await render()
-    expect(wrapper.find('[name="announcement-icon"]').exists()).toBe(false)
-    await wrapper.get('#announcement-pinned').setValue(true)
+    await wrapper.get('#announcement-pinned').setValue(pinned)
     await wrapper.get('[name="announcement-icon"][value="🚀"]').setValue(true)
     await wrapper.get('#announcement-form').trigger('submit')
     await flushPromises()
     expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({
-      title: '维护公告', is_pinned: true, icon: '🚀',
+      title: '维护公告', is_pinned: pinned, icon: '🚀',
     }))
     await wrapper.findAll('button').find(button => button.text() === 'admin.announcements.createAnnouncement')!.trigger('click')
     expect((wrapper.get('#announcement-pinned').element as HTMLInputElement).checked).toBe(false)
-    await wrapper.get('#announcement-pinned').setValue(true)
     expect((wrapper.get('[name="announcement-icon"]:checked').element as HTMLInputElement).value).toBe('')
     wrapper.unmount()
   })
 
   it.each([
     { action: 'remove just the icon', selector: '[name="announcement-icon"][value=""]', checked: true, patch: { icon: '' } },
-    { action: 'unpin and clear the icon', selector: '#announcement-pinned', checked: false, patch: { is_pinned: false, icon: '' } },
+    { action: 'unpin without clearing the icon', selector: '#announcement-pinned', checked: false, patch: { is_pinned: false } },
   ])('shows the saved icon and allows the editor to $action', async ({ selector, checked, patch }) => {
     const row = {
       id: 42, title: '维护公告', content: '凌晨维护', created_at: '2026-01-01T00:00:00Z',
@@ -135,7 +151,7 @@ describe('pinned announcements', () => {
     mocks.list.mockResolvedValueOnce({ items: [row], page: 1, page_size: 20, total: 1, pages: 1 })
     const wrapper = await renderPage()
     expect(wrapper.text()).toMatch(/🛠️\s*维护公告/)
-    expect(wrapper.text()).toContain('admin.announcements.form.pinned')
+    expect(wrapper.get('.badge').element.nextElementSibling?.textContent).toBe('🛠️')
     await wrapper.get('[title="admin.announcements.preview"]').trigger('click')
     expect(wrapper.getComponent({ name: 'AnnouncementPopup' }).props('announcement')).toEqual(row)
     await wrapper.get('[title="common.edit"]').trigger('click')
@@ -215,6 +231,51 @@ describe('announcement group notification', () => {
     expect(mocks.sendGroupNotification).not.toHaveBeenCalled()
     await wrapper.findAll('button').find(button => button.text() === 'admin.announcements.createAnnouncement')!.trigger('click')
     expect((wrapper.get('#announcement-group-notify').element as HTMLInputElement).checked).toBe(false)
+    wrapper.unmount()
+  })
+})
+
+describe('resend a saved announcement', () => {
+  const row = {
+    id: 42, title: '维护公告', content: '已更新的维护时间', created_at: '2026-01-01T00:00:00Z',
+    status: 'active', notify_mode: 'silent', targeting: { any_of: [] },
+  }
+  const action = '[title="admin.announcements.groupNotifyAgain"]'
+
+  it('requires confirmation, keeps the request ID for a retry, and gives a new send its own ID', async () => {
+    mocks.list.mockResolvedValueOnce({ items: [row], page: 1, page_size: 20, total: 1, pages: 1 })
+    const wrapper = await renderPage()
+    await wrapper.get(action).trigger('click')
+    expect(mocks.sendGroupNotification).not.toHaveBeenCalled()
+    await wrapper.get('.key-dialog-cancel').trigger('click')
+    expect(mocks.sendGroupNotification).not.toHaveBeenCalled()
+    await wrapper.get(action).trigger('click')
+    mocks.sendGroupNotification.mockRejectedValueOnce(new Error('offline'))
+    await wrapper.get('.key-dialog-primary').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('offline')
+    const first = mocks.sendGroupNotification.mock.calls[0][0]
+    expect(first.requestID).toMatch(/^announcement-42-.+/)
+    expect(JSON.parse(first.body)).toMatchObject({ 标题: row.title, 内容: row.content })
+    mocks.sendGroupNotification.mockResolvedValueOnce({ group: { queued: true, delivered: 0, failed: 0 } })
+    await wrapper.get('.key-dialog-primary').trigger('click')
+    await flushPromises()
+    expect(mocks.showSuccess).toHaveBeenLastCalledWith('admin.announcements.groupNotifyQueued')
+    expect(mocks.sendGroupNotification.mock.calls[1][0].requestID).toBe(first.requestID)
+    await wrapper.get(action).trigger('click')
+    await wrapper.get('.key-dialog-primary').trigger('click')
+    await flushPromises()
+    expect(mocks.sendGroupNotification.mock.calls[2][0].requestID).not.toBe(first.requestID)
+    expect(mocks.create).not.toHaveBeenCalled()
+    expect(mocks.update).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('keeps drafts and archived announcements out of group delivery', async () => {
+    const items = [{ ...row, status: 'draft' }, { ...row, id: 43, status: 'archived' }]
+    mocks.list.mockResolvedValueOnce({ items, page: 1, page_size: 20, total: 2, pages: 1 })
+    const wrapper = await renderPage()
+    expect(wrapper.find(action).exists()).toBe(false)
     wrapper.unmount()
   })
 })

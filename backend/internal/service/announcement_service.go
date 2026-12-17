@@ -120,9 +120,8 @@ func (s *AnnouncementService) Create(ctx context.Context, input *CreateAnnouncem
 		}
 	}
 
-	icon, err := announcementIcon(input.IsPinned, input.Icon)
-	if err != nil {
-		return nil, err
+	if !isValidAnnouncementIcon(input.Icon) {
+		return nil, ErrAnnouncementInvalidIcon
 	}
 	coverURL, summary := announcementpreview.Extract(content)
 	a := &Announcement{
@@ -131,7 +130,7 @@ func (s *AnnouncementService) Create(ctx context.Context, input *CreateAnnouncem
 		CoverURL:   coverURL,
 		Summary:    summary,
 		IsPinned:   input.IsPinned,
-		Icon:       icon,
+		Icon:       input.Icon,
 		Status:     status,
 		NotifyMode: notifyMode,
 		Targeting:  targeting,
@@ -185,11 +184,10 @@ func (s *AnnouncementService) Update(ctx context.Context, id int64, input *Updat
 		a.IsPinned = *input.IsPinned
 	}
 	if input.Icon != nil {
+		if !isValidAnnouncementIcon(*input.Icon) {
+			return nil, ErrAnnouncementInvalidIcon
+		}
 		a.Icon = *input.Icon
-	}
-	a.Icon, err = announcementIcon(a.IsPinned, a.Icon)
-	if err != nil {
-		return nil, err
 	}
 	if input.Status != nil {
 		status := strings.TrimSpace(*input.Status)
@@ -436,15 +434,12 @@ func (s *AnnouncementService) ListUserReadStatus(
 	return out, page, readCount, nil
 }
 
-func announcementIcon(pinned bool, icon string) (string, error) {
-	if !pinned {
-		return "", nil
-	}
+func isValidAnnouncementIcon(icon string) bool {
 	switch icon {
 	case "", "📢", "📌", "🔔", "⚠️", "🔥", "✨", "🎉", "🎁", "🚀", "💡", "🛠️", "✅", "💬", "📅", "⭐", "❤️":
-		return icon, nil
+		return true
 	default:
-		return "", ErrAnnouncementInvalidIcon
+		return false
 	}
 }
 

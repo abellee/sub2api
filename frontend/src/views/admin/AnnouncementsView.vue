@@ -51,11 +51,11 @@
           <template #cell-title="{ value, row }">
             <div class="min-w-0">
               <div class="flex items-center gap-2">
+                <span v-if="row.is_pinned" class="badge badge-primary shrink-0">{{ t('admin.announcements.form.pinned') }}</span>
                 <span v-if="row.icon" aria-hidden="true">{{ row.icon }}</span>
                 <span class="truncate font-medium text-gray-900 dark:text-white">{{ value }}</span>
               </div>
               <div class="mt-1 flex items-center gap-2 text-xs text-gray-500 dark:text-dark-400">
-                <span v-if="row.is_pinned" class="badge badge-primary">{{ t('admin.announcements.form.pinned') }}</span>
                 <span>#{{ row.id }}</span>
                 <span class="text-gray-300 dark:text-dark-700">·</span>
                 <span>{{ formatDateTime(row.created_at) }}</span>
@@ -131,6 +131,16 @@
                 <Icon name="chartBar" size="sm" />
               </button>
               <button
+                v-if="row.status === 'active'"
+                type="button"
+                @click="openResend(row)"
+                class="rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-900/20 dark:hover:text-blue-400"
+                :title="t('admin.announcements.groupNotifyAgain')"
+                :aria-label="t('admin.announcements.groupNotifyAgain')"
+              >
+                <Icon name="bell" size="sm" />
+              </button>
+              <button
                 @click="openEditDialog(row)"
                 class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-dark-600 dark:hover:text-gray-300"
                 :title="t('common.edit')"
@@ -183,8 +193,8 @@
           <div>
             <label for="announcement-title" class="input-label">{{ t('admin.announcements.form.title') }}</label>
             <div class="relative">
-              <span v-if="titleIcon" aria-hidden="true" class="pointer-events-none absolute inset-y-0 left-4 flex items-center">{{ titleIcon }}</span>
-              <input id="announcement-title" v-model="form.title" type="text" class="input" :class="{ 'pl-11': titleIcon }" required />
+              <span v-if="form.icon" aria-hidden="true" class="pointer-events-none absolute inset-y-0 left-4 flex items-center">{{ form.icon }}</span>
+              <input id="announcement-title" v-model="form.title" type="text" class="input" :class="{ 'pl-11': form.icon }" required />
             </div>
             <div class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
               <label class="flex cursor-pointer items-center gap-2 text-sm">
@@ -193,7 +203,7 @@
               </label>
               <p class="text-xs text-gray-500 dark:text-dark-400">{{ t('admin.announcements.form.pinnedHint') }}</p>
             </div>
-            <fieldset v-if="form.is_pinned" class="mt-3">
+            <fieldset class="mt-3">
               <legend class="input-label">{{ t('admin.announcements.form.icon') }}</legend>
               <div class="flex flex-wrap gap-1.5">
                 <label v-for="icon in titleIcons" :key="icon" class="relative cursor-pointer">
@@ -268,6 +278,26 @@
             {{ saving ? t('common.saving') : pendingGroupAnnouncement ? t('admin.announcements.groupNotifyRetry') : t('common.save') }}
           </button>
         </div>
+      </template>
+    </BaseDialog>
+
+    <BaseDialog
+      :show="!!resend"
+      :title="t('admin.announcements.groupNotifyAgain')"
+      width="narrow"
+      @close="cancelResend"
+    >
+      <div v-if="resend" class="key-dialog break-words text-sm leading-6">
+        {{ t('admin.announcements.groupNotifyConfirm', { title: resend.row.title }) }}
+        <p v-if="resend.error" role="alert" class="mt-3 text-red-500">{{ resend.error }}</p>
+      </div>
+      <template #footer>
+        <button type="button" class="key-dialog-button key-dialog-cancel" :disabled="sending" @click="cancelResend">
+          {{ t('common.cancel') }}
+        </button>
+        <button type="button" class="key-dialog-button key-dialog-primary" :disabled="sending" @click="confirmResend">
+          {{ sending ? t('admin.announcements.groupNotifySending') : resend?.error ? t('admin.announcements.groupNotifyRetry') : t('admin.announcements.groupNotifySubmit') }}
+        </button>
       </template>
     </BaseDialog>
 
@@ -346,17 +376,16 @@ const sortState = reactive({
   sort_order: 'desc' as 'asc' | 'desc'
 })
 
-const statusFilterOptions = computed(() => [
-  { value: '', label: t('admin.announcements.allStatus') },
+const statusOptions = computed(() => [
   { value: 'draft', label: t('admin.announcements.statusLabels.draft') },
   { value: 'active', label: t('admin.announcements.statusLabels.active') },
   { value: 'archived', label: t('admin.announcements.statusLabels.archived') }
 ])
 
-const statusOptions = computed(() => [
-  { value: 'draft', label: t('admin.announcements.statusLabels.draft') },
-  { value: 'active', label: t('admin.announcements.statusLabels.active') },
-  { value: 'archived', label: t('admin.announcements.statusLabels.archived') }
+const statusFilterOptions = computed(() => [
+  { value: '', label: t('admin.announcements.allStatus') },
+  { value: 'pinned', label: t('admin.announcements.form.pinned') },
+  ...statusOptions.value
 ])
 
 const notifyModeOptions = computed(() => [
@@ -399,7 +428,7 @@ async function loadAnnouncements() {
   try {
     loading.value = true
     const res = await adminAPI.announcements.list(pagination.page, pagination.page_size, {
-      status: filters.status || undefined,
+      ...(filters.status === 'pinned' ? { pinned_only: true } : { status: filters.status || undefined }),
       search: searchQuery.value || undefined,
       sort_by: sortState.sort_by,
       sort_order: sortState.sort_order
@@ -488,7 +517,6 @@ const form = reactive({
   ends_at_str: '',
   targeting: { any_of: [] } as AnnouncementTargeting
 })
-const titleIcon = computed(() => form.is_pinned ? form.icon : '')
 
 async function insertImage(event: Event) {
   const input = event.target as HTMLInputElement
@@ -590,7 +618,7 @@ function buildCreatePayload(): CreateAnnouncementRequest {
   return {
     title: form.title,
     is_pinned: form.is_pinned,
-    icon: titleIcon.value,
+    icon: form.icon,
     content: form.content,
     status: form.status,
     notify_mode: form.notify_mode,
@@ -605,7 +633,7 @@ function buildUpdatePayload(original: Announcement) {
 
   if (form.title !== original.title) payload.title = form.title
   if (form.is_pinned !== (original.is_pinned ?? false)) payload.is_pinned = form.is_pinned
-  if (titleIcon.value !== (original.icon ?? '')) payload.icon = titleIcon.value
+  if (form.icon !== (original.icon ?? '')) payload.icon = form.icon
   if (form.content !== original.content) payload.content = form.content
   if (form.status !== original.status) payload.status = form.status
   if (form.notify_mode !== (original.notify_mode || 'silent')) payload.notify_mode = form.notify_mode
@@ -636,6 +664,52 @@ function groupNotificationTime(value: string) {
   return new Date(value).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }) + '（北京时间）'
 }
 
+async function notifyGroups(row: Announcement, requestID: string) {
+  const { group } = await sendGroupNotification({
+    title: t('admin.announcements.groupNotify'),
+    body: JSON.stringify({
+      类型: '公告', 标题: row.title, 内容: row.content,
+      生效时间: row.starts_at ? groupNotificationTime(row.starts_at) : '立即生效',
+      结束时间: row.ends_at ? groupNotificationTime(row.ends_at) : '不设结束时间',
+      通知方式: '现在发送；生效时间晚于当前时间时作为预告，不要说已经生效',
+      当前时间: groupNotificationTime(new Date().toISOString()),
+      适用范围: targetingSummary(row.targeting),
+    }),
+    requestID,
+  })
+  if (!group.queued && group.failed) throw new Error(t('admin.pushNotifications.sentResult', group))
+  return group
+}
+
+const resend = ref<{ row: Announcement; requestID: string; error: string } | null>(null)
+const sending = ref(false)
+
+function openResend(row: Announcement) {
+  // 主动重发用新编号，同一次提交失败后重试沿用该编号。
+  resend.value = { row, requestID: `announcement-${row.id}-${crypto.randomUUID()}`, error: '' }
+}
+
+function cancelResend() {
+  if (!sending.value) resend.value = null
+}
+
+async function confirmResend() {
+  const attempt = resend.value
+  if (!attempt || sending.value) return
+  sending.value = true
+  try {
+    const group = await notifyGroups(attempt.row, attempt.requestID)
+    appStore.showSuccess(group.queued ? t('admin.announcements.groupNotifyQueued') : t('admin.pushNotifications.sentResult', group))
+    resend.value = null
+  } catch (error) {
+    attempt.error = t('admin.announcements.groupNotifyResendError', {
+      error: error instanceof Error ? error.message : t('admin.pushNotifications.sendFailed')
+    })
+  } finally {
+    sending.value = false
+  }
+}
+
 async function handleSave() {
   if (saving.value || uploadingImage.value) return
   // Frontend validation for targeting (to avoid ANNOUNCEMENT_INVALID_TARGET)
@@ -659,18 +733,7 @@ async function handleSave() {
       if (form.group_notify && created.status === 'active') {
         pendingGroupAnnouncement.value = created
         try {
-          await sendGroupNotification({
-            title: t('admin.announcements.groupNotify'),
-            body: JSON.stringify({
-              类型: '公告', 标题: created.title, 内容: created.content,
-              生效时间: created.starts_at ? groupNotificationTime(created.starts_at) : '立即生效',
-              结束时间: created.ends_at ? groupNotificationTime(created.ends_at) : '不设结束时间',
-              通知方式: '现在发送；生效时间晚于当前时间时作为预告，不要说已经生效',
-              当前时间: groupNotificationTime(new Date().toISOString()),
-              适用范围: targetingSummary(created.targeting),
-            }),
-            requestID: `announcement-${created.id}`,
-          })
+          await notifyGroups(created, `announcement-${created.id}`)
           pendingGroupAnnouncement.value = null
         } catch (error: any) {
           appStore.showError(t('admin.announcements.groupNotifyFailed', { error: error?.message || t('admin.pushNotifications.sendFailed') }))

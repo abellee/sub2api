@@ -16,6 +16,7 @@ export async function list(
   pageSize: number = 20,
   filters?: {
     status?: string
+    pinned_only?: boolean
     search?: string
     sort_by?: string
     sort_order?: 'asc' | 'desc'

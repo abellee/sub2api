@@ -100,8 +100,9 @@ async function markAllAsRead() {
               @error="($event.target as HTMLImageElement).hidden = true"
             />
             <span class="min-w-0 flex-1">
-              <span class="flex items-center gap-2">
+              <span class="announcement-card-title flex items-center gap-2">
                 <span v-if="!item.read_at" class="announcement-dot"><span class="sr-only">{{ t('announcements.unread') }}</span></span>
+                <span v-if="item.is_pinned" class="announcement-pinned">{{ t('announcements.pinned') }}</span>
                 <strong class="truncate" :title="item.title">
                   <span v-if="item.icon" class="mr-1.5">{{ item.icon }}</span>{{ item.title }}
                 </strong>
@@ -193,6 +194,16 @@ async function markAllAsRead() {
   filter: brightness(.75) saturate(.88);
 }
 .announcement-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #536eff; }
+.announcement-pinned {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: var(--tf-console-active-bg);
+  color: var(--tf-console-active-ink);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 19px;
+}
 .announcement-card strong { font-size: 16px; font-weight: 600; line-height: 24px; }
 .announcement-card time {
   flex: none;
@@ -243,5 +254,10 @@ button:disabled { opacity: .45; cursor: default; }
   .announcement-card time { font-size: 11px; }
   .announcement-summary { -webkit-line-clamp: 2; font-size: 13px; line-height: 21px; }
   .announcement-pages { gap: 8px; }
+}
+@media (max-width: 420px) {
+  .announcement-card-title { gap: 4px; }
+  .announcement-pinned { padding: 0 4px; }
+  .announcement-card { gap: 7px; }
 }
 </style>

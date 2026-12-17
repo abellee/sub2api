@@ -109,7 +109,7 @@ func TestAnnouncementServiceSavesPreviewAndOptionalPinnedIcon(t *testing.T) {
 	_, err = svc.Update(ctx, 1, &UpdateAnnouncementInput{IsPinned: &unpin})
 	require.NoError(t, err)
 	require.False(t, repo.item.IsPinned)
-	require.Empty(t, repo.item.Icon)
+	require.Equal(t, "📢", repo.item.Icon)
 	require.Equal(t, "修订版", repo.item.Summary)
 
 	_, err = svc.Create(ctx, &CreateAnnouncementInput{Title: "公告", Content: "正文", IsPinned: true})
@@ -117,6 +117,27 @@ func TestAnnouncementServiceSavesPreviewAndOptionalPinnedIcon(t *testing.T) {
 	require.Empty(t, repo.item.Icon)
 	_, err = svc.Create(ctx, &CreateAnnouncementInput{Title: "公告", Content: "正文", IsPinned: true, Icon: "arbitrary text"})
 	require.ErrorIs(t, err, ErrAnnouncementInvalidIcon)
+}
+
+func TestAnnouncementIconWithoutPin(t *testing.T) {
+	ctx := context.Background()
+	repo := &announcementRepoStub{}
+	svc := NewAnnouncementService(repo, nil, nil, nil, nil)
+	_, err := svc.Create(ctx, &CreateAnnouncementInput{Title: "公告", Content: "正文", Icon: "✨"})
+	require.NoError(t, err)
+	require.Equal(t, "✨", repo.item.Icon)
+	require.False(t, repo.item.IsPinned)
+	icon := "bad"
+	_, err = svc.Update(ctx, 1, &UpdateAnnouncementInput{Icon: &icon})
+	require.ErrorIs(t, err, ErrAnnouncementInvalidIcon)
+	icon = "🚀"
+	_, err = svc.Update(ctx, 1, &UpdateAnnouncementInput{Icon: &icon})
+	require.NoError(t, err)
+	require.Equal(t, icon, repo.item.Icon)
+	icon = ""
+	_, err = svc.Update(ctx, 1, &UpdateAnnouncementInput{Icon: &icon})
+	require.NoError(t, err)
+	require.Empty(t, repo.item.Icon)
 }
 
 type announcementReadsStub struct {

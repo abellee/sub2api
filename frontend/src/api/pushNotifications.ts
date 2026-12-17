@@ -26,7 +26,7 @@ export function saveGroupNotificationConfig(config: GroupNotificationConfig & { 
   return request('/admin/group-notifications/config', { method: 'PUT', body: JSON.stringify(config) }, true)
 }
 
-export function sendGroupNotification(input: { title: string; body: string; requestID: string }): Promise<{ group: { delivered: number; failed: number } }> {
+export function sendGroupNotification(input: { title: string; body: string; requestID: string }): Promise<{ group: { delivered: number; failed: number; queued?: boolean } }> {
   return request('/admin/group-notifications/send', { method: 'POST', body: JSON.stringify(input) }, true)
 }
 

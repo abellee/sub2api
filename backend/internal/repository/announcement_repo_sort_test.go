@@ -103,3 +103,29 @@ func TestAnnouncementListActivePreviewsAndVisibilityOmitContent(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "正文", full.Content)
 }
+
+func TestAnnouncementListFiltersPinnedBeforePagination(t *testing.T) {
+	_, client := newUserEntRepo(t)
+	ctx := context.Background()
+	repo := NewAnnouncementRepository(client)
+	for _, entry := range []struct {
+		title, status string
+		pinned        bool
+	}{
+		{"维护一", "draft", true},
+		{"维护二", "active", true},
+		{"维护三", "active", false},
+		{"其他", "archived", true},
+	} {
+		_, err := client.Announcement.Create().SetTitle(entry.title).SetContent("正文").
+			SetStatus(entry.status).SetIsPinned(entry.pinned).SetIcon("🎁").Save(ctx)
+		require.NoError(t, err)
+	}
+	params := pagination.PaginationParams{Page: 2, PageSize: 1}
+	items, page, err := repo.List(ctx, params, service.AnnouncementListFilters{PinnedOnly: true, Search: "维护"})
+	require.NoError(t, err)
+	require.EqualValues(t, 2, page.Total)
+	require.Len(t, items, 1)
+	require.Equal(t, "维护一", items[0].Title)
+	require.True(t, items[0].IsPinned)
+}

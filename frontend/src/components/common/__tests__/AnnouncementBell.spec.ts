@@ -67,12 +67,15 @@ describe('announcement cards', () => {
   it('renders saved summaries, covers, timestamps and icons with no image placeholder', async () => {
     useAnnouncementStore().announcements = [
       { ...sample, id: 2, title: 'News', icon: '🎉', is_pinned: true, cover_url: '/cover.jpg' },
-      { ...sample, content: '![Not a thumbnail](/do-not-load.png)' },
+      { ...sample, icon: '📅', content: '![Not a thumbnail](/do-not-load.png)' },
     ]
     const wrapper = await openList()
     const cards = wrapper.findAll('.announcement-card')
     expect(cards[0].get('img').attributes('src')).toBe('/cover.jpg')
-    expect(cards[0].get('strong').text()).toBe('🎉News')
+    expect(cards[0].get('.announcement-pinned + strong').text()).toBe('🎉News')
+    expect(cards[0].get('.announcement-pinned').text()).toBe('announcements.pinned')
+    expect(cards[1].get('strong').text()).toBe('📅Notice')
+    expect(cards[1].find('.announcement-pinned').exists()).toBe(false)
     expect(cards[0].get('time').attributes('datetime')).toBe(sample.created_at)
     expect(cards[0].get('.announcement-summary').text()).toBe(sample.summary)
     expect(cards[1].find('img').exists()).toBe(false)

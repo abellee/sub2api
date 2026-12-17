@@ -93,6 +93,7 @@ export default {
 
   // Announcements Page
   announcements: {
+    pinned: '置顶',
     detailLoadFailed: '公告正文加载失败',
     reactions: {
       add: '添加反应', choose: '选择表情', thumbs_up: '赞', heart: '喜欢', laugh: '笑哭', party: '庆祝', fire: '火热', wow: '惊讶', sad: '难过', thumbs_down: '不赞同',

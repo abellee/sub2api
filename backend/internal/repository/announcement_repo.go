@@ -132,6 +132,9 @@ func (r *announcementRepository) List(
 ) ([]service.Announcement, *pagination.PaginationResult, error) {
 	q := r.client.Announcement.Query()
 
+	if filters.PinnedOnly {
+		q = q.Where(announcement.IsPinned(true))
+	}
 	if filters.Status != "" {
 		q = q.Where(announcement.StatusEQ(filters.Status))
 	}

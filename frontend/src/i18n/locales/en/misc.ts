@@ -95,6 +95,7 @@ export default {
 
   // Announcements Page
   announcements: {
+    pinned: 'Pinned',
     detailLoadFailed: 'Could not load this announcement',
     reactions: {
       add: 'Add reaction', choose: 'Choose a reaction', thumbs_up: 'Like', heart: 'Love', laugh: 'Laugh', party: 'Celebrate', fire: 'Fire', wow: 'Wow', sad: 'Sad', thumbs_down: 'Dislike',

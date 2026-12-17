@@ -72,7 +72,10 @@ func (h *AnnouncementHandler) List(c *gin.Context) {
 	items, paginationResult, err := h.announcementService.List(
 		c.Request.Context(),
 		params,
-		service.AnnouncementListFilters{Status: status, Search: search},
+		service.AnnouncementListFilters{
+			Status: status, Search: search,
+			PinnedOnly: parseBoolQueryWithDefault(c.Query("pinned_only"), false),
+		},
 	)
 	if err != nil {
 		response.ErrorFrom(c, err)

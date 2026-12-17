@@ -16,11 +16,13 @@ import (
 
 type announcementRepoCapture struct {
 	service.AnnouncementRepository
-	listParams pagination.PaginationParams
+	listParams  pagination.PaginationParams
+	listFilters service.AnnouncementListFilters
 }
 
 func (r *announcementRepoCapture) List(ctx context.Context, params pagination.PaginationParams, filters service.AnnouncementListFilters) ([]service.Announcement, *pagination.PaginationResult, error) {
 	r.listParams = params
+	r.listFilters = filters
 	return []service.Announcement{}, &pagination.PaginationResult{
 		Total:    0,
 		Page:     params.Page,
@@ -174,4 +176,14 @@ func TestAdminAnnouncementReadStatusFilterAndCount(t *testing.T) {
 			require.Equal(t, 3, body.Data.Page)
 		})
 	}
+}
+
+func TestAdminAnnouncementListPinnedFilter(t *testing.T) {
+	repo := &announcementRepoCapture{}
+	router := newAnnouncementSortTestRouter(repo, &announcementUserRepoCapture{})
+	req := httptest.NewRequest(http.MethodGet, "/admin/announcements?pinned_only=true&search=test", nil)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, service.AnnouncementListFilters{PinnedOnly: true, Search: "test"}, repo.listFilters)
 }
