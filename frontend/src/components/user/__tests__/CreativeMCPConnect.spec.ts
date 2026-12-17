@@ -11,7 +11,7 @@ vi.mock('@/composables/useClipboard', () => ({ useClipboard: () => ({ copyToClip
 
 describe('Creative MCP installation', () => {
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
-  it.each(['zh', 'en'] as const)('copies the displayed %s group queries with the correct service', async locale => {
+  it.each(['zh', 'en'] as const)('only offers creative group queries in %s', async locale => {
     const i18n = createI18n({ legacy: false, locale, messages: { zh: { mcp: zh }, en: { mcp: en } } })
     const wrapper = mount(CreativeMCPConnect, {
       props: { endpoint: 'https://creative.example.org/api/v1/mcp/media', preview: false },
@@ -26,13 +26,13 @@ describe('Creative MCP installation', () => {
     }
     expect(wrapper.find('[data-testid="example-models"]').exists()).toBe(false)
     await copyQuery('allModels', /TokenFree (创作|Creative) MCP.*(模型白名单|model allowlists)/)
-    await copyQuery('modelsById', /TokenFree (管理|Management) MCP.*(第一个分组|first group)/)
+    expect(wrapper.text()).not.toMatch(/管理 MCP|Management MCP|分组 ID|按 ID|group ID|by ID/i)
     const settings = previewSettings()
     settings.preferences.custom = false
     settings.defaults.image?.candidates.reverse()
     await wrapper.setProps({ settings })
     await copyQuery('models', /TokenFree (创作|Creative) MCP.*Gemini 创意组/)
-    await copyQuery('modelsById', /TokenFree (管理|Management) MCP.*ID.*3/)
+    expect(wrapper.text()).not.toMatch(/管理 MCP|Management MCP|分组 ID|按 ID|group ID|by ID/i)
     wrapper.unmount()
   })
   it.each(['zh', 'en'] as const)('uses the same %s prompt for preview, launch and copy', async locale => {

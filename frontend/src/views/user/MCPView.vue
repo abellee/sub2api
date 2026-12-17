@@ -117,7 +117,7 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { mcpAPI, type CreativeSettings, type MCPGrant } from '@/api/mcp'
 import CreativeMCPConnect from '@/components/user/CreativeMCPConnect.vue'
@@ -127,12 +127,14 @@ import BaseDialog from '@/components/common/BaseDialog.vue'
 import { Icon } from '@/components/icons'
 import StudioLayout from '@/components/user/dashboard/studio/DashboardStudioLayout.vue'
 import { useClipboard } from '@/composables/useClipboard'
+import { useAuthStore } from '@/stores/auth'
 import { useAppStore } from '@/stores/app'
 import { formatDate } from '@/utils/format'
 import { isMcpMenuPreview } from '@/utils/userMenu'
 
 const { t } = useI18n()
 const appStore = useAppStore()
+const authStore = useAuthStore()
 const { copyToClipboard } = useClipboard()
 const props = defineProps<{ preview?: boolean }>()
 const standalone = import.meta.env.DEV && props.preview === true
@@ -165,7 +167,8 @@ async function loadHistory() {
   finally { historyLoading.value = false }
 }
 const mediaEndpoint = ref('')
-const endpoint = ref('')
+const managementResource = ref('')
+const endpoint = computed(() => authStore.isAdmin ? managementResource.value : '')
 const connectionLoading = ref(false)
 const connectionError = ref('')
 const grants = ref<MCPGrant[]>([])
@@ -182,16 +185,16 @@ function errorMessage(error: unknown, fallback: string): string {
 }
 
 async function loadConnection(): Promise<void> {
-  if (demo) { endpoint.value='https://example.com/api/v1/mcp'; mediaEndpoint.value=endpoint.value+'/media'; return }
+  if (demo) { managementResource.value='https://example.com/api/v1/mcp'; mediaEndpoint.value=managementResource.value+'/media'; return }
   if (connectionLoading.value) return
   connectionLoading.value = true
   connectionError.value = ''
-  endpoint.value = ''
+  managementResource.value = ''
   mediaEndpoint.value = ''
   try {
     const result = await mcpAPI.getConnectionConfig()
     if (!unmounted) {
-      endpoint.value = result.resource
+      managementResource.value = result.resource
       mediaEndpoint.value = result.media_resource || ''
     }
   } catch (error) {

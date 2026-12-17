@@ -6,6 +6,8 @@ import type { MCPGrant } from '@/api/mcp'
 const { getConnectionConfig, getCreativeHistory, listGrants, revokeGrant, copyToClipboard, showSuccess } = vi.hoisted(() => ({
   getConnectionConfig: vi.fn(), getCreativeHistory: vi.fn(), listGrants: vi.fn(), revokeGrant: vi.fn(), copyToClipboard: vi.fn(), showSuccess: vi.fn()
 }))
+const auth = vi.hoisted(() => ({ isAdmin: false }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
 vi.mock('@/api/client', () => ({ apiClient: {} }))
 vi.mock('@/api/mcp', async importOriginal => ({
   ...await importOriginal<typeof import('@/api/mcp')>(),
@@ -41,6 +43,7 @@ function render(preview = false) {
 }
 beforeEach(() => {
   vi.clearAllMocks()
+  auth.isAdmin = false
   getConnectionConfig.mockResolvedValue({ resource: 'https://mcp.example.com/api/v1/mcp' })
   listGrants.mockResolvedValue([])
   revokeGrant.mockResolvedValue(undefined)
@@ -110,7 +113,19 @@ describe('MCP OAuth connections', () => {
     await wrapper.get('[data-testid="method-cli"]').setValue()
     expect(wrapper.get('[data-testid="copy-command"]').attributes('disabled')).toBeDefined()
   })
+  it.each(['', 'https://mcp.example.com/api/v1/mcp/media'])('hides management setup for regular users with creative endpoint "%s"', async media => {
+    getConnectionConfig.mockResolvedValue({ resource: 'https://mcp.example.com/api/v1/mcp', media_resource: media })
+    listGrants.mockResolvedValue([item])
+    const wrapper = render()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="management-mcp"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="install-codex"]').exists()).toBe(Boolean(media))
+    expect(wrapper.text().includes('mcp.creativeClosed')).toBe(!media)
+    await wrapper.get('[data-testid="tab-grants"]').trigger('click')
+    expect(wrapper.find('[data-grant-id="grant-1"] button').exists()).toBe(true)
+  })
   it('copies a distinct creative resource and labels paid grants', async () => {
+    auth.isAdmin = true
     const resource = 'https://mcp.example.com/api/v1/mcp'
     getConnectionConfig.mockResolvedValue({resource, media_resource: resource + '/media'})
     listGrants.mockResolvedValue([{...item, creative: true, read_only: false}])
@@ -140,6 +155,7 @@ describe('MCP OAuth connections', () => {
     expect(getConnectionConfig).toHaveBeenCalledTimes(1)
   })
   it('shows OAuth instructions and only copies the server URL, without static credential creation', async () => {
+    auth.isAdmin = true
     const wrapper = render()
     await flushPromises()
     expect(getConnectionConfig).toHaveBeenCalledTimes(1)
@@ -157,6 +173,7 @@ describe('MCP OAuth connections', () => {
   })
 
   it('does not guess the resource when server configuration fails and keeps grants usable', async () => {
+    auth.isAdmin = true
     getConnectionConfig.mockRejectedValueOnce({ message: 'MCP public URL is not configured correctly' })
     listGrants.mockResolvedValue([item])
     const wrapper = render()
@@ -175,6 +192,7 @@ describe('MCP OAuth connections', () => {
   })
 
   it('hides URL copying while configuration is loading independently from grants', async () => {
+    auth.isAdmin = true
     let resolveConfig!: (value: { resource: string }) => void
     getConnectionConfig.mockReturnValueOnce(new Promise<{ resource: string }>(resolve => { resolveConfig = resolve }))
     const wrapper = render()
