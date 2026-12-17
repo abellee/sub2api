@@ -17,6 +17,9 @@ describe('Creative MCP installation', () => {
       props: { endpoint, preview: false },
       global: { plugins: [i18n] }
     })
+    const header = wrapper.get('header').element
+    expect(wrapper.find('[data-testid="copy-command"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="copy-media"]').exists()).toBe(false)
     const link = wrapper.get('[data-testid="install-codex"]')
     const url = new URL(link.attributes('href'))
     const prompt = wrapper.get('[data-testid="codex-prompt"]').text()
@@ -31,8 +34,17 @@ describe('Creative MCP installation', () => {
     expect(wrapper.get('details').element.open).toBe(true)
     await wrapper.get('[data-testid="copy-prompt"]').trigger('click')
     expect(copyToClipboard).toHaveBeenLastCalledWith(prompt)
+    await wrapper.get('[data-testid="method-cli"]').setValue()
+    expect(wrapper.find('[data-testid="install-codex"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="codex-command"]').text()).toBe(command)
+    expect(wrapper.get('ol').text()).toContain('codex mcp login tokenfree_mcp')
     await wrapper.get('[data-testid="copy-command"]').trigger('click')
     expect(copyToClipboard).toHaveBeenLastCalledWith(command)
+    await wrapper.get('[data-testid="method-manual"]').setValue()
+    expect(wrapper.get('header').element).toBe(header)
+    expect(wrapper.find('[data-testid="copy-command"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="creative-endpoint"]').text()).toBe(endpoint)
+    expect(wrapper.get('ol').text()).toContain('Streamable HTTP')
     await wrapper.get('[data-testid="copy-media"]').trigger('click')
     expect(copyToClipboard).toHaveBeenLastCalledWith(endpoint)
     wrapper.unmount()

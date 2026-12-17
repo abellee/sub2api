@@ -33,40 +33,38 @@
           </tr></tbody></table></div>
       </section>
       <div v-show="tab==='connect'" class="space-y-5">
-      <CreativeUpload v-if="uploadId" :id="uploadId" />
-      <CreativeMCPConnect v-if="mediaEndpoint" :endpoint="mediaEndpoint" :preview="demo" />
-      <section v-if="!endpoint && !mediaEndpoint && !connectionError && !connectionLoading" class="card p-5 text-sm" :aria-busy="connectionLoading">
-        {{ t(connectionLoading ? 'mcp.connectionLoading' : 'mcp.creativeClosed') }}
-      </section>
-      <section v-if="endpoint || connectionError || connectionLoading" class="card p-5 sm:p-6" aria-labelledby="mcp-connection-title" :aria-busy="connectionLoading">
-        <div class="flex items-start gap-3">
-          <div class="rounded-xl bg-primary-50 p-3 text-primary-600 dark:bg-primary-900/20 dark:text-primary-400">
-            <Icon name="mcp" size="lg" />
-          </div>
-          <div>
-            <h2 id="mcp-connection-title" class="text-lg font-semibold text-gray-900 dark:text-white">{{ t('mcp.connectionTitle') }}</h2>
-            <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ t('mcp.connectionDescription') }}</p>
-          </div>
+        <CreativeUpload v-if="uploadId" :id="uploadId" />
+        <CreativeMCPConnect v-if="mediaEndpoint" :endpoint="mediaEndpoint" :preview="demo" />
+        <p v-if="connectionLoading" role="status" class="py-5 text-sm">{{ t('mcp.connectionLoading') }}</p>
+        <div v-else-if="connectionError" class="flex flex-wrap items-center gap-3 py-5">
+          <p role="alert" class="text-sm text-red-600 dark:text-red-400">{{ connectionError }}</p>
+          <button data-testid="retry-connection" class="btn btn-secondary btn-sm" type="button" @click="loadConnection">{{ t('common.refresh') }}</button>
         </div>
-        <div class="mt-5">
-          <label for="mcp-endpoint" class="input-label">{{ t('mcp.endpoint') }}</label>
+        <p v-else-if="!endpoint && !mediaEndpoint" class="py-5 text-sm">{{ t('mcp.creativeClosed') }}</p>
+        <details
+          v-if="endpoint"
+          :open="!mediaEndpoint"
+          class="group border-t border-gray-200 pt-5 dark:border-dark-700"
+          data-testid="management-mcp"
+        >
+          <summary class="flex cursor-pointer list-none items-center gap-2 font-semibold">
+            <Icon name="mcp" size="md" />
+            {{ t('mcp.connectionTitle') }}
+            <Icon name="chevronDown" size="sm" class="ml-auto transition-transform group-open:rotate-180" />
+          </summary>
+          <p class="mt-3 text-sm text-gray-500 dark:text-gray-400">{{ t('mcp.connectionDescription') }}</p>
+          <label for="mcp-endpoint" class="input-label mt-4">{{ t('mcp.endpoint') }}</label>
           <div class="flex flex-col gap-2 sm:flex-row">
-            <input id="mcp-endpoint" :value="endpoint" :placeholder="connectionLoading ? t('mcp.connectionLoading') : ''" class="input min-w-0 flex-1 font-mono text-sm" readonly />
-            <button data-testid="copy-endpoint" class="btn btn-secondary shrink-0" type="button" :disabled="!endpoint || connectionLoading" @click="copyToClipboard(endpoint)">{{ t('mcp.copyEndpoint') }}</button>
+            <input id="mcp-endpoint" :value="endpoint" class="input min-w-0 flex-1 font-mono text-sm" readonly />
+            <button data-testid="copy-endpoint" class="btn btn-secondary shrink-0" type="button" @click="copyToClipboard(endpoint)">{{ t('mcp.copyEndpoint') }}</button>
           </div>
-          <div v-if="connectionError" class="mt-3 flex flex-wrap items-center gap-3">
-            <p role="alert" class="text-sm text-red-600 dark:text-red-400">{{ connectionError }}</p>
-            <button data-testid="retry-connection" class="btn btn-secondary btn-sm" type="button" :disabled="connectionLoading" @click="loadConnection">{{ t('common.refresh') }}</button>
-          </div>
-          <ol class="mt-5 list-decimal space-y-2 pl-5 text-sm text-gray-600 dark:text-gray-300">
+          <ol class="mt-5 list-decimal space-y-2 pl-7 text-sm text-gray-600 dark:text-gray-300">
             <li>{{ t('mcp.connectStep1') }}</li>
             <li>{{ t('mcp.connectStep2') }}</li>
             <li>{{ t('mcp.connectStep3') }}</li>
           </ol>
-        </div>
-        <p class="mt-5 border-t border-gray-100 pt-4 text-sm text-gray-500 dark:border-dark-700 dark:text-gray-400">{{ t('mcp.capabilities') }}</p>
-      </section>
-
+          <p class="mt-4 text-sm text-gray-500 dark:text-gray-400">{{ t('mcp.capabilities') }}</p>
+        </details>
       </div>
       <section v-show="tab==='grants'" class="card" aria-labelledby="mcp-grants-title">
         <div class="flex flex-wrap items-start justify-between gap-4 border-b border-gray-100 p-5 dark:border-dark-700 sm:p-6">

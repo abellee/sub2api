@@ -7,6 +7,12 @@ import { useClipboard } from '@/composables/useClipboard'
 const props = defineProps<{ endpoint: string; preview: boolean }>()
 const { t } = useI18n()
 const { copyToClipboard } = useClipboard()
+const methods = [
+  { id: 'quick', label: 'mcp.quickInstall', icon: 'bolt' },
+  { id: 'cli', label: 'mcp.commandLine', icon: 'terminal' },
+  { id: 'manual', label: 'mcp.manualInstall', icon: 'link' }
+] as const
+const method = ref<typeof methods[number]['id']>('quick')
 const instructions = ref<HTMLDetailsElement>()
 const launchRequested = ref(false)
 
@@ -21,8 +27,8 @@ function showInstructions() {
 </script>
 
 <template>
-  <section class="mx-auto max-w-xl" aria-labelledby="creative-mcp-title">
-    <div class="card rounded-3xl px-5 py-6 text-center sm:px-9 sm:pt-8">
+  <section aria-labelledby="creative-mcp-title">
+    <header class="text-center">
       <div class="connection-logos flex h-20 items-center justify-center" aria-hidden="true">
         <div class="logo-tile">
           <img src="/tokenfree/logo.svg" class="h-12 w-12" alt="" />
@@ -44,51 +50,88 @@ function showInstructions() {
           </svg>
         </div>
       </div>
-      <h2 id="creative-mcp-title" class="mt-5 text-xl font-bold tracking-tight sm:text-2xl">
+      <h2 id="creative-mcp-title" class="mt-3 text-xl font-bold tracking-tight sm:text-2xl">
         {{ t('mcp.creativeConnect') }}
       </h2>
       <p class="mt-2 text-sm text-gray-600 dark:text-gray-400">{{ t('mcp.mediaInfo') }}</p>
-      <a
-        data-testid="install-codex"
-        :href="preview ? undefined : installLink"
-        :aria-disabled="preview || undefined"
-        class="mt-6 flex min-h-12 items-center justify-center gap-2 rounded-xl bg-gray-900 px-4 py-3 font-semibold text-white transition hover:bg-gray-800 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-white"
-        :class="{ 'pointer-events-none opacity-50': preview }"
-        @click="showInstructions"
-      >
-        {{ t('mcp.installCodex') }}
-        <Icon name="externalLink" size="sm" />
-      </a>
-      <p class="mt-3 text-sm text-gray-600 dark:text-gray-400" role="status">
-        {{ preview ? t('mcp.installPreview') : launchRequested ? t('mcp.codexFallback') : t('mcp.codexSteps') }}
-      </p>
-      <details ref="instructions" class="mt-4 text-left text-sm">
-        <summary class="mx-auto w-fit cursor-pointer text-gray-600 dark:text-gray-300">
-          {{ t('mcp.showPrompt') }}
-        </summary>
-        <p class="install-text" data-testid="codex-prompt">{{ prompt }}</p>
-        <button type="button" class="btn btn-ghost btn-sm" data-testid="copy-prompt" :disabled="preview" @click="copyToClipboard(prompt)">
-          <Icon name="copy" size="sm" />{{ t('mcp.copyPrompt') }}
-        </button>
-      </details>
+      <p class="mt-1 text-xs leading-5 text-gray-500 dark:text-gray-400">{{ t('mcp.installBilling') }}</p>
+      <p v-if="preview" class="mt-1 text-xs text-amber-700 dark:text-amber-300">{{ t('mcp.installPreview') }}</p>
+    </header>
 
-      <div class="mt-6 border-t border-gray-200 pt-5 text-left dark:border-dark-700">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <h3 class="text-sm font-semibold">{{ t('mcp.manualInstall') }}</h3>
-          <span class="text-xs text-gray-500 dark:text-gray-400">{{ t('mcp.runInTerminal') }}</span>
-        </div>
-        <code class="install-text" data-testid="codex-command">{{ command }}</code>
-        <div class="-mx-2 flex flex-wrap justify-between gap-1">
-          <button type="button" class="btn btn-ghost btn-sm" data-testid="copy-command" :disabled="preview" @click="copyToClipboard(command)">
-            <Icon name="copy" size="sm" />{{ t('mcp.copyCommand') }}
-          </button>
-          <button type="button" class="btn btn-ghost btn-sm" data-testid="copy-media" @click="copyToClipboard(endpoint)">
-            <Icon name="copy" size="sm" />{{ t('mcp.copyMediaEndpoint') }}
-          </button>
-        </div>
+    <fieldset class="mt-6 grid min-w-0 grid-cols-3 rounded-xl bg-gray-100 p-1 dark:bg-dark-800">
+      <legend class="sr-only">{{ t('mcp.chooseMethod') }}</legend>
+      <label v-for="item in methods" :key="item.id" class="cursor-pointer">
+        <input
+          v-model="method"
+          type="radio"
+          name="creative-method"
+          class="peer sr-only"
+          :value="item.id"
+          :data-testid="'method-' + item.id"
+        />
+        <span class="method-label">
+          <Icon :name="item.icon" size="sm" class="hidden sm:block" />
+          {{ t(item.label) }}
+        </span>
+      </label>
+    </fieldset>
+
+    <div class="mt-6 space-y-4 text-sm">
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <h3 class="text-base font-semibold">
+          {{ method === 'quick' ? t('mcp.desktopSetup') : method === 'cli' ? t('mcp.runInTerminal') : t('mcp.manualSetup') }}
+        </h3>
+        <a
+          v-if="method === 'quick'"
+          data-testid="install-codex"
+          :href="preview ? undefined : installLink"
+          :aria-disabled="preview || undefined"
+          class="btn btn-primary shrink-0"
+          :class="{ 'pointer-events-none opacity-50': preview }"
+          @click="showInstructions"
+        >
+          {{ t('mcp.installCodex') }}<Icon name="externalLink" size="sm" />
+        </a>
+        <button v-else-if="method === 'cli'" type="button" class="btn btn-primary shrink-0" data-testid="copy-command" :disabled="preview" @click="copyToClipboard(command)">
+          <Icon name="copy" size="sm" />{{ t('mcp.copyCommand') }}
+        </button>
+        <button v-else type="button" class="btn btn-primary shrink-0" data-testid="copy-media" @click="copyToClipboard(endpoint)">
+          <Icon name="copy" size="sm" />{{ t('mcp.copyMediaEndpoint') }}
+        </button>
       </div>
+
+      <template v-if="method === 'quick'">
+        <ol class="steps">
+          <li>{{ t('mcp.codexOpen') }}</li>
+          <li>{{ t('mcp.codexSend') }}</li>
+          <li>{{ t('mcp.creativeAuth') }}</li>
+        </ol>
+        <p v-if="launchRequested" role="status" class="text-primary-600 dark:text-primary-300">{{ t('mcp.codexFallback') }}</p>
+        <details ref="instructions">
+          <summary class="w-fit cursor-pointer text-gray-600 dark:text-gray-300">{{ t('mcp.showPrompt') }}</summary>
+          <p class="install-text" data-testid="codex-prompt">{{ prompt }}</p>
+          <button type="button" class="btn btn-ghost btn-sm" data-testid="copy-prompt" :disabled="preview" @click="copyToClipboard(prompt)">
+            <Icon name="copy" size="sm" />{{ t('mcp.copyPrompt') }}
+          </button>
+        </details>
+      </template>
+      <template v-else-if="method === 'cli'">
+        <code class="install-text" data-testid="codex-command">{{ command }}</code>
+        <ol class="steps">
+          <li>{{ t('mcp.cliRun') }}</li>
+          <li>{{ t('mcp.cliLogin') }} <code class="select-all font-medium text-gray-900 dark:text-gray-100">codex mcp login tokenfree_mcp</code></li>
+          <li>{{ t('mcp.creativeAuth') }}</li>
+        </ol>
+      </template>
+      <template v-else>
+        <code class="install-text" data-testid="creative-endpoint">{{ endpoint }}</code>
+        <ol class="steps">
+          <li>{{ t('mcp.manualAdd') }}</li>
+          <li>{{ t('mcp.manualPaste') }}</li>
+          <li>{{ t('mcp.creativeAuth') }}</li>
+        </ol>
+      </template>
     </div>
-    <p class="mt-4 text-center text-xs leading-5 text-gray-500 dark:text-gray-400">{{ t('mcp.installBilling') }}</p>
   </section>
 </template>
 
@@ -100,8 +143,20 @@ function showInstructions() {
 .logo-tile {
   @apply flex h-16 w-16 items-center justify-center rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-dark-600 dark:bg-dark-800;
 }
+.method-label {
+  @apply flex h-full items-center justify-center gap-2 rounded-lg px-1 py-2.5 text-center text-xs font-medium text-gray-600 transition hover:text-primary-600 dark:text-gray-300 sm:text-sm;
+}
+.peer:checked + .method-label {
+  @apply bg-white text-primary-700 shadow-sm dark:bg-dark-700 dark:text-primary-300;
+}
+.peer:focus-visible + .method-label {
+  @apply ring-2 ring-primary-500;
+}
+.steps {
+  @apply list-decimal space-y-2 pl-7 leading-6 text-gray-600 marker:text-primary-600 dark:text-gray-300 dark:marker:text-primary-300;
+}
 .install-text {
-  @apply my-3 block select-all whitespace-pre-wrap rounded-xl bg-gray-50 p-3 text-sm leading-relaxed text-gray-700 dark:bg-dark-900 dark:text-gray-200;
+  @apply my-3 block select-all whitespace-pre-wrap rounded-lg bg-gray-100 p-4 text-sm leading-relaxed text-gray-700 dark:bg-dark-800 dark:text-gray-200;
   overflow-wrap: anywhere;
 }
 </style>
