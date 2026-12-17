@@ -131,7 +131,7 @@ func TestCreativeUploadProgress(t *testing.T) {
 }
 
 func TestCreativeDisabledUploadMessage(t *testing.T) {
-	const message = "暂时无法下载，请先自行上传，用浏览器确认 HTTPS 链接能打开后发给我。"
+	const message = "暂时无法上传你的图片或文件，请先自行上传，用浏览器确认 HTTPS 链接能打开后发给我。"
 	main := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/auth") {
 			w.WriteHeader(204)

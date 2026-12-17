@@ -241,9 +241,12 @@ func TestCreativeBackupAdmin(t *testing.T) {
 func TestCreativeAllBoundGroups(t *testing.T) {
 	bindings, err := mediahub.NewBindingStore(filepath.Join(t.TempDir(), "bindings.json"))
 	require.NoError(t, err)
-	for _, id := range []int64{1, 2, 3, 4, 5, 6, 7, 8} {
+	for _, id := range []int64{1, 2, 3, 4, 5, 6, 7, 8, 10, 11} {
 		b := mediahub.Binding{Enabled: id != 4, GroupID: id, SchemaID: "image"}
-		if id == 2 || id == 3 {
+		if id == 10 {
+			b.EstimateKind = "video"
+		}
+		if id == 2 || id == 3 || id == 10 {
 			b.VideoSchemaID = "video"
 		}
 		require.NoError(t, bindings.Put(b))
@@ -261,16 +264,19 @@ func TestCreativeAllBoundGroups(t *testing.T) {
 		return &service.Group{ID: id, Name: fmt.Sprint(id), Platform: service.PlatformOpenAI, ModelAllowlist: service.GroupModelAllowlist{Enabled: true, Models: models}}
 	}
 	groups := map[int64]*service.Group{
-		1: group(1, "gpt-image-2", "gpt-5"),
-		2: group(2, "grok-imagine-video", "grok-imagine-image"),
-		3: group(3, "grok-imagine-video-1.5"),
-		4: group(4, "gpt-image-2"),
-		5: group(5, "muse-image-2.0", "gpt-image-2.5-flare", "grok-imagine-video"),
-		6: group(6, "gpt-5"),
-		7: group(7, "gpt-image-*"),
-		8: group(8, "paint"),
-		9: group(9, "gpt-image-2"),
+		1:  group(1, "gpt-image-2", "gpt-5"),
+		2:  group(2, "grok-imagine-video", "grok-imagine-image"),
+		3:  group(3, "grok-imagine-video-1.5"),
+		4:  group(4, "gpt-image-2"),
+		5:  group(5, "muse-image-2.0", "gpt-image-2.5-flare", "grok-imagine-video"),
+		6:  group(6, "gpt-5"),
+		7:  group(7, "gpt-image-*"),
+		8:  group(8, "paint"),
+		9:  group(9, "gpt-image-2"),
+		10: group(10, "happywan-720p", "h3-movie-fast-768p", "wan3-t", "omni-1.2-flash", "magi-2"),
+		11: group(11, "gemini-nano-banana-3"),
 	}
+	groups[11].Platform, groups[11].AllowImageGeneration = service.PlatformGemini, true
 	groups[2].Platform = service.PlatformGrok
 	groups[5].ModelPricing = []service.ChannelModelPricing{{BillingMode: service.BillingModeImage, Models: []string{"not-allowed"}}}
 	for _, prices := range []bool{true, false} {
@@ -286,7 +292,9 @@ func TestCreativeAllBoundGroups(t *testing.T) {
 				got[key][cap.Model] = true
 			}
 		}
-		require.Len(t, got, 7)
+		require.Len(t, got, 9)
+		require.Equal(t, map[string]bool{"happywan-720p": true, "h3-movie-fast-768p": true, "wan3-t": true, "omni-1.2-flash": true, "magi-2": true}, got["10video"])
+		require.True(t, got["11image"]["gemini-nano-banana-3"])
 		require.Equal(t, "2K", creation.FindOption(opts, creation.Image, 1).Capabilities[0].Spec)
 		require.Equal(t, map[string]bool{"paint": true}, got["8image"])
 		require.Equal(t, map[string]bool{"gpt-image-2": true}, got["1image"])
@@ -313,7 +321,7 @@ func TestCreativeDisabledUploadGuidance(t *testing.T) {
 		x.Call(c, p)
 		require.GreaterOrEqual(t, w.Code, 400)
 		msg := gjson.Get(w.Body.String(), "error").String()
-		for _, term := range []string{"暂时无法下载", "自行上传", "无需登录", "HTTPS", "浏览器", "打开", "发给我"} {
+		for _, term := range []string{"暂时无法上传你的图片或文件", "自行上传", "无需登录", "HTTPS", "浏览器", "打开", "发给我"} {
 			require.Contains(t, msg, term)
 		}
 		require.NotContains(t, w.Body.String(), "upload_token")

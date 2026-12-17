@@ -27,6 +27,7 @@ export default {
   copyExample: '复制提示词',
   groupBackups: '备用分组（可选）',
   groupBackupsHint: '提交前按顺序尝试。可为每个备用组指定模型，不支持当前操作或分辨率时跳过该组。提示词点名的模型优先。费用按实际使用的组和模型计算。',
+  groupCatalogPending: '当前服务器版本较旧，新增的分组和模型需更新服务后才能保存。',
   backupModelPending: '当前服务器还不支持保存备用模型，请等服务更新后再保存。',
   backupServerPending: '当前服务器还不支持保存备用分组，请等服务更新后再保存。',
   openCodex: '打开 Codex',

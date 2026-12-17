@@ -27,6 +27,7 @@ export default {
   copyExample: 'Copy prompt',
   groupBackups: 'Backup groups (optional)',
   groupBackupsHint: 'Backups run in order before submission. Choose a model per backup. Incompatible backups are skipped. A model named in the prompt takes priority. Pricing follows the group and model used.',
+  groupCatalogPending: 'New groups and models can be saved after the server is updated.',
   backupModelPending: 'This server does not support saving backup models yet. Wait for the update before saving.',
   backupServerPending: 'This server cannot save backup groups yet. Save after the server is updated.',
   openCodex: 'Open Codex',

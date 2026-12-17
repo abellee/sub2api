@@ -14,7 +14,6 @@
         <section v-else class="py-5 text-sm">
           <p>{{ connectionError || t(connectionLoading ? 'mcp.configLoading' : 'mcp.creativeClosed') }}</p>
           <button v-if="connectionError" class="btn btn-secondary mt-3" @click="loadConnection">{{ t('common.refresh') }}</button>
-          <a v-if="dev && !connectionLoading" class="mt-3 block text-primary-600" href="/__preview/mcp">{{ t('mcp.demo') }} →</a>
         </section>
       </div>
       <section v-if="tab==='history'" class="history-section">
@@ -136,7 +135,6 @@ const { t } = useI18n()
 const appStore = useAppStore()
 const { copyToClipboard } = useClipboard()
 const props = defineProps<{ preview?: boolean }>()
-const dev = import.meta.env.DEV
 const standalone = import.meta.env.DEV && props.preview === true
 const tabs = [
   {id:'connect',label:'mcp.tabConnect',icon:'mcp'}, {id:'preferences',label:'mcp.tabPreferences',icon:'sparkles'},

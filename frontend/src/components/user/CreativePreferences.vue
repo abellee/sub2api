@@ -60,11 +60,8 @@ const backupOptions = computed(() => {
   if (!f) return []
   return available(f.type)
     .filter(o => o.id !== f.id && !f.backup_ids.includes(o.id))
-    .map(o => ({ value: o.id, label: groupLabel(o) }))
+    .map(o => ({ value: o.id, label: o.name + ' · ×' + o.rate }))
 })
-function groupLabel(group: Option) {
-  return [group.name, ...new Set(group.capabilities.map(c => c.model)), '×' + group.rate].join(' · ')
-}
 function backupLabel(f: Favorite, id: number) {
   const group = option(f, id)
   if (!group) return t('mcp.unavailable')
@@ -267,6 +264,7 @@ async function save() {
           <label for="personal-group">{{ t('mcp.historyGroup') }}</label>
           <Select id="personal-group" :model-value="draft.id" :options="groupOptions" :aria-label="t('mcp.historyGroup')"
             :placeholder="t('mcp.unavailable')" dropdown-class="creative-dropdown" @update:model-value="changeGroup" />
+          <p v-if="!supportsBackupModels" class="text-xs text-amber-600">{{ t('mcp.groupCatalogPending') }}</p>
         </div>
         <div class="space-y-2">
           <label for="personal-model">{{ t('mcp.preferredModel') }}</label>

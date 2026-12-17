@@ -36,7 +36,7 @@ func (x *Creative) mediaCatalog(ctx context.Context, groups map[int64]*service.G
 		if !b.Enabled || g == nil {
 			continue
 		}
-		images, videos := x.hub.relay.accounts.CreativeMediaModels(ctx, g)
+		images, videos := x.hub.relay.accounts.CreativeMediaModels(ctx, g, b.EstimateKind == "video")
 		if b.SchemaID != "" && b.EstimateKind != "video" {
 			catalog = append(catalog, creation.GroupModels{ID: g.ID, Family: creation.Image, Models: images})
 		}

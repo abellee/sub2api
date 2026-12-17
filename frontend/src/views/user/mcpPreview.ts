@@ -1,29 +1,4 @@
-import { creativeKinds, type CreativeDefault, type CreativeDefaults, type CreativeKind, type CreativeOption, type CreativePreferences } from '@/api/mcp'
-import { apiClient } from '@/api/client'
-import { getAvailable } from '@/api/groups'
-
-// Use the server's read-only matching preview while Vite points to an older API.
-export async function previewPlatformDefaults(): Promise<CreativeDefaults> {
-  const path = '/admin/media-service/creative'
-  type Config = { defaults: Record<CreativeKind, CreativeDefault> }
-  type Match = { order: number[]; models: Record<number, string> }
-  const [{ data: { config } }, groups] = await Promise.all([
-    apiClient.get<{ config: Config }>(path), getAvailable()
-  ])
-  const names = new Map(groups.map(group => [group.id, group.name]))
-  const defaults: CreativeDefaults = {}
-  await Promise.all(creativeKinds.map(async kind => {
-    const d = config.defaults[kind]
-    if (!d?.enabled) return
-    const { data } = await apiClient.post<Match>(path + '/preview', { config, kind, input: {} })
-    const candidates = data.order.flatMap(id => {
-      const name = names.get(id)
-      return name ? [{ name, model: data.models[id] }] : []
-    })
-    if (candidates.length) defaults[kind] = { ...d, candidates }
-  }))
-  return defaults
-}
+import type { CreativeDefaults, CreativeOption, CreativePreferences } from '@/api/mcp'
 
 export function previewSettings() {
   const options: CreativeOption[] = [

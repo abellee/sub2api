@@ -246,3 +246,49 @@ it('shows video groups only and prevents losing the backup model on an older ser
   expect(api.put).not.toHaveBeenCalled()
   wrapper.unmount()
 })
+
+it('uses authorized media bindings on the existing settings page when the legacy API returns only rule groups', async () => {
+  const { preferences, defaults, options } = previewSettings()
+  api.isAdmin = true
+  const groups = [
+    ['image', 'gpt-image-2', 'gpt-image-2.6'],
+    ['image', 'muse-image-2.0'],
+    ['image', 'gemini-nano-banana-3'],
+    ['both', 'grok-imagine-image', 'grok-imagine-video-1.5'],
+    ['video', 'h3-movie-fast-768p'],
+    ['video', 'happywan-720p'],
+    ['video', 'private-video'],
+    ['image', 'disabled-image'],
+    ['image', 'unbound-image']
+  ].map(([kind, ...models], i) => ({
+    id: i + 1, name: 'Group ' + (i + 1), kind, platform: i === 2 ? 'gemini' : 'openai',
+    allow_image_generation: true, subscription_type: 'standard', rate_multiplier: 1,
+    model_allowlist: { enabled: true, models }
+  }))
+  const bindings = groups.slice(0, -1).map(g => ({
+    group_id: g.id, enabled: g.id !== 8, estimate_kind: g.kind === 'video' ? 'video' : 'image',
+    schema_id: 'main', video_schema_id: g.kind === 'image' ? '' : 'movie'
+  }))
+  api.get.mockResolvedValueOnce({ data: { preferences: { ...preferences, entries: [] }, options: options.slice(0, 2), defaults } })
+    .mockResolvedValueOnce({ data: { config: { defaults }, bindings } })
+    .mockResolvedValueOnce({ data: groups.filter(g => g.id !== 7) })
+    .mockResolvedValueOnce({ data: groups })
+    .mockResolvedValueOnce({ data: { 3: 0.7 } })
+  const wrapper = render()
+  await vi.dynamicImportSettled()
+  await flushPromises()
+  const settings = wrapper.emitted('settings')![0][0] as import('@/api/mcp').CreativeSettings
+  expect(settings.options.filter(o => o.type === 'video').map(o => o.id)).toEqual([4, 5, 6])
+  expect(settings.options.find(o => o.id === 4 && o.type === 'video')?.capabilities.every(c => c.model === 'grok-imagine-video-1.5')).toBe(true)
+  expect(settings.options.find(o => o.id === 1)?.capabilities.some(c => c.model === 'gpt-image-2.6')).toBe(true)
+  await wrapper.get('[data-testid="add-image"]').trigger('click')
+  const actual = await openOptions(wrapper, '#personal-group')
+  expect(actual).toHaveLength(4)
+  expect(actual[2].text()).toContain('Group 3 · ×0.7')
+  await actual[2].trigger('click')
+  const backup = await openOptions(wrapper, '[data-testid="add-backup"] button')
+  expect(backup).toHaveLength(3)
+  expect(backup[2].text()).toContain('Group 4')
+  expect(api.put).not.toHaveBeenCalled()
+  wrapper.unmount()
+})

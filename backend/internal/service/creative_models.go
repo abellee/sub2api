@@ -10,7 +10,7 @@ import (
 
 // CreativeMediaModels uses explicit group models first. Only unrestricted and
 // wildcard groups need the gateway's cached account model catalog.
-func (s *GatewayService) CreativeMediaModels(ctx context.Context, g *Group) (images, videos []string) {
+func (s *GatewayService) CreativeMediaModels(ctx context.Context, g *Group, videoOnly bool) (images, videos []string) {
 	names := g.ModelAllowlist.Models
 	if !g.ModelAllowlist.Enabled {
 		names = nil
@@ -36,15 +36,18 @@ func (s *GatewayService) CreativeMediaModels(ctx context.Context, g *Group) (ima
 			videos = append(videos, price.Models...)
 		}
 	}
-	for _, name := range names {
+	// Video-only bindings may expose arbitrary upstream aliases without
+	// "video" in the name. The explicit allowlist defines their catalog.
+	for i, name := range names {
 		name = strings.TrimPrefix(name, "models/")
 		m := strings.ToLower(name)
 		switch {
-		case CanonicalGrokImagineVideoPriceFamily(m) != "", strings.Contains(m, "-video"), strings.HasPrefix(m, "video-"),
+		case videoOnly && g.ModelAllowlist.Enabled && i < len(g.ModelAllowlist.Models),
+			CanonicalGrokImagineVideoPriceFamily(m) != "", strings.Contains(m, "-video"), strings.HasPrefix(m, "video-"),
 			strings.HasPrefix(m, "seedance"), strings.HasPrefix(m, "veo-"), strings.HasPrefix(m, "sora-"):
 			videos = append(videos, name)
 		case IsGPTImageGenerationModel(m), xai.IsGrokImagineModel(m), strings.Contains(m, "-image"), strings.HasPrefix(m, "image-"),
-			strings.HasPrefix(m, "nano-banana"), strings.HasPrefix(m, "seedream"), strings.HasPrefix(m, "dall-e"):
+			strings.Contains(m, "nano-banana"), strings.HasPrefix(m, "seedream"), strings.HasPrefix(m, "dall-e"):
 			images = append(images, name)
 		}
 	}

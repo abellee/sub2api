@@ -82,10 +82,9 @@ export const mcpAPI = {
   },
   async getCreativePreferences(): Promise<CreativeSettings> {
     const { data } = await apiClient.get<CreativeSettings>('/user/mcp/preferences')
-    // Local Vite can point at a server that predates the defaults field.
-    if (import.meta.env.DEV && !data.defaults && (await import('@/stores/auth')).useAuthStore().isAdmin) {
-      const { previewPlatformDefaults } = await import('@/views/user/mcpPreview')
-      data.defaults = await previewPlatformDefaults().catch(() => undefined)
+    if (import.meta.env.DEV && (!data.defaults || !data.supports_backup_models) && (await import('@/stores/auth')).useAuthStore().isAdmin) {
+      const { completeCreativeSettings } = await import('./creativeLegacy')
+      await completeCreativeSettings(data).catch(() => undefined)
     }
     return data
   },

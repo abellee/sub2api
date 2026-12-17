@@ -26,7 +26,7 @@ import (
 )
 
 const creativeImageLimit = 10 << 20
-const creativeUploadDisabled = "自动上传未开启，暂时无法下载你本地的图片或文件。请先自行上传到无需登录即可下载的位置。上传完成后，把 HTTPS 链接粘贴到浏览器地址栏，确认能直接打开图片或下载文件，再把链接发给我。"
+const creativeUploadDisabled = "自动上传未开启，暂时无法上传你的图片或文件。请先自行上传到无需登录即可下载的位置。上传完成后，把 HTTPS 链接粘贴到浏览器地址栏，确认能直接打开图片或下载文件，再把链接发给我。"
 
 // The upload token is sent in a header only. The public asset ID and the
 // database row cannot be used to derive the write capability.
