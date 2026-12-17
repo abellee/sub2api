@@ -102,7 +102,15 @@ func NewTracker(store *MemoryStore, schemas func(id string) (*Schema, bool), cli
 }
 
 // Stop 停止全部轮询(进程退出时调用)。
-func (t *Tracker) Stop() { t.activeMu.Lock(); t.cancel(); t.activeMu.Unlock(); t.wg.Wait() }
+func (t *Tracker) Stop() {
+	t.activeMu.Lock()
+	t.cancel()
+	t.activeMu.Unlock()
+	t.wg.Wait()
+	if t.store.upstream != nil {
+		t.store.upstream.db.Close()
+	}
+}
 
 func (t *Tracker) SetCreateTimeout(timeout time.Duration) { t.createTimeout = timeout }
 

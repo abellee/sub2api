@@ -104,6 +104,7 @@ type Store interface {
 // MemoryStore 是 Store 的内存实现。onDirty 在每次变更后触发,
 // 供服务层做防抖快照持久化。
 type MemoryStore struct {
+	upstream  *upstreamIndex
 	mu        sync.RWMutex
 	tasks     map[string]*Task
 	onDirty   func()
@@ -331,6 +332,7 @@ func (s *MemoryStore) GCFiles(minutes int, root string) (int, error) {
 			if err := os.RemoveAll(filepath.Join(root, id)); err != nil {
 				return removed, err
 			}
+			s.upstream.removeTask(id)
 		} else {
 			for _, fileID := range ids {
 				if !validFileID(fileID) {

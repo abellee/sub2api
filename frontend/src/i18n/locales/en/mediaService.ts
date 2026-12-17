@@ -6,6 +6,8 @@ export default {
     title: 'Media Service', description: 'The media service stores files. The main site records user download links and handles billing.',
     preview: 'Local preview: settings are saved locally. Connection and callback checks call the local service. Real user billing is unavailable here.',
     upstreamLinks: {
+      indexing: 'Historical links are being indexed. Refresh later to see more results.',
+      incomplete: 'Some links could not be indexed. Check the media service logs for details.',
       hint: 'Group saved upstream result links by main domain. Whitelisting covers the main domain and all subdomains; image and video URLs retain their original signature parameters. Upstream expiry still applies.',
       domain: 'Main domain',
       add: 'Add to whitelist',

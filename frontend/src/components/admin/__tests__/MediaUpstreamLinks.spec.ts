@@ -50,6 +50,19 @@ describe('Media upstream domains', () => {
     wrapper.unmount()
   })
 
+  it.each(['indexing', 'incomplete'])('shows %s instead of an empty catalog until refresh', async (status) => {
+    agent.mockResolvedValueOnce({ domains: [], links: [], [status]: true })
+    const wrapper = mount(MediaUpstreamLinks)
+    await flushPromises()
+    expect(wrapper.get('[role=status]').text()).toBe('mediaService.upstreamLinks.' + status)
+    expect(wrapper.text()).not.toContain('mediaService.upstreamLinks.noDomains')
+    await wrapper.get('button').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[role=status]').exists()).toBe(false)
+    expect(wrapper.findAll('[data-testid=upstream-domain-row]')).toHaveLength(2)
+    wrapper.unmount()
+  })
+
   it('allows adding a hostname even without historical links', async () => {
     const wrapper = mount(MediaUpstreamLinks)
     await flushPromises()

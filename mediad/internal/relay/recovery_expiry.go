@@ -114,6 +114,9 @@ func (s *MemoryStore) removeExpiredData(id, resultRoot string) error {
 			return err
 		}
 	}
+	if resultRoot != "" {
+		s.upstream.removeTask(id)
+	}
 	return nil
 }
 func (t *Tracker) ExpireRecovery() {

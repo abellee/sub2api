@@ -5,6 +5,7 @@
       <button class="btn btn-secondary" :disabled="loading || saving" @click="load()">{{ t('mediaService.refresh') }}</button>
     </div>
     <p class="text-sm text-gray-500">{{ t('mediaService.upstreamLinks.hint') }}</p>
+    <p v-if="available && indexStatus" role="status" class="text-sm text-amber-700 dark:text-amber-300">{{ t(indexStatus) }}</p>
     <p v-if="error" role="alert" class="rounded bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950 dark:text-red-200">{{ error }}</p>
     <p v-if="notice" role="status" class="text-sm text-green-600">{{ notice }}</p>
     <form class="flex flex-wrap items-end gap-3" @submit.prevent="setAllowed(newDomain, true)">
@@ -23,7 +24,7 @@
           </div>
           <p class="mt-2 text-xs text-gray-500">{{ t('mediaService.upstreamLinks.count', { count: group.count }) }} · {{ t(group.whitelisted ? 'mediaService.upstreamLinks.direct' : 'mediaService.upstreamLinks.proxy') }}</p>
         </div>
-        <p v-if="available && !domains.length" class="py-3 text-sm text-gray-500">{{ t('mediaService.upstreamLinks.noDomains') }}</p>
+        <p v-if="available && !indexStatus && !domains.length" class="py-3 text-sm text-gray-500">{{ t('mediaService.upstreamLinks.noDomains') }}</p>
       </div>
       <div class="min-w-0 space-y-3">
         <h3 class="break-all text-sm font-medium">{{ selected || t('mediaService.upstreamLinks.all') }}</h3>
@@ -38,7 +39,7 @@
             </div>
           </article>
           <p v-if="available && !selected" class="py-4 text-sm text-gray-500">{{ t('mediaService.upstreamLinks.selectDomain') }}</p>
-          <p v-else-if="available && !links.length" class="py-4 text-sm text-gray-500">{{ t('mediaService.upstreamLinks.noLinks') }}</p>
+          <p v-else-if="available && !indexStatus && !links.length" class="py-4 text-sm text-gray-500">{{ t('mediaService.upstreamLinks.noLinks') }}</p>
         </template>
       </div>
     </div>
@@ -54,6 +55,7 @@ import { mediaServiceAPI as api, type UpstreamDomain, type UpstreamLink, type Up
 const { t } = useI18n()
 const domains = ref<UpstreamDomain[]>([]), links = ref<UpstreamLink[]>([])
 const selected = ref(''), newDomain = ref('')
+const indexStatus = ref('')
 const loading = ref(false), saving = ref(false), available = ref(false), error = ref(''), notice = ref('')
 
 async function load() {
@@ -61,6 +63,7 @@ async function load() {
   try {
     const query = new URLSearchParams({ page_size: '10', domain: selected.value })
     const result = await api.agent<UpstreamLinksPage>('GET', `/upstream-links?${query}`)
+    indexStatus.value = result.incomplete ? 'mediaService.upstreamLinks.incomplete' : result.indexing ? 'mediaService.upstreamLinks.indexing' : ''
     domains.value = result.domains; links.value = result.links; available.value = true
   } catch (e) {
     available.value = false; links.value = []

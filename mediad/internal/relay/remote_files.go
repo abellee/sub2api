@@ -166,6 +166,9 @@ func (s *ResultStager) saveRemote(ctx context.Context, task *Task, id, ref strin
 	if err := WriteState(filepath.Join(dir, id+".remote"), file); err != nil {
 		return ResultFile{}, err
 	}
+	if s.store != nil && s.store.upstream != nil {
+		s.store.upstream.record(task.ID, id, u.Hostname())
+	}
 	if err := WriteState(filepath.Join(dir, id+".json"), meta); err != nil {
 		return ResultFile{}, err
 	}

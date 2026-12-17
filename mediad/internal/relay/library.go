@@ -96,6 +96,7 @@ func (s *MemoryStore) deleteResultFile(taskID, fileID, owner, root string) error
 			return err
 		}
 	}
+	s.upstream.removeFile(taskID, fileID)
 	if index >= 0 {
 		task.Files = slices.Delete(task.Files, index, index+1)
 	}

@@ -23,6 +23,10 @@ func upstreamLinksFixture(t *testing.T) (*Tracker, *ManagementHandler, *http.Ser
 	tracker := NewTracker(NewMemoryStore(nil), nil, nil, nil)
 	t.Cleanup(tracker.Stop)
 	tracker.ConfigureFiles(filepath.Join(root, "media"), 1024)
+	tracker.store.upstream, err = openUpstreamIndex(tracker.stager.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
 	tracker.ConfigureDownloads("https://media.example")
 	h := NewManagementHandler(nil, tracker.store, tracker, "admin")
 	h.Settings = settings
@@ -54,6 +58,9 @@ func TestUpstreamLinksGroupingPaginationAndWhitelist(t *testing.T) {
 		if err := os.Chtimes(path, at, at); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := tracker.store.upstream.backfill(t.Context(), tracker.stager.Root); err != nil {
+		t.Fatal(err)
 	}
 	if w := upstreamLinksRequest(mux, "GET", "/upstream-links", "", ""); w.Code != 401 {
 		t.Fatal("unprotected originals", w.Code)
