@@ -1,6 +1,7 @@
 package creation
 
 import (
+	"errors"
 	"slices"
 	"testing"
 )
@@ -14,7 +15,12 @@ func TestCreativeMatch(t *testing.T) {
 		{Enabled: true, Kind: Image, Model: "painter", Spec: "4K", Groups: []int64{9, 10}},
 		{Enabled: true, Kind: Image, Model: "painter", Spec: "4K", Groups: []int64{11}},
 	}
-	if err := c.Validate(func(id int64, r Rule) bool { return id != 10 }); err != nil {
+	if err := c.Validate(func(id int64, _, _ string) error {
+		if id == 10 {
+			return errors.New("unavailable")
+		}
+		return nil
+	}); err != nil {
 		t.Fatal(err)
 	}
 	for _, test := range []struct {
@@ -40,11 +46,11 @@ func TestCreativeMatch(t *testing.T) {
 		t.Fatal("operation not enabled")
 	}
 	c.Rules[0].Groups = []int64{8, 8}
-	if c.Validate(func(int64, Rule) bool { return true }) == nil {
+	if c.Validate(func(int64, string, string) error { return nil }) == nil {
 		t.Fatal("duplicate group")
 	}
 	c.Rules = nil
-	if c.Validate(func(int64, Rule) bool { return true }) == nil {
+	if c.Validate(func(int64, string, string) error { return nil }) == nil {
 		t.Fatal("missing default route")
 	}
 }

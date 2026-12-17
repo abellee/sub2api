@@ -9,10 +9,10 @@ import type { AdminGroup } from '@/types'
 const kinds = ['image', 'edit', 'video', 'animate'] as const
 type Kind = typeof kinds[number]
 type Defaults = { enabled: boolean; model: string; spec: string; count: number; duration: number; ratio: string }
-type Rule = { selectable: boolean; enabled: boolean; name: string; kind: Kind; model: string; spec: string; groups: number[]; failover: boolean }
+type Rule = { selectable: boolean; enabled: boolean; name: string; kind: Kind; model: string; spec: string; groups: number[]; backup_models?: Record<number, string>; failover: boolean }
 type Config = { enabled: boolean; version: number; defaults: Record<Kind, Defaults>; rules: Rule[] }
 type View = { config: Config; endpoint: string; ready: boolean; bindings: Binding[] }
-type Match = { rule: string; order: number[]; unbound: number[]; input: {model: string; size?: string; resolution?: string} }
+type Match = { rule: string; order: number[]; unbound: number[]; models?: Record<number, string>; issues?: Record<number, string>; input: {model: string; size?: string; resolution?: string} }
 const { t } = useI18n()
 const path = '/admin/media-service/creative'
 const view = ref<View>()
@@ -25,8 +25,15 @@ const preview = reactive({kind: 'image' as Kind, model: '', spec: ''})
 const match = ref<Match>()
 const video = (k: Kind) => k === 'video' || k === 'animate'
 const specs = (k: Kind) => video(k) ? ['480p', '720p', '1080p'] : ['1K', '2K', '4K']
-const names = (ids: number[]) => ids.map(id => groups.value.find(g => g.id === id)?.name || `#${id}`).join(' → ')
-const models = computed(() => Array.from(new Set(groups.value.flatMap(g => g.model_allowlist?.enabled ? g.model_allowlist.models : []))))
+const groupName = (id: number) => groups.value.find(g => g.id === id)?.name || '#' + id
+const groupModels = computed(() => new Map(groups.value.map(g => [
+  g.id, g.model_allowlist?.enabled ? g.model_allowlist.models : []
+] as const)))
+function backupChoices(id: number) {
+  const list = groupModels.value.get(id) ?? []
+  return list.some(m => m.includes('*')) ? [] : list
+}
+const models = computed(() => Array.from(new Set(Array.from(groupModels.value.values()).flat())))
 const options = computed(() => {
   const bindings = new Map(view.value?.bindings?.map(b => [b.group_id, b]))
   return (k: Kind) => groups.value.filter(g => {
@@ -43,6 +50,29 @@ function label(g: AdminGroup, k: Kind) {
 }
 function move<T>(list: T[], index: number, offset: number) {
   list.splice(index + offset, 0, ...list.splice(index, 1))
+}
+function setBackupModel(r: Rule, id: number, model: string) {
+  if (!model) {
+    delete r.backup_models?.[id]
+    return
+  }
+  r.backup_models ??= {}
+  r.backup_models[id] = model
+}
+function replaceGroup(r: Rule, index: number, id?: number) {
+  delete r.backup_models?.[r.groups[index]]
+  if (id === undefined) r.groups.splice(index, 1)
+  else r.groups[index] = id
+}
+function moveGroup(r: Rule, index: number, offset: number) {
+  const id = r.groups[index]
+  const model = r.backup_models?.[id]
+  if (index + offset === 0 && model) {
+    setBackupModel(r, r.groups[0], r.model)
+    delete r.backup_models?.[id]
+    r.model = model
+  }
+  move(r.groups, index, offset)
 }
 function add(kind: Kind) {
   const c = cfg.value!
@@ -111,19 +141,32 @@ onMounted(() => run('load'))
         </div>
         <p v-if="!options(r.kind).length" class="text-amber-600">{{ t('mcp.noBindings') }}</p>
         <div v-for="(id,j) in r.groups" v-show="!j || r.failover || r.selectable" :key="j" class="flex flex-wrap items-center gap-2">
-          <label class="flex min-w-0 flex-1 items-center gap-3"><span class="shrink-0">{{ j ? `${t('mcp.alt')} ${j}` : t('mcp.primary') }}</span>
-            <select v-model="r.groups[j]" class="input min-w-0 flex-1">
+          <label class="flex min-w-[min(100%,16rem)] flex-1 items-center gap-3"><span class="shrink-0">{{ j ? `${t('mcp.alt')} ${j}` : t('mcp.primary') }}</span>
+            <select :value="id" class="input min-w-0 flex-1" @change="replaceGroup(r, j, Number(($event.target as HTMLSelectElement).value))">
               <option :value="0" disabled>{{ t('mcp.choose') }}</option>
               <option v-if="id && !options(r.kind).some(g=>g.id===id)" :value="id" disabled>#{{ id }} · {{ t('mcp.unbound') }}</option>
               <option v-for="g in options(r.kind)" :key="g.id" :value="g.id" :disabled="g.id!==id && r.groups.includes(g.id)">{{ label(g,r.kind) }}</option>
             </select>
           </label>
           <template v-if="j">
-            <button class="btn btn-secondary" @click="move(r.groups,j,-1)">{{ t('mcp.up') }}</button>
-            <button class="btn btn-secondary" :disabled="j===r.groups.length-1" @click="move(r.groups,j,1)">{{ t('mcp.down') }}</button>
-            <button class="btn btn-secondary" @click="r.groups.splice(j,1)">{{ t('mcp.remove') }}</button>
+            <label class="flex w-full items-center gap-2 sm:w-80">
+              <span class="shrink-0">{{ t('mcp.backupModel') }}</span>
+              <select v-if="backupChoices(id).length" class="input min-w-0 flex-1" data-testid="backup-model"
+                :value="r.backup_models?.[id] || ''" @change="setBackupModel(r, id, ($event.target as HTMLSelectElement).value)">
+                <option value="">{{ t('mcp.inheritModel') }} · {{ r.model }}</option>
+                <option v-if="r.backup_models?.[id] && !backupChoices(id).includes(r.backup_models[id])" :value="r.backup_models[id]" disabled>{{ r.backup_models[id] }}</option>
+                <option v-for="model in backupChoices(id)" :key="model" :value="model">{{ model }}</option>
+              </select>
+              <input v-else class="input min-w-0 flex-1" data-testid="backup-model" :disabled="!id"
+                :value="r.backup_models?.[id] || ''" :placeholder="r.model || t('mcp.inheritModel')"
+                @input="setBackupModel(r, id, ($event.target as HTMLInputElement).value.trim())" />
+            </label>
+            <button class="btn btn-secondary" :disabled="!id || !r.groups[j-1]" @click="moveGroup(r,j,-1)">{{ t('mcp.up') }}</button>
+            <button class="btn btn-secondary" :disabled="j===r.groups.length-1" @click="moveGroup(r,j,1)">{{ t('mcp.down') }}</button>
+            <button class="btn btn-secondary" @click="replaceGroup(r,j)">{{ t('mcp.remove') }}</button>
           </template>
         </div>
+        <p v-if="r.groups.length > 1 && (r.failover || r.selectable)" class="text-xs text-gray-500">{{ t('mcp.backupModelHint') }}</p>
         <label class="mr-4"><input v-model="r.selectable" type="checkbox" class="mr-2" />{{ t('mcp.selectable') }}</label>
         <label><input v-model="r.failover" type="checkbox" class="mr-2" />{{ t('mcp.fallback') }}</label>
         <button v-if="r.failover || r.selectable" class="btn btn-secondary ml-3" :disabled="r.groups.length>=Math.min(options(r.kind).length,16)" @click="r.groups.push(0)">+ {{ t('mcp.backup') }}</button>
@@ -141,8 +184,11 @@ onMounted(() => run('load'))
       </div>
       <div v-if="match" role="status" class="space-y-1 rounded bg-gray-50 p-3 dark:bg-dark-800">
         <p>{{ match.rule }} · {{ match.input.model }} · {{ match.input.size || match.input.resolution }}</p>
-        <strong>{{ names(match.order) || t('mcp.noMatch') }}</strong>
-        <p v-if="match.unbound.length" class="text-amber-600">{{ t('mcp.unbound') }} · {{ names(match.unbound) }}</p>
+        <ol v-if="match.order.length" class="list-inside list-decimal">
+          <li v-for="id in match.order" :key="id">{{ groupName(id) }} · <strong>{{ match.models?.[id] || match.input.model }}</strong></li>
+        </ol>
+        <strong v-else>{{ t('mcp.noMatch') }}</strong>
+        <p v-for="id in match.unbound" :key="id" class="text-amber-600">{{ t('mcp.skipped') }} · {{ groupName(id) }} {{ match.issues?.[id] || t('mcp.unbound') }}</p>
       </div>
     </section>
     <div class="flex items-center gap-3"><button class="btn btn-primary" data-testid="save" @click="run('save')">{{ t('mcp.save') }}</button><span v-if="saved" role="status" class="text-green-600">{{ t('mcp.saved') }}</span></div>

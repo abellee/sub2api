@@ -1,16 +1,20 @@
 package handler
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/creation"
 	"github.com/Wei-Shaw/sub2api/internal/mediahub"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -41,6 +45,8 @@ func TestCreativeSubmit(t *testing.T) {
 			p := &service.MCPPrincipal{UserID: 2, GrantID: "grant-2"}
 			user := &service.User{ID: 2, Balance: tc.balance}
 			a := creation.Input{Prompt: "tree", Model: "paint", Size: "1K", Operation: "op-test-2", Count: 1}
+			rule := creation.Rule{Kind: creation.Image, Model: a.Model, Groups: []int64{4, 5}, Failover: true, BackupModels: map[int64]string{5: "muse-image-2.0"}}
+			models := []string{"paint", "muse-image-2.0"}
 			m.ExpectExec("INSERT INTO creative_mcp_jobs").WillReturnResult(sqlmock.NewResult(1, 1))
 			var groups []*service.Group
 			for i := 0; i < 2; i++ {
@@ -53,11 +59,15 @@ func TestCreativeSubmit(t *testing.T) {
 				marker := fmt.Sprintf("mcp:media:2:%d", gid)
 				m.ExpectQuery("SELECT id FROM api_keys").WithArgs(marker).WillReturnError(sql.ErrNoRows)
 				m.ExpectQuery("INSERT INTO api_keys").WithArgs(2, gid, marker).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(gid))
-				m.ExpectExec("UPDATE creative_mcp_jobs SET key_id").WillReturnResult(sqlmock.NewResult(1, 1))
+				m.ExpectExec("UPDATE creative_mcp_jobs SET key_id").WithArgs(p.GrantID, a.Operation, gid, gid, "image", "", "", models[i]).WillReturnResult(sqlmock.NewResult(1, 1))
 			}
 			m.ExpectExec("UPDATE creative_mcp_jobs SET task_id").WithArgs(p.GrantID, a.Operation, sqlmock.AnyArg(), tc.status).WillReturnResult(sqlmock.NewResult(1, 1))
 			count := 0
 			x.gateway = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				raw, err := io.ReadAll(r.Body)
+				require.NoError(t, err)
+				require.Equal(t, models[count], gjson.GetBytes(raw, "model").String())
+				require.Equal(t, "1K", gjson.GetBytes(raw, "size").String())
 				count++
 				attempt := r.Context().Value(creativeAttemptKey{}).(*creativeAttempt)
 				require.Equal(t, creativeID(p.GrantID, a.Operation), r.Header.Get("X-Idempotency-Key"))
@@ -77,12 +87,13 @@ func TestCreativeSubmit(t *testing.T) {
 					fmt.Fprint(w, `{"id":"mtask_2"}`)
 				}
 			})
-			result, err := x.generate(context.Background(), p, user, a, creation.Rule{Kind: creation.Image}, groups, 1, "hash")
+			result, err := x.generate(context.Background(), p, user, a, rule, groups, 1, "hash")
 			if tc.status == "failed" {
 				require.Error(t, err)
 			} else {
 				require.NoError(t, err)
 				require.Equal(t, tc.status, result.(creativeJob).Status)
+				require.Equal(t, models[tc.attempts-1], result.(creativeJob).Model)
 			}
 			require.Equal(t, tc.attempts, count)
 			require.NoError(t, m.ExpectationsWereMet())
@@ -148,4 +159,60 @@ func TestCreativePayload(t *testing.T) {
 	path, b = creativePayload(service.PlatformOpenAI, creation.Edit, a, refs)
 	require.Equal(t, "/v1/images/edits/async", path)
 	require.Contains(t, gjson.GetBytes(b, "images.0.image_url").String(), "aW1n")
+}
+
+type creativeGroupRepo struct{ service.GroupRepository }
+
+func (creativeGroupRepo) ListActive(context.Context) ([]service.Group, error) {
+	return []service.Group{
+		{ID: 98, Platform: service.PlatformOpenAI, ModelAllowlist: service.GroupModelAllowlist{Enabled: true, Models: []string{"gpt-image-2.5-flare"}}},
+		{ID: 183, Platform: service.PlatformOpenAI, ModelAllowlist: service.GroupModelAllowlist{Enabled: true, Models: []string{"muse-image-2.0"}}},
+	}, nil
+}
+
+func TestCreativeBackupAdmin(t *testing.T) {
+	db, m, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+	bindings, err := mediahub.NewBindingStore(filepath.Join(t.TempDir(), "bindings.json"))
+	require.NoError(t, err)
+	for _, id := range []int64{98, 183} {
+		require.NoError(t, bindings.Put(mediahub.Binding{Enabled: true, GroupID: id, SchemaID: "image"}))
+	}
+	x := Creative{db: db, keys: service.NewAPIKeyService(nil, nil, creativeGroupRepo{}, nil, nil, nil, &config.Config{}), hub: &MediaHubController{bindings: bindings}}
+	call := func(fn gin.HandlerFunc, payload any) *httptest.ResponseRecorder {
+		raw, err := json.Marshal(payload)
+		require.NoError(t, err)
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = httptest.NewRequest("POST", "/", bytes.NewReader(raw))
+		fn(c)
+		return w
+	}
+	cfg := creation.Initial()
+	cfg.Enabled = true
+	for _, k := range []string{creation.Image, creation.Edit} {
+		cfg.Defaults[k] = creation.Defaults{Enabled: true, Model: "gpt-image-2.5-flare", Spec: "1K", Count: 1}
+		cfg.Rules = append(cfg.Rules, creation.Rule{Kind: k, Name: k, Enabled: true, Selectable: true, Failover: true, Model: cfg.Defaults[k].Model, Spec: "1K", Groups: []int64{98, 183}})
+	}
+	w := call(x.adminSave, cfg)
+	require.Equal(t, 400, w.Code)
+	require.Contains(t, w.Body.String(), "分组 183 未在白名单中开放模型 gpt-image-2.5-flare")
+	for i := range cfg.Rules {
+		r := &cfg.Rules[i]
+		r.BackupModels = map[int64]string{183: "muse-image-2.0"}
+		w = call(x.adminPreview, gin.H{"config": cfg, "kind": r.Kind})
+		require.Equal(t, 200, w.Code)
+		require.Equal(t, "[98,183]", gjson.Get(w.Body.String(), "data.order").Raw)
+		require.Equal(t, "muse-image-2.0", gjson.Get(w.Body.String(), "data.models.183").String())
+	}
+	m.ExpectQuery("INSERT INTO creative_mcp_config").WillReturnRows(sqlmock.NewRows([]string{"version"}).AddRow(1))
+	w = call(x.adminSave, cfg)
+	require.Equal(t, 200, w.Code)
+	require.Equal(t, "muse-image-2.0", gjson.Get(w.Body.String(), "data.rules.1.backup_models.183").String())
+	require.NoError(t, m.ExpectationsWereMet())
+	cfg.Rules[0].BackupModels[183] = "invalid model"
+	require.Contains(t, call(x.adminSave, cfg).Body.String(), "模型名称格式无效")
+	cfg.Rules[0].Groups = []int64{98, 98}
+	require.Contains(t, call(x.adminSave, cfg).Body.String(), "在同一条规则中重复")
 }

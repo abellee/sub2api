@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"strings"
@@ -79,17 +80,28 @@ func (x *Creative) schema(group int64, k string) string {
 	}
 	return b.SchemaID
 }
-func (x *Creative) eligible(g *service.Group, r creation.Rule) bool {
-	if g == nil || x.schema(g.ID, r.Kind) == "" || g.ModelAllowlistEnabled() && !g.ModelAllowlist.Allows(r.Model) {
-		return false
+func (x *Creative) groupCheck(groups map[int64]*service.Group) creation.GroupCheck {
+	return func(id int64, kind, model string) error {
+		g := groups[id]
+		if g == nil {
+			return errors.New("不可用，请选择已启用的余额分组")
+		}
+		if x.schema(id, kind) == "" {
+			return errors.New("未启用对应的媒体绑定")
+		}
+		if !g.ModelAllowlist.Allows(model) {
+			return fmt.Errorf("未在白名单中开放模型 %s", model)
+		}
+		switch g.Platform {
+		case service.PlatformOpenAI, service.PlatformGrok:
+			return nil
+		case service.PlatformGemini:
+			if !creation.IsVideo(kind) && g.AllowImageGeneration {
+				return nil
+			}
+		}
+		return errors.New("不支持该创作操作")
 	}
-	switch g.Platform {
-	case service.PlatformOpenAI, service.PlatformGrok:
-		return true
-	case service.PlatformGemini:
-		return !creation.IsVideo(r.Kind) && g.AllowImageGeneration
-	}
-	return false
 }
 func (x *Creative) adminSave(c *gin.Context) {
 	var cfg creation.Config
@@ -114,7 +126,7 @@ func (x *Creative) adminSave(c *gin.Context) {
 			response.Error(c, 503, "读取分组失败")
 			return
 		}
-		if err := cfg.Validate(func(id int64, r creation.Rule) bool { return x.eligible(groups[id], r) }); err != nil {
+		if err := cfg.Validate(x.groupCheck(groups)); err != nil {
 			response.BadRequest(c, err.Error())
 			return
 		}
@@ -157,14 +169,19 @@ func (x *Creative) adminPreview(c *gin.Context) {
 	}
 	order := []int64{}
 	skipped := []int64{}
+	check := x.groupCheck(groups)
+	models := map[int64]string{}
+	issues := map[int64]string{}
 	for _, id := range r.Groups {
-		if !x.eligible(groups[id], r) {
+		models[id] = r.ModelFor(id)
+		if err := check(id, r.Kind, models[id]); err != nil {
 			skipped = append(skipped, id)
+			issues[id] = err.Error()
 		} else {
 			order = append(order, id)
 		}
 	}
-	response.Success(c, gin.H{"rule": r.Name, "input": a, "order": order, "unbound": skipped})
+	response.Success(c, gin.H{"rule": r.Name, "input": a, "order": order, "unbound": skipped, "models": models, "issues": issues})
 }
 func (x *Creative) Resource(_ context.Context) (string, error) {
 	r, err := x.oauth.oauthBaseURL()
@@ -255,17 +272,16 @@ func (x *Creative) execute(ctx context.Context, p *service.MCPPrincipal, tool st
 	if err != nil {
 		return nil, err
 	}
+	check := x.groupCheck(allowed)
 	candidates := func(r creation.Rule) []*service.Group {
 		var out []*service.Group
 		for i, id := range r.Groups {
 			if i > 0 && !r.Failover {
 				break
 			}
-			g := allowed[id]
-			if !x.eligible(g, r) {
-				continue
+			if check(id, r.Kind, r.ModelFor(id)) == nil {
+				out = append(out, allowed[id])
 			}
-			out = append(out, g)
 		}
 		return out
 	}

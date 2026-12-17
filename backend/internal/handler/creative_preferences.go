@@ -28,7 +28,7 @@ func (x *Creative) readPreferences(ctx context.Context, uid int64) (creation.Pre
 	return p, err
 }
 func (x *Creative) options(ctx context.Context, cfg creation.Config, groups map[int64]*service.Group, uid int64, prices bool) ([]creation.Option, error) {
-	opts := cfg.Options(func(id int64, r creation.Rule) bool { return x.eligible(groups[id], r) })
+	opts := cfg.Options(x.groupCheck(groups))
 	if len(opts) == 0 {
 		return []creation.Option{}, nil
 	}

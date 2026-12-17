@@ -28,15 +28,16 @@ type Defaults struct {
 	Ratio    string `json:"ratio"`
 }
 type Rule struct {
-	Aliases    map[int64]string `json:"-"`
-	Selectable bool             `json:"selectable"`
-	Enabled    bool             `json:"enabled"`
-	Name       string           `json:"name"`
-	Kind       string           `json:"kind"`
-	Model      string           `json:"model"`
-	Spec       string           `json:"spec"` // empty matches any supported resolution
-	Groups     []int64          `json:"groups"`
-	Failover   bool             `json:"failover"`
+	Aliases      map[int64]string `json:"-"`
+	Selectable   bool             `json:"selectable"`
+	Enabled      bool             `json:"enabled"`
+	Name         string           `json:"name"`
+	Kind         string           `json:"kind"`
+	Model        string           `json:"model"`
+	Spec         string           `json:"spec"` // empty matches any supported resolution
+	BackupModels map[int64]string `json:"backup_models,omitempty"`
+	Groups       []int64          `json:"groups"`
+	Failover     bool             `json:"failover"`
 }
 type Config struct {
 	Enabled  bool                `json:"enabled"`
@@ -66,7 +67,20 @@ func validSpec(k, s string) bool {
 	}
 	return false
 }
-func (c Config) Validate(available func(int64, Rule) bool) error {
+
+// ModelFor keeps overrides attached to group IDs even when candidates are skipped.
+func (r Rule) ModelFor(id int64) string {
+	if len(r.Groups) > 0 && id != r.Groups[0] {
+		if model := r.BackupModels[id]; model != "" {
+			return model
+		}
+	}
+	return r.Model
+}
+
+type GroupCheck func(id int64, kind, model string) error
+
+func (c Config) Validate(check GroupCheck) error {
 	for i, r := range c.Rules {
 		if !r.Enabled {
 			continue
@@ -79,8 +93,18 @@ func (c Config) Validate(available func(int64, Rule) bool) error {
 			if j > 0 && !r.Failover && !r.Selectable {
 				break
 			}
-			if g < 1 || seen[g] || !available(g, r) {
-				return fmt.Errorf("规则 %d：分组 %d 重复、未启用或不支持该操作", i+1, g)
+			if g < 1 {
+				return fmt.Errorf("规则 %d：请选择第 %d 个分组", i+1, j+1)
+			}
+			if seen[g] {
+				return fmt.Errorf("规则 %d：分组 %d 在同一条规则中重复", i+1, g)
+			}
+			model := r.ModelFor(g)
+			if model != r.Model && !modelName.MatchString(model) {
+				return fmt.Errorf("规则 %d：备用组 %d 的模型名称格式无效", i+1, g)
+			}
+			if err := check(g, r.Kind, model); err != nil {
+				return fmt.Errorf("规则 %d：分组 %d %w", i+1, g, err)
 			}
 			seen[g] = true
 		}
@@ -154,12 +178,10 @@ func (a Input) Spec() string {
 	return a.Size
 }
 
-// Match deliberately works on disabled drafts too: preview and submission use the same precedence.
-func (c Config) Match(k string, a Input) (Rule, Input, error) {
+func (c Config) resolveInput(k string, a Input) (Input, error) {
 	d := c.Defaults[k]
-	var none Rule
 	if !d.Enabled {
-		return none, a, errors.New("该创作功能未开放")
+		return a, errors.New("该创作功能未开放")
 	}
 	if a.Model == "" {
 		a.Model = d.Model
@@ -168,7 +190,7 @@ func (c Config) Match(k string, a Input) (Rule, Input, error) {
 		a.Ratio = d.Ratio
 	}
 	if a.Ratio != "" && !aspect.MatchString(a.Ratio) {
-		return none, a, errors.New("比例应为 16:9 等格式")
+		return a, errors.New("比例应为 16:9 等格式")
 	}
 	if IsVideo(k) {
 		if a.Resolution == "" {
@@ -178,7 +200,7 @@ func (c Config) Match(k string, a Input) (Rule, Input, error) {
 			a.Duration = d.Duration
 		}
 		if a.Duration < 1 || a.Duration > 15 {
-			return none, a, errors.New("时长应为 1–15 秒")
+			return a, errors.New("时长应为 1–15 秒")
 		}
 	} else {
 		if a.Size == "" {
@@ -188,11 +210,20 @@ func (c Config) Match(k string, a Input) (Rule, Input, error) {
 			a.Count = d.Count
 		}
 		if a.Count < 1 || a.Count > 10 {
-			return none, a, errors.New("张数应为 1–10")
+			return a, errors.New("张数应为 1–10")
 		}
 	}
 	if !validSpec(k, a.Spec()) {
-		return none, a, errors.New("不支持此分辨率")
+		return a, errors.New("不支持此分辨率")
+	}
+	return a, nil
+}
+
+// Match deliberately works on disabled drafts too: preview and submission use the same precedence.
+func (c Config) Match(k string, a Input) (Rule, Input, error) {
+	a, err := c.resolveInput(k, a)
+	if err != nil {
+		return Rule{}, a, err
 	}
 	for _, spec := range []string{a.Spec(), ""} {
 		for _, r := range c.Rules {
@@ -204,5 +235,5 @@ func (c Config) Match(k string, a Input) (Rule, Input, error) {
 			}
 		}
 	}
-	return none, a, errors.New("未配置该模型或规格的创作规则")
+	return Rule{}, a, errors.New("未配置该模型或规格的创作规则")
 }

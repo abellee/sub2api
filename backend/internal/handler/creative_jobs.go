@@ -132,6 +132,7 @@ func (x *Creative) generate(ctx context.Context, p *service.MCPPrincipal, user *
 	defer func() { x.persist(ctx, p, j) }()
 	reason := creativeIssue("没有可用的媒体账号")
 	for _, g := range groups {
+		a.Model = rule.ModelFor(g.ID)
 		path, body := creativePayload(g.Platform, j.Kind, a, refs)
 		b, _ := x.hub.bindings.Get(g.ID)
 		if creation.IsVideo(j.Kind) {
@@ -157,7 +158,8 @@ func (x *Creative) generate(ctx context.Context, p *service.MCPPrincipal, user *
 		if j.schema == "" {
 			continue
 		}
-		_, err = x.db.ExecContext(ctx, `UPDATE creative_mcp_jobs SET key_id=$3,group_id=$4,schema_id=$5,group_alias=$6,group_name=$7 WHERE grant_id=$1 AND operation_id=$2`, p.GrantID, j.Operation, j.key, j.group, j.schema, rule.Aliases[g.ID], g.Name)
+		j.Model = a.Model
+		_, err = x.db.ExecContext(ctx, `UPDATE creative_mcp_jobs SET key_id=$3,group_id=$4,schema_id=$5,group_alias=$6,group_name=$7,model=$8 WHERE grant_id=$1 AND operation_id=$2`, p.GrantID, j.Operation, j.key, j.group, j.schema, j.Alias, g.Name, j.Model)
 		if err != nil {
 			return nil, err
 		}

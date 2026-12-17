@@ -1,6 +1,7 @@
 package creation
 
 import (
+	"errors"
 	"slices"
 	"testing"
 )
@@ -15,7 +16,12 @@ func TestCreativePersonalGroups(t *testing.T) {
 		{Enabled: true, Kind: Image, Model: "other", Groups: []int64{12}},
 		{Enabled: true, Selectable: true, Kind: Video, Model: "movie", Groups: []int64{10, 40}},
 	}
-	options := c.Options(func(id int64, _ Rule) bool { return id != 10 })
+	options := c.Options(func(id int64, _, _ string) error {
+		if id == 10 {
+			return errors.New("unavailable")
+		}
+		return nil
+	})
 	if len(options) != 3 {
 		t.Fatal(options)
 	}
@@ -69,5 +75,35 @@ func TestCreativePersonalGroups(t *testing.T) {
 		if p.Validate(options) == nil {
 			t.Error(bad)
 		}
+	}
+}
+
+func TestCreativePersonalBackupModel(t *testing.T) {
+	c := Initial()
+	c.Defaults[Image] = Defaults{Enabled: true, Model: "paint", Spec: "1K", Count: 1}
+	c.Rules = []Rule{{Enabled: true, Selectable: true, Kind: Image, Model: "paint", Groups: []int64{98, 183}, BackupModels: map[int64]string{183: "muse"}}}
+	opts := c.Options(func(int64, string, string) error { return nil })
+	p := Preferences{Custom: true, Fallback: true, Entries: []Favorite{
+		{ID: 98, Type: Image, Alias: "main", Default: true},
+		{ID: 183, Type: Image, Alias: "alt", Models: []string{"muse"}},
+	}}
+	if err := p.Validate(opts); err != nil {
+		t.Fatal(err)
+	}
+	for _, in := range []Input{{Group: "alt"}, {Model: "muse"}} {
+		r, a, err := c.Select(Image, in, p, opts)
+		if err != nil || !slices.Equal(r.Groups, []int64{183}) || r.ModelFor(183) != "muse" || a.Model != "muse" || a.Size != "1K" {
+			t.Fatal(r, a, err)
+		}
+	}
+	if _, _, err := c.Select(Image, Input{Group: "alt", Model: "paint"}, p, opts); err == nil {
+		t.Fatal("accepted unsupported model")
+	}
+	r, _, err := c.Select(Image, Input{}, p, opts)
+	if err != nil || !slices.Equal(r.Groups, []int64{98}) {
+		t.Fatal("personal fallback must stay on the same model", r, err)
+	}
+	if _, _, err := c.Match(Image, Input{Model: "muse"}); err == nil {
+		t.Fatal("backup exposed as a platform rule")
 	}
 }

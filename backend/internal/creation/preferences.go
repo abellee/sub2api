@@ -92,7 +92,7 @@ func (p *Preferences) Validate(options []Option) error {
 
 // Options enumerates only specifications the operator exposed. A more specific
 // rule overrides general ones, including when its group is unavailable to the user.
-func (c Config) Options(eligible func(int64, Rule) bool) []Option {
+func (c Config) Options(check GroupCheck) []Option {
 	var out []Option
 	for _, r := range c.Rules {
 		if !r.Enabled || !r.Selectable || !c.Defaults[r.Kind].Enabled {
@@ -110,7 +110,8 @@ func (c Config) Options(eligible func(int64, Rule) bool) []Option {
 				continue
 			}
 			for _, id := range r.Groups {
-				if !eligible(id, r) {
+				model := r.ModelFor(id)
+				if check(id, r.Kind, model) != nil {
 					continue
 				}
 				family := Family(r.Kind)
@@ -119,7 +120,7 @@ func (c Config) Options(eligible func(int64, Rule) bool) []Option {
 					i = len(out)
 					out = append(out, Option{ID: id, Type: family})
 				}
-				cap := Capability{Kind: r.Kind, Model: r.Model, Spec: s}
+				cap := Capability{Kind: r.Kind, Model: model, Spec: s}
 				if !slices.Contains(out[i].Capabilities, cap) {
 					out[i].Capabilities = append(out[i].Capabilities, cap)
 				}
@@ -215,9 +216,7 @@ func (c Config) Select(k string, a Input, p Preferences, options []Option) (Rule
 	if len(ids) == 0 {
 		return Rule{}, a, errors.New("个人分组不可用或不支持该操作、模型及规格，请调整创作设置")
 	}
-	r, in, err := c.Match(k, a)
-	r.Groups = ids
-	r.Aliases = aliases
-	r.Failover = len(ids) > 1
-	return r, in, err
+	// A selectable backup model may have no standalone platform rule.
+	in, err := c.resolveInput(k, a)
+	return Rule{Kind: k, Model: in.Model, Spec: spec, Groups: ids, Aliases: aliases, Failover: len(ids) > 1}, in, err
 }
