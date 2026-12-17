@@ -70,9 +70,19 @@ describe('MCP OAuth connections', () => {
   it('does not show preview data when creative MCP is disabled', async () => {
     const wrapper = render()
     await flushPromises()
+    expect(wrapper.find('[data-testid="install-codex"]').exists()).toBe(false)
     await wrapper.get('[data-testid="tab-preferences"]').trigger('click')
     expect(wrapper.text()).toContain('mcp.creativeClosed')
     expect(wrapper.text()).not.toContain('日常画图')
+  })
+  it('does not offer to install the sample server in preview mode', async () => {
+    const wrapper = render(true)
+    await vi.dynamicImportSettled()
+    await flushPromises()
+    await wrapper.get('[data-testid="tab-connect"]').trigger('click')
+    expect(wrapper.get('[data-testid="install-codex"]').attributes('href')).toBeUndefined()
+    expect(wrapper.get('[data-testid="copy-command"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-testid="copy-prompt"]').attributes('disabled')).toBeDefined()
   })
   it('copies a distinct creative resource and labels paid grants', async () => {
     const resource = 'https://mcp.example.com/api/v1/mcp'
@@ -81,6 +91,7 @@ describe('MCP OAuth connections', () => {
     const wrapper = render()
     await flushPromises()
     expect(wrapper.text()).toContain('mcp.mediaAccess')
+    expect(wrapper.get('[data-testid="codex-command"]').text()).toBe('codex mcp add tokenfree_mcp --url ' + resource + '/media')
     await wrapper.get('[data-testid="copy-media"]').trigger('click')
     expect(copyToClipboard).toHaveBeenCalledWith(resource + '/media')
   })
@@ -106,6 +117,7 @@ describe('MCP OAuth connections', () => {
     const wrapper = render()
     await flushPromises()
     expect(wrapper.get('[role="alert"]').text()).toBe('MCP public URL is not configured correctly')
+    expect(wrapper.find('[data-testid="install-codex"]').exists()).toBe(false)
     expect((wrapper.get('#mcp-endpoint').element as HTMLInputElement).value).toBe('')
     expect((wrapper.get('[data-testid="copy-endpoint"]').element as HTMLButtonElement).disabled).toBe(true)
     expect(wrapper.find('[data-grant-id="grant-1"] button').exists()).toBe(true)

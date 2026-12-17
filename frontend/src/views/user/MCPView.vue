@@ -34,14 +34,7 @@
       </section>
       <div v-show="tab==='connect'" class="space-y-5">
       <CreativeUpload v-if="uploadId" :id="uploadId" />
-      <section v-if="mediaEndpoint" class="card space-y-3 p-5 sm:p-6">
-        <h2 class="text-lg font-semibold">{{ t('mcp.mediaTitle') }}</h2>
-        <p class="text-sm text-gray-500">{{ t('mcp.mediaInfo') }}</p>
-        <div class="flex flex-wrap gap-2">
-          <input class="input min-w-0 flex-1 font-mono text-sm" :aria-label="t('mcp.mediaTitle')" :value="mediaEndpoint" readonly />
-          <button data-testid="copy-media" class="btn btn-secondary" @click="copyToClipboard(mediaEndpoint)">{{ t('mcp.copyEndpoint') }}</button>
-        </div>
-      </section>
+      <CreativeMCPConnect v-if="mediaEndpoint" :endpoint="mediaEndpoint" :preview="demo" />
       <section v-if="!endpoint && !mediaEndpoint && !connectionError && !connectionLoading" class="card p-5 text-sm" :aria-busy="connectionLoading">
         {{ t(connectionLoading ? 'mcp.connectionLoading' : 'mcp.creativeClosed') }}
       </section>
@@ -127,6 +120,7 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { mcpAPI, type MCPGrant } from '@/api/mcp'
+import CreativeMCPConnect from '@/components/user/CreativeMCPConnect.vue'
 import CreativePreferences from '@/components/user/CreativePreferences.vue'
 import CreativeUpload from '@/components/user/CreativeUpload.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
