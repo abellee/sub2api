@@ -203,6 +203,10 @@ type Announcement struct {
 	ID         int64
 	Title      string
 	Content    string
+	CoverURL   string
+	Summary    string
+	IsPinned   bool
+	Icon       string
 	Status     string
 	NotifyMode string
 	Targeting  AnnouncementTargeting

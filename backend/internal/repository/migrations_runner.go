@@ -269,6 +269,13 @@ func applyMigrationsFS(ctx context.Context, db *sql.DB, fsys fs.FS) error {
 			return fmt.Errorf("apply migration %s: %w", name, err)
 		}
 
+		if name == announcementPreviewMigration {
+			if err := backfillAnnouncementPreviews(ctx, tx); err != nil {
+				_ = tx.Rollback()
+				return fmt.Errorf("backfill announcement previews: %w", err)
+			}
+		}
+
 		// 记录迁移已完成，保存文件名和校验和
 		if _, err := tx.ExecContext(ctx, "INSERT INTO schema_migrations (filename, checksum) VALUES ($1, $2)", name, checksum); err != nil {
 			_ = tx.Rollback()

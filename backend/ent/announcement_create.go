@@ -162,6 +162,62 @@ func (_c *AnnouncementCreate) SetNillableUpdatedAt(v *time.Time) *AnnouncementCr
 	return _c
 }
 
+// SetCoverURL sets the "cover_url" field.
+func (_c *AnnouncementCreate) SetCoverURL(v string) *AnnouncementCreate {
+	_c.mutation.SetCoverURL(v)
+	return _c
+}
+
+// SetNillableCoverURL sets the "cover_url" field if the given value is not nil.
+func (_c *AnnouncementCreate) SetNillableCoverURL(v *string) *AnnouncementCreate {
+	if v != nil {
+		_c.SetCoverURL(*v)
+	}
+	return _c
+}
+
+// SetSummary sets the "summary" field.
+func (_c *AnnouncementCreate) SetSummary(v string) *AnnouncementCreate {
+	_c.mutation.SetSummary(v)
+	return _c
+}
+
+// SetNillableSummary sets the "summary" field if the given value is not nil.
+func (_c *AnnouncementCreate) SetNillableSummary(v *string) *AnnouncementCreate {
+	if v != nil {
+		_c.SetSummary(*v)
+	}
+	return _c
+}
+
+// SetIsPinned sets the "is_pinned" field.
+func (_c *AnnouncementCreate) SetIsPinned(v bool) *AnnouncementCreate {
+	_c.mutation.SetIsPinned(v)
+	return _c
+}
+
+// SetNillableIsPinned sets the "is_pinned" field if the given value is not nil.
+func (_c *AnnouncementCreate) SetNillableIsPinned(v *bool) *AnnouncementCreate {
+	if v != nil {
+		_c.SetIsPinned(*v)
+	}
+	return _c
+}
+
+// SetIcon sets the "icon" field.
+func (_c *AnnouncementCreate) SetIcon(v string) *AnnouncementCreate {
+	_c.mutation.SetIcon(v)
+	return _c
+}
+
+// SetNillableIcon sets the "icon" field if the given value is not nil.
+func (_c *AnnouncementCreate) SetNillableIcon(v *string) *AnnouncementCreate {
+	if v != nil {
+		_c.SetIcon(*v)
+	}
+	return _c
+}
+
 // AddReadIDs adds the "reads" edge to the AnnouncementRead entity by IDs.
 func (_c *AnnouncementCreate) AddReadIDs(ids ...int64) *AnnouncementCreate {
 	_c.mutation.AddReadIDs(ids...)
@@ -228,6 +284,22 @@ func (_c *AnnouncementCreate) defaults() {
 		v := announcement.DefaultUpdatedAt()
 		_c.mutation.SetUpdatedAt(v)
 	}
+	if _, ok := _c.mutation.CoverURL(); !ok {
+		v := announcement.DefaultCoverURL
+		_c.mutation.SetCoverURL(v)
+	}
+	if _, ok := _c.mutation.Summary(); !ok {
+		v := announcement.DefaultSummary
+		_c.mutation.SetSummary(v)
+	}
+	if _, ok := _c.mutation.IsPinned(); !ok {
+		v := announcement.DefaultIsPinned
+		_c.mutation.SetIsPinned(v)
+	}
+	if _, ok := _c.mutation.Icon(); !ok {
+		v := announcement.DefaultIcon
+		_c.mutation.SetIcon(v)
+	}
 }
 
 // check runs all checks and user-defined validators on the builder.
@@ -269,6 +341,23 @@ func (_c *AnnouncementCreate) check() error {
 	}
 	if _, ok := _c.mutation.UpdatedAt(); !ok {
 		return &ValidationError{Name: "updated_at", err: errors.New(`ent: missing required field "Announcement.updated_at"`)}
+	}
+	if _, ok := _c.mutation.CoverURL(); !ok {
+		return &ValidationError{Name: "cover_url", err: errors.New(`ent: missing required field "Announcement.cover_url"`)}
+	}
+	if _, ok := _c.mutation.Summary(); !ok {
+		return &ValidationError{Name: "summary", err: errors.New(`ent: missing required field "Announcement.summary"`)}
+	}
+	if _, ok := _c.mutation.IsPinned(); !ok {
+		return &ValidationError{Name: "is_pinned", err: errors.New(`ent: missing required field "Announcement.is_pinned"`)}
+	}
+	if _, ok := _c.mutation.Icon(); !ok {
+		return &ValidationError{Name: "icon", err: errors.New(`ent: missing required field "Announcement.icon"`)}
+	}
+	if v, ok := _c.mutation.Icon(); ok {
+		if err := announcement.IconValidator(v); err != nil {
+			return &ValidationError{Name: "icon", err: fmt.Errorf(`ent: validator failed for field "Announcement.icon": %w`, err)}
+		}
 	}
 	return nil
 }
@@ -340,6 +429,22 @@ func (_c *AnnouncementCreate) createSpec() (*Announcement, *sqlgraph.CreateSpec)
 	if value, ok := _c.mutation.UpdatedAt(); ok {
 		_spec.SetField(announcement.FieldUpdatedAt, field.TypeTime, value)
 		_node.UpdatedAt = value
+	}
+	if value, ok := _c.mutation.CoverURL(); ok {
+		_spec.SetField(announcement.FieldCoverURL, field.TypeString, value)
+		_node.CoverURL = value
+	}
+	if value, ok := _c.mutation.Summary(); ok {
+		_spec.SetField(announcement.FieldSummary, field.TypeString, value)
+		_node.Summary = value
+	}
+	if value, ok := _c.mutation.IsPinned(); ok {
+		_spec.SetField(announcement.FieldIsPinned, field.TypeBool, value)
+		_node.IsPinned = value
+	}
+	if value, ok := _c.mutation.Icon(); ok {
+		_spec.SetField(announcement.FieldIcon, field.TypeString, value)
+		_node.Icon = value
 	}
 	if nodes := _c.mutation.ReadsIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{
@@ -568,6 +673,54 @@ func (u *AnnouncementUpsert) SetUpdatedAt(v time.Time) *AnnouncementUpsert {
 // UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
 func (u *AnnouncementUpsert) UpdateUpdatedAt() *AnnouncementUpsert {
 	u.SetExcluded(announcement.FieldUpdatedAt)
+	return u
+}
+
+// SetCoverURL sets the "cover_url" field.
+func (u *AnnouncementUpsert) SetCoverURL(v string) *AnnouncementUpsert {
+	u.Set(announcement.FieldCoverURL, v)
+	return u
+}
+
+// UpdateCoverURL sets the "cover_url" field to the value that was provided on create.
+func (u *AnnouncementUpsert) UpdateCoverURL() *AnnouncementUpsert {
+	u.SetExcluded(announcement.FieldCoverURL)
+	return u
+}
+
+// SetSummary sets the "summary" field.
+func (u *AnnouncementUpsert) SetSummary(v string) *AnnouncementUpsert {
+	u.Set(announcement.FieldSummary, v)
+	return u
+}
+
+// UpdateSummary sets the "summary" field to the value that was provided on create.
+func (u *AnnouncementUpsert) UpdateSummary() *AnnouncementUpsert {
+	u.SetExcluded(announcement.FieldSummary)
+	return u
+}
+
+// SetIsPinned sets the "is_pinned" field.
+func (u *AnnouncementUpsert) SetIsPinned(v bool) *AnnouncementUpsert {
+	u.Set(announcement.FieldIsPinned, v)
+	return u
+}
+
+// UpdateIsPinned sets the "is_pinned" field to the value that was provided on create.
+func (u *AnnouncementUpsert) UpdateIsPinned() *AnnouncementUpsert {
+	u.SetExcluded(announcement.FieldIsPinned)
+	return u
+}
+
+// SetIcon sets the "icon" field.
+func (u *AnnouncementUpsert) SetIcon(v string) *AnnouncementUpsert {
+	u.Set(announcement.FieldIcon, v)
+	return u
+}
+
+// UpdateIcon sets the "icon" field to the value that was provided on create.
+func (u *AnnouncementUpsert) UpdateIcon() *AnnouncementUpsert {
+	u.SetExcluded(announcement.FieldIcon)
 	return u
 }
 
@@ -802,6 +955,62 @@ func (u *AnnouncementUpsertOne) SetUpdatedAt(v time.Time) *AnnouncementUpsertOne
 func (u *AnnouncementUpsertOne) UpdateUpdatedAt() *AnnouncementUpsertOne {
 	return u.Update(func(s *AnnouncementUpsert) {
 		s.UpdateUpdatedAt()
+	})
+}
+
+// SetCoverURL sets the "cover_url" field.
+func (u *AnnouncementUpsertOne) SetCoverURL(v string) *AnnouncementUpsertOne {
+	return u.Update(func(s *AnnouncementUpsert) {
+		s.SetCoverURL(v)
+	})
+}
+
+// UpdateCoverURL sets the "cover_url" field to the value that was provided on create.
+func (u *AnnouncementUpsertOne) UpdateCoverURL() *AnnouncementUpsertOne {
+	return u.Update(func(s *AnnouncementUpsert) {
+		s.UpdateCoverURL()
+	})
+}
+
+// SetSummary sets the "summary" field.
+func (u *AnnouncementUpsertOne) SetSummary(v string) *AnnouncementUpsertOne {
+	return u.Update(func(s *AnnouncementUpsert) {
+		s.SetSummary(v)
+	})
+}
+
+// UpdateSummary sets the "summary" field to the value that was provided on create.
+func (u *AnnouncementUpsertOne) UpdateSummary() *AnnouncementUpsertOne {
+	return u.Update(func(s *AnnouncementUpsert) {
+		s.UpdateSummary()
+	})
+}
+
+// SetIsPinned sets the "is_pinned" field.
+func (u *AnnouncementUpsertOne) SetIsPinned(v bool) *AnnouncementUpsertOne {
+	return u.Update(func(s *AnnouncementUpsert) {
+		s.SetIsPinned(v)
+	})
+}
+
+// UpdateIsPinned sets the "is_pinned" field to the value that was provided on create.
+func (u *AnnouncementUpsertOne) UpdateIsPinned() *AnnouncementUpsertOne {
+	return u.Update(func(s *AnnouncementUpsert) {
+		s.UpdateIsPinned()
+	})
+}
+
+// SetIcon sets the "icon" field.
+func (u *AnnouncementUpsertOne) SetIcon(v string) *AnnouncementUpsertOne {
+	return u.Update(func(s *AnnouncementUpsert) {
+		s.SetIcon(v)
+	})
+}
+
+// UpdateIcon sets the "icon" field to the value that was provided on create.
+func (u *AnnouncementUpsertOne) UpdateIcon() *AnnouncementUpsertOne {
+	return u.Update(func(s *AnnouncementUpsert) {
+		s.UpdateIcon()
 	})
 }
 
@@ -1202,6 +1411,62 @@ func (u *AnnouncementUpsertBulk) SetUpdatedAt(v time.Time) *AnnouncementUpsertBu
 func (u *AnnouncementUpsertBulk) UpdateUpdatedAt() *AnnouncementUpsertBulk {
 	return u.Update(func(s *AnnouncementUpsert) {
 		s.UpdateUpdatedAt()
+	})
+}
+
+// SetCoverURL sets the "cover_url" field.
+func (u *AnnouncementUpsertBulk) SetCoverURL(v string) *AnnouncementUpsertBulk {
+	return u.Update(func(s *AnnouncementUpsert) {
+		s.SetCoverURL(v)
+	})
+}
+
+// UpdateCoverURL sets the "cover_url" field to the value that was provided on create.
+func (u *AnnouncementUpsertBulk) UpdateCoverURL() *AnnouncementUpsertBulk {
+	return u.Update(func(s *AnnouncementUpsert) {
+		s.UpdateCoverURL()
+	})
+}
+
+// SetSummary sets the "summary" field.
+func (u *AnnouncementUpsertBulk) SetSummary(v string) *AnnouncementUpsertBulk {
+	return u.Update(func(s *AnnouncementUpsert) {
+		s.SetSummary(v)
+	})
+}
+
+// UpdateSummary sets the "summary" field to the value that was provided on create.
+func (u *AnnouncementUpsertBulk) UpdateSummary() *AnnouncementUpsertBulk {
+	return u.Update(func(s *AnnouncementUpsert) {
+		s.UpdateSummary()
+	})
+}
+
+// SetIsPinned sets the "is_pinned" field.
+func (u *AnnouncementUpsertBulk) SetIsPinned(v bool) *AnnouncementUpsertBulk {
+	return u.Update(func(s *AnnouncementUpsert) {
+		s.SetIsPinned(v)
+	})
+}
+
+// UpdateIsPinned sets the "is_pinned" field to the value that was provided on create.
+func (u *AnnouncementUpsertBulk) UpdateIsPinned() *AnnouncementUpsertBulk {
+	return u.Update(func(s *AnnouncementUpsert) {
+		s.UpdateIsPinned()
+	})
+}
+
+// SetIcon sets the "icon" field.
+func (u *AnnouncementUpsertBulk) SetIcon(v string) *AnnouncementUpsertBulk {
+	return u.Update(func(s *AnnouncementUpsert) {
+		s.SetIcon(v)
+	})
+}
+
+// UpdateIcon sets the "icon" field to the value that was provided on create.
+func (u *AnnouncementUpsertBulk) UpdateIcon() *AnnouncementUpsertBulk {
+	return u.Update(func(s *AnnouncementUpsert) {
+		s.UpdateIcon()
 	})
 }
 

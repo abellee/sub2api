@@ -95,6 +95,7 @@ export default {
 
   // Announcements Page
   announcements: {
+    detailLoadFailed: 'Could not load this announcement',
     reactions: {
       add: 'Add reaction', choose: 'Choose a reaction', thumbs_up: 'Like', heart: 'Love', laugh: 'Laugh', party: 'Celebrate', fire: 'Fire', wow: 'Wow', sad: 'Sad', thumbs_down: 'Dislike',
       loadFailed: 'Could not load reactions. Choose an emoji to retry.', saveFailed: 'Could not save your reaction. Please try again.',

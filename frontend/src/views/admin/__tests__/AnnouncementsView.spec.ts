@@ -79,20 +79,74 @@ describe('announcement image uploads', () => {
   })
 })
 
-async function render() {
+async function renderPage() {
   const wrapper = mount(AnnouncementsView, { global: { stubs: {
     AppLayout: { template: '<main><slot /></main>' },
     TablePageLayout: { template: '<div><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>' },
     BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /><slot name="footer" /></div>' },
     AnnouncementTargetingEditor: true, AnnouncementReadStatusDialog: true,
-    AnnouncementPopup: true, ConfirmDialog: true, DataTable: true, Icon: true,
+    AnnouncementPopup: true, ConfirmDialog: true, Pagination: true, Icon: true,
+    DataTable: {
+      props: ['data'],
+      template: `<div v-for="row in data" :key="row.id">
+        <slot name="cell-title" :value="row.title" :row="row" />
+        <slot name="cell-actions" :row="row" />
+      </div>`,
+    },
   } } })
   await flushPromises()
+  return wrapper
+}
+
+async function render() {
+  const wrapper = await renderPage()
   await wrapper.findAll('button').find(button => button.text() === 'admin.announcements.createAnnouncement')!.trigger('click')
   await wrapper.get('#announcement-form input[type="text"]').setValue('维护公告')
   await wrapper.get('#announcement-form textarea').setValue('凌晨维护，请提前保存。')
   return wrapper
 }
+
+describe('pinned announcements', () => {
+  it('keeps the selected emoji separate from the title and resets the next create form', async () => {
+    const wrapper = await render()
+    expect(wrapper.find('[name="announcement-icon"]').exists()).toBe(false)
+    await wrapper.get('#announcement-pinned').setValue(true)
+    await wrapper.get('[name="announcement-icon"][value="🚀"]').setValue(true)
+    await wrapper.get('#announcement-form').trigger('submit')
+    await flushPromises()
+    expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({
+      title: '维护公告', is_pinned: true, icon: '🚀',
+    }))
+    await wrapper.findAll('button').find(button => button.text() === 'admin.announcements.createAnnouncement')!.trigger('click')
+    expect((wrapper.get('#announcement-pinned').element as HTMLInputElement).checked).toBe(false)
+    await wrapper.get('#announcement-pinned').setValue(true)
+    expect((wrapper.get('[name="announcement-icon"]:checked').element as HTMLInputElement).value).toBe('')
+    wrapper.unmount()
+  })
+
+  it.each([
+    { action: 'remove just the icon', selector: '[name="announcement-icon"][value=""]', checked: true, patch: { icon: '' } },
+    { action: 'unpin and clear the icon', selector: '#announcement-pinned', checked: false, patch: { is_pinned: false, icon: '' } },
+  ])('shows the saved icon and allows the editor to $action', async ({ selector, checked, patch }) => {
+    const row = {
+      id: 42, title: '维护公告', content: '凌晨维护', created_at: '2026-01-01T00:00:00Z',
+      is_pinned: true, icon: '🛠️', status: 'active', notify_mode: 'silent', targeting: { any_of: [] },
+    }
+    mocks.list.mockResolvedValueOnce({ items: [row], page: 1, page_size: 20, total: 1, pages: 1 })
+    const wrapper = await renderPage()
+    expect(wrapper.text()).toMatch(/🛠️\s*维护公告/)
+    expect(wrapper.text()).toContain('admin.announcements.form.pinned')
+    await wrapper.get('[title="admin.announcements.preview"]').trigger('click')
+    expect(wrapper.getComponent({ name: 'AnnouncementPopup' }).props('announcement')).toEqual(row)
+    await wrapper.get('[title="common.edit"]').trigger('click')
+    expect((wrapper.get('[name="announcement-icon"]:checked').element as HTMLInputElement).value).toBe('🛠️')
+    await wrapper.get(selector).setValue(checked)
+    await wrapper.get('#announcement-form').trigger('submit')
+    await flushPromises()
+    expect(mocks.update).toHaveBeenCalledWith(42, patch)
+    wrapper.unmount()
+  })
+})
 
 async function publish(wrapper: Awaited<ReturnType<typeof render>>) {
   const status = wrapper.findAllComponents(Select).find(component => component.props('options').length === 3 && component.props('options')[0].value === 'draft')!

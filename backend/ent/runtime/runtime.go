@@ -312,6 +312,24 @@ func init() {
 	announcement.DefaultUpdatedAt = announcementDescUpdatedAt.Default.(func() time.Time)
 	// announcement.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
 	announcement.UpdateDefaultUpdatedAt = announcementDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// announcementDescCoverURL is the schema descriptor for cover_url field.
+	announcementDescCoverURL := announcementFields[11].Descriptor()
+	// announcement.DefaultCoverURL holds the default value on creation for the cover_url field.
+	announcement.DefaultCoverURL = announcementDescCoverURL.Default.(string)
+	// announcementDescSummary is the schema descriptor for summary field.
+	announcementDescSummary := announcementFields[12].Descriptor()
+	// announcement.DefaultSummary holds the default value on creation for the summary field.
+	announcement.DefaultSummary = announcementDescSummary.Default.(string)
+	// announcementDescIsPinned is the schema descriptor for is_pinned field.
+	announcementDescIsPinned := announcementFields[13].Descriptor()
+	// announcement.DefaultIsPinned holds the default value on creation for the is_pinned field.
+	announcement.DefaultIsPinned = announcementDescIsPinned.Default.(bool)
+	// announcementDescIcon is the schema descriptor for icon field.
+	announcementDescIcon := announcementFields[14].Descriptor()
+	// announcement.DefaultIcon holds the default value on creation for the icon field.
+	announcement.DefaultIcon = announcementDescIcon.Default.(string)
+	// announcement.IconValidator is a validator for the "icon" field. It is called by the builders before save.
+	announcement.IconValidator = announcementDescIcon.Validators[0].(func(string) error)
 	announcementreadFields := schema.AnnouncementRead{}.Fields()
 	_ = announcementreadFields
 	// announcementreadDescReadAt is the schema descriptor for read_at field.

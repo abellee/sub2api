@@ -1,457 +1,247 @@
-<template>
-  <div>
-    <!-- 铃铛按钮 -->
-    <button
-      @click="openModal"
-      class="relative flex h-9 w-9 items-center justify-center rounded-lg text-gray-600 transition-all hover:bg-gray-100 hover:scale-105 dark:text-gray-400 dark:hover:bg-dark-800"
-      :class="{ 'text-primary-600 dark:text-primary-400': unreadCount > 0 }"
-      :aria-label="t('announcements.title')"
-    >
-      <Icon name="bell" size="md" />
-      <!-- 未读红点 -->
-      <span
-        v-if="unreadCount > 0"
-        class="absolute right-1 top-1 flex h-2 w-2"
-      >
-        <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-red-500 opacity-75"></span>
-        <span class="relative inline-flex h-2 w-2 rounded-full bg-red-500"></span>
-      </span>
-    </button>
-
-    <!-- 公告列表 Modal -->
-    <Teleport to="body">
-      <Transition name="modal-fade">
-        <div
-          v-if="isModalOpen"
-          class="announcement-overlay fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto p-4 pt-[8vh] backdrop-blur-md"
-          @click="closeModal"
-        >
-          <div
-            class="announcement-surface w-full max-w-[620px] overflow-hidden rounded-3xl"
-            @click.stop
-          >
-            <!-- Header with Gradient -->
-            <div class="announcement-header relative overflow-hidden px-6 py-5 border-b">
-              <div class="relative z-10 flex items-start justify-between">
-                <div>
-                  <div class="flex items-center gap-2">
-                    <div class="announcement-accent flex h-8 w-8 items-center justify-center rounded-lg text-white">
-                      <Icon name="bell" size="sm" />
-                    </div>
-                    <h2 class="text-lg font-semibold text-gray-900 dark:text-white">
-                      {{ t('announcements.title') }}
-                    </h2>
-                  </div>
-                  <p v-if="unreadCount > 0" class="mt-2 text-sm text-gray-600 dark:text-gray-400">
-                    <span class="font-medium text-primary-600 dark:text-primary-400">{{ unreadCount }}</span>
-                    {{ t('announcements.unread') }}
-                  </p>
-                </div>
-                <div class="flex items-center gap-2">
-                  <button
-                    v-if="unreadCount > 0"
-                    @click="markAllAsRead"
-                    :disabled="loading"
-                    class="announcement-accent rounded-lg px-4 py-2 text-xs font-medium text-white transition-all disabled:opacity-50"
-                  >
-                    {{ t('announcements.markAllRead') }}
-                  </button>
-                  <button
-                    @click="closeModal"
-                    class="announcement-close flex h-9 w-9 items-center justify-center rounded-lg text-gray-500 backdrop-blur-sm transition-all hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300"
-                    :aria-label="t('common.close')"
-                  >
-                    <Icon name="x" size="sm" />
-                  </button>
-                </div>
-              </div>
-              <!-- Decorative gradient -->
-              <div class="absolute right-0 top-0 h-full w-48 bg-gradient-to-l from-primary-100/20 to-transparent dark:from-primary-900/10"></div>
-            </div>
-
-            <!-- Body -->
-            <div class="max-h-[65vh] overflow-y-auto">
-              <!-- Loading -->
-              <div v-if="loading" class="flex items-center justify-center py-16">
-                <div class="relative">
-                  <div class="h-12 w-12 animate-spin rounded-full border-4 border-gray-200 border-t-primary-600 dark:border-dark-600 dark:border-t-primary-400"></div>
-                  <div class="absolute inset-0 h-12 w-12 animate-pulse rounded-full border-4 border-primary-400/30"></div>
-                </div>
-              </div>
-
-              <!-- Announcements List -->
-              <div v-else-if="announcements.length > 0">
-                <div
-                  v-for="item in announcements"
-                  :key="item.id"
-                  class="announcement-row group relative flex items-center gap-4 border-b border-gray-100 px-6 py-4 transition-all hover:bg-gray-50 dark:border-dark-700 dark:hover:bg-dark-700/30"
-                  :class="{ 'bg-primary-50/30 dark:bg-primary-900/5': !item.read_at }"
-                  style="min-height: 72px"
-                  @click="openDetail(item)"
-                >
-                  <!-- Status Indicator -->
-                  <div class="flex h-10 w-10 flex-shrink-0 items-center justify-center">
-                    <div
-                      v-if="!item.read_at"
-                      class="announcement-accent relative flex h-10 w-10 items-center justify-center rounded-xl text-white"
-                    >
-                      <!-- Pulse ring -->
-                      <span class="absolute inline-flex h-full w-full animate-ping rounded-xl bg-primary-400 opacity-75"></span>
-                      <!-- Icon -->
-                      <svg class="relative z-10 h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                      </svg>
-                    </div>
-                    <div
-                      v-else
-                      class="flex h-10 w-10 items-center justify-center rounded-xl bg-gray-100 text-gray-400 dark:bg-dark-700 dark:text-gray-600"
-                    >
-                      <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                      </svg>
-                    </div>
-                  </div>
-
-                  <!-- Content -->
-                  <div class="flex min-w-0 flex-1 items-center justify-between gap-4">
-                    <div class="min-w-0 flex-1">
-                      <h3 class="truncate text-sm font-medium text-gray-900 dark:text-white">
-                        {{ item.title }}
-                      </h3>
-                      <div class="mt-1 flex items-center gap-2">
-                        <time class="text-xs text-gray-500 dark:text-gray-400">
-                          {{ formatRelativeTime(item.created_at) }}
-                        </time>
-                        <span
-                          v-if="!item.read_at"
-                          class="inline-flex items-center gap-1 rounded-md bg-primary-100 px-1.5 py-0.5 text-xs font-medium text-primary-700 dark:bg-primary-900/40 dark:text-primary-300"
-                        >
-                          <span class="relative flex h-1.5 w-1.5">
-                            <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary-500 opacity-75"></span>
-                            <span class="relative inline-flex h-1.5 w-1.5 rounded-full bg-primary-600"></span>
-                          </span>
-                          {{ t('announcements.unread') }}
-                        </span>
-                      </div>
-                    </div>
-
-                    <!-- Arrow -->
-                    <div class="flex-shrink-0">
-                      <svg
-                        class="h-5 w-5 text-gray-400 transition-transform group-hover:translate-x-1 dark:text-gray-600"
-                        fill="none"
-                        viewBox="0 0 24 24"
-                        stroke="currentColor"
-                        stroke-width="2"
-                      >
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
-                      </svg>
-                    </div>
-                  </div>
-
-                  <!-- Unread indicator bar -->
-                  <div
-                    v-if="!item.read_at"
-                    class="absolute left-0 top-0 h-full w-1 bg-gradient-to-b from-primary-500 to-primary-600"
-                  ></div>
-                </div>
-              </div>
-
-              <!-- Empty State -->
-              <div v-else class="flex flex-col items-center justify-center py-16">
-                <div class="relative mb-4">
-                  <div class="flex h-20 w-20 items-center justify-center rounded-full bg-gradient-to-br from-gray-100 to-gray-200 dark:from-dark-700 dark:to-dark-600">
-                    <Icon name="inbox" size="xl" class="text-gray-400 dark:text-gray-500" />
-                  </div>
-                  <div class="absolute -right-1 -top-1 flex h-6 w-6 items-center justify-center rounded-full bg-primary-500 text-white">
-                    <svg class="h-3.5 w-3.5" fill="currentColor" viewBox="0 0 20 20">
-                      <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd" />
-                    </svg>
-                  </div>
-                </div>
-                <p class="text-sm font-medium text-gray-900 dark:text-white">{{ t('announcements.empty') }}</p>
-                <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('announcements.emptyDescription') }}</p>
-              </div>
-            </div>
-          </div>
-        </div>
-      </Transition>
-    </Teleport>
-
-    <!-- 公告详情 Modal -->
-    <Teleport to="body">
-      <Transition name="modal-fade">
-        <div
-          v-if="detailModalOpen && selectedAnnouncement"
-          class="announcement-overlay fixed inset-0 z-[110] flex items-start justify-center overflow-y-auto p-4 pt-[6vh] backdrop-blur-md"
-          @click="closeDetail"
-        >
-          <div
-            class="announcement-surface w-full max-w-[780px] overflow-hidden rounded-3xl"
-            @click.stop
-          >
-            <!-- Header with Decorative Elements -->
-            <div class="announcement-header relative overflow-hidden px-8 py-6 border-b">
-              <!-- Decorative background elements -->
-              <div class="absolute right-0 top-0 h-full w-64 bg-gradient-to-l from-primary-100/30 to-transparent dark:from-primary-900/20"></div>
-              <div class="absolute -right-8 -top-8 h-32 w-32 rounded-full bg-gradient-to-br from-primary-400/20 to-primary-500/20 blur-3xl"></div>
-              <div class="absolute -left-4 -bottom-4 h-24 w-24 rounded-full bg-gradient-to-tr from-primary-400/20 to-primary-500/20 blur-2xl"></div>
-
-              <div class="relative z-10 flex items-start justify-between gap-4">
-                <div class="flex-1 min-w-0">
-                  <!-- Icon and Category -->
-                  <div class="mb-3 flex items-center gap-2">
-                    <div class="announcement-accent flex h-10 w-10 items-center justify-center rounded-xl text-white">
-                      <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                      </svg>
-                    </div>
-                    <div class="flex items-center gap-2">
-                      <span class="rounded-lg bg-primary-100 px-2.5 py-1 text-xs font-medium text-primary-700 dark:bg-primary-900/40 dark:text-primary-300">
-                        {{ t('announcements.title') }}
-                      </span>
-                      <span
-                        v-if="!selectedAnnouncement.read_at"
-                        class="announcement-accent inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium text-white"
-                      >
-                        <span class="relative flex h-2 w-2">
-                          <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-white opacity-75"></span>
-                          <span class="relative inline-flex h-2 w-2 rounded-full bg-white"></span>
-                        </span>
-                        {{ t('announcements.unread') }}
-                      </span>
-                    </div>
-                  </div>
-
-                  <!-- Title -->
-                  <h2 class="mb-3 text-2xl font-bold leading-tight text-gray-900 dark:text-white">
-                    {{ selectedAnnouncement.title }}
-                  </h2>
-
-                  <!-- Meta Info -->
-                  <div class="flex items-center gap-4 text-sm text-gray-600 dark:text-gray-400">
-                    <div class="flex items-center gap-1.5">
-                      <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-                      </svg>
-                      <time>{{ formatRelativeWithDateTime(selectedAnnouncement.created_at) }}</time>
-                    </div>
-                    <div class="flex items-center gap-1.5">
-                      <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-                      </svg>
-                      <span>{{ selectedAnnouncement.read_at ? t('announcements.read') : t('announcements.unread') }}</span>
-                    </div>
-                  </div>
-                </div>
-
-                <!-- Close button -->
-                <button
-                  @click="closeDetail"
-                  class="announcement-close flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl text-gray-500 backdrop-blur-sm transition-all hover:text-gray-700 hover:shadow-lg dark:text-gray-400 dark:hover:text-gray-300"
-                  :aria-label="t('common.close')"
-                >
-                  <Icon name="x" size="md" />
-                </button>
-              </div>
-            </div>
-
-            <!-- Body with Enhanced Markdown -->
-            <div class="announcement-body max-h-[60vh] overflow-y-auto px-8 py-8">
-              <!-- Content with decorative border -->
-              <div class="relative">
-                <!-- Decorative left border -->
-                <div class="absolute left-0 top-0 bottom-0 w-1 rounded-full bg-gradient-to-b from-primary-500 via-primary-500 to-primary-500"></div>
-
-                <div class="pl-6">
-                  <AnnouncementContent :content="selectedAnnouncement.content" />
-                </div>
-              </div>
-            </div>
-
-            <!-- Footer with Actions -->
-            <div class="announcement-footer px-8 py-5 border-t">
-              <div class="flex items-center justify-between gap-4">
-                <AnnouncementReactions :announcement-id="selectedAnnouncement.id" class="min-w-0 flex-1" />
-                <div class="flex shrink-0 items-center gap-3">
-                  <button
-                    @click="closeDetail"
-                    class="rounded-xl border border-gray-300 bg-white px-5 py-2.5 text-sm font-medium text-gray-700 shadow-sm transition-all hover:bg-gray-50 hover:shadow dark:border-dark-600 dark:bg-dark-700 dark:text-gray-300 dark:hover:bg-dark-600"
-                  >
-                    {{ t('common.close') }}
-                  </button>
-                  <button
-                    v-if="!selectedAnnouncement.read_at"
-                    @click="markAsReadAndClose(selectedAnnouncement.id)"
-                    class="announcement-accent rounded-xl px-5 py-2.5 text-sm font-medium text-white transition-all"
-                  >
-                    <span class="flex items-center gap-2">
-                      <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
-                      </svg>
-                      {{ t('announcements.markRead') }}
-                    </span>
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </Transition>
-    </Teleport>
-  </div>
-</template>
-
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { storeToRefs } from 'pinia'
 import { useAppStore } from '@/stores/app'
 import { useAnnouncementStore } from '@/stores/announcements'
-import { formatRelativeTime, formatRelativeWithDateTime } from '@/utils/format'
-import type { UserAnnouncement } from '@/types'
+import { formatDateTimeToMinute, formatRelativeTime } from '@/utils/format'
 import Icon from '@/components/icons/Icon.vue'
-import AnnouncementReactions from './AnnouncementReactions.vue'
-import AnnouncementContent from './AnnouncementContent.vue'
+import BaseDialog from './BaseDialog.vue'
+import '@/styles/key-dialog.css'
 import '@/styles/announcement-theme.css'
 
+const PAGE_SIZE = 20
 const { t } = useI18n()
 const appStore = useAppStore()
-const announcementStore = useAnnouncementStore()
+const store = useAnnouncementStore()
+const { announcements, loading, unreadCount } = storeToRefs(store)
+const open = ref(false)
+const page = ref(1)
+const pages = computed(() => Math.max(1, Math.ceil(announcements.value.length / PAGE_SIZE)))
+const items = computed(() => {
+  const start = (page.value - 1) * PAGE_SIZE
+  return announcements.value.slice(start, start + PAGE_SIZE)
+})
 
-// Use store state (storeToRefs for reactivity)
-const { announcements, loading } = storeToRefs(announcementStore)
-const unreadCount = computed(() => announcementStore.unreadCount)
+watch(pages, total => {
+  if (page.value > total) page.value = total
+})
 
-// Local modal state
-const isModalOpen = ref(false)
-const detailModalOpen = ref(false)
-const selectedAnnouncement = ref<UserAnnouncement | null>(null)
-
-// Methods
-function openModal() {
-  isModalOpen.value = true
-}
-
-function closeModal() {
-  isModalOpen.value = false
-}
-
-function openDetail(announcement: UserAnnouncement) {
-  selectedAnnouncement.value = announcement
-  detailModalOpen.value = true
-  if (!announcement.read_at) {
-    markAsRead(announcement.id)
-  }
-}
-
-function closeDetail() {
-  detailModalOpen.value = false
-  selectedAnnouncement.value = null
-}
-
-async function markAsRead(id: number) {
-  try {
-    const marked = await announcementStore.markAsRead(id)
-    if (!marked) appStore.showError(t('common.unknownError'))
-    return marked
-  } catch (err: any) {
-    appStore.showError(err?.message || t('common.unknownError'))
-    return false
-  }
-}
-
-async function markAsReadAndClose(id: number) {
-  if (!await markAsRead(id)) return
-  appStore.showSuccess(t('announcements.markedAsRead'))
-  closeDetail()
+function openList() {
+  page.value = 1
+  open.value = true
 }
 
 async function markAllAsRead() {
   try {
-    await announcementStore.markAllAsRead()
+    await store.markAllAsRead()
     appStore.showSuccess(t('announcements.allMarkedAsRead'))
-  } catch (err: any) {
-    appStore.showError(err?.message || t('common.unknownError'))
+  } catch (err) {
+    appStore.showError(err instanceof Error ? err.message : t('common.unknownError'))
   }
 }
-
-function handleEscape(e: KeyboardEvent) {
-  if (e.key === 'Escape') {
-    if (detailModalOpen.value) {
-      closeDetail()
-    } else if (isModalOpen.value) {
-      closeModal()
-    }
-  }
-}
-
-onMounted(() => {
-  document.addEventListener('keydown', handleEscape)
-})
-
-onBeforeUnmount(() => {
-  document.removeEventListener('keydown', handleEscape)
-  document.body.style.overflow = ''
-})
-
-watch(
-  [isModalOpen, detailModalOpen, () => announcementStore.currentPopup],
-  ([modal, detail, popup]) => {
-    document.body.style.overflow = (modal || detail || popup) ? 'hidden' : ''
-  }
-)
 </script>
 
+<template>
+  <div>
+    <button
+      type="button"
+      class="relative flex h-9 w-9 items-center justify-center rounded-lg text-gray-600 transition-colors hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-dark-800"
+      :aria-label="t('announcements.title')"
+      :aria-expanded="open"
+      aria-haspopup="dialog"
+      @click="openList"
+    >
+      <Icon name="bell" size="md" />
+      <span v-if="unreadCount" class="absolute right-1 top-1 h-2 w-2 rounded-full bg-red-500" />
+    </button>
+
+    <BaseDialog
+      :show="open"
+      :title="t('announcements.title')"
+      width="full"
+      :z-index="100"
+      :close-on-escape="!store.detail && !store.currentPopup"
+      close-on-click-outside
+      @close="open = false"
+    >
+      <template #title>
+        <span class="flex items-center gap-3">
+          {{ t('announcements.title') }}
+          <span v-if="unreadCount" class="announcement-count">{{ unreadCount }} {{ t('announcements.unread') }}</span>
+        </span>
+      </template>
+
+      <div :key="page" class="key-dialog announcement-list" :class="{ 'is-paged': pages > 1 }" :aria-busy="loading">
+        <div v-if="!items.length" class="announcement-state" role="status">
+          <template v-if="loading">{{ t('common.loading') }}</template>
+          <template v-else>
+            <Icon name="inbox" size="xl" />
+            {{ t('announcements.empty') }}
+          </template>
+        </div>
+        <div v-else class="announcement-grid">
+          <button
+            v-for="item in items"
+            :key="item.id"
+            type="button"
+            class="announcement-card"
+            aria-haspopup="dialog"
+            @click="store.openDetail(item)"
+          >
+            <img
+              v-if="item.cover_url"
+              :key="item.cover_url"
+              :src="item.cover_url"
+              alt=""
+              loading="lazy"
+              decoding="async"
+              referrerpolicy="no-referrer"
+              @error="($event.target as HTMLImageElement).hidden = true"
+            />
+            <span class="min-w-0 flex-1">
+              <span class="flex items-center gap-2">
+                <span v-if="!item.read_at" class="announcement-dot"><span class="sr-only">{{ t('announcements.unread') }}</span></span>
+                <strong class="truncate" :title="item.title">
+                  <span v-if="item.icon" class="mr-1.5">{{ item.icon }}</span>{{ item.title }}
+                </strong>
+                <time :datetime="item.created_at" :title="formatDateTimeToMinute(item.created_at)">
+                  <span class="hidden sm:inline">{{ formatDateTimeToMinute(item.created_at) }}</span>
+                  <span class="sm:hidden">{{ formatRelativeTime(item.created_at) }}</span>
+                </time>
+              </span>
+              <span v-if="item.summary" class="announcement-summary">{{ item.summary }}</span>
+            </span>
+          </button>
+        </div>
+      </div>
+
+      <template v-if="announcements.length" #footer>
+        <button
+          v-if="unreadCount"
+          type="button"
+          class="announcement-read-all"
+          :disabled="loading"
+          @click="markAllAsRead"
+        >
+          <Icon name="check" size="sm" />
+          {{ t('announcements.markAllRead') }}
+        </button>
+        <nav class="announcement-pages" :aria-label="t('announcements.title')">
+          <span class="hidden sm:inline">{{ announcements.length }} {{ t('announcements.total') }}</span>
+          <button type="button" :disabled="page === 1" :aria-label="t('pagination.previous')" @click="page--">
+            <Icon name="chevronLeft" size="sm" />
+          </button>
+          <span aria-live="polite">{{ page }} / {{ pages }}</span>
+          <button type="button" :disabled="page === pages" :aria-label="t('pagination.next')" @click="page++">
+            <Icon name="chevronRight" size="sm" />
+          </button>
+        </nav>
+      </template>
+    </BaseDialog>
+  </div>
+</template>
+
 <style scoped>
-/* Modal Animations */
-.modal-fade-enter-active {
-  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+.announcement-count {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--key-form-haze);
+  color: var(--tf-console-active-ink);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+  letter-spacing: normal;
 }
-
-.modal-fade-leave-active {
-  transition: all 0.2s cubic-bezier(0.4, 0, 1, 1);
+.announcement-list {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding: 5px;
+  margin: -5px;
 }
-
-.modal-fade-enter-from,
-.modal-fade-leave-to {
-  opacity: 0;
+.announcement-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
 }
-
-.modal-fade-enter-from > div {
-  transform: scale(0.94) translateY(-12px);
-  opacity: 0;
+.announcement-card {
+  --cover-size: 96px;
+  --inset: 15px;
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  height: calc(var(--cover-size) + 2 * var(--inset) + 2px);
+  padding: var(--inset);
+  border: 1px solid var(--key-form-line);
+  border-radius: 16px;
+  background: var(--key-form-field);
+  text-align: left;
+  color: var(--key-form-ink);
+  transition: background-color .16s, border-color .16s;
 }
-
-.modal-fade-leave-to > div {
-  transform: scale(0.96) translateY(-8px);
-  opacity: 0;
+.announcement-card:hover {
+  background: var(--key-form-haze);
+  border-color: color-mix(in srgb, var(--tf-console-active-ink) 45%, var(--key-form-line));
 }
-
-/* Scrollbar Styling */
-.overflow-y-auto::-webkit-scrollbar {
-  width: 8px;
+.announcement-card img {
+  width: var(--cover-size);
+  height: var(--cover-size);
+  flex: none;
+  object-fit: cover;
+  border-radius: 11px;
+  filter: brightness(.75) saturate(.88);
 }
-
-.overflow-y-auto::-webkit-scrollbar-track {
-  background: transparent;
+.announcement-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #536eff; }
+.announcement-card strong { font-size: 16px; font-weight: 600; line-height: 24px; }
+.announcement-card time {
+  flex: none;
+  margin-left: auto;
+  color: var(--key-form-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
-
-.overflow-y-auto::-webkit-scrollbar-thumb {
-  background: linear-gradient(to bottom, #cbd5e1, #94a3b8);
-  border-radius: 4px;
+.announcement-summary {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  margin-top: 6px;
+  color: var(--key-form-muted);
+  font-size: 14px;
+  line-height: 22px;
 }
-
-.dark .overflow-y-auto::-webkit-scrollbar-thumb {
-  background: linear-gradient(to bottom, #4b5563, #374151);
+.announcement-read-all, .announcement-pages, .announcement-pages button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--tf-console-active-ink);
 }
-
-.overflow-y-auto::-webkit-scrollbar-thumb:hover {
-  background: linear-gradient(to bottom, #94a3b8, #64748b);
+.announcement-pages {
+  gap: 14px;
+  margin-left: auto;
+  color: var(--key-form-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
+.announcement-pages button { width: 34px; height: 34px; border-radius: 9px; background: var(--key-form-field); }
+.announcement-pages button:enabled:hover { background: var(--key-form-haze); }
+.announcement-read-all:enabled:hover { text-decoration: underline; text-underline-offset: 4px; }
+button:disabled { opacity: .45; cursor: default; }
 
-.dark .overflow-y-auto::-webkit-scrollbar-thumb:hover {
-  background: linear-gradient(to bottom, #6b7280, #4b5563);
+@media (max-width: 959px) {
+  .announcement-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 639px) {
+  .announcement-list { scrollbar-gutter: auto; }
+  .announcement-grid { gap: 10px; }
+  .announcement-card { --cover-size: 72px; --inset: 11px; gap: 10px; border-radius: 13px; }
+  .announcement-card strong { font-size: 14px; line-height: 22px; }
+  .announcement-card time { font-size: 11px; }
+  .announcement-summary { -webkit-line-clamp: 2; font-size: 13px; line-height: 21px; }
+  .announcement-pages { gap: 8px; }
 }
 </style>

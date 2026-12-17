@@ -418,6 +418,10 @@ export default {
       },
       form: {
         title: '标题',
+        pinned: '置顶',
+        pinnedHint: '生效后显示在用户导航栏，多条置顶公告每 5 秒轮播一次。',
+        icon: '标题图标（可选）',
+        noIcon: '无图标',
         content: '内容（支持 Markdown）',
         status: '状态',
         notifyMode: '通知方式',

@@ -13,6 +13,11 @@ export async function list(unreadOnly: boolean = false): Promise<UserAnnouncemen
   return data
 }
 
+export async function getById(id: number): Promise<UserAnnouncement> {
+  const { data } = await apiClient.get<UserAnnouncement>(`/announcements/${id}`)
+  return data
+}
+
 export async function markRead(id: number): Promise<{ message: string }> {
   const { data } = await apiClient.post<{ message: string }>(`/announcements/${id}/read`)
   return data
@@ -20,6 +25,7 @@ export async function markRead(id: number): Promise<{ message: string }> {
 
 const announcementsAPI = {
   list,
+  getById,
   markRead,
   async reactions(id: number): Promise<AnnouncementReaction[]> {
     const { data } = await apiClient.get<AnnouncementReaction[]>(`/announcements/${id}/reactions`)

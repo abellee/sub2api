@@ -38,6 +38,7 @@ var (
 	ErrAnnouncementNotFound        = domain.ErrAnnouncementNotFound
 	ErrAnnouncementInvalidTarget   = domain.ErrAnnouncementInvalidTarget
 	ErrAnnouncementNilInput        = infraerrors.BadRequest("ANNOUNCEMENT_INPUT_REQUIRED", "announcement input is required")
+	ErrAnnouncementInvalidIcon     = infraerrors.BadRequest("ANNOUNCEMENT_ICON_INVALID", "unsupported announcement icon")
 	ErrAnnouncementInvalidTitle    = infraerrors.BadRequest("ANNOUNCEMENT_TITLE_INVALID", "announcement title is invalid")
 	ErrAnnouncementContentRequired = infraerrors.BadRequest(
 		"ANNOUNCEMENT_CONTENT_REQUIRED",
@@ -70,6 +71,7 @@ type AnnouncementListFilters struct {
 type AnnouncementRepository interface {
 	Create(ctx context.Context, a *Announcement) error
 	GetByID(ctx context.Context, id int64) (*Announcement, error)
+	GetVisibilityByID(ctx context.Context, id int64) (*Announcement, error)
 	Update(ctx context.Context, a *Announcement) error
 	Delete(ctx context.Context, id int64) error
 

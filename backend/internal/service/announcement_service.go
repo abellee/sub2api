@@ -3,11 +3,11 @@ package service
 import (
 	"context"
 	"fmt"
-	"sort"
 	"strings"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/domain"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/announcementpreview"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 )
 
@@ -38,6 +38,8 @@ func NewAnnouncementService(
 type CreateAnnouncementInput struct {
 	Title      string
 	Content    string
+	IsPinned   bool
+	Icon       string
 	Status     string
 	NotifyMode string
 	Targeting  AnnouncementTargeting
@@ -49,6 +51,8 @@ type CreateAnnouncementInput struct {
 type UpdateAnnouncementInput struct {
 	Title      *string
 	Content    *string
+	IsPinned   *bool
+	Icon       *string
 	Status     *string
 	NotifyMode *string
 	Targeting  *AnnouncementTargeting
@@ -116,9 +120,18 @@ func (s *AnnouncementService) Create(ctx context.Context, input *CreateAnnouncem
 		}
 	}
 
+	icon, err := announcementIcon(input.IsPinned, input.Icon)
+	if err != nil {
+		return nil, err
+	}
+	coverURL, summary := announcementpreview.Extract(content)
 	a := &Announcement{
 		Title:      title,
 		Content:    content,
+		CoverURL:   coverURL,
+		Summary:    summary,
+		IsPinned:   input.IsPinned,
+		Icon:       icon,
 		Status:     status,
 		NotifyMode: notifyMode,
 		Targeting:  targeting,
@@ -163,7 +176,20 @@ func (s *AnnouncementService) Update(ctx context.Context, id int64, input *Updat
 		if content == "" {
 			return nil, ErrAnnouncementContentRequired
 		}
-		a.Content = content
+		if content != a.Content {
+			a.Content = content
+			a.CoverURL, a.Summary = announcementpreview.Extract(content)
+		}
+	}
+	if input.IsPinned != nil {
+		a.IsPinned = *input.IsPinned
+	}
+	if input.Icon != nil {
+		a.Icon = *input.Icon
+	}
+	a.Icon, err = announcementIcon(a.IsPinned, a.Icon)
+	if err != nil {
+		return nil, err
 	}
 	if input.Status != nil {
 		status := strings.TrimSpace(*input.Status)
@@ -227,78 +253,84 @@ func (s *AnnouncementService) List(ctx context.Context, params pagination.Pagina
 	return s.announcementRepo.List(ctx, params, filters)
 }
 
-func (s *AnnouncementService) ListForUser(ctx context.Context, userID int64, unreadOnly bool) ([]UserAnnouncement, error) {
+func (s *AnnouncementService) userAudience(ctx context.Context, userID int64) (float64, map[int64]struct{}, error) {
 	user, err := s.userRepo.GetByID(ctx, userID)
 	if err != nil {
-		return nil, fmt.Errorf("get user: %w", err)
+		return 0, nil, fmt.Errorf("get user: %w", err)
 	}
-
 	activeSubs, err := s.userSubRepo.ListActiveByUserID(ctx, userID)
 	if err != nil {
-		return nil, fmt.Errorf("list active subscriptions: %w", err)
+		return 0, nil, fmt.Errorf("list active subscriptions: %w", err)
 	}
-	activeGroupIDs := make(map[int64]struct{}, len(activeSubs))
+	groupIDs := make(map[int64]struct{}, len(activeSubs))
 	for i := range activeSubs {
-		activeGroupIDs[activeSubs[i].GroupID] = struct{}{}
+		groupIDs[activeSubs[i].GroupID] = struct{}{}
 	}
+	return user.Balance, groupIDs, nil
+}
 
-	now := time.Now()
-	anns, err := s.announcementRepo.ListActive(ctx, now)
+func (s *AnnouncementService) ListForUser(ctx context.Context, userID int64, unreadOnly bool) ([]UserAnnouncement, error) {
+	anns, err := s.announcementRepo.ListActive(ctx, time.Now())
 	if err != nil {
 		return nil, fmt.Errorf("list active announcements: %w", err)
 	}
-
-	visible := make([]Announcement, 0, len(anns))
-	ids := make([]int64, 0, len(anns))
-	for i := range anns {
-		a := anns[i]
-		if !a.IsActiveAt(now) {
-			continue
-		}
-		if !a.Targeting.Matches(user.Balance, activeGroupIDs) {
-			continue
-		}
-		visible = append(visible, a)
-		ids = append(ids, a.ID)
+	if len(anns) == 0 {
+		return []UserAnnouncement{}, nil
 	}
 
+	balance, groupIDs, err := s.userAudience(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+
+	// 查询已按发布时间倒序排列，筛选时保留顺序，置顶和已读状态均不影响排序。
+	visible := make([]UserAnnouncement, 0, len(anns))
+	ids := make([]int64, 0, len(anns))
+	for i := range anns {
+		if anns[i].Targeting.Matches(balance, groupIDs) {
+			visible = append(visible, UserAnnouncement{Announcement: anns[i]})
+			ids = append(ids, anns[i].ID)
+		}
+	}
 	if len(visible) == 0 {
-		return []UserAnnouncement{}, nil
+		return visible, nil
 	}
 
 	readMap, err := s.readRepo.GetReadMapByUser(ctx, userID, ids)
 	if err != nil {
 		return nil, fmt.Errorf("get read map: %w", err)
 	}
+	out := visible[:0]
+	for _, item := range visible {
+		if readAt, ok := readMap[item.Announcement.ID]; ok {
+			if unreadOnly {
+				continue
+			}
+			item.ReadAt = &readAt
+		}
+		out = append(out, item)
+	}
+	return out, nil
+}
 
-	out := make([]UserAnnouncement, 0, len(visible))
-	for i := range visible {
-		a := visible[i]
-		readAt, ok := readMap[a.ID]
-		if unreadOnly && ok {
-			continue
-		}
-		var ptr *time.Time
-		if ok {
-			t := readAt
-			ptr = &t
-		}
-		out = append(out, UserAnnouncement{
-			Announcement: a,
-			ReadAt:       ptr,
-		})
+func (s *AnnouncementService) GetForUser(ctx context.Context, userID, announcementID int64) (*UserAnnouncement, error) {
+	a, err := s.announcementRepo.GetByID(ctx, announcementID)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.requireVisible(ctx, userID, a); err != nil {
+		return nil, err
 	}
 
-	// 未读优先、同状态按创建时间倒序
-	sort.Slice(out, func(i, j int) bool {
-		ai, aj := out[i], out[j]
-		if (ai.ReadAt == nil) != (aj.ReadAt == nil) {
-			return ai.ReadAt == nil
-		}
-		return ai.Announcement.ID > aj.Announcement.ID
-	})
-
-	return out, nil
+	readMap, err := s.readRepo.GetReadMapByUser(ctx, userID, []int64{announcementID})
+	if err != nil {
+		return nil, fmt.Errorf("get read map: %w", err)
+	}
+	item := &UserAnnouncement{Announcement: *a}
+	if readAt, ok := readMap[a.ID]; ok {
+		item.ReadAt = &readAt
+	}
+	return item, nil
 }
 
 func (s *AnnouncementService) MarkRead(ctx context.Context, userID, announcementID int64) error {
@@ -313,35 +345,24 @@ func (s *AnnouncementService) MarkRead(ctx context.Context, userID, announcement
 }
 
 func (s *AnnouncementService) checkVisibleToUser(ctx context.Context, userID, announcementID int64) error {
-	// 安全：仅允许标记当前用户“可见”的公告
-	user, err := s.userRepo.GetByID(ctx, userID)
-	if err != nil {
-		return fmt.Errorf("get user: %w", err)
-	}
-
-	a, err := s.announcementRepo.GetByID(ctx, announcementID)
+	a, err := s.announcementRepo.GetVisibilityByID(ctx, announcementID)
 	if err != nil {
 		return err
 	}
+	return s.requireVisible(ctx, userID, a)
+}
 
-	now := time.Now()
-	if !a.IsActiveAt(now) {
+func (s *AnnouncementService) requireVisible(ctx context.Context, userID int64, a *Announcement) error {
+	if !a.IsActiveAt(time.Now()) {
 		return ErrAnnouncementNotFound
 	}
-
-	activeSubs, err := s.userSubRepo.ListActiveByUserID(ctx, userID)
+	balance, groupIDs, err := s.userAudience(ctx, userID)
 	if err != nil {
-		return fmt.Errorf("list active subscriptions: %w", err)
+		return err
 	}
-	activeGroupIDs := make(map[int64]struct{}, len(activeSubs))
-	for i := range activeSubs {
-		activeGroupIDs[activeSubs[i].GroupID] = struct{}{}
-	}
-
-	if !a.Targeting.Matches(user.Balance, activeGroupIDs) {
+	if !a.Targeting.Matches(balance, groupIDs) {
 		return ErrAnnouncementNotFound
 	}
-
 	return nil
 }
 
@@ -413,6 +434,18 @@ func (s *AnnouncementService) ListUserReadStatus(
 	}
 
 	return out, page, readCount, nil
+}
+
+func announcementIcon(pinned bool, icon string) (string, error) {
+	if !pinned {
+		return "", nil
+	}
+	switch icon {
+	case "", "📢", "📌", "🔔", "⚠️", "🔥", "✨", "🎉", "🎁", "🚀", "💡", "🛠️", "✅", "💬", "📅", "⭐", "❤️":
+		return icon, nil
+	default:
+		return "", ErrAnnouncementInvalidIcon
+	}
 }
 
 func isValidAnnouncementStatus(status string) bool {

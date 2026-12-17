@@ -26,6 +26,10 @@ func (r *announcementRepository) Create(ctx context.Context, a *service.Announce
 	builder := client.Announcement.Create().
 		SetTitle(a.Title).
 		SetContent(a.Content).
+		SetCoverURL(a.CoverURL).
+		SetSummary(a.Summary).
+		SetIsPinned(a.IsPinned).
+		SetIcon(a.Icon).
 		SetStatus(a.Status).
 		SetNotifyMode(a.NotifyMode).
 		SetTargeting(a.Targeting)
@@ -53,8 +57,18 @@ func (r *announcementRepository) Create(ctx context.Context, a *service.Announce
 }
 
 func (r *announcementRepository) GetByID(ctx context.Context, id int64) (*service.Announcement, error) {
+	return r.getByID(ctx, id)
+}
+
+// Marking an announcement read or reacting only requires its visibility rules.
+func (r *announcementRepository) GetVisibilityByID(ctx context.Context, id int64) (*service.Announcement, error) {
+	return r.getByID(ctx, id, announcement.FieldStatus, announcement.FieldStartsAt, announcement.FieldEndsAt, announcement.FieldTargeting)
+}
+
+func (r *announcementRepository) getByID(ctx context.Context, id int64, fields ...string) (*service.Announcement, error) {
 	m, err := r.client.Announcement.Query().
 		Where(announcement.IDEQ(id)).
+		Select(fields...).
 		Only(ctx)
 	if err != nil {
 		return nil, translatePersistenceError(err, service.ErrAnnouncementNotFound, nil)
@@ -67,6 +81,10 @@ func (r *announcementRepository) Update(ctx context.Context, a *service.Announce
 	builder := client.Announcement.UpdateOneID(a.ID).
 		SetTitle(a.Title).
 		SetContent(a.Content).
+		SetCoverURL(a.CoverURL).
+		SetSummary(a.Summary).
+		SetIsPinned(a.IsPinned).
+		SetIcon(a.Icon).
 		SetStatus(a.Status).
 		SetNotifyMode(a.NotifyMode).
 		SetTargeting(a.Targeting)
@@ -204,8 +222,13 @@ func (r *announcementRepository) ListActive(ctx context.Context, now time.Time) 
 			announcement.Or(announcement.StartsAtIsNil(), announcement.StartsAtLTE(now)),
 			announcement.Or(announcement.EndsAtIsNil(), announcement.EndsAtGT(now)),
 		).
-		Order(dbent.Desc(announcement.FieldID)).
-		Limit(200)
+		Order(dbent.Desc(announcement.FieldCreatedAt), dbent.Desc(announcement.FieldID)).
+		Select(
+			announcement.FieldID, announcement.FieldTitle, announcement.FieldCoverURL, announcement.FieldSummary,
+			announcement.FieldIsPinned, announcement.FieldIcon, announcement.FieldNotifyMode, announcement.FieldTargeting,
+			announcement.FieldStatus, announcement.FieldStartsAt, announcement.FieldEndsAt,
+			announcement.FieldCreatedAt, announcement.FieldUpdatedAt,
+		)
 
 	items, err := q.All(ctx)
 	if err != nil {
@@ -231,6 +254,10 @@ func announcementEntityToService(m *dbent.Announcement) *service.Announcement {
 		ID:         m.ID,
 		Title:      m.Title,
 		Content:    m.Content,
+		CoverURL:   m.CoverURL,
+		Summary:    m.Summary,
+		IsPinned:   m.IsPinned,
+		Icon:       m.Icon,
 		Status:     m.Status,
 		NotifyMode: m.NotifyMode,
 		Targeting:  m.Targeting,

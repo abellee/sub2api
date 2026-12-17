@@ -64,4 +64,18 @@ describe('mark all announcements read', () => {
     expect(store.announcements[0].read_at).toBeTruthy()
     expect(store.announcements[1].read_at).toBeFalsy()
   })
+
+  it('stops submitting remaining batches after logout', async () => {
+    const store = useAnnouncementStore()
+    store.announcements = Array.from({ length: 25 }, (_, i) => announcement(i + 1))
+    markRead.mockResolvedValue(undefined)
+    const request = store.markAllAsRead()
+    const submitted = markRead.mock.calls.length
+    expect(submitted).toBeGreaterThan(0)
+    expect(submitted).toBeLessThan(25)
+    store.reset()
+    await request
+    expect(markRead).toHaveBeenCalledTimes(submitted)
+    expect(store.announcements).toHaveLength(0)
+  })
 })

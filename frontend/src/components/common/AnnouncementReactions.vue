@@ -1,6 +1,6 @@
 <template>
-  <div class="reaction-bar relative" @keydown.esc="pickerOpen = false">
-    <div class="flex flex-wrap items-center gap-2">
+  <div class="reaction-bar relative" @keydown.esc="closePicker">
+    <div class="reaction-strip">
       <button
         v-for="reaction in visibleReactions" :key="reaction.emoji_id" type="button"
         class="reaction-pill" :class="{ 'reaction-pill-selected': reaction.reacted }"
@@ -63,6 +63,13 @@ const assetName = (id: AnnouncementEmoji) => announcementEmojis.find(e => e.id =
 const label = (id: AnnouncementEmoji) => t(`announcements.reactions.${assetName(id)}`)
 onClickOutside(pickerRoot, () => { pickerOpen.value = false })
 
+function closePicker(event: KeyboardEvent) {
+  if (!pickerOpen.value) return
+  event.stopPropagation()
+  pickerOpen.value = false
+  pickerRoot.value?.querySelector('button')?.focus()
+}
+
 watch(() => props.announcementId, async id => {
   const request = ++generation
   reactions.value = []; error.value = ''; pickerOpen.value = false; busy.value = false
@@ -114,21 +121,19 @@ onBeforeUnmount(() => { generation++; clearTimeout(celebrationTimer) })
 </script>
 
 <style scoped>
-.reaction-pill { display: inline-flex; height: 36px; align-items: center; gap: 5px; padding: 2px 11px 2px 5px; border: 1px solid transparent; border-radius: 999px; color: #64748b; background: #f1f5f9; transition: background .18s, transform .18s; }
-.reaction-pill:hover { background: #e2e8f0; transform: translateY(-1px); }
-.reaction-pill-selected { color: #4f46e5; background: #eef2ff; border-color: #c7d2fe; }
-.reaction-add { display: inline-flex; min-height: 36px; align-items: center; justify-content: center; gap: 7px; border: 1px dashed #cbd5e1; border-radius: 999px; padding: 0 10px; color: #94a3b8; transition: color .18s, border-color .18s; }
-.reaction-add:hover { color: #6366f1; border-color: #a5b4fc; }
-.reaction-picker { position: absolute; bottom: calc(100% + 12px); left: 0; z-index: 10; display: grid; grid-template-columns: repeat(5, 44px); gap: 3px; max-height: min(260px, 50vh); overflow-y: auto; padding: 9px; border: 1px solid #e2e8f0; border-radius: 22px; background: #fff; box-shadow: 0 12px 45px #0f172a26, 0 2px 8px #0f172a0a; transform-origin: bottom left; }
+.reaction-strip { display: flex; align-items: center; gap: 8px; overflow-x: auto; scrollbar-width: thin; padding: 5px; margin: -5px; }
+.reaction-strip > * { flex: none; }
+.reaction-pill { display: inline-flex; height: 36px; align-items: center; gap: 5px; padding: 2px 11px 2px 5px; border: 1px solid transparent; border-radius: 999px; color: var(--key-form-muted); background: var(--key-form-field); transition: background .18s, transform .18s; }
+.reaction-pill:hover { background: var(--key-form-haze); transform: translateY(-1px); }
+.reaction-pill-selected { color: var(--tf-console-active-ink); background: var(--key-form-haze); border-color: var(--key-form-line); }
+.reaction-add { display: inline-flex; min-height: 36px; align-items: center; justify-content: center; gap: 7px; border: 1px dashed var(--key-form-line); border-radius: 999px; padding: 0 10px; color: var(--key-form-muted); transition: color .18s, border-color .18s; }
+.reaction-add:hover { color: var(--tf-console-active-ink); border-color: currentColor; }
+.reaction-picker { position: absolute; bottom: calc(100% + 12px); left: 0; z-index: 10; display: grid; grid-template-columns: repeat(5, 44px); gap: 3px; max-height: min(260px, 50vh); overflow-y: auto; padding: 9px; border: 1px solid var(--key-form-line); border-radius: 18px; background: var(--key-form-surface); box-shadow: 0 12px 45px #0f172a26; transform-origin: bottom left; }
 .reaction-choice { display: flex; width: 44px; height: 44px; align-items: center; justify-content: center; border-radius: 14px; transition: background .15s, transform .2s; }
-.reaction-choice:hover, .reaction-choice:focus-visible { background: #f1f5f9; transform: scale(1.15); }
-.reaction-choice-selected { background: #eef2ff; }
+.reaction-choice:hover, .reaction-choice:focus-visible { background: var(--key-form-field); transform: scale(1.15); }
+.reaction-choice-selected { background: var(--key-form-haze); }
 button:focus-visible { outline: 2px solid #818cf8; outline-offset: 3px; }
 button:disabled { cursor: default; opacity: .55; }
-:global(.dark) .reaction-pill { background: #ffffff0c; color: #cbd5e1; }
-:global(.dark) .reaction-pill-selected { background: #818cf826; border-color: #818cf84d; color: #c7d2fe; }
-:global(.dark) .reaction-picker { background: #1e293b; border-color: #334155; }
-:global(.dark) .reaction-choice:hover { background: #ffffff0c; }
 .reaction-picker-enter-active, .reaction-picker-leave-active { transition: opacity .15s, transform .18s; }
 .reaction-picker-enter-from, .reaction-picker-leave-to { opacity: 0; transform: translateY(6px) scale(.94); }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; transform: none !important; } }

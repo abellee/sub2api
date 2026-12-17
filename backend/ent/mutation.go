@@ -5589,6 +5589,10 @@ type AnnouncementMutation struct {
 	addupdated_by *int64
 	created_at    *time.Time
 	updated_at    *time.Time
+	cover_url     *string
+	summary       *string
+	is_pinned     *bool
+	icon          *string
 	clearedFields map[string]struct{}
 	reads         map[int64]struct{}
 	removedreads  map[int64]struct{}
@@ -6199,6 +6203,150 @@ func (m *AnnouncementMutation) ResetUpdatedAt() {
 	m.updated_at = nil
 }
 
+// SetCoverURL sets the "cover_url" field.
+func (m *AnnouncementMutation) SetCoverURL(s string) {
+	m.cover_url = &s
+}
+
+// CoverURL returns the value of the "cover_url" field in the mutation.
+func (m *AnnouncementMutation) CoverURL() (r string, exists bool) {
+	v := m.cover_url
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCoverURL returns the old "cover_url" field's value of the Announcement entity.
+// If the Announcement object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AnnouncementMutation) OldCoverURL(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCoverURL is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCoverURL requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCoverURL: %w", err)
+	}
+	return oldValue.CoverURL, nil
+}
+
+// ResetCoverURL resets all changes to the "cover_url" field.
+func (m *AnnouncementMutation) ResetCoverURL() {
+	m.cover_url = nil
+}
+
+// SetSummary sets the "summary" field.
+func (m *AnnouncementMutation) SetSummary(s string) {
+	m.summary = &s
+}
+
+// Summary returns the value of the "summary" field in the mutation.
+func (m *AnnouncementMutation) Summary() (r string, exists bool) {
+	v := m.summary
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSummary returns the old "summary" field's value of the Announcement entity.
+// If the Announcement object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AnnouncementMutation) OldSummary(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSummary is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSummary requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSummary: %w", err)
+	}
+	return oldValue.Summary, nil
+}
+
+// ResetSummary resets all changes to the "summary" field.
+func (m *AnnouncementMutation) ResetSummary() {
+	m.summary = nil
+}
+
+// SetIsPinned sets the "is_pinned" field.
+func (m *AnnouncementMutation) SetIsPinned(b bool) {
+	m.is_pinned = &b
+}
+
+// IsPinned returns the value of the "is_pinned" field in the mutation.
+func (m *AnnouncementMutation) IsPinned() (r bool, exists bool) {
+	v := m.is_pinned
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldIsPinned returns the old "is_pinned" field's value of the Announcement entity.
+// If the Announcement object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AnnouncementMutation) OldIsPinned(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldIsPinned is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldIsPinned requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldIsPinned: %w", err)
+	}
+	return oldValue.IsPinned, nil
+}
+
+// ResetIsPinned resets all changes to the "is_pinned" field.
+func (m *AnnouncementMutation) ResetIsPinned() {
+	m.is_pinned = nil
+}
+
+// SetIcon sets the "icon" field.
+func (m *AnnouncementMutation) SetIcon(s string) {
+	m.icon = &s
+}
+
+// Icon returns the value of the "icon" field in the mutation.
+func (m *AnnouncementMutation) Icon() (r string, exists bool) {
+	v := m.icon
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldIcon returns the old "icon" field's value of the Announcement entity.
+// If the Announcement object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AnnouncementMutation) OldIcon(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldIcon is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldIcon requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldIcon: %w", err)
+	}
+	return oldValue.Icon, nil
+}
+
+// ResetIcon resets all changes to the "icon" field.
+func (m *AnnouncementMutation) ResetIcon() {
+	m.icon = nil
+}
+
 // AddReadIDs adds the "reads" edge to the AnnouncementRead entity by ids.
 func (m *AnnouncementMutation) AddReadIDs(ids ...int64) {
 	if m.reads == nil {
@@ -6287,7 +6435,7 @@ func (m *AnnouncementMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *AnnouncementMutation) Fields() []string {
-	fields := make([]string, 0, 11)
+	fields := make([]string, 0, 15)
 	if m.title != nil {
 		fields = append(fields, announcement.FieldTitle)
 	}
@@ -6321,6 +6469,18 @@ func (m *AnnouncementMutation) Fields() []string {
 	if m.updated_at != nil {
 		fields = append(fields, announcement.FieldUpdatedAt)
 	}
+	if m.cover_url != nil {
+		fields = append(fields, announcement.FieldCoverURL)
+	}
+	if m.summary != nil {
+		fields = append(fields, announcement.FieldSummary)
+	}
+	if m.is_pinned != nil {
+		fields = append(fields, announcement.FieldIsPinned)
+	}
+	if m.icon != nil {
+		fields = append(fields, announcement.FieldIcon)
+	}
 	return fields
 }
 
@@ -6351,6 +6511,14 @@ func (m *AnnouncementMutation) Field(name string) (ent.Value, bool) {
 		return m.CreatedAt()
 	case announcement.FieldUpdatedAt:
 		return m.UpdatedAt()
+	case announcement.FieldCoverURL:
+		return m.CoverURL()
+	case announcement.FieldSummary:
+		return m.Summary()
+	case announcement.FieldIsPinned:
+		return m.IsPinned()
+	case announcement.FieldIcon:
+		return m.Icon()
 	}
 	return nil, false
 }
@@ -6382,6 +6550,14 @@ func (m *AnnouncementMutation) OldField(ctx context.Context, name string) (ent.V
 		return m.OldCreatedAt(ctx)
 	case announcement.FieldUpdatedAt:
 		return m.OldUpdatedAt(ctx)
+	case announcement.FieldCoverURL:
+		return m.OldCoverURL(ctx)
+	case announcement.FieldSummary:
+		return m.OldSummary(ctx)
+	case announcement.FieldIsPinned:
+		return m.OldIsPinned(ctx)
+	case announcement.FieldIcon:
+		return m.OldIcon(ctx)
 	}
 	return nil, fmt.Errorf("unknown Announcement field %s", name)
 }
@@ -6467,6 +6643,34 @@ func (m *AnnouncementMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetUpdatedAt(v)
+		return nil
+	case announcement.FieldCoverURL:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCoverURL(v)
+		return nil
+	case announcement.FieldSummary:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSummary(v)
+		return nil
+	case announcement.FieldIsPinned:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetIsPinned(v)
+		return nil
+	case announcement.FieldIcon:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetIcon(v)
 		return nil
 	}
 	return fmt.Errorf("unknown Announcement field %s", name)
@@ -6609,6 +6813,18 @@ func (m *AnnouncementMutation) ResetField(name string) error {
 		return nil
 	case announcement.FieldUpdatedAt:
 		m.ResetUpdatedAt()
+		return nil
+	case announcement.FieldCoverURL:
+		m.ResetCoverURL()
+		return nil
+	case announcement.FieldSummary:
+		m.ResetSummary()
+		return nil
+	case announcement.FieldIsPinned:
+		m.ResetIsPinned()
+		return nil
+	case announcement.FieldIcon:
+		m.ResetIcon()
 		return nil
 	}
 	return fmt.Errorf("unknown Announcement field %s", name)

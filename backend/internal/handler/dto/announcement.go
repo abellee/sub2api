@@ -10,6 +10,10 @@ type Announcement struct {
 	ID         int64  `json:"id"`
 	Title      string `json:"title"`
 	Content    string `json:"content"`
+	CoverURL   string `json:"cover_url"`
+	Summary    string `json:"summary"`
+	IsPinned   bool   `json:"is_pinned"`
+	Icon       string `json:"icon"`
 	Status     string `json:"status"`
 	NotifyMode string `json:"notify_mode"`
 
@@ -28,7 +32,11 @@ type Announcement struct {
 type UserAnnouncement struct {
 	ID         int64  `json:"id"`
 	Title      string `json:"title"`
-	Content    string `json:"content"`
+	Content    string `json:"content,omitempty"`
+	CoverURL   string `json:"cover_url"`
+	Summary    string `json:"summary"`
+	IsPinned   bool   `json:"is_pinned"`
+	Icon       string `json:"icon"`
 	NotifyMode string `json:"notify_mode"`
 
 	StartsAt *time.Time `json:"starts_at,omitempty"`
@@ -48,6 +56,10 @@ func AnnouncementFromService(a *service.Announcement) *Announcement {
 		ID:         a.ID,
 		Title:      a.Title,
 		Content:    a.Content,
+		CoverURL:   a.CoverURL,
+		Summary:    a.Summary,
+		IsPinned:   a.IsPinned,
+		Icon:       a.Icon,
 		Status:     a.Status,
 		NotifyMode: a.NotifyMode,
 		Targeting:  a.Targeting,
@@ -68,6 +80,10 @@ func UserAnnouncementFromService(a *service.UserAnnouncement) *UserAnnouncement 
 		ID:         a.Announcement.ID,
 		Title:      a.Announcement.Title,
 		Content:    a.Announcement.Content,
+		CoverURL:   a.Announcement.CoverURL,
+		Summary:    a.Announcement.Summary,
+		IsPinned:   a.Announcement.IsPinned,
+		Icon:       a.Announcement.Icon,
 		NotifyMode: a.Announcement.NotifyMode,
 		StartsAt:   a.Announcement.StartsAt,
 		EndsAt:     a.Announcement.EndsAt,

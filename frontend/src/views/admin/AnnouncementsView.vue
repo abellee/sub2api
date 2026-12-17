@@ -51,9 +51,11 @@
           <template #cell-title="{ value, row }">
             <div class="min-w-0">
               <div class="flex items-center gap-2">
+                <span v-if="row.icon" aria-hidden="true">{{ row.icon }}</span>
                 <span class="truncate font-medium text-gray-900 dark:text-white">{{ value }}</span>
               </div>
               <div class="mt-1 flex items-center gap-2 text-xs text-gray-500 dark:text-dark-400">
+                <span v-if="row.is_pinned" class="badge badge-primary">{{ t('admin.announcements.form.pinned') }}</span>
                 <span>#{{ row.id }}</span>
                 <span class="text-gray-300 dark:text-dark-700">·</span>
                 <span>{{ formatDateTime(row.created_at) }}</span>
@@ -179,8 +181,30 @@
         <p v-if="pendingGroupAnnouncement" role="alert" class="mb-4 text-sm text-amber-600 dark:text-amber-400">{{ t('admin.announcements.groupNotifyPending') }}</p>
         <fieldset :disabled="saving || uploadingImage || !!pendingGroupAnnouncement" class="space-y-4">
           <div>
-            <label class="input-label">{{ t('admin.announcements.form.title') }}</label>
-            <input v-model="form.title" type="text" class="input" required />
+            <label for="announcement-title" class="input-label">{{ t('admin.announcements.form.title') }}</label>
+            <div class="relative">
+              <span v-if="titleIcon" aria-hidden="true" class="pointer-events-none absolute inset-y-0 left-4 flex items-center">{{ titleIcon }}</span>
+              <input id="announcement-title" v-model="form.title" type="text" class="input" :class="{ 'pl-11': titleIcon }" required />
+            </div>
+            <div class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
+              <label class="flex cursor-pointer items-center gap-2 text-sm">
+                <input id="announcement-pinned" v-model="form.is_pinned" type="checkbox" class="accent-primary-600" />
+                {{ t('admin.announcements.form.pinned') }}
+              </label>
+              <p class="text-xs text-gray-500 dark:text-dark-400">{{ t('admin.announcements.form.pinnedHint') }}</p>
+            </div>
+            <fieldset v-if="form.is_pinned" class="mt-3">
+              <legend class="input-label">{{ t('admin.announcements.form.icon') }}</legend>
+              <div class="flex flex-wrap gap-1.5">
+                <label v-for="icon in titleIcons" :key="icon" class="relative cursor-pointer">
+                  <input v-model="form.icon" type="radio" name="announcement-icon" :value="icon" class="peer sr-only" />
+                  <span
+                    class="flex h-9 min-w-9 items-center justify-center rounded-lg border border-gray-200 px-1.5 transition-colors hover:bg-gray-50 peer-checked:border-primary-500 peer-checked:bg-primary-50 peer-focus-visible:ring-2 peer-focus-visible:ring-primary-500 dark:border-dark-600 dark:hover:bg-dark-700 dark:peer-checked:border-primary-400 dark:peer-checked:bg-primary-900/40"
+                    :class="icon ? 'text-lg' : 'text-xs'"
+                  >{{ icon || t('admin.announcements.form.noIcon') }}</span>
+                </label>
+              </div>
+            </fieldset>
           </div>
 
           <div>
@@ -282,7 +306,7 @@ import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
 import { adminAPI } from '@/api/admin'
 import { sendGroupNotification, uploadPushImage } from '@/api/pushNotifications'
 import { formatDateTime, formatDateTimeLocalInput, parseDateTimeLocalInput } from '@/utils/format'
-import type { AdminGroup, Announcement, AnnouncementTargeting } from '@/types'
+import type { AdminGroup, Announcement, AnnouncementTargeting, CreateAnnouncementRequest, UpdateAnnouncementRequest } from '@/types'
 import type { Column } from '@/components/common/types'
 
 import AppLayout from '@/components/layout/AppLayout.vue'
@@ -450,17 +474,21 @@ const editingAnnouncement = ref<Announcement | null>(null)
 const pendingGroupAnnouncement = ref<Announcement | null>(null)
 
 const isEditing = computed(() => !!editingAnnouncement.value)
+const titleIcons = ['', '📢', '📌', '🔔', '⚠️', '🔥', '✨', '🎉', '🎁', '🚀', '💡', '🛠️', '✅', '💬', '📅', '⭐', '❤️']
 
 const form = reactive({
   title: '',
+  is_pinned: false,
+  icon: '',
   content: '',
-  status: 'draft',
-  notify_mode: 'silent',
+  status: 'draft' as Announcement['status'],
+  notify_mode: 'silent' as Announcement['notify_mode'],
   group_notify: false,
   starts_at_str: '',
   ends_at_str: '',
   targeting: { any_of: [] } as AnnouncementTargeting
 })
+const titleIcon = computed(() => form.is_pinned ? form.icon : '')
 
 async function insertImage(event: Event) {
   const input = event.target as HTMLInputElement
@@ -508,6 +536,8 @@ async function loadSubscriptionGroups() {
 
 function resetForm() {
   form.title = ''
+  form.is_pinned = false
+  form.icon = ''
   form.content = ''
   form.status = 'draft'
   form.notify_mode = 'silent'
@@ -520,6 +550,8 @@ function resetForm() {
 
 function fillFormFromAnnouncement(a: Announcement) {
   form.title = a.title
+  form.is_pinned = a.is_pinned ?? false
+  form.icon = a.icon ?? ''
   form.content = a.content
   form.status = a.status
   form.notify_mode = a.notify_mode || 'silent'
@@ -551,15 +583,17 @@ function closeEdit() {
   pendingGroupAnnouncement.value = null
 }
 
-function buildCreatePayload() {
+function buildCreatePayload(): CreateAnnouncementRequest {
   const startsAt = parseDateTimeLocalInput(form.starts_at_str)
   const endsAt = parseDateTimeLocalInput(form.ends_at_str)
 
   return {
     title: form.title,
+    is_pinned: form.is_pinned,
+    icon: titleIcon.value,
     content: form.content,
-    status: form.status as any,
-    notify_mode: form.notify_mode as any,
+    status: form.status,
+    notify_mode: form.notify_mode,
     targeting: form.targeting,
     starts_at: startsAt ?? undefined,
     ends_at: endsAt ?? undefined
@@ -567,9 +601,11 @@ function buildCreatePayload() {
 }
 
 function buildUpdatePayload(original: Announcement) {
-  const payload: any = {}
+  const payload: UpdateAnnouncementRequest = {}
 
   if (form.title !== original.title) payload.title = form.title
+  if (form.is_pinned !== (original.is_pinned ?? false)) payload.is_pinned = form.is_pinned
+  if (titleIcon.value !== (original.icon ?? '')) payload.icon = titleIcon.value
   if (form.content !== original.content) payload.content = form.content
   if (form.status !== original.status) payload.status = form.status
   if (form.notify_mode !== (original.notify_mode || 'silent')) payload.notify_mode = form.notify_mode

@@ -372,7 +372,14 @@ export interface AnnouncementTargeting {
   any_of?: AnnouncementConditionGroup[]
 }
 
-export interface Announcement {
+interface AnnouncementPreview {
+  cover_url?: string
+  summary?: string
+  is_pinned?: boolean
+  icon?: string
+}
+
+export interface Announcement extends AnnouncementPreview {
   id: number
   title: string
   content: string
@@ -387,10 +394,10 @@ export interface Announcement {
   updated_at: string
 }
 
-export interface UserAnnouncement {
+export interface UserAnnouncement extends AnnouncementPreview {
   id: number
   title: string
-  content: string
+  content?: string
   notify_mode: AnnouncementNotifyMode
   starts_at?: string
   ends_at?: string
@@ -400,6 +407,8 @@ export interface UserAnnouncement {
 }
 
 export interface CreateAnnouncementRequest {
+  is_pinned?: boolean
+  icon?: string
   title: string
   content: string
   status?: AnnouncementStatus
@@ -410,6 +419,8 @@ export interface CreateAnnouncementRequest {
 }
 
 export interface UpdateAnnouncementRequest {
+  is_pinned?: boolean
+  icon?: string
   title?: string
   content?: string
   status?: AnnouncementStatus

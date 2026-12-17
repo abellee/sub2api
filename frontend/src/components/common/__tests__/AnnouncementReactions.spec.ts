@@ -10,6 +10,19 @@ const render = () => mount(AnnouncementReactions, { props: { announcementId: 1 }
 beforeEach(() => { vi.clearAllMocks(); list.mockResolvedValue([{ emoji_id: 2, count: 3, reacted: false }]) })
 
 describe('announcement reactions', () => {
+  it('handles Escape inside the picker without dismissing the announcement', async () => {
+    const wrapper = render()
+    await flushPromises()
+    const escape = vi.fn()
+    wrapper.element.parentElement!.addEventListener('keydown', escape)
+    await wrapper.get('.reaction-add').trigger('click')
+    await wrapper.get('.reaction-choice').trigger('keydown', { key: 'Escape' })
+    expect(wrapper.get('.reaction-add').attributes('aria-expanded')).toBe('false')
+    expect(escape).not.toHaveBeenCalled()
+    await wrapper.get('.reaction-add').trigger('keydown', { key: 'Escape' })
+    expect(escape).toHaveBeenCalledTimes(1)
+  })
+
   it('opens thirty choices, saves a reaction, and removes it on the second click', async () => {
     const wrapper = render(); await flushPromises()
     expect(wrapper.get('.reaction-pill').text()).toBe('3')

@@ -421,6 +421,10 @@ export default {
       },
       form: {
         title: 'Title',
+        pinned: 'Pinned',
+        pinnedHint: 'Active pinned announcements appear in the user navigation bar and rotate every 5 seconds.',
+        icon: 'Title icon (optional)',
+        noIcon: 'No icon',
         content: 'Content (Markdown supported)',
         status: 'Status',
         notifyMode: 'Notify Mode',

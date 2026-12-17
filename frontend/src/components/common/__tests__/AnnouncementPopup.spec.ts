@@ -1,11 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 import AnnouncementPopup from '../AnnouncementPopup.vue'
 import { useAnnouncementStore } from '@/stores/announcements'
+
+vi.mock('../AnnouncementReactions.vue', () => ({ default: { template: '<div />' } }))
+enableAutoUnmount(afterEach)
 
 const announcementMarkdownStyles = readFileSync(
   resolve(process.cwd(), 'src/styles/announcement-markdown.css'),
@@ -25,6 +28,7 @@ vi.mock('vue-i18n', async () => {
 const announcement = {
   id: 1,
   title: 'Preview announcement',
+  icon: '📢',
   content: '## Preview heading\n\n<div>HTML content</div><script>window.__xss = true</script>',
   status: 'draft' as const,
   notify_mode: 'popup' as const,
@@ -39,15 +43,19 @@ describe('AnnouncementPopup', () => {
   })
 
   afterEach(() => {
+    vi.restoreAllMocks()
     document.body.innerHTML = ''
     document.body.style.overflow = ''
   })
 
   it.each([true, false])('opens popup images in a lightbox (preview: %s)', async (preview) => {
     const imageAnnouncement = { ...announcement, content: '![Notice](/notice.png)' }
-    useAnnouncementStore().currentPopup = imageAnnouncement
+    const store = useAnnouncementStore()
+    store.currentPopup = imageAnnouncement
+    const loadDetail = vi.spyOn(store, 'loadDetail').mockResolvedValue(imageAnnouncement)
     const wrapper = mount(AnnouncementPopup, { props: { announcement: imageAnnouncement, preview } })
-    await wrapper.vm.$nextTick()
+    await flushPromises()
+    expect(loadDetail).toHaveBeenCalledTimes(preview ? 0 : 1)
     document.body.querySelector<HTMLImageElement>('.markdown-body img')!.click()
     await wrapper.vm.$nextTick()
     expect(document.body.querySelector('.library-lightbox img')?.getAttribute('src')).toContain('/notice.png')
@@ -55,7 +63,6 @@ describe('AnnouncementPopup', () => {
     await wrapper.vm.$nextTick()
     expect(document.body.querySelector('.library-lightbox')).toBeNull()
     expect(document.body.querySelector('.markdown-body')).not.toBeNull()
-    wrapper.unmount()
   })
 
   it('renders mixed Markdown and HTML inside the shared styled container', async () => {
@@ -76,8 +83,9 @@ describe('AnnouncementPopup', () => {
       updated_at: '2026-07-24T07:30:00Z',
     }
 
-    const wrapper = mount(AnnouncementPopup)
-    await wrapper.vm.$nextTick()
+    vi.spyOn(store, 'loadDetail').mockResolvedValue(store.currentPopup)
+    mount(AnnouncementPopup)
+    await flushPromises()
 
     const content = document.body.querySelector('.markdown-body')
     expect(content?.querySelector('h2')?.textContent).toBe('Markdown heading')
@@ -85,8 +93,6 @@ describe('AnnouncementPopup', () => {
     expect(content?.querySelector('li')?.textContent).toBe('HTML list item')
     expect(content?.querySelector('table td')?.textContent).toBe('OK')
     expect(content?.querySelector('script')).toBeNull()
-
-    wrapper.unmount()
   })
 
   it.each(['h2', 'h3', 'ul', 'li', 'blockquote', 'table', 'th', 'td', 'code'])(
@@ -107,6 +113,7 @@ describe('AnnouncementPopup', () => {
     })
 
     expect(document.body.textContent).toContain('Preview announcement')
+    expect(document.body.querySelector('.modal-title')?.textContent).toContain('📢')
     expect(document.body.querySelector('.markdown-body h2')?.textContent).toBe('Preview heading')
     expect(document.body.querySelector('.markdown-body script')).toBeNull()
     expect(document.body.textContent).toContain('common.close')
@@ -121,15 +128,16 @@ describe('AnnouncementPopup', () => {
     expect(dismissPopup).not.toHaveBeenCalled()
 
     await wrapper.setProps({ announcement: null })
-    expect(document.body.style.overflow).toBe('')
-    wrapper.unmount()
+    expect(document.body.classList.contains('modal-open')).toBe(false)
   })
 
   it('keeps the existing user popup dismissal behavior', async () => {
     const store = useAnnouncementStore()
     store.currentPopup = announcement
+    vi.spyOn(store, 'loadDetail').mockResolvedValue(announcement)
     const dismissPopup = vi.spyOn(store, 'dismissPopup').mockResolvedValue()
     const wrapper = mount(AnnouncementPopup)
+    await flushPromises()
 
     const dismissButton = document.body.querySelector<HTMLButtonElement>(
       '[data-testid="announcement-popup-dismiss"]',
@@ -138,7 +146,38 @@ describe('AnnouncementPopup', () => {
     await wrapper.vm.$nextTick()
 
     expect(dismissPopup).toHaveBeenCalledTimes(1)
+    expect(dismissPopup).toHaveBeenCalledWith(true)
     expect(wrapper.emitted('close')).toBeUndefined()
-    wrapper.unmount()
+  })
+
+  it('lets users close an unavailable popup without marking it as read', async () => {
+    const store = useAnnouncementStore()
+    store.currentPopup = announcement
+    vi.spyOn(store, 'loadDetail').mockRejectedValue(new Error('offline'))
+    const dismissPopup = vi.spyOn(store, 'dismissPopup').mockResolvedValue()
+    mount(AnnouncementPopup)
+    await flushPromises()
+    expect(document.body.querySelector('[role="alert"]')?.textContent).toContain('announcements.detailLoadFailed')
+    document.body.querySelector<HTMLButtonElement>('[data-testid="announcement-popup-dismiss"]')!.click()
+    expect(dismissPopup).toHaveBeenCalledWith(false)
+  })
+
+  it('retries failed detail loads and discards results for an older selection', async () => {
+    const store = useAnnouncementStore()
+    let finish!: (value: typeof announcement) => void
+    vi.spyOn(store, 'loadDetail')
+      .mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ ...announcement, id: 2, content: 'New body' })
+    store.openDetail(announcement)
+    mount(AnnouncementPopup)
+    store.openDetail({ ...announcement, id: 2 })
+    await flushPromises()
+    document.body.querySelector<HTMLButtonElement>('[role="alert"] button')!.click()
+    await flushPromises()
+    expect(document.body.querySelector('.markdown-body p')?.textContent).toBe('New body')
+    finish(announcement)
+    await flushPromises()
+    expect(document.body.querySelector('.markdown-body p')?.textContent).toBe('New body')
   })
 })

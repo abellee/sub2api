@@ -4,6 +4,7 @@ import { announcementsAPI } from '@/api'
 import { entryPopupsHeld, whenEntryPopupsReleased } from '@/composables/entryPopupGate'
 import type { UserAnnouncement } from '@/types'
 
+const POPUP_LIMIT = 20
 const THROTTLE_MS = 20 * 60 * 1000 // 20 minutes
 
 // 本次登录的公告弹窗处理完之前，首次漫游引导先不开始。
@@ -42,6 +43,7 @@ export const useAnnouncementStore = defineStore('announcements', () => {
   const announcements = ref<UserAnnouncement[]>([])
   const loading = ref(false)
   const lastFetchTime = ref(0)
+  const detail = ref<UserAnnouncement | null>(null)
   const popupQueue = ref<UserAnnouncement[]>([])
   const currentPopup = ref<UserAnnouncement | null>(null)
 
@@ -80,7 +82,7 @@ export const useAnnouncementStore = defineStore('announcements', () => {
       loading.value = true
       const all = await announcementsAPI.list(false)
       if (generation !== fetchGeneration) return
-      announcements.value = all.slice(0, 20)
+      announcements.value = all
       enqueueNewPopups()
     } catch (err: any) {
       if (generation !== fetchGeneration) return
@@ -97,7 +99,8 @@ export const useAnnouncementStore = defineStore('announcements', () => {
   }
 
   function enqueueNewPopups() {
-    const newPopups = announcements.value.filter(
+    // 翻页可看历史公告，登录时仍只自动弹出最近一页内的未读公告。
+    const newPopups = announcements.value.slice(0, POPUP_LIMIT).filter(
       (a) => a.notify_mode === 'popup' && !a.read_at && !shownPopupIds.has(a.id)
     )
     if (newPopups.length === 0) return
@@ -132,13 +135,31 @@ export const useAnnouncementStore = defineStore('announcements', () => {
     shownPopupIds.add(currentPopup.value.id)
   }
 
-  async function dismissPopup() {
+  function openDetail(item: UserAnnouncement) {
+    detail.value = item
+  }
+
+  function closeDetail() {
+    detail.value = null
+  }
+
+  async function loadDetail(id: number) {
+    const selected = detail.value
+    const item = await announcementsAPI.getById(id)
+    if (selected && selected === detail.value && selected.id === id && !selected.read_at) {
+      if (item.read_at) selected.read_at = item.read_at
+      else void markAsRead(id)
+    }
+    return item
+  }
+
+  async function dismissPopup(markRead = true) {
     if (!currentPopup.value) return
     const id = currentPopup.value.id
     currentPopup.value = null
 
     // Mark as read (fire-and-forget, UI already updated)
-    markAsRead(id)
+    if (markRead) void markAsRead(id)
 
     // Show next popup after a short delay. 全部关完后才允许首次引导。
     if (popupQueue.value.length > 0) {
@@ -149,12 +170,13 @@ export const useAnnouncementStore = defineStore('announcements', () => {
   }
 
   async function markAsRead(id: number) {
+    const ann = announcements.value.find((a) => a.id === id)
+    const selected = detail.value
     try {
       await announcementsAPI.markRead(id)
-      const ann = announcements.value.find((a) => a.id === id)
-      if (ann) {
-        ann.read_at = new Date().toISOString()
-      }
+      const readAt = new Date().toISOString()
+      if (ann) ann.read_at = readAt
+      if (selected?.id === id) selected.read_at = readAt
       return true
     } catch (err: any) {
       console.error('Failed to mark announcement as read:', err)
@@ -163,28 +185,36 @@ export const useAnnouncementStore = defineStore('announcements', () => {
   }
 
   async function markAllAsRead() {
-    const unread = announcements.value.filter((a) => !a.read_at)
+    const snapshot = announcements.value
+    const unread = snapshot.filter((a) => !a.read_at)
     if (unread.length === 0) return
 
     try {
       loading.value = true
-      const results = await Promise.allSettled(unread.map(async (a) => {
-        await announcementsAPI.markRead(a.id)
-        a.read_at = new Date().toISOString()
-      }))
-      const failure = results.find((result) => result.status === 'rejected')
-      if (failure) throw failure.reason
+      // 分批提交，避免历史未读公告同时发起大量请求。
+      const batchSize = 10
+      for (let start = 0; start < unread.length; start += batchSize) {
+        if (announcements.value !== snapshot) return
+        const batch = unread.slice(start, start + batchSize)
+        const results = await Promise.allSettled(batch.map(async (a) => {
+          await announcementsAPI.markRead(a.id)
+          a.read_at = new Date().toISOString()
+        }))
+        const failure = results.find((result) => result.status === 'rejected')
+        if (failure) throw failure.reason
+      }
     } catch (err: any) {
       console.error('Failed to mark all as read:', err)
       throw err
     } finally {
-      loading.value = false
+      if (announcements.value === snapshot) loading.value = false
     }
   }
 
   function reset() {
     resetAnnouncementEntryGate()
     fetchGeneration++
+    detail.value = null
     announcements.value = []
     lastFetchTime.value = 0
     shownPopupIds = new Set()
@@ -198,11 +228,15 @@ export const useAnnouncementStore = defineStore('announcements', () => {
     announcements,
     loading,
     currentPopup,
+    detail,
     // Getters
     unreadCount,
     // Actions
     fetchAnnouncements,
     dismissPopup,
+    openDetail,
+    closeDetail,
+    loadDetail,
     markAsRead,
     markAllAsRead,
     reset,

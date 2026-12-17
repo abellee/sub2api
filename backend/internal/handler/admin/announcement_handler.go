@@ -29,6 +29,8 @@ func NewAnnouncementHandler(announcementService *service.AnnouncementService) *A
 type CreateAnnouncementRequest struct {
 	Title      string                        `json:"title" binding:"required"`
 	Content    string                        `json:"content" binding:"required"`
+	IsPinned   bool                          `json:"is_pinned"`
+	Icon       string                        `json:"icon"`
 	Status     string                        `json:"status" binding:"omitempty,oneof=draft active archived"`
 	NotifyMode string                        `json:"notify_mode" binding:"omitempty,oneof=silent popup"`
 	Targeting  service.AnnouncementTargeting `json:"targeting"`
@@ -39,6 +41,8 @@ type CreateAnnouncementRequest struct {
 type UpdateAnnouncementRequest struct {
 	Title      *string                        `json:"title"`
 	Content    *string                        `json:"content"`
+	IsPinned   *bool                          `json:"is_pinned"`
+	Icon       *string                        `json:"icon"`
 	Status     *string                        `json:"status" binding:"omitempty,oneof=draft active archived"`
 	NotifyMode *string                        `json:"notify_mode" binding:"omitempty,oneof=silent popup"`
 	Targeting  *service.AnnouncementTargeting `json:"targeting"`
@@ -118,6 +122,8 @@ func (h *AnnouncementHandler) Create(c *gin.Context) {
 	input := &service.CreateAnnouncementInput{
 		Title:      req.Title,
 		Content:    req.Content,
+		IsPinned:   req.IsPinned,
+		Icon:       req.Icon,
 		Status:     req.Status,
 		NotifyMode: req.NotifyMode,
 		Targeting:  req.Targeting,
@@ -166,6 +172,8 @@ func (h *AnnouncementHandler) Update(c *gin.Context) {
 	input := &service.UpdateAnnouncementInput{
 		Title:      req.Title,
 		Content:    req.Content,
+		IsPinned:   req.IsPinned,
+		Icon:       req.Icon,
 		Status:     req.Status,
 		NotifyMode: req.NotifyMode,
 		Targeting:  req.Targeting,

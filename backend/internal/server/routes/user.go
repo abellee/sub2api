@@ -149,6 +149,7 @@ func RegisterUserRoutes(
 		announcements := authenticated.Group("/announcements")
 		{
 			announcements.GET("", h.Announcement.List)
+			announcements.GET("/:id", h.Announcement.GetByID)
 			announcements.POST("/:id/read", h.Announcement.MarkRead)
 			announcements.GET("/:id/reactions", h.Announcement.Reactions)
 			announcements.PUT("/:id/reactions", h.Announcement.Reactions)

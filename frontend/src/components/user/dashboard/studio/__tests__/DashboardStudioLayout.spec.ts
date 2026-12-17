@@ -14,7 +14,7 @@ vi.mock('@/stores', () => ({ useAppStore: () => ({ cachedPublicSettings: setting
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
 vi.mock('@/stores/adminSettings', () => ({ useAdminSettingsStore: () => ({ customMenuItems: [{ id: 'admin-guide', label: '管理指南' }] }) }))
 vi.mock('@/stores/onboarding', () => ({ useOnboardingStore: () => ({ setReplayCallback: vi.fn() }) }))
-vi.mock('@/stores/announcements', () => ({ whenAnnouncementEntrySettled: vi.fn() }))
+vi.mock('@/stores/announcements', () => ({ whenAnnouncementEntrySettled: vi.fn(), useAnnouncementStore: () => ({ announcements: [] }) }))
 vi.mock('@/composables/useOnboardingTour', () => ({ useOnboardingTour: () => ({ replayTour: state.replayTour }), onboardingTourStorageKey: vi.fn() }))
 vi.mock('../StudioSidebar.vue', () => ({ default: { template: '<aside class="new-sidebar" />' } }))
 

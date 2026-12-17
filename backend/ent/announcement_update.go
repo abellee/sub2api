@@ -206,6 +206,62 @@ func (_u *AnnouncementUpdate) SetUpdatedAt(v time.Time) *AnnouncementUpdate {
 	return _u
 }
 
+// SetCoverURL sets the "cover_url" field.
+func (_u *AnnouncementUpdate) SetCoverURL(v string) *AnnouncementUpdate {
+	_u.mutation.SetCoverURL(v)
+	return _u
+}
+
+// SetNillableCoverURL sets the "cover_url" field if the given value is not nil.
+func (_u *AnnouncementUpdate) SetNillableCoverURL(v *string) *AnnouncementUpdate {
+	if v != nil {
+		_u.SetCoverURL(*v)
+	}
+	return _u
+}
+
+// SetSummary sets the "summary" field.
+func (_u *AnnouncementUpdate) SetSummary(v string) *AnnouncementUpdate {
+	_u.mutation.SetSummary(v)
+	return _u
+}
+
+// SetNillableSummary sets the "summary" field if the given value is not nil.
+func (_u *AnnouncementUpdate) SetNillableSummary(v *string) *AnnouncementUpdate {
+	if v != nil {
+		_u.SetSummary(*v)
+	}
+	return _u
+}
+
+// SetIsPinned sets the "is_pinned" field.
+func (_u *AnnouncementUpdate) SetIsPinned(v bool) *AnnouncementUpdate {
+	_u.mutation.SetIsPinned(v)
+	return _u
+}
+
+// SetNillableIsPinned sets the "is_pinned" field if the given value is not nil.
+func (_u *AnnouncementUpdate) SetNillableIsPinned(v *bool) *AnnouncementUpdate {
+	if v != nil {
+		_u.SetIsPinned(*v)
+	}
+	return _u
+}
+
+// SetIcon sets the "icon" field.
+func (_u *AnnouncementUpdate) SetIcon(v string) *AnnouncementUpdate {
+	_u.mutation.SetIcon(v)
+	return _u
+}
+
+// SetNillableIcon sets the "icon" field if the given value is not nil.
+func (_u *AnnouncementUpdate) SetNillableIcon(v *string) *AnnouncementUpdate {
+	if v != nil {
+		_u.SetIcon(*v)
+	}
+	return _u
+}
+
 // AddReadIDs adds the "reads" edge to the AnnouncementRead entity by IDs.
 func (_u *AnnouncementUpdate) AddReadIDs(ids ...int64) *AnnouncementUpdate {
 	_u.mutation.AddReadIDs(ids...)
@@ -305,6 +361,11 @@ func (_u *AnnouncementUpdate) check() error {
 			return &ValidationError{Name: "notify_mode", err: fmt.Errorf(`ent: validator failed for field "Announcement.notify_mode": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.Icon(); ok {
+		if err := announcement.IconValidator(v); err != nil {
+			return &ValidationError{Name: "icon", err: fmt.Errorf(`ent: validator failed for field "Announcement.icon": %w`, err)}
+		}
+	}
 	return nil
 }
 
@@ -370,6 +431,18 @@ func (_u *AnnouncementUpdate) sqlSave(ctx context.Context) (_node int, err error
 	}
 	if value, ok := _u.mutation.UpdatedAt(); ok {
 		_spec.SetField(announcement.FieldUpdatedAt, field.TypeTime, value)
+	}
+	if value, ok := _u.mutation.CoverURL(); ok {
+		_spec.SetField(announcement.FieldCoverURL, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.Summary(); ok {
+		_spec.SetField(announcement.FieldSummary, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.IsPinned(); ok {
+		_spec.SetField(announcement.FieldIsPinned, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.Icon(); ok {
+		_spec.SetField(announcement.FieldIcon, field.TypeString, value)
 	}
 	if _u.mutation.ReadsCleared() {
 		edge := &sqlgraph.EdgeSpec{
@@ -612,6 +685,62 @@ func (_u *AnnouncementUpdateOne) SetUpdatedAt(v time.Time) *AnnouncementUpdateOn
 	return _u
 }
 
+// SetCoverURL sets the "cover_url" field.
+func (_u *AnnouncementUpdateOne) SetCoverURL(v string) *AnnouncementUpdateOne {
+	_u.mutation.SetCoverURL(v)
+	return _u
+}
+
+// SetNillableCoverURL sets the "cover_url" field if the given value is not nil.
+func (_u *AnnouncementUpdateOne) SetNillableCoverURL(v *string) *AnnouncementUpdateOne {
+	if v != nil {
+		_u.SetCoverURL(*v)
+	}
+	return _u
+}
+
+// SetSummary sets the "summary" field.
+func (_u *AnnouncementUpdateOne) SetSummary(v string) *AnnouncementUpdateOne {
+	_u.mutation.SetSummary(v)
+	return _u
+}
+
+// SetNillableSummary sets the "summary" field if the given value is not nil.
+func (_u *AnnouncementUpdateOne) SetNillableSummary(v *string) *AnnouncementUpdateOne {
+	if v != nil {
+		_u.SetSummary(*v)
+	}
+	return _u
+}
+
+// SetIsPinned sets the "is_pinned" field.
+func (_u *AnnouncementUpdateOne) SetIsPinned(v bool) *AnnouncementUpdateOne {
+	_u.mutation.SetIsPinned(v)
+	return _u
+}
+
+// SetNillableIsPinned sets the "is_pinned" field if the given value is not nil.
+func (_u *AnnouncementUpdateOne) SetNillableIsPinned(v *bool) *AnnouncementUpdateOne {
+	if v != nil {
+		_u.SetIsPinned(*v)
+	}
+	return _u
+}
+
+// SetIcon sets the "icon" field.
+func (_u *AnnouncementUpdateOne) SetIcon(v string) *AnnouncementUpdateOne {
+	_u.mutation.SetIcon(v)
+	return _u
+}
+
+// SetNillableIcon sets the "icon" field if the given value is not nil.
+func (_u *AnnouncementUpdateOne) SetNillableIcon(v *string) *AnnouncementUpdateOne {
+	if v != nil {
+		_u.SetIcon(*v)
+	}
+	return _u
+}
+
 // AddReadIDs adds the "reads" edge to the AnnouncementRead entity by IDs.
 func (_u *AnnouncementUpdateOne) AddReadIDs(ids ...int64) *AnnouncementUpdateOne {
 	_u.mutation.AddReadIDs(ids...)
@@ -724,6 +853,11 @@ func (_u *AnnouncementUpdateOne) check() error {
 			return &ValidationError{Name: "notify_mode", err: fmt.Errorf(`ent: validator failed for field "Announcement.notify_mode": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.Icon(); ok {
+		if err := announcement.IconValidator(v); err != nil {
+			return &ValidationError{Name: "icon", err: fmt.Errorf(`ent: validator failed for field "Announcement.icon": %w`, err)}
+		}
+	}
 	return nil
 }
 
@@ -806,6 +940,18 @@ func (_u *AnnouncementUpdateOne) sqlSave(ctx context.Context) (_node *Announceme
 	}
 	if value, ok := _u.mutation.UpdatedAt(); ok {
 		_spec.SetField(announcement.FieldUpdatedAt, field.TypeTime, value)
+	}
+	if value, ok := _u.mutation.CoverURL(); ok {
+		_spec.SetField(announcement.FieldCoverURL, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.Summary(); ok {
+		_spec.SetField(announcement.FieldSummary, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.IsPinned(); ok {
+		_spec.SetField(announcement.FieldIsPinned, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.Icon(); ok {
+		_spec.SetField(announcement.FieldIcon, field.TypeString, value)
 	}
 	if _u.mutation.ReadsCleared() {
 		edge := &sqlgraph.EdgeSpec{

@@ -29,6 +29,8 @@
         </div>
       </div>
 
+      <PinnedAnnouncement v-if="user && !route.meta.requiresAdmin" />
+
       <!-- Right: Announcements + Docs + Language + Subscriptions + Balance + User Dropdown -->
       <div class="flex min-w-0 items-center gap-1 sm:gap-3">
         <div class="flex h-14 flex-shrink-0 items-center gap-1.5">
@@ -565,6 +567,7 @@ import { useAppStore, useAuthStore, useOnboardingStore, useRemoteWidgetsStore } 
 import { useAdminSettingsStore } from '@/stores/adminSettings'
 import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
 import SubscriptionProgressMini from '@/components/common/SubscriptionProgressMini.vue'
+import PinnedAnnouncement from '@/components/common/PinnedAnnouncement.vue'
 import AnnouncementBell from '@/components/common/AnnouncementBell.vue'
 import PushNotificationToggle from '@/components/common/PushNotificationToggle.vue'
 import Icon from '@/components/icons/Icon.vue'

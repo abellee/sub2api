@@ -75,6 +75,21 @@ func (Announcement) Fields() []ent.Field {
 			Default(time.Now).
 			UpdateDefault(time.Now).
 			SchemaType(map[string]string{dialect.Postgres: "timestamptz"}),
+		field.String("cover_url").
+			SchemaType(map[string]string{dialect.Postgres: "text"}).
+			Default("").
+			Comment("正文首图链接"),
+		field.String("summary").
+			SchemaType(map[string]string{dialect.Postgres: "text"}).
+			Default("").
+			Comment("纯文字摘要"),
+		field.Bool("is_pinned").
+			Default(false).
+			Comment("是否在用户导航栏置顶"),
+		field.String("icon").
+			MaxLen(16).
+			Default("").
+			Comment("置顶标题图标"),
 	}
 }
 
