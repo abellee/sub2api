@@ -96,6 +96,9 @@ func (s *AntigravityGatewayService) forwardGeminiWithGameplayObservation(ctx con
 		MarkOpsClientBusinessLimited(c, OpsClientBusinessLimitedReasonLocalFeatureGate)
 		return nil, s.writeGoogleError(c, http.StatusForbidden, fmt.Sprintf("model %s not in whitelist", originalModel))
 	}
+	if variant := account.imageModelVariant(originalModel, imageInputSize); variant != "" {
+		mappedModel = variant
+	}
 	if geminiImageGenerationDenied(c, body, originalModel, mappedModel) {
 		return nil, s.writeGoogleError(c, http.StatusBadRequest, ImageGenerationPermissionMessage())
 	}

@@ -52,6 +52,31 @@ func TestMediaRelaySendsMappedModelAndRetainsBillingModel(t *testing.T) {
 	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
 }
 
+func TestMediaImageModelRouting(t *testing.T) {
+	const base = "draw"
+	account := mediaTestAccount("https://upstream.example", "fixture")
+	account.Extra = map[string]any{service.AccountExtraImageModelRouting: map[string]any{"mode": "custom", "rules": []any{
+		map[string]any{"model": base, "size": "4K", "target": "vendor-hd"},
+	}}}
+	relay := &MediaHubRelayHandler{accountResolver: func(_ int64, model string) *service.Account {
+		require.Equal(t, base, model)
+		return account
+	}}
+	for _, tc := range []struct{ platform, protocol, kind, body, want string }{
+		{service.PlatformOpenAI, "openai", "image", `{"size":"3840x2160"}`, "vendor-hd"},
+		{service.PlatformOpenAI, "openai", "image", `{"size":"auto"}`, base},
+		{service.PlatformGrok, "grok_image", "image", `{"resolution":"4k"}`, "vendor-hd"},
+		{service.PlatformOpenAI, "", "image", `{"resolution":"4K"}`, "vendor-hd"},
+		{service.PlatformOpenAI, "", "video", `{"size":"4K","resolution":"4K"}`, base},
+	} {
+		account.Platform = tc.platform
+		body := []byte(tc.body)
+		size := mediaModelSize(mediahub.Binding{EstimateKind: tc.kind}, tc.protocol, body, mediaImageSize(tc.protocol, body))
+		_, _, got := relay.resolveUpstream(97, base, size)
+		require.Equal(t, tc.want, got, tc.body)
+	}
+}
+
 func mediaTestAccount(baseURL, key string) *service.Account {
 	return &service.Account{Type: service.AccountTypeAPIKey, Credentials: map[string]any{"base_url": baseURL, "api_key": key}}
 }

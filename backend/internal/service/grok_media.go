@@ -698,7 +698,14 @@ func (s *OpenAIGatewayService) forwardGrokMediaWithGameplayObservation(
 	requestInfo := ParseGrokMediaRequest(contentType, body)
 	upstreamModel := requestInfo.Model
 	if endpoint.RequiresRequestBody() && gjson.ValidBytes(body) {
-		if mappedModel := strings.TrimSpace(account.GetMappedModel(requestInfo.Model)); mappedModel != "" {
+		var size string
+		if endpoint == GrokMediaEndpointImagesGenerations || endpoint == GrokMediaEndpointImagesEdits {
+			size = gjson.GetBytes(body, "resolution").String()
+			if size == "" {
+				size = requestInfo.Size
+			}
+		}
+		if mappedModel := strings.TrimSpace(account.GetMappedImageModel(requestInfo.Model, size)); mappedModel != "" {
 			upstreamModel = mappedModel
 		}
 		if upstreamModel != requestInfo.Model {

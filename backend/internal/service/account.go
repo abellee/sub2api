@@ -1124,24 +1124,6 @@ func (a *Account) GetMappedModel(requestedModel string) string {
 	return mappedModel
 }
 
-// GetMappedImageModel selects only explicit Gemini size variants. A wildcard
-// or a fixed alias alone does not advertise a resolution-specific model.
-func (a *Account) GetMappedImageModel(model, size string) string {
-	if a.Platform == PlatformGemini && a.Type == AccountTypeAPIKey {
-		switch suffix := strings.ToLower(strings.TrimSpace(size)); suffix {
-		case "1k", "2k", "4k", "8k":
-			mapping := a.GetModelMapping()
-			if mapping[model] == model {
-				if variant := mapping[model+"-"+suffix]; variant != "" {
-					return variant
-				}
-				return model
-			}
-		}
-	}
-	return a.GetMappedModel(model)
-}
-
 // ResolveMappedModel 获取映射后的模型名，并返回是否命中了账号级映射。
 // matched=true 表示命中了精确映射或通配符映射，即使映射结果与原模型名相同。
 func (a *Account) ResolveMappedModel(requestedModel string) (mappedModel string, matched bool) {

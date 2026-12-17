@@ -298,6 +298,14 @@ func TestMarshalSchedulerCacheAccountKeepsEncodingJSONWireFormat(t *testing.T) {
 	}
 }
 
+func TestBuildSchedulerMetadataAccount_KeepsImageRouting(t *testing.T) {
+	a := service.Account{Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey, Extra: map[string]any{
+		service.AccountExtraImageModelRouting: map[string]any{"mode": "custom", "rules": []any{map[string]any{"model": "draw", "size": "2K", "target": "hd"}}},
+	}}
+	got := buildSchedulerMetadataAccount(a)
+	require.Equal(t, "hd", got.GetMappedImageModel("draw", "2048x1024"))
+}
+
 func TestBuildSchedulerMetadataAccount_KeepsOpenAIWSFlags(t *testing.T) {
 	account := service.Account{
 		ID:       42,

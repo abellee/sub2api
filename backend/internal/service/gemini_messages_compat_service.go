@@ -1174,10 +1174,11 @@ func (s *GeminiMessagesCompatService) forwardNativeWithGameplayObservation(ctx c
 	imageInputSize := GeminiImageSize(body)
 	mappedModel := originalModel
 	if account.Type == AccountTypeAPIKey || account.Type == AccountTypeServiceAccount {
-		if action == "countTokens" {
-			mappedModel = account.GetMappedModel(originalModel)
-		} else {
-			mappedModel = account.GetMappedImageModel(originalModel, imageInputSize)
+		mappedModel = account.GetMappedModel(originalModel)
+	}
+	if action != "countTokens" {
+		if variant := account.imageModelVariant(originalModel, imageInputSize); variant != "" {
+			mappedModel = variant
 		}
 	}
 	if action != "countTokens" && geminiImageGenerationDenied(c, body, originalModel, mappedModel) {

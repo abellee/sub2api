@@ -402,6 +402,35 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     expect(createAccountMock.mock.calls[0]?.[0]?.extra?.images_url_to_b64_json).toBe(true)
   })
 
+  it('creates a custom image route and rejects empty and duplicate rows', async () => {
+    const wrapper = mountModal()
+    await selectButtonByText(wrapper, 'OpenAI')
+    await selectButtonByText(wrapper, 'API Key')
+    const form = wrapper.get('form#create-account-form')
+    await form.get('input[type="text"]').setValue('image account')
+    await form.get('input[type="password"]').setValue('test-api-key')
+    const field = form.get('[data-testid="image-model-routing"]')
+    expect((field.get('select').element as HTMLSelectElement).value).toBe('off')
+    await field.get('select').setValue('custom')
+    await form.trigger('submit.prevent')
+    await flushPromises()
+    expect(createAccountMock).not.toHaveBeenCalled()
+    await field.findAll('input')[0].setValue(' gpt-image-2 ')
+    await field.findAll('input')[1].setValue(' vendor-hd ')
+    await field.findAll('button')[1].trigger('click')
+    await field.findAll('input')[2].setValue('gpt-image-2')
+    await field.findAll('input')[3].setValue('duplicate')
+    await form.trigger('submit.prevent')
+    await flushPromises()
+    expect(createAccountMock).not.toHaveBeenCalled()
+    await field.findAll('button')[1].trigger('click')
+    await form.trigger('submit.prevent')
+    await flushPromises()
+    expect(createAccountMock.mock.calls[0]?.[0]?.extra?.image_model_routing).toEqual({
+      mode: 'custom', rules: [{ model: 'gpt-image-2', size: '4K', target: 'vendor-hd' }]
+    })
+  })
+
   it('omits image size tiers by default and sends restricted tiers when set', async () => {
     await submitApiKeyAccount('openai')
     expect(createAccountMock.mock.calls[0]?.[0]?.extra).not.toHaveProperty('openai_image_size_tiers')

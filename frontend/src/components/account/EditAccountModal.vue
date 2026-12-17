@@ -1954,6 +1954,8 @@
         <ProxySelector v-model="form.proxy_id" :proxies="proxies" />
       </div>
 
+      <ImageModelRoutingField v-if="!isSparkShadow && supportsImageRouting(account.platform, account.type)" v-model="imageRouting" />
+
       <UpstreamRequestIdHeaderField
         v-model="upstreamRequestIdHeader"
         :platform="account.platform"
@@ -3564,6 +3566,8 @@ import BaseDialog from '@/components/common/BaseDialog.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import Select from '@/components/common/Select.vue'
 import HelpTooltip from '@/components/common/HelpTooltip.vue'
+import ImageModelRoutingField from './ImageModelRoutingField.vue'
+import { supportsImageRouting, readImageRouting, imageRoutingError, imageRoutingPayload } from './imageModelRouting'
 import UpstreamRequestIdHeaderField from '@/components/account/UpstreamRequestIdHeaderField.vue'
 import UpstreamGroupSyncButton from '@/components/account/UpstreamGroupSyncButton.vue'
 import OpenAIImageSizeTiersField from '@/components/account/OpenAIImageSizeTiersField.vue'
@@ -4282,6 +4286,7 @@ const upstreamBillingUserId = ref('')
 const upstreamBillingAccessToken = ref('')
 const mixedScheduling = ref(false) // For antigravity accounts: enable mixed scheduling
 // 上游ID：直接上游声明请求标识的响应头名，留空不记录。
+const imageRouting = ref(readImageRouting('', ''))
 const upstreamRequestIdHeader = ref('')
 const readUpstreamRequestIdHeader = (extra: unknown): string => {
   const value = (extra as Record<string, unknown> | undefined)?.upstream_request_id_header
@@ -4860,6 +4865,7 @@ const syncFormFromAccount = (newAccount: Account | null) => {
 	mixedScheduling.value = extra?.mixed_scheduling === true
 	allowOverages.value = extra?.allow_overages === true
 	upstreamRequestIdHeader.value = readUpstreamRequestIdHeader(extra)
+  imageRouting.value = readImageRouting(newAccount.platform, newAccount.type, extra)
 	openAIImagesUrlToB64JsonEnabled.value = extra?.images_url_to_b64_json === true
 	openAIImageSizeTiers.value = readOpenAIImageSizeTiers(extra)
 	autoPause5hThreshold.value = typeof extra?.auto_pause_5h_threshold === 'number' ? extra.auto_pause_5h_threshold * 100 : null
@@ -6737,6 +6743,21 @@ const handleSubmit = async () => {
       // Quota notify config
       writeQuotaNotifyToExtra(newExtra, 'update')
       updatePayload.extra = newExtra
+    }
+
+    const savedExtra = props.account.extra as Record<string, unknown> | undefined
+    const originalRouting = readImageRouting(props.account.platform, props.account.type, savedExtra)
+    const routing = imageRoutingPayload(imageRouting.value)
+    if (JSON.stringify(routing) !== JSON.stringify(imageRoutingPayload(originalRouting))) {
+      const routingError = imageRoutingError(imageRouting.value)
+      if (routingError) {
+        appStore.showError(t('admin.accounts.imageRoute.' + routingError))
+        return
+      }
+      updatePayload.extra = {
+        ...((updatePayload.extra as Record<string, unknown>) ?? savedExtra),
+        image_model_routing: routing
+      }
     }
 
     // 上游ID头名只在改动时写回 extra，避免用弹窗打开时的快照覆盖运行态键。

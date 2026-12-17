@@ -287,7 +287,8 @@ func (h *MediaHubRelayHandler) Relay(c *gin.Context) {
 	}
 
 	// 先按用户请求的模型选择账号，再匹配这个账号的分辨率档位。
-	upstreamURL, credential, upstreamModel := h.resolveUpstream(gid, model, imageSize)
+	routeSize := mediaModelSize(binding, protocol, metadata, imageSize)
+	upstreamURL, credential, upstreamModel := h.resolveUpstream(gid, model, routeSize)
 	if upstreamURL == "" || credential == "" {
 		c.JSON(http.StatusNotFound, gin.H{"error": gin.H{"type": "not_found_error", "message": "no media account configured for this group"}})
 		return
@@ -464,6 +465,19 @@ func inflightEstimate(binding mediahub.Binding, model string, body []byte) servi
 	return mediaInflightEstimate(binding, model, body, mediaImageSize("", body))
 }
 
+// Keep provider-specific resolution fields separate from the billing estimate.
+func mediaModelSize(binding mediahub.Binding, protocol string, body []byte, size string) string {
+	if strings.EqualFold(strings.TrimSpace(binding.EstimateKind), "video") {
+		return ""
+	}
+	if protocol == "grok_image" || (protocol == "" && size == "") {
+		if resolution := gjson.GetBytes(body, "resolution").String(); resolution != "" {
+			return resolution
+		}
+	}
+	return size
+}
+
 func mediaImageSize(protocol string, body []byte) string {
 	switch protocol {
 	case "gemini":
@@ -584,10 +598,11 @@ func (h *MediaHubRelayHandler) resolveUpstream(groupID int64, model, imageSize s
 	if account == nil {
 		return "", "", ""
 	}
+	baseURL := account.GetBaseURL()
 	if account.Platform == service.PlatformGrok {
-		return strings.TrimSuffix(strings.TrimRight(account.GetGrokMediaBaseURL(), "/"), "/v1"), account.GetCredential("api_key"), account.GetMappedModel(model)
+		baseURL = strings.TrimSuffix(strings.TrimRight(account.GetGrokMediaBaseURL(), "/"), "/v1")
 	}
-	return account.GetBaseURL(), account.GetCredential("api_key"), account.GetMappedImageModel(model, imageSize)
+	return baseURL, account.GetCredential("api_key"), account.GetMappedImageModel(model, imageSize)
 }
 
 func (h *MediaHubRelayHandler) selectAccount(ctx context.Context, groupID *int64, model string) (*service.Account, error) {

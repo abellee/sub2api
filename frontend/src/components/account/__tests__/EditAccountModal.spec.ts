@@ -1198,6 +1198,40 @@ describe('EditAccountModal', () => {
     expect(updateAccountMock.mock.calls[0]?.[1]?.extra).not.toHaveProperty('images_url_to_b64_json')
   })
 
+  it('loads custom image routes, clears them on mode change and keeps other settings', async () => {
+    const account = buildAccount()
+    const rule = { model: 'gpt-image-2', size: '2K', target: 'provider-hd' }
+    account.extra = { image_model_routing: { mode: 'custom', rules: [rule] }, other_setting: true }
+    updateAccountMock.mockReset()
+    checkMixedChannelRiskMock.mockResolvedValue({ has_risk: false })
+    updateAccountMock.mockResolvedValue(account)
+    const wrapper = mountModal(account)
+    const field = wrapper.get('[data-testid="image-model-routing"]')
+    expect((field.findAll('select')[1].element as HTMLSelectElement).value).toBe('2K')
+    await field.findAll('input')[1].setValue('new-name')
+    expect(rule.target).toBe('provider-hd')
+    await field.get('select').setValue('auto')
+    expect(field.find('input').exists()).toBe(false)
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    const extra = updateAccountMock.mock.calls[0]?.[1]?.extra
+    expect(extra?.image_model_routing).toEqual({ mode: 'auto' })
+    expect(extra?.other_setting).toBe(true)
+  })
+
+  it('allows Gemini API keys to opt out of automatic suffix matching', async () => {
+    const account = buildAccount()
+    account.platform = 'gemini'
+    updateAccountMock.mockReset()
+    checkMixedChannelRiskMock.mockResolvedValue({ has_risk: false })
+    updateAccountMock.mockResolvedValue(account)
+    const wrapper = mountModal(account)
+    const mode = wrapper.get('[data-testid="image-model-routing"] select')
+    expect((mode.element as HTMLSelectElement).value).toBe('auto')
+    await mode.setValue('off')
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    expect(updateAccountMock.mock.calls[0]?.[1]?.extra?.image_model_routing).toEqual({ mode: 'off' })
+  })
+
   it('writes restricted image size tiers into extra', async () => {
     const account = buildAccount()
     updateAccountMock.mockReset()

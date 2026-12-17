@@ -779,9 +779,13 @@ func (s *OpenAIGatewayService) forwardOpenAIImagesAPIKey(
 	if err := validateCompatibleImagesModel(requestModel); err != nil {
 		return nil, err
 	}
-	upstreamModel := account.GetMappedModel(requestModel)
-	if err := validateCompatibleImagesModel(upstreamModel); err != nil {
-		return nil, err
+	// An explicit image variant may use the supplier's own model name.
+	upstreamModel := account.imageModelVariant(requestModel, parsed.Size)
+	if upstreamModel == "" {
+		upstreamModel = account.GetMappedModel(requestModel)
+		if err := validateCompatibleImagesModel(upstreamModel); err != nil {
+			return nil, err
+		}
 	}
 	SetOpsUpstreamModel(c, upstreamModel)
 	logger.LegacyPrintf(

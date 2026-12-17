@@ -1291,6 +1291,17 @@ func TestForwardGrokMediaAppliesAccountModelMappingAfterEndpointNormalization(t 
 			responseBody:     `{"request_id":"image-video-request-mapped"}`,
 		},
 		{
+			name:             "explicit resolution routes normalized image model",
+			endpoint:         GrokMediaEndpointImagesGenerations,
+			path:             "/v1/images/generations",
+			body:             `{"model":"grok-imagine","prompt":"draw","resolution":"2k"}`,
+			modelMapping:     map[string]any{"grok-imagine-image-quality": "grok-imagine-image-quality", "grok-imagine-image-quality-2k": "vendor-hd"},
+			wantRequestModel: "grok-imagine-image-quality",
+			wantUpstream:     "vendor-hd",
+			wantBody:         `{"model":"vendor-hd","prompt":"draw","resolution":"2k"}`,
+			responseBody:     `{"data":[{"url":"https://images.test/mapped.png"}]}`,
+		},
+		{
 			name:             "mapping and image sanitization compose",
 			endpoint:         GrokMediaEndpointImagesGenerations,
 			path:             "/v1/images/generations",
@@ -1324,6 +1335,7 @@ func TestForwardGrokMediaAppliesAccountModelMappingAfterEndpointNormalization(t 
 			account := &Account{
 				ID:          66,
 				Name:        "grok-mapped",
+				Extra:       imageRouteTestExtra("auto"),
 				Platform:    PlatformGrok,
 				Type:        AccountTypeAPIKey,
 				Concurrency: 1,
