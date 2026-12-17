@@ -36,7 +36,10 @@ export default {
   openCodexHint: 'If nothing opens, switch back to the Codex app or terminal manually.',
   exchange: {
     waiting: 'Connecting to Codex',
-    waitingHint: 'Access approved. Keep this page open while the client finishes connecting.',
+    waitingHint: 'Keep this page open. If your browser asks for local network access, allow it to connect to Codex on this device.',
+    manual: 'Could not connect automatically',
+    manualHint: 'If Codex is still disconnected, continue in this tab. You can close it once Codex confirms the connection.',
+    continue: 'Continue in this tab',
     complete: 'Authorization successful',
     completeHint: 'Codex is connected to TokenFree MCP. Return to Codex to continue your conversation or close this page.',
     unconfirmed: 'Connection not confirmed',

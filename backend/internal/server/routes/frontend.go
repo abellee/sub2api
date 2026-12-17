@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 )
@@ -29,6 +30,8 @@ func RegisterFrontendRoutes(r *gin.Engine, settings frontendSettings) {
 			c.Status(http.StatusForbidden)
 			return
 		}
+		const csp = "Content-Security-Policy"
+		c.Header(csp, middleware.MCPAuthorizationPolicy(c.Writer.Header().Get(csp), path))
 		c.Status(http.StatusNoContent)
 	})
 }

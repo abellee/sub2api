@@ -1,6 +1,6 @@
 <template>
   <main class="tokenfree-console grid min-h-screen place-items-center bg-gray-50 px-4 py-8 text-gray-900 dark:bg-dark-950 dark:text-gray-100 sm:py-12">
-    <MCPConnectionResult v-if="exchange" :state="exchange" :preview="demo" />
+    <MCPConnectionResult v-if="exchange" :state="exchange" :preview="demo" @continue="continueInTab" />
     <section v-else class="card w-full mx-auto max-w-2xl p-5 sm:p-8" aria-labelledby="mcp-consent-title" :aria-busy="loading || submitting">
       <div class="mb-6 flex items-start gap-3">
         <div class="rounded-xl bg-primary-50 p-3 text-primary-600 dark:bg-primary-900/20 dark:text-primary-400"><Icon name="mcp" size="lg" /></div>
@@ -76,8 +76,10 @@ import { useAuthStore } from '@/stores/auth'
 
 const props = defineProps<{ preview?: boolean }>()
 const demo = import.meta.env.DEV && props.preview === true
-const exchange = ref<'waiting' | 'complete' | 'unconfirmed'>()
+const exchange = ref<'waiting' | 'complete' | 'unconfirmed' | 'manual'>()
 let statusTimer: ReturnType<typeof setTimeout> | undefined
+let callbackRequest: AbortController | undefined
+let manualCallback = ''
 const { t } = useI18n()
 const route = useRoute()
 const authStore = useAuthStore()
@@ -148,7 +150,7 @@ function validatePreview(result: MCPConsent, request: MCPAuthorization): void {
 
 async function loadConsent(): Promise<void> {
   const current = ++generation
-  clearTimeout(statusTimer)
+  stopExchange()
   exchange.value = undefined
   if (demo) {
     exchange.value = 'complete'
@@ -177,32 +179,52 @@ async function loadConsent(): Promise<void> {
   }
 }
 
-// A desktop client owns the loopback response. Keep this page open until
-// the server confirms that this particular authorization code was redeemed.
-function openCodexCallback(destination: URL, receipt: string, current: number): boolean {
+function stopExchange() {
+  clearTimeout(statusTimer)
+  callbackRequest?.abort()
+  callbackRequest = undefined
+  manualCallback = ''
+}
+
+function continueInTab() {
+  if (!manualCallback) return
+  const url = manualCallback
+  generation++
+  stopExchange()
+  window.location.replace(url)
+}
+
+function notifyCodex(destination: URL, receipt: string, current: number): boolean {
   if (!['127.0.0.1', 'localhost', '[::1]'].includes(destination.hostname) ||
       !/codex|^rmcp(?:[ /-]|$)/i.test(consent.value!.client_name)) return false
-  let callback: Window | null = null
-  try {
-    callback = window.open('about:blank', '_blank', 'popup,width=520,height=360')
-    if (!callback) return false
-    callback.opener = null
-    callback.location.replace(destination.href)
-  } catch {
-    callback?.close()
-    return false
-  }
   exchange.value = 'waiting'
+  // Codex serves plain text without CORS. Only the receipt proves it redeemed the code.
+  callbackRequest = new AbortController()
+  let delivered = false
+  let blocked = false
+  void fetch(destination.href, {
+    mode: 'no-cors', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
+    signal: callbackRequest.signal
+  }).then(() => { delivered = true }, () => { blocked = true })
+
   let remaining = 12
   const check = async () => {
     const done = await mcpAPI.exchangeComplete(receipt).catch(() => false)
     if (current !== generation) return
     if (done) {
-      callback.close()
+      stopExchange()
       exchange.value = 'complete'
     } else if (--remaining === 0) {
-      exchange.value = 'unconfirmed'
+      stopExchange()
+      if (!delivered) manualCallback = destination.href
+      exchange.value = delivered ? 'unconfirmed' : 'manual'
     } else {
+      // A browser may block loopback access or hide a response after delivery.
+      // Keep checking the receipt and never automatically resend the code.
+      if (blocked && remaining <= 10) {
+        manualCallback = destination.href
+        exchange.value = 'manual'
+      }
       statusTimer = setTimeout(check, 1250)
     }
   }
@@ -242,7 +264,7 @@ async function decide(approved: boolean): Promise<void> {
       throw new Error(t('mcp.invalidRedirect'))
     }
     if (approved && result.receipt && destination.searchParams.has('code') &&
-        openCodexCallback(destination, result.receipt, current)) return
+        notifyCodex(destination, result.receipt, current)) return
     window.location.assign(result.redirect_url)
   } catch (error) {
     if (current !== generation) return
@@ -258,7 +280,7 @@ async function decide(approved: boolean): Promise<void> {
 watch(() => route.fullPath, loadConsent, { immediate: true })
 onBeforeUnmount(() => {
   generation++
-  clearTimeout(statusTimer)
+  stopExchange()
   authorization = null
   stepUp.onCancel()
 })

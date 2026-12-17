@@ -36,7 +36,10 @@ export default {
   openCodexHint: '如果没有自动打开，请手动切回 Codex 桌面端或终端。',
   exchange: {
     waiting: '正在连接 Codex',
-    waitingHint: '已确认授权，正在等待客户端完成连接。请保留此页面。',
+    waitingHint: '请保留此页面。如果浏览器询问是否允许访问本地网络，请允许连接本机的 Codex。',
+    manual: '未能自动连接 Codex',
+    manualHint: '如果 Codex 仍未连接，请在当前页继续。看到客户端的成功提示后，即可关闭此页。',
+    continue: '在当前页继续连接',
     complete: '授权成功',
     completeHint: 'Codex 已连接到 TokenFree MCP。你可以回到 Codex 继续对话，或关闭此页。',
     unconfirmed: '暂未确认连接',

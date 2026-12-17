@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -79,6 +80,38 @@ func TestGetNonceFromContext(t *testing.T) {
 		nonce := GetNonceFromContext(c)
 		assert.Empty(t, nonce)
 	})
+}
+
+func TestMCPAuthorizationPolicy(t *testing.T) {
+	const consent = "/oauth/mcp/authorize"
+	for _, tc := range []struct{ path, callback, want string }{
+		{consent, "http://127.0.0.1:8877/callback?state=secret", "http://127.0.0.1:8877"},
+		{consent, "http://LOCALHOST:4321/callback", "http://localhost:4321"},
+		{consent, "http://[::1]:9876/callback", "http://[::1]:9876"},
+		{"/settings/mcp", "http://localhost:4321/callback", ""},
+		{consent, "http://localhost.example:4321/callback", ""},
+		{consent, "http://user@localhost:4321/callback", ""},
+		{consent, "http://localhost:70000/callback", ""},
+		{consent, "http://localhost:*/callback", ""},
+		{consent, "http://localhost:4321; script-src */callback", ""},
+		{consent, "https://client.example/callback", ""},
+	} {
+		t.Run(tc.path+tc.callback, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			c.Request = httptest.NewRequest(http.MethodGet, tc.path+"?redirect_uri="+url.QueryEscape(tc.callback), nil)
+			SecurityHeaders(config.CSPConfig{Enabled: true}, nil)(c)
+			policy := w.Header().Get("Content-Security-Policy")
+			require.NotEmpty(t, policy)
+			assert.NotContains(t, policy, "secret")
+			if tc.want == "" {
+				assert.NotContains(t, policy, "http://")
+			} else {
+				assert.True(t, directiveHasValue(policy, "connect-src", tc.want))
+				assert.Equal(t, 1, strings.Count(policy, "http://"))
+			}
+		})
+	}
 }
 
 func TestSecurityHeaders(t *testing.T) {

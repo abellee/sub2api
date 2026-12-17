@@ -397,6 +397,13 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/oauth/mcp/authorize',
     name: 'MCPOAuthAuthorize',
+    beforeEnter(to, from) {
+      // After SPA login, load the consent document with its port-specific CSP.
+      if (from.matched.length && typeof to.query.redirect_uri === 'string' && to.query.redirect_uri.startsWith('http://')) {
+        window.location.replace(to.fullPath)
+        return false
+      }
+    },
     component: () => import('@/views/auth/MCPOAuthAuthorizeView.vue'),
     meta: {
       requiresAuth: true,

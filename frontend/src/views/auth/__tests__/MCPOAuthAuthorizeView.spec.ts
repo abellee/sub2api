@@ -30,6 +30,7 @@ const consent: MCPConsent = {
 }
 const redirectURL = `${request.redirect_uri}&code=opaque-code&state=encoded-state`
 const originalLocation = window.location
+const replace = vi.fn()
 const mounted: ReturnType<typeof mount>[] = []
 function render() {
   const wrapper = mount(MCPOAuthAuthorizeView, { global: { stubs: { Icon: true, RouterLink: true } } })
@@ -65,10 +66,11 @@ beforeEach(() => {
   routeState.current = reactive({ fullPath: '/oauth/mcp/authorize?request=1', query: { ...request } })
   previewAuthorization.mockResolvedValue({ ...consent })
   authorize.mockResolvedValue({ redirect_url: redirectURL })
-  Object.defineProperty(window, 'location', { configurable: true, value: { ...originalLocation, assign } })
+  Object.defineProperty(window, 'location', { configurable: true, value: { ...originalLocation, assign, replace } })
 })
 afterEach(() => {
   vi.useRealTimers()
+  vi.unstubAllGlobals()
   vi.restoreAllMocks()
   mounted.splice(0).forEach(wrapper => wrapper.unmount())
   document.body.innerHTML = ''
@@ -76,36 +78,87 @@ afterEach(() => {
 })
 
 describe('MCP OAuth consent', () => {
-  it.each(['connected', 'blocked', 'timeout'] as const)('handles a local Codex callback when %s', async outcome => {
-    const uri = 'http://127.0.0.1:8877/callback'
+  const uri = 'http://127.0.0.1:8877/callback'
+  const destination = uri + '?code=temporary&state=state'
+
+  async function connectLocal(client = 'Codex') {
     routeState.current.query = { ...request, redirect_uri: uri }
-    previewAuthorization.mockResolvedValueOnce({ ...consent, client_name: 'Codex', redirect_uri: uri })
-    const callback = { opener: window, location: { replace: vi.fn() }, close: vi.fn() }
-    vi.spyOn(window, 'open').mockReturnValue(outcome === 'blocked' ? null : callback as unknown as Window)
-    const destination = uri + '?code=temporary&state=state'
+    previewAuthorization.mockResolvedValueOnce({ ...consent, client_name: client, redirect_uri: uri })
+    vi.spyOn(window, 'open').mockReturnValue(null)
     authorize.mockResolvedValueOnce({ redirect_url: destination, receipt: 'receipt' })
-    exchangeComplete.mockResolvedValue(outcome === 'connected')
     const wrapper = render()
     await flushPromises()
     vi.useFakeTimers()
     await wrapper.get('form').trigger('submit')
     await vi.advanceTimersByTimeAsync(0)
-    if (outcome === 'blocked') {
-      expect(assign).toHaveBeenCalledWith(destination)
-      expect(exchangeComplete).not.toHaveBeenCalled()
-      return
-    }
-    expect(callback.opener).toBeNull()
-    expect(callback.location.replace).toHaveBeenCalledWith(destination)
+    expect(window.open).not.toHaveBeenCalled()
+    return wrapper
+  }
+
+  it.each(['connected', 'timeout'] as const)('sends one silent callback and waits for redemption when %s', async outcome => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ type: 'opaque' }))
+    exchangeComplete.mockResolvedValue(outcome === 'connected')
+    const wrapper = await connectLocal()
+    expect(fetch).toHaveBeenCalledWith(destination, expect.objectContaining({
+      mode: 'no-cors', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer'
+    }))
     expect(wrapper.text()).toContain('mcp.exchange.waiting')
     expect(wrapper.find('[data-testid="open-codex"]').exists()).toBe(false)
     await vi.advanceTimersByTimeAsync(17000)
     expect(exchangeComplete).toHaveBeenCalledWith('receipt')
-    expect(callback.close).toHaveBeenCalledTimes(outcome === 'connected' ? 1 : 0)
+    expect(exchangeComplete).toHaveBeenCalledTimes(outcome === 'connected' ? 1 : 12)
+    expect(fetch).toHaveBeenCalledTimes(1)
     expect(wrapper.text()).toContain(outcome === 'connected' ? 'mcp.exchange.complete' : 'mcp.exchange.unconfirmed')
     expect(wrapper.get('[data-testid="open-codex"]').attributes('href')).toBe('codex://')
     expect(wrapper.html()).not.toContain('temporary')
     expect(assign).not.toHaveBeenCalled()
+    expect(replace).not.toHaveBeenCalled()
+    expect(window.open).not.toHaveBeenCalled()
+  })
+
+  it('only navigates in this tab on explicit fallback after blocked local access', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('blocked')))
+    exchangeComplete.mockResolvedValue(false)
+    const wrapper = await connectLocal('rmcp/1.0')
+    await vi.advanceTimersByTimeAsync(2100)
+    expect(wrapper.html()).not.toContain('temporary')
+    expect(replace).not.toHaveBeenCalled()
+    await wrapper.get('[data-testid="continue-codex"]').trigger('click')
+    await vi.advanceTimersByTimeAsync(17000)
+    expect(replace).toHaveBeenCalledWith(destination)
+    expect(exchangeComplete).toHaveBeenCalledTimes(2)
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(window.open).not.toHaveBeenCalled()
+  })
+
+  it('accepts a late receipt even when the browser hid the callback response', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('blocked')))
+    exchangeComplete.mockResolvedValueOnce(false).mockResolvedValueOnce(false).mockResolvedValue(true)
+    const wrapper = await connectLocal()
+    await vi.advanceTimersByTimeAsync(3500)
+    expect(wrapper.text()).toContain('mcp.exchange.complete')
+    expect(wrapper.find('[data-testid="continue-codex"]').exists()).toBe(false)
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(replace).not.toHaveBeenCalled()
+  })
+
+  it('cancels pending callback and receipt checks when the consent changes', async () => {
+    const notify = vi.fn().mockReturnValue(new Promise(() => {}))
+    vi.stubGlobal('fetch', notify)
+    const wrapper = await connectLocal()
+    routeState.current.query = { ...request }
+    routeState.current.fullPath = '/oauth/mcp/authorize?request=2'
+    await vi.advanceTimersByTimeAsync(17000)
+    expect(notify.mock.calls[0][1].signal.aborted).toBe(true)
+    expect(exchangeComplete).not.toHaveBeenCalled()
+    expect(wrapper.get('[data-testid="client-name"]').text()).toBe(consent.client_name)
+  })
+
+  it('keeps the normal redirect for other local clients', async () => {
+    vi.stubGlobal('fetch', vi.fn())
+    await connectLocal('Desktop assistant')
+    expect(fetch).not.toHaveBeenCalled()
+    expect(assign).toHaveBeenCalledWith(destination)
   })
 
   it('explains media billing and limits even an administrator to personal creation', async () => {

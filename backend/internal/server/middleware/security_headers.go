@@ -5,6 +5,8 @@ import (
 	"encoding/base64"
 	"fmt"
 	"log"
+	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
@@ -158,6 +160,7 @@ func SecurityHeaders(cfg config.CSPConfig, getFrameSrcOrigins func() []string) g
 		}
 
 		if cfg.Enabled {
+			finalPolicy = MCPAuthorizationPolicy(finalPolicy, c.Request.URL)
 			// Generate nonce for this request
 			nonce, err := GenerateNonce()
 			if err != nil {
@@ -171,6 +174,31 @@ func SecurityHeaders(cfg config.CSPConfig, getFrameSrcOrigins func() []string) g
 		}
 		c.Next()
 	}
+}
+
+// MCPAuthorizationPolicy allows the consent document to contact only the
+// requested loopback port. The client and registered URI are checked at consent.
+func MCPAuthorizationPolicy(policy string, page *url.URL) string {
+	if policy == "" || page.Path != "/oauth/mcp/authorize" {
+		return policy
+	}
+	callback, err := url.Parse(page.Query().Get("redirect_uri"))
+	if err != nil || callback.Scheme != "http" || callback.User != nil || callback.Fragment != "" {
+		return policy
+	}
+	host := strings.ToLower(callback.Hostname())
+	switch host {
+	case "localhost", "127.0.0.1":
+	case "::1":
+		host = "[::1]"
+	default:
+		return policy
+	}
+	port, err := strconv.ParseUint(callback.Port(), 10, 16)
+	if err != nil || port == 0 {
+		return policy
+	}
+	return addToDirective(policy, "connect-src", fmt.Sprintf("http://%s:%d", host, port))
 }
 
 func isAPIRoutePath(c *gin.Context) bool {

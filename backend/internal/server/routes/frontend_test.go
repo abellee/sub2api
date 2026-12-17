@@ -5,11 +5,33 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/require"
 )
 
 type frontendTestSettings struct{ enabled bool }
+
+func TestFrontendMCPAuthorizationPolicy(t *testing.T) {
+	r := gin.New()
+	r.Use(middleware.SecurityHeaders(config.CSPConfig{Enabled: true}, nil))
+	RegisterFrontendRoutes(r, nil)
+	for _, path := range []string{"/oauth/mcp/authorize", "/login"} {
+		req := httptest.NewRequest("GET", "/internal/frontend/check", nil)
+		req.Header.Set("X-Frontend-Path", path+"?redirect_uri=http%3A%2F%2F127.0.0.1%3A51123%2Fcallback")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		require.Equal(t, 204, w.Code)
+		policy := w.Header().Get("Content-Security-Policy")
+		if path == "/oauth/mcp/authorize" {
+			require.Contains(t, policy, "http://127.0.0.1:51123")
+		} else {
+			require.NotContains(t, policy, "http://")
+		}
+	}
+}
 
 func (s frontendTestSettings) GetPublicTransitRuntime(context.Context) service.PublicTransitRuntime {
 	return service.PublicTransitRuntime{PageEnabled: s.enabled}

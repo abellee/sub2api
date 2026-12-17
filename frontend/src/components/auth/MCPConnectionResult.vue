@@ -3,7 +3,8 @@ import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Icon } from '@/components/icons'
 
-defineProps<{ state: 'waiting' | 'complete' | 'unconfirmed'; preview?: boolean }>()
+defineProps<{ state: 'waiting' | 'complete' | 'unconfirmed' | 'manual'; preview?: boolean }>()
+defineEmits<{ continue: [] }>()
 const { t } = useI18n()
 const opening = ref(false)
 </script>
@@ -24,7 +25,10 @@ const opening = ref(false)
     <h1 class="mt-3 text-2xl font-semibold">{{ t('mcp.exchange.' + state) }}</h1>
     <p class="mx-auto mt-3 max-w-sm text-sm leading-6 text-gray-500 dark:text-gray-400">{{ t('mcp.exchange.' + state + 'Hint') }}</p>
     <div v-if="state !== 'waiting'" class="mt-7 flex flex-col items-stretch justify-center gap-3 sm:flex-row">
-      <a href="codex://" class="btn btn-primary" data-testid="open-codex" @click="opening = true">
+      <button v-if="state === 'manual'" type="button" class="btn btn-primary" data-testid="continue-codex" @click="$emit('continue')">
+        {{ t('mcp.exchange.continue') }}
+      </button>
+      <a v-else href="codex://" class="btn btn-primary" data-testid="open-codex" @click="opening = true">
         {{ t('mcp.openCodex') }}<Icon name="externalLink" size="sm" />
       </a>
       <RouterLink to="/settings/mcp?tab=grants" class="btn btn-secondary">{{ t('mcp.tabGrants') }}</RouterLink>

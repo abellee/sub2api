@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ checkAuth: vi.fn(), isAuthenticated: false, isAdmin: false, isSimpleMode: false }) }))
+const auth = vi.hoisted(() => ({ checkAuth: vi.fn(), isAuthenticated: false, isAdmin: false, isSimpleMode: false }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ siteName: 'Sub2API', backendModeEnabled: false, cachedPublicSettings: null }) }))
 vi.mock('@/stores/adminSettings', () => ({ useAdminSettingsStore: () => ({ customMenuItems: [] }) }))
 vi.mock('@/stores/adminCompliance', () => ({ useAdminComplianceStore: () => ({}) }))
@@ -11,7 +12,11 @@ vi.mock('@/composables/useRoutePrefetch', () => ({ useRoutePrefetch: () => ({ tr
 vi.mock('@/views/auth/LoginView.vue', () => ({ default: { template: '<div>Login</div>' } }))
 vi.mock('@/router/title', () => ({ resolveRouteDocumentTitle: () => 'MCP OAuth' }))
 
-afterEach(() => { vi.restoreAllMocks() })
+afterEach(() => {
+  auth.isAuthenticated = false
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
 
 describe('MCP OAuth route', () => {
   it('requires login and preserves the entire authorization query in the login redirect', async () => {
@@ -29,5 +34,11 @@ describe('MCP OAuth route', () => {
     await router.push(path)
     expect(router.currentRoute.value.path).toBe('/login')
     expect(router.currentRoute.value.query.redirect).toBe(path)
+
+    const replace = vi.fn()
+    vi.stubGlobal('location', { ...window.location, replace })
+    auth.isAuthenticated = true
+    await router.push(path)
+    expect(replace).toHaveBeenCalledWith(path)
   })
 })
