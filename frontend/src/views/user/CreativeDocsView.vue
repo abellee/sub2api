@@ -10,7 +10,7 @@
           <div v-for="category in visibleCategories" :key="category.id" class="creative-docs-group-category" role="group" :aria-label="category.name">
             <span class="creative-docs-group-label">{{ category.name }}</span>
             <button v-for="article in articles.filter(item => item.category_id === category.id)" :key="article.id" type="button" :data-article-id="article.id" :aria-pressed="selectedArticleId === article.id" @click="selectArticle(article.id)">
-              <span v-if="documentationLogoUrl(article)" class="creative-docs-group-logo" aria-hidden="true"><img :src="documentationLogoUrl(article)" alt="" width="20" height="20"></span>
+              <img v-if="documentationLogoUrl(article)" :src="documentationLogoUrl(article)" class="docs-brand-logo flex-none p-1" alt="" width="28" height="28">
               <span>{{ article.name }}</span>
             </button>
           </div>
@@ -176,8 +176,6 @@ onBeforeUnmount(() => {
 .creative-docs-group-category button { display: inline-flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid transparent; border-radius: 8px; font-size: 12px; line-height: 1.6; text-align: left; overflow-wrap: anywhere; transition: background .2s ease, border-color .2s ease; }
 .creative-docs-group-category button:hover { background: var(--tf-console-table-head); }
 .creative-docs-group-category button[aria-pressed="true"] { color: var(--tf-console-active-ink); background: var(--tf-console-active-bg); border-color: var(--tf-console-line); }
-.creative-docs-group-logo { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border: 1px solid #e5e7eb; border-radius: 7px; background: #fff; }
-.creative-docs-group-logo img { display: block; }
 .creative-docs-index-caption { margin: 20px 10px 10px; opacity: .6; }
 .creative-docs-index { position: relative; display: flex; flex-direction: column; gap: 2px; }
 .creative-docs-index a { padding: 8px 12px; border-left: 2px solid transparent; border-radius: 0 7px 7px 0; line-height: 1.7; opacity: .6; transition: none; animation: none; }

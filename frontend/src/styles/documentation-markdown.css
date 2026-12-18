@@ -1,3 +1,7 @@
+.dark .docs-brand-logo:is([src$="/openai.svg"], [src$="/grok.svg"], [src$="/midjourney.svg"]) {
+  filter: invert(1);
+}
+
 /* Keep documentation tables and code independent of the surrounding console theme. */
 .docs-table-scroll {
   width: 100%;
