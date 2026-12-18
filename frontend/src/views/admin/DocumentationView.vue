@@ -25,7 +25,7 @@
             <div class="mb-3 flex items-center justify-between"><h3 class="font-semibold">文章（{{ snapshot.articles.length }}）</h3><button type="button" class="btn btn-secondary btn-sm" :disabled="!snapshot.categories.length" data-testid="add-article" @click="addArticle">新增文章</button></div>
             <input v-model="search" class="input mb-3" aria-label="搜索文章" placeholder="搜索文章名称">
             <button v-for="article in filteredArticles" :key="article.id" type="button" class="mb-1 flex w-full items-center gap-2 rounded-lg border p-3 text-left text-sm" :class="article.id === selectedID ? 'border-primary-400 bg-primary-50 dark:bg-primary-950/20' : 'border-transparent hover:bg-gray-50 dark:hover:bg-dark-700'" :data-article-id="article.id" :aria-pressed="article.id === selectedID" @click="selectedID = article.id">
-              <img v-if="article.logo" :src="'/creative-docs/assets/brands/' + article.logo + '.svg'" alt="" width="22" height="22" class="rounded bg-white p-0.5"><span class="min-w-0 flex-1">{{ article.name || '未命名文章' }}<small class="block text-gray-500">{{ categoryName(article.category_id) }} · {{ article.published ? '已发布' : '草稿' }}</small></span>
+              <img v-if="documentationLogoUrl(article)" :src="documentationLogoUrl(article)" alt="" width="22" height="22" class="rounded bg-white p-0.5"><span class="min-w-0 flex-1">{{ article.name || '未命名文章' }}<small class="block text-gray-500">{{ categoryName(article.category_id) }} · {{ article.published ? '已发布' : '草稿' }}</small></span>
             </button>
           </section>
         </aside>
@@ -67,7 +67,7 @@ import AppLayout from '@/components/layout/AppLayout.vue'
 import Select from '@/components/common/Select.vue'
 import { getAdminDocumentation, saveDocumentation, type DocumentationAgent, type DocumentationSnapshot } from '@/api/documentation'
 import { getAllIncludingInactive } from '@/api/admin/groups'
-import { defaultDocumentationAgent, documentationLogos, renderAgentTemplate, renderDocumentationMarkdown } from '@/utils/creativeDocumentation'
+import { defaultDocumentationAgent, documentationLogos, documentationLogoUrl, renderAgentTemplate, renderDocumentationMarkdown } from '@/utils/creativeDocumentation'
 import { useAppStore } from '@/stores/app'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import '@/styles/announcement-markdown.css'

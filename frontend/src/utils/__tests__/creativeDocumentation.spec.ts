@@ -1,9 +1,21 @@
 import { describe, expect, it } from 'vitest'
 import defaults from '../../../../backend/internal/service/documentation_defaults.json'
 import type { DocumentationArticle } from '@/api/documentation'
-import { defaultDocumentationAgent, renderAgentTemplate, renderDocumentationMarkdown } from '../creativeDocumentation'
+import { defaultDocumentationAgent, documentationLogoUrl, renderAgentTemplate, renderDocumentationMarkdown } from '../creativeDocumentation'
 
 const article = () => structuredClone(defaults.articles[0]) as DocumentationArticle
+
+describe('Documentation logos', () => {
+  it.each([['Seedance', 'bytedance'], ['H3', 'minimax'], ['HappyWan', 'alibaba'], ['Muse', 'meta']])('matches %s without changing the stored article', (name, logo) => {
+    const source = { ...article(), name, logo: '' }
+    expect(documentationLogoUrl(source)).toBe(`/creative-docs/assets/brands/${logo}.svg`)
+    expect(source.logo).toBe('')
+  })
+  it('respects an explicit choice and leaves unknown articles without an icon', () => {
+    expect(documentationLogoUrl({ ...article(), name: 'Muse', logo: 'azure' })).toContain('/azure.svg')
+    expect(documentationLogoUrl({ ...article(), name: 'Muse guide', logo: '' })).toBeUndefined()
+  })
+})
 
 describe('Markdown documentation', () => {
   it('contains wide tables without changing columns or escaped pipes in code', () => {

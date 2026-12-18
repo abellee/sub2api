@@ -10,7 +10,7 @@
           <div v-for="category in visibleCategories" :key="category.id" class="creative-docs-group-category" role="group" :aria-label="category.name">
             <span class="creative-docs-group-label">{{ category.name }}</span>
             <button v-for="article in articles.filter(item => item.category_id === category.id)" :key="article.id" type="button" :data-article-id="article.id" :aria-pressed="selectedArticleId === article.id" @click="selectArticle(article.id)">
-              <span v-if="article.logo" class="creative-docs-group-logo" aria-hidden="true"><img :src="'/creative-docs/assets/brands/' + article.logo + '.svg'" alt="" width="20" height="20"></span>
+              <span v-if="documentationLogoUrl(article)" class="creative-docs-group-logo" aria-hidden="true"><img :src="documentationLogoUrl(article)" alt="" width="20" height="20"></span>
               <span>{{ article.name }}</span>
             </button>
           </div>
@@ -40,7 +40,7 @@ import StudioLayout from '@/components/user/dashboard/studio/DashboardStudioLayo
 import CreativeOverview from '@/components/group/CreativeOverview.vue'
 import CreativeAgentPrompt from '@/components/group/CreativeAgentPrompt.vue'
 import { getDocumentation, type DocumentationSnapshot } from '@/api/documentation'
-import { renderDocumentationMarkdown } from '@/utils/creativeDocumentation'
+import { documentationLogoUrl, renderDocumentationMarkdown } from '@/utils/creativeDocumentation'
 import '@/styles/announcement-markdown.css'
 
 const route = useRoute()

@@ -5,12 +5,21 @@ import { agentInstructions } from '../../public/creative-docs/documentation.js'
 import type { ReferencePage } from '../../public/creative-docs/reference-content.js'
 
 export const documentationLogos = [
-  { value: '', label: '无 Logo' }, { value: 'openai', label: 'OpenAI' },
+  { value: '', label: '自动匹配' }, { value: 'openai', label: 'OpenAI' },
   { value: 'gemini', label: 'Gemini' }, { value: 'azure', label: 'Azure' },
   { value: 'grok', label: 'Grok' },
   { value: 'adobe', label: 'Adobe' }, { value: 'bytedance', label: '字节跳动' },
   { value: 'midjourney', label: 'Midjourney' }, { value: 'alibaba', label: '阿里巴巴' },
 ]
+
+const modelLogos = new Map([
+  ['seedance', 'bytedance'], ['h3', 'minimax'], ['happywan', 'alibaba'], ['muse', 'meta'],
+])
+
+export function documentationLogoUrl(article: DocumentationArticle) {
+  const logo = article.logo || modelLogos.get(article.name.trim().toLowerCase())
+  return logo ? `/creative-docs/assets/brands/${logo}.svg` : undefined
+}
 
 export function defaultDocumentationAgent(): DocumentationAgent {
   return {
