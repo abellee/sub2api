@@ -263,7 +263,8 @@ func RegisterAuthRoutes(
 		v1.GET("/model-plaza/groups", h.Admin.Group.ListPublicModelPlazaGroups)
 	}
 	if h.ModelPlaza != nil {
-		v1.GET("/model-plaza/public", panelRateLimiter.PublicIP(), h.ModelPlaza.GetPublic)
+		publicPlaza := h.ModelPlaza.WithGroupCategories(newUIConfigStore())
+		v1.GET("/model-plaza/public", panelRateLimiter.PublicIP(), publicPlaza.GetPublic)
 	}
 	if h.Admin != nil && h.Admin.AppCatalog != nil {
 		v1.GET("/app-catalog", panelRateLimiter.PublicIP(), h.Admin.AppCatalog.ListPublic)

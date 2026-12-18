@@ -54,6 +54,7 @@
               :title="tab.description || tab.name"
               @click="activeCategoryTab = tab.id"
             >
+              <NewGroupBadge v-if="tab.options.some(option => option.isNew)" />
               <Icon v-if="tab.recommended" name="trophy" size="sm" class="text-amber-500" />
               <span class="min-w-0 flex-1 truncate text-left">{{ tab.name }}</span>
               <span class="shrink-0 text-[11px] font-normal text-gray-400 dark:text-gray-500">{{ tab.options.length }}</span>
@@ -88,6 +89,7 @@
                       @keydown.enter.self.prevent="selectGroup(option)"
                       @keydown.space.self.prevent="selectGroup(option)"
                     >
+                      <NewGroupBadge v-if="option.isNew" />
                       <GroupOptionItem
                         class="w-full"
                         :name="option.label"
@@ -660,6 +662,7 @@ import Toggle from '@/components/common/Toggle.vue'
 import '@/styles/key-dialog.css'
 import Icon from '@/components/icons/Icon.vue'
 import GroupOptionItem from '@/components/common/GroupOptionItem.vue'
+import NewGroupBadge from '@/components/common/NewGroupBadge.vue'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import type { ApiKey, SubscriptionType, GroupPlatform } from '@/types'
 import { GROUP_PLATFORM_OPTIONS } from '@/constants/platforms'
@@ -691,6 +694,7 @@ export interface KeyFormData {
 }
 
 export type KeyGroupOption = {
+  isNew: boolean
   inflationSummary?: InflationSummary
   usageTiers?: UsageTierProgress[]
   value: number
@@ -1100,10 +1104,13 @@ const recommendationStarEmoji = (rating: number | undefined, index: number) => {
 .group-layout-tab:hover { background: var(--key-form-haze); color: var(--key-form-ink); }
 .group-layout-tab-active { background: var(--key-form-haze); color: var(--tf-console-active-ink); font-weight: 600; }
 .group-layout-tab :deep(.text-gray-400) { color: var(--key-form-muted); }
+.group-layout-tab:has(> .new-group-badge) { position: relative; padding-top: 16px; padding-bottom: 5px; }
 .group-layout-main { display: flex; min-width: 0; min-height: 0; }
 .group-layout-list { min-width: 0; flex: 1; overflow-y: auto; padding: 2px 5px 2px 2px; scrollbar-gutter: stable; overscroll-behavior: contain; }
 .group-row { display: flex; flex-direction: column; gap: 0; min-width: 0; width: 100%; padding: 14px 14px 0; border: 1px solid transparent; border-radius: 14px; background: var(--key-form-field); text-align: left; cursor: pointer; transition: border-color .15s, background-color .15s; }
 .group-row:hover { border-color: var(--key-form-line); background: var(--key-form-haze); }
+.group-row:has(> .new-group-badge) { position: relative; padding-top: 19px; }
+.group-row > .new-group-badge { border-top-left-radius: 12px; }
 .group-row-selected { border-color: #8297f5; background: var(--key-form-haze); box-shadow: 0 0 0 1px #8297f533; }
 .group-row-footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; padding: 10px 0; border-top: 1px solid var(--key-form-line); }
 .group-cap-tag { display: inline-flex; flex: none; align-items: center; padding: 2px 7px; border-radius: 6px; background: var(--key-form-haze); color: var(--tf-console-active-ink); font-size: 10px; font-weight: 500; white-space: nowrap; }

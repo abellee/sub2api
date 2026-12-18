@@ -1045,6 +1045,31 @@ describe('user KeysView column settings', () => {
       getAvailableGroups.mockResolvedValue(availableGroups)
     })
 
+    it('marks new groups and their category in the create key dialog', async () => {
+      getAvailableGroups.mockResolvedValue([
+        { ...availableGroups[0], created_at: new Date(Date.now() - 3600000).toISOString() },
+        { ...availableGroups[1], created_at: new Date(Date.now() - 72 * 3600000).toISOString() },
+        availableGroups[2],
+      ])
+      getGroupCategories.mockResolvedValue({
+        categories: [{ id: 'older', name: 'Older', sort_order: 1 }, { id: 'recent', name: 'Recent', sort_order: 2 }],
+        assignments: { '1': 'recent', '2': 'recent', '3': 'older' },
+      })
+      const wrapper = await openCreate()
+      try {
+        const tabs = wrapper.findAll('.group-layout-tab')
+        expect(tabs[0].text()).toContain('Recent')
+        expect(tabs[0].find('.new-group-badge').exists()).toBe(true)
+        expect(tabs[1].find('.new-group-badge').exists()).toBe(false)
+        expect(wrapper.find('[data-group-id="1"] .new-group-badge').exists()).toBe(true)
+        expect(wrapper.find('[data-group-id="2"] .new-group-badge').exists()).toBe(false)
+        await tabs[1].trigger('click')
+        expect(wrapper.find('.group-row .new-group-badge').exists()).toBe(false)
+      } finally {
+        wrapper.unmount()
+      }
+    })
+
     it('removes the provider selector and exposes every available group', async () => {
       const wrapper = await openCreate()
       expect(wrapper.find('[data-tour="key-form-provider"]').exists()).toBe(false)

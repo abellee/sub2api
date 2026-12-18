@@ -1392,6 +1392,7 @@
 	import { useAppStore } from '@/stores/app'
 	import { useOnboardingStore } from '@/stores/onboarding'
 	import { useClipboard } from '@/composables/useClipboard'
+	import { useNewGroupIds } from '@/composables/useNewGroupIds'
 
 const { t } = useI18n()
 import { keysAPI, authAPI, usageAPI, userGroupsAPI } from '@/api'
@@ -1575,6 +1576,7 @@ const columns = computed<Column[]>(() =>
 
 const apiKeys = ref<ApiKey[]>([])
 const groups = ref<Group[]>([])
+const newGroupIds = useNewGroupIds(groups)
 const userGroupRates = ref<Record<number, number>>({})
 const backgroundStarted = ref(false)
 const channelStatusEnabled = computed(() =>
@@ -1843,6 +1845,7 @@ const blockedClientsFor = (group: Group): string[] =>
 const groupOptions = computed(() =>
   groups.value.map((group) => ({
     value: group.id,
+    isNew: newGroupIds.value.has(group.id),
     label: group.name,
     description: group.description,
     rate: group.rate_multiplier,

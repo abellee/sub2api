@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
+import { useElementSize } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
 import { setLocale } from '@/i18n'
@@ -7,8 +9,12 @@ import ModelPlazaContent from '@/components/model-plaza/ModelPlazaContent.vue'
 import { useTheme, type ThemeChoice } from '@/composables/useTheme'
 
 const authStore = useAuthStore()
+const route = useRoute()
+const timestamp = ref('')
 const { locale } = useI18n()
 const pageRef = ref<HTMLElement | null>(null)
+const header = ref<HTMLElement | null>(null)
+const { height: headerHeight } = useElementSize(header)
 const hasScrolled = ref(false)
 function syncScroll() { hasScrolled.value = window.scrollY > 0 }
 const { theme: themeChoice, resolvedTheme, setTheme } = useTheme()
@@ -62,7 +68,7 @@ onBeforeUnmount(() => {
 
 <template>
 <div ref="pageRef" class="llmf-page" :data-theme="resolvedTheme" :data-theme-choice="themeChoice" :data-auth="isAuthenticated ? 'authenticated' : 'guest'" :data-language="language">
-  <header class="llmf-header" :class="{ 'is-scrolled': hasScrolled }">
+  <header ref="header" class="llmf-header" :class="{ 'is-scrolled': hasScrolled }">
     <div class="llmf-wrap llmf-nav">
       <RouterLink class="llmf-brand" to="/home" aria-label="TokenFree"><img class="tokenfree-mark" src="/tokenfree/logo.svg" alt="" /><span class="tokenfree-word">oken<span class="tokenfree-free">Free</span></span></RouterLink>
 
@@ -181,7 +187,17 @@ onBeforeUnmount(() => {
           <div class="llmf-visual-endpoint"><span>POST</span><code>/v1/chat/completions</code></div>
         </figure>
       </section>
-      <ModelPlazaContent variant="home" :language="language" />
+
+      <div class="llmf-plaza-content" :style="{ '--plaza-header-height': headerHeight + 'px' }">
+        <div class="llmf-plaza-updated">{{ timestamp }}</div>
+        <ModelPlazaContent
+          variant="home"
+          :language="language"
+          :authenticated="isAuthenticated"
+          :initial-group-id="Number(route.query.group) || undefined"
+          @timestamp="timestamp = $event"
+        />
+      </div>
     </div>
   </main>
 
@@ -1747,4 +1763,40 @@ onBeforeUnmount(() => {
   right: 12px;
 }
 
+.llmf-plaza-updated {
+  margin-bottom: 12px;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: right;
+}
+@media (min-width: 761px) {
+  .llmf-plaza-content {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    height: calc(100dvh - var(--plaza-header-height) - 24px);
+    scroll-margin-top: calc(var(--plaza-header-height) + 12px);
+  }
+  .llmf-plaza-content :deep(.model-plaza__console-sidebar),
+  .llmf-plaza-content :deep(.model-plaza__console-detail) {
+    overscroll-behavior-y: auto;
+  }
+}
+@media (max-width: 760px) {
+  .llmf-wrap { width: calc(100% - 32px); }
+  .llmf-nav {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px 10px;
+    padding: 10px 0;
+  }
+  .llmf-nav-right { display: contents; }
+  .llmf-nav .tokenfree-mark { width: 36px; height: 36px; }
+  .llmf-nav .tokenfree-word { font-size: 24px; }
+  .llmf-nav-links { grid-area: 2 / 1; gap: 4px; }
+  .llmf-switches { grid-area: 2 / 2; justify-self: end; padding: 0; border: 0; }
+  .llmf-auth-actions { grid-area: 1 / 2; justify-self: end; gap: 6px; }
+  .llmf-page .llmf-header-action { padding: 0 8px; }
+  .llmf-plaza-updated { font-size: 11px; }
+}
 </style>

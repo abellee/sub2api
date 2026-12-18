@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/xai"
 )
@@ -45,6 +46,8 @@ type PlazaModel struct {
 // 具体平台），与「可用渠道」页口径一致。
 type PlazaGroup struct {
 	ID                 int64
+	CreatedAt          time.Time
+	SortOrder          int
 	Name               string
 	Description        string
 	I18n               GroupI18n
@@ -133,6 +136,8 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error
 		g := &groups[i]
 		byGroup[g.ID] = &PlazaGroup{
 			ID:                        g.ID,
+			CreatedAt:                 g.CreatedAt,
+			SortOrder:                 g.SortOrder,
 			Name:                      g.Name,
 			Description:               g.Description,
 			I18n:                      g.I18n,
@@ -254,6 +259,8 @@ func (s *ModelPlazaService) ListConfiguredGroups(ctx context.Context) ([]PlazaGr
 		}
 		pg := PlazaGroup{
 			ID:                        g.ID,
+			CreatedAt:                 g.CreatedAt,
+			SortOrder:                 g.SortOrder,
 			Name:                      g.Name,
 			Description:               g.Description,
 			Platform:                  g.Platform,

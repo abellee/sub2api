@@ -1,6 +1,5 @@
 import Decimal from 'decimal.js'
-import type { ModelPlazaGroup, PlazaModel } from '@/api/modelPlaza'
-import type { UserPricingInterval } from '@/api/channels'
+import type { ModelPlazaGroup, PlazaModel, PlazaPrice, PlazaPricingInterval } from '@/api/modelPlaza'
 import {
   BILLING_MODE_IMAGE,
   BILLING_MODE_PER_REQUEST,
@@ -212,7 +211,7 @@ function requestTierMap(model: PlazaModel): Map<string, string> {
   return map
 }
 
-function tokenTiers(channelIntervals: UserPricingInterval[], officialIntervals: UserPricingInterval[]): ModelPlazaTokenTierPrice[] {
+function tokenTiers(channelIntervals: PlazaPricingInterval[], officialIntervals: PlazaPricingInterval[]): ModelPlazaTokenTierPrice[] {
 	// Long-context prices are only advertised when the selected channel has
 	// explicitly configured token intervals. Official intervals remain a
 	// per-field fallback for those same channel-defined tiers.
@@ -282,10 +281,11 @@ function formatTokenScale(value: number, scale: number): string {
   return String(Math.round((value / scale) * 100) / 100)
 }
 
-function formatRequestPrice(value: number | null | undefined): string | null {
-  if (value == null || !Number.isFinite(value)) return null
+function formatRequestPrice(value: PlazaPrice | null | undefined): string | null {
+  if (value == null) return null
   try {
-    return new Decimal(value).toFixed()
+    const decimal = new Decimal(value)
+    return decimal.isFinite() ? decimal.toFixed() : null
   } catch {
     return null
   }
@@ -329,10 +329,11 @@ function normalizeName(name: string): string {
   return name.trim().toLowerCase()
 }
 
-function perMillion(value: number | null | undefined): string | null {
-  if (value == null || !Number.isFinite(value)) return null
+function perMillion(value: PlazaPrice | null | undefined): string | null {
+  if (value == null) return null
   try {
-    return new Decimal(value).mul(1_000_000).toFixed()
+    const decimal = new Decimal(value).mul(1_000_000)
+    return decimal.isFinite() ? decimal.toFixed() : null
   } catch {
     return null
   }

@@ -2,15 +2,41 @@ import { apiClient } from './client'
 import { backgroundRequest } from './networkWorker'
 import type { UserPricingInterval, UserSupportedModelPricing } from './channels'
 
+export type PlazaPrice = number | string
+type PlazaPriceValue = PlazaPrice | null
+type PlazaIntervalPriceFields = 'input_price' | 'output_price' | 'cache_write_price' | 'cache_write_1h_price' | 'cache_write_12h_price' | 'cache_read_price' | 'per_request_price'
+export type PlazaPricingInterval = Omit<UserPricingInterval, PlazaIntervalPriceFields> & {
+  input_price: PlazaPriceValue
+  output_price: PlazaPriceValue
+  cache_write_price: PlazaPriceValue
+  cache_write_1h_price?: PlazaPriceValue
+  cache_write_12h_price?: PlazaPriceValue
+  cache_read_price: PlazaPriceValue
+  per_request_price: PlazaPriceValue
+}
+type PlazaPricingFields = 'input_price' | 'output_price' | 'cache_write_price' | 'cache_write_1h_price' | 'cache_write_12h_price' | 'cache_read_price' | 'image_input_price' | 'image_output_price' | 'per_request_price'
+type PlazaModelPricing = Omit<UserSupportedModelPricing, PlazaPricingFields | 'intervals'> & {
+  input_price: PlazaPriceValue
+  output_price: PlazaPriceValue
+  cache_write_price: PlazaPriceValue
+  cache_write_1h_price?: PlazaPriceValue
+  cache_write_12h_price?: PlazaPriceValue
+  cache_read_price: PlazaPriceValue
+  image_input_price: PlazaPriceValue
+  image_output_price: PlazaPriceValue
+  per_request_price: PlazaPriceValue
+  intervals: PlazaPricingInterval[]
+}
+
 /** 官方参考价（USD per token，与计费目录同源；字段缺失 = 目录未覆盖）。 */
 export interface PlazaOfficialPricing {
-  input_price: number | null
-  output_price: number | null
-  cache_write_price: number | null
-  cache_write_1h_price?: number | null
-  cache_write_12h_price?: number | null
-  cache_read_price: number | null
-  intervals?: UserPricingInterval[]
+  input_price: PlazaPriceValue
+  output_price: PlazaPriceValue
+  cache_write_price: PlazaPriceValue
+  cache_write_1h_price?: PlazaPriceValue
+  cache_write_12h_price?: PlazaPriceValue
+  cache_read_price: PlazaPriceValue
+  intervals?: PlazaPricingInterval[]
 }
 
 /** 分时倍率时段：配置时区当天 [start_time, end_time) 内整单实付乘 multiplier。 */
@@ -33,7 +59,7 @@ export interface PlazaModel {
   name: string
   platform: string
   /** 实收口径的展示定价：档位可提供绝对单价或相对基础价倍率；均为标准时段价。 */
-  pricing: UserSupportedModelPricing | null
+  pricing: PlazaModelPricing | null
   official_pricing: PlazaOfficialPricing | null
   /** True only when the selected channel explicitly defines token intervals. */
   has_channel_context_pricing?: boolean
@@ -45,6 +71,11 @@ export interface PlazaModel {
 export interface ModelPlazaGroup {
   id: number
   name: string
+  created_at?: string
+  sort_order?: number
+  category_id?: string
+  category_name?: string
+  category_sort_order?: number
   description: string
   platform: string
   subscription_type: string
@@ -75,7 +106,11 @@ export interface ModelPlazaResponse {
 export async function getModelPlaza(options?: { signal?: AbortSignal }): Promise<ModelPlazaResponse> {
   const useLiveBackend = Boolean(import.meta.env.VITE_DEV_PROXY_TARGET)
   try {
-    const { data } = await apiClient.get<ModelPlazaResponse>('/model-plaza/public', backgroundRequest(options?.signal))
+    const { data } = await apiClient.get<ModelPlazaResponse>('/model-plaza/public', {
+      ...backgroundRequest(options?.signal),
+      responseType: 'text',
+      transformResponse: [parseModelPlazaPriceResponse],
+    })
     if (useLiveBackend || !import.meta.env.DEV || data.groups.length > 0) return data
   } catch (error) {
     if (useLiveBackend || !import.meta.env.DEV || options?.signal?.aborted) throw error
@@ -83,6 +118,20 @@ export async function getModelPlaza(options?: { signal?: AbortSignal }): Promise
 
   const { createDevModelPlazaResponse } = await import('./modelPlazaMock')
   return createDevModelPlazaResponse()
+}
+
+const priceValueFields = 'input_price|output_price|cache_write_price|cache_write_1h_price|cache_write_12h_price|cache_read_price|image_input_price|image_output_price|per_request_price'
+const numericPriceField = new RegExp('("(?:' + priceValueFields + ')"\\s*:\\s*)' + '(-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?)', 'g')
+
+export function parseModelPlazaPriceResponse(response: unknown): unknown {
+  if (typeof response !== 'string') return response
+  return JSON.parse(response.replace(numericPriceField, (_, prefix: string, raw: string) => {
+    // 仅去除可无损转回原文的浮点数中由运算产生的尾数，保留其余精确报价。
+    const value = Number(raw)
+    const rounded = Number(value.toPrecision(12))
+    const noise = String(value) === raw && Math.abs(value - rounded) <= Math.abs(value) * Number.EPSILON
+    return `${prefix}"${noise ? rounded : raw}"`
+  }))
 }
 
 export const modelPlazaAPI = { getModelPlaza }

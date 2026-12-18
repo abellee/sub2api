@@ -5,9 +5,14 @@ import { createDevModelPlazaResponse } from '@/api/modelPlazaMock'
 import { buildModelPlazaEntries } from '../modelPlaza'
 import ModelPlazaContent from '../ModelPlazaContent.vue'
 
-const { getModelPlaza } = vi.hoisted(() => ({ getModelPlaza: vi.fn() }))
+const { getModelPlaza, getCategories, createKey, showSuccess, showError } = vi.hoisted(() => ({ getModelPlaza: vi.fn(), getCategories: vi.fn(), createKey: vi.fn(), showSuccess: vi.fn(), showError: vi.fn() }))
 vi.mock('@/api/modelPlaza', () => ({ modelPlazaAPI: { getModelPlaza } }))
-vi.mock('vue-i18n', () => ({ useI18n: () => ({ locale: { value: 'zh' } }) }))
+const getAvailable = vi.hoisted(() => vi.fn().mockResolvedValue([]))
+vi.mock('@/api/groups', () => ({ getCategories, getAvailable }))
+vi.mock('@/api/keys', () => ({ keysAPI: { create: createKey } }))
+vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showSuccess, showError }) }))
+vi.mock('@/composables/useClipboard', () => ({ useClipboard: () => ({ copyToClipboard: vi.fn() }) }))
+vi.mock('vue-i18n', () => ({ useI18n: () => ({ locale: { value: 'zh' }, t: (key: string) => key }) }))
 
 function requestModel(name = 'gemini-flash', platform = 'gemini', price: number | null = 0.025): PlazaModel {
   return {
@@ -83,56 +88,244 @@ describe('per-request model prices', () => {
   })
 })
 
-describe('per-request cards and list', () => {
-  beforeEach(() => localStorage.removeItem('llmfree-model-view'))
-  afterEach(() => {
-    localStorage.removeItem('llmfree-model-view')
-    vi.useRealTimers()
+describe('shared model plaza', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    getCategories.mockResolvedValue({ categories: [], assignments: {} })
   })
+  afterEach(() => vi.useRealTimers())
 
-  it.each(['home', 'console'] as const)('shows actual request prices in the %s card and list in both languages', async (variant) => {
+  it('shows precise request prices, defaults, free tiers and missing prices in the public table', async () => {
     const paid = requestModel()
     paid.pricing!.intervals = [tier(0.05, 128000)]
     getModelPlaza.mockResolvedValue({ groups: [group([
       paid, requestModel('free', 'gemini', 0), requestModel('missing', 'gemini', null),
       requestModel('tiny', 'gemini', 0.000001), requestModel('deepseek-chat', 'deepseek'),
     ])] })
+    const wrapper = mount(ModelPlazaContent, { props: { variant: 'home', language: 'zh' } })
+    try {
+      await flushPromises()
+      expect(wrapper.findAll('.stacked-pricing tbody tr.official')).toHaveLength(5)
+      const rows = wrapper.findAll('.stacked-pricing tbody tr.paid')
+      expect(rows).toHaveLength(5)
+      const text = rows.map(row => row.get('td').text())
+      expect(text).toEqual(expect.arrayContaining([
+        expect.stringContaining('$0.00'), '-', expect.stringContaining('$0.0000004'), expect.stringContaining('¥0.01'),
+      ]))
+      const tiered = text.find(row => row.includes('>128K'))
+      expect(tiered).toContain('modelPlaza.table.defaultPrice')
+      expect(tiered).toContain('$0.01')
+      expect(tiered).toContain('$0.02')
+      expect(wrapper.find('.model-plaza__card, .model-plaza__view-toggle, .model-plaza__source').exists()).toBe(false)
+      expect(wrapper.find('.model-plaza-table__logo-wrap').exists()).toBe(false)
+      expect(wrapper.emitted('timestamp')?.at(-1)?.[0]).toContain('数据更新时间')
+      await wrapper.setProps({ language: 'en' })
+      expect(wrapper.emitted('timestamp')?.at(-1)?.[0]).toContain('Data updated')
+      expect(wrapper.get('.model-plaza__pricing-alert').text()).toContain('Pricing note')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('shows public categories without a create-key link for guests', async () => {
+    const groups = ['kimi', 'zhipu'].map((platform, id) => ({
+      ...group([requestModel(platform + '-test', platform)]), id: id + 1, name: platform,
+      category_id: platform, category_name: platform + ' category', category_sort_order: id,
+    }))
+    getModelPlaza.mockResolvedValue({ groups })
+    const wrapper = mount(ModelPlazaContent, { props: { variant: 'home' } })
+    try {
+      await flushPromises()
+      expect(getCategories).not.toHaveBeenCalled()
+      expect(getAvailable).not.toHaveBeenCalled()
+      expect(wrapper.findAll('.model-plaza__console-category-heading').map(h => h.text()))
+        .toEqual(['zhipu category', 'kimi category'])
+      const grid = wrapper.get('.model-plaza__provider-grid')
+      expect(grid.findAll('svg[data-provider]')).toHaveLength(2)
+      expect(grid.find('[aria-checked="true"]').exists()).toBe(false)
+      await grid.get('[aria-label="智谱 GLM"]').trigger('click')
+      expect(wrapper.findAll('.model-plaza__console-group')).toHaveLength(1)
+      expect(wrapper.get('.model-plaza__console-detail-title svg').attributes('data-provider')).toBe('zhipu')
+      await grid.get('[aria-label="Kimi"]').trigger('click')
+      expect(grid.findAll('[aria-checked="true"]')).toHaveLength(1)
+      expect(wrapper.get('.stacked-pricing').text()).toContain('kimi-test')
+      expect(wrapper.find('.model-plaza__create-key').exists()).toBe(false)
+      expect(createKey).not.toHaveBeenCalled()
+      await grid.get('[aria-label="Kimi"]').trigger('click')
+      expect(wrapper.findAll('.model-plaza__console-group')).toHaveLength(2)
+      await wrapper.get('[role="searchbox"]').setValue('zhipu-test')
+      expect(wrapper.get('.model-plaza__console-detail-title').text()).toBe('zhipu')
+      expect(wrapper.get('.stacked-pricing').text()).toContain('zhipu-test')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('shows the requested website group without a create-key button for signed-in users', async () => {
+    const groups = [1, 2].map(id => ({
+      ...group([requestModel()]), id, name: 'Group ' + id, category_id: 'a', category_name: 'A',
+      created_at: '2026-01-01T00:00:00Z',
+    }))
+    getModelPlaza.mockResolvedValue({ groups })
+    const wrapper = mount(ModelPlazaContent, { props: { variant: 'home', authenticated: true, initialGroupId: 2 } })
+    try {
+      await flushPromises()
+      expect(wrapper.get('.model-plaza__console-detail-title').text()).toBe('Group 2')
+      expect(wrapper.find('.model-plaza__create-key').exists()).toBe(false)
+      expect(createKey).not.toHaveBeenCalled()
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('shows the categorized console menu, selected group pricing, and no view switch', async () => {
+    const pricedGroup = group([requestModel('gemini-flash')])
+    pricedGroup.name = 'Gemini 标准组'
+    pricedGroup.description = '分组备注内容'
+    getCategories.mockResolvedValue({
+      categories: [{ id: 'chat', name: '对话模型', sort_order: 1 }],
+      assignments: { [String(pricedGroup.id)]: 'chat' },
+    })
+    getModelPlaza.mockResolvedValue({ groups: [pricedGroup] })
     const wrapper = mount(ModelPlazaContent, {
-      props: { variant, language: 'zh' }, global: { stubs: { ModelIcon: true, Select: true } },
+      props: { variant: 'console' },
+      global: { stubs: { Select: true } },
     })
     try {
       await flushPromises()
-      const cards = wrapper.findAll('.model-plaza__card')
-      expect(cards).toHaveLength(5)
-      expect(cards[0].text()).toContain('按次')
-      expect(cards[0].text()).toContain('USD / 次')
-      expect(cards[0].text()).toContain('原价 $0.025')
-      expect(cards[0].text()).toContain('实际 $0.01')
-      expect(cards[0].text()).toContain('默认价格')
-      expect(cards[0].text()).toContain('>128K')
-      expect(cards[0].text()).toContain('实际 $0.02')
-      expect(cards[1].text()).toContain('实际 $0.00')
-      expect(cards[2].text()).toContain('实际 -')
-      expect(cards[3].text()).toContain('实际 $0.0000004')
-      expect(cards[4].text()).toContain('CNY / 次')
-      expect(cards[4].text()).toContain('实际 ¥0.01')
-      expect(wrapper.find('.model-plaza__prices').exists()).toBe(false)
-      expect(wrapper.find('.model-plaza__long-context-toggle').exists()).toBe(false)
+      expect(wrapper.find('.model-plaza__console-layout').exists()).toBe(true)
+      expect(wrapper.findAll('[role="radio"]')).toHaveLength(1)
+      expect(wrapper.find('[role="radio"]').attributes('aria-checked')).toBe('false')
+      expect(wrapper.find('.model-plaza__console-category').text()).toContain('对话模型')
+      expect(wrapper.find('.model-plaza__console-group.sidebar-link-active').text()).toContain('Gemini 标准组')
+      expect(wrapper.emitted('timestamp')?.at(-1)?.[0]).toContain('数据更新时间')
+      expect(wrapper.find('.model-plaza__view-toggle').exists()).toBe(false)
+      expect(wrapper.find('.model-plaza__source').exists()).toBe(false)
+      expect(wrapper.get('.pricing-description').text()).toBe(pricedGroup.description)
+      expect(wrapper.get('.stacked-pricing').text()).toContain('gemini-flash')
+      expect(wrapper.find('.model-plaza__console-group-count').text()).toContain('1')
+      expect(wrapper.find('.model-plaza__console-provider small').exists()).toBe(false)
+      expect(wrapper.find('.model-plaza__console-provider-check').exists()).toBe(false)
+      expect(wrapper.get('.model-plaza__console-table-heading').text()).toContain('Gemini 标准组')
+      expect(wrapper.get('.model-plaza__console-table-heading').find('.model-plaza__create-key').exists()).toBe(true)
+      expect(wrapper.find('.model-plaza__console-select-all').exists()).toBe(false)
+      await wrapper.find('[role="radio"]').trigger('click')
+      expect(wrapper.find('[role="radio"]').attributes('aria-checked')).toBe('true')
+      await wrapper.find('[role="radio"]').trigger('click')
+      expect(wrapper.find('[role="radio"]').attributes('aria-checked')).toBe('false')
+      createKey.mockResolvedValueOnce({ key: 'sk-12345678901234567890abcdefghij' })
+      await wrapper.find('.model-plaza__create-key').trigger('click')
+      await flushPromises()
+      expect(createKey).toHaveBeenCalledWith('Gemini 标准组 密钥', pricedGroup.id)
+      expect(document.body.querySelector('.model-plaza__created-key-row code')?.textContent).toBe('sk-123...ghij')
+      expect(document.body.querySelector('.model-plaza__created-key-panel p')?.textContent).toContain('API 密钥页面')
+      expect(document.body.querySelector('.model-plaza__created-key-row .model-plaza__created-key-copy')).not.toBeNull()
+      expect(document.body.querySelector('.model-plaza__created-key-row')?.textContent).toContain('复制密钥')
+      expect(document.body.querySelector('.modal-footer')).toBeNull()
+    } finally {
+      wrapper.unmount()
+    }
+  })
 
-      await wrapper.setProps({ language: 'en' })
-      expect(wrapper.find('.model-plaza__card').text()).toContain('Per request')
-      expect(wrapper.find('.model-plaza__card').text()).toContain('USD / request')
-      await wrapper.findAll('.model-plaza__view-toggle button')[1].trigger('click')
-      const rows = wrapper.findAll('.model-plaza__table tbody tr')
-      expect(rows).toHaveLength(5)
-      expect(rows[0].text()).toContain('Actual $0.01')
-      expect(rows[0].text()).toContain('Default price')
-      expect(rows[0].text()).toContain('USD / request')
-      expect(rows[3].text()).toContain('Actual $0.0000004')
-      expect(rows[4].text()).toContain('CNY / request')
-      expect(rows[0].find('td[colspan="3"]').exists()).toBe(true)
-      await wrapper.setProps({ language: 'zh' })
-      expect(wrapper.find('.model-plaza__table tbody tr').text()).toContain('USD / 次')
+  it('matches the admin category order and keeps uncategorized groups last', async () => {
+    const groupA = { ...group([requestModel('model-a')]), id: 701, name: 'Group A', sort_order: 2 }
+    const groupB = { ...group([requestModel('model-b')]), id: 702, name: 'Group B', sort_order: 1 }
+    const groupC = { ...groupA, id: 703, name: 'Group C', sort_order: 1 }
+    const other = { ...groupB, id: 704, name: 'Other', sort_order: 0 }
+    getCategories.mockResolvedValue({
+      categories: [
+        { id: 'late', name: '后置分类', sort_order: 0 },
+        { id: 'early', name: '前置分类', sort_order: 20 },
+      ],
+      assignments: { '701': 'early', '702': 'late', '703': 'early' },
+    })
+    getModelPlaza.mockResolvedValue({ groups: [groupA, other, groupB, groupC] })
+    const wrapper = mount(ModelPlazaContent, {
+      props: { variant: 'console' },
+      global: { stubs: { Select: true } },
+    })
+    try {
+      await flushPromises()
+      expect(wrapper.findAll('.model-plaza__console-category-heading').map((heading) => heading.text()))
+        .toEqual(['前置分类', '后置分类', '未分类'])
+      expect(wrapper.findAll('.model-plaza__console-group-name').map((item) => item.text()))
+        .toEqual(['Group C', 'Group A', 'Group B', 'Other'])
+      expect(wrapper.get('.model-plaza__console-detail-title').text()).toBe('Group C')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('fills missing creation dates only for matching console groups on an older backend', async () => {
+    const base = group([requestModel()])
+    getModelPlaza.mockResolvedValue({ groups: [{ ...base, id: 21, name: 'Visible' }] })
+    getCategories.mockResolvedValue({ categories: [], assignments: {} })
+    getAvailable.mockResolvedValueOnce([
+      { id: 21, created_at: new Date().toISOString() },
+      { id: 99, created_at: new Date().toISOString() },
+    ])
+    const wrapper = mount(ModelPlazaContent)
+    try {
+      await flushPromises()
+      expect(wrapper.findAll('.model-plaza__console-group')).toHaveLength(1)
+      expect(wrapper.get('.model-plaza__console-group').find('.new-group-badge').exists()).toBe(true)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it.each(['console', 'home'] as const)('expires new badges at 72 hours on %s without a reload', async (variant) => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-18T04:00:00Z'))
+    const base = group([requestModel()])
+    getCategories.mockResolvedValue({ categories: [], assignments: {} })
+    getModelPlaza.mockResolvedValue({ groups: [
+      { ...base, id: 1, name: 'Other', created_at: '2026-10-12T00:00:00Z' },
+      { ...base, id: 2, name: 'Old', created_at: '2026-12-15T12:00:00+08:00', category_sort_order: 0 },
+      { ...base, id: 3, name: 'Recent', created_at: '2026-12-15T12:00:01+08:00', category_sort_order: 20 },
+    ] })
+    getAvailable.mockClear()
+    const wrapper = mount(ModelPlazaContent, { props: { variant } })
+    try {
+      await flushPromises()
+      expect(getAvailable).not.toHaveBeenCalled()
+      const rows = wrapper.findAll('.model-plaza__console-group')
+      expect(rows).toHaveLength(3)
+      expect(rows[0].text()).toContain('Recent')
+      expect(rows[0].find('.new-group-badge').exists()).toBe(true)
+      expect(wrapper.findAll('.new-group-badge')).toHaveLength(1)
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(wrapper.find('.new-group-badge').exists()).toBe(false)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it.each(['console', 'home'] as const)('keeps compact brand selection and pricing in sync on %s', async (variant) => {
+    const gemini = group([requestModel()])
+    const openai = { ...group([requestModel('gpt-test', 'openai')]), id: gemini.id + 1, name: 'OpenAI' }
+    getCategories.mockResolvedValue({ categories: [], assignments: {} })
+    getModelPlaza.mockResolvedValue({ groups: [gemini, openai] })
+    const wrapper = mount(ModelPlazaContent, { props: { variant } })
+    try {
+      await flushPromises()
+      const sidebar = wrapper.get('.model-plaza__console-sidebar')
+      const panel = sidebar.element as HTMLElement
+      panel.style.height = '120px'
+      panel.scrollTop = 250
+      await sidebar.trigger('scroll')
+      const compact = sidebar.get('.model-plaza__provider-strip')
+      expect(compact.findAll('button')).toHaveLength(2)
+      expect(compact.text()).toBe('')
+      await compact.get('[aria-label="OpenAI"]').trigger('click')
+      expect(wrapper.get('.model-plaza__console-detail-title').text()).toBe('OpenAI')
+      expect(wrapper.get('.stacked-pricing').text()).toContain('gpt-test')
+      expect(sidebar.findAll('.model-plaza__console-group')).toHaveLength(1)
+      panel.scrollTop = 0
+      await sidebar.trigger('scroll')
+      expect(sidebar.classes()).not.toContain('is-compact')
+      await vi.waitFor(() => expect(sidebar.find('.model-plaza__provider-strip').exists()).toBe(false))
+      expect(sidebar.get('.model-plaza__provider-grid [aria-label="OpenAI"]').attributes('aria-checked')).toBe('true')
     } finally {
       wrapper.unmount()
     }
@@ -146,12 +339,13 @@ describe('per-request cards and list', () => {
       timezone: 'Asia/Shanghai', periods: [{ start_time: '10:00', end_time: '14:00', multiplier: 0.5 }],
     }
     getModelPlaza.mockResolvedValue({ groups: [group([model])] })
-    const wrapper = mount(ModelPlazaContent, { global: { stubs: { ModelIcon: true, Select: true } } })
+    const wrapper = mount(ModelPlazaContent, { props: { variant: 'home' }, global: { stubs: { ModelIcon: true, Select: true } } })
     try {
       await flushPromises()
-      expect(wrapper.find('.model-plaza__card').text()).toContain('实际 $0.005')
-      await wrapper.find('.model-plaza__price-tabs button').trigger('click')
-      expect(wrapper.find('.model-plaza__card').text()).toContain('实际 $0.01')
+      expect(wrapper.get('.stacked-pricing tr.paid').text()).toContain('$0.005')
+      wrapper.getComponent({ name: 'Select' }).vm.$emit('update:modelValue', 'standard')
+      await flushPromises()
+      expect(wrapper.get('.stacked-pricing tr.paid').text()).toContain('$0.01')
     } finally {
       wrapper.unmount()
     }

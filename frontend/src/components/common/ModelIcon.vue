@@ -184,7 +184,7 @@ const iconKey = computed(() => {
       modelLower.includes('veo-')) return 'gemini'
 
   // Zhipu GLM
-  if (modelLower.includes('glm') || modelLower.includes('chatglm') ||
+  if (modelLower === 'zhipu' || modelLower.includes('glm') ||
       modelLower.includes('cogview') || modelLower.includes('cogvideo')) return 'zhipu'
 
   // Alibaba Qwen

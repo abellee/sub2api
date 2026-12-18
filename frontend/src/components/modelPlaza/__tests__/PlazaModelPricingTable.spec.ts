@@ -68,6 +68,35 @@ function mountTable(
 }
 
 describe('PlazaModelPricingTable', () => {
+  it('keeps API decimal strings precise when scaling and applying the group multiplier', async () => {
+    const model = tokenModel({
+      pricing: {
+        ...tokenModel().pricing!,
+        input_price: '0.00000123456789',
+        output_price: null,
+        intervals: [{
+          min_tokens: 1000,
+          max_tokens: null,
+          tier_label: 'large',
+          input_price: null,
+          output_price: null,
+          cache_write_price: null,
+          cache_read_price: null,
+          per_request_price: null,
+          input_multiplier: 0.1,
+        }],
+      },
+      official_pricing: null,
+    })
+    const wrapper = mountTable([model], 0.5)
+    const actualPriceCell = wrapper.find('.pz-cell')
+    expect(actualPriceCell.text()).toContain('$0.617283945')
+    await wrapper.find('.model-plaza-table__long-context-toggle').trigger('click')
+    expect(wrapper.findAll('.pz-cell')[0].text()).toContain('$0.617283945')
+    expect(wrapper.findAll('.pz-cell')[0].text()).toContain('$0.0617283945')
+    wrapper.unmount()
+  })
+
   it('密钥弹窗用同一组列上下对照官方和实付价格', () => {
     const model = tokenModel({ name: 'provider/claude-sonnet-very-long-model-name-20261201' })
     const wrapper = mountTable([model], 0.5, 0.2, { stacked: true })
@@ -93,6 +122,27 @@ describe('PlazaModelPricingTable', () => {
     expect(wrapper.get('tbody').text()).toContain('$0.20')
     expect(wrapper.findAll('tbody td')).toHaveLength(2)
     expect(wrapper.text()).not.toContain('modelPlaza.table.rate')
+    wrapper.unmount()
+  })
+
+  it.each(['image', 'video'] as const)('%s 的分辨率只在表头显示，缺档时保留对应列', (mode) => {
+    const labels = mode === 'image' ? ['1K', '4K'] : ['720p', '1080p']
+    const models = ['model-b', 'model-a'].map((name, index) => {
+      const model = tokenModel({ name, official_pricing: null })
+      model.pricing!.billing_mode = mode
+      model.pricing!.intervals = labels.slice(index).map(tier_label => ({
+        tier_label, min_tokens: 0, max_tokens: null, input_price: null, output_price: null,
+        cache_write_price: null, cache_read_price: null, per_request_price: 2
+      }))
+      return model
+    })
+    const wrapper = mountTable(models, 0.1, null, { stacked: true })
+    const table = wrapper.get('.media-pricing')
+    expect(table.findAll('thead th').map(cell => cell.text())).toEqual(['modelPlaza.table.model', ...labels])
+    for (const label of labels) expect(table.get('tbody').text()).not.toContain(label)
+    const second = table.findAll('tbody tr')[1].findAll('td')
+    expect(second[1].text()).toBe('-')
+    expect(second[2].text()).toContain('$0.20')
     wrapper.unmount()
   })
 

@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
@@ -257,9 +259,59 @@ type plazaVaryChannelRepo struct{ service.ChannelRepository }
 
 func (plazaVaryChannelRepo) ListAll(context.Context) ([]service.Channel, error) { return nil, nil }
 
-type plazaVaryGroupRepo struct{ service.GroupRepository }
+type plazaVaryGroupRepo struct {
+	service.GroupRepository
+	groups []service.Group
+}
 
-func (plazaVaryGroupRepo) ListActive(context.Context) ([]service.Group, error) { return nil, nil }
+func (r plazaVaryGroupRepo) ListActive(context.Context) ([]service.Group, error) {
+	return r.groups, nil
+}
+
+func TestModelPlazaHandler_PublicGroupMetadata(t *testing.T) {
+	store := service.NewGroupCategoryStore(filepath.Join(t.TempDir(), "group_categories.db"))
+	first, err := store.Create("first category", "", false)
+	require.NoError(t, err)
+	second, err := store.Create("second category", "internal category details", false)
+	require.NoError(t, err)
+	require.NoError(t, store.Reorder([]string{second.ID, first.ID}))
+	require.NoError(t, store.Assign(1, second.ID))
+	require.NoError(t, store.Assign(2, first.ID))
+
+	created := time.Date(2026, 12, 17, 13, 0, 0, 0, time.UTC)
+	models := service.GroupModelAllowlist{Models: []string{"gpt-5"}}
+	repo := plazaVaryGroupRepo{groups: []service.Group{
+		{ID: 1, Name: "A", CreatedAt: created, SortOrder: 7, ModelAllowlist: models},
+		{ID: 2, Name: "hidden", IsExclusive: true, ModelAllowlist: models},
+		{ID: 3, Name: "B", ModelAllowlist: models},
+	}}
+	svc := service.NewModelPlazaService(plazaVaryChannelRepo{}, repo, nil, nil, nil)
+	h := NewModelPlazaHandler(svc, nil, nil).WithGroupCategories(store)
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/model-plaza/public", nil)
+	h.GetPublic(c)
+	require.Equal(t, http.StatusOK, w.Code)
+	var result struct {
+		Data struct {
+			Groups []map[string]any `json:"groups"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &result))
+	require.Len(t, result.Data.Groups, 2)
+	require.Equal(t, created.Format(time.RFC3339), result.Data.Groups[0]["created_at"])
+	require.Equal(t, 7.0, result.Data.Groups[0]["sort_order"])
+	require.Equal(t, second.ID, result.Data.Groups[0]["category_id"])
+	require.Equal(t, second.Name, result.Data.Groups[0]["category_name"])
+	require.Equal(t, 2.0, result.Data.Groups[0]["category_sort_order"])
+	require.NotContains(t, result.Data.Groups[1], "category_id")
+	require.NotContains(t, result.Data.Groups[1], "category_name")
+	require.NotContains(t, result.Data.Groups[1], "category_sort_order")
+	require.NotContains(t, w.Body.String(), "hidden")
+	require.NotContains(t, w.Body.String(), first.ID)
+	require.NotContains(t, w.Body.String(), first.Name)
+	require.NotContains(t, w.Body.String(), second.Description)
+}
 
 func TestModelPlazaHandler_VaryKeepsCORSOrigin(t *testing.T) {
 	gin.SetMode(gin.TestMode)

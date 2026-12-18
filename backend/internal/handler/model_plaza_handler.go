@@ -2,6 +2,8 @@ package handler
 
 import (
 	"log/slog"
+	"strconv"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
@@ -21,6 +23,7 @@ type ModelPlazaHandler struct {
 	plazaService   *service.ModelPlazaService
 	apiKeyService  *service.APIKeyService
 	settingService *service.SettingService
+	categories     *service.GroupCategoryStore
 }
 
 // NewModelPlazaHandler 创建模型广场 handler。
@@ -34,6 +37,12 @@ func NewModelPlazaHandler(
 		apiKeyService:  apiKeyService,
 		settingService: settingService,
 	}
+}
+
+// WithGroupCategories 为公开广场绑定与后台相同的分类文件。
+func (h ModelPlazaHandler) WithGroupCategories(store *service.GroupCategoryStore) *ModelPlazaHandler {
+	h.categories = store
+	return &h
 }
 
 // modelPlazaOfficialPricing 官方参考价（USD per token，与计费目录同源）。
@@ -78,18 +87,23 @@ type modelPlazaModel struct {
 
 // modelPlazaGroup 广场分组条目（白名单字段）。
 type modelPlazaGroup struct {
-	ID                 int64    `json:"id"`
-	Name               string   `json:"name"`
-	Description        string   `json:"description"`
-	Platform           string   `json:"platform"`
-	SubscriptionType   string   `json:"subscription_type"`
-	RateMultiplier     float64  `json:"rate_multiplier"`
-	UserRateMultiplier *float64 `json:"user_rate_multiplier,omitempty"`
-	PeakRateEnabled    bool     `json:"peak_rate_enabled"`
-	PeakStart          string   `json:"peak_start"`
-	PeakEnd            string   `json:"peak_end"`
-	PeakRateMultiplier float64  `json:"peak_rate_multiplier"`
-	IsExclusive        bool     `json:"is_exclusive"`
+	ID                 int64     `json:"id"`
+	CreatedAt          time.Time `json:"created_at"`
+	SortOrder          int       `json:"sort_order"`
+	CategoryID         string    `json:"category_id,omitempty"`
+	CategoryName       string    `json:"category_name,omitempty"`
+	CategorySortOrder  *int      `json:"category_sort_order,omitempty"`
+	Name               string    `json:"name"`
+	Description        string    `json:"description"`
+	Platform           string    `json:"platform"`
+	SubscriptionType   string    `json:"subscription_type"`
+	RateMultiplier     float64   `json:"rate_multiplier"`
+	UserRateMultiplier *float64  `json:"user_rate_multiplier,omitempty"`
+	PeakRateEnabled    bool      `json:"peak_rate_enabled"`
+	PeakStart          string    `json:"peak_start"`
+	PeakEnd            string    `json:"peak_end"`
+	PeakRateMultiplier float64   `json:"peak_rate_multiplier"`
+	IsExclusive        bool      `json:"is_exclusive"`
 	// 生图独立倍率：为 true 时图片计费模型的实付倍率取 ImageRateMultiplier，
 	// 不取分组/用户专属倍率。
 	ImageRateIndependent bool    `json:"image_rate_independent"`
@@ -176,10 +190,35 @@ func (h *ModelPlazaHandler) get(c *gin.Context, enforceFeature bool) {
 	// 追加而非覆盖：CORS 中间件已为具体来源写入 Vary: Origin。
 	c.Writer.Header().Add("Vary", "Accept-Language")
 	out := toLocalizedModelPlazaGroups(visible, userRates, c.GetHeader("Accept-Language"))
+	if h.categories != nil && len(out) > 0 {
+		h.addGroupCategories(out)
+	}
 	response.Success(c, modelPlazaResponse{
 		Description: rt.Description,
 		Groups:      out,
 	})
+}
+
+// 仅为可见分组提供分类标题和排序所需的字段。
+func (h *ModelPlazaHandler) addGroupCategories(groups []modelPlazaGroup) {
+	snapshot, err := h.categories.List()
+	if err != nil {
+		slog.Warn("model_plaza_categories_failed", "error", err)
+		return
+	}
+	categories := make(map[string]*service.GroupCategory, len(snapshot.Categories))
+	for i := range snapshot.Categories {
+		category := &snapshot.Categories[i]
+		categories[category.ID] = category
+	}
+	for i := range groups {
+		groupID := strconv.FormatInt(groups[i].ID, 10)
+		if category := categories[snapshot.Assignments[groupID]]; category != nil {
+			groups[i].CategoryID = category.ID
+			groups[i].CategoryName = category.Name
+			groups[i].CategorySortOrder = &category.SortOrder
+		}
+	}
 }
 
 // filterPlazaVisibleGroups 按登录态裁剪分组可见性。
@@ -235,6 +274,8 @@ func toModelPlazaGroupDTO(g *service.PlazaGroup, userRates map[int64]float64) mo
 	}
 	dto := modelPlazaGroup{
 		ID:                        g.ID,
+		CreatedAt:                 g.CreatedAt,
+		SortOrder:                 g.SortOrder,
 		Name:                      g.Name,
 		Description:               g.Description,
 		Platform:                  g.Platform,

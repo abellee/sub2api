@@ -376,18 +376,18 @@
                   class="flex flex-wrap items-center justify-center gap-1.5"
                 >
                   <span
-                    v-for="(iv, idx) in requestIntervals(m)"
+                    v-for="(tier, idx) in requestTiers(m)"
                     :key="idx"
                     class="inline-flex items-center gap-1 rounded-md bg-gray-100 px-2 py-0.5 font-mono text-xs text-gray-800 dark:bg-dark-700/60 dark:text-gray-200"
                   >
-                    <span class="font-sans text-gray-400 dark:text-dark-500">{{ tierLabel(iv) }}</span>
-                    {{ paidRequestPrice(m, iv.per_request_price, currencyFor(m))
+                    <span class="font-sans text-gray-400 dark:text-dark-500">{{ tier.label }}</span>
+                    {{ paidRequestPrice(m, tier.price, currencyFor(m), period)
                     }}<span class="font-sans text-gray-400 dark:text-dark-500">{{ perUnitSuffix(m) }}</span>
                   </span>
                 </div>
                 <template v-else-if="m.pricing?.per_request_price != null">
                   <span class="font-mono font-semibold text-gray-900 dark:text-gray-50">
-                    {{ paidRequestPrice(m, m.pricing.per_request_price, currencyFor(m)) }}
+                    {{ paidRequestPrice(m, m.pricing.per_request_price, currencyFor(m), period) }}
                   </span>
                   <span class="ml-1 text-xs text-gray-400 dark:text-dark-500">{{ perUnitSuffix(m) }}</span>
                 </template>
@@ -429,13 +429,14 @@
       class="media-pricing"
       :class="{ 'mt-2 border-t border-gray-100 pt-2 dark:border-dark-700/60': rows.length || type === 'video' }"
     >
-      <table class="w-full table-fixed border-collapse text-sm tabular-nums">
+      <table class="w-full table-fixed border-collapse text-sm tabular-nums" :style="stacked ? { '--resolution-count': columns.length } : undefined">
         <thead>
           <tr class="border-b border-gray-200 text-xs font-semibold uppercase tracking-wider text-gray-500 dark:border-dark-700 dark:text-dark-400">
-            <th class="py-2.5 pl-5 pr-4 text-left">{{ t('modelPlaza.table.model') }}</th>
+            <th scope="col" class="py-2.5 pl-5 pr-4 text-left">{{ t('modelPlaza.table.model') }}</th>
             <th
               v-for="col in columns"
               :key="col"
+              scope="col"
               class="pz-bg px-3 py-2.5 text-center font-medium"
             >
               {{ col }}
@@ -473,7 +474,6 @@
               :key="col"
               class="pz-cell px-3 py-2.5 text-center align-middle"
             >
-              <span v-if="stacked" class="media-label">{{ col }}</span>
               <span class="whitespace-nowrap font-mono text-xs text-gray-800 dark:text-gray-200">
                 {{ mediaPriceFor(m, col) }}
               </span>
@@ -499,10 +499,11 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import Decimal from 'decimal.js'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import { useClipboard } from '@/composables/useClipboard'
-import { formatScaled, resolveIntervalPrices } from '@/utils/pricing'
+import { formatScaled } from '@/utils/pricing'
 import ModelIcon from '@/components/common/ModelIcon.vue'
 import Select from '@/components/common/Select.vue'
 import { platformAccentColor, platformBadgeLightClass, platformLabel } from '@/utils/platformColors'
@@ -513,8 +514,7 @@ import {
   REASONING_EFFORT_LEVELS,
   type BillingMode
 } from '@/constants/channel'
-import type { PlazaModel, PlazaTimePricingPeriod } from '@/api/modelPlaza'
-import type { UserPricingInterval } from '@/api/channels'
+import type { PlazaModel, PlazaPrice, PlazaPricingInterval, PlazaTimePricingPeriod } from '@/api/modelPlaza'
 function reasoningEffortMultipliers(model: PlazaModel): [string, number][] {
   const multipliers = model.pricing?.reasoning_effort_multipliers
   return REASONING_EFFORT_LEVELS.flatMap(effort => {
@@ -581,7 +581,13 @@ const sortedModels = computed(() => {
     if (ta !== tb) return ta ? -1 : 1
     const pa = a.official_pricing?.output_price ?? null
     const pb = b.official_pricing?.output_price ?? null
-    if (pa != null && pb != null && pa !== pb) return pb - pa
+    if (pa != null && pb != null && pa !== pb) {
+      try {
+        return Number(pb) - Number(pa)
+      } catch {
+        return 0
+      }
+    }
     if (pa != null && pb == null) return -1
     if (pa == null && pb != null) return 1
     return b.name.localeCompare(a.name)
@@ -649,8 +655,8 @@ function mediaPriceFor(m: PlazaModel, column: string): string {
 }
 
 /** 时段行的生效倍率 = 生效倍率 × 时段倍率(去掉浮点噪声)。 */
-function periodRate(period: PlazaTimePricingPeriod): number {
-  return Math.round(effectiveRate.value * period.multiplier * 1000) / 1000
+function periodRate(period: PlazaTimePricingPeriod): string {
+  return new Decimal(effectiveRate.value).mul(period.multiplier).toString()
 }
 
 function modelKey(m: PlazaModel): string {
@@ -754,24 +760,24 @@ function timeToMinutes(value: string): number | null {
 /** 实付价 = 渠道单价 × 生效倍率(时段行再乘时段倍率),按 $/1M token 展示。 */
 type PricingField = 'input_price' | 'output_price' | 'cache_write_price' | 'cache_write_1h_price' | 'cache_write_12h_price' | 'cache_read_price'
 
-function priceFor(m: PlazaModel, field: PricingField): number | null {
+function priceFor(m: PlazaModel, field: PricingField): PlazaPrice | null {
   return m.pricing?.[field] ?? m.official_pricing?.[field] ?? null
 }
 
-function intervalPrice(m: PlazaModel, interval: UserPricingInterval, field: PricingField): number | null {
+function intervalPrice(m: PlazaModel, interval: PlazaPricingInterval, field: PricingField): PlazaPrice | null {
   if (interval[field] != null) return interval[field]
   const official = officialIntervals(m).find((candidate) => candidate.tier_label === interval.tier_label)
   return official?.[field] ?? null
 }
 
-function sameInterval(a: UserPricingInterval, b: UserPricingInterval): boolean {
+function sameInterval(a: PlazaPricingInterval, b: PlazaPricingInterval): boolean {
   return (Boolean(a.tier_label) && a.tier_label === b.tier_label)
     || (a.min_tokens === b.min_tokens && a.max_tokens === b.max_tokens)
 }
 
 /** 国内模型的参考价优先取渠道配置；目录回退价保留 USD，避免将目录美元价标为人民币。 */
-function officialReference(m: PlazaModel, field: PricingField, interval?: UserPricingInterval): {
-  value: number | null
+function officialReference(m: PlazaModel, field: PricingField, interval?: PlazaPricingInterval): {
+  value: PlazaPrice | null
   currency: 'USD' | 'CNY'
 } {
   const channel = interval
@@ -787,15 +793,15 @@ function officialReference(m: PlazaModel, field: PricingField, interval?: UserPr
   return { value: catalog ?? null, currency: 'USD' }
 }
 
-function officialFor(m: PlazaModel, field: PricingField): number | null {
+function officialFor(m: PlazaModel, field: PricingField): PlazaPrice | null {
   return officialReference(m, field).value
 }
 
-function officialIntervalPrice(m: PlazaModel, interval: UserPricingInterval, field: PricingField): number | null {
+function officialIntervalPrice(m: PlazaModel, interval: PlazaPricingInterval, field: PricingField): PlazaPrice | null {
   return officialReference(m, field, interval).value
 }
 
-function officialDisplay(m: PlazaModel, field: PricingField, interval?: UserPricingInterval): string {
+function officialDisplay(m: PlazaModel, field: PricingField, interval?: PlazaPricingInterval): string {
   const { value, currency } = officialReference(m, field, interval)
   return official(value, currency)
 }
@@ -809,7 +815,7 @@ function currencySymbol(currency: 'USD' | 'CNY'): string {
   return currency === 'CNY' ? '¥' : '$'
 }
 
-function paidPerMillion(value: number | null | undefined, period: PlazaTimePricingPeriod | null = null, currency: 'USD' | 'CNY' = 'USD'): string {
+function paidPerMillion(value: PlazaPrice | null | undefined, period: PlazaTimePricingPeriod | null = null, currency: 'USD' | 'CNY' = 'USD'): string {
   if (value == null) return '-'
   const rate = period ? periodRate(period) : effectiveRate.value
   return `${currencySymbol(currency)}${formatScaled(value, PER_MILLION, MIN_DECIMALS, rate).replace(/^\$/, '')}`
@@ -832,13 +838,14 @@ function requestRate(m: PlazaModel): number {
 }
 
 /** 按次 / 按图片 / 按视频单价（乘该行生效倍率，不换算 1M）。国内模型用人民币符号。 */
-function paidRequestPrice(m: PlazaModel, value: number | null | undefined, currency: 'USD' | 'CNY' = 'USD'): string {
+function paidRequestPrice(m: PlazaModel, value: PlazaPrice | null | undefined, currency: 'USD' | 'CNY' = 'USD', period?: PlazaTimePricingPeriod | null): string {
   if (value == null) return '-'
-  return `${currencySymbol(currency)}${formatScaled(value, 1, MIN_DECIMALS, requestRate(m)).replace(/^\$/, '')}`
+  const rate = period ? periodRate(period) : requestRate(m)
+  return `${currencySymbol(currency)}${formatScaled(value, 1, MIN_DECIMALS, rate).replace(/^\$/, '')}`
 }
 
 /** 官方参考价不乘倍率。 */
-function official(value: number | null | undefined, currency: 'USD' | 'CNY' = 'USD'): string {
+function official(value: PlazaPrice | null | undefined, currency: 'USD' | 'CNY' = 'USD'): string {
   if (value == null) return '-'
   return `${currencySymbol(currency)}${formatScaled(value, PER_MILLION, MIN_DECIMALS).replace(/^\$/, '')}`
 }
@@ -867,12 +874,12 @@ function hasOfficialCache(m: PlazaModel): boolean {
 }
 
 /** 上下文档位按下限升序展示(后端已升序,此处兜底)。 */
-function sortByContext(intervals: UserPricingInterval[]): UserPricingInterval[] {
+function sortByContext(intervals: PlazaPricingInterval[]): PlazaPricingInterval[] {
   return [...intervals].sort((a, b) => a.min_tokens - b.min_tokens)
 }
 
 /** 只展示渠道配置的档位；国内模型优先渠道阶梯，其他模型优先匹配的目录阶梯。 */
-function officialIntervals(m: PlazaModel): UserPricingInterval[] {
+function officialIntervals(m: PlazaModel): PlazaPricingInterval[] {
   const channel = tokenIntervals(m)
   if (channel.length === 0) return []
   if (currencyFor(m) === 'CNY') return channel
@@ -882,7 +889,7 @@ function officialIntervals(m: PlazaModel): UserPricingInterval[] {
 }
 
 /** 任一档带缓存价才按档渲染缓存列;否则沿用平价的写入/读取两行。 */
-function hasTierCachePricing(intervals: UserPricingInterval[]): boolean {
+function hasTierCachePricing(intervals: PlazaPricingInterval[]): boolean {
   return intervals.some((iv) =>
     iv.cache_write_price != null || iv.cache_write_1h_price != null || iv.cache_write_12h_price != null || iv.cache_read_price != null ||
     iv.cache_write_multiplier != null || iv.cache_read_multiplier != null
@@ -903,16 +910,24 @@ function tierHint(m: PlazaModel): string {
     : t('modelPlaza.table.tierHint')
 }
 /** 按次/按图模式的阶梯定价(仅保留配了按次价的档位)。 */
-function requestIntervals(m: PlazaModel): UserPricingInterval[] {
+function requestIntervals(m: PlazaModel): PlazaPricingInterval[] {
   return (m.pricing?.intervals ?? []).filter((iv) => iv.per_request_price != null)
 }
 
+function requestTiers(m: PlazaModel) {
+  const tiers = requestIntervals(m).map(iv => ({ label: tierLabel(iv), price: iv.per_request_price }))
+  if (m.pricing?.per_request_price != null) {
+    tiers.unshift({ label: t('modelPlaza.table.defaultPrice'), price: m.pricing.per_request_price })
+  }
+  return tiers
+}
+
 /** token 模式的整单上下文档位；后端不会在此契约中输出边际计价规则。 */
-function tokenIntervals(m: PlazaModel): UserPricingInterval[] {
+function tokenIntervals(m: PlazaModel): PlazaPricingInterval[] {
   if (billingMode(m) !== BILLING_MODE_TOKEN || !m.pricing) return []
   const intervals = m.pricing.intervals ?? []
   return sortByContext(intervals)
-    .map((iv) => resolveIntervalPrices(iv, m.pricing!))
+    .map((iv) => resolvePlazaIntervalPrices(iv, m.pricing!))
     .filter((iv) =>
       iv.input_price != null
       || iv.output_price != null
@@ -923,11 +938,39 @@ function tokenIntervals(m: PlazaModel): UserPricingInterval[] {
     )
 }
 
+/** Resolve tier multipliers using decimal arithmetic to preserve the price digits received from the API. */
+function resolvePlazaIntervalPrices(
+  interval: PlazaPricingInterval,
+  base: NonNullable<PlazaModel['pricing']>,
+): PlazaPricingInterval {
+  const resolve = (absolute: PlazaPrice | null | undefined, multiplier: number | null | undefined, fallback: PlazaPrice | null | undefined) => {
+    if (absolute != null) return absolute
+    if (fallback == null) return null
+    try {
+      return new Decimal(fallback).mul(multiplier ?? 1).toString()
+    } catch {
+      return null
+    }
+  }
+  return {
+    ...interval,
+    input_price: resolve(interval.input_price, interval.input_multiplier, base.input_price),
+    output_price: resolve(interval.output_price, interval.output_multiplier, base.output_price),
+    cache_write_price: resolve(interval.cache_write_price, interval.cache_write_multiplier, base.cache_write_price),
+    cache_write_1h_price: interval.cache_write_1h_price ?? interval.cache_write_price
+      ?? resolve(null, interval.cache_write_multiplier, base.cache_write_1h_price),
+    cache_write_12h_price: interval.cache_write_12h_price ?? (base.cache_write_12h_price == null
+      ? null
+      : interval.cache_write_price ?? resolve(null, interval.cache_write_multiplier, base.cache_write_12h_price)),
+    cache_read_price: resolve(interval.cache_read_price, interval.cache_read_multiplier, base.cache_read_price),
+  }
+}
+
 /**
  * 档位标签:优先后端/管理员给出的 tier_label,否则按区间生成统一形态——
  * 有上限为「≤上限」,末档为「>下限」;档位升序排列,相邻的 ≤100K / ≤200K 即表示 (100K,200K]。
  */
-function tierLabel(iv: UserPricingInterval): string {
+function tierLabel(iv: PlazaPricingInterval): string {
   if (iv.tier_label) return iv.tier_label
   const { min_tokens: min, max_tokens: max } = iv
   return max == null ? `>${formatTokenCount(min)}` : `≤${formatTokenCount(max)}`
@@ -1094,19 +1137,19 @@ tbody tr:hover .pz-cell {
 }
 .stacked-pricing .whitespace-nowrap { white-space: normal; }
 .stacked-pricing .model-plaza-table__price-select { display: block; min-width: 0; }
-.stacked-pricing .media-pricing table, .stacked-pricing .media-pricing tbody { display: block; }
-.stacked-pricing .media-pricing thead { display: none; }
-.stacked-pricing .media-pricing tr {
-  display: grid;
-  grid-template-columns: 34% repeat(auto-fit, minmax(112px, 1fr));
-  align-items: stretch;
+.stacked-pricing .media-pricing { overflow-x: auto; scrollbar-width: thin; }
+.stacked-pricing .media-pricing table {
+  min-width: calc(132px + var(--resolution-count) * 100px);
 }
-.stacked-pricing .media-pricing td:first-child { text-align: left; padding: 12px; }
-.stacked-pricing .media-pricing tr:has(td:nth-child(n+5)) { grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); }
-.stacked-pricing .media-pricing tr:has(td:nth-child(n+5)) td:first-child { grid-column: 1 / -1; }
-.media-label { display: block; color: var(--key-form-muted); font-size: 11px; }
+.stacked-pricing .media-pricing :is(th,td):first-child {
+  width: max(132px, min(34%, 100% - var(--resolution-count) * 100px));
+  text-align: left;
+  padding: 12px;
+}
+.stacked-pricing .media-pricing td:first-child { border-right: 1px solid var(--key-form-line); }
+.stacked-pricing .media-pricing .pz-cell { overflow-wrap: normal; }
 @media (max-width: 760px) {
-  .stacked-pricing .token-table, .stacked-pricing thead, .stacked-pricing tbody { display: block; }
+  .stacked-pricing .token-table, .stacked-pricing .token-table :is(thead,tbody) { display: block; }
   .stacked-pricing .token-table tr {
     display: grid;
     grid-template-columns: 36px repeat(4, minmax(0, 1fr));
@@ -1125,7 +1168,16 @@ tbody tr:hover .pz-cell {
   .stacked-pricing td[colspan] { grid-column: 2 / -1; }
   .stacked-pricing tr.paid { background: var(--pz-bg); }
   .stacked-pricing .paid > *, .stacked-pricing .paid:hover .pz-cell { background: transparent; }
-  .stacked-pricing .media-pricing tr { grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); }
-  .stacked-pricing .media-pricing td:first-child { grid-column: 1 / -1; padding-inline: 6px; }
+  .stacked-pricing .media-pricing :is(th,td):first-child { padding-inline: 8px; }
+  .stacked-pricing .media-pricing td:first-child {
+    position: sticky;
+    left: 0;
+    background: var(--key-form-surface);
+  }
+  .stacked-pricing .media-pricing th:first-child {
+    position: sticky;
+    left: 0;
+    background: var(--key-form-field);
+  }
 }
 </style>
