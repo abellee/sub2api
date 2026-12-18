@@ -391,6 +391,8 @@ export default {
       groupNotify: '群通知',
       groupNotifyAgain: '再次发送群通知',
       groupNotifyConfirm: '确定将《{title}》发送到全部已配置的群吗？已收到过的群也会再次收到。',
+      groupNotifyConfirmAgain: '请再次确认是否向全部已配置的群发送《{title}》。已收到过的群也会再次收到。',
+      groupNotifyContinue: '继续确认',
       groupNotifySubmit: '确认发送',
       groupNotifySending: '正在提交…',
       groupNotifyQueued: '群通知已提交，后台将继续生成并发送。',

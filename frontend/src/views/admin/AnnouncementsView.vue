@@ -295,11 +295,22 @@
         <button type="button" class="key-dialog-button key-dialog-cancel" :disabled="sending" @click="cancelResend">
           {{ t('common.cancel') }}
         </button>
-        <button type="button" class="key-dialog-button key-dialog-primary" :disabled="sending" @click="confirmResend">
-          {{ sending ? t('admin.announcements.groupNotifySending') : resend?.error ? t('admin.announcements.groupNotifyRetry') : t('admin.announcements.groupNotifySubmit') }}
+        <button type="button" class="key-dialog-button key-dialog-primary" :disabled="sending" @click="requestResendConfirmation">
+          {{ sending ? t('admin.announcements.groupNotifySending') : resend?.error ? t('admin.announcements.groupNotifyRetry') : t('admin.announcements.groupNotifyContinue') }}
         </button>
       </template>
     </BaseDialog>
+
+    <ConfirmDialog
+      :show="showResendConfirmation"
+      :title="t('admin.announcements.groupNotifyAgain')"
+      :message="t('admin.announcements.groupNotifyConfirmAgain', { title: resend?.row.title ?? '' })"
+      :confirm-text="t('admin.announcements.groupNotifySubmit')"
+      :cancel-text="t('common.cancel')"
+      studio
+      @confirm="confirmResend"
+      @cancel="showResendConfirmation = false"
+    />
 
     <!-- Delete Confirmation -->
     <ConfirmDialog
@@ -683,6 +694,7 @@ async function notifyGroups(row: Announcement, requestID: string) {
 
 const resend = ref<{ row: Announcement; requestID: string; error: string } | null>(null)
 const sending = ref(false)
+const showResendConfirmation = ref(false)
 
 function openResend(row: Announcement) {
   // 主动重发用新编号，同一次提交失败后重试沿用该编号。
@@ -690,12 +702,20 @@ function openResend(row: Announcement) {
 }
 
 function cancelResend() {
-  if (!sending.value) resend.value = null
+  if (!sending.value) {
+    showResendConfirmation.value = false
+    resend.value = null
+  }
+}
+
+function requestResendConfirmation() {
+  if (resend.value && !sending.value) showResendConfirmation.value = true
 }
 
 async function confirmResend() {
   const attempt = resend.value
   if (!attempt || sending.value) return
+  showResendConfirmation.value = false
   sending.value = true
   try {
     const group = await notifyGroups(attempt.row, attempt.requestID)

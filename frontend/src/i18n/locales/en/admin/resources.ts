@@ -394,6 +394,8 @@ export default {
       groupNotify: 'Group notification',
       groupNotifyAgain: 'Resend group notification',
       groupNotifyConfirm: 'Send “{title}” to all configured groups? Groups that received it before will get it again.',
+      groupNotifyConfirmAgain: 'Confirm sending “{title}” to all configured groups again? Groups that received it earlier will get it again.',
+      groupNotifyContinue: 'Continue',
       groupNotifySubmit: 'Send now',
       groupNotifySending: 'Submitting…',
       groupNotifyQueued: 'Group notification queued for generation and delivery.',

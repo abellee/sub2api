@@ -85,7 +85,13 @@ async function renderPage() {
     TablePageLayout: { template: '<div><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>' },
     BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /><slot name="footer" /></div>' },
     AnnouncementTargetingEditor: true, AnnouncementReadStatusDialog: true,
-    AnnouncementPopup: true, ConfirmDialog: true, Pagination: true, Icon: true,
+    AnnouncementPopup: true,
+    ConfirmDialog: {
+      props: ['show', 'title', 'message', 'confirmText', 'cancelText'],
+      emits: ['confirm', 'cancel'],
+      template: '<div v-if="show" data-resend-confirm><p>{{ message }}</p><button class="resend-second-confirm" @click="$emit(&quot;confirm&quot;)">{{ confirmText }}</button><button @click="$emit(&quot;cancel&quot;)">{{ cancelText }}</button></div>',
+    },
+    Pagination: true, Icon: true,
     DataTable: {
       props: ['data'],
       template: `<div v-for="row in data" :key="row.id">
@@ -242,7 +248,7 @@ describe('resend a saved announcement', () => {
   }
   const action = '[title="admin.announcements.groupNotifyAgain"]'
 
-  it('requires confirmation, keeps the request ID for a retry, and gives a new send its own ID', async () => {
+  it('requires two confirmations, keeps the request ID for a retry, and gives a new send its own ID', async () => {
     mocks.list.mockResolvedValueOnce({ items: [row], page: 1, page_size: 20, total: 1, pages: 1 })
     const wrapper = await renderPage()
     await wrapper.get(action).trigger('click')
@@ -252,6 +258,8 @@ describe('resend a saved announcement', () => {
     await wrapper.get(action).trigger('click')
     mocks.sendGroupNotification.mockRejectedValueOnce(new Error('offline'))
     await wrapper.get('.key-dialog-primary').trigger('click')
+    expect(mocks.sendGroupNotification).not.toHaveBeenCalled()
+    await wrapper.get('.resend-second-confirm').trigger('click')
     await flushPromises()
     expect(wrapper.get('[role="alert"]').text()).toContain('offline')
     const first = mocks.sendGroupNotification.mock.calls[0][0]
@@ -259,11 +267,15 @@ describe('resend a saved announcement', () => {
     expect(JSON.parse(first.body)).toMatchObject({ 标题: row.title, 内容: row.content })
     mocks.sendGroupNotification.mockResolvedValueOnce({ group: { queued: true, delivered: 0, failed: 0 } })
     await wrapper.get('.key-dialog-primary').trigger('click')
+    expect(mocks.sendGroupNotification).toHaveBeenCalledTimes(1)
+    await wrapper.get('.resend-second-confirm').trigger('click')
     await flushPromises()
     expect(mocks.showSuccess).toHaveBeenLastCalledWith('admin.announcements.groupNotifyQueued')
     expect(mocks.sendGroupNotification.mock.calls[1][0].requestID).toBe(first.requestID)
     await wrapper.get(action).trigger('click')
     await wrapper.get('.key-dialog-primary').trigger('click')
+    expect(mocks.sendGroupNotification).toHaveBeenCalledTimes(2)
+    await wrapper.get('.resend-second-confirm').trigger('click')
     await flushPromises()
     expect(mocks.sendGroupNotification.mock.calls[2][0].requestID).not.toBe(first.requestID)
     expect(mocks.create).not.toHaveBeenCalled()
