@@ -196,6 +196,7 @@ export default {
     usage: 'Usage',
     today: 'Today',
     total: 'Last 30d',
+    usageScale: 'Highest usage among loaded keys ({period}) is ${amount}',
     quota: 'Quota',
     lastUsedAt: 'Last Used',
     lastUsedIP: 'Last Used IP',

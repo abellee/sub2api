@@ -90,6 +90,9 @@ const messages: Record<string, string> = {
   'keys.status.inactive': 'Inactive',
   'keys.status.quota_exhausted': 'Quota exhausted',
   'keys.usage': 'Usage',
+  'keys.today': 'Today',
+  'keys.total': 'Last 30d',
+  'keys.usageScale': 'Highest {period} ${amount}',
 }
 
 vi.mock('@/api', () => ({
@@ -1161,6 +1164,39 @@ describe('user KeysView column settings', () => {
   })
 
   describe('usage stats loading', () => {
+    it('compares each usage period across loaded cards and keeps quota separate', async () => {
+      listKeys.mockResolvedValue({
+        items: [{ ...createApiKey(), quota: 20, quota_used: 18 }, { ...createApiKey(), id: 2 }],
+        total: 2, pages: 1,
+      })
+      getDashboardApiKeysUsage.mockResolvedValue({ stats: {
+        1: { today_actual_cost: 1.25, total_actual_cost: 15 },
+        2: { today_actual_cost: 5, total_actual_cost: 7.5 },
+      } })
+      const wrapper = await mountView()
+      const cards = wrapper.findAll('[data-test="usage"]')
+      const bars = cards[0].findAll('.key-usage-bar')
+      expect(bars).toHaveLength(2)
+      expect(bars[0].get('.key-usage-amount').text()).toBe('$1.2500')
+      expect(bars[1].get('.key-usage-amount').text()).toBe('$15.0000')
+      expect(bars[0].attributes('title')).toBe('Highest Today $5.0000')
+      expect(bars[1].attributes('title')).toBe('Highest Last 30d $15.0000')
+      expect(wrapper.findAll('.key-usage-fill').map(fill => (fill.element as HTMLElement).style.width))
+        .toEqual(['25%', '100%', '100%', '50%'])
+      expect(cards[0].get('.key-usage-quota').text()).toContain('$18.00 / $20.00')
+      expect(cards[1].find('.key-usage-quota').exists()).toBe(false)
+      wrapper.unmount()
+    })
+
+    it('keeps both amounts visible with empty tracks when all usage is zero', async () => {
+      getDashboardApiKeysUsage.mockResolvedValue({ stats: { 1: { today_actual_cost: 0, total_actual_cost: 0 } } })
+      const wrapper = await mountView()
+      expect(wrapper.findAll('.key-usage-bar')).toHaveLength(2)
+      expect(wrapper.findAll('.key-usage-amount').map(amount => amount.text())).toEqual(['$0.0000', '$0.0000'])
+      expect(wrapper.find('.key-usage-fill').exists()).toBe(false)
+      wrapper.unmount()
+    })
+
     it('renders the key list without waiting for slow usage stats', async () => {
       let resolveUsage!: (value: { stats: Record<string, unknown> }) => void
       getDashboardApiKeysUsage.mockReturnValue(new Promise((resolve) => { resolveUsage = resolve }))

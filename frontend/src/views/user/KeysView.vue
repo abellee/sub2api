@@ -298,54 +298,32 @@
           </template>
 
           <template #cell-usage="{ row }">
-            <div class="flex flex-wrap gap-x-4 gap-y-0.5 text-sm">
-              <div class="flex items-center gap-1.5 whitespace-nowrap">
-                <span class="text-gray-500 dark:text-gray-400">{{ t('keys.today') }}:</span>
+            <div class="key-usage" :data-test="usageLoading && !usageStats[row.id] ? 'usage-pending' : undefined">
+              <div
+                v-for="period in usagePeriods"
+                :key="period.field"
+                class="key-usage-bar"
+                :title="usageStats[row.id] ? t('keys.usageScale', { period: period.label, amount: period.max.toFixed(4) }) : undefined"
+              >
                 <span
-                  v-if="usageLoading && !usageStats[row.id]"
-                  data-test="usage-pending"
-                  class="inline-block h-3 w-14 animate-pulse rounded bg-gray-200 dark:bg-dark-600"
+                  v-if="usageStats[row.id] && period.max > 0"
+                  class="key-usage-fill"
+                  aria-hidden="true"
+                  :style="{ width: (usageStats[row.id][period.field] / period.max) * 100 + '%' }"
                 />
-                <span v-else-if="usageStats[row.id]" class="font-medium text-gray-900 dark:text-white">
-                  ${{ usageStats[row.id].today_actual_cost.toFixed(4) }}
+                <span>{{ period.label }}</span>
+                <span v-if="usageStats[row.id]" class="key-usage-amount">
+                  ${{ usageStats[row.id][period.field].toFixed(4) }}
                 </span>
+                <span v-else-if="usageLoading" class="h-3 w-14 animate-pulse rounded bg-gray-200 dark:bg-dark-600" />
                 <span v-else :title="t('usage.statsUnavailable')">—</span>
               </div>
-              <div class="flex items-center gap-1.5 whitespace-nowrap">
-                <span class="text-gray-500 dark:text-gray-400">{{ t('keys.total') }}:</span>
+              <div v-if="row.quota > 0" class="key-usage-quota">
+                <span>{{ t('keys.quota') }}</span>
                 <span
-                  v-if="usageLoading && !usageStats[row.id]"
-                  class="inline-block h-3 w-14 animate-pulse rounded bg-gray-200 dark:bg-dark-600"
-                />
-                <span v-else-if="usageStats[row.id]" class="font-medium text-gray-900 dark:text-white">
-                  ${{ usageStats[row.id].total_actual_cost.toFixed(4) }}
-                </span>
-                <span v-else :title="t('usage.statsUnavailable')">—</span>
-              </div>
-              <!-- Quota progress (if quota is set) -->
-              <div v-if="row.quota > 0" class="mt-1.5 basis-full">
-                <div class="flex items-center gap-1.5">
-                  <span class="text-gray-500 dark:text-gray-400">{{ t('keys.quota') }}:</span>
-                  <span :class="[
-                    'font-medium',
-                    row.quota_used >= row.quota ? 'text-red-500' :
-                    row.quota_used >= row.quota * 0.8 ? 'text-yellow-500' :
-                    'text-gray-900 dark:text-white'
-                  ]">
-                    ${{ row.quota_used?.toFixed(2) || '0.00' }} / ${{ row.quota?.toFixed(2) }}
-                  </span>
-                </div>
-                <div class="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-dark-600">
-                  <div
-                    :class="[
-                      'h-full rounded-full transition-all',
-                      row.quota_used >= row.quota ? 'bg-red-500' :
-                      row.quota_used >= row.quota * 0.8 ? 'bg-yellow-500' :
-                      'bg-primary-500'
-                    ]"
-                    :style="{ width: Math.min((row.quota_used / row.quota) * 100, 100) + '%' }"
-                  />
-                </div>
+                  class="key-usage-amount"
+                  :class="row.quota_used >= row.quota ? 'text-red-500' : row.quota_used >= row.quota * 0.8 ? 'text-yellow-500' : ''"
+                >${{ row.quota_used.toFixed(2) }} / ${{ row.quota.toFixed(2) }}</span>
               </div>
             </div>
           </template>
@@ -1652,6 +1630,18 @@ const submitting = ref(false)
 const now = ref(new Date())
 let resetTimer: ReturnType<typeof setInterval> | null = null
 const usageStats = ref<Record<string, BatchApiKeyUsageStats>>({})
+const usagePeriods = computed(() => {
+  let today = 0
+  let total = 0
+  for (const stats of Object.values(usageStats.value)) {
+    today = Math.max(today, stats.today_actual_cost)
+    total = Math.max(total, stats.total_actual_cost)
+  }
+  return [
+    { field: 'today_actual_cost', label: t('keys.today'), max: today },
+    { field: 'total_actual_cost', label: t('keys.total'), max: total }
+  ] as const
+})
 const pendingUsageRequests = ref(0)
 const usageLoading = computed(() => pendingUsageRequests.value > 0)
 const usageTierProgress = ref<Record<number, UsageTierProgress[]>>({})
@@ -2931,9 +2921,37 @@ onUnmounted(() => {
 .key-group-badge :deep(.group-badge-name){grid-column:2;grid-row:1;min-width:0}
 .key-group-badge :deep(.group-badge-rate){grid-column:3;grid-row:1;white-space:nowrap}
 .key-group-badge :deep(.group-badge-peak){grid-column:2 / -1;justify-self:start;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.key-group-tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}
-.key-group-tags:empty{display:none}
-.key-group-tags>span{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.key-usage { display: grid; gap: 6px; min-width: 0; font-size: 12px; }
+.key-usage-bar, .key-usage-quota {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  column-gap: 6px;
+  min-width: 0;
+  padding-inline: 8px;
+}
+.key-usage-bar {
+  position: relative;
+  isolation: isolate;
+  min-height: 26px;
+  padding-block: 4px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--studio-haze);
+  color: var(--studio-ink);
+}
+.key-usage-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: -1;
+  background: color-mix(in srgb, var(--tf-console-active-ink) 17%, transparent);
+}
+.key-usage-bar:first-child .key-usage-fill { background: rgb(16 185 129 / 18%); }
+.key-usage-amount { margin-left: auto; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.key-usage-quota { color: var(--studio-muted); }
+.key-group-tags{display:flex;flex-wrap:wrap;gap:4px}
+.key-group-tags>span{line-height:15px;max-width:100%;white-space:normal;overflow-wrap:anywhere}
 .key-group-custom-tag,.key-group-protocol-tag,.key-group-client-tag{display:inline-flex;align-items:center;padding:2px 7px;border-radius:6px;font-size:10px;font-weight:500;cursor:help}
 .key-group-custom-tag{background:var(--studio-haze);color:var(--studio-muted)}
 .key-group-protocol-tag{@apply bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300}

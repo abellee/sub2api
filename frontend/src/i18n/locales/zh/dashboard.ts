@@ -196,6 +196,7 @@ export default {
     usage: '用量',
     today: '今日',
     total: '近30天',
+    usageScale: '已加载密钥中，{period}最高用量为 ${amount}',
     quota: '额度',
     lastUsedAt: '上次使用时间',
     lastUsedIP: '最近使用 IP',

@@ -18,6 +18,8 @@ describe('KeyCardGrid', () => {
     const wrapper = render()
     expect(wrapper.findAll('[data-key-id]')).toHaveLength(2)
     expect(wrapper.find('table').exists()).toBe(false)
+    expect(wrapper.findAll('.key-card-header .key-card-tags')).toHaveLength(2)
+    expect(wrapper.get('.key-card-tags').text()).toBe('')
     expect(wrapper.get('[data-key-id="1"] h2').text()).toBe('First')
     expect(wrapper.get('[data-key-id="1"] code').text()).toBe('masked one')
     expect(wrapper.text()).not.toContain('sk-one')

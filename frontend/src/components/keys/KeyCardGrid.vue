@@ -9,7 +9,7 @@
       </article>
     </div>
     <div v-else-if="!data.length" class="key-card-empty"><slot name="empty" /></div>
-    <div v-else class="key-card-grid">
+    <div v-else class="key-card-grid key-card-rows" :style="{ '--field-count': Math.max(fields.length, 1) }">
       <article v-for="row in data" :key="row.id" class="key-card" :class="{ 'key-card-selected': selectedKeys.includes(row.id) }" :data-key-id="row.id">
         <div class="key-card-header">
           <header class="key-card-heading">
@@ -26,17 +26,17 @@
             />
             <slot v-else-if="visible.has('current_concurrency')" name="cell-current_concurrency" :row="row" />
           </header>
-          <slot name="card-tags" :row="row" />
+          <div class="key-card-tags"><slot name="card-tags" :row="row" /></div>
         </div>
-        <dl class="key-card-fields">
-          <template v-for="column in fields" :key="column.key">
+        <div class="key-card-fields">
+          <dl v-for="column in fields" :key="column.key" class="key-card-section">
             <div class="key-card-field" :data-field="column.key">
               <dt>{{ column.label }}</dt>
               <dd><slot :name="`cell-${column.key}`" :row="row" :value="row[column.key as keyof ApiKey]">{{ row[column.key as keyof ApiKey] }}</slot></dd>
             </div>
             <slot :name="`after-field-${column.key}`" :row="row" />
-          </template>
-        </dl>
+          </dl>
+        </div>
         <footer class="key-card-actions"><slot name="cell-actions" :row="row" /></footer>
         <slot name="card-overlay" :row="row" />
       </article>
@@ -73,9 +73,28 @@ function toggleRow(id: number) { emit('update:selectedKeys', props.selectedKeys.
 .key-card-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr));grid-auto-rows:1fr;gap:20px;align-items:stretch}
 .key-card{position:relative;display:flex;flex-direction:column;width:100%;height:100%;min-width:0;max-width:440px;padding:22px;border-radius:18px;background:var(--keys-card-surface,var(--tf-console-surface));box-shadow:0 6px 28px #26385d05;color:var(--studio-ink)}
 .key-card-selected{outline:2px solid var(--tf-console-active-ink);outline-offset:2px}.key-card-header{margin-bottom:20px}
+.key-card-tags { min-height: 19px; margin-top: 8px; }
 .key-card-heading{display:flex;align-items:center;gap:8px;min-height:28px}
 .key-card-heading h2{flex:1;min-width:0;min-height:24px;font-size:15px;font-weight:600;line-height:24px;white-space:nowrap;overflow:hidden}
-.key-card-fields{display:flex;flex-direction:column;gap:15px}.key-card-fields :deep(.key-card-field){display:grid;grid-template-columns:76px minmax(0,1fr);gap:10px;align-items:start}.key-card-fields :deep(.key-card-field dt){font-size:12px;color:var(--studio-muted);padding-top:2px}.key-card-fields :deep(.key-card-field dd){min-width:0;font-size:13px;overflow-wrap:anywhere}
+.key-card-fields, .key-card-section { display: flex; flex-direction: column; gap: 15px; min-width: 0; }
+/* Share each field's height only with the cards in the same visual row. */
+@supports (grid-template-rows: subgrid) {
+  .key-card-rows { grid-auto-rows: auto; }
+  .key-card-rows > .key-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: subgrid;
+    grid-row: span calc(var(--field-count) + 2);
+    row-gap: 0;
+    height: auto;
+  }
+  .key-card-fields {
+    display: grid;
+    grid-template-rows: subgrid;
+    grid-row: span var(--field-count);
+  }
+}
+.key-card-fields :deep(.key-card-field){display:grid;grid-template-columns:76px minmax(0,1fr);gap:10px;align-items:start}.key-card-fields :deep(.key-card-field dt){font-size:12px;color:var(--studio-muted);padding-top:2px}.key-card-fields :deep(.key-card-field dd){min-width:0;font-size:13px;overflow-wrap:anywhere}
 .key-card-field dd :deep(.code){display:block;min-width:0;overflow-wrap:anywhere}.key-card-field dd :deep(button){max-width:100%;text-align:left}
 .key-card-fields{margin-bottom:20px}.key-card-actions{margin-top:auto;padding-top:14px;border-top:1px solid var(--studio-haze)}.key-card-actions :deep(>div){flex-wrap:wrap;justify-content:space-between;gap:6px}
 .key-card-skeleton{display:flex;flex-direction:column;gap:20px;min-height:320px}.key-card-empty{padding:32px 16px;border-radius:18px;background:var(--keys-card-surface,var(--tf-console-surface))}
