@@ -5,7 +5,6 @@ import (
 	"context"
 	"image"
 	"image/png"
-	"strings"
 	"testing"
 
 	"github.com/DATA-DOG/go-sqlmock"
@@ -130,7 +129,6 @@ func TestCreativeMediaOwnershipAndDetails(t *testing.T) {
 	require.Equal(t, []string{"hello"}, d["texts"])
 	require.Equal(t, float64(7), d["duration_seconds"])
 	require.Equal(t, []string{"cat"}, d["revised_prompts"])
-	require.False(t, strings.Contains(creativeFailure("invalid_image private"), "private"))
 }
 
 func TestCreativeUnsupportedPrimary(t *testing.T) {

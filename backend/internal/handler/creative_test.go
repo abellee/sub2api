@@ -61,7 +61,8 @@ func TestCreativeSubmit(t *testing.T) {
 				m.ExpectQuery("INSERT INTO api_keys").WithArgs(2, gid, marker).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(gid))
 				m.ExpectExec("UPDATE creative_mcp_jobs SET key_id").WithArgs(p.GrantID, a.Operation, gid, gid, "image", "", "", models[i]).WillReturnResult(sqlmock.NewResult(1, 1))
 			}
-			m.ExpectExec("UPDATE creative_mcp_jobs SET task_id").WithArgs(p.GrantID, a.Operation, sqlmock.AnyArg(), tc.status).WillReturnResult(sqlmock.NewResult(1, 1))
+			message := map[string]string{"balance": "余额不足，请充值后再创建新任务", "rejected": "invalid_image: 图片比例无效"}[tc.name]
+			m.ExpectExec("UPDATE creative_mcp_jobs SET task_id").WithArgs(p.GrantID, a.Operation, sqlmock.AnyArg(), tc.status, message).WillReturnResult(sqlmock.NewResult(1, 1))
 			count := 0
 			x.gateway = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				raw, err := io.ReadAll(r.Body)
@@ -86,6 +87,7 @@ func TestCreativeSubmit(t *testing.T) {
 				case "rejected":
 					attempt.rejected = true
 					w.WriteHeader(400)
+					fmt.Fprintf(w, `{"error":{"message":%q}}`, message)
 				default:
 					w.WriteHeader(202)
 					fmt.Fprint(w, `{"id":"mtask_2"}`)
@@ -93,7 +95,7 @@ func TestCreativeSubmit(t *testing.T) {
 			})
 			result, err := x.generate(context.Background(), p, user, a, rule, groups, creation.Config{Version: 1}, "hash")
 			if tc.status == "failed" {
-				require.Error(t, err)
+				require.EqualError(t, err, message)
 			} else {
 				require.NoError(t, err)
 				require.Equal(t, tc.status, result.(creativeJob).Status)
@@ -121,7 +123,7 @@ func TestCreativeResume(t *testing.T) {
 	defer s.Close()
 	x := Creative{db: db, hub: &MediaHubController{links: mediahub.NewResultLinkStore(db), relay: &MediaHubRelayHandler{client: s.Client(), cfg: MediaHubConfig{MediadBaseURL: s.URL, RelaySecret: "test"}}}}
 	expect := func() {
-		m.ExpectQuery("SELECT operation_id").WithArgs("grant-2", 2, a.Operation).WillReturnRows(sqlmock.NewRows([]string{"op", "task", "kind", "model", "spec", "status", "created", "hash", "schema", "key", "group", "alias"}).AddRow(a.Operation, "", "image", "paint", "1K", "acceptance_unknown", time.Now(), hash, "paint", 4, 4, "daily"))
+		m.ExpectQuery("SELECT operation_id").WithArgs("grant-2", 2, a.Operation).WillReturnRows(sqlmock.NewRows([]string{"op", "task", "kind", "model", "spec", "status", "created", "hash", "schema", "key", "group", "alias", "error"}).AddRow(a.Operation, "", "image", "paint", "1K", "acceptance_unknown", time.Now(), hash, "paint", 4, 4, "daily", ""))
 	}
 	expect()
 	j, err := x.execute(context.Background(), p, tool, a)
@@ -133,7 +135,7 @@ func TestCreativeResume(t *testing.T) {
 	require.Error(t, err)
 	expect()
 	persist := func(status string) {
-		m.ExpectExec("UPDATE creative_mcp_jobs SET task_id").WithArgs(p.GrantID, a.Operation, "mtask_2", status).WillReturnResult(sqlmock.NewResult(1, 1))
+		m.ExpectExec("UPDATE creative_mcp_jobs SET task_id").WithArgs(p.GrantID, a.Operation, "mtask_2", status, "").WillReturnResult(sqlmock.NewResult(1, 1))
 	}
 	persist("processing")
 	m.ExpectQuery("SELECT id,user_id,task_id").WithArgs(2, "mtask_2").WillReturnRows(sqlmock.NewRows([]string{"id", "user", "task", "file", "model", "url", "type", "size", "hash", "created", "deleted", "reason"}).AddRow("mf2", 2, "mtask_2", "f2", "paint", "https://example.test/file", "image/png", 100, "sha", time.Now(), nil, ""))

@@ -4,13 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Wei-Shaw/sub2api/internal/creation"
 	"github.com/Wei-Shaw/sub2api/internal/mediahub"
+	"github.com/Wei-Shaw/sub2api/internal/model"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -116,7 +119,56 @@ func TestCreativeSignedFailureReport(t *testing.T) {
 	data, err := json.Marshal(view)
 	require.NoError(t, err)
 	require.Contains(t, string(data), "media_generate_video")
-	require.Contains(t, string(data), "参考素材")
-	require.NotContains(t, string(data), "invalid_image")
-	require.Nil(t, creativeTaskError(mediahub.SettleRequest{ResponseStatus: 202}).UpstreamStatusCode)
+	require.Contains(t, string(data), "invalid_image")
+	require.NotContains(t, string(data), "secret")
+	require.NotContains(t, string(data), "cdn.example")
+	require.Nil(t, h.creativeTaskError(context.Background(), mediahub.SettleRequest{ResponseStatus: 202}).UpstreamStatusCode)
+}
+
+func TestCreativeFailureMessage(t *testing.T) {
+	const reason = "非常抱歉，生成的图片可能违反了关于潜在欺诈或诈骗活动的防护限制。如果你认为此判断有误，请重试或修改提示语。"
+	media := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" || r.URL.Path != "/relay/tasks/mtask_2" || r.Header.Get(mediahub.HeaderSignature) == "" || r.Header.Get(mediahub.HeaderUserID) != "2" || r.Header.Get(mediahub.HeaderKeyID) != "4" {
+			t.Error("unexpected task or identity")
+		}
+		switch r.URL.Query().Get("response_format") {
+		case "state":
+			fmt.Fprint(w, `{"status":"failed","error_message":"upstream HTTP 400"}`)
+		case "error_context":
+			w.Header().Set("X-Media-Error-Status", "400")
+			fmt.Fprintf(w, `{"error":{"message":%q,"type":"invalid_request_error","code":"moderation","param":null},"token":"private"}`, reason)
+		default:
+			t.Error("unexpected format")
+		}
+	}))
+	defer media.Close()
+	db, m, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+	relay := &MediaHubRelayHandler{client: media.Client(), cfg: MediaHubConfig{MediadBaseURL: media.URL, RelaySecret: "test"}}
+	x := &Creative{db: db, hub: &MediaHubController{relay: relay, links: mediahub.NewResultLinkStore(db)}}
+	p := &service.MCPPrincipal{UserID: 2, GrantID: "grant-2"}
+	check := func(status, saved, want string) {
+		t.Helper()
+		m.ExpectQuery("SELECT operation_id").WithArgs(p.GrantID, 2, "mtask_2").WillReturnRows(sqlmock.NewRows([]string{"op", "task", "kind", "model", "spec", "status", "created", "hash", "schema", "key", "group", "alias", "error"}).AddRow("operation-02", "mtask_2", "image", "paint", "1K", status, time.Now(), "hash", "paint", 4, 4, "daily", saved))
+		if status == "processing" {
+			m.ExpectQuery("SELECT id,user_id,task_id").WithArgs(2, "mtask_2").WillReturnRows(sqlmock.NewRows([]string{"id"}))
+			m.ExpectExec("UPDATE creative_mcp_jobs SET task_id").WithArgs(p.GrantID, "operation-02", "mtask_2", "failed", want).WillReturnResult(sqlmock.NewResult(1, 1))
+		}
+		result, err := x.task(context.Background(), p, creation.Input{Task: "mtask_2"})
+		require.NoError(t, err)
+		job := result.(creativeJob)
+		require.Equal(t, "failed", job.Status)
+		require.Equal(t, want, job.Error)
+		require.Zero(t, job.Poll)
+		require.NoError(t, m.ExpectationsWereMet())
+	}
+	check("processing", "", reason)
+	check("failed", "", reason)
+	custom := "管理员指定的提示"
+	relay.oai = newBodyLimitPassthroughHandler(t, &model.ErrorPassthroughRule{Enabled: true, Keywords: []string{"诈骗"}, MatchMode: model.MatchModeAny, Platforms: []string{service.PlatformOpenAI}, CustomMessage: &custom})
+	check("failed", "", custom)
+	check("failed", reason, reason)
+	require.Equal(t, custom, relay.creativeTaskError(context.Background(), mediahub.SettleRequest{ResponseStatus: 400, ErrorMessage: reason}).ErrorMessage)
+	require.Equal(t, creativeFailureFallback, relay.creativeFailure(context.Background(), 4, 502, "dial internal service", ""))
 }

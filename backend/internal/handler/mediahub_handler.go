@@ -102,7 +102,7 @@ func (c *mediaHubSettleChain) Settle(req mediahub.SettleRequest) error {
 		// Only the signed terminal callback reports a failed generation. Polling
 		// the same task never inserts another error or depends on a live client.
 		if req.Status == "failed" && req.CreativeOperation != "" {
-			enqueueOpsErrorLog(c.h.oai.opsService, creativeTaskError(req))
+			enqueueOpsErrorLog(c.h.oai.opsService, c.h.creativeTaskError(ctx, req))
 		}
 	}
 	return nil

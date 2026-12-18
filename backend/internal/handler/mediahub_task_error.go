@@ -75,7 +75,7 @@ func (h *MediaHubRelayHandler) taskFailureContext(c *gin.Context, ctx context.Co
 			matchBody = []byte(fmt.Sprintf("upstream HTTP %d: %s", upstreamStatus, string(matchBody)))
 		}
 	}
-	if upstreamStatus > 0 || len(matchBody) > 0 {
+	if c != nil && (upstreamStatus > 0 || len(matchBody) > 0) {
 		if len(diagnosticBody) == 0 {
 			diagnosticBody = matchBody
 		}
@@ -111,7 +111,15 @@ func (h *MediaHubRelayHandler) writeTaskFailure(c *gin.Context, ctx context.Cont
 }
 
 func (h *MediaHubRelayHandler) applyTaskFailureRule(c *gin.Context, upstreamStatus int, matchBody []byte, status int, message string) (int, string, bool) {
-	original := mediaTaskErrorMessage(matchBody)
+	platform := service.PlatformOpenAI
+	if key, ok := middleware.GetAPIKeyFromContext(c); ok && key != nil && key.Group != nil && key.Group.Platform != "" {
+		platform = key.Group.Platform
+	}
+	return h.resolveTaskFailure(c, platform, upstreamStatus, mediaTaskErrorMessage(matchBody), status, message)
+}
+
+// MCP has no gateway response to mark. Both paths use the same rules for public messages.
+func (h *MediaHubRelayHandler) resolveTaskFailure(c *gin.Context, platform string, upstreamStatus int, original string, status int, message string) (int, string, bool) {
 	changed := false
 	switch upstreamStatus {
 	case 400, 413, 415, 422:
@@ -121,17 +129,15 @@ func (h *MediaHubRelayHandler) applyTaskFailureRule(c *gin.Context, upstreamStat
 			changed = true
 		}
 	}
-	platform := service.PlatformOpenAI
-	if key, ok := middleware.GetAPIKeyFromContext(c); ok && key != nil && key.Group != nil && key.Group.Platform != "" {
-		platform = key.Group.Platform
-	}
 	if h.oai != nil && h.oai.errorPassthroughService != nil {
 		matchStatus := upstreamStatus
 		if matchStatus == 0 {
 			matchStatus = status
 		} // No HTTP response: match the gateway failure without attributing its code to the provider.
 		if rule := h.oai.errorPassthroughService.MatchRule(platform, matchStatus, []byte(original)); rule != nil {
-			service.MarkUpstreamClientErrorHandled(c)
+			if c != nil {
+				service.MarkUpstreamClientErrorHandled(c)
+			}
 			if rule.PassthroughCode && upstreamStatus >= 400 && upstreamStatus <= 599 {
 				status = upstreamStatus
 			} else if rule.ResponseCode != nil && *rule.ResponseCode >= 400 && *rule.ResponseCode <= 599 {
@@ -140,7 +146,7 @@ func (h *MediaHubRelayHandler) applyTaskFailureRule(c *gin.Context, upstreamStat
 			if !rule.PassthroughBody && rule.CustomMessage != nil && strings.TrimSpace(*rule.CustomMessage) != "" {
 				message = *rule.CustomMessage
 			}
-			if rule.SkipMonitoring {
+			if c != nil && rule.SkipMonitoring {
 				c.Set(service.OpsSkipPassthroughKey, true)
 			}
 			return status, message, true

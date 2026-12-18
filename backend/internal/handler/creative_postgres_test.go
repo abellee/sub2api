@@ -51,6 +51,10 @@ func TestCreativePostgresConcurrency(t *testing.T) {
 	require.NoError(t, err)
 	_, err = db.Exec(string(mig))
 	require.NoError(t, err)
+	mig, err = os.ReadFile("../../migrations/298_creative_mcp_error_message.sql")
+	require.NoError(t, err)
+	_, err = db.Exec(string(mig))
+	require.NoError(t, err)
 	var retained int
 	require.NoError(t, db.QueryRow("SELECT count(*) FROM creative_mcp_jobs WHERE user_id=2").Scan(&retained))
 	require.Equal(t, 10, retained)
@@ -120,6 +124,16 @@ func TestCreativePostgresConcurrency(t *testing.T) {
 
 	_, err = db.Exec("INSERT INTO mcp_oauth_grants VALUES('grant-2b',2,'second')")
 	require.NoError(t, err)
+	failed := creativeJob{Operation: "failed-2", Task: "mtask_failed_2", Status: "failed", Error: "invalid_image: 图片比例无效"}
+	_, err = db.Exec(`INSERT INTO creative_mcp_jobs(grant_id,user_id,operation_id,fingerprint,kind,model,spec,config_version) VALUES('grant-2',2,$1,'hash','image','paint','1K',1)`, failed.Operation)
+	require.NoError(t, err)
+	x.persist(ctx, p, failed)
+	savedFailure, err := x.task(ctx, p, creation.Input{Task: failed.Task})
+	require.NoError(t, err)
+	require.Equal(t, failed.Error, savedFailure.(creativeJob).Error)
+	history, err := x.list(ctx, p, 10)
+	require.NoError(t, err)
+	require.Equal(t, failed.Error, history.(gin.H)["items"].([]creativeJob)[0].Error)
 	var seq atomic.Int32
 	race(func() error {
 		i := seq.Add(1)
@@ -135,6 +149,9 @@ func TestCreativePostgresConcurrency(t *testing.T) {
 	require.Len(t, items, 10)
 	require.Equal(t, "new-16", items[0]["model"])
 	require.Equal(t, "new-07", items[9]["model"])
+	receipt, err := x.lookup(ctx, p, creation.Input{Task: failed.Task})
+	require.NoError(t, err)
+	require.Empty(t, receipt.Error)
 	j, err = x.lookup(ctx, p, creation.Input{Task: "mtask_2"})
 	require.NoError(t, err)
 	require.Empty(t, j.Model)

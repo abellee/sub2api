@@ -8,6 +8,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/creation"
 	"github.com/Wei-Shaw/sub2api/internal/mediahub"
+	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
 )
@@ -78,19 +79,42 @@ func creativePublicFields(body []byte) gin.H {
 	return out
 }
 
-// Never return provider messages verbatim. They can contain private input URLs.
-func creativeFailure(message string) string {
-	m := strings.ToLower(message)
-	switch {
-	case strings.Contains(m, "content_policy") || strings.Contains(m, "moderation"):
-		return "内容未通过审核，请调整提示词或素材"
-	case strings.Contains(m, "invalid_image") || strings.Contains(m, "reference"):
-		return "参考素材无法使用，请检查格式、大小和有效期"
-	case strings.Contains(m, "invalid_value") || strings.Contains(m, "resolution"):
-		return "生成参数不符合模型要求，请检查规格和画幅"
-	case strings.Contains(m, "rate_limit") || strings.Contains(m, "busy"):
-		return "生成服务繁忙，请稍后再试"
-	default:
-		return "生成失败，请保留任务编号并查看任务日志"
+const creativeFailureFallback = "生成失败，请保留任务编号并查看任务日志"
+
+// The public state may only say "upstream HTTP 400". Fetch the signed error
+// context on failure, using the same task identity as the status request.
+func (h *MediaHubRelayHandler) creativeTaskMessage(ctx context.Context, in mediahub.ForwardInput, id string, state []byte) string {
+	status, body := h.taskFailureContext(nil, ctx, in, id, state)
+	message := mediaTaskErrorMessage(body)
+	if message == "" {
+		for _, field := range []string{"detail", "error_message", "error"} {
+			if v := gjson.GetBytes(body, field); v.Type == gjson.String && v.Str != "" {
+				message = v.Str
+				break
+			}
+		}
 	}
+	summary := gjson.GetBytes(state, "error_message").String()
+	if message == "" {
+		message = summary
+	}
+	return h.creativeFailure(ctx, in.KeyID, status, message, summary)
+}
+
+func (h *MediaHubRelayHandler) creativeFailure(ctx context.Context, keyID int64, status int, message, summary string) string {
+	platform := service.PlatformOpenAI
+	if h.oai != nil && h.oai.errorPassthroughService != nil && h.oai.apiKeyService != nil {
+		key, err := h.oai.apiKeyService.GetByID(ctx, keyID)
+		if err != nil || key == nil || key.Group == nil {
+			return creativeFailureFallback
+		}
+		platform = key.Group.Platform
+	}
+	// The callback can append private details of a failed reference conversion.
+	message, _, _ = strings.Cut(message, " (creative fallback: ")
+	if strings.TrimSpace(summary) == "" || strings.HasPrefix(summary, "upstream HTTP ") {
+		summary = creativeFailureFallback
+	}
+	_, public, _ := h.resolveTaskFailure(nil, platform, status, message, http.StatusBadGateway, summary)
+	return creativeSensitive.ReplaceAllString(public, "[redacted]")
 }

@@ -149,7 +149,7 @@ func (x *Creative) toolFailure(c *gin.Context, uid int64, trace *creativeTrace, 
 	c.JSON(status, gin.H{"error": msg})
 }
 
-func creativeTaskError(req mediahub.SettleRequest) *service.OpsInsertErrorLogInput {
+func (h *MediaHubRelayHandler) creativeTaskError(ctx context.Context, req mediahub.SettleRequest) *service.OpsInsertErrorLogInput {
 	tool := "media_generate_image"
 	if strings.Contains(req.InboundEndpoint, "/videos") {
 		tool = "media_generate_video"
@@ -159,7 +159,7 @@ func creativeTaskError(req mediahub.SettleRequest) *service.OpsInsertErrorLogInp
 	if status < 400 || status > 599 {
 		status = 502
 	}
-	entry := creativeOpsEntry(req.UserID, r.Safe(), status, creativeFailure(req.ErrorMessage))
+	entry := creativeOpsEntry(req.UserID, r.Safe(), status, h.creativeFailure(ctx, req.APIKeyID, status, req.ErrorMessage, ""))
 	entry.APIKeyID, entry.GroupID = &req.APIKeyID, &req.GroupID
 	entry.UpstreamEndpoint = req.UpstreamEndpoint
 	entry.ErrorPhase, entry.ErrorOwner, entry.ErrorType = "upstream", "provider", "upstream_error"

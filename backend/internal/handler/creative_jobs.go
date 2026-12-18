@@ -70,13 +70,13 @@ func repeatCreative(j creativeJob, hash string) (any, error) {
 	return j, nil
 }
 
-const jobSelect = `SELECT operation_id,coalesce(task_id,''),kind,model,spec,status,created_at,fingerprint,coalesce(schema_id,''),coalesce(key_id,0),coalesce(group_id,0),group_alias FROM `
+const jobSelect = `SELECT operation_id,coalesce(task_id,''),kind,model,spec,status,created_at,fingerprint,coalesce(schema_id,''),coalesce(key_id,0),coalesce(group_id,0),group_alias,error_message FROM `
 const jobWhere = ` WHERE grant_id=$1 AND user_id=$2 `
 const taskLookup = jobSelect + "creative_mcp_task_lookup" + jobWhere
 
 func scanJob(row interface{ Scan(...any) error }) (creativeJob, error) {
 	var j creativeJob
-	err := row.Scan(&j.Operation, &j.Task, &j.Kind, &j.Model, &j.Spec, &j.Status, &j.Created, &j.fingerprint, &j.schema, &j.key, &j.group, &j.Alias)
+	err := row.Scan(&j.Operation, &j.Task, &j.Kind, &j.Model, &j.Spec, &j.Status, &j.Created, &j.fingerprint, &j.schema, &j.key, &j.group, &j.Alias, &j.Error)
 	if j.Status == "acceptance_unknown" {
 		j.Poll = 30
 	}
@@ -129,7 +129,7 @@ func (x *Creative) billingKey(ctx context.Context, uid, gid int64) (*service.API
 	}
 	return key, nil
 }
-func (x *Creative) generate(ctx context.Context, p *service.MCPPrincipal, user *service.User, a creation.Input, rule creation.Rule, groups []*service.Group, cfg creation.Config, hash string) (any, error) {
+func (x *Creative) generate(ctx context.Context, p *service.MCPPrincipal, user *service.User, a creation.Input, rule creation.Rule, groups []*service.Group, cfg creation.Config, hash string) (result any, err error) {
 	// Filter each actual model before claiming an operation. Never silently drop
 	// a request feature on a backup route.
 	type route struct {
@@ -174,7 +174,12 @@ func (x *Creative) generate(ctx context.Context, p *service.MCPPrincipal, user *
 		return repeatCreative(prev, hash)
 	}
 	j.Status = "failed"
-	defer func() { x.persist(ctx, p, j) }()
+	defer func() {
+		if issue, ok := err.(creativeIssue); ok && j.Status == "failed" {
+			j.Error = string(issue)
+		}
+		x.persist(ctx, p, j)
+	}()
 	references := assets.referenceMetadata()
 	reason := creativeIssue("没有可用的媒体账号")
 	for i, r := range routes {
@@ -242,6 +247,11 @@ func (x *Creative) generate(ctx context.Context, p *service.MCPPrincipal, user *
 		}
 		if !attempt.sent || attempt.rejected {
 			j.Status = "failed"
+			if rec.Code >= 400 && gjson.ValidBytes(rec.Body.Bytes()) {
+				if msg := mediaTaskErrorMessage(rec.Body.Bytes()); msg != "" {
+					return nil, creativeIssue(creativeSensitive.ReplaceAllString(msg, "[redacted]"))
+				}
+			}
 			if rec.Code == 402 {
 				return nil, creativeIssue("余额不足")
 			}
@@ -268,11 +278,12 @@ func (x *Creative) generate(ctx context.Context, p *service.MCPPrincipal, user *
 func (x *Creative) persist(ctx context.Context, p *service.MCPPrincipal, j creativeJob) {
 	save, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	const update = ` SET task_id=coalesce(task_id,nullif($3,'')),status=$4 WHERE grant_id=$1 AND operation_id=$2 AND status NOT IN ('completed','failed','expired')`
-	updated, err := x.db.ExecContext(save, "UPDATE creative_mcp_jobs"+update, p.GrantID, j.Operation, j.Task, j.Status)
+	const update = ` SET task_id=coalesce(task_id,nullif($3,'')),status=$4`
+	const where = ` WHERE grant_id=$1 AND operation_id=$2 AND status NOT IN ('completed','failed','expired')`
+	updated, err := x.db.ExecContext(save, "UPDATE creative_mcp_jobs"+update+",error_message=$5"+where, p.GrantID, j.Operation, j.Task, j.Status, j.Error)
 	if err == nil {
 		if n, _ := updated.RowsAffected(); n == 0 {
-			_, err = x.db.ExecContext(save, "UPDATE creative_mcp_receipts"+update, p.GrantID, j.Operation, j.Task, j.Status)
+			_, err = x.db.ExecContext(save, "UPDATE creative_mcp_receipts"+update+where, p.GrantID, j.Operation, j.Task, j.Status)
 		}
 	}
 	if err != nil {
@@ -287,10 +298,12 @@ func (x *Creative) task(ctx context.Context, p *service.MCPPrincipal, a creation
 	if err != nil {
 		return nil, err
 	}
-	if j.Status == "failed" {
-		j.Error = "生成失败，请核对任务日志中的参数及素材"
+	if j.Status == "expired" || j.Status == "failed" && j.Error != "" {
+		return j, nil
 	}
-	if j.Status == "failed" || j.Status == "expired" {
+	// Older jobs and compact receipts have no saved message.
+	if j.Status == "failed" && (j.Task == "" || x.hub.relay == nil) {
+		j.Error = creativeFailureFallback
 		return j, nil
 	}
 	if x.hub.relay == nil {
@@ -298,6 +311,10 @@ func (x *Creative) task(ctx context.Context, p *service.MCPPrincipal, a creation
 	}
 	h := x.hub.relay
 	in := mediahub.ForwardInput{MediadBaseURL: h.cfg.MediadBaseURL, RelaySecret: h.cfg.RelaySecret, UserID: p.UserID, KeyID: j.key, GroupID: j.group, ClientQuery: "status", ResultFormat: "state"}
+	if j.Status == "failed" {
+		j.Error = h.creativeTaskMessage(ctx, in, j.Task, nil)
+		return j, nil
+	}
 	if j.Task == "" {
 		if j.Status == "submitting" && time.Since(j.Created) < time.Minute {
 			return j, nil
@@ -365,13 +382,12 @@ func (x *Creative) task(ctx context.Context, p *service.MCPPrincipal, a creation
 		case 200:
 			switch gjson.GetBytes(r.Body, "status").String() {
 			case "failed":
-				j.Error = creativeFailure(gjson.GetBytes(r.Body, "error_message").String())
+				j.Error = h.creativeTaskMessage(ctx, in, j.Task, r.Body)
 				j.Status = "failed"
 				j.Poll = 0
 			case "succeeded":
 				j.Status = "settling"
 			case "recovery_required", "interrupted":
-				j.Error = "任务受理状态待核实，请保留编号，不要重新提交"
 				j.Status = "acceptance_unknown"
 				j.Poll = 30
 			default:
@@ -386,6 +402,9 @@ func (x *Creative) task(ctx context.Context, p *service.MCPPrincipal, a creation
 			x.reportUnknown(ctx, p.UserID, j)
 		}
 		x.persist(ctx, p, j)
+	}
+	if j.Status == "acceptance_unknown" {
+		j.Error = "任务受理状态待核实，请保留编号，不要重新提交"
 	}
 	return j, nil
 }
