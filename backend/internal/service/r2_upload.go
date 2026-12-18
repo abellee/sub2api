@@ -1,0 +1,307 @@
+package service
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/url"
+	"path"
+	"strings"
+	"time"
+
+	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3/types"
+	"github.com/aws/smithy-go"
+	"github.com/google/uuid"
+)
+
+const r2PartSize int64 = 64 << 20
+
+var (
+	errR2Transfer = infraerrors.ServiceUnavailable("R2_TRANSFER", "R2 上传失败，请检查 S3 密钥和桶权限")
+	errR2Space    = infraerrors.Conflict("R2_SPACE", "可用空间不足或暂无完整的容量数据")
+	errR2Expired  = infraerrors.Conflict("R2_EXPIRED", "上传已失效或已结束")
+)
+
+type R2UploadRequest struct {
+	Account string `json:"account_id"`
+	Bucket  string `json:"bucket"`
+	Region  string `json:"jurisdiction"`
+	Name    string `json:"name"`
+	Size    int64  `json:"size"`
+}
+type R2Ticket struct {
+	ID       string   `json:"id"`
+	PartSize int64    `json:"part_size"`
+	URLs     []string `json:"urls"`
+}
+type r2Job struct {
+	id, owner, account, bucket, region, key, upload string
+	size                                            int64
+	expires                                         time.Time
+}
+
+func (s *R2BucketService) storage(ctx context.Context, j r2Job) (*s3.Client, string, error) {
+	c, err := s.credential(ctx, j.account)
+	if err != nil {
+		return nil, "", errR2Config
+	}
+	raw, err := s.encryptor.Decrypt(c.EncryptedAccess)
+	var access R2Access
+	if err != nil || json.Unmarshal([]byte(raw), &access) != nil {
+		return nil, "", errR2Config
+	}
+	endpoint := c.S3API
+	if j.region != "default" {
+		endpoint = strings.Replace(endpoint, ".r2.", "."+j.region+".r2.", 1)
+	}
+	client := s3.New(s3.Options{BaseEndpoint: &endpoint, UsePathStyle: true, Region: "auto", HTTPClient: s.client,
+		Credentials: credentials.NewStaticCredentialsProvider(access.AppKey, access.Secret, ""), RequestChecksumCalculation: aws.RequestChecksumCalculationWhenRequired})
+	return client, strings.ReplaceAll(c.Endpoint, "{bucket}", j.bucket), nil
+}
+
+// All buckets under an account draw from one allowance. Prefer the least used
+// bucket when accounts have the same remaining capacity.
+func chooseR2(snap R2Snapshot, req R2UploadRequest) (R2Bucket, int64) {
+	var chosen R2Bucket
+	var smallest int64 = R2Capacity + 1
+	free := R2Capacity
+	for _, b := range snap.Buckets {
+		if b.Usage == nil {
+			return R2Bucket{}, 0
+		}
+		used := int64(b.Usage.Payload+b.Usage.Metadata) + b.Reserved
+		free -= used
+		if req.Bucket != "" && (req.Bucket != b.Name || req.Region != b.Jurisdiction) {
+			continue
+		}
+		if used < smallest {
+			chosen = b
+			smallest = used
+		}
+	}
+	return chosen, free
+}
+
+func (s *R2BucketService) reserve(ctx context.Context, j *r2Job, req R2UploadRequest, removeAt *time.Time) error {
+	accounts, err := s.Accounts(ctx)
+	if err != nil {
+		return err
+	}
+	stale := time.Duration(s.Interval(ctx))*time.Minute + time.Minute
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	// The transaction only covers choosing a bucket and reserving space, never network I/O.
+	if _, err = tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(728153021)"); err != nil {
+		return err
+	}
+	var best int64
+	for _, a := range accounts {
+		if !a.Configured || (req.Account != "" && req.Account != a.AccountID) {
+			continue
+		}
+		snap, err := r2Snapshot(ctx, tx, a.AccountID)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if time.Since(snap.CheckedAt) > stale {
+			continue
+		}
+		b, free := chooseR2(snap, req)
+		if b.Name != "" && free >= j.size && free > best {
+			j.account, j.bucket, j.region, best = a.AccountID, b.Name, b.Jurisdiction, free
+		}
+	}
+	if j.account == "" {
+		return errR2Space
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO r2_uploads(id,owner_id,account_id,jurisdiction,bucket,object_key,bytes,expires_at,delete_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`, j.id, j.owner, j.account, j.region, j.bucket, j.key, j.size, j.expires, removeAt)
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *R2BucketService) BeginUpload(ctx context.Context, owner, id string, req R2UploadRequest, removeAt *time.Time) (*R2Ticket, error) {
+	if req.Size <= 0 || req.Size > R2Capacity {
+		return nil, errR2Space
+	}
+	j := r2Job{id: id, owner: owner, size: req.Size, expires: time.Now().Add(30 * time.Minute)}
+	if removeAt != nil {
+		j.key = "mcp/" + uuid.NewString()
+		j.expires = minTimeR2(*removeAt, time.Now().Add(5*time.Minute))
+	} else {
+		name := path.Base(strings.ReplaceAll(req.Name, string(rune(92)), "/"))
+		if name == "." || name == ".." || len(name) > 512 || req.Account == "" || req.Bucket == "" {
+			return nil, errR2Config
+		}
+		j.key = "uploads/" + uuid.NewString() + "/" + name
+	}
+	if err := s.reserve(ctx, &j, req, removeAt); err != nil {
+		return nil, err
+	}
+	ok := false
+	defer func() {
+		if !ok {
+			cleanup, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			_ = s.abort(cleanup, j)
+		}
+	}()
+	client, _, err := s.storage(ctx, j)
+	if err != nil {
+		return nil, err
+	}
+	init, err := client.CreateMultipartUpload(ctx, &s3.CreateMultipartUploadInput{Bucket: &j.bucket, Key: &j.key, ContentType: aws.String("application/octet-stream")})
+	if err != nil || init.UploadId == nil {
+		return nil, errR2Transfer
+	}
+	j.upload = *init.UploadId
+	if _, err = s.db.ExecContext(ctx, "UPDATE r2_uploads SET multipart_id=$2 WHERE id=$1", id, j.upload); err != nil {
+		return nil, err
+	}
+	ticket := &R2Ticket{ID: id, PartSize: r2PartSize}
+	presign := s3.NewPresignClient(client)
+	for left := j.size; left > 0; left -= r2PartSize {
+		signed, err := presign.PresignUploadPart(ctx, &s3.UploadPartInput{Bucket: &j.bucket, Key: &j.key, UploadId: &j.upload, PartNumber: aws.Int32(int32(len(ticket.URLs) + 1)), ContentLength: aws.Int64(min(left, r2PartSize))}, s3.WithPresignExpires(time.Until(j.expires)))
+		if err != nil || !strings.Contains(strings.ToLower(signed.URL), "content-length") || signed.SignedHeader.Get("Content-Length") == "0" {
+			return nil, errR2Transfer
+		}
+		ticket.URLs = append(ticket.URLs, signed.URL)
+	}
+	ok = true
+	return ticket, nil
+}
+func minTimeR2(a, b time.Time) time.Time {
+	if a.Before(b) {
+		return a
+	}
+	return b
+}
+
+const r2JobFields = "id,owner_id,account_id,bucket,jurisdiction,object_key,multipart_id,bytes,expires_at"
+
+func (j *r2Job) scan(row interface{ Scan(...any) error }) error {
+	return row.Scan(&j.id, &j.owner, &j.account, &j.bucket, &j.region, &j.key, &j.upload, &j.size, &j.expires)
+}
+func (s *R2BucketService) abort(ctx context.Context, j r2Job) error {
+	if j.upload != "" {
+		client, _, err := s.storage(ctx, j)
+		if err != nil {
+			return err
+		}
+		_, err = client.AbortMultipartUpload(ctx, &s3.AbortMultipartUploadInput{Bucket: &j.bucket, Key: &j.key, UploadId: &j.upload})
+		var api smithy.APIError
+		if err != nil && !(errors.As(err, &api) && api.ErrorCode() == "NoSuchUpload") {
+			return errR2Transfer
+		}
+	}
+	_, err := s.db.ExecContext(ctx, "DELETE FROM r2_uploads WHERE id=$1 AND finished_at IS NULL", j.id)
+	return err
+}
+
+// Completing the multipart upload invalidates every signed part URL at R2.
+func (s *R2BucketService) EndUpload(ctx context.Context, owner, id string, cancel bool) (string, error) {
+	var j r2Job
+	if j.scan(s.db.QueryRowContext(ctx, "SELECT "+r2JobFields+" FROM r2_uploads WHERE id=$1 AND owner_id=$2 AND finished_at IS NULL AND multipart_id<>'' AND expires_at>now()", id, owner)) != nil {
+		return "", errR2Expired
+	}
+	if cancel {
+		return "", s.abort(ctx, j)
+	}
+	client, endpoint, err := s.storage(ctx, j)
+	if err != nil {
+		return "", err
+	}
+	result, err := client.ListParts(ctx, &s3.ListPartsInput{Bucket: &j.bucket, Key: &j.key, UploadId: &j.upload})
+	if err != nil || len(result.Parts) != int((j.size+r2PartSize-1)/r2PartSize) {
+		return "", errR2Transfer
+	}
+	var parts []types.CompletedPart
+	for i, p := range result.Parts {
+		if aws.ToInt32(p.PartNumber) != int32(i+1) || aws.ToInt64(p.Size) != min(j.size-int64(i)*r2PartSize, r2PartSize) || p.ETag == nil {
+			return "", errR2Transfer
+		}
+		parts = append(parts, types.CompletedPart{PartNumber: p.PartNumber, ETag: p.ETag})
+	}
+	_, err = client.CompleteMultipartUpload(ctx, &s3.CompleteMultipartUploadInput{Bucket: &j.bucket, Key: &j.key, UploadId: &j.upload, MultipartUpload: &types.CompletedMultipartUpload{Parts: parts}})
+	if err != nil {
+		return "", errR2Transfer
+	}
+	final, stop := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer stop()
+	if _, err = s.db.ExecContext(final, "UPDATE r2_uploads SET finished_at=now(),multipart_id='' WHERE id=$1", j.id); err != nil {
+		return "", err
+	}
+	if strings.HasPrefix(owner, "mcp:") {
+		return "", nil
+	}
+	if endpoint != "" {
+		return endpoint + (&url.URL{Path: "/" + j.key}).EscapedPath(), nil
+	}
+	link, err := s3.NewPresignClient(client).PresignGetObject(ctx, &s3.GetObjectInput{Bucket: &j.bucket, Key: &j.key}, s3.WithPresignExpires(time.Hour))
+	if err != nil {
+		return "", errR2Transfer
+	}
+	return link.URL, nil
+}
+
+func (s *R2BucketService) Reference(ctx context.Context, grant, id string) ([]byte, error) {
+	var j r2Job
+	if err := j.scan(s.db.QueryRowContext(ctx, "SELECT "+r2JobFields+" FROM r2_uploads WHERE id=$1 AND owner_id=$2 AND finished_at IS NOT NULL AND delete_at>now()", id, "mcp:"+grant)); err != nil {
+		return nil, errR2Expired
+	}
+	client, _, err := s.storage(ctx, j)
+	if err != nil {
+		return nil, err
+	}
+	res, err := client.GetObject(ctx, &s3.GetObjectInput{Bucket: &j.bucket, Key: &j.key})
+	if err != nil {
+		return nil, errR2Transfer
+	}
+	defer res.Body.Close()
+	return io.ReadAll(io.LimitReader(res.Body, j.size+1))
+}
+
+func (s *R2BucketService) cleanUploads(ctx context.Context) {
+	rows, err := s.db.QueryContext(ctx, "SELECT "+r2JobFields+" FROM r2_uploads WHERE (finished_at IS NULL AND expires_at<=now()) OR (finished_at IS NOT NULL AND delete_at<=now()) LIMIT 100")
+	if err != nil {
+		return
+	}
+	var jobs []r2Job
+	for rows.Next() {
+		var j r2Job
+		if j.scan(rows) == nil {
+			jobs = append(jobs, j)
+		}
+	}
+	rows.Close()
+	for _, j := range jobs {
+		if j.upload != "" {
+			_ = s.abort(ctx, j)
+			continue
+		}
+		if strings.HasPrefix(j.owner, "mcp:") {
+			client, _, err := s.storage(ctx, j)
+			if err != nil {
+				continue
+			}
+			if _, err = client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: &j.bucket, Key: &j.key}); err != nil {
+				continue
+			}
+		}
+		_, _ = s.db.ExecContext(ctx, "DELETE FROM r2_uploads WHERE id=$1", j.id)
+	}
+	_, _ = s.db.ExecContext(ctx, "DELETE FROM r2_uploads WHERE delete_at IS NULL AND finished_at<now()-interval '24 hours'")
+}

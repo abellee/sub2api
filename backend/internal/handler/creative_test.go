@@ -312,7 +312,7 @@ func TestCreativeDisabledUploadGuidance(t *testing.T) {
 	defer db.Close()
 	x := Creative{db: db, hub: &MediaHubController{relay: &MediaHubRelayHandler{}}}
 	p := &service.MCPPrincipal{UserID: 2, GrantID: "grant-2", Scope: service.MCPScopeUser}
-	for _, tool := range []string{"media_prepare_upload", "media_upload_image"} {
+	for _, tool := range []string{"media_prepare_upload"} {
 		m.ExpectQuery("SELECT config,version FROM creative_mcp_config").WillReturnRows(sqlmock.NewRows([]string{"config", "version"}).AddRow(`{"enabled":true,"upload":{"enabled":false}}`, 1))
 		w := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(w)

@@ -19,6 +19,7 @@ import (
 )
 
 type Creative struct {
+	r2      *service.R2BucketService
 	db      *sql.DB
 	keys    *service.APIKeyService
 	hub     *MediaHubController
@@ -219,10 +220,7 @@ func (x *Creative) Call(c *gin.Context, p *service.MCPPrincipal) {
 		c.Status(204)
 		return
 	}
-	if tool == "media_upload_image" {
-		x.receiveImage(c, p)
-		return
-	}
+
 	var a creation.Input
 	dec := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20))
 	dec.DisallowUnknownFields()
@@ -281,7 +279,7 @@ func (x *Creative) execute(ctx context.Context, p *service.MCPPrincipal, tool st
 		return nil, creativeIssue("创作服务暂未开放")
 	}
 	if tool == "media_prepare_upload" {
-		return x.prepareUpload(ctx, p, cfg.Upload)
+		return x.prepareUpload(ctx, p, cfg.Upload, a.UploadChallenge)
 	}
 	user := p.Owner
 	if user == nil {

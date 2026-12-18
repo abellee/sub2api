@@ -14,6 +14,7 @@ import (
 )
 
 type R2Bucket struct {
+	Reserved     int64    `json:"reserved_bytes"`
 	Name         string   `json:"name"`
 	Location     string   `json:"location"`
 	Jurisdiction string   `json:"jurisdiction"`

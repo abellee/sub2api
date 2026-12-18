@@ -5,13 +5,15 @@ import zh from '@/i18n/locales/zh/admin/r2'
 import common from '@/i18n/locales/zh/common'
 import R2BucketsView from '../R2BucketsView.vue'
 
-const api = vi.hoisted(() => ({ accounts: vi.fn(), buckets: vi.fn(), save: vi.fn(), remove: vi.fn() }))
+const api = vi.hoisted(() => ({ accounts: vi.fn(), buckets: vi.fn(), save: vi.fn(), remove: vi.fn(), interval: vi.fn(), upload: vi.fn() }))
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<slot />' } }))
-vi.mock('@/api/admin/r2Buckets', () => ({ r2BucketsAPI: api }))
-const account = { name: 'Main', account_id: 'a'.repeat(32) }
+vi.mock('@/api/admin/r2Buckets', () => ({ r2BucketsAPI: api, uploadR2: api.upload }))
+const account = { name: 'Main', account_id: 'a'.repeat(32), configured: true, s3_api: 'https://' + 'a'.repeat(32) + '.r2.cloudflarestorage.com', endpoint: '' }
+const config = { accounts: [account], minutes: 5, capacity: 10_000_000_000 }
+const snapshot = (buckets: unknown[]) => ({ buckets, checked_at: '2026-12-17T09:00:00Z' })
 const bucket = {
-  name: 'photos', jurisdiction: 'default', location: 'apac', storage_class: 'Standard', creation_date: '2026-12-16T09:00:00Z',
-  usage: { payload_bytes: 1000, metadata_bytes: 24, objects: 123, uploads: 0, measured_at: '2026-12-17T09:00:00Z' }
+  name: 'photos', reserved_bytes: 0, jurisdiction: 'default', location: 'apac', storage_class: 'Standard', creation_date: '2026-12-16T09:00:00Z',
+  usage: { payload_bytes: 2_499_999_976, metadata_bytes: 24, objects: 123, uploads: 0, measured_at: '2026-12-17T09:00:00Z' }
 }
 async function render() {
   const i18n = createI18n({ legacy: false, locale: 'zh', messages: { zh: { ...common, admin: zh } } })
@@ -25,53 +27,77 @@ async function render() {
 
 beforeEach(() => {
   vi.resetAllMocks()
-  api.accounts.mockResolvedValue([account])
-  api.buckets.mockResolvedValue([bucket])
+  api.accounts.mockResolvedValue(config)
+  api.buckets.mockResolvedValue(snapshot([bucket]))
 })
 
 describe('R2 buckets', () => {
   it('verifies the account, shows the returned buckets immediately and opens details', async () => {
-    api.accounts.mockResolvedValue([])
-    api.save.mockResolvedValue([bucket, { ...bucket, name: 'video', usage: { ...bucket.usage, payload_bytes: 3048 } }])
+    api.accounts.mockResolvedValue({ ...config, accounts: [] })
+    api.save.mockResolvedValue(snapshot([bucket, { ...bucket, name: 'video', usage: { ...bucket.usage, payload_bytes: 7_499_999_976 } }]))
     const view = await render()
-    await view.get('header button').trigger('click')
+    await view.get('header .btn-primary').trigger('click')
     const inputs = view.findAll('input')
     await inputs[0].setValue(account.name)
     await inputs[1].setValue(account.account_id)
     await inputs[2].setValue('test-token')
+    await inputs[3].setValue('app')
+    await inputs[4].setValue('secret')
     await view.get('form').trigger('submit')
     await flushPromises()
-    expect(api.save).toHaveBeenCalledWith(account, 'test-token')
+    expect(api.save).toHaveBeenCalledWith({ ...account, configured: false }, { api_token: 'test-token', app_key: 'app', secret_app_key: 'secret' })
     expect(api.buckets).not.toHaveBeenCalled()
-    expect(view.text()).toContain('不限')
-    expect(view.text()).toContain('4 KB')
+    expect(view.text()).toContain('10 GB')
+    expect(view.text()).toContain('0 B')
     expect(view.text()).toContain('25%')
     expect(view.text()).toContain('75%')
     await view.get('section .grid button').trigger('click')
     const details = view.get('[role="dialog"]').text()
     expect(details).toContain('photos')
     expect(details).toContain('123')
-    expect(details).toContain('24 Bytes')
+    expect(details).toContain('24 B')
     expect(details).toContain('apac')
     expect(details).toContain('2026')
     view.unmount()
   })
 
   it('isolates failed accounts and does not misreport missing statistics as zero', async () => {
-    api.accounts.mockResolvedValue([account, { account_id: 'b'.repeat(32), name: 'Other' }])
-    api.buckets.mockRejectedValueOnce({ reason: 'R2_ANALYTICS' }).mockResolvedValueOnce([bucket, { ...bucket, name: 'new', usage: null }])
+    api.accounts.mockResolvedValue({ ...config, accounts: [account, { ...account, account_id: 'b'.repeat(32), name: 'Other' }] })
+    api.buckets.mockRejectedValueOnce({ reason: 'R2_ANALYTICS' }).mockResolvedValueOnce(snapshot([bucket, { ...bucket, name: 'new', usage: null }]))
     const view = await render()
     expect(view.get('[role="alert"]').text()).toContain('分析读取权限')
     expect(view.text()).toContain('暂无数据')
-    expect(view.text()).toContain('1 KB')
+    expect(view.text()).toContain('2.5 GB')
     expect(view.text()).not.toContain('100%')
     expect(view.text()).not.toContain('0 Bytes')
     view.unmount()
   })
 
+  it('saves the interval and uploads directly from the selected bucket', async () => {
+    const view = await render()
+    await view.get('header .btn-secondary').trigger('click')
+    await view.get('input[type="number"]').setValue(12)
+    await view.get('form').trigger('submit')
+    await flushPromises()
+    expect(api.interval).toHaveBeenCalledWith(12)
+    await view.get('section .grid button').trigger('click')
+    await view.findAll('[role="dialog"] button').find(b => b.text() === '上传')!.trigger('click')
+    const input = view.get('input[type="file"]')
+    const file = new File(['data'], 'test.txt')
+    Object.defineProperty(input.element, 'files', { value: [file] })
+    await input.trigger('change')
+    api.upload.mockImplementation(async (_a, _b, _f, progress) => { progress(100); return 'https://example.test/file' })
+    await view.get('[role="dialog"] .btn-primary').trigger('click')
+    await flushPromises()
+    expect(api.upload.mock.calls[0][1].name).toBe('photos')
+    expect(view.text()).toContain('100%')
+    expect(view.get('a').attributes('href')).toBe('https://example.test/file')
+    view.unmount()
+  })
+
   it('clears the token after save and removes only the selected connection after confirmation', async () => {
     const view = await render()
-    api.save.mockResolvedValue([bucket])
+    api.save.mockResolvedValue(snapshot([bucket]))
     await view.findAll('section button')[1].trigger('click')
     await view.get('input[type="password"]').setValue('updated')
     await view.get('form').trigger('submit')

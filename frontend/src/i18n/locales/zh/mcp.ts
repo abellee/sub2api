@@ -79,7 +79,7 @@ export default {
   secondsValue: '{n} 秒',
   imageCountValue: '{n} 张',
   autoUpload: '自动上传参考图',
-  uploadHint: '仅在创作需要时上传用户指定的 PNG、JPEG 或 WebP。沿用媒体服务的临时存储，客户端显示上传进度。关闭后仍可引用本次授权下的已有作品。',
+  uploadHint: '客户端直传指定的 PNG、JPEG 或 WebP 到剩余空间充足的 R2 桶。先在 R2桶中配置 S3 密钥。关闭后仍可引用已有作品。',
   uploadSize: '单图上限（1–10 MiB）',
   uploadMinutes: '可引用时长（1–30 分钟）',
   uploadLimits: '请填写整数，单图 1–10 MiB，有效期 1–30 分钟。',

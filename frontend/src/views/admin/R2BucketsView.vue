@@ -6,9 +6,12 @@
           <h1 class="text-2xl font-semibold text-gray-900 dark:text-white">{{ t('admin.r2.title') }}</h1>
           <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ t('admin.r2.description') }}</p>
         </div>
+        <div class="flex flex-wrap gap-2">
+        <button class="btn btn-secondary" :disabled="loading || loadFailed" data-test="interval" @click="draftMinutes = minutes; dialog = 'interval'"><Icon name="cog" size="sm" />{{ t('admin.r2.interval', { minutes }) }}</button>
         <button class="btn btn-primary" :disabled="loading || loadFailed" @click="openForm()">
           <Icon name="plus" size="sm" />{{ t('admin.r2.add') }}
         </button>
+        </div>
       </header>
 
       <div v-if="loading" class="card p-8 text-center">{{ t('common.loading') }}</div>
@@ -29,7 +32,7 @@
             <p v-if="account.name" class="break-all font-mono text-xs text-gray-500">{{ account.account_id }}</p>
           </div>
           <div class="flex items-center gap-2">
-            <button class="btn btn-secondary btn-sm" :disabled="account.loading" @click="refresh(account)">
+            <button class="btn btn-secondary btn-sm" :disabled="account.loading" @click="refresh(account, true)">
               <Icon name="refresh" size="sm" :class="{ 'animate-spin': account.loading }" />{{ t('common.refresh') }}
             </button>
             <button class="btn btn-secondary btn-sm" :disabled="account.loading" @click="openForm(account)">{{ t('admin.r2.edit') }}</button>
@@ -41,8 +44,10 @@
         <template v-else>
           <div class="flex flex-wrap items-center gap-x-8 gap-y-2 border-t border-gray-100 pt-4 text-sm text-gray-500 dark:border-dark-700 dark:text-gray-400">
             <span class="badge badge-primary">{{ t('admin.r2.count', { count: account.buckets.length }) }}</span>
-            <span>{{ t('admin.r2.total') }} <b class="ml-1 text-gray-900 dark:text-white">{{ t('admin.r2.unlimited') }}</b></span>
+            <span>{{ t('admin.r2.total') }} <b class="ml-1 text-gray-900 dark:text-white">{{ bytes(capacity) }}</b></span>
             <span>{{ t('admin.r2.used') }} <b class="ml-1 text-lg tabular-nums text-gray-900 dark:text-white">{{ bytes(account.total) }}</b></span>
+            <span>{{ t('admin.r2.free') }} <b class="ml-1 text-emerald-600">{{ bytes(account.free) }}</b></span>
+            <span class="text-xs">{{ t('admin.r2.checked') }} {{ formatDateTime(account.checked, undefined, locale) }}</span>
           </div>
           <p v-if="!account.buckets.length" class="text-sm text-gray-500">{{ t('admin.r2.noBuckets') }}</p>
           <template v-else>
@@ -50,11 +55,11 @@
             <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
               <button v-for="item in account.buckets" :key="item.bucket.jurisdiction + '/' + item.bucket.name"
                 class="flex items-center gap-4 rounded-xl border border-gray-200 p-4 text-left transition-colors hover:border-primary-400 hover:bg-primary-50/50 focus-visible:ring-2 focus-visible:ring-primary-500 dark:border-dark-700 dark:hover:border-primary-500 dark:hover:bg-primary-500/5"
-                @click="detail = { account, ...item }">
+                @click="tab = 'details'; detail = { account, ...item }">
                 <span class="relative grid h-20 w-20 shrink-0 place-items-center">
                   <svg viewBox="0 0 80 80" class="absolute inset-0 -rotate-90" aria-hidden="true" fill="none" stroke-width="7">
                     <circle cx="40" cy="40" r="35" class="stroke-gray-100 dark:stroke-dark-700" />
-                    <circle v-if="item.share" cx="40" cy="40" r="35" class="stroke-primary-500" pathLength="100" :stroke-dasharray="item.share + ' 100'" />
+                    <circle v-if="item.share" cx="40" cy="40" r="35" class="stroke-primary-500" pathLength="100" :stroke-dasharray="Math.min(item.share, 100) + ' 100'" />
                   </svg>
                   <span class="text-sm font-semibold tabular-nums">{{ percentage(item.share) }}</span>
                 </span>
@@ -74,16 +79,25 @@
     <BaseDialog :show="dialog !== null" :title="t('admin.r2.' + (dialog || 'add'))" :show-close-button="!busy" :close-on-escape="!busy" @close="close">
       <form id="r2-account" class="space-y-4 text-sm" @submit.prevent="submit">
         <p v-if="dialog === 'remove'" class="break-words">{{ t('admin.r2.confirmRemove', { name: draft.name || draft.account_id }) }}</p>
+        <label v-else-if="dialog === 'interval'" class="block">{{ t('admin.r2.minutes') }}<input v-model.number="draftMinutes" type="number" required min="1" max="1440" class="input mt-1" /></label>
         <fieldset v-else :disabled="busy" class="space-y-4">
           <label class="block">{{ t('admin.r2.name') }}
             <input v-model.trim="draft.name" class="input mt-1 w-full" maxlength="80" />
           </label>
           <label class="block">Account ID
-            <input v-model.trim="draft.account_id" class="input mt-1 w-full font-mono" :placeholder="t('admin.r2.idHint')" required pattern="[a-fA-F0-9]{32}" :readonly="dialog === 'edit'" />
+            <input v-model.trim="draft.account_id" @input="fillEndpoint" class="input mt-1 w-full font-mono" :placeholder="t('admin.r2.idHint')" required pattern="[a-fA-F0-9]{32}" :readonly="dialog === 'edit'" />
           </label>
           <label class="block">API Token
-            <input v-model.trim="token" class="input mt-1 w-full" type="password" required maxlength="2048" autocomplete="new-password" />
+            <input v-model.trim="keys.api_token" class="input mt-1 w-full" type="password" :required="dialog === 'add'" maxlength="2048" autocomplete="new-password" />
           </label>
+          <div class="grid gap-4 sm:grid-cols-2">
+            <label>App Key<input v-model.trim="keys.app_key" type="password" autocomplete="new-password" class="input mt-1 w-full" :required="!draft.configured || !!keys.secret_app_key" /></label>
+            <label>Secret App Key<input v-model.trim="keys.secret_app_key" type="password" autocomplete="new-password" class="input mt-1 w-full" :required="!draft.configured || !!keys.app_key" /></label>
+          </div>
+          <p v-if="dialog === 'edit'" class="text-xs text-gray-500">{{ t('admin.r2.keep') }}</p>
+          <label class="block">S3 API<input v-model.trim="draft.s3_api" type="url" required class="input mt-1 w-full" placeholder="https://…r2.cloudflarestorage.com" /></label>
+          <label class="block">Endpoints<input v-model.trim="draft.endpoint" type="url" class="input mt-1 w-full" placeholder="https://cdn.example.com" /></label>
+          <p class="text-xs text-gray-500">{{ t('admin.r2.endpointHint', { bucket: '{bucket}' }) }}</p>
           <p class="leading-relaxed text-gray-500 dark:text-gray-400">{{ t('admin.r2.permissions') }}</p>
         </fieldset>
         <p v-if="formError" role="alert" class="text-red-500">{{ formError }}</p>
@@ -91,14 +105,18 @@
       <template #footer>
         <button class="btn btn-secondary" :disabled="busy" @click="close">{{ t('common.cancel') }}</button>
         <button class="btn" :class="dialog === 'remove' ? 'btn-danger' : 'btn-primary'" form="r2-account" type="submit" :disabled="busy">
-          {{ t(dialog === 'remove' ? 'common.remove' : busy ? 'admin.r2.verifying' : 'admin.r2.verify') }}
+          {{ t(dialog === 'remove' ? 'common.remove' : dialog === 'interval' ? 'common.save' : busy ? 'admin.r2.verifying' : 'admin.r2.verify') }}
         </button>
       </template>
     </BaseDialog>
 
-    <BaseDialog :show="!!detail" :title="detail?.bucket.name || ''" @close="detail = null">
+    <BaseDialog :show="!!detail" :title="detail?.bucket.name || ''" :show-close-button="!uploading" :close-on-escape="!uploading" @close="detail = null">
       <template #title><span class="break-all">{{ detail?.bucket.name }}</span></template>
-      <dl v-if="detail" class="grid grid-cols-2 gap-5 text-sm">
+      <div class="mb-5 flex gap-4 border-b dark:border-dark-700">
+        <button v-for="key in tabs" :key="key" class="border-b-2 px-2 pb-3 text-sm font-medium" :disabled="uploading" :class="key === tab ? 'border-primary-500 text-primary-600' : 'border-transparent text-gray-500'" @click="tab = key">{{ t('admin.r2.' + key) }}</button>
+      </div>
+      <R2Upload v-if="detail" v-show="tab === 'upload'" :account="detail.account" :bucket="detail.bucket" :free="detail.account.free" @active="uploading = $event" @done="uploaded" />
+      <dl v-if="detail && tab === 'details'" class="grid grid-cols-2 gap-5 text-sm">
         <div class="col-span-2"><dt>Account ID</dt><dd class="break-all font-mono">{{ detail.account.account_id }}</dd></div>
         <div v-for="[key, value] in fields" :key="key"><dt>{{ t('admin.r2.' + key) }}</dt><dd>{{ value || '—' }}</dd></div>
       </dl>
@@ -107,43 +125,61 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { r2BucketsAPI, type R2Account, type R2Bucket } from '@/api/admin/r2Buckets'
+import { r2BucketsAPI, type R2Account, type R2Snapshot } from '@/api/admin/r2Buckets'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
-import { formatBytes, formatDateTime } from '@/utils/format'
+import R2Upload from './R2Upload.vue'
+import { formatDateTime } from '@/utils/format'
 
 const { t, locale, te } = useI18n()
 const loading = ref(true)
 const loadFailed = ref(false)
-const dialog = ref<'add' | 'edit' | 'remove' | null>(null)
-const draft = ref<R2Account>({ name: '', account_id: '' })
-const token = ref('')
+const capacity = ref(10_000_000_000)
+const minutes = ref(5)
+const draftMinutes = ref(5)
+const tabs = ['details', 'upload'] as const
+const tab = ref<typeof tabs[number]>('details')
+const uploading = ref(false)
+const dialog = ref<'interval' | 'add' | 'edit' | 'remove' | null>(null)
+const blank = () => ({ name: '', account_id: '', endpoint: '', s3_api: '', configured: false })
+const draft = ref<R2Account>(blank())
+const emptyKeys = () => ({ api_token: '', app_key: '', secret_app_key: '' })
+const keys = ref(emptyKeys())
+function fillEndpoint(event: Event) {
+  const id = (event.target as HTMLInputElement).value.trim().toLowerCase()
+  draft.value.s3_api = id.length === 32 ? 'https://' + id + '.r2.cloudflarestorage.com' : ''
+}
 const busy = ref(false)
 const formError = ref('')
 
-function summarize(buckets: R2Bucket[]) {
+function summarize({ buckets, checked_at }: R2Snapshot) {
   const items = buckets.map(bucket => ({ bucket, used: bucket.usage ? bucket.usage.payload_bytes + bucket.usage.metadata_bytes : null }))
   const total = items.some(item => item.used === null) ? null : items.reduce((sum, item) => sum + (item.used ?? 0), 0)
   return {
-    total,
-    buckets: items.map(item => ({ ...item, share: total === null ? null : total ? (item.used ?? 0) / total * 100 : 0 }))
+    total, checked: checked_at,
+    free: total === null ? null : Math.max(0, capacity.value - total - buckets.reduce((sum, b) => sum + b.reserved_bytes, 0)),
+    buckets: items.map(item => ({ ...item, share: item.used === null ? null : item.used / capacity.value * 100 }))
   }
 }
 
 type Panel = R2Account & ReturnType<typeof summarize> & { loading: boolean; error: string }
 const accounts = ref<Panel[]>([])
-const detail = ref<({ account: R2Account } & Panel['buckets'][number]) | null>(null)
-const bytes = (value: number | null) => value === null ? t('admin.r2.noData') : formatBytes(value)
+const detail = ref<({ account: Panel } & Panel['buckets'][number]) | null>(null)
+function bytes(value: number | null) {
+  if (value === null) return t('admin.r2.noData')
+  const unit = value ? Math.min(4, Math.floor(Math.log10(value) / 3)) : 0
+  return Number((value / 1000 ** unit).toFixed(2)) + ' ' + ['B', 'KB', 'MB', 'GB', 'TB'][unit]
+}
 const percentage = (value: number | null) => value === null ? '—' : value > 0 && value < 0.1 ? '<0.1%' : Number(value.toFixed(1)) + '%'
 const fields = computed<[string, string | null | undefined][]>(() => {
   if (!detail.value) return []
   const { bucket, used } = detail.value
   const u = bucket.usage
   return [
-    ['total', t('admin.r2.unlimited')], ['used', bytes(used)],
+    ['total', bytes(capacity.value)], ['free', bytes(detail.value.account.free)], ['used', bytes(used)],
     ['payload', u && bytes(u.payload_bytes)], ['metadata', u && bytes(u.metadata_bytes)],
     ['objects', u?.objects.toLocaleString(locale.value)], ['uploads', u?.uploads.toLocaleString(locale.value)],
     ['region', bucket.location], ['jurisdiction', bucket.jurisdiction], ['storage', bucket.storage_class],
@@ -160,8 +196,12 @@ async function load() {
   loading.value = true
   loadFailed.value = false
   try {
-    accounts.value = (await r2BucketsAPI.accounts()).map(a => ({ ...a, ...summarize([]), loading: true, error: '' }))
-    accounts.value.forEach(refresh)
+    const result = await r2BucketsAPI.accounts()
+    capacity.value = result.capacity
+    minutes.value = result.minutes
+    accounts.value = result.accounts.map(a => ({ ...a, ...summarize({ buckets: [], checked_at: '' }), loading: true, error: '' }))
+    accounts.value.forEach(a => refresh(a))
+    schedule()
   } catch {
     loadFailed.value = true
   } finally {
@@ -169,11 +209,24 @@ async function load() {
   }
 }
 
-async function refresh(account: Panel) {
+let timer: ReturnType<typeof setInterval>
+function schedule() {
+  clearInterval(timer)
+  timer = setInterval(() => accounts.value.forEach(a => { if (!a.loading) void refresh(a) }), minutes.value * 60_000)
+}
+onBeforeUnmount(() => clearInterval(timer))
+async function uploaded() {
+  if (!detail.value) return
+  const { account, bucket } = detail.value
+  await refresh(account)
+  const updated = account.buckets.find(b => b.bucket.name === bucket.name && b.bucket.jurisdiction === bucket.jurisdiction)
+  if (detail.value?.bucket === bucket && updated) Object.assign(detail.value, updated)
+}
+async function refresh(account: Panel, force = false) {
   account.loading = true
   account.error = ''
   try {
-    Object.assign(account, summarize(await r2BucketsAPI.buckets(account.account_id)))
+    Object.assign(account, summarize(await r2BucketsAPI.buckets(account.account_id, force)))
   } catch (error) {
     account.error = message(error)
   } finally {
@@ -182,18 +235,18 @@ async function refresh(account: Panel) {
 }
 
 function openForm(account?: R2Account) {
-  draft.value = { account_id: account?.account_id ?? '', name: account?.name ?? '' }
+  draft.value = account ? { name: account.name, account_id: account.account_id, endpoint: account.endpoint, s3_api: account.s3_api || 'https://' + account.account_id + '.r2.cloudflarestorage.com', configured: account.configured } : blank()
   dialog.value = account ? 'edit' : 'add'
 }
 
 function openRemove(account: R2Account) {
-  draft.value = { account_id: account.account_id, name: account.name }
+  draft.value = { ...blank(), account_id: account.account_id, name: account.name }
   dialog.value = 'remove'
 }
 
 function close() {
   dialog.value = null
-  token.value = ''
+  keys.value = emptyKeys()
   formError.value = ''
 }
 
@@ -207,12 +260,16 @@ async function submit() {
   busy.value = true
   formError.value = ''
   try {
-    if (dialog.value === 'remove') {
+    if (dialog.value === 'interval') {
+      await r2BucketsAPI.interval(draftMinutes.value)
+      minutes.value = draftMinutes.value
+      schedule()
+    } else if (dialog.value === 'remove') {
       await r2BucketsAPI.remove(account.account_id)
       accounts.value.splice(index, 1)
     } else {
-      const result = await r2BucketsAPI.save(account, token.value)
-      const panel = { ...account, ...summarize(result), loading: false, error: '' }
+      const result = await r2BucketsAPI.save(account, keys.value)
+      const panel = { ...account, configured: true, ...summarize(result), loading: false, error: '' }
       if (index >= 0) accounts.value[index] = panel
       else accounts.value.unshift(panel)
     }

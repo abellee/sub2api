@@ -79,7 +79,7 @@ export default {
   secondsValue: '{n} s',
   imageCountValue: '{n} image | {n} images',
   autoUpload: 'Automatically upload reference images',
-  uploadHint: 'Only transfer user-selected PNG, JPEG or WebP files when needed. The media service stores images temporarily and the client shows progress. Existing outputs remain available when disabled.',
+  uploadHint: 'The local client sends selected PNG, JPEG or WebP files directly to an R2 bucket with space. Configure S3 keys under R2 Buckets first. Existing outputs remain available when disabled.',
   uploadSize: 'Per image (1–10 MiB)',
   uploadMinutes: 'Reference lifetime (1–30 minutes)',
   uploadLimits: 'Use whole numbers from 1–10 MiB and 1–30 minutes.',

@@ -71,6 +71,9 @@ func InitMediaHub(h *Handlers) error {
 	h.MediaHub, err = NewMediaHubController(path, DefaultMediaHubSettings(), h.OpenAIGateway, h.MediaLinks)
 	if err == nil && h.CreativeDB != nil && h.MCPOAuth != nil && h.APIKey != nil {
 		x := &Creative{db: h.CreativeDB, hub: h.MediaHub, oauth: h.MCPOAuth, keys: h.APIKey.apiKeyService}
+		if h.Admin != nil && h.Admin.R2Buckets != nil {
+			x.r2 = h.Admin.R2Buckets.Service
+		}
 		h.MediaHub.creative = x
 		h.MCPOAuth.creative = x
 	}

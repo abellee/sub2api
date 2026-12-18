@@ -3,8 +3,6 @@ package handler
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
-	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -21,53 +19,12 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/mediahub"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
+
 	_ "golang.org/x/image/webp"
 )
 
 const creativeImageLimit = 10 << 20
 const creativeUploadDisabled = "自动上传未开启，暂时无法上传你的图片或文件。请先自行上传到无需登录即可下载的位置。上传完成后，把 HTTPS 链接粘贴到浏览器地址栏，确认能直接打开图片或下载文件，再把链接发给我。"
-
-// The upload token is sent in a header only. The public asset ID and the
-// database row cannot be used to derive the write capability.
-func uploadAssetID(token string) string {
-	sum := sha256.Sum256([]byte(token))
-	return "up-" + uuid.UUID(sum[:16]).String()
-}
-
-func (x *Creative) reserveImage(ctx context.Context, grant, id string, minutes int) (time.Time, error) {
-	var expires time.Time
-	err := x.db.QueryRowContext(ctx, `WITH expired AS (DELETE FROM creative_mcp_uploads WHERE expires_at<=now())
-		INSERT INTO creative_mcp_uploads(id,grant_id,expires_at) VALUES($1,$2,now()+$3*interval '1 minute') RETURNING expires_at`, id, grant, minutes).Scan(&expires)
-	return expires, err
-}
-
-func (x *Creative) prepareUpload(ctx context.Context, p *service.MCPPrincipal, cfg creation.UploadConfig) (any, error) {
-	if !cfg.Enabled {
-		return nil, creativeIssue(creativeUploadDisabled)
-	}
-	base, err := x.oauth.oauthBaseURL()
-	if err != nil {
-		return nil, err
-	}
-	token := rand.Text()
-	id := uploadAssetID(token)
-	expires, err := x.reserveImage(ctx, p.GrantID, id, cfg.Minutes)
-	if err != nil {
-		return nil, err
-	}
-	return gin.H{
-		"asset_id": id, "expires_at": expires, "max_bytes": cfg.MaxMiB << 20,
-		"upload_url": base + "/reference", "upload_token": token, "method": "PUT",
-		"instructions": "Tell the user you are uploading the selected image. Automatically PUT only that file as raw bytes with X-Upload-Token set to upload_token, no redirects. Show live byte progress (curl --progress-bar --fail-with-body --upload-file FILE --output a temporary response file). Never display the token. Report completion and use asset_id only after HTTP 200. On error, stop and relay any upload guidance from the response.",
-	}, nil
-}
-
-// Local clients can stream a user-selected image without putting the file
-// contents into the conversation or giving the shell an OAuth access token.
-func (x *Creative) UploadReference(c *gin.Context) {
-	x.receiveImage(c, nil)
-}
 
 func (x *Creative) assetRequest(ctx context.Context, method, path string, body []byte, uid, key int64) ([]byte, error) {
 	h := x.hub.relay
@@ -106,65 +63,6 @@ func creativeImageType(data []byte) string {
 	}
 	return ""
 }
-func (x *Creative) receiveImage(c *gin.Context, principal *service.MCPPrincipal) {
-	ctx, cancel := context.WithTimeout(c.Request.Context(), 40*time.Second)
-	defer cancel()
-	c.Header("Cache-Control", "no-store")
-	var id string
-	var uid int64
-	var expires time.Time
-	if principal == nil {
-		token := c.GetHeader("X-Upload-Token")
-		if token == "" {
-			c.AbortWithStatus(401)
-			return
-		}
-		id = uploadAssetID(token)
-		var grant string
-		resource, err := x.Resource(ctx)
-		if err != nil || x.db.QueryRowContext(ctx, `SELECT grant_id,expires_at FROM creative_mcp_uploads WHERE id=$1 AND expires_at>now()`, id).Scan(&grant, &expires) != nil {
-			c.AbortWithStatus(403)
-			return
-		}
-		user, err := x.oauth.Service().CreativeUploadOwner(ctx, grant, resource)
-		if err != nil {
-			c.AbortWithStatus(403)
-			return
-		}
-		uid = user.ID
-	} else {
-		uid = principal.UserID
-		id = "up-" + uuid.NewString()
-	}
-	cfg, err := x.config(ctx)
-	if err != nil || !cfg.Enabled || x.hub.relay == nil {
-		c.JSON(403, gin.H{"error": "创作服务暂不可用"})
-		return
-	}
-	if !cfg.Upload.Enabled {
-		c.JSON(403, gin.H{"error": creativeUploadDisabled})
-		return
-	}
-	data, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, int64(cfg.Upload.MaxMiB)<<20))
-	if err != nil || creativeImageType(data) == "" {
-		c.JSON(400, gin.H{"error": fmt.Sprintf("请使用不超过 %d MiB、4000 万像素的 PNG、JPEG 或 WebP", cfg.Upload.MaxMiB)})
-		return
-	}
-	if principal != nil {
-		expires, err = x.reserveImage(ctx, principal.GrantID, id, cfg.Upload.Minutes)
-		if err != nil {
-			c.JSON(503, gin.H{"error": "无法保存参考图"})
-			return
-		}
-	}
-	ctx, stop := context.WithDeadline(ctx, expires)
-	defer stop()
-	if _, err = x.assetRequest(ctx, "PUT", "/creative-assets/"+id, data, uid, 0); err != nil {
-		c.JSON(409, gin.H{"error": "素材保存失败或已上传，请勿继续生成"})
-		return
-	}
-	c.JSON(200, gin.H{"asset_id": id, "expires_at": expires, "progress": 100, "message": "参考图上传完成"})
-}
 
 type creativeRef struct{ mime, data string }
 
@@ -178,6 +76,13 @@ func (x *Creative) referenceBytes(ctx context.Context, p *service.MCPPrincipal, 
 	}
 	var path string
 	var key int64
+	if strings.HasPrefix(id, "r2-") && x.r2 != nil {
+		data, err := x.r2.Reference(ctx, p.GrantID, id)
+		if err != nil {
+			return nil, creativeIssue("临时素材不存在或已过期")
+		}
+		return data, nil
+	}
 	if strings.HasPrefix(id, "up-") {
 		var stored string
 		if x.db.QueryRowContext(ctx, `SELECT id FROM creative_mcp_uploads WHERE id=$1 AND grant_id=$2 AND expires_at>now()`, id, p.GrantID).Scan(&stored) != nil {

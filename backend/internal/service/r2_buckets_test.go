@@ -5,6 +5,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"github.com/DATA-DOG/go-sqlmock"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +15,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+type r2TestTransport func(*http.Request) (*http.Response, error)
+
+func (f r2TestTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 type r2TestRepo struct{ *mockSettingRepo }
 
@@ -29,7 +34,18 @@ func TestR2Buckets(t *testing.T) {
 	ctx := context.Background()
 	a := R2Account{AccountID: "0123456789abcdef0123456789abcdef", Name: "media"}
 	repo := r2TestRepo{newMockSettingRepo()}
-	svc := NewR2BucketService(repo, reversibleEncryptor{}, &config.Config{})
+	db, m, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+	svc := NewR2BucketService(repo, reversibleEncryptor{}, &config.Config{}, db)
+	a.S3API = "https://" + a.AccountID + ".r2.cloudflarestorage.com"
+	a.Configured = true
+	access := R2Access{AppKey: "upload-user", Secret: "upload-secret"}
+	for range 2 {
+		m.ExpectExec("INSERT INTO r2_snapshots").WillReturnResult(sqlmock.NewResult(0, 1))
+	}
+	m.ExpectQuery("SELECT EXISTS").WillReturnRows(sqlmock.NewRows([]string{"busy"}).AddRow(false))
+	m.ExpectExec("DELETE FROM r2_snapshots").WillReturnResult(sqlmock.NewResult(0, 1))
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token := r.Header.Get("Authorization")
 		if token == "Bearer invalid" {
@@ -74,11 +90,17 @@ func TestR2Buckets(t *testing.T) {
 	}))
 	defer server.Close()
 	svc.apiURL = server.URL
-	_, err := svc.Save(ctx, a, "valid")
+	svc.client.Transport = r2TestTransport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host != server.Listener.Addr().String() {
+			return &http.Response{StatusCode: 403, Body: http.NoBody, Header: http.Header{}}, nil
+		}
+		return http.DefaultTransport.RoundTrip(r)
+	})
+	_, err = svc.Save(ctx, a, "valid", access)
 	require.Error(t, err)
 	require.Empty(t, repo.data)
 	svc.fixedKey = true
-	buckets, err := svc.Save(ctx, a, "valid")
+	buckets, err := svc.Save(ctx, a, "valid", access)
 	require.NoError(t, err)
 	require.Len(t, buckets, 3)
 	require.Equal(t, &R2Usage{MeasuredAt: "2026-12-17T08:00:00Z", Payload: 200, Metadata: 10, Objects: 2, Uploads: 1}, buckets[0].Usage)
@@ -95,7 +117,7 @@ func TestR2Buckets(t *testing.T) {
 	require.NotContains(t, string(data), "token")
 	require.NotContains(t, string(data), "valid")
 	for _, token := range []string{"invalid", "analytics-denied"} {
-		_, err = svc.Save(ctx, a, token)
+		_, err = svc.Save(ctx, a, token, R2Access{})
 		require.Error(t, err)
 		require.NotContains(t, err.Error(), token)
 	}
@@ -103,5 +125,6 @@ func TestR2Buckets(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, buckets, again)
 	require.NoError(t, svc.Remove(ctx, a.AccountID))
+	require.NoError(t, m.ExpectationsWereMet())
 	require.Empty(t, repo.data)
 }

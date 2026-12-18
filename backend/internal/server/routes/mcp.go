@@ -41,7 +41,8 @@ func RegisterMCPRoutes(v1 *gin.RouterGroup, h *handler.Handlers, audit middlewar
 		if redisClient != nil {
 			uploads.Use(ratelimit.NewRateLimiter(redisClient).LimitWithOptions("mcp-image-upload", 60, time.Minute, mcpRateLimitOptions))
 		}
-		uploads.PUT("/reference", x.UploadReference)
+		uploads.GET("/reference/client.py", x.UploadClient)
+		uploads.POST("/reference/:action", x.UploadReference)
 		v1.POST("/internal/creative/:tool", x.Internal, managementmcp.Authenticate(h.MCPOAuth.Service(), allowedOrigins, x.Resource), limiter.MCPTransport(), middleware.BackendModeUserGuard(settings), func(c *gin.Context) { x.Call(c, managementmcp.Principal(c.Request.Context())) })
 	}
 	mcp := v1.Group("/mcp", handlers...)

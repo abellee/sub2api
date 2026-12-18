@@ -196,7 +196,7 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 	channelMonitorV2Service := service.ProvideChannelMonitorV2Service(channelMonitorV2Repository, settingService)
 	channelMonitorV2Handler := handler.NewChannelMonitorV2Handler(channelMonitorV2Service, apiKeyService)
 	r2AccountRepository := repository.NewR2AccountRepository(client)
-	r2BucketService := service.NewR2BucketService(r2AccountRepository, secretEncryptor, configConfig)
+	r2BucketService := service.NewR2BucketService(r2AccountRepository, secretEncryptor, configConfig, db)
 	r2BucketHandler := admin.NewR2BucketHandler(r2BucketService)
 	threeNetworkOptimizationService := service.NewThreeNetworkOptimizationService(settingRepository, secretEncryptor, configConfig, leaderLockCache, db)
 	threeNetworkOptimizationHandler := admin.NewThreeNetworkOptimizationHandler(threeNetworkOptimizationService)
@@ -389,7 +389,7 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 	channelMonitorV2Aggregator := service.ProvideChannelMonitorV2Aggregator(channelMonitorV2Repository, db, settingService)
 	userPlatformQuotaUsageFlusher := service.ProvideUserPlatformQuotaUsageFlusher(configConfig, billingCache, serviceUserPlatformQuotaRepository, timingWheelService)
 	idleTrialScheduler := service.StartIdleTrialScheduler(client)
-	v := provideCleanup(threeNetworkOptimizationService, inflationMonitorService, client, redisClient, opsMetricsCollector, opsAggregationService, opsAlertEvaluatorService, opsCleanupService, opsScheduledReportService, opsSystemLogSink, opsService, opsIngressRejectAggregator, apiKeyService, authCacheInvalidationWorker, schedulerSnapshotService, tokenRefreshService, accountExpiryService, cnProviderBalanceCheckService, openAICodexVersionSyncService, claudeCodeVersionSyncService, proxyExpiryService, subscriptionExpiryService, usageCleanupService, idempotencyCleanupService, geminiCachedContentService, batchImageCleanupService, batchImageWorkerRuntime, pricingService, emailQueueService, billingCacheService, usageRecordWorkerPool, usageBillingLaneCombiner, balanceNotifyService, digestSessionStore, subscriptionService, oAuthService, openAIOAuthService, geminiOAuthService, antigravityOAuthService, grokOAuthService, openAIGatewayService, scheduledTestRunnerService, backupService, paymentOrderExpiryService, channelMonitorRunner, channelMonitorV2Aggregator, userPlatformQuotaUsageFlusher, upstreamBillingProbeService, ollamaCloudUsageService, openCodeGoUsageService, auditLogService, openAIQuotaAutoResetService, promptService, contentSafetyBillingService, pluginManager, costGuardService, lotterydNotifier, idleTrialScheduler)
+	v := provideCleanup(r2BucketService, threeNetworkOptimizationService, inflationMonitorService, client, redisClient, opsMetricsCollector, opsAggregationService, opsAlertEvaluatorService, opsCleanupService, opsScheduledReportService, opsSystemLogSink, opsService, opsIngressRejectAggregator, apiKeyService, authCacheInvalidationWorker, schedulerSnapshotService, tokenRefreshService, accountExpiryService, cnProviderBalanceCheckService, openAICodexVersionSyncService, claudeCodeVersionSyncService, proxyExpiryService, subscriptionExpiryService, usageCleanupService, idempotencyCleanupService, geminiCachedContentService, batchImageCleanupService, batchImageWorkerRuntime, pricingService, emailQueueService, billingCacheService, usageRecordWorkerPool, usageBillingLaneCombiner, balanceNotifyService, digestSessionStore, subscriptionService, oAuthService, openAIOAuthService, geminiOAuthService, antigravityOAuthService, grokOAuthService, openAIGatewayService, scheduledTestRunnerService, backupService, paymentOrderExpiryService, channelMonitorRunner, channelMonitorV2Aggregator, userPlatformQuotaUsageFlusher, upstreamBillingProbeService, ollamaCloudUsageService, openCodeGoUsageService, auditLogService, openAIQuotaAutoResetService, promptService, contentSafetyBillingService, pluginManager, costGuardService, lotterydNotifier, idleTrialScheduler)
 	application := &Application{
 		Server:        httpServer,
 		PromptAudit:   promptService,
@@ -434,6 +434,7 @@ func providePluginHostInfo(buildInfo handler.BuildInfo) service.PluginHostInfo {
 }
 
 func provideCleanup(
+	r2Buckets *service.R2BucketService,
 	threeNetworkOptimization *service.ThreeNetworkOptimizationService,
 	inflationMonitor *service.InflationMonitorService,
 	entClient *ent.Client,
@@ -503,6 +504,7 @@ func provideCleanup(
 		}
 
 		parallelSteps := []cleanupStep{
+			{"R2Buckets", func() error { r2Buckets.Stop(); return nil }},
 			{"ThreeNetworkOptimization", func() error { threeNetworkOptimization.Stop(); return nil }},
 			{"InflationMonitor", func() error { inflationMonitor.Stop(); return nil }},
 			{"ContentSafetyBilling", func() error {

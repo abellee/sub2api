@@ -1,0 +1,143 @@
+//go:build unit
+
+package service
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/config"
+	_ "github.com/lib/pq"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestR2SharedCapacity(t *testing.T) {
+	snap := R2Snapshot{Buckets: []R2Bucket{{Name: "main", Usage: &R2Usage{Payload: 6_000_000_000, Metadata: 100}}, {Name: "second", Usage: &R2Usage{Payload: 1_000_000_000}, Reserved: 50}}}
+	b, free := chooseR2(snap, R2UploadRequest{})
+	require.Equal(t, "second", b.Name)
+	require.EqualValues(t, 2999999850, free)
+	b, _ = chooseR2(snap, R2UploadRequest{Bucket: "main"})
+	require.Equal(t, "main", b.Name)
+	snap.Buckets[0].Usage = nil
+	b, _ = chooseR2(snap, R2UploadRequest{})
+	require.Empty(t, b.Name)
+}
+
+func TestR2PostgresDirectUpload(t *testing.T) {
+	port := os.Getenv("R2_TEST_PG_PORT")
+	if port == "" {
+		t.Skip("requires disposable PostgreSQL")
+	}
+	db, err := sql.Open("postgres", "postgres://postgres@127.0.0.1:"+port+"/r2_test?sslmode=disable&connect_timeout=3")
+	require.NoError(t, err)
+	defer db.Close()
+	mig, err := os.ReadFile("../../migrations/295_r2_direct_uploads.sql")
+	require.NoError(t, err)
+	_, err = db.Exec(string(mig))
+	require.NoError(t, err)
+	ctx := context.Background()
+	var deleted, aborted, completed atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		assert.NotEmpty(t, r.Header.Get("Authorization"))
+		w.Header().Set("Content-Type", "application/xml")
+		switch {
+		case r.Method == "POST" && q.Has("uploads"):
+			fmt.Fprint(w, `<InitiateMultipartUploadResult><UploadId>part-session</UploadId></InitiateMultipartUploadResult>`)
+		case r.Method == "GET" && q.Has("uploadId"):
+			fmt.Fprint(w, `<ListPartsResult><Part><PartNumber>1</PartNumber><ETag>part-hash</ETag><Size>4</Size></Part></ListPartsResult>`)
+		case r.Method == "POST" && q.Has("uploadId"):
+			completed.Add(1)
+			fmt.Fprint(w, `<CompleteMultipartUploadResult><ETag>done</ETag></CompleteMultipartUploadResult>`)
+		case r.Method == "GET":
+			io.WriteString(w, "data")
+		case r.Method == "DELETE":
+			if q.Has("uploadId") {
+				aborted.Add(1)
+			} else {
+				deleted.Add(1)
+			}
+			w.WriteHeader(204)
+		default:
+			t.Error("unexpected file transfer via backend")
+			w.WriteHeader(400)
+		}
+	}))
+	defer server.Close()
+	repo := r2TestRepo{newMockSettingRepo()}
+	s := NewR2BucketService(repo, reversibleEncryptor{}, &config.Config{}, db)
+	suffix := fmt.Sprint(time.Now().UnixNano())
+	for i, id := range []string{"small" + suffix, "large" + suffix} {
+		cred := r2Credential{R2Account: R2Account{AccountID: id, S3API: server.URL, Configured: true, Endpoint: "https://files.example.org/{bucket}"}, EncryptedAccess: `enc:{"app_key":"user","secret_app_key":"private"}`}
+		data, _ := json.Marshal(cred)
+		repo.data[R2AccountPrefix+id] = string(data)
+		require.NoError(t, s.storeSnapshot(ctx, id, []R2Bucket{{Name: "images", Jurisdiction: "default", Usage: &R2Usage{Payload: uint64(R2Capacity - 1 - int64(i)*8), MeasuredAt: time.Now().Add(-time.Minute).Format(time.RFC3339)}}}))
+	}
+	req := R2UploadRequest{Size: 4}
+	until := time.Now().Add(time.Minute)
+	ticket, err := s.BeginUpload(ctx, "mcp:grant-2", suffix, req, &until)
+	require.NoError(t, err)
+	require.Len(t, ticket.URLs, 1)
+	u, err := url.Parse(ticket.URLs[0])
+	require.NoError(t, err)
+	require.Contains(t, u.Query().Get("X-Amz-SignedHeaders"), "content-length")
+	require.Equal(t, "part-session", u.Query().Get("uploadId"))
+	require.NotContains(t, u.String(), "private")
+	_, err = s.EndUpload(ctx, "mcp:other", suffix, false)
+	require.Error(t, err)
+	_, err = s.EndUpload(ctx, "mcp:grant-2", suffix, false)
+	require.NoError(t, err)
+	_, err = s.EndUpload(ctx, "mcp:grant-2", suffix, false)
+	require.Error(t, err)
+	require.EqualValues(t, 1, completed.Load())
+	data, err := s.Reference(ctx, "grant-2", suffix)
+	require.NoError(t, err)
+	require.Equal(t, "data", string(data))
+	_, err = s.Reference(ctx, "other", suffix)
+	require.Error(t, err)
+	req.Account = "large" + suffix
+	req.Bucket = "images"
+	req.Region = "default"
+	req.Name = "photo name.png"
+	type outcome struct {
+		ticket *R2Ticket
+		err    error
+	}
+	ch := make(chan outcome, 2)
+	for _, n := range []string{"1", "2"} {
+		go func() { ticket, err := s.BeginUpload(ctx, "admin:2", suffix+n, req, nil); ch <- outcome{ticket, err} }()
+	}
+	a, b := <-ch, <-ch
+	if a.err != nil {
+		a, b = b, a
+	}
+	require.NoError(t, a.err)
+	require.ErrorIs(t, b.err, errR2Space)
+	_, err = s.EndUpload(ctx, "admin:2", a.ticket.ID, true)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, aborted.Load())
+	_, err = s.BeginUpload(ctx, "admin:2", suffix+"3", req, nil)
+	require.NoError(t, err)
+	link, err := s.EndUpload(ctx, "admin:2", suffix+"3", false)
+	require.NoError(t, err)
+	require.True(t, strings.HasPrefix(link, "https://files.example.org/images/uploads/"))
+	require.Contains(t, link, "photo%20name.png")
+	_, err = db.Exec("UPDATE r2_uploads SET delete_at=now() WHERE id=$1", suffix)
+	require.NoError(t, err)
+	s.cleanUploads(ctx)
+	require.EqualValues(t, 1, deleted.Load())
+	_, err = s.Reference(ctx, "grant-2", suffix)
+	require.Error(t, err)
+}

@@ -51,6 +51,11 @@ func RegisterAdminRoutes(
 		}
 		if h.Admin.R2Buckets != nil {
 			r2 := admin.Group("/r2-buckets")
+			r2.Use(func(c *gin.Context) { c.Header("Cache-Control", "no-store") })
+			r2.POST("/interval", h.Admin.R2Buckets.Interval)
+			r2.POST("/uploads", h.Admin.R2Buckets.Upload)
+			r2.POST("/uploads/:id", h.Admin.R2Buckets.Upload)
+			r2.DELETE("/uploads/:id", h.Admin.R2Buckets.Upload)
 			r2.GET("", h.Admin.R2Buckets.Accounts)
 			r2.GET("/:accountID", h.Admin.R2Buckets.Buckets)
 			r2.PUT("/:accountID", h.Admin.R2Buckets.Save)

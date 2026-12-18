@@ -1,8 +1,6 @@
 package main
 
 import (
-	"bytes"
-	"encoding/base64"
 	"github.com/tidwall/gjson"
 	"io"
 	"net/http"
@@ -63,7 +61,7 @@ func TestCreativeStreamableHTTP(t *testing.T) {
 		t.Fatal(w.Body.String())
 	}
 	w = rpc("tools/list", "{}", auth)
-	if n := gjson.Get(w.Body.String(), "result.tools.#").Int(); n != 9 {
+	if n := gjson.Get(w.Body.String(), "result.tools.#").Int(); n != 8 {
 		t.Fatal(w.Body.String())
 	}
 	if !gjson.Get(w.Body.String(), `result.tools.#(name=="media_list_group_models").annotations.readOnlyHint`).Bool() {
@@ -84,66 +82,29 @@ func TestCreativeStreamableHTTP(t *testing.T) {
 	}
 }
 
-func TestCreativeUploadProgress(t *testing.T) {
-	data := bytes.Repeat([]byte("test-image"), 110000)
-	main := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+func TestCreativeDirectUploadSecrets(t *testing.T) {
+	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/auth") {
 			w.WriteHeader(204)
 			return
 		}
-		got, err := io.ReadAll(r.Body)
-		if err != nil || !bytes.Equal(got, data) || !strings.HasSuffix(r.URL.Path, "/media_upload_image") || r.Header.Get("Authorization") != "Bearer grant-2" {
-			t.Error("wrong binary upload")
+		data, _ := io.ReadAll(r.Body)
+		if gjson.GetBytes(data, "challenge").String() != strings.Repeat("a", 64) {
+			t.Error("missing challenge")
 		}
-		w.Header().Set("Content-Type", "application/json")
-		io.WriteString(w, `{"asset_id":"up-2","progress":100}`)
+		io.WriteString(w, `{"approved":true,"upload_token":"secret-1","urls":["secret-2"]}`)
 	}))
-	defer main.Close()
-	h := (bridge{main.URL, "test-secret", main.Client()}).handler("")
-	for _, stream := range []bool{true, false} {
-		meta := ""
-		if stream {
-			meta = `"_meta":{"progressToken":"upload2"},`
-		}
-		raw := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{` + meta + `"name":"media_upload_image","arguments":{"image_base64":"` + base64.StdEncoding.EncodeToString(data) + `"}}}`
-		r := httptest.NewRequest("POST", "http://localhost/api/v1/mcp/media", strings.NewReader(raw))
-		r.Header.Set("Authorization", "Bearer grant-2")
-		r.Header.Set("Content-Type", "application/json")
-		r.Header.Set("Accept", "application/json, text/event-stream")
-		w := httptest.NewRecorder()
-		h.ServeHTTP(w, r)
-		out := w.Body.String()
-		if w.Code != 200 || !strings.Contains(out, "up-2") || strings.Contains(out, "test-secret") {
-			t.Fatal(w.Code, out[:min(len(out), 500)])
-		}
-		if !stream {
-			if gjson.Get(out, "result.structuredContent.progress").Int() != 100 {
-				t.Fatal(out)
-			}
-			continue
-		}
-		last, n := -1, 0
-		for line := range strings.SplitSeq(out, "\n") {
-			if !strings.HasPrefix(line, "data:") {
-				continue
-			}
-			msg := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
-			if gjson.Get(msg, "method").String() != "notifications/progress" {
-				continue
-			}
-			v := int(gjson.Get(msg, "params.progress").Int())
-			if v <= last || n == 0 && v != 0 || gjson.Get(msg, "params.progressToken").String() != "upload2" {
-				t.Fatal(msg)
-			}
-			last = v
-			n++
-		}
-		if n < 4 || last != 100 {
-			t.Fatal(out)
-		}
+	defer host.Close()
+	h := (bridge{host.URL, "test-secret", host.Client()}).handler("")
+	r := httptest.NewRequest("POST", "http://localhost/api/v1/mcp/media", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"media_prepare_upload","arguments":{"challenge":"`+strings.Repeat("a", 64)+`"}}}`))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Accept", "application/json, text/event-stream")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if !gjson.Get(w.Body.String(), "result.structuredContent.approved").Bool() || strings.Contains(w.Body.String(), "secret-") {
+		t.Fatal(w.Body.String())
 	}
 }
-
 func TestCreativeDisabledUploadMessage(t *testing.T) {
 	const message = "暂时无法上传你的图片或文件，请先自行上传，用浏览器确认 HTTPS 链接能打开后发给我。"
 	main := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -156,7 +117,7 @@ func TestCreativeDisabledUploadMessage(t *testing.T) {
 	}))
 	defer main.Close()
 	handler := (bridge{main.URL, "test-secret", main.Client()}).handler("")
-	for _, params := range []string{`{"name":"media_prepare_upload","arguments":{}}`, `{"name":"media_upload_image","arguments":{"image_base64":"eA=="}}`} {
+	for _, params := range []string{`{"name":"media_prepare_upload","arguments":{}}`} {
 		r := httptest.NewRequest("POST", "http://localhost/api/v1/mcp/media", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":`+params+`}`))
 		r.Header.Set("Authorization", "Bearer grant-2")
 		r.Header.Set("Content-Type", "application/json")
