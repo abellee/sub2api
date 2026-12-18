@@ -27,7 +27,7 @@ const wrappers: ReturnType<typeof mount>[] = []
 afterEach(() => { wrappers.forEach(wrapper => wrapper.unmount()); wrappers.length = 0; vi.useRealTimers() })
 describe('StudioSidebar', () => {
   it.each([['management', AppSidebar], ['studio', StudioSidebar]] as const)(
-    'places team management directly after profile and shows its notice in the %s sidebar',
+    'checks admin-only links and the team management entry in the %s sidebar',
     async (_, component) => {
       for (const isAdmin of [false, true]) {
         versionMocks.isAdmin = isAdmin
@@ -35,6 +35,7 @@ describe('StudioSidebar', () => {
         wrappers.push(wrapper)
         await flushPromises()
         expect(wrapper.find('.sidebar-nav a[href="/admin/r2-buckets"]').exists()).toBe(isAdmin)
+        expect(wrapper.findAll('.sidebar-nav a[href="/admin/quality"]')).toHaveLength(isAdmin ? 1 : 0)
         const profile = wrapper.get('.sidebar-nav a[href="/profile"]')
         expect(wrapper.findAll('.sidebar-nav a[href="/settings/mcp"]')).toHaveLength(1)
         const team = wrapper.findAll('.sidebar-nav button').find(button => button.text() === 'nav.teamManagement')!
