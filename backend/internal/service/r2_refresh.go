@@ -122,11 +122,12 @@ func (s *R2BucketService) Stop() {
 	}
 }
 
-func (s *R2BucketService) storeSnapshot(ctx context.Context, id string, buckets []R2Bucket) error {
+func (s *R2BucketService) storeSnapshot(ctx context.Context, id string, snap R2Snapshot) error {
+	buckets := snap.Buckets
 	// New buckets sometimes have no analytics yet. Only a successful empty listing proves zero usage.
 	for i := range buckets {
 		b := &buckets[i]
-		if b.Usage != nil {
+		if b.Usage != nil || snap.AccountUsage != nil {
 			continue
 		}
 		client, _, err := s.storage(ctx, r2Job{account: id, region: b.Jurisdiction})
@@ -143,13 +144,23 @@ func (s *R2BucketService) storeSnapshot(ctx context.Context, id string, buckets 
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO r2_snapshots(account_id,buckets) VALUES($1,$2) ON CONFLICT(account_id) DO UPDATE SET buckets=excluded.buckets,checked_at=now()`, id, string(data))
+	var total any
+	if snap.AccountUsage != nil {
+		encoded, err := json.Marshal(snap.AccountUsage)
+		if err != nil {
+			return err
+		}
+		total = string(encoded)
+	}
+	_, err = s.db.ExecContext(ctx, `INSERT INTO r2_snapshots(account_id,buckets,account_usage) VALUES($1,$2,$3)
+ ON CONFLICT(account_id) DO UPDATE SET buckets=excluded.buckets,account_usage=excluded.account_usage,checked_at=now()`, id, string(data), total)
 	return err
 }
 
 type R2Snapshot struct {
-	Buckets   []R2Bucket `json:"buckets"`
-	CheckedAt time.Time  `json:"checked_at"`
+	AccountUsage *R2Usage   `json:"account_usage,omitempty"`
+	Buckets      []R2Bucket `json:"buckets"`
+	CheckedAt    time.Time  `json:"checked_at"`
 }
 type r2Reader interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
@@ -159,12 +170,17 @@ type r2Reader interface {
 // Keep unreported uploads in the quota until the bucket's next measurement.
 func r2Snapshot(ctx context.Context, db r2Reader, id string) (R2Snapshot, error) {
 	var snap R2Snapshot
-	var raw []byte
-	if err := db.QueryRowContext(ctx, "SELECT buckets,checked_at FROM r2_snapshots WHERE account_id=$1", id).Scan(&raw, &snap.CheckedAt); err != nil {
+	var raw, total []byte
+	if err := db.QueryRowContext(ctx, "SELECT buckets,checked_at,account_usage FROM r2_snapshots WHERE account_id=$1", id).Scan(&raw, &snap.CheckedAt, &total); err != nil {
 		return snap, err
 	}
 	if err := json.Unmarshal(raw, &snap.Buckets); err != nil {
 		return snap, err
+	}
+	if len(total) > 0 {
+		if err := json.Unmarshal(total, &snap.AccountUsage); err != nil {
+			return snap, err
+		}
 	}
 	rows, err := db.QueryContext(ctx, `SELECT jurisdiction,bucket,bytes,finished_at FROM r2_uploads WHERE account_id=$1 AND (finished_at IS NULL OR finished_at>now()-interval '24 hours')`, id)
 	if err != nil {
@@ -185,11 +201,18 @@ func r2Snapshot(ctx context.Context, db r2Reader, id string) (R2Snapshot, error)
 			}
 			if !finished.Valid {
 				b.Reserved += size
-			} else if b.Usage != nil {
-				measured, _ := time.Parse(time.RFC3339, b.Usage.MeasuredAt)
+			} else {
+				usage := b.Usage
+				if snap.AccountUsage != nil {
+					usage = snap.AccountUsage
+				}
+				if usage == nil {
+					break
+				}
+				measured, _ := time.Parse(time.RFC3339, usage.MeasuredAt)
 				if finished.Time.After(measured) {
-					b.Usage.Payload += uint64(size)
-					b.Usage.Objects++
+					usage.Payload += uint64(size)
+					usage.Objects++
 				}
 			}
 			break

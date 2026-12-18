@@ -61,11 +61,36 @@ describe('R2 buckets', () => {
     view.unmount()
   })
 
+  it('shows an empty account and loads buckets after refresh', async () => {
+    api.buckets.mockResolvedValueOnce(snapshot([]))
+    const view = await render()
+    expect(view.text()).toContain('该账号下暂无桶')
+    expect(view.find('[role="alert"]').exists()).toBe(false)
+    await view.get('section button').trigger('click')
+    await flushPromises()
+    expect(view.text()).toContain('photos')
+    view.unmount()
+  })
+
+  it('counts account-only metrics once and leaves individual usage unknown', async () => {
+    api.buckets.mockResolvedValueOnce({
+      ...snapshot([{ ...bucket, usage: null }, { ...bucket, name: 'video', usage: null }]),
+      account_usage: bucket.usage
+    })
+    const view = await render()
+    expect(view.text()).toContain('只读到账号总用量')
+    expect(view.text()).toContain('2.5 GB')
+    expect(view.text()).toContain('7.5 GB')
+    expect(view.text()).toContain('25%')
+    expect(view.get('section .grid button').text()).toContain('暂无数据')
+    view.unmount()
+  })
+
   it('isolates failed accounts and does not misreport missing statistics as zero', async () => {
     api.accounts.mockResolvedValue({ ...config, accounts: [account, { ...account, account_id: 'b'.repeat(32), name: 'Other' }] })
-    api.buckets.mockRejectedValueOnce({ reason: 'R2_ANALYTICS' }).mockResolvedValueOnce(snapshot([bucket, { ...bucket, name: 'new', usage: null }]))
+    api.buckets.mockRejectedValueOnce({ reason: 'R2_ACCESS' }).mockResolvedValueOnce(snapshot([bucket, { ...bucket, name: 'new', usage: null }]))
     const view = await render()
-    expect(view.get('[role="alert"]').text()).toContain('分析读取权限')
+    expect(view.get('[role="alert"]').text()).toContain('R2 读取权限')
     expect(view.text()).toContain('暂无数据')
     expect(view.text()).toContain('2.5 GB')
     expect(view.text()).not.toContain('100%')

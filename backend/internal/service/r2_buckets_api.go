@@ -34,7 +34,7 @@ type R2Usage struct {
 var (
 	errR2API       = infraerrors.New(http.StatusBadGateway, "R2_API", "无法读取 Cloudflare 数据，请稍后刷新")
 	errR2Access    = infraerrors.BadRequest("R2_ACCESS", "请检查账号 ID、API 令牌和 R2 读取权限")
-	errR2Analytics = infraerrors.BadRequest("R2_ANALYTICS", "无法读取 R2 统计，请检查账号分析读取权限")
+	errR2Analytics = infraerrors.BadRequest("R2_ANALYTICS", "暂时无法读取分桶统计")
 )
 
 func (s *R2BucketService) request(req *http.Request, token string, out any) error {
@@ -156,34 +156,95 @@ func (s *R2BucketService) usage(ctx context.Context, id, token string) (map[stri
 	return latest, nil
 }
 
-func (s *R2BucketService) fetch(ctx context.Context, id, token string) ([]R2Bucket, error) {
+// The R2 admin token may list buckets without access to GraphQL Analytics.
+// The REST endpoint only reports account totals, across both storage classes.
+func (s *R2BucketService) accountUsage(ctx context.Context, id, token string) (*R2Usage, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.apiURL+"/accounts/"+id+"/r2/metrics", nil)
+	if err != nil {
+		return nil, err
+	}
+	type counts struct {
+		Payload  *uint64 `json:"payloadSize"`
+		Metadata uint64  `json:"metadataSize"`
+		Objects  uint64  `json:"objects"`
+	}
+	type storageClass struct{ Published, Uploaded *counts }
+	var result struct {
+		Success bool
+		Result  struct{ Standard, InfrequentAccess storageClass }
+	}
+	total := &R2Usage{MeasuredAt: time.Now().UTC().Format(time.RFC3339Nano)}
+	if err := s.request(req, token, &result); err != nil {
+		return nil, err
+	}
+	if !result.Success || (result.Result.Standard.Published == nil && result.Result.InfrequentAccess.Published == nil) {
+		return nil, errR2API
+	}
+	for _, class := range []storageClass{result.Result.Standard, result.Result.InfrequentAccess} {
+		for _, group := range []*counts{class.Published, class.Uploaded} {
+			if group == nil {
+				continue
+			}
+			if group.Payload == nil {
+				return nil, errR2API
+			}
+			total.Payload += *group.Payload
+			total.Metadata += group.Metadata
+		}
+		if class.Published != nil {
+			total.Objects += class.Published.Objects
+		}
+		if class.Uploaded != nil {
+			total.Uploads += class.Uploaded.Objects
+		}
+	}
+	return total, nil
+}
+
+func (s *R2BucketService) fetch(ctx context.Context, id, token string) (R2Snapshot, error) {
 	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
 	buckets, err := s.listBuckets(ctx, id, token, "default")
 	if err != nil {
-		return nil, err
+		return R2Snapshot{}, err
 	}
-	latest, err := s.usage(ctx, id, token)
-	if err != nil {
-		return nil, err
-	}
-	// Analytics prefixes buckets in a restricted jurisdiction, e.g. eu_photos.
-	regions := map[string]bool{}
-	for key := range latest {
-		if region, _, ok := strings.Cut(key, "_"); ok {
-			regions[region] = true
-		}
-	}
+	// A new account can have no buckets, or only jurisdiction-specific ones.
+	unavailable := map[string]bool{}
 	for _, region := range []string{"eu", "us", "fedramp", "fedramp-high"} {
-		// A jurisdiction can contain new buckets without metrics, or be disabled for this account.
 		more, err := s.listBuckets(ctx, id, token, region)
-		if err == errR2Access && !regions[region] {
+		if err == errR2Access {
+			unavailable[region] = true
 			continue
 		}
 		if err != nil {
-			return nil, err
+			return R2Snapshot{}, err
 		}
 		buckets = append(buckets, more...)
+	}
+	snap := R2Snapshot{Buckets: buckets}
+	if len(buckets) == 0 {
+		return snap, nil
+	}
+	analyticsCtx, stop := context.WithTimeout(ctx, 8*time.Second)
+	latest, err := s.usage(analyticsCtx, id, token)
+	stop()
+	if err != nil || len(latest) == 0 {
+		// Listing validates the token. Missing statistics must not prevent saving.
+		total, err := s.accountUsage(ctx, id, token)
+		if err == nil {
+			if len(buckets) == 1 {
+				buckets[0].Usage = total
+			} else {
+				snap.AccountUsage = total
+			}
+		}
+		return snap, nil
+	}
+	// An inaccessible jurisdiction with recorded usage cannot be skipped safely.
+	for key := range latest {
+		if region, _, ok := strings.Cut(key, "_"); ok && unavailable[region] {
+			return R2Snapshot{}, errR2Access
+		}
 	}
 	for i, b := range buckets {
 		key := b.Name
@@ -192,5 +253,5 @@ func (s *R2BucketService) fetch(ctx context.Context, id, token string) ([]R2Buck
 		}
 		buckets[i].Usage = latest[key]
 	}
-	return buckets, nil
+	return snap, nil
 }

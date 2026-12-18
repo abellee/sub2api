@@ -45,13 +45,20 @@
           <div class="flex flex-wrap items-center gap-x-8 gap-y-2 border-t border-gray-100 pt-4 text-sm text-gray-500 dark:border-dark-700 dark:text-gray-400">
             <span class="badge badge-primary">{{ t('admin.r2.count', { count: account.buckets.length }) }}</span>
             <span>{{ t('admin.r2.total') }} <b class="ml-1 text-gray-900 dark:text-white">{{ bytes(capacity) }}</b></span>
+            <span v-if="account.accountOnly && account.total !== null" class="relative grid h-12 w-12 place-items-center text-xs font-medium text-primary-600 dark:text-primary-400">
+              <svg viewBox="0 0 48 48" class="absolute inset-0 -rotate-90" aria-hidden="true" fill="none" stroke-width="4">
+                <circle cx="24" cy="24" r="21" class="stroke-gray-100 dark:stroke-dark-700" />
+                <circle cx="24" cy="24" r="21" class="stroke-primary-500" pathLength="100" :stroke-dasharray="Math.min(account.total / capacity * 100, 100) + ' 100'" />
+              </svg>
+              {{ percentage(account.total / capacity * 100) }}
+            </span>
             <span>{{ t('admin.r2.used') }} <b class="ml-1 text-lg tabular-nums text-gray-900 dark:text-white">{{ bytes(account.total) }}</b></span>
             <span>{{ t('admin.r2.free') }} <b class="ml-1 text-emerald-600">{{ bytes(account.free) }}</b></span>
             <span class="text-xs">{{ t('admin.r2.checked') }} {{ formatDateTime(account.checked, undefined, locale) }}</span>
           </div>
           <p v-if="!account.buckets.length" class="text-sm text-gray-500">{{ t('admin.r2.noBuckets') }}</p>
           <template v-else>
-            <p class="text-xs text-gray-500 dark:text-gray-400">{{ t(account.total === null ? 'admin.r2.partial' : 'admin.r2.legend') }}</p>
+            <p class="text-xs text-gray-500 dark:text-gray-400">{{ t(account.accountOnly ? 'admin.r2.accountOnly' : account.total === null ? 'admin.r2.partial' : 'admin.r2.legend') }}</p>
             <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
               <button v-for="item in account.buckets" :key="item.bucket.jurisdiction + '/' + item.bucket.name"
                 class="flex items-center gap-4 rounded-xl border border-gray-200 p-4 text-left transition-colors hover:border-primary-400 hover:bg-primary-50/50 focus-visible:ring-2 focus-visible:ring-primary-500 dark:border-dark-700 dark:hover:border-primary-500 dark:hover:bg-primary-500/5"
@@ -160,11 +167,13 @@ function fillEndpoint(event: Event) {
 const busy = ref(false)
 const formError = ref('')
 
-function summarize({ buckets, checked_at }: R2Snapshot) {
+function summarize({ buckets, checked_at, account_usage }: R2Snapshot) {
   const items = buckets.map(bucket => ({ bucket, used: bucket.usage ? bucket.usage.payload_bytes + bucket.usage.metadata_bytes : null }))
-  const total = items.some(item => item.used === null) ? null : items.reduce((sum, item) => sum + (item.used ?? 0), 0)
+  const total = account_usage
+    ? account_usage.payload_bytes + account_usage.metadata_bytes
+    : items.some(item => item.used === null) ? null : items.reduce((sum, item) => sum + (item.used ?? 0), 0)
   return {
-    total, checked: checked_at,
+    total, checked: checked_at, accountOnly: !!account_usage,
     free: total === null ? null : Math.max(0, capacity.value - total - buckets.reduce((sum, b) => sum + b.reserved_bytes, 0)),
     buckets: items.map(item => ({ ...item, share: item.used === null ? null : item.used / capacity.value * 100 }))
   }

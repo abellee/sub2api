@@ -51,6 +51,10 @@ func TestR2PostgresDirectUpload(t *testing.T) {
 	require.NoError(t, err)
 	_, err = db.Exec(string(retentionIndex))
 	require.NoError(t, err)
+	accountMetrics, err := os.ReadFile("../../migrations/297_r2_account_usage.sql")
+	require.NoError(t, err)
+	_, err = db.Exec(string(accountMetrics))
+	require.NoError(t, err)
 	ctx := context.Background()
 	var deleted, aborted, completed atomic.Int32
 	var failDelete atomic.Bool
@@ -93,7 +97,14 @@ func TestR2PostgresDirectUpload(t *testing.T) {
 		cred := r2Credential{R2Account: R2Account{AccountID: id, S3API: server.URL, Configured: true, Endpoint: "https://files.example.org/{bucket}"}, EncryptedAccess: `enc:{"app_key":"user","secret_app_key":"private"}`}
 		data, _ := json.Marshal(cred)
 		repo.data[R2AccountPrefix+id] = string(data)
-		require.NoError(t, s.storeSnapshot(ctx, id, []R2Bucket{{Name: "images", Jurisdiction: "default", Usage: &R2Usage{Payload: uint64(R2Capacity - 1 - int64(i)*8), MeasuredAt: time.Now().Add(-time.Minute).Format(time.RFC3339)}}}))
+		usage := &R2Usage{Payload: uint64(R2Capacity - 1 - int64(i)*8), MeasuredAt: time.Now().Add(-time.Minute).Format(time.RFC3339)}
+		snap := R2Snapshot{Buckets: []R2Bucket{{Name: "images", Jurisdiction: "default", Usage: usage}}}
+		if i == 1 {
+			snap.Buckets[0].Usage = nil
+			snap.Buckets = append(snap.Buckets, R2Bucket{Name: "videos", Jurisdiction: "default"})
+			snap.AccountUsage = usage
+		}
+		require.NoError(t, s.storeSnapshot(ctx, id, snap))
 	}
 	defer db.Exec("DELETE FROM r2_uploads WHERE account_id=$1", "large"+suffix)
 	req := R2UploadRequest{Size: 4}

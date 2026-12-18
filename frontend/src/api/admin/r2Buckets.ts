@@ -26,7 +26,7 @@ export interface R2Bucket {
 
 const base = '/admin/r2-buckets'
 
-export interface R2Snapshot { buckets: R2Bucket[]; checked_at: string }
+export interface R2Snapshot { buckets: R2Bucket[]; checked_at: string; account_usage?: R2Bucket['usage'] }
 export interface R2Settings { minutes: number; cleanup_minutes: number; retention_minutes: number }
 export interface R2Keys { api_token: string; app_key: string; secret_app_key: string }
 interface Ticket { id: string; urls: string[]; part_size: number }

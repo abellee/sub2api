@@ -107,10 +107,6 @@ func TestR2Buckets(t *testing.T) {
 			http.Error(w, "invalid", 403)
 			return
 		}
-		if token == "Bearer analytics-denied" && r.URL.Path == "/graphql" {
-			_, _ = io.WriteString(w, `{"errors":[{"message":"analytics-denied"}]}`)
-			return
-		}
 		if r.URL.Path == "/graphql" {
 			assert.Equal(t, "POST", r.Method)
 			assert.Equal(t, "Bearer valid", token)
@@ -171,15 +167,101 @@ func TestR2Buckets(t *testing.T) {
 	require.NoError(t, err)
 	require.NotContains(t, string(data), "token")
 	require.NotContains(t, string(data), "valid")
-	for _, token := range []string{"invalid", "analytics-denied"} {
-		_, err = svc.Save(ctx, a, token, R2Access{})
-		require.Error(t, err)
-		require.NotContains(t, err.Error(), token)
-	}
+	_, err = svc.Save(ctx, a, "invalid", R2Access{})
+	require.ErrorIs(t, err, errR2Access)
+	require.NotContains(t, err.Error(), "invalid")
 	again, err := svc.Buckets(ctx, a.AccountID)
 	require.NoError(t, err)
 	require.Equal(t, buckets, again)
 	require.NoError(t, svc.Remove(ctx, a.AccountID))
 	require.NoError(t, m.ExpectationsWereMet())
 	require.Empty(t, repo.data)
+}
+
+func TestR2AccountTokenWithoutAnalytics(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		buckets string
+		count   int
+		metrics bool
+	}{
+		{"empty", `[]`, 0, false},
+		{"single", `[{"name":"photos"}]`, 1, true},
+		{"multiple", `[{"name":"photos"},{"name":"video"}]`, 2, true},
+		{"no metrics", `[{"name":"photos"}]`, 1, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			db, m, err := sqlmock.New()
+			require.NoError(t, err)
+			defer db.Close()
+			m.ExpectExec("INSERT INTO r2_snapshots").WillReturnResult(sqlmock.NewResult(0, 1))
+			repo := r2TestRepo{newMockSettingRepo()}
+			svc := NewR2BucketService(repo, reversibleEncryptor{}, &config.Config{}, db)
+			svc.fixedKey = true
+			id := strings.Repeat("a", 32)
+			a := R2Account{AccountID: id, S3API: "https://" + id + ".r2.cloudflarestorage.com"}
+			var analytics, metrics int
+			svc.client.Transport = r2TestTransport(func(r *http.Request) (*http.Response, error) {
+				body := ""
+				code := 200
+				switch strings.TrimPrefix(r.URL.Path, "/client/v4") {
+				case "/accounts/" + id + "/r2/buckets":
+					objects := "[]"
+					if r.Header.Get("cf-r2-jurisdiction") == "default" {
+						objects = tc.buckets
+					}
+					body = `{"success":true,"result":{"buckets":` + objects + `}}`
+				case "/graphql":
+					analytics++
+					if tc.count == 1 {
+						code = 403
+					}
+					body = `{"errors":[{"message":"access denied"}]}`
+				case "/accounts/" + id + "/r2/metrics":
+					metrics++
+					if !tc.metrics {
+						code = 403
+					}
+					body = `{"success":true,"result":{"standard":{"published":{"objects":4,"payloadSize":200,"metadataSize":12},"uploaded":{"objects":1,"payloadSize":3}},"infrequentAccess":{"published":{"objects":1,"payloadSize":20,"metadataSize":2}}}}`
+				default:
+					assert.Equal(t, "1", r.URL.Query().Get("max-keys"))
+					code = 403
+				}
+				return &http.Response{StatusCode: code, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body))}, nil
+			})
+			buckets, err := svc.Save(ctx, a, "r2-admin", R2Access{AppKey: "app", Secret: "secret"})
+			require.NoError(t, err)
+			require.NotNil(t, buckets)
+			require.Len(t, buckets, tc.count)
+			require.NotEmpty(t, repo.data[R2AccountPrefix+id])
+			require.NoError(t, m.ExpectationsWereMet())
+			if tc.count == 0 {
+				require.Zero(t, analytics+metrics)
+				return
+			}
+			require.Equal(t, 1, analytics)
+			require.Equal(t, 1, metrics)
+			if !tc.metrics {
+				require.Nil(t, buckets[0].Usage)
+				return
+			}
+			usage := buckets[0].Usage
+			if tc.count > 1 {
+				require.Nil(t, usage)
+				snap, err := svc.fetch(ctx, id, "r2-admin")
+				require.NoError(t, err)
+				usage = snap.AccountUsage
+				snap.Buckets[0].Reserved = 4
+				bucket, free := chooseR2(snap, R2UploadRequest{})
+				require.Equal(t, "video", bucket.Name)
+				require.Equal(t, R2Capacity-241, free)
+			}
+			require.NotNil(t, usage)
+			require.EqualValues(t, 223, usage.Payload)
+			require.EqualValues(t, 14, usage.Metadata)
+			require.EqualValues(t, 5, usage.Objects)
+			require.EqualValues(t, 1, usage.Uploads)
+		})
+	}
 }

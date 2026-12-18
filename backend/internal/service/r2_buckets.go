@@ -134,7 +134,7 @@ func (s *R2BucketService) Save(ctx context.Context, account R2Account, token str
 		return nil, errR2Config
 	}
 	account.Configured = true
-	buckets, err := s.fetch(ctx, account.AccountID, token)
+	snap, err := s.fetch(ctx, account.AccountID, token)
 	if err != nil {
 		return nil, err
 	}
@@ -149,7 +149,7 @@ func (s *R2BucketService) Save(ctx context.Context, account R2Account, token str
 	if err := s.repo.Set(ctx, R2AccountPrefix+account.AccountID, string(data)); err != nil {
 		return nil, err
 	}
-	return buckets, s.storeSnapshot(ctx, account.AccountID, buckets)
+	return snap.Buckets, s.storeSnapshot(ctx, account.AccountID, snap)
 }
 
 var errR2Config = infraerrors.BadRequest("R2_CONFIG", "请检查 R2 访问地址和密钥")
@@ -177,11 +177,11 @@ func (s *R2BucketService) Buckets(ctx context.Context, id string) ([]R2Bucket, e
 	if err != nil {
 		return nil, infraerrors.InternalServer("R2_DECRYPT", "令牌无法解密，请重新填写")
 	}
-	buckets, err := s.fetch(ctx, cred.AccountID, token)
+	snap, err := s.fetch(ctx, cred.AccountID, token)
 	if err != nil {
 		return nil, err
 	}
-	return buckets, s.storeSnapshot(ctx, id, buckets)
+	return snap.Buckets, s.storeSnapshot(ctx, id, snap)
 }
 
 func (s *R2BucketService) Remove(ctx context.Context, id string) error {

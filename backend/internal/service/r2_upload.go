@@ -72,11 +72,18 @@ func chooseR2(snap R2Snapshot, req R2UploadRequest) (R2Bucket, int64) {
 	var chosen R2Bucket
 	var smallest int64 = R2Capacity + 1
 	free := R2Capacity
+	if u := snap.AccountUsage; u != nil {
+		free -= int64(u.Payload + u.Metadata)
+	}
 	for _, b := range snap.Buckets {
-		if b.Usage == nil {
-			return R2Bucket{}, 0
+		// With only account metrics, compare pending reservations within the account.
+		used := b.Reserved
+		if snap.AccountUsage == nil {
+			if b.Usage == nil {
+				return R2Bucket{}, 0
+			}
+			used += int64(b.Usage.Payload + b.Usage.Metadata)
 		}
-		used := int64(b.Usage.Payload+b.Usage.Metadata) + b.Reserved
 		free -= used
 		if req.Bucket != "" && (req.Bucket != b.Name || req.Region != b.Jurisdiction) {
 			continue
