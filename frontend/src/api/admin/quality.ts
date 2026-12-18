@@ -146,6 +146,8 @@ export interface Advice extends Point {
   Changed: number
 }
 export interface Summary extends Point {
+  CandyCalls?: number
+  Errors?: number
   Runs: number
   Calls: number
   Input: number
@@ -161,6 +163,8 @@ export interface Summary extends Point {
   Last: Result | null
 }
 export interface Report {
+  Budget?: number
+  Unlimited?: number
   Day: string
   AI: string
   Delivery: string

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef } from 'vue'
-import { quality, copy, type State, type Result } from '@/api/admin/quality'
+import { avg, fmt } from './analysis'
+import { quality, metrics, copy, type State, type Result } from '@/api/admin/quality'
 import accountsAPI from '@/api/admin/accounts'
 import { getDetectionModels } from '@/api/admin/iqDetection'
 import { useAppStore } from '@/stores/app'
@@ -25,6 +26,24 @@ const jobs = ref<{ id: string; url: string; group: number; pass: number; busy: b
 const results = computed(() =>
   jobs.value.map((j) => ({ job: j, item: props.state.Results.find((r) => r.ID === j.id) })),
 )
+function peers(item: Result) {
+  return props.state.Rows.filter(
+    (r) =>
+      r.Group === item.Group &&
+      r.Model === item.Model &&
+      r.Protocol === item.Protocol &&
+      r.Last?.Known &&
+      !r.Last.Error,
+  )
+}
+function saveReport(item: Result) {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(item, null, 2)], { type: 'application/json' }))
+  const a = document.createElement('a')
+  a.href = url
+  a.download = 'quality-' + item.ID + '.json'
+  a.click()
+  URL.revokeObjectURL(url)
+}
 function passed(r: Result, p: number) {
   return (
     r.Known && !r.Excluded && !r.Error && r.Score >= p && !!r.Turns?.length && r.Turns.every((t) => !t.Error)
@@ -41,7 +60,7 @@ async function start() {
   }
   const p = copy(plan.value)
   p.Accounts = []
-  p.High = Math.max(p.High,p.Pass)
+  p.High = Math.max(p.High, p.Pass)
   p.Enabled = false
   p.Route = false
   const endpoint = url.value,
@@ -117,7 +136,7 @@ function clear() {
   <div class="q-stack">
     <section>
       <div class="q-between">
-        <h2>导入前检测</h2>
+        <h2>新账号检测 · 单个或批量</h2>
         <button :disabled="pending" @click="clear">清空本页密钥</button>
       </div>
       <p>
@@ -187,6 +206,39 @@ function clear() {
       <article v-for="{ item, job } in results" :key="job.id">
         <template v-if="item">
           <HistoryItem :item="item" :group="job.url" />
+          <div class="q-between">
+            <h3>分组对比 · {{ peers(item).length }} 个参考账号</h3>
+            <button @click="saveReport(item)">保存检测报告</button>
+          </div>
+          <p v-if="!peers(item).length">同组同模型、同接口暂无有效检测样本。</p>
+          <div class="q-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>指标</th>
+                  <th>新账号</th>
+                  <th>参考账号最近一次均值</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="(label, k) in metrics" :key="k">
+                  <td>{{ label }}</td>
+                  <td>{{ fmt(item.Data?.[k]) }}</td>
+                  <td>{{ fmt(avg(peers(item).map((r) => r.Last?.Data?.[k]))) }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p>
+            指纹检测 ·
+            {{
+              item.Data?.fingerprint == null
+                ? '证据不足'
+                : item.Data.fingerprint === 0
+                  ? '模型或响应特征不同'
+                  : '多轮一致'
+            }}。相同指纹不能证明上游同源。
+          </p>
           <div class="q-line">
             <strong v-if="job.added" class="good">已导入 #{{ job.added }}</strong>
             <template v-else-if="passed(item, job.pass)">

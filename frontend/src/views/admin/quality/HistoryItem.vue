@@ -15,7 +15,9 @@ const owner: Record<string, string> = {
       {{ group }} / {{ item.Model }} · {{ item.Protocol }} ·
       <b>{{ score(item) }} {{ item.Excluded ? '排除' : '' }}</b>
       ·
-      <span v-if="item.Error" class="bad">{{ item.Owner ? owner[item.Owner] + ' · ' : '' }}{{ item.Error }}</span>
+      <span v-if="item.Error" class="bad"
+        >{{ item.Owner ? owner[item.Owner] + ' · ' : '' }}{{ item.Error }}</span
+      >
     </summary>
     <p>
       {{ item.Scheme }} · 版本 {{ item.Revision }} · 糖果{{ verdict[item.Candy] }} · {{ item.Calls }} 次请求 ·

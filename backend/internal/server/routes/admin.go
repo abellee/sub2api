@@ -112,7 +112,7 @@ func RegisterAdminRoutes(
 			quality := admin.Group("/quality")
 			quality.GET("/state", h.Quality.Proxy)
 			quality.PUT("/config", h.Quality.Proxy)
-			for _, path := range []string{"/preview", "/instant", "/retest", "/advice"} {
+			for _, path := range []string{"/preview", "/instant", "/retest", "/advice", "/archive"} {
 				quality.POST(path, h.Quality.Proxy)
 			}
 		}

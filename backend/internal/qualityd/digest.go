@@ -24,6 +24,7 @@ type Advice struct {
 type Summary struct {
 	Point
 	Runs, Calls, Input, Read, Output, Unknown, Wrong int
+	CandyCalls, Errors                               int
 	Cost, Score, Standard                            float64
 	Scored                                           int
 	Real                                             Live
@@ -31,6 +32,8 @@ type Summary struct {
 }
 type Report struct {
 	Day, AI, Delivery string
+	Budget            float64
+	Unlimited         int
 	Entries           []Summary
 	Advice            []Advice
 	Total             Summary
@@ -62,6 +65,12 @@ func (a *Summary) finish() {
 }
 func (a *Summary) addResult(v Result, std Scheme) {
 	a.Runs++
+	if v.Candy != "off" && v.Candy != "" && v.Calls > 0 {
+		a.CandyCalls++
+	}
+	if v.Error != "" {
+		a.Errors++
+	}
 	a.Calls += v.Calls
 	a.Cost += v.Cost
 	a.Input += v.Input
@@ -83,6 +92,17 @@ func (s *Server) report(start time.Time) (Report, error) {
 	d := s.cfg.Digest
 	day := start.Format(time.DateOnly)
 	r := Report{Day: day, Entries: []Summary{}, Advice: []Advice{}}
+	// Snapshot the budget at report creation, independent of later plan edits.
+	for _, plan := range s.cfg.Plans {
+		if !plan.Enabled || len(d.Groups) > 0 && !slices.Contains(d.Groups, plan.Group) {
+			continue
+		}
+		if plan.Budget == 0 {
+			r.Unlimited++
+		} else {
+			r.Budget += plan.Budget
+		}
+	}
 	end := start.AddDate(0, 0, 1).Unix()
 	from := start.Unix()
 	samples, e := list[Result](s.db, "result", from, end, -1)
@@ -162,18 +182,24 @@ func (s *Server) report(start time.Time) (Report, error) {
 			}
 		}
 		if v.N+v.Failures >= d.Minimum {
-			if v.First > d.SlowMS || old.Real.N >= d.Minimum && v.First > old.Real.First*1.4 {
+			if a.Scored >= 3 && a.Score >= 90 && m["success"] < d.LowSuccess {
+				suggest("gap", fmt.Sprintf("主动均分 %.1f，真实成功率 %.1f%%，检查请求差异并降低新会话分流。", a.Score, m["success"]))
+			}
+			if v.N >= d.Minimum && (v.First > d.SlowMS || old.Real.N >= d.Minimum && v.First > old.Real.First*1.4) {
 				suggest("slow", fmt.Sprintf("首字约 %.1f 秒，超过 30 秒 %d 次。减少新会话分流。", v.First/1000, v.Slow))
 			}
 			if m["success"] < d.LowSuccess {
 				suggest("fail", fmt.Sprintf("记录到 %d 次上游错误，检查账号可用性。", v.Failures))
 			}
-			if v.Input > 0 && m["cache"] < d.LowCache {
+			if v.N >= d.Minimum && v.Input > 0 && m["cache"] < d.LowCache {
 				suggest("cache", fmt.Sprintf("缓存读取占比 %.1f%%，复测前缀并检查会话保持。", m["cache"]))
 			}
 		}
 		if a.Scored >= 3 && a.Score >= 90 && v.N < d.Minimum {
 			suggest("idle", "检测连续表现优秀但请求较少，检查分流并考虑延长间隔。")
+		}
+		if old.Scored > 0 && a.Scored > 0 && old.Standard-a.Standard >= 10 {
+			suggest("decline", fmt.Sprintf("统一评分从 %.1f 降至 %.1f，复核首字和缓存变化。", old.Standard, a.Standard))
 		}
 		if old.Scored > 0 && a.Scored > 0 && a.Standard-old.Standard >= 10 {
 			suggest("recovered", "统一评分提升至少 10 分，检查是否可以恢复流量。")

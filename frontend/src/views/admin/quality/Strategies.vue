@@ -3,10 +3,16 @@ import { computed, ref } from 'vue'
 import { copy, metrics, normalized, type Config, type State, type Plan } from '@/api/admin/quality'
 import accountsAPI from '@/api/admin/accounts'
 import { useAppStore } from '@/stores/app'
-const props = defineProps<{ config: Config; state: State; groups: { id: number; name: string }[] }>()
+const props = defineProps<{
+  config: Config
+  state: State
+  groups: { id: number; name: string }[]
+  section: 'detect' | 'score' | 'schedule'
+}>()
+const index = defineModel<number>('index', { required: true })
+const emit = defineEmits<{ detect: [] }>()
 const app = useAppStore(),
   selected = ref<number[]>([]),
-  index = ref(0),
   editing = ref(0),
   newName = ref(''),
   accounts = ref<Record<number, { id: number; name: string }[]>>({})
@@ -30,6 +36,16 @@ function add() {
   }
   index.value = config.value.Plans.length - selected.value.length
   selected.value = []
+}
+function restore() {
+  const preset = props.state.Defaults.Schemes.find((s) => s.Name === scheme.value.Name)
+  if (preset) {
+    const s = copy(preset)
+    s.Gates ??= {}
+    s.Disabled ??= []
+    for (const k in metrics) s.Gates[k] ??= 0
+    config.value.Schemes[editing.value] = s
+  }
 }
 function duplicate() {
   const s = copy(scheme.value)
@@ -59,7 +75,7 @@ function removePlan() {
 </script>
 <template>
   <div class="q-stack">
-    <section>
+    <section v-if="section === 'detect'">
       <div class="q-between">
         <h2>分组计划</h2>
         <button @click="add" class="primary" :disabled="!selected.length">
@@ -89,22 +105,14 @@ function removePlan() {
           <button @click="removePlan">删除计划</button>
         </div>
         <div class="q-line">
-          <label>
-            <input type="checkbox" v-model="current.Enabled" />
-            定时检测
-          </label>
-          <label>
-            <input type="checkbox" v-model="current.Route" :disabled="!current.Enabled" />
-            用于调度
-          </label>
-          <label>
-            <input type="checkbox" v-model="current.ExcludeLow" />
-            排除低于合格线的账号
-          </label>
-          <label>
-            <input type="checkbox" v-model="current.Adaptive" />
-            连续高分延长间隔
-          </label>
+          <label
+            ><input
+              type="checkbox"
+              v-model="current.Enabled"
+              @change="!current.Enabled && (current.Route = false)"
+            />
+            启用定时检测</label
+          >
         </div>
         <details
           :key="current.Group"
@@ -124,37 +132,23 @@ function removePlan() {
             </label>
           </div>
         </details>
+        <h3>检测项目与轮次</h3>
         <PlanFields :model-value="current" :schemes="config.Schemes" />
-        <h3>检测间隔和费用</h3>
+        <div class="q-between">
+          <h3>检测间隔</h3>
+          <label><input type="checkbox" v-model="current.Adaptive" />连续高分自动延长间隔</label>
+        </div>
         <div class="q-grid">
-          <label>
-            基础间隔 · 分钟
-            <input type="number" min="1" v-model.number="current.Min" />
-          </label>
-          <label>
-            间隔上限 · 分钟
-            <input type="number" min="1" v-model.number="current.Max" />
-          </label>
-          <label>
-            高分线
-            <input type="number" min="0" max="100" v-model.number="current.High" />
-          </label>
-          <label>
-            连续次数
-            <input type="number" min="1" v-model.number="current.Streak" />
-          </label>
-          <label>
-            延长倍数
-            <input type="number" min="2" max="10" v-model.number="current.Factor" />
-          </label>
-          <label>
-            降智后复检 · 分钟
-            <input type="number" min="1" v-model.number="current.Recovery" />
-          </label>
-          <label>
-            调度加权强度 · 0–20
-            <input type="number" min="0" max="20" v-model.number="current.Boost" />
-          </label>
+          <label>基础间隔 · 分钟<input type="number" min="1" v-model.number="current.Min" /></label>
+          <label>间隔上限 · 分钟<input type="number" min="1" v-model.number="current.Max" /></label>
+          <label>高分线<input type="number" min="0" max="100" v-model.number="current.High" /></label>
+          <label>连续高分次数<input type="number" min="1" v-model.number="current.Streak" /></label>
+          <label>延长倍数<input type="number" min="2" max="10" v-model.number="current.Factor" /></label>
+          <label>降智后复检 · 分钟<input type="number" min="1" v-model.number="current.Recovery" /></label>
+        </div>
+        <p>间隔达到上限后保持不变。未达合格线或检测失败时重回基础间隔，排除后按复检间隔执行。</p>
+        <h3>检测预算</h3>
+        <div class="q-grid">
           <label>
             每日调用上限
             <input type="number" min="1" v-model.number="current.DailyLimit" />
@@ -167,7 +161,56 @@ function removePlan() {
         <p>费用和次数按计划分别限制。预留本次全部轮次的估算费用，余额不足时暂停派发。</p>
       </template>
     </section>
-    <section>
+    <section v-if="section === 'schedule'">
+      <div class="q-between"><h2>调度策略</h2></div>
+      <p>
+        未开启调度的计划只观察。开启后按质量加权，优先保留已有会话。糖果策略选择排除时，明确答错的账号直接跳过。
+      </p>
+      <label v-if="current" class="q-grid">
+        选择分组计划
+        <select v-model="index" aria-label="调度分组计划">
+          <option v-for="(p, i) in config.Plans" :value="i" :key="i">
+            {{ groups.find((g) => g.id === p.Group)?.name || '#' + p.Group }} /
+            {{ p.Model || '未设置模型' }} · {{ p.Protocol }}
+          </option>
+        </select>
+      </label>
+      <template v-if="current">
+        <div class="q-line">
+          <label
+            ><input type="checkbox" v-model="current.Route" :disabled="!current.Enabled" />
+            参与账号调度</label
+          >
+          <label><input type="checkbox" v-model="current.ExcludeLow" /> 排除低于合格线的账号</label>
+        </div>
+        <p v-if="!current.Enabled" class="q-note">
+          此计划未启用定时检测。<button @click="emit('detect')">前往检测策略</button>
+        </p>
+        <div class="q-grid">
+          <label
+            >评分方案<select v-model="current.Scheme">
+              <option v-for="s in config.Schemes" :key="s.Name">{{ s.Name }}</option>
+            </select></label
+          ><label>合格线<input type="number" min="0" max="100" v-model.number="current.Pass" /></label>
+          <label
+            >调度加权强度 · 0–20<input type="number" min="0" max="20" v-model.number="current.Boost"
+          /></label>
+        </div>
+      </template>
+      <div v-else class="q-empty"><button @click="emit('detect')">前往检测策略添加分组计划</button></div>
+      <h3>真实表现占比</h3>
+      <p>主动分和真实分都有时，按成功和上游失败的总数计算。客户端、平台和未知原因不计入样本。</p>
+      <div class="q-stats">
+        <article
+          v-for="(v, k) in { '少于 5 次': '0%', '5–19 次': '20%', '20–99 次': '50%', '100 次以上': '80%' }"
+          :key="k"
+        >
+          <small>{{ k }}</small
+          ><strong>{{ v }}</strong>
+        </article>
+      </div>
+    </section>
+    <section v-if="section === 'score'">
       <div class="q-between">
         <h2>评分方案</h2>
         <strong :class="Math.abs(sum - 100) < 0.001 ? 'good' : 'bad'">合计 {{ sum.toFixed(2) }}%</strong>
@@ -176,11 +219,15 @@ function removePlan() {
         <select v-model="editing" aria-label="修改评分方案">
           <option v-for="(s, i) in config.Schemes" :key="s.Name" :value="i">{{ s.Name }}</option>
         </select>
-        <input placeholder="新方案名称" v-model.trim="newName" />
+        <button v-if="current" @click="current.Scheme = scheme.Name">
+          应用到当前计划 #{{ current.Group }} · {{ current.Model }} / {{ current.Protocol }}</button
+        ><input placeholder="新方案名称" v-model.trim="newName" />
         <button :disabled="!newName || config.Schemes.some((s) => s.Name === newName)" @click="duplicate">
           复制为新方案
         </button>
-        <button @click="normalized(scheme)">按比例调整至 100%</button>
+        <button v-if="state.Defaults.Schemes.some((s) => s.Name === scheme.Name)" @click="restore">
+          恢复预置权重和阈值</button
+        ><button @click="normalized(scheme)">按比例调整至 100%</button>
       </div>
       <p>
         0

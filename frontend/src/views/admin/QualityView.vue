@@ -18,7 +18,10 @@ import { useAppStore } from '@/stores/app'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import Strategies from './quality/Strategies.vue'
 import Candidate from './quality/Candidate.vue'
-import HistoryItem from './quality/HistoryItem.vue'
+import Records from './quality/Records.vue'
+import AdviceList from './quality/AdviceList.vue'
+import Rankings from './quality/Rankings.vue'
+import { verdict, type Report } from '@/api/admin/quality'
 import Daily from './quality/Daily.vue'
 import Attribution from './quality/Attribution.vue'
 import './quality/quality.css'
@@ -35,7 +38,55 @@ const groups = ref<{ id: number; name: string }[]>([]),
   model = ref(''),
   search = ref(''),
   preview = ref<Row[]>()
-const tabs = ['调度概览', '新账号检测', '分组与评分', '检测记录', '每日总结']
+const tabs = ['质量概览', '即时检测', '检测策略', '评分方案', '调度策略', '检测记录', '质量日报', '优化建议']
+const index = ref(0),
+  protocol = ref(''),
+  adviceDay = ref(''),
+  overview = ref('账号排名'),
+  loadingMore = ref(false),
+  end = ref(false)
+const archives = ref<Report[]>([])
+const fullState = computed(() => {
+  const v = state.value
+  if (!v) return
+  const reports = new Map([...v.Reports, ...archives.value].map((d) => [d.Day, d]))
+  return { ...v, Reports: [...reports.values()].slice(0, v.Config.Digest.Days) }
+})
+const canLoad = computed(
+  () =>
+    fullState.value &&
+    !end.value &&
+    fullState.value.Reports.length >= 31 &&
+    fullState.value.Reports.length < fullState.value.Config.Digest.Days,
+)
+async function more() {
+  const days = fullState.value!.Reports
+  loadingMore.value = true
+  try {
+    const next = await quality.post<Report[]>('archive', { Before: days[days.length - 1].Day })
+    archives.value.push(...next)
+    end.value = next.length < 30
+  } catch (e) {
+    app.showError(extractApiErrorMessage(e, '读取历史日报失败'))
+  } finally {
+    loadingMore.value = false
+  }
+}
+function strategy(p: Point) {
+  const i = draft.value!.Plans.findIndex(
+    (v) => v.Group === p.Group && v.Model === p.Model && v.Protocol === p.Protocol,
+  )
+  if (i < 0) {
+    app.showError('对应分组计划已不存在')
+    return
+  }
+  index.value = i
+  tab.value = 4
+}
+function viewAdvice(day: string) {
+  adviceDay.value = day
+  tab.value = 7
+}
 const dirty = computed(() => JSON.stringify(draft.value) !== original.value)
 watch(
   draft,
@@ -45,6 +96,7 @@ watch(
   { deep: true },
 )
 function reset(c: Config) {
+  if (index.value >= (c.Plans?.length || 0)) index.value = 0
   draft.value = editable(c)
   original.value = JSON.stringify(draft.value)
   preview.value = undefined
@@ -54,6 +106,10 @@ async function refresh() {
   busy.value = true
   try {
     const data = await quality.read()
+    if (state.value?.Config.Digest.Days !== data.Config.Digest.Days) {
+      archives.value = []
+      end.value = false
+    }
     state.value = data
     if (!draft.value || (!dirty.value && draft.value.Revision !== data.Config.Revision)) reset(data.Config)
     error.value = ''
@@ -81,7 +137,10 @@ function name(id: number) {
 const filter = (p: Point & { Name: string }) =>
   (!gid.value || gid.value === p.Group) &&
   (!model.value || model.value === p.Model) &&
-  (!search.value || (p.Name + ' #' + p.Account).toLowerCase().includes(search.value.trim().toLowerCase()))
+  (!protocol.value || protocol.value === p.Protocol) &&
+  (/^#\d+$/.test(search.value.trim())
+    ? p.Account === Number(search.value.trim().slice(1))
+    : p.Name.toLowerCase().includes(search.value.trim().toLowerCase()))
 const rows = computed(() =>
   (state.value?.Rows || [])
     .filter(filter)
@@ -89,6 +148,15 @@ const rows = computed(() =>
       (a, b) =>
         Number(a.Excluded) - Number(b.Excluded) || Number(b.Known) - Number(a.Known) || b.Score - a.Score,
     ),
+)
+const displayed = computed(() =>
+  rows.value.filter((r) =>
+    overview.value === '降智账号'
+      ? r.Last?.Candy === 'wrong'
+      : overview.value === '异常账号'
+        ? r.Excluded || r.Last?.Error || r.Notice || r.Last?.Data?.fingerprint === 0 || r.Real.Failures > 0
+        : true,
+  ),
 )
 const history = computed(() => state.value?.Results.filter(filter) || [])
 const models = computed(() => [
@@ -98,7 +166,7 @@ const summary = computed(() => {
   const list = rows.value
   const scored = list.filter((v) => v.Known)
   return [
-    ['观察账号', list.length],
+    ['观察账号', new Set(list.map((v) => v.Account)).size],
     ['综合均分', scored.length ? (scored.reduce((a, r) => a + r.Score, 0) / scored.length).toFixed(1) : '—'],
     ['建议排除', list.filter((r) => r.Excluded).length],
     ['正在检测', list.filter((r) => r.Running).length + Object.keys(state.value?.Running || {}).length],
@@ -151,12 +219,14 @@ async function retest(p: Point) {
   }
 }
 function openHistory(p: Point) {
+  protocol.value = p.Protocol
   gid.value = p.Group
   model.value = p.Model
   search.value = '#' + p.Account
-  tab.value = 3
+  tab.value = 5
 }
 function clearFilters() {
+  protocol.value = ''
   gid.value = 0
   model.value = ''
   search.value = ''
@@ -171,7 +241,9 @@ function clearFilters() {
           <p>按分组、模型和接口比较，保留已有会话的缓存。</p>
         </div>
         <div class="q-line">
-          <small>{{ state?.Synced ? '最近同步 ' + date(state.Synced) : '等待网关同步' }}</small>
+          <small>{{
+            state?.Synced ? '最近同步 ' + date(state.Synced) : state?.Local ? '本地预览' : '等待网关同步'
+          }}</small>
           <button :disabled="busy" @click="refresh">{{ busy ? '同步中…' : '刷新' }}</button>
         </div>
       </header>
@@ -182,12 +254,18 @@ function clearFilters() {
       </div>
       <template v-if="state && draft">
         <nav>
-          <button v-for="(t, i) in tabs" :key="t" :class="{ selected: i === tab }" @click="tab = i">
+          <button
+            v-for="(t, i) in tabs"
+            :key="t"
+            :class="{ selected: i === tab }"
+            @click="i === 7 ? viewAdvice('') : (tab = i)"
+            :aria-pressed="i === tab"
+          >
             {{ t }}
           </button>
         </nav>
         <div v-if="dirty" class="q-note warn">配置尚未保存。新账号检测使用已保存的方案。</div>
-        <div v-if="tab === 0 || tab === 3" class="q-line">
+        <div v-if="tab === 0 || tab === 5" class="q-line">
           <select v-model="gid" aria-label="筛选分组">
             <option :value="0">所有分组</option>
             <option v-for="g in groups" :key="g.id" :value="g.id">{{ g.name }}</option>
@@ -196,7 +274,11 @@ function clearFilters() {
             <option value="">所有模型</option>
             <option v-for="m in models" :key="m">{{ m }}</option>
           </select>
-          <input v-model="search" placeholder="账号名或 #编号" />
+          <select v-model="protocol" aria-label="筛选接口">
+            <option value="">所有接口</option>
+            <option value="chat">Chat Completions</option>
+            <option value="responses">Responses</option></select
+          ><input v-model="search" placeholder="账号名或 #编号" />
           <button @click="clearFilters">清空筛选</button>
         </div>
         <template v-if="tab === 0">
@@ -208,19 +290,29 @@ function clearFilters() {
           </div>
           <section>
             <div class="q-between">
-              <h2>账号排名</h2>
+              <div class="q-line">
+                <button
+                  v-for="v in ['账号排名', '分组排名', '降智账号', '异常账号']"
+                  :key="v"
+                  @click="overview = v"
+                  :aria-pressed="overview === v"
+                >
+                  {{ v }}
+                </button>
+              </div>
               <button class="primary" @click="tab = 2">配置检测计划</button>
             </div>
             <p>
               成功率只计算成功和明确的上游失败。客户端取消、无效参数、平台限制和原因不明均单列。真实流量按最近
               30 分钟已结算的数据统计。
             </p>
-            <div v-if="rows.length" class="q-scroll">
+            <Rankings v-if="overview === '分组排名'" :rows="rows" :name="name" />
+            <div v-else-if="displayed.length" class="q-scroll">
               <table>
                 <thead>
                   <tr>
                     <th>账号 / 模型</th>
-                    <th>综合分</th>
+                    <th>综合分 / 糖果</th>
                     <th>主动 / 真实</th>
                     <th>真实首字 / 读缓存</th>
                     <th>成功率与归因</th>
@@ -230,13 +322,17 @@ function clearFilters() {
                   </tr>
                 </thead>
                 <tbody>
-                  <tr v-for="r in rows" :key="[r.Account, r.Model, r.Group, r.Protocol].join('/')">
+                  <tr v-for="r in displayed" :key="[r.Account, r.Model, r.Group, r.Protocol].join('/')">
                     <td>
                       <b>{{ r.Name }} #{{ r.Account }}</b>
                       <small>{{ name(r.Group) }} · {{ r.Model }} · {{ r.Protocol }}</small>
                     </td>
                     <td>
-                      <strong :class="r.Excluded ? 'bad' : 'good'">{{ score(r) }}</strong>
+                      <strong :class="r.Excluded ? 'bad' : 'good'">{{ score(r) }}</strong
+                      ><small>{{ r.Last ? verdict[r.Last.Candy] : '未检测' }}</small
+                      ><small class="bad">{{
+                        r.Last?.Error || (r.Last?.Data?.fingerprint === 0 ? '指纹异常' : '')
+                      }}</small>
                     </td>
                     <td>
                       {{ r.ActiveKnown ? r.Active.toFixed(1) : '—' }} /
@@ -275,23 +371,40 @@ function clearFilters() {
           </section>
         </template>
         <Candidate v-show="tab === 1" :state="state" :groups="groups" @refresh="refresh" />
-        <Strategies v-show="tab === 2" :config="draft" :state="state" :groups="groups" />
-        <section v-if="tab === 3">
-          <h2>最近检测 · {{ history.length }} 条</h2>
-          <p>保留最近 500 条供查看。缺少的指标不计零分，指纹相似仅供核对。</p>
-          <HistoryItem v-for="item in history" :key="item.ID" :item="item" :group="name(item.Group)" />
-          <div v-if="!history.length" class="q-empty">暂无检测记录</div>
-        </section>
-        <Daily
-          v-if="tab === 4"
-          :config="draft.Digest"
+        <Strategies
+          v-if="tab >= 2 && tab <= 4"
+          v-model:index="index"
+          :section="tab === 2 ? 'detect' : tab === 3 ? 'score' : 'schedule'"
+          :config="draft"
           :state="state"
           :groups="groups"
-          @refresh="refresh"
-          @retest="retest"
-          @history="openHistory"
+          @detect="tab = 2"
         />
-        <section v-if="(tab === 2 || tab === 4) && preview">
+        <Records v-if="tab === 5" :items="history" :name="name" />
+        <template v-if="fullState">
+          <Daily
+            v-if="tab === 6"
+            :state="fullState"
+            :name="name"
+            :groups="groups"
+            :config="draft.Digest"
+            @history="openHistory"
+            @advice="viewAdvice"
+            ><button v-if="canLoad" :disabled="loadingMore" @click="more">加载更早日报</button></Daily
+          >
+          <AdviceList
+            v-if="tab === 7"
+            :state="fullState"
+            :name="name"
+            :day="adviceDay"
+            @refresh="refresh"
+            @strategy="strategy"
+            @history="openHistory"
+            @retest="retest"
+            ><button v-if="canLoad" :disabled="loadingMore" @click="more">加载更早建议</button></AdviceList
+          >
+        </template>
+        <section v-if="(tab === 2 || tab === 3 || tab === 4 || tab === 6) && preview">
           <h2>试算结果 · 对比已保存配置</h2>
           <div v-if="!preview.length" class="q-empty">暂无可用于试算的历史数据</div>
           <div v-for="(r, i) in [...preview].sort((a, b) => b.Score - a.Score)" :key="i" class="q-between">
@@ -301,7 +414,7 @@ function clearFilters() {
             </span>
           </div>
         </section>
-        <footer v-if="tab === 2 || tab === 4" class="q-between">
+        <footer v-if="tab === 2 || tab === 3 || tab === 4 || tab === 6" class="q-between">
           <small>配置版本 {{ draft.Revision }} · {{ dirty ? '待保存' : '已同步' }}</small>
           <div class="q-line">
             <button @click="reset(state.Config)">撤销修改</button>

@@ -80,6 +80,18 @@ func (s *Server) dispatch(r *http.Request) (any, error) {
 			return nil, e
 		}
 		return s.finish(v)
+	case "POST " + Prefix + "archive":
+		var query struct{ Before string }
+		if err := decode(&query); err != nil {
+			return nil, err
+		}
+		until, err := time.ParseInLocation(time.DateOnly, query.Before, Zone)
+		if err != nil {
+			return nil, errors.New("请选择有效日期")
+		}
+		today := time.Now().In(Zone)
+		start := time.Date(today.Year(), today.Month(), today.Day()-s.cfg.Digest.Days, 0, 0, 0, 0, Zone)
+		return list[Report](s.db, "daily", start.Unix(), until.Unix(), 30)
 	case "GET " + Prefix + "state":
 		rows, e := all[Row](s.db, "row", -1)
 		if e != nil {

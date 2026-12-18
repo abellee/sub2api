@@ -68,7 +68,7 @@
 .quality-page nav {
   gap: 4px;
   overflow: auto;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   border-bottom: 1px solid var(--line);
 }
 .quality-page :is(input:not([type='checkbox']), textarea, select, button) {
@@ -246,5 +246,50 @@
   }
   .quality-page footer {
     position: static;
+  }
+}
+
+.quality-page .q-line button[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--tint);
+  border-color: var(--accent);
+}
+.quality-page .q-chart {
+  display: flex;
+  align-items: end;
+  gap: 3px;
+  height: 80px;
+  margin: 14px 0 6px;
+  border-bottom: 1px solid var(--line);
+}
+.quality-page .q-chart span {
+  flex: 1;
+  background: var(--accent);
+  border-radius: 4px 4px 0 0;
+  max-width: 32px;
+}
+.quality-page .q-chart span.missing {
+  background: transparent;
+  border-left: 1px dashed var(--line);
+}
+.quality-page .q-chart span:hover {
+  opacity: 0.6;
+}
+.quality-page .q-scroll table small {
+  max-width: 36em;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.quality-page nav button {
+  flex: 1 0 auto;
+}
+@media (max-width: 720px) {
+  .quality-page nav {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+  }
+  .quality-page nav button {
+    font-size: 13px;
+    padding: 10px 1px;
   }
 }

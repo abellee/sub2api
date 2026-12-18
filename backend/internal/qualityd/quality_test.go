@@ -215,3 +215,38 @@ func TestQualityWorkAndReport(t *testing.T) {
 	require.Equal(t, 200, w.Code)
 	require.NotContains(t, w.Body.String(), "test-token")
 }
+
+func TestReportArchiveAndCosts(t *testing.T) {
+	s, err := Open(context.Background(), ":memory:", "test-token", "")
+	require.NoError(t, err)
+	defer s.Close()
+	today, _ := time.ParseInLocation(time.DateOnly, Day(time.Now().Unix()), Zone)
+	start := today.AddDate(0, 0, -40)
+	p := DefaultPlan()
+	p.Group = 2
+	p.Enabled = true
+	p.Model = "m"
+	p.Budget = 8
+	s.cfg.Plans = []Plan{p}
+	target := Target{Point: Point{2, 1, "m", "responses"}}
+	r := Result{Target: target, At: start.Unix(), Candy: "wrong", Calls: 1, Error: "test", Cost: 0.1}
+	require.NoError(t, put(s.db, "result", "a", r.At, r))
+	r.Account = 0
+	require.NoError(t, put(s.db, "result", "instant", r.At, r))
+	report, err := s.report(start)
+	require.NoError(t, err)
+	require.Equal(t, 1, report.Total.CandyCalls)
+	require.Equal(t, 1, report.Total.Errors)
+	require.Equal(t, 8., report.Budget)
+	require.Len(t, report.Advice, 1)
+	require.NoError(t, put(s.db, "daily", report.Day, start.Unix(), report))
+	for _, tc := range []struct {
+		date string
+		size int
+	}{{report.Day, 0}, {Day(start.AddDate(0, 0, 1).Unix()), 1}} {
+		req := httptest.NewRequest("POST", Prefix+"archive", strings.NewReader(fmt.Sprintf(`{"Before":%q}`, tc.date)))
+		data, err := s.dispatch(req)
+		require.NoError(t, err)
+		require.Len(t, data, tc.size)
+	}
+}
