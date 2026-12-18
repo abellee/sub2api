@@ -13,6 +13,13 @@ import (
 	"time"
 )
 
+// CreativeReference carries only metadata from the MCP probe. The map key is
+// the first 16 bytes of SHA-256 of the exact URL, including its signed query.
+type CreativeReference struct {
+	MIME string `json:"mime"`
+	Size int64  `json:"size"`
+}
+
 // ForwardInput 是发往 mediad 的一次中转请求的全部输入。
 type ForwardInput struct {
 	// MediadBaseURL 是 mediad 服务地址(如 http://127.0.0.1:8090)。
@@ -48,8 +55,10 @@ type ForwardInput struct {
 	KeyID   int64
 	GroupID int64
 	// IdempotencyKey 防止换号重试重复创建付费任务。
-	IdempotencyKey string
-	ReservationID  string
+	IdempotencyKey     string
+	ReservationID      string
+	CreativeReferences map[string]CreativeReference
+	CreativeOperation  string
 }
 
 // ForwardResponse 是 mediad 的响应。
@@ -90,6 +99,16 @@ func Forward(ctx context.Context, client *http.Client, in ForwardInput) (*Forwar
 	req.Header.Set(HeaderCredential, in.Credential)
 	req.Header.Set(HeaderUserID, strconv.FormatInt(in.UserID, 10))
 	req.Header.Set(HeaderKeyID, strconv.FormatInt(in.KeyID, 10))
+	if in.CreativeReferences != nil {
+		refs, err := json.Marshal(in.CreativeReferences)
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("X-Media-Creative-References", string(refs))
+		if in.CreativeOperation != "" {
+			req.Header.Set("X-Media-Creative-Operation", in.CreativeOperation)
+		}
+	}
 	if in.ReservationID != "" {
 		req.Header.Set(HeaderReservationID, in.ReservationID)
 	}

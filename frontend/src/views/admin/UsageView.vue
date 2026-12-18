@@ -1044,6 +1044,7 @@ const loadAdminErrors = async () => {
       group_id: filters.value.group_id ?? undefined,
       model: filters.value.model || undefined,
       phase: filters.value.error_phase || undefined,
+      error_source: filters.value.mcp_only ? 'mcp' : undefined,
       category: filters.value.error_category || undefined,
       status_codes: filters.value.status_code != null ? String(filters.value.status_code) : undefined,
       sort_by: errSortBy.value,

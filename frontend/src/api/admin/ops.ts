@@ -910,7 +910,7 @@ export interface OpsErrorLog {
   phase: OpsPhase
   type: string
   error_owner: 'client' | 'provider' | 'platform' | string
-  error_source: 'client_request' | 'upstream_http' | 'gateway' | string
+  error_source: 'client_request' | 'upstream_http' | 'gateway' | 'mcp' | string
 
   severity: OpsSeverity
   status_code: number

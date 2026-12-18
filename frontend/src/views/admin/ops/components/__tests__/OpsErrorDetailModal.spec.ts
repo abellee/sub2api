@@ -39,6 +39,21 @@ describe('OpsErrorDetailModal', () => {
     mocks.listRequestErrorUpstreamErrors.mockResolvedValue({ items: [] })
   })
 
+  it('shows MCP reporting separately from the upstream cause', async () => {
+    mocks.getRequestErrorDetail.mockResolvedValue({
+      id: 2, phase: 'upstream', status_code: 400, error_source: 'mcp',
+      client_request_id: 'operation-02', upstream_error_message: 'invalid_image'
+    })
+    const wrapper = shallowMount(OpsErrorDetailModal, {
+      props: { show: true, errorId: 2, errorType: 'request' },
+      global: { stubs: { BaseDialog: { template: '<div><slot /></div>' }, Icon: true, McpErrorBadge: false } }
+    })
+    await flushPromises()
+    expect(wrapper.text()).toContain('usage.errors.mcpReported')
+    expect(wrapper.text()).toContain('operation-02')
+    expect(wrapper.text()).toContain('invalid_image')
+  })
+
   it('shows every attempted account and the final outcome', async () => {
     mocks.getRequestErrorDetail.mockResolvedValue({
       id: 19, phase: 'request', status_code: 200,

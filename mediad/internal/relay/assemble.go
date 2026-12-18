@@ -32,6 +32,7 @@ type AssembleInput struct {
 
 // UpstreamRequest 是组装完成、即将发往上游的请求。
 type UpstreamRequest struct {
+	Creative    *creativeReferences `json:"creative_references,omitempty"`
 	Method      string
 	URL         string
 	Header      http.Header

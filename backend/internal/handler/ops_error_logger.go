@@ -1132,6 +1132,10 @@ func OpsErrorLoggerMiddleware(ops *service.OpsService) gin.HandlerFunc {
 		c.Writer = w
 		c.Next()
 		w.finalizeCapture()
+		// The private gateway owns this failure, including decisions to skip monitoring.
+		if trace, _ := c.Request.Context().Value(creativeTraceKey{}).(*creativeTrace); trace != nil && c.Writer.Status() >= 400 {
+			trace.recorded = true
+		}
 
 		if _, rejected := middleware2.GetIngressRejectReason(c); rejected {
 			return
@@ -1353,6 +1357,7 @@ func OpsErrorLoggerMiddleware(ops *service.OpsService) gin.HandlerFunc {
 			entry.ClientIP = &clientIP
 		}
 
+		markCreativeGatewayError(c.Request.Context(), entry)
 		enqueueOpsErrorLog(ops, entry)
 	}
 }

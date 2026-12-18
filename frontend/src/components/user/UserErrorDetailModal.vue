@@ -15,6 +15,7 @@
 
     <!-- Detail content -->
     <div v-else-if="detail" class="space-y-4 text-sm">
+      <McpErrorBadge v-if="detail.mcp_reported" />
       <div class="grid grid-cols-2 gap-x-6 gap-y-3">
         <!-- Time -->
         <div>
@@ -63,7 +64,7 @@
 
       <!-- Error Body -->
       <div v-if="detail.error_body">
-        <span class="font-medium text-gray-500 dark:text-dark-400">{{ t('usage.errors.detail.responseBody') }}</span>
+        <span class="font-medium text-gray-500 dark:text-dark-400">{{ t(detail.mcp_reported ? 'usage.errors.mcpDetail' : 'usage.errors.detail.responseBody') }}</span>
         <pre class="mt-1 overflow-auto max-h-[40vh] whitespace-pre-wrap break-all rounded-lg bg-gray-50 dark:bg-dark-900 border border-gray-200 dark:border-dark-700 p-3 text-xs text-gray-800 dark:text-dark-200">{{ detail.error_body }}</pre>
       </div>
     </div>
@@ -71,6 +72,7 @@
 </template>
 
 <script setup lang="ts">
+import McpErrorBadge from '@/components/common/McpErrorBadge.vue'
 import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import BaseDialog from '@/components/common/BaseDialog.vue'

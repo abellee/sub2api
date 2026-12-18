@@ -163,11 +163,33 @@ func (t *Tracker) submit(task *Task, schema *Schema) {
 		return
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		if task.Request.Creative != nil {
+			if mode := creativeRejection(schema, resp.StatusCode, body); mode != "" {
+				if err := t.prepareCreativeRetry(ctx, task, mode); err == nil {
+					// The saved retry has no fallback marker. Reuse this task and
+					// provider idempotency key, including across worker restarts.
+					release()
+					t.submit(task, schema)
+					return
+				} else {
+					task.PrivateCause = "creative fallback: " + upstreamCause(err)
+				}
+			}
+		}
 		task.ResponseStatus = resp.StatusCode
 		task.Response = body
 		if resp.StatusCode >= 500 || resp.StatusCode == 408 {
 			t.recovery(task, fmt.Sprintf("upstream HTTP %d; acceptance unknown", resp.StatusCode))
 		} else {
+			// Retain the reason for callback retries after response cleanup.
+			if task.CreativeOperation != "" {
+				if reason := creativeFailureText(schema.Response.ErrorMessage, body); reason != "" {
+					if task.PrivateCause != "" {
+						reason += " (" + task.PrivateCause + ")"
+					}
+					task.PrivateCause = reason
+				}
+			}
 			t.complete(task, StatusFailed, nil, nil, fmt.Sprintf("upstream HTTP %d", resp.StatusCode))
 		}
 		return

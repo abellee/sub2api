@@ -9,16 +9,19 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/creation"
 	"github.com/Wei-Shaw/sub2api/internal/mediahub"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
+	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 )
 
 type Creative struct {
+	ops     *service.OpsService
 	r2      *service.R2BucketService
 	db      *sql.DB
 	keys    *service.APIKeyService
@@ -33,7 +36,7 @@ func (h *MediaHubController) Creative() *Creative {
 	}
 	return h.creative
 }
-func (x *Creative) SetGateway(g http.Handler) { x.gateway = g }
+func (x *Creative) SetGateway(g http.Handler, ops *service.OpsService) { x.gateway, x.ops = g, ops }
 func (x *Creative) config(ctx context.Context) (creation.Config, error) {
 	var cfg creation.Config
 	var raw []byte
@@ -124,6 +127,12 @@ func (x *Creative) adminSave(c *gin.Context) {
 		response.BadRequest(c, err.Error())
 		return
 	}
+	for _, profile := range cfg.ImageProfiles {
+		if profile != "adobe" && profile != "gpt" {
+			response.BadRequest(c, "图片分组规格无效")
+			return
+		}
+	}
 	if cfg.Defaults == nil {
 		cfg.Defaults = map[string]creation.Defaults{}
 	}
@@ -141,7 +150,9 @@ func (x *Creative) adminSave(c *gin.Context) {
 			response.Error(c, 503, "读取分组失败")
 			return
 		}
-		if err := cfg.Validate(x.groupCheck(groups)); err != nil {
+		if err := cfg.ValidateWithProfiles(x.groupCheck(groups), func(id int64, model string, video bool) creation.Limits {
+			return creativeProfile(cfg, groups[id], model, video)
+		}); err != nil {
 			response.BadRequest(c, err.Error())
 			return
 		}
@@ -189,7 +200,13 @@ func (x *Creative) adminPreview(c *gin.Context) {
 	issues := map[int64]string{}
 	for _, id := range r.Groups {
 		models[id] = r.ModelFor(id)
-		if err := check(id, r.Kind, models[id]); err != nil {
+		err := check(id, r.Kind, models[id])
+		if err == nil {
+			in := a
+			in.Model = models[id]
+			err = creativeProfile(p.Config, groups[id], in.Model, creation.IsVideo(r.Kind)).Check(in)
+		}
+		if err != nil {
 			skipped = append(skipped, id)
 			issues[id] = err.Error()
 		} else {
@@ -208,14 +225,24 @@ func (x *Creative) Internal(c *gin.Context) {
 		c.AbortWithStatus(404)
 		return
 	}
+	c.Header("X-Creative-Host", "1")
 	c.Next()
+	if !c.GetBool("creative_called") && c.Writer.Status() >= 400 && c.Writer.Status() != 401 && c.Param("tool") != "report_error" {
+		subject, _ := middleware.GetAuthSubjectFromContext(c)
+		enqueueOpsErrorLog(x.ops, creativeOpsEntry(subject.UserID, creation.ErrorReport{Code: "access", Tool: c.Param("tool")}.Safe(), c.Writer.Status(), "MCP 授权、访问权限或频率检查未通过"))
+	}
 }
 func (x *Creative) Call(c *gin.Context, p *service.MCPPrincipal) {
 	if p == nil || p.Scope != service.MCPScopeUser || p.ReadOnly {
 		c.AbortWithStatus(403)
 		return
 	}
+	c.Set("creative_called", true)
 	tool := c.Param("tool")
+	if tool == "report_error" {
+		x.receiveError(c, p.UserID)
+		return
+	}
 	if tool == "auth" {
 		c.Status(204)
 		return
@@ -224,20 +251,24 @@ func (x *Creative) Call(c *gin.Context, p *service.MCPPrincipal) {
 	var a creation.Input
 	dec := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20))
 	dec.DisallowUnknownFields()
-	if dec.Decode(&a) != nil {
-		c.JSON(400, gin.H{"error": "工具参数格式无效"})
+	decodeErr := dec.Decode(&a)
+	trace := &creativeTrace{userID: p.UserID, report: creation.ErrorReport{Tool: tool, Code: "tool_error", Model: a.Model, Operation: a.Operation, Task: a.Task}.Safe()}
+	if decodeErr != nil {
+		x.toolFailure(c, p.UserID, trace, 400, "工具参数格式无效", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 45*time.Second)
 	defer cancel()
+
+	ctx = context.WithValue(ctx, creativeTraceKey{}, trace)
 	result, err := x.execute(ctx, p, tool, a)
 	if err != nil {
 		var issue creativeIssue
 		if errors.As(err, &issue) {
-			c.JSON(400, gin.H{"error": string(issue)})
+			x.toolFailure(c, p.UserID, trace, 400, string(issue), nil)
 			return
 		}
-		c.JSON(503, gin.H{"error": "创作服务暂不可用。已提交的请求请按原操作编号查询，勿重复生成。"})
+		x.toolFailure(c, p.UserID, trace, 503, "创作服务暂不可用。已提交的请求请按原操作编号查询，勿重复生成。", err)
 		return
 	}
 	c.JSON(200, result)
@@ -255,14 +286,19 @@ func (x *Creative) execute(ctx context.Context, p *service.MCPPrincipal, tool st
 	}
 	var k, hash string
 	switch tool {
-	case "media_prepare_upload", "media_list_models", "media_list_groups", "media_list_group_models":
+	case "media_model_capabilities", "media_prepare_upload", "media_list_models", "media_list_groups", "media_list_group_models":
 	case "media_generate_image", "media_generate_video":
 		var err error
+		hash = creativeFingerprint(tool, a)
+		if tool == "media_generate_video" {
+			if err := a.ResolveFrameRoles(); err != nil {
+				return nil, creativeIssue(err.Error())
+			}
+		}
 		k, err = a.Kind(tool)
 		if err != nil {
 			return nil, creativeIssue(err.Error())
 		}
-		hash = creativeFingerprint(tool, a)
 		if prev, e := x.lookup(ctx, p, creation.Input{Operation: a.Operation}); e == nil {
 			return repeatCreative(prev, hash)
 		} else if !errors.Is(e, sql.ErrNoRows) {
@@ -296,6 +332,9 @@ func (x *Creative) execute(ctx context.Context, p *service.MCPPrincipal, tool st
 			if i > 0 && !r.Failover {
 				break
 			}
+			if a.Model != "" && r.ModelFor(id) != a.Model {
+				continue
+			}
 			if check(id, r.Kind, r.ModelFor(id)) == nil {
 				out = append(out, allowed[id])
 			}
@@ -319,6 +358,9 @@ func (x *Creative) execute(ctx context.Context, p *service.MCPPrincipal, tool st
 	}
 	if tool == "media_list_group_models" {
 		return x.listGroupModels(cfg, allowed, prefs, a.Group)
+	}
+	if tool == "media_model_capabilities" {
+		return x.capabilities(ctx, cfg, allowed, prefs, a)
 	}
 	var options []creation.Option
 	if prefs.Custom || tool == "media_list_groups" {
@@ -349,6 +391,26 @@ func (x *Creative) execute(ctx context.Context, p *service.MCPPrincipal, tool st
 		}
 		return gin.H{"custom": prefs.Custom, "groups": items}, nil
 	}
+	if a.Size == "auto" || strings.Contains(a.Size, "x") {
+		if a.Ratio != "" {
+			return nil, creativeIssue("精确尺寸或 auto 不能同时指定画幅")
+		}
+		a.Dimensions = a.Size
+		if a.Size == "auto" {
+			a.Size = ""
+		} else {
+			if _, _, ok := creation.Dimensions(a.Size); !ok {
+				return nil, creativeIssue("尺寸请填写宽x高，例如 1920x1080")
+			}
+			a.Size = service.NormalizeImageBillingTierOrDefault(a.Dimensions)
+		}
+	}
+	if a.Resolution == "4K" {
+		a.Resolution = "4k"
+	}
+	if a.Format == "jpg" {
+		a.Format = "jpeg"
+	}
 	rule, params, err := cfg.Select(k, a, prefs, options)
 	if err != nil {
 		return nil, creativeIssue(err.Error())
@@ -357,5 +419,57 @@ func (x *Creative) execute(ctx context.Context, p *service.MCPPrincipal, tool st
 	if len(gs) == 0 {
 		return nil, creativeIssue("该规格暂无可用的余额计费分组")
 	}
-	return x.generate(ctx, p, user, params, rule, gs, cfg.Version, hash)
+	return x.generate(ctx, p, user, params, rule, gs, cfg, hash)
+}
+
+// A single GPT model ID can refer to either image service. An explicit admin
+// choice survives group renames. Existing groups retain their published names.
+func creativeProfile(cfg creation.Config, g *service.Group, model string, video bool) creation.Limits {
+	choice := cfg.ImageProfiles[g.ID]
+	adobe := choice == "adobe" || choice == "" && (strings.Contains(strings.ToLower(g.Name), "adobe") || strings.Contains(g.Name, "AD盖奶"))
+	return creation.Profile(model, video, adobe)
+}
+func (x *Creative) capabilities(ctx context.Context, cfg creation.Config, allowed map[int64]*service.Group, prefs creation.Preferences, a creation.Input) (any, error) {
+	opts, err := x.options(ctx, cfg, allowed, 0, false)
+	if err != nil {
+		return nil, err
+	}
+	rows := []gin.H{}
+	for _, o := range opts {
+		g := allowed[o.ID]
+		if g == nil {
+			continue
+		}
+		aliases := []string{}
+		if prefs.Custom {
+			for _, f := range prefs.Entries {
+				if f.ID == o.ID && f.Type == o.Type {
+					aliases = append(aliases, f.Alias)
+				}
+			}
+		}
+		match := a.Group == "" || strings.EqualFold(a.Group, g.Name)
+		for _, name := range aliases {
+			match = match || strings.EqualFold(a.Group, name)
+		}
+		if !match {
+			continue
+		}
+		byModel := map[string]map[string][]string{}
+		var order []string
+		for _, c := range o.Capabilities {
+			if a.Model != "" && a.Model != c.Model {
+				continue
+			}
+			if byModel[c.Model] == nil {
+				byModel[c.Model] = map[string][]string{}
+				order = append(order, c.Model)
+			}
+			byModel[c.Model][c.Kind] = append(byModel[c.Model][c.Kind], c.Spec)
+		}
+		for _, model := range order {
+			rows = append(rows, gin.H{"group_name": g.Name, "aliases": aliases, "model": model, "operations": byModel[model], "limits": creativeProfile(cfg, g, model, o.Type == creation.Video)})
+		}
+	}
+	return gin.H{"models": rows, "personal_groups_enabled": prefs.Custom, "upload": cfg.Upload, "instructions": "Catalog only. Check media_list_models for platform rules or media_list_groups for enabled personal aliases. Do not select an unrequested paid model or group."}, nil
 }

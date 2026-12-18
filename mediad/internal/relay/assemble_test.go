@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"mime/multipart"
+	"reflect"
 	"testing"
 )
 
@@ -107,6 +108,39 @@ func TestAssembleImageEdits(t *testing.T) {
 	_ = json.Unmarshal(up.Body, &body)
 	if up.URL != "https://upstream.example/v1/images/edits" || body["stream"] != false || body["mask"] == nil || len(body["images"].([]any)) != 1 {
 		t.Fatal("edit request not preserved", up.URL)
+	}
+}
+
+func TestAssembleSignedMediaLinks(t *testing.T) {
+	const link = "https://cdn.example/file?sig=a%2Bb&expires=123"
+	const last = "https://cdn.example/end?sig=c%3Dd&expires=456"
+	for _, tc := range []struct {
+		name   string
+		input  string
+		mapped string
+	}{
+		{"gemini", `{"contents":[{"parts":[{"fileData":{"mimeType":"image/png","fileUri":"` + link + `"}}]}]}`, ""},
+		{"edit", `{"images":[{"image_url":"` + link + `"}],"mask":{"image_url":"` + last + `"},"response_format":"url"}`, ""},
+		{"frames", `{"input_reference":"` + link + `","last_frame":"` + last + `"}`, ""},
+		{"grok", `{"images":[{"image_url":"` + link + `"},{"image_url":"` + last + `"}]}`, `{"images":[{"url":"` + link + `"},{"url":"` + last + `"}]}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			schema := testSchema()
+			schema.Request = RequestSpec{BodyMode: "passthrough"}
+			expected := tc.input
+			if tc.mapped != "" {
+				schema.Request = RequestSpec{BodyMode: "mapped", FieldMap: map[string]FieldRule{"images": {Transform: "url_object"}}}
+				expected = tc.mapped
+			}
+			up, err := Assemble(AssembleInput{Schema: schema, UpstreamURL: "https://upstream.example", ContentType: "application/json", Body: []byte(tc.input)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got, want any
+			if json.Unmarshal(up.Body, &got) != nil || json.Unmarshal([]byte(expected), &want) != nil || !reflect.DeepEqual(got, want) {
+				t.Fatalf("unexpected upstream payload: %s", up.Body)
+			}
+		})
 	}
 }
 

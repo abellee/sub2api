@@ -12,6 +12,12 @@
     </div>
 
     <div v-else class="space-y-6 p-6">
+      <div v-if="detail.error_source === 'mcp'" class="flex flex-wrap items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
+        <McpErrorBadge />
+        <span v-if="detail.client_request_id" class="break-all">
+          {{ t('usage.errors.operationId') }} <code>{{ detail.client_request_id }}</code>
+        </span>
+      </div>
       <!-- Summary -->
       <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div class="rounded-xl bg-gray-50 p-4 dark:bg-dark-900">
@@ -313,6 +319,7 @@
 </template>
 
 <script setup lang="ts">
+import McpErrorBadge from '@/components/common/McpErrorBadge.vue'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import BaseDialog from '@/components/common/BaseDialog.vue'

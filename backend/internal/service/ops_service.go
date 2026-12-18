@@ -505,7 +505,9 @@ func (s *OpsService) prepareErrorLogInput(ctx context.Context, entry *OpsInsertE
 		if last.Stage == string(GatewayFailureStageAccountAuth) {
 			entry.ErrorPhase = string(GatewayFailureStageAccountAuth)
 			entry.ErrorOwner = "provider"
-			entry.ErrorSource = "gateway"
+			if entry.ErrorSource != "mcp" {
+				entry.ErrorSource = "gateway"
+			}
 			code := 0
 			entry.UpstreamStatusCode = &code
 			entry.UpstreamErrorMessage = nil

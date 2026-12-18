@@ -16,11 +16,12 @@ import (
 // → 回调 sub2api(confirmed)→ TTL 回收。
 // interrupted 表示持久化恢复时缺少凭证、无法继续轮询的任务。
 type Task struct {
-	RequestData     *payloadRef `json:"request_data,omitempty"`
-	ResponseData    *payloadRef `json:"response_data,omitempty"`
-	ResultData      *payloadRef `json:"result_data,omitempty"`
-	ResponseSummary []byte      `json:"response_summary,omitempty"`
-	RecoveryAt      *time.Time  `json:"recovery_at,omitempty"`
+	CreativeOperation string      `json:"creative_operation,omitempty"`
+	RequestData       *payloadRef `json:"request_data,omitempty"`
+	ResponseData      *payloadRef `json:"response_data,omitempty"`
+	ResultData        *payloadRef `json:"result_data,omitempty"`
+	ResponseSummary   []byte      `json:"response_summary,omitempty"`
+	RecoveryAt        *time.Time  `json:"recovery_at,omitempty"`
 	// Private diagnostic for the final attempt. A dash means that attempt had no archived HTTP response.
 	ErrorArchive      string           `json:"error_archive,omitempty"`
 	PrivateCause      string           `json:"private_cause,omitempty"`

@@ -11,6 +11,7 @@ import "time"
 // 与用量明细已向用户展示自身 ip_address/user_agent/分组/类型 的口径对齐；
 // error_body 仅在详情接口（GetUserErrorRequestDetail）按归属校验后返回。
 type UserErrorRequest struct {
+	MCPReported     bool      `json:"mcp_reported,omitempty"`
 	ID              int64     `json:"id"`
 	CreatedAt       time.Time `json:"created_at"`
 	Model           string    `json:"model"`
@@ -103,6 +104,7 @@ func ToUserErrorRequest(e *OpsErrorLog) *UserErrorRequest {
 		clientIP = *e.ClientIP
 	}
 	return &UserErrorRequest{
+		MCPReported:     e.Source == "mcp",
 		ID:              e.ID,
 		CreatedAt:       e.CreatedAt,
 		Model:           model,

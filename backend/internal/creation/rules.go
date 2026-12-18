@@ -3,8 +3,11 @@ package creation
 import (
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"strings"
+	"time"
+	"unicode/utf8"
 )
 
 const (
@@ -46,18 +49,33 @@ type UploadConfig struct {
 }
 
 func (u UploadConfig) Validate() error {
-	if u.Enabled && (u.MaxMiB < 1 || u.MaxMiB > 10 || u.Minutes < 1 || u.Minutes > 30) {
-		return errors.New("参考图大小请设为 1–10 MiB，有效期请设为 1–30 分钟")
+	if u.Enabled && (u.MaxMiB < 1 || u.Minutes < 1) {
+		return errors.New("单个文件上限和可引用时长都请填写正整数")
 	}
 	return nil
 }
 
+// Avoid wrapping a large configured limit into a small or negative byte count.
+func (u UploadConfig) MaxBytes() int64 {
+	if int64(u.MaxMiB) > math.MaxInt64>>20 {
+		return math.MaxInt64
+	}
+	return int64(u.MaxMiB) << 20
+}
+
+func (u UploadConfig) ExpiresAt(start time.Time) time.Time {
+	// UTC days avoid both daylight-saving changes and duration overflow.
+	const day = 24 * 60
+	return start.UTC().AddDate(0, 0, u.Minutes/day).Add(time.Duration(u.Minutes%day) * time.Minute)
+}
+
 type Config struct {
-	Upload   UploadConfig        `json:"upload"`
-	Enabled  bool                `json:"enabled"`
-	Version  int64               `json:"version"`
-	Defaults map[string]Defaults `json:"defaults"`
-	Rules    []Rule              `json:"rules"`
+	ImageProfiles map[int64]string    `json:"image_profiles,omitempty"`
+	Upload        UploadConfig        `json:"upload"`
+	Enabled       bool                `json:"enabled"`
+	Version       int64               `json:"version"`
+	Defaults      map[string]Defaults `json:"defaults"`
+	Rules         []Rule              `json:"rules"`
 }
 
 func Initial() Config {
@@ -75,7 +93,7 @@ func IsVideo(k string) bool { return k == Video || k == Animate }
 func validSpec(k, s string) bool {
 	switch k {
 	case Video, Animate:
-		return s == "480p" || s == "720p" || s == "1080p"
+		return s == "480p" || s == "720p" || s == "1080p" || s == "768p" || s == "4k"
 	case Image, Edit:
 		return s == "1K" || s == "2K" || s == "4K"
 	}
@@ -95,6 +113,11 @@ func (r Rule) ModelFor(id int64) string {
 type GroupCheck func(id int64, kind, model string) error
 
 func (c Config) Validate(check GroupCheck) error {
+	return c.ValidateWithProfiles(check, func(id int64, model string, video bool) Limits {
+		return Profile(model, video, c.ImageProfiles[id] == "adobe")
+	})
+}
+func (c Config) ValidateWithProfiles(check GroupCheck, limits func(int64, string, bool) Limits) error {
 	for i, r := range c.Rules {
 		if !r.Enabled {
 			continue
@@ -130,7 +153,17 @@ func (c Config) Validate(check GroupCheck) error {
 			continue
 		}
 		n++
-		if _, _, err := c.Match(k, Input{}); err != nil {
+		if !validSpec(k, d.Spec) {
+			return fmt.Errorf("%s 默认规格无效", k)
+		}
+		rule, in, err := c.Match(k, Input{})
+		if err == nil {
+			if IsVideo(k) {
+				in.Resolution = d.Spec
+			}
+			err = limits(rule.Groups[0], in.Model, IsVideo(k)).Check(in)
+		}
+		if err != nil {
 			return fmt.Errorf("%s 默认配置：%w", k, err)
 		}
 	}
@@ -150,6 +183,21 @@ func buildSpec(k, s string) string {
 }
 
 type Input struct {
+	Metadata    bool     `json:"include_metadata,omitempty"`
+	First       string   `json:"first_frame,omitempty"`
+	Last        string   `json:"last_frame,omitempty"`
+	Videos      []string `json:"reference_videos,omitempty"`
+	Audios      []string `json:"reference_audios,omitempty"`
+	Mask        string   `json:"mask,omitempty"`
+	Quality     string   `json:"quality,omitempty"`
+	Format      string   `json:"output_format,omitempty"`
+	Background  string   `json:"background,omitempty"`
+	Compression *int     `json:"output_compression,omitempty"`
+	Frames      *int     `json:"frame_count,omitempty"`
+	FrameMS     *int     `json:"frame_duration_ms,omitempty"`
+	IncludeText bool     `json:"include_text,omitempty"`
+	Dimensions  string   `json:"-"`
+
 	UploadChallenge string   `json:"challenge,omitempty"`
 	Group           string   `json:"group,omitempty"`
 	Operation       string   `json:"operation_id,omitempty"`
@@ -166,19 +214,34 @@ type Input struct {
 }
 
 func (a Input) Kind(tool string) (string, error) {
-	if !operationID.MatchString(a.Operation) || strings.TrimSpace(a.Prompt) == "" || len(a.Prompt) > 32000 || len(a.References) > 4 {
-		return "", errors.New("需要 8–96 位操作标识、提示词，最多 4 张参考图")
+	if !operationID.MatchString(a.Operation) || strings.TrimSpace(a.Prompt) == "" || utf8.RuneCountInString(a.Prompt) > 32000 {
+		return "", errors.New("需要 8–96 位操作标识和不超过 32000 字的提示词")
 	}
 	if tool == "media_generate_video" {
-		if a.Size != "" || a.Count != 0 {
+		if a.Last != "" && (a.First == "" || len(a.References)+len(a.Videos)+len(a.Audios) > 0) {
+			return "", errors.New("尾帧必须搭配首帧，不能同时传普通参考素材")
+		}
+		if a.Size != "" || a.Count != 0 || a.Mask != "" || a.Format != "" || a.Background != "" || a.Compression != nil || a.Quality != "" || a.IncludeText || a.Frames != nil || a.FrameMS != nil {
 			return "", errors.New("视频请使用 resolution 和 duration_seconds")
 		}
-		if len(a.References) > 0 {
+		if a.HasVideoAssets() {
 			return Animate, nil
 		}
 		return Video, nil
 	}
-	if a.Resolution != "" || a.Duration != 0 {
+	if a.Mask != "" && len(a.References) == 0 {
+		return "", errors.New("蒙版必须搭配原图")
+	}
+	if (a.Frames != nil || a.FrameMS != nil) && a.Format != "gif" {
+		return "", errors.New("帧数和帧时长仅适用于 GIF")
+	}
+	if a.Frames != nil && (*a.Frames < 2 || *a.Frames > 16) || a.FrameMS != nil && (*a.FrameMS < 20 || *a.FrameMS > 655350) {
+		return "", errors.New("GIF 帧数为 2–16，每帧时长为 20–655350 毫秒")
+	}
+	if a.Format == "gif" && (a.Size != "" || a.Ratio != "") {
+		return "", errors.New("GIF 尺寸由模型决定，请省略尺寸与比例")
+	}
+	if a.Resolution != "" || a.Duration != 0 || len(a.Videos)+len(a.Audios) > 0 || a.First != "" || a.Last != "" {
 		return "", errors.New("图片请使用 size 和 count")
 	}
 	if len(a.References) > 0 {
@@ -201,21 +264,21 @@ func (c Config) resolveInput(k string, a Input) (Input, error) {
 	if a.Model == "" {
 		a.Model = d.Model
 	}
-	if a.Ratio == "" {
+	if a.Ratio == "" && a.Dimensions == "" && a.Format != "gif" {
 		a.Ratio = d.Ratio
 	}
-	if a.Ratio != "" && !aspect.MatchString(a.Ratio) {
+	if a.Ratio != "" && a.Ratio != "auto" && !aspect.MatchString(a.Ratio) {
 		return a, errors.New("比例应为 16:9 等格式")
 	}
 	if IsVideo(k) {
 		if a.Resolution == "" {
-			a.Resolution = d.Spec
+			a.Resolution = videoSpec(a.Model, d.Spec)
 		}
 		if a.Duration == 0 {
 			a.Duration = d.Duration
 		}
-		if a.Duration < 1 || a.Duration > 15 {
-			return a, errors.New("时长应为 1–15 秒")
+		if a.Duration < 1 || a.Duration > 60 {
+			return a, errors.New("时长应为 1–60 秒")
 		}
 	} else {
 		if a.Size == "" {

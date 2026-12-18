@@ -14,6 +14,7 @@ import (
 
 // Payloads are immutable. Metadata updates never rewrite or clone image bytes.
 type payloadRef struct {
+	Raw  bool   `json:"raw,omitempty"` // Fallback JSON already contains encoded media.
 	Name string `json:"name"`
 	Size int64  `json:"size"`
 }
@@ -151,6 +152,9 @@ func (s *MemoryStore) requestReader(task *Task) (io.ReadCloser, int64, error) {
 		return nil, 0, e
 	}
 	size := task.RequestData.Size
+	if task.RequestData.Raw {
+		return f, size, nil
+	}
 	if size < 2 {
 		f.Close()
 		return nil, 0, fmt.Errorf("invalid body payload")

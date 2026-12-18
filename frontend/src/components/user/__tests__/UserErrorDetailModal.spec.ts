@@ -26,6 +26,15 @@ async function open() {
 }
 
 describe('user error detail requests', () => {
+  it('marks a user-visible MCP report and labels its details', async () => {
+    getDetail.mockResolvedValueOnce({ ...detail('test'), mcp_reported: true, error_body: 'operation-02' })
+    const wrapper = await open()
+    await flushPromises()
+    expect(wrapper.text()).toContain('usage.errors.mcpReported')
+    expect(wrapper.text()).toContain('usage.errors.mcpDetail')
+    expect(wrapper.text()).toContain('operation-02')
+  })
+
   it('keeps the newer detail when an earlier request finishes last', async () => {
     const old = deferred(); const current = deferred()
     getDetail.mockReturnValueOnce(old.promise).mockReturnValueOnce(current.promise)

@@ -76,7 +76,9 @@ func (x *Creative) options(ctx context.Context, cfg creation.Config, groups map[
 		for j := range o.Capabilities {
 			cap := &o.Capabilities[j]
 			if o.Type == creation.Video {
-				cap.Price = g.GetVideoPriceForModel(cap.Model, cap.Spec)
+				if _, known := service.LookupVideoBillingResolution(cap.Spec); known {
+					cap.Price = g.GetVideoPriceForModel(cap.Model, cap.Spec)
+				}
 			} else {
 				cap.Price = g.GetImagePrice(cap.Spec)
 			}

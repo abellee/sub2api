@@ -548,6 +548,10 @@ export default {
     tabs: { usage: '用量明细', errors: '错误请求', ranking: '用户排行' },
     errors: {
       time: '时间', model: '模型', endpoint: '端点', status: '状态码',
+      mcpReported: 'MCP 上报',
+      mcpOnly: '只看 MCP 上报',
+      operationId: '操作编号',
+      mcpDetail: 'MCP 错误详情',
       category: '分类', platform: '平台', message: '错误信息',
       keyName: 'Key 名称', keyDeleted: '已删除', allKeys: '全部 Key',
       modelPlaceholder: '搜索模型', allCategories: '全部分类', allStatuses: '全部状态码',

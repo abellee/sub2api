@@ -30,6 +30,12 @@ func TestForwardSignsAndParsesUsage(t *testing.T) {
 		gotUser = r.Header.Get(HeaderUserID)
 		gotCred = r.Header.Get(HeaderCredential)
 		gotUpstream = r.Header.Get(HeaderUpstreamURL)
+		if r.Header.Get("X-Media-Creative-Operation") != "operation-02" {
+			t.Error("missing creative operation")
+		}
+		if r.Header.Get("X-Media-Creative-References") != `{"abcd":{"mime":"image/png","size":123}}` {
+			t.Error("missing creative reference metadata")
+		}
 		if r.Header.Get(HeaderReservationID) != "reservation-2" {
 			t.Error("missing reservation header")
 		}
@@ -58,6 +64,9 @@ func TestForwardSignsAndParsesUsage(t *testing.T) {
 		KeyID:           7,
 		GroupID:         3,
 		ReservationID:   "reservation-2",
+
+		CreativeOperation:  "operation-02",
+		CreativeReferences: map[string]CreativeReference{"abcd": {MIME: "image/png", Size: 123}},
 	})
 	if err != nil {
 		t.Fatalf("Forward: %v", err)

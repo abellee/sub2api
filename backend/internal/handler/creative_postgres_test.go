@@ -96,7 +96,7 @@ func TestCreativePostgresConcurrency(t *testing.T) {
 	require.NoError(t, db.QueryRow(`SELECT count(*) FROM api_keys`).Scan(&n))
 	require.Equal(t, 1, n)
 	race(func() error {
-		_, err := x.generate(ctx, p, &service.User{ID: 2, Balance: 1}, a, creation.Rule{Kind: creation.Image, Model: a.Model, Groups: []int64{3, 4}, BackupModels: map[int64]string{4: "muse"}, Aliases: map[int64]string{4: "精品"}}, []*service.Group{{ID: 4, Platform: service.PlatformOpenAI}}, 1, "hash")
+		_, err := x.generate(ctx, p, &service.User{ID: 2, Balance: 1}, a, creation.Rule{Kind: creation.Image, Model: a.Model, Groups: []int64{3, 4}, BackupModels: map[int64]string{4: "muse"}, Aliases: map[int64]string{4: "精品"}}, []*service.Group{{ID: 4, Platform: service.PlatformOpenAI}}, creation.Config{Version: 1}, "hash")
 		return err
 	})
 	require.Equal(t, int32(1), calls.Load())
@@ -140,7 +140,7 @@ func TestCreativePostgresConcurrency(t *testing.T) {
 	require.Empty(t, j.Model)
 	j.Status = "completed"
 	x.persist(ctx, p, j)
-	result, err := x.generate(ctx, p, &service.User{ID: 2, Balance: 1}, a, creation.Rule{Kind: creation.Image}, nil, 1, "hash")
+	result, err := x.generate(ctx, p, &service.User{ID: 2, Balance: 1}, a, creation.Rule{Kind: creation.Image}, nil, creation.Config{Version: 1}, "hash")
 	require.NoError(t, err)
 	require.Equal(t, "completed", result.(creativeJob).Status)
 	require.Equal(t, int32(1), calls.Load())
@@ -171,12 +171,13 @@ func testCreativeUpload(t *testing.T, db *sql.DB) {
 	x := Creative{db: db, oauth: oauth, r2: &service.R2BucketService{}, hub: &MediaHubController{relay: &MediaHubRelayHandler{}}}
 	p := &service.MCPPrincipal{Scope: service.MCPScopeUser, UserID: 2, GrantID: "grant-2"}
 	ctx := context.Background()
-	_, err := db.Exec(`INSERT INTO creative_mcp_config(config) VALUES('{"enabled":true,"upload":{"enabled":true,"max_mib":1,"minutes":5}}')`)
+	_, err := db.Exec(`INSERT INTO creative_mcp_config(config) VALUES('{"enabled":true,"upload":{"enabled":true,"max_mib":512,"minutes":43200}}')`)
 	require.NoError(t, err)
 	item, err := x.execute(ctx, p, "media_prepare_upload", creation.Input{})
 	require.NoError(t, err)
 	require.Equal(t, base+"/reference/client.py", item.(gin.H)["client_url"])
 	require.NotContains(t, item, "upload_token")
+	require.EqualValues(t, 512<<20, item.(gin.H)["max_bytes"])
 	proof := strings.Repeat("b", 64)
 	challenge := fmt.Sprintf("%x", sha256.Sum256([]byte(proof)))
 	approve := func() error {
@@ -188,7 +189,7 @@ func testCreativeUpload(t *testing.T, db *sql.DB) {
 	request := func(token string) int {
 		w := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(w)
-		c.Request = httptest.NewRequest("POST", "/", strings.NewReader(`{"size":1048577}`))
+		c.Request = httptest.NewRequest("POST", "/", strings.NewReader(`{"size":536870913}`))
 		c.Request.Header.Set("X-Upload-Token", token)
 		c.Params = gin.Params{{Key: "action", Value: "begin"}}
 		x.UploadReference(c)

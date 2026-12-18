@@ -259,7 +259,7 @@ func RegisterGatewayRoutes(
 				c.Status(503)
 			}
 		})
-		x.SetGateway(inner)
+		x.SetGateway(inner, opsService)
 	}
 	// API网关（Claude API兼容）
 	gateway := r.Group("/v1")

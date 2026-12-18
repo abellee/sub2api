@@ -49,6 +49,7 @@
         </template>
 
         <template #cell-message="{ row }">
+          <McpErrorBadge v-if="row.mcp_reported" class="mb-1" />
           <span
             v-if="row.message"
             class="block max-w-[280px] truncate text-sm text-gray-600 dark:text-gray-400"
@@ -121,6 +122,7 @@
 </template>
 
 <script setup lang="ts">
+import McpErrorBadge from '@/components/common/McpErrorBadge.vue'
 import { ref, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import DataTable from '@/components/common/DataTable.vue'
