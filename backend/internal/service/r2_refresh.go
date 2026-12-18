@@ -17,7 +17,6 @@ import (
 const r2IntervalKey = "r2_refresh_minutes"
 const r2CleanupIntervalKey = "r2_cleanup_minutes"
 const r2RetentionKey = "r2_retention_minutes"
-const R2Capacity int64 = 10_000_000_000
 
 type R2Settings struct {
 	Minutes          int `json:"minutes"`

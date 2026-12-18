@@ -1,6 +1,7 @@
 import { apiClient } from '../client'
 
 export interface R2Account {
+  capacity: number
   endpoint: string
   s3_api: string
   configured: boolean
@@ -43,7 +44,7 @@ export const r2BucketsAPI = {
   },
   async save(account: R2Account, keys: R2Keys) {
     return (await apiClient.put<R2Snapshot>(base + '/' + account.account_id, {
-      name: account.name, endpoint: account.endpoint, s3_api: account.s3_api, ...keys
+      name: account.name, capacity: account.capacity, endpoint: account.endpoint, s3_api: account.s3_api, ...keys
     })).data
   },
   async remove(id: string) {

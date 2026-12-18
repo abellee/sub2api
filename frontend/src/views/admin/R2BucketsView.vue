@@ -44,13 +44,13 @@
         <template v-else>
           <div class="flex flex-wrap items-center gap-x-8 gap-y-2 border-t border-gray-100 pt-4 text-sm text-gray-500 dark:border-dark-700 dark:text-gray-400">
             <span class="badge badge-primary">{{ t('admin.r2.count', { count: account.buckets.length }) }}</span>
-            <span>{{ t('admin.r2.total') }} <b class="ml-1 text-gray-900 dark:text-white">{{ bytes(capacity) }}</b></span>
+            <span>{{ t('admin.r2.total') }} <b class="ml-1 text-gray-900 dark:text-white">{{ bytes(account.capacity) }}</b></span>
             <span v-if="account.accountOnly && account.total !== null" class="relative grid h-12 w-12 place-items-center text-xs font-medium text-primary-600 dark:text-primary-400">
               <svg viewBox="0 0 48 48" class="absolute inset-0 -rotate-90" aria-hidden="true" fill="none" stroke-width="4">
                 <circle cx="24" cy="24" r="21" class="stroke-gray-100 dark:stroke-dark-700" />
-                <circle cx="24" cy="24" r="21" class="stroke-primary-500" pathLength="100" :stroke-dasharray="Math.min(account.total / capacity * 100, 100) + ' 100'" />
+                <circle cx="24" cy="24" r="21" class="stroke-primary-500" pathLength="100" :stroke-dasharray="Math.min(account.total / account.capacity * 100, 100) + ' 100'" />
               </svg>
-              {{ percentage(account.total / capacity * 100) }}
+              {{ percentage(account.total / account.capacity * 100) }}
             </span>
             <span>{{ t('admin.r2.used') }} <b class="ml-1 text-lg tabular-nums text-gray-900 dark:text-white">{{ bytes(account.total) }}</b></span>
             <span>{{ t('admin.r2.free') }} <b class="ml-1 text-emerald-600">{{ bytes(account.free) }}</b></span>
@@ -93,9 +93,15 @@
           <p class="text-xs leading-relaxed text-gray-500 dark:text-gray-400">{{ t('admin.r2.retentionHint') }}</p>
         </fieldset>
         <fieldset v-else :disabled="busy" class="space-y-4">
-          <label class="block">{{ t('admin.r2.name') }}
-            <input v-model.trim="draft.name" class="input mt-1 w-full" maxlength="80" />
-          </label>
+          <div class="grid gap-4 sm:grid-cols-2">
+            <label>{{ t('admin.r2.name') }}
+              <input v-model.trim="draft.name" class="input mt-1 w-full" maxlength="80" />
+            </label>
+            <label>{{ t('admin.r2.total') }} (GB)
+              <input v-model.number="draft.capacityGB" name="capacity" type="number" required min="0.01" step="0.01" :max="Number.MAX_SAFE_INTEGER / GB" class="input mt-1 w-full" />
+            </label>
+          </div>
+          <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('admin.r2.capacityHint') }}</p>
           <label class="block">Account ID
             <input v-model.trim="draft.account_id" @input="fillEndpoint" class="input mt-1 w-full font-mono" :placeholder="t('admin.r2.idHint')" required pattern="[a-fA-F0-9]{32}" :readonly="dialog === 'edit'" />
           </label>
@@ -149,15 +155,16 @@ import { formatDateTime } from '@/utils/format'
 const { t, locale, te } = useI18n()
 const loading = ref(true)
 const loadFailed = ref(false)
-const capacity = ref(10_000_000_000)
+const GB = 1_000_000_000
+const defaultCapacityGB = ref(10)
 const settings = ref<R2Settings>({ minutes: 5, cleanup_minutes: 1, retention_minutes: 0 })
 const draftSettings = ref({ ...settings.value })
 const tabs = ['details', 'upload'] as const
 const tab = ref<typeof tabs[number]>('details')
 const uploading = ref(false)
 const dialog = ref<'settings' | 'add' | 'edit' | 'remove' | null>(null)
-const blank = () => ({ name: '', account_id: '', endpoint: '', s3_api: '', configured: false })
-const draft = ref<R2Account>(blank())
+const blank = () => ({ name: '', account_id: '', endpoint: '', s3_api: '', configured: false, capacityGB: defaultCapacityGB.value })
+const draft = ref(blank())
 const emptyKeys = () => ({ api_token: '', app_key: '', secret_app_key: '' })
 const keys = ref(emptyKeys())
 function fillEndpoint(event: Event) {
@@ -167,15 +174,15 @@ function fillEndpoint(event: Event) {
 const busy = ref(false)
 const formError = ref('')
 
-function summarize({ buckets, checked_at, account_usage }: R2Snapshot) {
+function summarize({ buckets, checked_at, account_usage }: R2Snapshot, capacity: number) {
   const items = buckets.map(bucket => ({ bucket, used: bucket.usage ? bucket.usage.payload_bytes + bucket.usage.metadata_bytes : null }))
   const total = account_usage
     ? account_usage.payload_bytes + account_usage.metadata_bytes
     : items.some(item => item.used === null) ? null : items.reduce((sum, item) => sum + (item.used ?? 0), 0)
   return {
     total, checked: checked_at, accountOnly: !!account_usage,
-    free: total === null ? null : Math.max(0, capacity.value - total - buckets.reduce((sum, b) => sum + b.reserved_bytes, 0)),
-    buckets: items.map(item => ({ ...item, share: item.used === null ? null : item.used / capacity.value * 100 }))
+    free: total === null ? null : Math.max(0, capacity - total - buckets.reduce((sum, b) => sum + b.reserved_bytes, 0)),
+    buckets: items.map(item => ({ ...item, share: item.used === null ? null : item.used / capacity * 100 }))
   }
 }
 
@@ -193,7 +200,7 @@ const fields = computed<[string, string | null | undefined][]>(() => {
   const { bucket, used } = detail.value
   const u = bucket.usage
   return [
-    ['total', bytes(capacity.value)], ['free', bytes(detail.value.account.free)], ['used', bytes(used)],
+    ['total', bytes(detail.value.account.capacity)], ['free', bytes(detail.value.account.free)], ['used', bytes(used)],
     ['payload', u && bytes(u.payload_bytes)], ['metadata', u && bytes(u.metadata_bytes)],
     ['objects', u?.objects.toLocaleString(locale.value)], ['uploads', u?.uploads.toLocaleString(locale.value)],
     ['region', bucket.location], ['jurisdiction', bucket.jurisdiction], ['storage', bucket.storage_class],
@@ -211,10 +218,10 @@ async function load() {
   loadFailed.value = false
   try {
     const result = await r2BucketsAPI.accounts()
-    capacity.value = result.capacity
+    defaultCapacityGB.value = result.capacity / GB
     const { minutes, cleanup_minutes, retention_minutes } = result
     settings.value = { minutes, cleanup_minutes, retention_minutes }
-    accounts.value = result.accounts.map(a => ({ ...a, ...summarize({ buckets: [], checked_at: '' }), loading: true, error: '' }))
+    accounts.value = result.accounts.map(a => ({ ...a, ...summarize({ buckets: [], checked_at: '' }, a.capacity), loading: true, error: '' }))
     accounts.value.forEach(a => refresh(a))
     schedule()
   } catch {
@@ -241,7 +248,7 @@ async function refresh(account: Panel, force = false) {
   account.loading = true
   account.error = ''
   try {
-    Object.assign(account, summarize(await r2BucketsAPI.buckets(account.account_id, force)))
+    Object.assign(account, summarize(await r2BucketsAPI.buckets(account.account_id, force), account.capacity))
   } catch (error) {
     account.error = message(error)
   } finally {
@@ -255,7 +262,10 @@ function openSettings() {
 }
 
 function openForm(account?: R2Account) {
-  draft.value = account ? { name: account.name, account_id: account.account_id, endpoint: account.endpoint, s3_api: account.s3_api || 'https://' + account.account_id + '.r2.cloudflarestorage.com', configured: account.configured } : blank()
+  draft.value = account ? {
+    name: account.name, account_id: account.account_id, endpoint: account.endpoint, capacityGB: account.capacity / GB,
+    s3_api: account.s3_api || 'https://' + account.account_id + '.r2.cloudflarestorage.com', configured: account.configured
+  } : blank()
   dialog.value = account ? 'edit' : 'add'
 }
 
@@ -271,7 +281,8 @@ function close() {
 }
 
 async function submit() {
-  const account = { ...draft.value, account_id: draft.value.account_id.toLowerCase() }
+  const { capacityGB, account_id, ...rest } = draft.value
+  const account = { ...rest, account_id: account_id.toLowerCase(), capacity: Math.round(capacityGB * GB) }
   const index = accounts.value.findIndex(a => a.account_id === account.account_id)
   if (dialog.value === 'add' && index >= 0) {
     formError.value = t('admin.r2.duplicate')
@@ -289,7 +300,7 @@ async function submit() {
       accounts.value.splice(index, 1)
     } else {
       const result = await r2BucketsAPI.save(account, keys.value)
-      const panel = { ...account, configured: true, ...summarize(result), loading: false, error: '' }
+      const panel = { ...account, configured: true, ...summarize(result, account.capacity), loading: false, error: '' }
       if (index >= 0) accounts.value[index] = panel
       else accounts.value.unshift(panel)
     }

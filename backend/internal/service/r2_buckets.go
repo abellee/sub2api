@@ -17,6 +17,7 @@ import (
 )
 
 const R2AccountPrefix = "r2-account:"
+const R2DefaultCapacity int64 = 10_000_000_000
 
 // Each account has a separate setting so concurrent edits to different accounts are independent.
 type R2AccountRepository interface {
@@ -34,6 +35,7 @@ type R2Access struct {
 }
 
 type R2Account struct {
+	Capacity   int64  `json:"capacity"`
 	Endpoint   string `json:"endpoint"`
 	S3API      string `json:"s3_api"`
 	Configured bool   `json:"configured"`
@@ -74,7 +76,8 @@ func (s *R2BucketService) Accounts(ctx context.Context) ([]R2Account, error) {
 	}
 	accounts := make([]R2Account, 0, len(values))
 	for _, value := range values {
-		var account R2Account
+		// Accounts saved before configurable quotas have no capacity field.
+		account := R2Account{Capacity: R2DefaultCapacity}
 		if err := json.Unmarshal([]byte(value), &account); err != nil {
 			return nil, err
 		}
@@ -88,6 +91,9 @@ var r2AccountID = regexp.MustCompile("^[a-f0-9]{32}$")
 func (s *R2BucketService) Save(ctx context.Context, account R2Account, token string, access R2Access) ([]R2Bucket, error) {
 	token = strings.TrimSpace(token)
 	account.Name = strings.TrimSpace(account.Name)
+	if account.Capacity <= 0 || account.Capacity > 1<<53-1 {
+		return nil, infraerrors.BadRequest("R2_CAPACITY", "请填写有效的账号总容量")
+	}
 	if !r2AccountID.MatchString(account.AccountID) || strings.ContainsAny(token, "\r\n") {
 		return nil, infraerrors.BadRequest("R2_INPUT", "请填写正确的 Account ID 和 API Token")
 	}

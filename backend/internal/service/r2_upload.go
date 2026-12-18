@@ -21,7 +21,16 @@ import (
 	"github.com/google/uuid"
 )
 
-const r2PartSize int64 = 64 << 20
+const r2MaxParts = 1000
+
+// Keep all parts in one ListParts response, even for large accounts.
+func r2PartSize(size int64) int64 {
+	const standard = 64 << 20
+	if size <= standard*r2MaxParts {
+		return standard
+	}
+	return (size + r2MaxParts - 1) / r2MaxParts
+}
 
 var (
 	errR2Transfer = infraerrors.ServiceUnavailable("R2_TRANSFER", "R2 上传失败，请检查 S3 密钥和桶权限")
@@ -68,10 +77,10 @@ func (s *R2BucketService) storage(ctx context.Context, j r2Job) (*s3.Client, str
 
 // All buckets under an account draw from one allowance. Prefer the least used
 // bucket when accounts have the same remaining capacity.
-func chooseR2(snap R2Snapshot, req R2UploadRequest) (R2Bucket, int64) {
+func chooseR2(capacity int64, snap R2Snapshot, req R2UploadRequest) (R2Bucket, int64) {
 	var chosen R2Bucket
-	var smallest int64 = R2Capacity + 1
-	free := R2Capacity
+	smallest := capacity + 1
+	free := capacity
 	if u := snap.AccountUsage; u != nil {
 		free -= int64(u.Payload + u.Metadata)
 	}
@@ -130,7 +139,7 @@ func (s *R2BucketService) reserve(ctx context.Context, j *r2Job, req R2UploadReq
 		if time.Since(snap.CheckedAt) > stale {
 			continue
 		}
-		b, free := chooseR2(snap, req)
+		b, free := chooseR2(a.Capacity, snap, req)
 		if b.Name != "" && free >= j.size && free > best {
 			j.account, j.bucket, j.region, best = a.AccountID, b.Name, b.Jurisdiction, free
 		}
@@ -146,7 +155,7 @@ func (s *R2BucketService) reserve(ctx context.Context, j *r2Job, req R2UploadReq
 }
 
 func (s *R2BucketService) BeginUpload(ctx context.Context, owner, id string, req R2UploadRequest, removeAt *time.Time) (*R2Ticket, error) {
-	if req.Size <= 0 || req.Size > R2Capacity {
+	if req.Size <= 0 || req.Size > r2MaxParts*(5<<30) {
 		return nil, errR2Space
 	}
 	j := r2Job{id: id, owner: owner, size: req.Size, expires: time.Now().Add(30 * time.Minute)}
@@ -183,10 +192,10 @@ func (s *R2BucketService) BeginUpload(ctx context.Context, owner, id string, req
 	if _, err = s.db.ExecContext(ctx, "UPDATE r2_uploads SET multipart_id=$2 WHERE id=$1", id, j.upload); err != nil {
 		return nil, err
 	}
-	ticket := &R2Ticket{ID: id, PartSize: r2PartSize}
+	ticket := &R2Ticket{ID: id, PartSize: r2PartSize(j.size)}
 	presign := s3.NewPresignClient(client)
-	for left := j.size; left > 0; left -= r2PartSize {
-		signed, err := presign.PresignUploadPart(ctx, &s3.UploadPartInput{Bucket: &j.bucket, Key: &j.key, UploadId: &j.upload, PartNumber: aws.Int32(int32(len(ticket.URLs) + 1)), ContentLength: aws.Int64(min(left, r2PartSize))}, s3.WithPresignExpires(time.Until(j.expires)))
+	for left := j.size; left > 0; left -= ticket.PartSize {
+		signed, err := presign.PresignUploadPart(ctx, &s3.UploadPartInput{Bucket: &j.bucket, Key: &j.key, UploadId: &j.upload, PartNumber: aws.Int32(int32(len(ticket.URLs) + 1)), ContentLength: aws.Int64(min(left, ticket.PartSize))}, s3.WithPresignExpires(time.Until(j.expires)))
 		if err != nil || !strings.Contains(strings.ToLower(signed.URL), "content-length") || signed.SignedHeader.Get("Content-Length") == "0" {
 			return nil, errR2Transfer
 		}
@@ -237,12 +246,13 @@ func (s *R2BucketService) EndUpload(ctx context.Context, owner, id string, cance
 		return "", err
 	}
 	result, err := client.ListParts(ctx, &s3.ListPartsInput{Bucket: &j.bucket, Key: &j.key, UploadId: &j.upload})
-	if err != nil || len(result.Parts) != int((j.size+r2PartSize-1)/r2PartSize) {
+	partSize := r2PartSize(j.size)
+	if err != nil || len(result.Parts) != int((j.size+partSize-1)/partSize) {
 		return "", errR2Transfer
 	}
 	var parts []types.CompletedPart
 	for i, p := range result.Parts {
-		if aws.ToInt32(p.PartNumber) != int32(i+1) || aws.ToInt64(p.Size) != min(j.size-int64(i)*r2PartSize, r2PartSize) || p.ETag == nil {
+		if aws.ToInt32(p.PartNumber) != int32(i+1) || aws.ToInt64(p.Size) != min(j.size-int64(i)*partSize, partSize) || p.ETag == nil {
 			return "", errR2Transfer
 		}
 		parts = append(parts, types.CompletedPart{PartNumber: p.PartNumber, ETag: p.ETag})

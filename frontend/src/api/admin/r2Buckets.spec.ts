@@ -1,10 +1,15 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { uploadR2, type R2Bucket } from './r2Buckets'
-const api = vi.hoisted(() => ({post: vi.fn(), delete: vi.fn()}))
+import { r2BucketsAPI, uploadR2, type R2Bucket } from './r2Buckets'
+const api = vi.hoisted(() => ({put: vi.fn(), post: vi.fn(), delete: vi.fn()}))
 vi.mock('../client', () => ({apiClient: api}))
 afterEach(() => { vi.unstubAllGlobals(); vi.resetAllMocks() })
-const account = { name: '', account_id: 'account', s3_api: '', endpoint: '', configured: true }
+const account = { name: '', account_id: 'account', s3_api: '', endpoint: '', configured: true, capacity: 12_500_000_000 }
 const bucket = { name: 'images', jurisdiction: 'default' } as R2Bucket
+it('sends the account quota in bytes when saving', async () => {
+  api.put.mockResolvedValue({ data: {} })
+  await r2BucketsAPI.save(account, { api_token: '', app_key: '', secret_app_key: '' })
+  expect(api.put).toHaveBeenCalledWith('/admin/r2-buckets/account', expect.objectContaining({ capacity: 12_500_000_000 }))
+})
 it.each([200, 403])('sends only metadata to the host and closes the upload after a %i response', async status => {
   const uploads: number[] = []
   const progress: number[] = []

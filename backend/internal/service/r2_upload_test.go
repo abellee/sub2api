@@ -25,14 +25,24 @@ import (
 
 func TestR2SharedCapacity(t *testing.T) {
 	snap := R2Snapshot{Buckets: []R2Bucket{{Name: "main", Usage: &R2Usage{Payload: 6_000_000_000, Metadata: 100}}, {Name: "second", Usage: &R2Usage{Payload: 1_000_000_000}, Reserved: 50}}}
-	b, free := chooseR2(snap, R2UploadRequest{})
+	b, free := chooseR2(R2DefaultCapacity, snap, R2UploadRequest{})
 	require.Equal(t, "second", b.Name)
 	require.EqualValues(t, 2999999850, free)
-	b, _ = chooseR2(snap, R2UploadRequest{Bucket: "main"})
+	b, free = chooseR2(20_000_000_000, snap, R2UploadRequest{Bucket: "main"})
 	require.Equal(t, "main", b.Name)
+	require.EqualValues(t, 12_999_999_850, free)
+	_, free = chooseR2(5_000_000_000, snap, R2UploadRequest{})
+	require.Negative(t, free)
 	snap.Buckets[0].Usage = nil
-	b, _ = chooseR2(snap, R2UploadRequest{})
+	b, _ = chooseR2(R2DefaultCapacity, snap, R2UploadRequest{})
 	require.Empty(t, b.Name)
+}
+
+func TestR2LargeUploadPartSize(t *testing.T) {
+	require.EqualValues(t, 64<<20, r2PartSize(R2DefaultCapacity+1))
+	const size = 100_000_000_001
+	part := r2PartSize(size)
+	require.EqualValues(t, 1000, (size+part-1)/part)
 }
 
 func TestR2PostgresDirectUpload(t *testing.T) {
@@ -95,9 +105,11 @@ func TestR2PostgresDirectUpload(t *testing.T) {
 	suffix := fmt.Sprint(time.Now().UnixNano())
 	for i, id := range []string{"small" + suffix, "large" + suffix} {
 		cred := r2Credential{R2Account: R2Account{AccountID: id, S3API: server.URL, Configured: true, Endpoint: "https://files.example.org/{bucket}"}, EncryptedAccess: `enc:{"app_key":"user","secret_app_key":"private"}`}
+		cred.Capacity = R2DefaultCapacity * int64(i+1)
 		data, _ := json.Marshal(cred)
 		repo.data[R2AccountPrefix+id] = string(data)
-		usage := &R2Usage{Payload: uint64(R2Capacity - 1 - int64(i)*8), MeasuredAt: time.Now().Add(-time.Minute).Format(time.RFC3339)}
+		// Both can fit the file. The second account has more used and more free.
+		usage := &R2Usage{Payload: uint64(cred.Capacity - 6 - int64(i)*3), MeasuredAt: time.Now().Add(-time.Minute).Format(time.RFC3339)}
 		snap := R2Snapshot{Buckets: []R2Bucket{{Name: "images", Jurisdiction: "default", Usage: usage}}}
 		if i == 1 {
 			snap.Buckets[0].Usage = nil
@@ -112,6 +124,9 @@ func TestR2PostgresDirectUpload(t *testing.T) {
 	ticket, err := s.BeginUpload(ctx, "mcp:grant-2", suffix, req, &until)
 	require.NoError(t, err)
 	require.Len(t, ticket.URLs, 1)
+	var selected string
+	require.NoError(t, db.QueryRow("SELECT account_id FROM r2_uploads WHERE id=$1", suffix).Scan(&selected))
+	require.Equal(t, "large"+suffix, selected)
 	u, err := url.Parse(ticket.URLs[0])
 	require.NoError(t, err)
 	require.Contains(t, u.Query().Get("X-Amz-SignedHeaders"), "content-length")

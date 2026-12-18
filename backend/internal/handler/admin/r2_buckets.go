@@ -27,7 +27,7 @@ func (h *R2BucketHandler) Accounts(c *gin.Context) {
 			service.R2Settings
 			Accounts []service.R2Account `json:"accounts"`
 			Capacity int64               `json:"capacity"`
-		}{settings, accounts, service.R2Capacity})
+		}{settings, accounts, service.R2DefaultCapacity})
 	}
 }
 func (h *R2BucketHandler) Interval(c *gin.Context) {
@@ -53,16 +53,18 @@ func (h *R2BucketHandler) Buckets(c *gin.Context) {
 func (h *R2BucketHandler) Save(c *gin.Context) {
 	var in struct {
 		service.R2Access
+		Capacity int64  `json:"capacity"`
 		Endpoint string `json:"endpoint" binding:"max=512"`
 		S3API    string `json:"s3_api"`
 		Name     string `json:"name" binding:"max=80"`
 		Token    string `json:"api_token" binding:"max=2048"`
 	}
+	in.Capacity = service.R2DefaultCapacity
 	if c.ShouldBindJSON(&in) != nil {
 		response.BadRequest(c, "请检查账号信息")
 		return
 	}
-	account := service.R2Account{AccountID: c.Param("accountID"), Name: in.Name, S3API: in.S3API, Endpoint: in.Endpoint}
+	account := service.R2Account{AccountID: c.Param("accountID"), Name: in.Name, S3API: in.S3API, Endpoint: in.Endpoint, Capacity: in.Capacity}
 	_, err := h.Service.Save(c.Request.Context(), account, in.Token, in.R2Access)
 	if !response.ErrorFrom(c, err) {
 		h.Buckets(c)

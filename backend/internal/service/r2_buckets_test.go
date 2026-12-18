@@ -85,9 +85,23 @@ func TestR2CleanupReschedule(t *testing.T) {
 	})
 }
 
+func TestR2AccountCapacity(t *testing.T) {
+	ctx := context.Background()
+	repo := r2TestRepo{newMockSettingRepo()}
+	svc := NewR2BucketService(repo, reversibleEncryptor{}, &config.Config{}, nil)
+	repo.data[R2AccountPrefix+"legacy"] = `{"account_id":"legacy"}`
+	accounts, err := svc.Accounts(ctx)
+	require.NoError(t, err)
+	require.Equal(t, R2DefaultCapacity, accounts[0].Capacity)
+	for _, capacity := range []int64{-1, 0, 1 << 53} {
+		_, err := svc.Save(ctx, R2Account{Capacity: capacity}, "", R2Access{})
+		require.ErrorContains(t, err, "R2_CAPACITY")
+	}
+}
+
 func TestR2Buckets(t *testing.T) {
 	ctx := context.Background()
-	a := R2Account{AccountID: "0123456789abcdef0123456789abcdef", Name: "media"}
+	a := R2Account{AccountID: "0123456789abcdef0123456789abcdef", Name: "media", Capacity: 12_500_000_000}
 	repo := r2TestRepo{newMockSettingRepo()}
 	db, m, err := sqlmock.New()
 	require.NoError(t, err)
@@ -96,7 +110,7 @@ func TestR2Buckets(t *testing.T) {
 	a.S3API = "https://" + a.AccountID + ".r2.cloudflarestorage.com"
 	a.Configured = true
 	access := R2Access{AppKey: "upload-user", Secret: "upload-secret"}
-	for range 2 {
+	for range 3 {
 		m.ExpectExec("INSERT INTO r2_snapshots").WillReturnResult(sqlmock.NewResult(0, 1))
 	}
 	m.ExpectQuery("SELECT EXISTS").WillReturnRows(sqlmock.NewRows([]string{"busy"}).AddRow(false))
@@ -167,7 +181,14 @@ func TestR2Buckets(t *testing.T) {
 	require.NoError(t, err)
 	require.NotContains(t, string(data), "token")
 	require.NotContains(t, string(data), "valid")
-	_, err = svc.Save(ctx, a, "invalid", R2Access{})
+	edited := a
+	edited.Capacity = 5_000_000_000
+	_, err = svc.Save(ctx, edited, "", R2Access{})
+	require.NoError(t, err)
+	accounts, err = svc.Accounts(ctx)
+	require.NoError(t, err)
+	require.Equal(t, []R2Account{edited}, accounts)
+	_, err = svc.Save(ctx, edited, "invalid", R2Access{})
 	require.ErrorIs(t, err, errR2Access)
 	require.NotContains(t, err.Error(), "invalid")
 	again, err := svc.Buckets(ctx, a.AccountID)
@@ -200,7 +221,7 @@ func TestR2AccountTokenWithoutAnalytics(t *testing.T) {
 			svc := NewR2BucketService(repo, reversibleEncryptor{}, &config.Config{}, db)
 			svc.fixedKey = true
 			id := strings.Repeat("a", 32)
-			a := R2Account{AccountID: id, S3API: "https://" + id + ".r2.cloudflarestorage.com"}
+			a := R2Account{AccountID: id, S3API: "https://" + id + ".r2.cloudflarestorage.com", Capacity: 20_000_000_000}
 			var analytics, metrics int
 			svc.client.Transport = r2TestTransport(func(r *http.Request) (*http.Response, error) {
 				body := ""
@@ -253,9 +274,9 @@ func TestR2AccountTokenWithoutAnalytics(t *testing.T) {
 				require.NoError(t, err)
 				usage = snap.AccountUsage
 				snap.Buckets[0].Reserved = 4
-				bucket, free := chooseR2(snap, R2UploadRequest{})
+				bucket, free := chooseR2(a.Capacity, snap, R2UploadRequest{})
 				require.Equal(t, "video", bucket.Name)
-				require.Equal(t, R2Capacity-241, free)
+				require.Equal(t, a.Capacity-241, free)
 			}
 			require.NotNil(t, usage)
 			require.EqualValues(t, 223, usage.Payload)
