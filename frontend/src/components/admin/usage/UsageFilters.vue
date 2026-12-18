@@ -156,6 +156,11 @@
           <Select v-model="filters.error_phase" :options="errorPhaseOptions" @change="emitChange" />
         </div>
 
+        <label v-if="mode === 'errors'" class="inline-flex cursor-pointer items-center gap-2 whitespace-nowrap py-2 text-sm text-gray-700 dark:text-gray-300">
+          <input v-model="filters.mcp_only" type="checkbox" class="rounded border-gray-300 text-primary-600" @change="emitChange" />
+          {{ t('usage.errors.mcpOnly') }}
+        </label>
+
         <!-- Error Category Filter (errors only) -->
         <div v-if="mode === 'errors'" class="w-full sm:w-auto sm:min-w-[180px]">
           <label class="input-label">{{ t('usage.errors.category') }}</label>

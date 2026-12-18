@@ -7,11 +7,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -80,9 +80,6 @@ func TestR2PostgresDirectUpload(t *testing.T) {
 		case r.Method == "POST" && q.Has("uploadId"):
 			completed.Add(1)
 			fmt.Fprint(w, `<CompleteMultipartUploadResult><ETag>done</ETag></CompleteMultipartUploadResult>`)
-		case r.Method == "GET":
-			assert.False(t, q.Has("list-type"))
-			io.WriteString(w, "data")
 		case r.Method == "DELETE":
 			if q.Has("uploadId") {
 				aborted.Add(1)
@@ -139,10 +136,23 @@ func TestR2PostgresDirectUpload(t *testing.T) {
 	_, err = s.EndUpload(ctx, "mcp:grant-2", suffix, false)
 	require.Error(t, err)
 	require.EqualValues(t, 1, completed.Load())
-	data, err := s.Reference(ctx, "grant-2", suffix)
+	readLink, err := s.ReferenceURL(ctx, "grant-2", suffix)
 	require.NoError(t, err)
-	require.Equal(t, "data", string(data))
-	_, err = s.Reference(ctx, "other", suffix)
+	signedURL, err := url.Parse(readLink)
+	require.NoError(t, err)
+	require.NotEmpty(t, signedURL.Query().Get("X-Amz-Signature"))
+	ttl, err := strconv.Atoi(signedURL.Query().Get("X-Amz-Expires"))
+	require.NoError(t, err)
+	require.Positive(t, ttl)
+	require.LessOrEqual(t, ttl, 60)
+	_, err = db.Exec("UPDATE r2_uploads SET delete_at=now()+interval '30 days' WHERE id=$1", suffix)
+	require.NoError(t, err)
+	longLink, err := s.ReferenceURL(ctx, "grant-2", suffix)
+	require.NoError(t, err)
+	longURL, err := url.Parse(longLink)
+	require.NoError(t, err)
+	require.Equal(t, "604800", longURL.Query().Get("X-Amz-Expires"))
+	_, err = s.ReferenceURL(ctx, "other", suffix)
 	require.Error(t, err)
 	req.Account = "large" + suffix
 	req.Bucket = "images"
@@ -175,7 +185,7 @@ func TestR2PostgresDirectUpload(t *testing.T) {
 	require.NoError(t, err)
 	s.cleanUploads(ctx)
 	require.EqualValues(t, 1, deleted.Load())
-	_, err = s.Reference(ctx, "grant-2", suffix)
+	_, err = s.ReferenceURL(ctx, "grant-2", suffix)
 	require.Error(t, err)
 
 	// Existing permanent uploads are never retroactively scheduled for deletion.

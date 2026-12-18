@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"io"
 	"log/slog"
 	"net/url"
 	"path"
@@ -39,11 +38,12 @@ var (
 )
 
 type R2UploadRequest struct {
-	Account string `json:"account_id"`
-	Bucket  string `json:"bucket"`
-	Region  string `json:"jurisdiction"`
-	Name    string `json:"name"`
-	Size    int64  `json:"size"`
+	ContentType string `json:"-"`
+	Account     string `json:"account_id"`
+	Bucket      string `json:"bucket"`
+	Region      string `json:"jurisdiction"`
+	Name        string `json:"name"`
+	Size        int64  `json:"size"`
 }
 type R2Ticket struct {
 	ID       string   `json:"id"`
@@ -184,7 +184,11 @@ func (s *R2BucketService) BeginUpload(ctx context.Context, owner, id string, req
 	if err != nil {
 		return nil, err
 	}
-	init, err := client.CreateMultipartUpload(ctx, &s3.CreateMultipartUploadInput{Bucket: &j.bucket, Key: &j.key, ContentType: aws.String("application/octet-stream")})
+	contentType := "application/octet-stream"
+	if removeAt != nil && req.ContentType != "" {
+		contentType = req.ContentType
+	}
+	init, err := client.CreateMultipartUpload(ctx, &s3.CreateMultipartUploadInput{Bucket: &j.bucket, Key: &j.key, ContentType: aws.String(contentType)})
 	if err != nil || init.UploadId == nil {
 		return nil, errR2Transfer
 	}
@@ -292,21 +296,27 @@ func (s *R2BucketService) EndUpload(ctx context.Context, owner, id string, cance
 	return link.URL, nil
 }
 
-func (s *R2BucketService) Reference(ctx context.Context, grant, id string) ([]byte, error) {
+// ReferenceURL grants the provider read access to a single finished object, never past its retention window.
+func (s *R2BucketService) ReferenceURL(ctx context.Context, grant, id string) (string, error) {
 	var j r2Job
-	if err := j.scan(s.db.QueryRowContext(ctx, "SELECT "+r2JobFields+" FROM r2_uploads WHERE id=$1 AND owner_id=$2 AND finished_at IS NOT NULL AND delete_at>now()", id, "mcp:"+grant)); err != nil {
-		return nil, errR2Expired
+	if err := j.scan(s.db.QueryRowContext(ctx, "SELECT id,owner_id,account_id,bucket,jurisdiction,object_key,multipart_id,bytes,delete_at FROM r2_uploads WHERE id=$1 AND owner_id=$2 AND finished_at IS NOT NULL AND delete_at>now()", id, "mcp:"+grant)); err != nil {
+		return "", errR2Expired
 	}
 	client, _, err := s.storage(ctx, j)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
-	res, err := client.GetObject(ctx, &s3.GetObjectInput{Bucket: &j.bucket, Key: &j.key})
+	// R2 accepts at most seven days per signature. Longer-lived assets get
+	// a fresh URL on each use, without changing the stored deletion date.
+	ttl := min(time.Until(j.expires).Truncate(time.Second), 7*24*time.Hour)
+	if ttl < time.Second {
+		return "", errR2Expired
+	}
+	link, err := s3.NewPresignClient(client).PresignGetObject(ctx, &s3.GetObjectInput{Bucket: &j.bucket, Key: &j.key}, s3.WithPresignExpires(ttl))
 	if err != nil {
-		return nil, errR2Transfer
+		return "", errR2Transfer
 	}
-	defer res.Body.Close()
-	return io.ReadAll(io.LimitReader(res.Body, j.size+1))
+	return link.URL, nil
 }
 
 // Claim a bounded batch in one statement. The lease also moves failed requests

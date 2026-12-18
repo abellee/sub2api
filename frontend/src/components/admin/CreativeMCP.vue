@@ -9,7 +9,7 @@ import type { AdminGroup } from '@/types'
 
 type Rule = { selectable: boolean; enabled: boolean; name: string; kind: Kind; model: string; spec: string; groups: number[]; backup_models?: Record<number, string>; failover: boolean }
 type Upload = { enabled: boolean; max_mib: number; minutes: number }
-type Config = { upload: Upload; enabled: boolean; version: number; defaults: Record<Kind, Defaults>; rules: Rule[] }
+type Config = { image_profiles?: Record<number, string>; upload: Upload; enabled: boolean; version: number; defaults: Record<Kind, Defaults>; rules: Rule[] }
 type View = { config: Config; endpoint: string; ready: boolean; bindings: Binding[] }
 type Match = { rule: string; order: number[]; unbound: number[]; models?: Record<number, string>; issues?: Record<number, string>; input: {model: string; size?: string; resolution?: string} }
 const { t } = useI18n()
@@ -24,7 +24,7 @@ const saved = ref(false)
 const preview = reactive({kind: 'image' as Kind, model: '', spec: ''})
 const match = ref<Match>()
 const video = (k: Kind) => k === 'video' || k === 'animate'
-const specs = (k: Kind) => video(k) ? ['480p', '720p', '1080p'] : ['1K', '2K', '4K']
+const specs = (k: Kind) => video(k) ? ['480p', '720p', '768p', '1080p', '4k'] : ['1K', '2K', '4K']
 const groupName = (id: number) => groups.value.find(g => g.id === id)?.name || '#' + id
 const groupModels = computed(() => new Map(groups.value.map(g => [
   g.id, g.model_allowlist?.enabled ? g.model_allowlist.models : []
@@ -43,6 +43,12 @@ const options = computed(() => {
     return b.schema_id && b.estimate_kind !== 'video' && (g.platform !== 'gemini' || g.allow_image_generation)
   })
 })
+const gptGroups = computed(() => options.value('image').filter(g => !g.model_allowlist?.enabled || g.model_allowlist.models.some(m => m.includes('*') || m.startsWith('gpt-image-'))))
+function setProfile(id: number, profile: string) {
+  const profiles: Record<number, string> = cfg.value!.image_profiles ??= {}
+  if (profile) profiles[id] = profile
+  else delete profiles[id]
+}
 function label(g: AdminGroup, k: Kind) {
   const rate = video(k) ? (g.video_rate_independent ? g.video_rate_multiplier : g.rate_multiplier) : (g.image_rate_independent ? g.image_rate_multiplier : g.rate_multiplier)
   const prices = video(k) ? [g.video_price_480p,g.video_price_720p,g.video_price_1080p] : [g.image_price_1k,g.image_price_2k,g.image_price_4k]
@@ -93,7 +99,7 @@ async function run(action: 'load' | 'save' | 'preview') {
     } else if (action === 'save') {
       const upload = cfg.value!.upload
       if (upload.enabled && !supportsUpload.value) throw new Error(t('mcp.uploadPending'))
-      if (upload.enabled && (!Number.isInteger(upload.max_mib) || upload.max_mib < 1 || upload.max_mib > 10 || !Number.isInteger(upload.minutes) || upload.minutes < 1 || upload.minutes > 30)) {
+      if (upload.enabled && (!Number.isSafeInteger(upload.max_mib) || upload.max_mib < 1 || !Number.isSafeInteger(upload.minutes) || upload.minutes < 1)) {
         throw new Error(t('mcp.uploadLimits'))
       }
       const { data } = await apiClient.put<Config>(path, cfg.value)
@@ -128,11 +134,22 @@ onMounted(() => run('load'))
         </label>
         <p class="text-xs leading-5 text-gray-500 dark:text-gray-400">{{ t('mcp.uploadHint') }}</p>
         <div v-if="cfg.upload.enabled" class="grid gap-4 sm:grid-cols-2">
-          <label>{{ t('mcp.uploadSize') }}<input v-model.number="cfg.upload.max_mib" type="number" min="1" max="10" class="input mt-1 w-full" data-testid="upload-size" /></label>
-          <label>{{ t('mcp.uploadMinutes') }}<input v-model.number="cfg.upload.minutes" type="number" min="1" max="30" class="input mt-1 w-full" data-testid="upload-minutes" /></label>
+          <label>{{ t('mcp.uploadSize') }}<input v-model.number="cfg.upload.max_mib" type="number" min="1" class="input mt-1 w-full" data-testid="upload-size" /></label>
+          <label>{{ t('mcp.uploadMinutes') }}<input v-model.number="cfg.upload.minutes" type="number" min="1" class="input mt-1 w-full" data-testid="upload-minutes" /></label>
+          <p class="text-xs text-gray-500 sm:col-span-2">{{ t('mcp.uploadLifetimeHint') }}</p>
           <p v-if="!supportsUpload" class="text-xs text-amber-600 sm:col-span-2">{{ t('mcp.uploadPending') }}</p>
         </div>
       </div>
+      <details v-if="gptGroups.length" class="space-y-3">
+        <summary class="cursor-pointer font-medium">{{ t('mcp.imageProfiles') }}</summary>
+        <p class="text-xs text-gray-500">{{ t('mcp.profileHint') }}</p>
+        <label v-for="g in gptGroups" :key="g.id" class="flex items-center justify-between gap-3">
+          {{ g.name }}
+          <select class="input max-w-48" :value="cfg.image_profiles?.[g.id] || ''" @change="setProfile(g.id, ($event.target as HTMLSelectElement).value)">
+            <option value="">{{ t('mcp.detectProfile') }}</option><option value="gpt">GPT</option><option value="adobe">Adobe</option>
+          </select>
+        </label>
+      </details>
       <datalist id="creative-models"><option v-for="m in models" :key="m" :value="m" /></datalist>
     </section>
     <section class="card space-y-4 p-5">
@@ -142,7 +159,7 @@ onMounted(() => run('load'))
         <label>{{ t('mcp.model') }}<input v-model.trim="cfg.defaults[kind].model" class="input w-full" list="creative-models" /></label>
         <label>{{ t('mcp.spec') }}<select v-model="cfg.defaults[kind].spec" class="input w-full"><option v-for="s in specs(kind)" :key="s">{{ s }}</option></select></label>
         <label>{{ t('mcp.ratio') }}<input v-model.trim="cfg.defaults[kind].ratio" class="input w-full" placeholder="16:9" /></label>
-        <label v-if="video(kind)">{{ t('mcp.duration') }}<input v-model.number="cfg.defaults[kind].duration" type="number" min="1" max="15" class="input w-full" /></label>
+        <label v-if="video(kind)">{{ t('mcp.duration') }}<input v-model.number="cfg.defaults[kind].duration" type="number" min="1" max="60" class="input w-full" /></label>
         <label v-else>{{ t('mcp.count') }}<input v-model.number="cfg.defaults[kind].count" type="number" min="1" max="10" class="input w-full" /></label>
       </div>
     </section>

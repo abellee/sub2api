@@ -44,7 +44,8 @@ func (s *GatewayService) CreativeMediaModels(ctx context.Context, g *Group, vide
 		switch {
 		case videoOnly && g.ModelAllowlist.Enabled && i < len(g.ModelAllowlist.Models),
 			CanonicalGrokImagineVideoPriceFamily(m) != "", strings.Contains(m, "-video"), strings.HasPrefix(m, "video-"),
-			strings.HasPrefix(m, "seedance"), strings.HasPrefix(m, "veo-"), strings.HasPrefix(m, "sora-"):
+			strings.HasPrefix(m, "seedance"), strings.HasPrefix(m, "h3-"), strings.HasPrefix(m, "happywan-"), m == "omni-1.2-flash",
+			strings.HasPrefix(m, "veo-"), strings.HasPrefix(m, "sora-"):
 			videos = append(videos, name)
 		case IsGPTImageGenerationModel(m), xai.IsGrokImagineModel(m), strings.Contains(m, "-image"), strings.HasPrefix(m, "image-"),
 			strings.Contains(m, "nano-banana"), strings.HasPrefix(m, "seedream"), strings.HasPrefix(m, "dall-e"):

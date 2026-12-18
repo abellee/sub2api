@@ -159,7 +159,18 @@ func (h *RelayHandler) handleCreate(w http.ResponseWriter, r *http.Request) {
 			_ = os.RemoveAll(h.store.payloadDir(id))
 		}
 	}()
+	// This trusted relay header is set only for creative MCP calls. An empty
+	// object still enables output-format negotiation for text-to-image.
+	if raw := r.Header.Get("X-Media-Creative-References"); raw != "" {
+		if err := json.Unmarshal([]byte(raw), &assembled.Creative); err != nil {
+			writeError(w, 400, "invalid_request_error", "invalid creative reference metadata")
+			return
+		}
+	}
 	task := &Task{ID: id, Schema: schema, SchemaID: schema.ID, SchemaVersion: schema.Version, Request: assembled, RequestData: ref, Model: firstNonEmpty(in.RequestedModel, in.Model), UserID: in.UserID, KeyID: in.KeyID, GroupID: in.GroupID, UpstreamURL: in.UpstreamURL, Credential: in.Credential, Status: StatusQueued, CreatedAt: h.now(), CallbackState: CallbackPending}
+	if assembled.Creative != nil {
+		task.CreativeOperation = r.Header.Get("X-Media-Creative-Operation")
+	}
 	task.InboundEndpoint = endpointPath(firstNonEmpty(r.Header.Get("X-Media-Inbound-Endpoint"), in.ClientPath))
 	task.ReservationID = r.Header.Get(HeaderReservationID)
 	task.UpstreamEndpoint = endpointPath(assembled.URL)

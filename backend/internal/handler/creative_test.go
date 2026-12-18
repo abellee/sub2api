@@ -67,7 +67,11 @@ func TestCreativeSubmit(t *testing.T) {
 				raw, err := io.ReadAll(r.Body)
 				require.NoError(t, err)
 				require.Equal(t, models[count], gjson.GetBytes(raw, "model").String())
-				require.Equal(t, "1K", gjson.GetBytes(raw, "size").String())
+				wantSize := "1K"
+				if models[count] == "muse-image-2.0" {
+					wantSize = "1024x1024"
+				}
+				require.Equal(t, wantSize, gjson.GetBytes(raw, "size").String())
 				count++
 				attempt := r.Context().Value(creativeAttemptKey{}).(*creativeAttempt)
 				require.Equal(t, creativeID(p.GrantID, a.Operation), r.Header.Get("X-Idempotency-Key"))
@@ -87,7 +91,7 @@ func TestCreativeSubmit(t *testing.T) {
 					fmt.Fprint(w, `{"id":"mtask_2"}`)
 				}
 			})
-			result, err := x.generate(context.Background(), p, user, a, rule, groups, 1, "hash")
+			result, err := x.generate(context.Background(), p, user, a, rule, groups, creation.Config{Version: 1}, "hash")
 			if tc.status == "failed" {
 				require.Error(t, err)
 			} else {
@@ -141,45 +145,67 @@ func TestCreativeResume(t *testing.T) {
 	require.Equal(t, "completed", job.Status)
 	require.Equal(t, 0.23, *job.Actual)
 	require.Equal(t, "mf2", job.Outputs[0]["asset_id"])
+	require.Equal(t, "https://example.test/file", job.Outputs[0]["download_url"])
+	require.NotContains(t, job.Outputs[0], "b64_json")
 	require.NoError(t, m.ExpectationsWereMet())
 }
 func TestCreativeGPTImageSize(t *testing.T) {
 	for _, tc := range []struct{ kind, size, ratio, want string }{
 		{creation.Image, "1K", "", "1024x1024"},
-		{creation.Image, "1K", "16:9", "1280x720"},
+		{creation.Image, "1K", "16:9", "1792x1008"},
 		{creation.Edit, "2K", "3:4", "1536x2048"},
 		{creation.Edit, "4K", "9:16", "2160x3840"},
 	} {
 		a := creation.Input{Model: "gpt-image-2.5-flare", Size: tc.size, Ratio: tc.ratio}
-		_, b := creativePayload(service.PlatformOpenAI, tc.kind, a, nil)
+		_, b := creativePayload(service.PlatformOpenAI, tc.kind, a, nil, creation.Profile(a.Model, false, false))
 		require.Equal(t, tc.want, gjson.GetBytes(b, "size").String())
 		require.False(t, gjson.GetBytes(b, "aspect_ratio").Exists())
 	}
 	a := creation.Input{Model: "gpt-image-2", Size: "1K", Ratio: "8:1"}
-	_, b := creativePayload(service.PlatformOpenAI, creation.Image, a, nil)
-	require.Nil(t, b)
+	_, b := creativePayload(service.PlatformOpenAI, creation.Image, a, nil, creation.Profile(a.Model, false, false))
+	require.Equal(t, "1024x128", gjson.GetBytes(b, "size").String())
 	a.Model = "muse-image-2.0"
-	_, b = creativePayload(service.PlatformOpenAI, creation.Image, a, nil)
-	require.Equal(t, "1K", gjson.GetBytes(b, "size").String())
+	_, b = creativePayload(service.PlatformOpenAI, creation.Image, a, nil, creation.Profile(a.Model, false, false))
+	require.Equal(t, "1024x128", gjson.GetBytes(b, "size").String())
 	require.Equal(t, "8:1", gjson.GetBytes(b, "aspect_ratio").String())
 }
 
 func TestCreativePayload(t *testing.T) {
-	refs := []creativeRef{{"image/png", "aW1n"}}
-	a := creation.Input{Prompt: "tree", Model: "m", Ratio: "16:9", Resolution: "720p", Duration: 5}
-	path, b := creativePayload(service.PlatformGrok, creation.Animate, a, refs)
+	const first = "https://example.test/one?signature=A%2BB&part=1"
+	const second = "https://example.test/two"
+	assets := creativeAssets{"first": {link: first, mime: "image/png", size: 123}, "second": {link: second, mime: "image/jpeg"}}
+	require.Equal(t, mediahub.CreativeReference{MIME: "image/png", Size: 123}, assets.referenceMetadata()["ed7eb5ed47d86178d6d647ea8605510c"])
+	a := creation.Input{Prompt: "tree", References: []string{"first"}, Model: "grok-imagine-video", Ratio: "16:9", Resolution: "720p", Duration: 5}
+	path, b := creativePayload(service.PlatformGrok, creation.Animate, a, assets, creation.Profile(a.Model, true, false))
 	require.Equal(t, "/v1/videos/generations", path)
-	require.Equal(t, "data:image/png;base64,aW1n", gjson.GetBytes(b, "image.url").String())
+	require.Equal(t, first, gjson.GetBytes(b, "image.url").String())
 	require.Equal(t, int64(5), gjson.GetBytes(b, "duration").Int())
+	a.References = append(a.References, "second")
+	_, b = creativePayload(service.PlatformGrok, creation.Animate, a, assets, creation.Profile(a.Model, true, false))
+	require.Equal(t, second, gjson.GetBytes(b, "images.1.image_url").String())
+	a.Model = "gemini-3-pro-image"
 	a.Size = "4K"
 	a.Count = 1
-	path, b = creativePayload(service.PlatformGemini, creation.Edit, a, refs)
+	path, b = creativePayload(service.PlatformGemini, creation.Edit, a, assets, creation.Profile(a.Model, false, false))
 	require.Contains(t, path, "async=true")
 	require.Equal(t, "4K", gjson.GetBytes(b, "generationConfig.imageConfig.imageSize").String())
-	require.Equal(t, "aW1n", gjson.GetBytes(b, "contents.0.parts.1.inlineData.data").String())
-	path, b = creativePayload(service.PlatformOpenAI, creation.Edit, a, refs)
-	require.Equal(t, "/v1/images/edits/async", path)
-	require.Contains(t, gjson.GetBytes(b, "images.0.image_url").String(), "aW1n")
+	require.NotContains(t, string(b), "inlineData")
+	require.Equal(t, first, gjson.GetBytes(b, "contents.0.parts.1.fileData.fileUri").String())
+	require.Equal(t, "image/png", gjson.GetBytes(b, "contents.0.parts.1.fileData.mimeType").String())
+	require.Equal(t, second, gjson.GetBytes(b, "contents.0.parts.2.fileData.fileUri").String())
+	require.Equal(t, "image/jpeg", gjson.GetBytes(b, "contents.0.parts.2.fileData.mimeType").String())
+	for _, model := range []string{"gpt-image-2.5-flare", "grok-imagine-image", "muse-image-2.0"} {
+		a.Model = model
+		path, b = creativePayload(service.PlatformOpenAI, creation.Edit, a, assets, creation.Profile(model, false, false))
+		require.Equal(t, "/v1/images/edits/async", path)
+		require.Equal(t, "url", gjson.GetBytes(b, "response_format").String())
+		field := "images.0.image_url"
+		if model == "muse-image-2.0" {
+			field = "images.0"
+		}
+		require.Equal(t, first, gjson.GetBytes(b, field).String())
+		require.NotContains(t, string(b), "base64")
+	}
 }
 
 type creativeGroupRepo struct{ service.GroupRepository }
@@ -277,6 +303,12 @@ func TestCreativeAllBoundGroups(t *testing.T) {
 		11: group(11, "gemini-nano-banana-3"),
 	}
 	groups[11].Platform, groups[11].AllowImageGeneration = service.PlatformGemini, true
+	result, err := x.capabilities(context.Background(), cfg, groups, creation.Preferences{Custom: true, Entries: []creation.Favorite{{ID: 10, Type: creation.Video, Alias: "电影"}}}, creation.Input{Model: "h3-movie-fast-768p", Group: "电影"})
+	require.NoError(t, err)
+	rows := result.(gin.H)["models"].([]gin.H)
+	require.Len(t, rows, 1)
+	require.Equal(t, []string{"768p"}, rows[0]["operations"].(map[string][]string)[creation.Video])
+	require.Equal(t, 9, rows[0]["limits"].(creation.Limits).Images)
 	groups[2].Platform = service.PlatformGrok
 	groups[5].ModelPricing = []service.ChannelModelPricing{{BillingMode: service.BillingModeImage, Models: []string{"not-allowed"}}}
 	for _, prices := range []bool{true, false} {

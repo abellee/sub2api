@@ -35,8 +35,8 @@ func (x *Creative) prepareUpload(ctx context.Context, p *service.MCPPrincipal, c
 		if err != nil {
 			return nil, err
 		}
-		return gin.H{"client_url": base + "/reference/client.py", "sha256": fmt.Sprintf("%x", sha256.Sum256(r2Client)), "base_url": base + "/reference", "max_bytes": cfg.MaxMiB << 20,
-			"instructions": "For one user-selected local image download client_url over HTTPS from this MCP origin, verify sha256, then run python3 client.py BASE_URL FILE in a running terminal. While it waits call media_prepare_upload with only the printed challenge. Relay progress and use the printed asset_id only after 100%. Never inspect process memory, enable debug logging or print tokens or signed URLs. Without local execution or file access, ask for an HTTPS image link."}, nil
+		return gin.H{"client_url": base + "/reference/client.py", "sha256": fmt.Sprintf("%x", sha256.Sum256(r2Client)), "base_url": base + "/reference", "max_bytes": cfg.MaxBytes(),
+			"instructions": "For one user-selected local image, video or audio file download client_url over HTTPS from this MCP origin, verify sha256, then run python3 client.py BASE_URL FILE in a running terminal. While it waits call media_prepare_upload with only the printed challenge. Relay progress and use the printed asset_id only after 100%. Never inspect process memory, enable debug logging or print tokens or signed URLs. Without local execution or file access, ask for a direct HTTPS media link."}, nil
 	}
 	if data, err := hex.DecodeString(challenge); err != nil || len(data) != 32 {
 		return nil, creativeIssue("请使用本地上传程序生成的新编号")
@@ -72,10 +72,21 @@ func (x *Creative) UploadReference(c *gin.Context) {
 		c.AbortWithStatus(403)
 		return
 	}
-	if _, err = x.oauth.Service().CreativeUploadOwner(ctx, grant, resource); err != nil {
+	user, err := x.oauth.Service().CreativeUploadOwner(ctx, grant, resource)
+	if err != nil {
 		c.AbortWithStatus(403)
 		return
 	}
+	defer func() {
+		if status := c.Writer.Status(); status >= 400 && user != nil {
+			msg := map[int]string{400: "素材格式或大小不符合上传要求", 403: "素材上传未开放", 409: "素材上传失败或已过期", 503: "素材上传服务暂不可用"}[status]
+			if msg != "" {
+				entry := creativeOpsEntry(user.ID, creation.ErrorReport{Tool: "media_prepare_upload", Code: "upload_" + c.Param("action")}, status, msg)
+				entry.RequestPath, entry.InboundEndpoint = c.Request.URL.Path, c.Request.URL.Path
+				enqueueOpsErrorLog(x.ops, entry)
+			}
+		}
+	}()
 	cfg, err := x.config(ctx)
 	if err != nil || !cfg.Enabled || !cfg.Upload.Enabled || x.hub.relay == nil {
 		c.AbortWithStatus(403)
@@ -85,15 +96,22 @@ func (x *Creative) UploadReference(c *gin.Context) {
 	switch c.Param("action") {
 	case "begin":
 		var in struct {
-			Size int64 `json:"size"`
+			Size int64  `json:"size"`
+			MIME string `json:"mime_type"`
 		}
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1024)
-		if c.ShouldBindJSON(&in) != nil || in.Size <= 0 || in.Size > int64(cfg.Upload.MaxMiB)<<20 {
+		if c.ShouldBindJSON(&in) != nil || in.Size <= 0 || in.Size > cfg.Upload.MaxBytes() {
 			c.AbortWithStatus(400)
 			return
 		}
-		expires := time.Now().Add(time.Duration(cfg.Upload.Minutes) * time.Minute)
-		ticket, err := x.r2.BeginUpload(ctx, owner, id, service.R2UploadRequest{Size: in.Size}, &expires)
+		switch in.MIME {
+		case "", "image/png", "image/jpeg", "image/webp", "image/gif", "video/mp4", "video/webm", "video/quicktime", "audio/mp4", "audio/mpeg", "audio/wav", "audio/flac", "audio/ogg", "audio/aac":
+		default:
+			c.AbortWithStatus(400)
+			return
+		}
+		expires := cfg.Upload.ExpiresAt(time.Now())
+		ticket, err := x.r2.BeginUpload(ctx, owner, id, service.R2UploadRequest{Size: in.Size, ContentType: in.MIME}, &expires)
 		if err != nil {
 			c.AbortWithStatus(409)
 			return

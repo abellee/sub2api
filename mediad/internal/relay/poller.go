@@ -36,6 +36,7 @@ type Tracker struct {
 	store              *MemoryStore
 	schemas            func(id string) (*Schema, bool)
 	client             *http.Client
+	creativeClient     *http.Client
 	cbMu               sync.RWMutex
 	cb                 CallbackConfig
 	ctx                context.Context
@@ -83,9 +84,12 @@ func NewTracker(store *MemoryStore, schemas func(id string) (*Schema, bool), cli
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	t := &Tracker{
-		store:    store,
-		schemas:  schemas,
-		client:   client,
+		store:   store,
+		schemas: schemas,
+		client:  client,
+
+		creativeClient: newCreativeClient(),
+
 		ctx:      ctx,
 		cancel:   cancel,
 		now:      time.Now,
@@ -284,8 +288,14 @@ func (t *Tracker) trackLoop(taskID string) {
 				}
 				return
 			case "failed":
-				t.complete(task, StatusFailed, nil, ExtractResult(schema, body),
-					firstNonEmpty(ExtractErrorMessage(schema, body), "upstream task failed"))
+				message := ExtractErrorMessage(schema, body)
+				if task.CreativeOperation != "" {
+					task.PrivateCause = ""
+					if message == "" {
+						task.PrivateCause = creativeFailureText("", body)
+					}
+				}
+				t.complete(task, StatusFailed, nil, ExtractResult(schema, body), firstNonEmpty(message, "upstream task failed"))
 				release()
 				return
 			default:
@@ -609,6 +619,14 @@ func BuildCallbackPayload(task *Task) ([]byte, error) {
 		"result":            result,
 		"error_message":     task.ErrorMessage,
 		"created_at":        task.CreatedAt.UTC().Format(time.RFC3339Nano),
+	}
+	if task.Status == StatusFailed && task.CreativeOperation != "" {
+		payload["creative_operation"] = task.CreativeOperation
+		if task.ResponseStatus >= 400 {
+			payload["response_status"] = task.ResponseStatus
+		}
+		message := firstNonEmpty(task.PrivateCause, task.ErrorMessage)
+		payload["error_message"] = message[:min(len(message), 4096)]
 	}
 	if task.CompletedAt != nil {
 		payload["completed_at"] = task.CompletedAt.UTC().Format(time.RFC3339Nano)

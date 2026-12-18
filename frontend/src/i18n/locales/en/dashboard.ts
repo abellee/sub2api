@@ -543,6 +543,10 @@ export default {
     tabs: { usage: 'Usage', errors: 'Error Requests', ranking: 'User Ranking' },
     errors: {
       time: 'Time', model: 'Model', endpoint: 'Endpoint', status: 'Status',
+      mcpReported: 'Reported by MCP',
+      mcpOnly: 'Only errors reported by MCP',
+      operationId: 'Operation ID',
+      mcpDetail: 'MCP error details',
       category: 'Category', platform: 'Platform', message: 'Message',
       keyName: 'Key Name', keyDeleted: 'Deleted', allKeys: 'All keys',
       modelPlaceholder: 'Search model', allCategories: 'All categories', allStatuses: 'All status codes',

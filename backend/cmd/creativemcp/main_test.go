@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"github.com/tidwall/gjson"
 	"io"
 	"net/http"
@@ -11,7 +12,7 @@ import (
 )
 
 func TestCreativeStreamableHTTP(t *testing.T) {
-	var calls atomic.Int32
+	var calls, reports atomic.Int32
 	main := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-Creative-Service") != "test-secret" {
 			t.Error("missing service identity")
@@ -26,6 +27,14 @@ func TestCreativeStreamableHTTP(t *testing.T) {
 			return
 		}
 		body, _ := io.ReadAll(r.Body)
+		if strings.HasSuffix(r.URL.Path, "/report_error") {
+			i := reports.Add(1)
+			if i > 2 || gjson.GetBytes(body, "code").String() != "invalid_arguments" || gjson.GetBytes(body, "field").String() != []string{"response_format", "group_id"}[i-1] || strings.Contains(string(body), "tree") || strings.Contains(string(body), "b64_json") || strings.Contains(string(body), "prompt") {
+				t.Errorf("unexpected MCP report %s", body)
+			}
+			w.WriteHeader(204)
+			return
+		}
 		if strings.HasSuffix(r.URL.Path, "/media_list_group_models") {
 			if gjson.GetBytes(body, "group").String() != "精品" {
 				t.Errorf("unexpected group query %s", body)
@@ -61,8 +70,18 @@ func TestCreativeStreamableHTTP(t *testing.T) {
 		t.Fatal(w.Body.String())
 	}
 	w = rpc("tools/list", "{}", auth)
-	if n := gjson.Get(w.Body.String(), "result.tools.#").Int(); n != 8 {
+	if n := gjson.Get(w.Body.String(), "result.tools.#").Int(); n != 9 {
 		t.Fatal(w.Body.String())
+	}
+	for _, removed := range []string{"response_format", "output_index", "offset"} {
+		if gjson.Get(w.Body.String(), `result.tools.#(name=="media_get_task").inputSchema.properties.`+removed).Exists() {
+			t.Fatal(removed)
+		}
+	}
+	for _, field := range []string{"first_frame", "last_frame", "reference_videos", "reference_audios", "wait_seconds"} {
+		if !gjson.Get(w.Body.String(), `result.tools.#(name=="media_generate_video").inputSchema.properties.`+field).Exists() {
+			t.Fatal(field)
+		}
 	}
 	if !gjson.Get(w.Body.String(), `result.tools.#(name=="media_list_group_models").annotations.readOnlyHint`).Bool() {
 		t.Fatal(w.Body.String())
@@ -71,12 +90,19 @@ func TestCreativeStreamableHTTP(t *testing.T) {
 	if gjson.Get(w.Body.String(), "result.structuredContent.groups.0.models").Raw != `["paint-*","Fine"]` {
 		t.Fatal(w.Body.String())
 	}
+	w = rpc("tools/call", `{"name":"media_get_task","arguments":{"task_id":"mtask_2","response_format":"b64_json"}}`, auth)
+	if calls.Load() != 0 || !gjson.Get(w.Body.String(), "error").Exists() && !gjson.Get(w.Body.String(), "result.isError").Bool() {
+		t.Fatal(w.Body.String())
+	}
 	w = rpc("tools/call", `{"name":"media_generate_image","arguments":{"operation_id":"sample-002","prompt":"tree","group_id":4}}`, auth)
 	if calls.Load() != 0 || !gjson.Get(w.Body.String(), "error").Exists() && !gjson.Get(w.Body.String(), "result.isError").Bool() {
 		t.Fatal(w.Body.String())
 	}
 	w = rpc("tools/call", `{"name":"media_generate_image","arguments":{"operation_id":"sample-002","prompt":"tree","group":"精品"}}`, auth)
 	body := w.Body.String()
+	if reports.Load() != 2 {
+		t.Errorf("got %d validation reports", reports.Load())
+	}
 	if calls.Load() != 1 || gjson.Get(body, "result.structuredContent.task_id").String() != "mtask_2" || strings.Contains(body, auth) || strings.Contains(body, "test-secret") {
 		t.Fatal(body)
 	}
@@ -112,6 +138,10 @@ func TestCreativeDisabledUploadMessage(t *testing.T) {
 			w.WriteHeader(204)
 			return
 		}
+		if strings.HasSuffix(r.URL.Path, "/report_error") {
+			t.Error("duplicate report")
+		}
+		w.Header().Set("X-Creative-Host", "1")
 		w.WriteHeader(403)
 		io.WriteString(w, `{"error":"`+message+`"}`)
 	}))
@@ -128,5 +158,77 @@ func TestCreativeDisabledUploadMessage(t *testing.T) {
 		if !result.Get("isError").Bool() || result.Get("content.0.text").String() != message {
 			t.Fatal(w.Body.String())
 		}
+	}
+}
+
+func TestCreativeVideoProgress(t *testing.T) {
+	var jobs, polls atomic.Int32
+	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		data, _ := io.ReadAll(r.Body)
+		if r.Header.Get("Authorization") != "Bearer grant-2" {
+			t.Error("grant missing")
+		}
+		if gjson.GetBytes(data, "wait_seconds").Exists() {
+			t.Error("transport option passed to host")
+		}
+		switch r.URL.Path {
+		case "/api/v1/internal/creative/auth":
+			w.WriteHeader(204)
+		case "/api/v1/internal/creative/media_generate_video":
+			jobs.Add(1)
+			if gjson.GetBytes(data, "first_frame").String() != "B" || gjson.GetBytes(data, "last_frame").String() != "A" || gjson.GetBytes(data, "references").Exists() {
+				t.Errorf("lost roles: %s", data)
+			}
+			io.WriteString(w, `{"operation_id":"sample-02","status":"processing","poll_after_seconds":1}`)
+		case "/api/v1/internal/creative/media_get_task":
+			polls.Add(1)
+			if string(data) != `{"operation_id":"sample-02"}` {
+				t.Errorf("bad poll %s", data)
+			}
+			io.WriteString(w, `{"operation_id":"sample-02","status":"completed"}`)
+		default:
+			t.Error(r.URL.Path)
+		}
+	}))
+	defer host.Close()
+	h := (bridge{host.URL, "test-secret", host.Client()}).handler("")
+	r := httptest.NewRequest("POST", "http://localhost/api/v1/mcp/media", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"_meta":{"progressToken":"progress-2"},"name":"media_generate_video","arguments":{"operation_id":"sample-02","model":"seedance-2.5","prompt":"第二张开场，第一张结尾","first_frame":"B","last_frame":"A","wait_seconds":5}}}`))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Authorization", "Bearer grant-2")
+	r.Header.Set("Accept", "application/json, text/event-stream")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	body := w.Body.String()
+	if w.Code != 200 || jobs.Load() != 1 || polls.Load() != 1 || !strings.Contains(body, "notifications/progress") || !strings.Contains(body, "completed") {
+		t.Fatal(w.Code, body)
+	}
+}
+
+func TestCreativeTransportReport(t *testing.T) {
+	var reports atomic.Int32
+	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Creative-Host", "1")
+		if strings.HasSuffix(r.URL.Path, "/report_error") {
+			reports.Add(1)
+			data, _ := io.ReadAll(r.Body)
+			if string(data) != `{"code":"invalid_response","tool":"media_generate_image","operation_id":"operation-02"}` {
+				t.Errorf("bad report: %s", data)
+			}
+			w.WriteHeader(503)
+			return
+		}
+		io.WriteString(w, "broken")
+	}))
+	defer host.Close()
+	b := bridge{host.URL, "test-secret", host.Client()}
+	_, result := b.invoke(context.Background(), "Bearer grant-2", "media_generate_image", object{"operation_id": "operation-02", "model": "sk-secret", "prompt": "private", "references": []string{"https://example.test/?sig=hidden"}})
+	if result == nil || !result.IsError {
+		t.Fatal(result)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	b.invoke(ctx, "Bearer grant-2", "media_get_task", nil)
+	if reports.Load() != 1 {
+		t.Fatal(reports.Load())
 	}
 }

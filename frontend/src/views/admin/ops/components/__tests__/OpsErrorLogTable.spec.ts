@@ -47,6 +47,11 @@ function mountTable(row: Partial<OpsErrorLog>) {
 describe('OpsErrorLogTable user/api-key/account columns', () => {
   // 回归:上游错误行(phase=upstream, owner=provider)以前在单一「用户」列里只显示账号、
   // 丢失用户;现在用户/API Key/账号各占独立列,三者同时可见。
+  it('marks only errors from MCP', () => {
+    expect(mountTable({ error_source: 'mcp' }).text()).toContain('usage.errors.mcpReported')
+    expect(mountTable({}).text()).not.toContain('usage.errors.mcpReported')
+  })
+
   it('renders user, api key and account in separate columns for an upstream row', () => {
     const wrapper = mountTable({
       user_id: 2,

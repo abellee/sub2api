@@ -151,9 +151,16 @@ type GroupModels struct {
 	Models []string
 }
 
+func videoSpec(model, fallback string) string {
+	l := videoProfile(strings.ToLower(model))
+	if len(l.Specs) == 1 {
+		return l.Specs[0]
+	}
+	return fallback
+}
 func specsFor(kind string) []string {
 	if IsVideo(kind) {
-		return []string{"480p", "720p", "1080p"}
+		return []string{"480p", "720p", "768p", "1080p", "4k"}
 	}
 	return []string{"1K", "2K", "4K"}
 }
@@ -172,6 +179,9 @@ func (c Config) Options(check GroupCheck, catalog ...GroupModels) []Option {
 	}
 	indices := map[groupKey]int{}
 	add := func(id int64, cap Capability) {
+		if !slices.Contains(Profile(cap.Model, IsVideo(cap.Kind), false).Specs, cap.Spec) {
+			return
+		}
 		key := groupKey{id, Family(cap.Kind)}
 		i, ok := indices[key]
 		if !ok {
@@ -279,7 +289,11 @@ func (c Config) Select(k string, a Input, p Preferences, options []Option) (Rule
 		}
 		first := ""
 		for _, cap := range o.Capabilities {
-			if cap.Kind != k || cap.Spec != spec || model != "" && cap.Model != model {
+			want := spec
+			if IsVideo(k) && a.Resolution == "" {
+				want = videoSpec(cap.Model, spec)
+			}
+			if cap.Kind != k || cap.Spec != want || model != "" && cap.Model != model {
 				continue
 			}
 			if cap.Model == preferred {

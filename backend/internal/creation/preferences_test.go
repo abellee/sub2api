@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 )
 
 func TestCreativeUserDefaults(t *testing.T) {
@@ -87,13 +88,19 @@ func TestCreativeUploadLimits(t *testing.T) {
 	if Initial().Upload.Enabled {
 		t.Fatal("uploads must start disabled")
 	}
-	for _, u := range []UploadConfig{{true, 0, 30}, {true, 11, 1}, {true, 1, 0}, {true, 10, 31}} {
+	for _, u := range []UploadConfig{{true, 0, 30}, {true, -1, 1}, {true, 1, 0}, {true, 10, -1}} {
 		if u.Validate() == nil {
 			t.Fatal(u)
 		}
 	}
-	if err := (UploadConfig{true, 10, 30}).Validate(); err != nil {
-		t.Fatal(err)
+	start := time.Date(2026, 12, 18, 8, 0, 0, 0, time.UTC)
+	for _, u := range []UploadConfig{{true, 10, 30}, {true, 201, 31}, {true, 4096, 43200}, {true, 1024, 160000000}} {
+		if err := u.Validate(); err != nil {
+			t.Fatal(err)
+		}
+		if u.MaxBytes() != int64(u.MaxMiB)<<20 || u.ExpiresAt(start).Unix() != start.Unix()+int64(u.Minutes)*60 {
+			t.Fatalf("incorrect size or expiry for %+v", u)
+		}
 	}
 }
 

@@ -2349,6 +2349,7 @@ export interface ExtendSubscriptionRequest {
 // ==================== Query Parameters ====================
 
 export interface UserErrorRequest {
+  mcp_reported?: boolean
   id: number
   created_at: string
   model: string

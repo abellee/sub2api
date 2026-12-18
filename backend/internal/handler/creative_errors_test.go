@@ -1,0 +1,122 @@
+package handler
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/creation"
+	"github.com/Wei-Shaw/sub2api/internal/mediahub"
+	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/require"
+)
+
+func creativeOpsTest(t *testing.T) (*service.OpsService, func() *service.OpsInsertErrorLogInput) {
+	t.Helper()
+	setupOpsErrorLogTestQueue(t, 8)
+	t.Cleanup(func() { resetOpsErrorLoggerStateForTest(t) })
+	repo := &ingressRejectOpsRepo{}
+	ops := service.NewOpsService(repo, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	return ops, func() *service.OpsInsertErrorLogInput {
+		t.Helper()
+		require.Len(t, opsErrorLogQueue, 1)
+		flushOpsErrorLogBatch([]opsErrorLogJob{<-opsErrorLogQueue})
+		require.NotEmpty(t, repo.entries)
+		return repo.entries[len(repo.entries)-1]
+	}
+}
+
+func TestCreativeErrorReport(t *testing.T) {
+	ops, next := creativeOpsTest(t)
+	secret := strings.Repeat("a", 32)
+	t.Setenv("CREATIVE_MCP_SECRET", secret)
+	x := &Creative{ops: ops}
+	router := gin.New()
+	router.POST("/internal/creative/:tool", x.Internal, func(c *gin.Context) { x.Call(c, &service.MCPPrincipal{Scope: service.MCPScopeUser, UserID: 2}) })
+	post := func(key, tool, body string) int {
+		req := httptest.NewRequest("POST", "/internal/creative/"+tool, strings.NewReader(body))
+		req.Header.Set("X-Creative-Service", key)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		return w.Code
+	}
+	const report = `{"tool":"media_generate_video","code":"invalid_arguments","field":"last_frame","operation_id":"operation-02","model":"sk-hidden","prompt":"secret","user_id":1,"task_id":"https://private/"}`
+	require.Equal(t, 404, post("invalid", "report_error", report))
+	require.Equal(t, 400, post(secret, "report_error", `{"code":"made_up"}`))
+	require.Empty(t, opsErrorLogQueue)
+	require.Equal(t, 204, post(secret, "report_error", report))
+	e := next()
+	require.Equal(t, "mcp", e.ErrorSource)
+	require.Equal(t, int64(2), *e.UserID)
+	require.Equal(t, "operation-02", e.ClientRequestID)
+	require.Contains(t, e.ErrorMessage, "last_frame")
+	require.Contains(t, e.ErrorBody, "media_generate_video")
+	for _, s := range []string{"secret", "hidden", "private", "user_id"} {
+		require.NotContains(t, e.ErrorBody, s)
+	}
+	require.Equal(t, 400, post(secret, "media_generate_image", `{"prompt":"secret","bogus":true}`))
+	require.NotContains(t, next().ErrorBody, "secret")
+	require.Equal(t, 400, post(secret, "media_generate_video", `{"operation_id":"operation-02"}`))
+	require.Contains(t, next().ErrorMessage, "提示词")
+}
+
+func TestCreativeGatewayReportsOnce(t *testing.T) {
+	ops, next := creativeOpsTest(t)
+	r := gin.New()
+	r.Use(OpsErrorLoggerMiddleware(ops))
+	r.POST("/generate", func(c *gin.Context) {
+		c.JSON(400, gin.H{"error": gin.H{"message": "invalid size", "type": "invalid_request_error"}})
+	})
+	trace := &creativeTrace{userID: 2, report: creation.ErrorReport{Operation: "operation-02", Tool: "media_generate_image"}}
+	req := httptest.NewRequest("POST", "/generate", nil)
+	r.ServeHTTP(httptest.NewRecorder(), req.WithContext(context.WithValue(req.Context(), creativeTraceKey{}, trace)))
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	(&Creative{ops: ops}).toolFailure(c, 2, trace, 400, "rejected", nil)
+	e := next()
+	require.Equal(t, "mcp", e.ErrorSource)
+	require.Equal(t, int64(2), *e.UserID)
+	require.Nil(t, e.ClientIP)
+	require.Equal(t, "operation-02", e.ClientRequestID)
+	require.Equal(t, "invalid size", e.ErrorMessage)
+	r.ServeHTTP(httptest.NewRecorder(), req)
+	require.NotEqual(t, "mcp", next().ErrorSource)
+}
+
+func TestCreativeSignedFailureReport(t *testing.T) {
+	ops, next := creativeOpsTest(t)
+	h := &MediaHubRelayHandler{oai: &OpenAIGatewayHandler{opsService: ops}, billingSink: mediahub.NoopSink{}}
+	srv := mediahub.NewSettleServer(func() string { return "cb-secret" }, &mediaHubSettleChain{h: h}, time.Minute)
+	post := func(body string) {
+		ts := fmt.Sprint(time.Now().Unix())
+		req := httptest.NewRequest("POST", "/internal/media/settle", strings.NewReader(body))
+		req.Header.Set(mediahub.HeaderTimestamp, ts)
+		req.Header.Set(mediahub.HeaderSignature, mediahub.Sign("cb-secret", ts, req.Method, req.URL.Path, []byte(body)))
+		w := httptest.NewRecorder()
+		srv.ServeHTTP(w, req)
+		require.Equal(t, 200, w.Code, w.Body.String())
+	}
+	const body = `{"event":"task.completed","status":"failed","task_id":"mtask_2","creative_operation":"operation-02","inbound_endpoint":"/v1/videos/generations","user_id":"2","key_id":"4","group_id":"5","response_status":400,"error_message":"invalid_image https://cdn.example/a?X-Amz-Signature=secret Bearer secret sk-secret token=secret","model":"paint"}`
+	post(`{"event":"task.completed","status":"failed","task_id":"mtask_other","user_id":"2"}`)
+	post(body)
+	post(body)
+	e := next()
+	require.Equal(t, "mcp", e.ErrorSource)
+	require.Equal(t, "provider", e.ErrorOwner)
+	require.Equal(t, "mtask_2", e.RequestID)
+	require.Equal(t, 400, *e.UpstreamStatusCode)
+	require.Contains(t, *e.UpstreamErrorMessage, "invalid_image")
+	require.NotContains(t, *e.UpstreamErrorMessage, "secret")
+	view := service.ToUserErrorRequestDetail(&service.OpsErrorLogDetail{OpsErrorLog: service.OpsErrorLog{Source: e.ErrorSource, Message: e.ErrorMessage}, ErrorBody: e.ErrorBody, UpstreamErrorMessage: *e.UpstreamErrorMessage})
+	require.True(t, view.MCPReported)
+	data, err := json.Marshal(view)
+	require.NoError(t, err)
+	require.Contains(t, string(data), "media_generate_video")
+	require.Contains(t, string(data), "参考素材")
+	require.NotContains(t, string(data), "invalid_image")
+	require.Nil(t, creativeTaskError(mediahub.SettleRequest{ResponseStatus: 202}).UpstreamStatusCode)
+}

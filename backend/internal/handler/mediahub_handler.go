@@ -96,7 +96,14 @@ func (c *mediaHubSettleChain) Settle(req mediahub.SettleRequest) error {
 		if ctx == nil {
 			ctx = context.Background()
 		}
-		return c.h.oai.billingCacheService.ReleaseAsyncInflight(ctx, req.UserID, req.ReservationID)
+		if err := c.h.oai.billingCacheService.ReleaseAsyncInflight(ctx, req.UserID, req.ReservationID); err != nil {
+			return err
+		}
+		// Only the signed terminal callback reports a failed generation. Polling
+		// the same task never inserts another error or depends on a live client.
+		if req.Status == "failed" && req.CreativeOperation != "" {
+			enqueueOpsErrorLog(c.h.oai.opsService, creativeTaskError(req))
+		}
 	}
 	return nil
 }
@@ -302,7 +309,13 @@ func (h *MediaHubRelayHandler) Relay(c *gin.Context) {
 	reservation := service.InflightReservationFromContext(c.Request.Context())
 	reservationID := reservation.KeepForAsync()
 
+	var references map[string]mediahub.CreativeReference
+	var operation string
+	if trace, _ := ctx.Value(creativeTraceKey{}).(*creativeTrace); trace != nil {
+		operation = trace.report.Operation
+	}
 	if attempt, _ := ctx.Value(creativeAttemptKey{}).(*creativeAttempt); attempt != nil {
+		references = attempt.references
 		attempt.sent = true
 	}
 	resp, err := mediahub.Forward(ctx, h.client, mediahub.ForwardInput{
@@ -324,6 +337,9 @@ func (h *MediaHubRelayHandler) Relay(c *gin.Context) {
 		GroupID:         gid,
 		IdempotencyKey:  c.GetHeader("X-Idempotency-Key"),
 		ReservationID:   reservationID,
+
+		CreativeReferences: references,
+		CreativeOperation:  operation,
 	})
 	if err != nil {
 		h.transportFailure(c, "submitting media request", "", err)

@@ -12,6 +12,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sort"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/creation"
@@ -22,8 +24,23 @@ import (
 )
 
 type creativeAttemptKey struct{}
-type creativeAttempt struct{ sent, unavailable, rejected bool }
+type creativeAttempt struct {
+	sent, unavailable, rejected bool
+	references                  map[string]mediahub.CreativeReference
+}
+
+func (assets creativeAssets) referenceMetadata() map[string]mediahub.CreativeReference {
+	refs := make(map[string]mediahub.CreativeReference, len(assets))
+	for _, src := range assets {
+		hash := sha256.Sum256([]byte(src.link))
+		refs[fmt.Sprintf("%x", hash[:16])] = mediahub.CreativeReference{MIME: src.mime, Size: src.size}
+	}
+	return refs
+}
+
 type creativeJob struct {
+	Details             gin.H     `json:"details,omitempty"`
+	Error               string    `json:"error,omitempty"`
 	Alias               string    `json:"group,omitempty"`
 	Operation           string    `json:"operation_id"`
 	Task                string    `json:"task_id,omitempty"`
@@ -112,14 +129,40 @@ func (x *Creative) billingKey(ctx context.Context, uid, gid int64) (*service.API
 	}
 	return key, nil
 }
-func (x *Creative) generate(ctx context.Context, p *service.MCPPrincipal, user *service.User, a creation.Input, rule creation.Rule, groups []*service.Group, version int64, hash string) (any, error) {
-	refs, err := x.references(ctx, p, a.References)
-	if err != nil {
-		return nil, err
+func (x *Creative) generate(ctx context.Context, p *service.MCPPrincipal, user *service.User, a creation.Input, rule creation.Rule, groups []*service.Group, cfg creation.Config, hash string) (any, error) {
+	// Filter each actual model before claiming an operation. Never silently drop
+	// a request feature on a backup route.
+	type route struct {
+		group  *service.Group
+		limits creation.Limits
+	}
+	var routes []route
+	for i, g := range groups {
+		in := a
+		in.Model = rule.ModelFor(g.ID)
+		l := creativeProfile(cfg, g, in.Model, creation.IsVideo(rule.Kind))
+		if err := l.Check(in); err != nil {
+			if i == 0 {
+				return nil, creativeIssue(err.Error())
+			}
+			continue
+		}
+		routes = append(routes, route{g, l})
+	}
+	var assets creativeAssets
+	if len(routes) > 0 {
+		var err error
+		assets, err = x.resolveMedia(ctx, p, a, routes[0].limits)
+		if err != nil {
+			return nil, err
+		}
+		if err := assets.check(a, routes[0].limits); err != nil {
+			return nil, err
+		}
 	}
 	j := creativeJob{Operation: a.Operation, Kind: rule.Kind, Model: a.Model, Spec: a.Spec(), Created: time.Now(), Status: "submitting", Poll: 3}
 	// Claim the operation before any gateway dispatch. Neither a timeout nor a configuration change releases this claim.
-	res, err := x.db.ExecContext(ctx, `INSERT INTO creative_mcp_jobs(grant_id,user_id,operation_id,fingerprint,kind,model,spec,config_version) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING`, p.GrantID, p.UserID, j.Operation, hash, j.Kind, j.Model, j.Spec, version)
+	res, err := x.db.ExecContext(ctx, `INSERT INTO creative_mcp_jobs(grant_id,user_id,operation_id,fingerprint,kind,model,spec,config_version) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING`, p.GrantID, p.UserID, j.Operation, hash, j.Kind, j.Model, j.Spec, cfg.Version)
 	if err != nil {
 		return nil, err
 	}
@@ -132,14 +175,15 @@ func (x *Creative) generate(ctx context.Context, p *service.MCPPrincipal, user *
 	}
 	j.Status = "failed"
 	defer func() { x.persist(ctx, p, j) }()
+	references := assets.referenceMetadata()
 	reason := creativeIssue("没有可用的媒体账号")
-	for _, g := range groups {
+	for i, r := range routes {
+		g := r.group
 		a.Model = rule.ModelFor(g.ID)
-		path, body := creativePayload(g.Platform, j.Kind, a, refs)
-		if body == nil {
-			reason = "GPT Image 不支持此比例，请选择 1:1、3:2、2:3、16:9、9:16、4:3、3:4 或 21:9"
+		if i > 0 && assets.check(a, r.limits) != nil {
 			continue
 		}
+		path, body := creativePayload(g.Platform, j.Kind, a, assets, r.limits)
 		b, _ := x.hub.bindings.Get(g.ID)
 		if creation.IsVideo(j.Kind) {
 			b.EstimateKind = "video"
@@ -176,7 +220,7 @@ func (x *Creative) generate(ctx context.Context, p *service.MCPPrincipal, user *
 				return nil, err
 			}
 		}
-		attempt := new(creativeAttempt)
+		attempt := &creativeAttempt{references: references}
 		call := context.WithValue(service.WithCreativeIdentity(ctx, key), creativeAttemptKey{}, attempt)
 		req, err := http.NewRequestWithContext(call, "POST", path, bytes.NewReader(body))
 		if err != nil {
@@ -201,10 +245,18 @@ func (x *Creative) generate(ctx context.Context, p *service.MCPPrincipal, user *
 			return nil, creativeIssue("网关未允许本次生成，请检查模型、规格或额度")
 		}
 		if rec.Code == 202 || rec.Code == 200 {
-			j.Task = gjson.GetBytes(rec.Body.Bytes(), "id").String()
+			for _, field := range []string{"id", "task_id", "request_id"} {
+				if id := gjson.GetBytes(rec.Body.Bytes(), field).String(); id != "" {
+					j.Task = id
+					break
+				}
+			}
 			if j.Task != "" {
 				j.Status = "processing"
 			}
+		}
+		if j.Status == "acceptance_unknown" {
+			x.reportUnknown(ctx, p.UserID, j)
 		}
 		return j, nil
 	}
@@ -231,6 +283,9 @@ func (x *Creative) task(ctx context.Context, p *service.MCPPrincipal, a creation
 	}
 	if err != nil {
 		return nil, err
+	}
+	if j.Status == "failed" {
+		j.Error = "生成失败，请核对任务日志中的参数及素材"
 	}
 	if j.Status == "failed" || j.Status == "expired" {
 		return j, nil
@@ -275,11 +330,15 @@ func (x *Creative) task(ctx context.Context, p *service.MCPPrincipal, a creation
 		j.Poll = 0
 		for _, f := range files {
 			if f.DeletedAt == nil {
-				j.Outputs = append(j.Outputs, gin.H{"asset_id": f.ID, "mime_type": f.ContentType, "download_url": f.DownloadURL})
+				out := gin.H{"asset_id": f.ID, "mime_type": f.ContentType, "download_url": f.DownloadURL, "size_bytes": f.SizeBytes}
+				j.Outputs = append(j.Outputs, out)
 			}
 		}
 		if len(j.Outputs) == 0 {
 			j.Status = "expired"
+		}
+		if j.Status == "completed" && (a.Metadata || creation.IsVideo(j.Kind) || strings.Contains(j.schema, "gemini") || strings.HasPrefix(j.Model, "gemini-")) {
+			j.Details = creativeDetails(ctx, h, in, j)
 		}
 		err = x.db.QueryRowContext(ctx, `SELECT actual_cost FROM usage_logs WHERE user_id=$1 AND api_key_id=$2 AND request_id=$3 LIMIT 1`, p.UserID, j.key, "media_task_settle:"+j.Task).Scan(&j.Actual)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -293,6 +352,9 @@ func (x *Creative) task(ctx context.Context, p *service.MCPPrincipal, a creation
 		j.Poll = 3
 		switch r.StatusCode {
 		case 429:
+			if retry, e := strconv.Atoi(r.Header.Get("Retry-After")); e == nil && retry > 0 {
+				j.Poll = retry
+			}
 			return j, nil
 		case 410:
 			j.Status = "expired"
@@ -300,11 +362,13 @@ func (x *Creative) task(ctx context.Context, p *service.MCPPrincipal, a creation
 		case 200:
 			switch gjson.GetBytes(r.Body, "status").String() {
 			case "failed":
+				j.Error = creativeFailure(gjson.GetBytes(r.Body, "error_message").String())
 				j.Status = "failed"
 				j.Poll = 0
 			case "succeeded":
 				j.Status = "settling"
 			case "recovery_required", "interrupted":
+				j.Error = "任务受理状态待核实，请保留编号，不要重新提交"
 				j.Status = "acceptance_unknown"
 				j.Poll = 30
 			default:
@@ -315,6 +379,9 @@ func (x *Creative) task(ctx context.Context, p *service.MCPPrincipal, a creation
 		}
 	}
 	if j.Status != before {
+		if j.Status == "acceptance_unknown" {
+			x.reportUnknown(ctx, p.UserID, j)
+		}
 		x.persist(ctx, p, j)
 	}
 	return j, nil
