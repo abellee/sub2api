@@ -5,11 +5,11 @@ import zh from '@/i18n/locales/zh/admin/r2'
 import common from '@/i18n/locales/zh/common'
 import R2BucketsView from '../R2BucketsView.vue'
 
-const api = vi.hoisted(() => ({ accounts: vi.fn(), buckets: vi.fn(), save: vi.fn(), remove: vi.fn(), interval: vi.fn(), upload: vi.fn() }))
+const api = vi.hoisted(() => ({ accounts: vi.fn(), buckets: vi.fn(), save: vi.fn(), remove: vi.fn(), settings: vi.fn(), upload: vi.fn() }))
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<slot />' } }))
 vi.mock('@/api/admin/r2Buckets', () => ({ r2BucketsAPI: api, uploadR2: api.upload }))
 const account = { name: 'Main', account_id: 'a'.repeat(32), configured: true, s3_api: 'https://' + 'a'.repeat(32) + '.r2.cloudflarestorage.com', endpoint: '' }
-const config = { accounts: [account], minutes: 5, capacity: 10_000_000_000 }
+const config = { accounts: [account], minutes: 5, cleanup_minutes: 1, retention_minutes: 0, capacity: 10_000_000_000 }
 const snapshot = (buckets: unknown[]) => ({ buckets, checked_at: '2026-12-17T09:00:00Z' })
 const bucket = {
   name: 'photos', reserved_bytes: 0, jurisdiction: 'default', location: 'apac', storage_class: 'Standard', creation_date: '2026-12-16T09:00:00Z',
@@ -76,12 +76,17 @@ describe('R2 buckets', () => {
   it('saves the interval and uploads directly from the selected bucket', async () => {
     const view = await render()
     await view.get('header .btn-secondary').trigger('click')
-    await view.get('input[type="number"]').setValue(12)
+    const fields = view.findAll<HTMLInputElement>('input[type="number"]')
+    expect(fields.map(field => field.element.value)).toEqual(['5', '1', '0'])
+    await fields[0].setValue(12)
+    await fields[1].setValue(3)
+    await fields[2].setValue(120)
     await view.get('form').trigger('submit')
     await flushPromises()
-    expect(api.interval).toHaveBeenCalledWith(12)
+    expect(api.settings).toHaveBeenCalledWith({ minutes: 12, cleanup_minutes: 3, retention_minutes: 120 })
     await view.get('section .grid button').trigger('click')
     await view.findAll('[role="dialog"] button').find(b => b.text() === '上传')!.trigger('click')
+    expect(view.text()).toContain('上传完成 120 分钟后')
     const input = view.get('input[type="file"]')
     const file = new File(['data'], 'test.txt')
     Object.defineProperty(input.element, 'files', { value: [file] })

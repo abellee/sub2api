@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/url"
 	"path"
 	"strings"
@@ -93,7 +94,11 @@ func (s *R2BucketService) reserve(ctx context.Context, j *r2Job, req R2UploadReq
 	if err != nil {
 		return err
 	}
-	stale := time.Duration(s.Interval(ctx))*time.Minute + time.Minute
+	settings, err := s.Settings(ctx)
+	if err != nil {
+		return err
+	}
+	stale := time.Duration(settings.Minutes+1) * time.Minute
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -235,13 +240,22 @@ func (s *R2BucketService) EndUpload(ctx context.Context, owner, id string, cance
 		}
 		parts = append(parts, types.CompletedPart{PartNumber: p.PartNumber, ETag: p.ETag})
 	}
+	retention := 0
+	if strings.HasPrefix(owner, "admin:") {
+		settings, err := s.Settings(ctx)
+		if err != nil {
+			return "", err
+		}
+		retention = settings.RetentionMinutes
+	}
 	_, err = client.CompleteMultipartUpload(ctx, &s3.CompleteMultipartUploadInput{Bucket: &j.bucket, Key: &j.key, UploadId: &j.upload, MultipartUpload: &types.CompletedMultipartUpload{Parts: parts}})
 	if err != nil {
 		return "", errR2Transfer
 	}
 	final, stop := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer stop()
-	if _, err = s.db.ExecContext(final, "UPDATE r2_uploads SET finished_at=now(),multipart_id='' WHERE id=$1", j.id); err != nil {
+	if _, err = s.db.ExecContext(final, `UPDATE r2_uploads SET finished_at=now(), multipart_id='', retry_at=NULL,
+   delete_at=COALESCE(delete_at,now()+NULLIF($2::integer,0)*interval '1 minute') WHERE id=$1`, j.id, retention); err != nil {
 		return "", err
 	}
 	if strings.HasPrefix(owner, "mcp:") {
@@ -250,7 +264,11 @@ func (s *R2BucketService) EndUpload(ctx context.Context, owner, id string, cance
 	if endpoint != "" {
 		return endpoint + (&url.URL{Path: "/" + j.key}).EscapedPath(), nil
 	}
-	link, err := s3.NewPresignClient(client).PresignGetObject(ctx, &s3.GetObjectInput{Bucket: &j.bucket, Key: &j.key}, s3.WithPresignExpires(time.Hour))
+	ttl := time.Hour
+	if retention > 0 {
+		ttl = min(ttl, time.Duration(retention)*time.Minute)
+	}
+	link, err := s3.NewPresignClient(client).PresignGetObject(ctx, &s3.GetObjectInput{Bucket: &j.bucket, Key: &j.key}, s3.WithPresignExpires(ttl))
 	if err != nil {
 		return "", errR2Transfer
 	}
@@ -274,34 +292,80 @@ func (s *R2BucketService) Reference(ctx context.Context, grant, id string) ([]by
 	return io.ReadAll(io.LimitReader(res.Body, j.size+1))
 }
 
+// Claim a bounded batch in one statement. The lease also moves failed requests
+// behind other due jobs, without extending a reference's lifetime.
+const r2ClaimDue = `WITH due AS (
+ SELECT id FROM r2_uploads
+ WHERE COALESCE(retry_at, CASE WHEN finished_at IS NULL THEN expires_at ELSE delete_at END) <= now()
+ ORDER BY COALESCE(retry_at, CASE WHEN finished_at IS NULL THEN expires_at ELSE delete_at END)
+ LIMIT 100 FOR UPDATE SKIP LOCKED
+)
+UPDATE r2_uploads SET retry_at=now()+interval '1 minute'
+WHERE id IN (SELECT id FROM due)
+RETURNING id,account_id,jurisdiction,bucket,object_key,multipart_id,finished_at IS NOT NULL`
+
 func (s *R2BucketService) cleanUploads(ctx context.Context) {
-	rows, err := s.db.QueryContext(ctx, "SELECT "+r2JobFields+" FROM r2_uploads WHERE (finished_at IS NULL AND expires_at<=now()) OR (finished_at IS NOT NULL AND delete_at<=now()) LIMIT 100")
+	ctx, cancel := context.WithTimeout(ctx, 55*time.Second)
+	defer cancel()
+	// Only discard the temporary accounting records of permanent uploads.
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM r2_uploads WHERE id IN (
+ SELECT id FROM r2_uploads WHERE delete_at IS NULL AND finished_at < now()-interval '24 hours'
+ ORDER BY finished_at LIMIT 100 FOR UPDATE SKIP LOCKED)`); err != nil {
+		slog.Warn("R2 accounting cleanup failed")
+	}
+	rows, err := s.db.QueryContext(ctx, r2ClaimDue)
 	if err != nil {
+		slog.Warn("R2 cleanup query failed")
 		return
 	}
-	var jobs []r2Job
-	for rows.Next() {
-		var j r2Job
-		if j.scan(rows) == nil {
-			jobs = append(jobs, j)
-		}
+	type job struct {
+		r2Job
+		finished bool
 	}
-	rows.Close()
-	for _, j := range jobs {
-		if j.upload != "" {
-			_ = s.abort(ctx, j)
+	var jobs []job
+	for rows.Next() {
+		var j job
+		if err := rows.Scan(&j.id, &j.account, &j.region, &j.bucket, &j.key, &j.upload, &j.finished); err != nil {
+			slog.Warn("R2 cleanup record unreadable")
 			continue
 		}
-		if strings.HasPrefix(j.owner, "mcp:") {
-			client, _, err := s.storage(ctx, j)
-			if err != nil {
-				continue
-			}
-			if _, err = client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: &j.bucket, Key: &j.key}); err != nil {
-				continue
-			}
-		}
-		_, _ = s.db.ExecContext(ctx, "DELETE FROM r2_uploads WHERE id=$1", j.id)
+		jobs = append(jobs, j)
 	}
-	_, _ = s.db.ExecContext(ctx, "DELETE FROM r2_uploads WHERE delete_at IS NULL AND finished_at<now()-interval '24 hours'")
+	rows.Close()
+	if rows.Err() != nil {
+		slog.Warn("R2 cleanup batch incomplete")
+	}
+	clients := make(map[[2]string]*s3.Client)
+	failed := 0
+	for _, j := range jobs {
+		if ctx.Err() != nil {
+			break
+		}
+		if !j.finished {
+			if err := s.abort(ctx, j.r2Job); err != nil {
+				failed++
+			}
+			continue
+		}
+		k := [2]string{j.account, j.region}
+		client, ok := clients[k]
+		if !ok {
+			client, _, _ = s.storage(ctx, j.r2Job)
+			clients[k] = client
+		}
+		if client == nil {
+			failed++
+			continue
+		}
+		if _, err := client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: &j.bucket, Key: &j.key}); err != nil {
+			failed++
+			continue
+		}
+		if _, err := s.db.ExecContext(ctx, "DELETE FROM r2_uploads WHERE id=$1", j.id); err != nil {
+			failed++
+		}
+	}
+	if failed > 0 {
+		slog.Warn("R2 cleanup will retry failed jobs", "count", failed)
+	}
 }

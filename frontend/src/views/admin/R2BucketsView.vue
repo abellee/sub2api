@@ -7,7 +7,7 @@
           <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ t('admin.r2.description') }}</p>
         </div>
         <div class="flex flex-wrap gap-2">
-        <button class="btn btn-secondary" :disabled="loading || loadFailed" data-test="interval" @click="draftMinutes = minutes; dialog = 'interval'"><Icon name="cog" size="sm" />{{ t('admin.r2.interval', { minutes }) }}</button>
+        <button class="btn btn-secondary" :disabled="loading || loadFailed" data-test="settings" @click="openSettings"><Icon name="cog" size="sm" />{{ t('admin.r2.settings') }}</button>
         <button class="btn btn-primary" :disabled="loading || loadFailed" @click="openForm()">
           <Icon name="plus" size="sm" />{{ t('admin.r2.add') }}
         </button>
@@ -79,7 +79,12 @@
     <BaseDialog :show="dialog !== null" :title="t('admin.r2.' + (dialog || 'add'))" :show-close-button="!busy" :close-on-escape="!busy" @close="close">
       <form id="r2-account" class="space-y-4 text-sm" @submit.prevent="submit">
         <p v-if="dialog === 'remove'" class="break-words">{{ t('admin.r2.confirmRemove', { name: draft.name || draft.account_id }) }}</p>
-        <label v-else-if="dialog === 'interval'" class="block">{{ t('admin.r2.minutes') }}<input v-model.number="draftMinutes" type="number" required min="1" max="1440" class="input mt-1" /></label>
+        <fieldset v-else-if="dialog === 'settings'" class="space-y-4" :disabled="busy">
+          <label class="block">{{ t('admin.r2.minutes') }}<input v-model.number="draftSettings.minutes" type="number" required min="1" max="1440" class="input mt-1" /></label>
+          <label class="block">{{ t('admin.r2.cleanupMinutes') }}<input v-model.number="draftSettings.cleanup_minutes" type="number" required min="1" max="1440" class="input mt-1" /></label>
+          <label class="block">{{ t('admin.r2.retentionMinutes') }}<input v-model.number="draftSettings.retention_minutes" type="number" required min="0" max="525600" class="input mt-1" /></label>
+          <p class="text-xs leading-relaxed text-gray-500 dark:text-gray-400">{{ t('admin.r2.retentionHint') }}</p>
+        </fieldset>
         <fieldset v-else :disabled="busy" class="space-y-4">
           <label class="block">{{ t('admin.r2.name') }}
             <input v-model.trim="draft.name" class="input mt-1 w-full" maxlength="80" />
@@ -105,7 +110,7 @@
       <template #footer>
         <button class="btn btn-secondary" :disabled="busy" @click="close">{{ t('common.cancel') }}</button>
         <button class="btn" :class="dialog === 'remove' ? 'btn-danger' : 'btn-primary'" form="r2-account" type="submit" :disabled="busy">
-          {{ t(dialog === 'remove' ? 'common.remove' : dialog === 'interval' ? 'common.save' : busy ? 'admin.r2.verifying' : 'admin.r2.verify') }}
+          {{ t(dialog === 'remove' ? 'common.remove' : dialog === 'settings' ? 'common.save' : busy ? 'admin.r2.verifying' : 'admin.r2.verify') }}
         </button>
       </template>
     </BaseDialog>
@@ -115,7 +120,7 @@
       <div class="mb-5 flex gap-4 border-b dark:border-dark-700">
         <button v-for="key in tabs" :key="key" class="border-b-2 px-2 pb-3 text-sm font-medium" :disabled="uploading" :class="key === tab ? 'border-primary-500 text-primary-600' : 'border-transparent text-gray-500'" @click="tab = key">{{ t('admin.r2.' + key) }}</button>
       </div>
-      <R2Upload v-if="detail" v-show="tab === 'upload'" :account="detail.account" :bucket="detail.bucket" :free="detail.account.free" @active="uploading = $event" @done="uploaded" />
+      <R2Upload v-if="detail" v-show="tab === 'upload'" :account="detail.account" :bucket="detail.bucket" :free="detail.account.free" :retention="settings.retention_minutes" @active="uploading = $event" @done="uploaded" />
       <dl v-if="detail && tab === 'details'" class="grid grid-cols-2 gap-5 text-sm">
         <div class="col-span-2"><dt>Account ID</dt><dd class="break-all font-mono">{{ detail.account.account_id }}</dd></div>
         <div v-for="[key, value] in fields" :key="key"><dt>{{ t('admin.r2.' + key) }}</dt><dd>{{ value || '—' }}</dd></div>
@@ -127,7 +132,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { r2BucketsAPI, type R2Account, type R2Snapshot } from '@/api/admin/r2Buckets'
+import { r2BucketsAPI, type R2Account, type R2Settings, type R2Snapshot } from '@/api/admin/r2Buckets'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
@@ -138,12 +143,12 @@ const { t, locale, te } = useI18n()
 const loading = ref(true)
 const loadFailed = ref(false)
 const capacity = ref(10_000_000_000)
-const minutes = ref(5)
-const draftMinutes = ref(5)
+const settings = ref<R2Settings>({ minutes: 5, cleanup_minutes: 1, retention_minutes: 0 })
+const draftSettings = ref({ ...settings.value })
 const tabs = ['details', 'upload'] as const
 const tab = ref<typeof tabs[number]>('details')
 const uploading = ref(false)
-const dialog = ref<'interval' | 'add' | 'edit' | 'remove' | null>(null)
+const dialog = ref<'settings' | 'add' | 'edit' | 'remove' | null>(null)
 const blank = () => ({ name: '', account_id: '', endpoint: '', s3_api: '', configured: false })
 const draft = ref<R2Account>(blank())
 const emptyKeys = () => ({ api_token: '', app_key: '', secret_app_key: '' })
@@ -198,7 +203,8 @@ async function load() {
   try {
     const result = await r2BucketsAPI.accounts()
     capacity.value = result.capacity
-    minutes.value = result.minutes
+    const { minutes, cleanup_minutes, retention_minutes } = result
+    settings.value = { minutes, cleanup_minutes, retention_minutes }
     accounts.value = result.accounts.map(a => ({ ...a, ...summarize({ buckets: [], checked_at: '' }), loading: true, error: '' }))
     accounts.value.forEach(a => refresh(a))
     schedule()
@@ -212,7 +218,7 @@ async function load() {
 let timer: ReturnType<typeof setInterval>
 function schedule() {
   clearInterval(timer)
-  timer = setInterval(() => accounts.value.forEach(a => { if (!a.loading) void refresh(a) }), minutes.value * 60_000)
+  timer = setInterval(() => accounts.value.forEach(a => { if (!a.loading) void refresh(a) }), settings.value.minutes * 60_000)
 }
 onBeforeUnmount(() => clearInterval(timer))
 async function uploaded() {
@@ -232,6 +238,11 @@ async function refresh(account: Panel, force = false) {
   } finally {
     account.loading = false
   }
+}
+
+function openSettings() {
+  draftSettings.value = { ...settings.value }
+  dialog.value = 'settings'
 }
 
 function openForm(account?: R2Account) {
@@ -260,9 +271,9 @@ async function submit() {
   busy.value = true
   formError.value = ''
   try {
-    if (dialog.value === 'interval') {
-      await r2BucketsAPI.interval(draftMinutes.value)
-      minutes.value = draftMinutes.value
+    if (dialog.value === 'settings') {
+      await r2BucketsAPI.settings(draftSettings.value)
+      settings.value = { ...draftSettings.value }
       schedule()
     } else if (dialog.value === 'remove') {
       await r2BucketsAPI.remove(account.account_id)

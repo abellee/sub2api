@@ -47,8 +47,13 @@ func TestR2PostgresDirectUpload(t *testing.T) {
 	require.NoError(t, err)
 	_, err = db.Exec(string(mig))
 	require.NoError(t, err)
+	retentionIndex, err := os.ReadFile("../../migrations/296_r2_cleanup.sql")
+	require.NoError(t, err)
+	_, err = db.Exec(string(retentionIndex))
+	require.NoError(t, err)
 	ctx := context.Background()
 	var deleted, aborted, completed atomic.Int32
+	var failDelete atomic.Bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		assert.NotEmpty(t, r.Header.Get("Authorization"))
@@ -62,11 +67,16 @@ func TestR2PostgresDirectUpload(t *testing.T) {
 			completed.Add(1)
 			fmt.Fprint(w, `<CompleteMultipartUploadResult><ETag>done</ETag></CompleteMultipartUploadResult>`)
 		case r.Method == "GET":
+			assert.False(t, q.Has("list-type"))
 			io.WriteString(w, "data")
 		case r.Method == "DELETE":
 			if q.Has("uploadId") {
 				aborted.Add(1)
 			} else {
+				if failDelete.Swap(false) {
+					w.WriteHeader(403)
+					return
+				}
 				deleted.Add(1)
 			}
 			w.WriteHeader(204)
@@ -85,6 +95,7 @@ func TestR2PostgresDirectUpload(t *testing.T) {
 		repo.data[R2AccountPrefix+id] = string(data)
 		require.NoError(t, s.storeSnapshot(ctx, id, []R2Bucket{{Name: "images", Jurisdiction: "default", Usage: &R2Usage{Payload: uint64(R2Capacity - 1 - int64(i)*8), MeasuredAt: time.Now().Add(-time.Minute).Format(time.RFC3339)}}}))
 	}
+	defer db.Exec("DELETE FROM r2_uploads WHERE account_id=$1", "large"+suffix)
 	req := R2UploadRequest{Size: 4}
 	until := time.Now().Add(time.Minute)
 	ticket, err := s.BeginUpload(ctx, "mcp:grant-2", suffix, req, &until)
@@ -140,4 +151,38 @@ func TestR2PostgresDirectUpload(t *testing.T) {
 	require.EqualValues(t, 1, deleted.Load())
 	_, err = s.Reference(ctx, "grant-2", suffix)
 	require.Error(t, err)
+
+	// Existing permanent uploads are never retroactively scheduled for deletion.
+	retention := 15
+	require.NoError(t, s.SetSettings(ctx, 5, nil, &retention))
+	_, err = db.Exec("UPDATE r2_uploads SET finished_at=now()-interval '25 hours' WHERE id=$1", suffix+"3")
+	require.NoError(t, err)
+	s.cleanUploads(ctx)
+	require.EqualValues(t, 1, deleted.Load())
+	var n int
+	require.NoError(t, db.QueryRow("SELECT count(*) FROM r2_uploads WHERE id=$1", suffix+"3").Scan(&n))
+	require.Zero(t, n)
+	_, err = s.BeginUpload(ctx, "admin:2", suffix+"4", req, nil)
+	require.NoError(t, err)
+	_, err = s.EndUpload(ctx, "admin:2", suffix+"4", false)
+	require.NoError(t, err)
+	require.NoError(t, db.QueryRow("SELECT extract(epoch FROM delete_at-finished_at)::int FROM r2_uploads WHERE id=$1", suffix+"4").Scan(&n))
+	require.Equal(t, 900, n)
+	s.cleanUploads(ctx)
+	require.EqualValues(t, 1, deleted.Load())
+	_, err = db.Exec("UPDATE r2_uploads SET delete_at=now() WHERE id=$1", suffix+"4")
+	require.NoError(t, err)
+	failDelete.Store(true)
+	s.cleanUploads(ctx)
+	require.NoError(t, db.QueryRow("SELECT count(*) FROM r2_uploads WHERE id=$1 AND retry_at>now() AND delete_at<=now()", suffix+"4").Scan(&n))
+	require.Equal(t, 1, n)
+	_, err = db.Exec(`INSERT INTO r2_uploads(id,owner_id,account_id,jurisdiction,bucket,object_key,bytes,expires_at,finished_at,delete_at)
+ SELECT $1::text||'batch'||i,'admin:2',$2,'default','images','uploads/'||i,4,now(),now(),now() FROM generate_series(1,101) i`, suffix, req.Account)
+	require.NoError(t, err)
+	s.cleanUploads(ctx)
+	require.EqualValues(t, 101, deleted.Load())
+	_, err = db.Exec("UPDATE r2_uploads SET retry_at=now() WHERE id=$1", suffix+"4")
+	require.NoError(t, err)
+	s.cleanUploads(ctx)
+	require.EqualValues(t, 103, deleted.Load())
 }

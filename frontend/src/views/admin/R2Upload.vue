@@ -3,6 +3,7 @@
     <p v-if="!account.configured" class="text-amber-600">{{ t('admin.r2.setup') }}</p>
     <template v-else>
       <p class="text-gray-500 dark:text-gray-400">{{ t('admin.r2.direct') }}</p>
+      <p v-if="retention" class="text-amber-700 dark:text-amber-400">{{ t('admin.r2.deleteAfter', { minutes: retention }) }}</p>
       <input class="input w-full" type="file" :disabled="active" @change="select" />
       <div v-if="active || link" class="flex items-center gap-3" aria-live="polite">
         <progress class="h-2 w-full accent-primary-500" :value="progress" max="100" />
@@ -23,7 +24,7 @@
 import { onBeforeUnmount, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { uploadR2, type R2Account, type R2Bucket } from '@/api/admin/r2Buckets'
-const props = defineProps<{account: R2Account; bucket: R2Bucket; free: number | null}>()
+const props = defineProps<{account: R2Account; bucket: R2Bucket; free: number | null; retention: number}>()
 const emit = defineEmits<{ done: []; active: [boolean] }>()
 const { t, te } = useI18n()
 const active = ref(false)

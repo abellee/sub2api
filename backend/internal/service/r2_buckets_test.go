@@ -5,12 +5,15 @@ package service
 import (
 	"context"
 	"encoding/json"
-	"github.com/DATA-DOG/go-sqlmock"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
+	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -24,10 +27,62 @@ type r2TestRepo struct{ *mockSettingRepo }
 
 func (r r2TestRepo) ListR2Accounts(_ context.Context) ([]string, error) {
 	var values []string
-	for _, v := range r.data {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for key, v := range r.data {
+		if !strings.HasPrefix(key, R2AccountPrefix) {
+			continue
+		}
 		values = append(values, v)
 	}
 	return values, nil
+}
+
+func TestR2Settings(t *testing.T) {
+	ctx := context.Background()
+	svc := NewR2BucketService(r2TestRepo{newMockSettingRepo()}, reversibleEncryptor{}, &config.Config{}, nil)
+	check := func(expected R2Settings) {
+		t.Helper()
+		got, err := svc.Settings(ctx)
+		require.NoError(t, err)
+		require.Equal(t, expected, got)
+	}
+	check(R2Settings{Minutes: 5, CleanupMinutes: 1})
+	cleanup, retention := 3, 120
+	require.NoError(t, svc.SetSettings(ctx, 12, &cleanup, &retention))
+	check(R2Settings{Minutes: 12, CleanupMinutes: 3, RetentionMinutes: 120})
+	require.NoError(t, svc.SetSettings(ctx, 7, nil, nil))
+	for _, in := range [][3]int{{0, 1, 1}, {1, 0, 1}, {1, 1441, 1}, {1, 1, -1}, {1, 1, 525601}} {
+		require.Error(t, svc.SetSettings(ctx, in[0], &in[1], &in[2]))
+	}
+	check(R2Settings{Minutes: 7, CleanupMinutes: 3, RetentionMinutes: 120})
+}
+
+func TestR2CleanupReschedule(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		svc := NewR2BucketService(r2TestRepo{newMockSettingRepo()}, reversibleEncryptor{}, &config.Config{}, nil)
+		runs := 0
+		svc.wg.Add(1)
+		go svc.runTimer(ctx, svc.cleanWake, r2CleanupIntervalKey, 1, func(context.Context) { runs++ })
+		synctest.Wait()
+		require.Equal(t, 1, runs)
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		require.Equal(t, 2, runs)
+		cleanup := 3
+		require.NoError(t, svc.SetSettings(ctx, 5, &cleanup, nil))
+		synctest.Wait()
+		time.Sleep(2 * time.Minute)
+		synctest.Wait()
+		require.Equal(t, 2, runs)
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		require.Equal(t, 3, runs)
+		cancel()
+		svc.wg.Wait()
+	})
 }
 
 func TestR2Buckets(t *testing.T) {

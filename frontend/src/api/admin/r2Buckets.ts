@@ -27,15 +27,16 @@ export interface R2Bucket {
 const base = '/admin/r2-buckets'
 
 export interface R2Snapshot { buckets: R2Bucket[]; checked_at: string }
+export interface R2Settings { minutes: number; cleanup_minutes: number; retention_minutes: number }
 export interface R2Keys { api_token: string; app_key: string; secret_app_key: string }
 interface Ticket { id: string; urls: string[]; part_size: number }
 
 export const r2BucketsAPI = {
   async accounts() {
-    return (await apiClient.get<{accounts: R2Account[]; minutes: number; capacity: number}>(base)).data
+    return (await apiClient.get<{ accounts: R2Account[]; capacity: number } & R2Settings>(base)).data
   },
-  async interval(minutes: number) {
-    await apiClient.post(base + '/interval', { minutes })
+  async settings(settings: R2Settings) {
+    await apiClient.post(base + '/interval', settings)
   },
   async buckets(id: string, refresh = false) {
     return (await apiClient.get<R2Snapshot>(base + '/' + id, { params: refresh ? { refresh: 1 } : {} })).data

@@ -18,19 +18,29 @@ func NewR2BucketHandler(svc *service.R2BucketService) *R2BucketHandler {
 func (h *R2BucketHandler) Accounts(c *gin.Context) {
 	ctx := c.Request.Context()
 	accounts, err := h.Service.Accounts(ctx)
+	if response.ErrorFrom(c, err) {
+		return
+	}
+	settings, err := h.Service.Settings(ctx)
 	if !response.ErrorFrom(c, err) {
-		response.Success(c, gin.H{"accounts": accounts, "minutes": h.Service.Interval(ctx), "capacity": service.R2Capacity})
+		response.Success(c, struct {
+			service.R2Settings
+			Accounts []service.R2Account `json:"accounts"`
+			Capacity int64               `json:"capacity"`
+		}{settings, accounts, service.R2Capacity})
 	}
 }
 func (h *R2BucketHandler) Interval(c *gin.Context) {
 	var in struct {
-		Minutes int `json:"minutes"`
+		Minutes          int  `json:"minutes"`
+		CleanupMinutes   *int `json:"cleanup_minutes"`
+		RetentionMinutes *int `json:"retention_minutes"`
 	}
 	if c.ShouldBindJSON(&in) != nil {
-		response.BadRequest(c, "请填写刷新间隔")
+		response.BadRequest(c, "请填写正确的分钟数")
 		return
 	}
-	if !response.ErrorFrom(c, h.Service.SetInterval(c.Request.Context(), in.Minutes)) {
+	if !response.ErrorFrom(c, h.Service.SetSettings(c.Request.Context(), in.Minutes, in.CleanupMinutes, in.RetentionMinutes)) {
 		response.Success(c, nil)
 	}
 }

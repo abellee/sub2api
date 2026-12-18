@@ -15,65 +15,106 @@ import (
 )
 
 const r2IntervalKey = "r2_refresh_minutes"
+const r2CleanupIntervalKey = "r2_cleanup_minutes"
+const r2RetentionKey = "r2_retention_minutes"
 const R2Capacity int64 = 10_000_000_000
 
-func (s *R2BucketService) Interval(ctx context.Context) int {
-	raw, _ := s.repo.GetValue(ctx, r2IntervalKey)
-	minutes, err := strconv.Atoi(raw)
-	if err != nil || minutes < 1 {
-		return 5
-	}
-	return minutes
+type R2Settings struct {
+	Minutes          int `json:"minutes"`
+	CleanupMinutes   int `json:"cleanup_minutes"`
+	RetentionMinutes int `json:"retention_minutes"`
 }
-func (s *R2BucketService) SetInterval(ctx context.Context, minutes int) error {
+
+func (s *R2BucketService) Settings(ctx context.Context) (R2Settings, error) {
+	values, err := s.repo.GetMultiple(ctx, []string{r2IntervalKey, r2CleanupIntervalKey, r2RetentionKey})
+	if err != nil {
+		return R2Settings{}, err
+	}
+	settings := R2Settings{Minutes: 5, CleanupMinutes: 1}
+	for key, target := range map[string]*int{r2IntervalKey: &settings.Minutes, r2CleanupIntervalKey: &settings.CleanupMinutes, r2RetentionKey: &settings.RetentionMinutes} {
+		if raw, ok := values[key]; ok {
+			n, err := strconv.Atoi(raw)
+			if err != nil {
+				return R2Settings{}, err
+			}
+			*target = n
+		}
+	}
+	return settings, nil
+}
+
+func (s *R2BucketService) SetSettings(ctx context.Context, minutes int, cleanup, retention *int) error {
 	if minutes < 1 || minutes > 1440 {
 		return infraerrors.BadRequest("R2_INTERVAL", "刷新间隔为 1 到 1440 分钟")
 	}
-	if err := s.repo.Set(ctx, r2IntervalKey, strconv.Itoa(minutes)); err != nil {
+	values := map[string]string{r2IntervalKey: strconv.Itoa(minutes)}
+	if cleanup != nil {
+		if *cleanup < 1 || *cleanup > 1440 {
+			return infraerrors.BadRequest("R2_CLEANUP_INTERVAL", "清理间隔为 1 到 1440 分钟")
+		}
+		values[r2CleanupIntervalKey] = strconv.Itoa(*cleanup)
+	}
+	if retention != nil {
+		if *retention < 0 || *retention > 525600 {
+			return infraerrors.BadRequest("R2_RETENTION", "文件保留时长为 0 到 525600 分钟")
+		}
+		values[r2RetentionKey] = strconv.Itoa(*retention)
+	}
+	if err := s.repo.SetMultiple(ctx, values); err != nil {
 		return err
 	}
-	select {
-	case s.wake <- struct{}{}:
-	default:
+	for _, wake := range []chan struct{}{s.wake, s.cleanWake} {
+		select {
+		case wake <- struct{}{}:
+		default:
+		}
 	}
 	return nil
 }
+
 func (s *R2BucketService) Start() {
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel = cancel
-	s.wg.Add(1)
-	go func() {
-		defer s.wg.Done()
-		cleanup := time.NewTicker(time.Minute)
-		defer cleanup.Stop()
-		timer := time.NewTimer(0)
-		defer timer.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-cleanup.C:
-				s.cleanUploads(ctx)
-				continue
-			case <-s.wake:
-			case <-timer.C:
-			}
-			accounts, err := s.Accounts(ctx)
-			if err != nil {
-				slog.Warn("R2 account refresh failed")
-			}
-			for _, a := range accounts {
-				if ctx.Err() != nil {
-					return
-				}
-				if _, err := s.Buckets(ctx, a.AccountID); err != nil {
-					slog.Warn("R2 snapshot refresh failed", "account_id", a.AccountID)
-				}
-			}
-			timer.Reset(time.Duration(s.Interval(ctx)) * time.Minute)
-		}
-	}()
+	s.wg.Add(2)
+	go s.runTimer(ctx, s.wake, r2IntervalKey, 5, s.refreshAccounts)
+	go s.runTimer(ctx, s.cleanWake, r2CleanupIntervalKey, 1, s.cleanUploads)
 }
+
+func (s *R2BucketService) runTimer(ctx context.Context, wake <-chan struct{}, key string, minutes int, task func(context.Context)) {
+	defer s.wg.Done()
+	timer := time.NewTimer(0)
+	defer timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-wake: // Reschedule without running an extra cleanup on every save.
+		case <-timer.C:
+			task(ctx)
+		}
+		raw, _ := s.repo.GetValue(ctx, key)
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+			minutes = n
+		}
+		timer.Reset(time.Duration(minutes) * time.Minute)
+	}
+}
+
+func (s *R2BucketService) refreshAccounts(ctx context.Context) {
+	accounts, err := s.Accounts(ctx)
+	if err != nil {
+		slog.Warn("R2 account refresh failed")
+	}
+	for _, a := range accounts {
+		if ctx.Err() != nil {
+			return
+		}
+		if _, err := s.Buckets(ctx, a.AccountID); err != nil {
+			slog.Warn("R2 snapshot refresh failed", "account_id", a.AccountID)
+		}
+	}
+}
+
 func (s *R2BucketService) Stop() {
 	if s.cancel != nil {
 		s.cancel()

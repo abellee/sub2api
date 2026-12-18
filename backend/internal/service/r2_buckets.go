@@ -23,6 +23,8 @@ type R2AccountRepository interface {
 	ListR2Accounts(ctx context.Context) ([]string, error)
 	GetValue(ctx context.Context, key string) (string, error)
 	Set(ctx context.Context, key, value string) error
+	GetMultiple(ctx context.Context, keys []string) (map[string]string, error)
+	SetMultiple(ctx context.Context, settings map[string]string) error
 	Delete(ctx context.Context, key string) error
 }
 
@@ -50,6 +52,7 @@ type R2BucketService struct {
 	cancel    context.CancelFunc
 	wg        sync.WaitGroup
 	wake      chan struct{}
+	cleanWake chan struct{}
 	repo      R2AccountRepository
 	encryptor SecretEncryptor
 	fixedKey  bool
@@ -59,7 +62,7 @@ type R2BucketService struct {
 
 func NewR2BucketService(repo R2AccountRepository, encryptor SecretEncryptor, cfg *config.Config, db *sql.DB) *R2BucketService {
 	return &R2BucketService{db: db, repo: repo, encryptor: encryptor, fixedKey: cfg.Totp.EncryptionKeyConfigured,
-		apiURL: "https://api.cloudflare.com/client/v4", wake: make(chan struct{}, 1),
+		apiURL: "https://api.cloudflare.com/client/v4", wake: make(chan struct{}, 1), cleanWake: make(chan struct{}, 1),
 		client: &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	}
 }
@@ -187,7 +190,7 @@ func (s *R2BucketService) Remove(ctx context.Context, id string) error {
 		return err
 	}
 	if active {
-		return infraerrors.Conflict("R2_BUSY", "当前仍有上传或临时文件，请稍后再移除")
+		return infraerrors.Conflict("R2_BUSY", "该账号还有上传任务或待清理的文件，请稍后再移除")
 	}
 	if err := s.repo.Delete(ctx, R2AccountPrefix+id); err != nil {
 		return err
