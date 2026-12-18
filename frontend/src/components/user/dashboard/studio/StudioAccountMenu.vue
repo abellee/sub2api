@@ -42,12 +42,12 @@
     <StudioPopover :anchor="panelAnchor" side="right" v-if="communityOpen && headerWidgetConfig" class="studio-flyout studio-community" role="dialog" :aria-label="communityOpen === 'qq' ? '加入 QQ 群' : '加入 Telegram'" @mouseenter="cancelHoverClose">
       <svg class="absolute" width="0" height="0" aria-hidden="true">
         <defs>
-          <!-- QQ has a charcoal background and a black logo. Telegram has a white background. -->
+          <!-- Let the panel show through both the black QQ penguin and its charcoal background. -->
           <filter :id="qrFilterId" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
             <template v-if="communityOpen === 'qq'">
               <feColorMatrix values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 1 0 0" />
               <feComponentTransfer>
-                <feFuncA type="table" tableValues="1 0 0 .15 .3 .45 .6 .75 .9 1 1" />
+                <feFuncA type="table" tableValues="0 0 0 .15 .3 .45 .6 .75 .9 1 1" />
               </feComponentTransfer>
             </template>
             <feColorMatrix v-else values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  -1.15 0 0 0 1.15" />
