@@ -3,6 +3,7 @@ package handler
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/creation"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -10,6 +11,33 @@ import (
 )
 
 const creativeUploadDisabled = "自动上传未开启，暂时无法上传你的图片或文件。请先自行上传到无需登录即可下载的位置。上传完成后，把 HTTPS 链接粘贴到浏览器地址栏，确认能直接打开图片或下载文件，再把链接发给我。"
+
+// Resolve tier aliases before selecting a group. Gemini takes a tier and ratio, not pixels.
+func normalizeCreativeImageSize(a *creation.Input) error {
+	if a.Size == "8k" {
+		a.Size = "8K"
+	}
+	if a.Size != "auto" && !strings.Contains(a.Size, "x") {
+		return nil
+	}
+	if a.Ratio != "" {
+		return creativeIssue("精确尺寸或 auto 不能同时指定画幅")
+	}
+	switch {
+	case a.Size == "auto":
+		a.Dimensions, a.Size = a.Size, ""
+	case a.Model == creation.NanoBanana3 && a.Size == "7680x4320":
+		a.Size, a.Ratio = "8K", "16:9"
+	case a.Model == creation.NanoBanana3 && a.Size == "4320x7680":
+		a.Size, a.Ratio = "8K", "9:16"
+	default:
+		if _, _, ok := creation.Dimensions(a.Size); !ok {
+			return creativeIssue("尺寸请填写宽x高，例如 1920x1080")
+		}
+		a.Dimensions, a.Size = a.Size, service.NormalizeImageBillingTierOrDefault(a.Size)
+	}
+	return nil
+}
 
 // GPT Image uses pixel dimensions for both generation and edits. Keep the
 // requested tier on the job and translate only the selected model's payload.

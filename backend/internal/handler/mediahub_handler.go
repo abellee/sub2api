@@ -79,7 +79,7 @@ type MediaHubRelayHandler struct {
 	links    *mediahub.ResultLinkStore
 	client   *http.Client
 	// Select by the requested model before resolving the upstream variant.
-	accountResolver func(groupID int64, model string) *service.Account
+	accountResolver func(context.Context, int64, string) *service.Account
 	// billingSink 是结算落点;生产为 mediaHubBillingSink,测试可替换。
 	billingSink mediahub.SettlementSink
 }
@@ -295,7 +295,11 @@ func (h *MediaHubRelayHandler) Relay(c *gin.Context) {
 
 	// 先按用户请求的模型选择账号，再匹配这个账号的分辨率档位。
 	routeSize := mediaModelSize(binding, protocol, metadata, imageSize)
-	upstreamURL, credential, upstreamModel := h.resolveUpstream(gid, model, routeSize)
+	selection := context.Background()
+	if routeSize == "8K" && c.Request.Context().Value(creativeAttemptKey{}) != nil {
+		selection = service.WithRequiredImageVariant(selection, routeSize)
+	}
+	upstreamURL, credential, upstreamModel := h.resolveUpstream(selection, gid, model, routeSize)
 	if upstreamURL == "" || credential == "" {
 		if attempt, _ := c.Request.Context().Value(creativeAttemptKey{}).(*creativeAttempt); attempt != nil {
 			attempt.unavailable = true
@@ -535,6 +539,14 @@ func mediaImageSize(protocol string, body []byte) string {
 	}
 }
 
+// Prices currently stop at 4K. Keep the original size for routing and delivery.
+func mediaImagePriceTier(size string) string {
+	if strings.EqualFold(size, "8K") {
+		return "4K"
+	}
+	return size
+}
+
 func mediaInflightEstimate(binding mediahub.Binding, model string, body []byte, size string) service.InflightEstimateRequest {
 	switch strings.ToLower(strings.TrimSpace(binding.EstimateKind)) {
 	case "video":
@@ -556,10 +568,7 @@ func mediaInflightEstimate(binding mediahub.Binding, model string, body []byte, 
 		if units <= 0 {
 			units = 1
 		}
-		if strings.EqualFold(size, "8K") {
-			size = "4K"
-		}
-		return service.InflightEstimateRequest{Model: model, Kind: service.InflightEstimateImage, Units: units, ImageSize: size}
+		return service.InflightEstimateRequest{Model: model, Kind: service.InflightEstimateImage, Units: units, ImageSize: mediaImagePriceTier(size)}
 	}
 }
 
@@ -615,8 +624,8 @@ func (h *MediaHubRelayHandler) SettleCallback(c *gin.Context) {
 	h.settle.ServeHTTP(c.Writer, c.Request)
 }
 
-func (h *MediaHubRelayHandler) resolveAccount(groupID int64, model string) *service.Account {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (h *MediaHubRelayHandler) resolveAccount(ctx context.Context, groupID int64, model string) *service.Account {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	gid := groupID
 	account, err := h.selectAccount(ctx, &gid, model)
@@ -628,8 +637,8 @@ func (h *MediaHubRelayHandler) resolveAccount(groupID int64, model string) *serv
 	return account
 }
 
-func (h *MediaHubRelayHandler) resolveUpstream(groupID int64, model, imageSize string) (string, string, string) {
-	account := h.accountResolver(groupID, model)
+func (h *MediaHubRelayHandler) resolveUpstream(ctx context.Context, groupID int64, model, imageSize string) (string, string, string) {
+	account := h.accountResolver(ctx, groupID, model)
 	if account == nil {
 		return "", "", ""
 	}
@@ -735,11 +744,7 @@ func mediaHubUsageResult(req mediahub.SettleRequest) (*service.OpenAIForwardResu
 		result.ImageCount = int(q)
 		result.ImageSize = "1K"
 		if size, ok := req.Parameters["size"].(string); ok && size != "" {
-			result.ImageSize = size
-		}
-		if strings.EqualFold(result.ImageSize, "8K") {
-			// Existing group prices put dimensions above 2K in their highest tier.
-			result.ImageSize = "4K"
+			result.ImageSize = mediaImagePriceTier(size)
 		}
 	case mediahub.UnitToken:
 		result.Usage = service.OpenAIUsage{OutputTokens: int(math.Ceil(q))}

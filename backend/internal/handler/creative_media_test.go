@@ -10,10 +10,34 @@ import (
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Wei-Shaw/sub2api/internal/creation"
+	"github.com/Wei-Shaw/sub2api/internal/mediahub"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
 )
+
+func TestCreativeBanana8KPayload(t *testing.T) {
+	for _, tc := range []struct{ size, ratio, want string }{
+		{"8K", "3:2", "3:2"}, {"8k", "1:1", "1:1"}, {"7680x4320", "", "16:9"}, {"4320x7680", "", "9:16"},
+	} {
+		a := creation.Input{Model: creation.NanoBanana3, Size: tc.size, Ratio: tc.ratio, Count: 1, Prompt: "cat"}
+		require.NoError(t, normalizeCreativeImageSize(&a))
+		l := creation.Profile(a.Model, false, false)
+		require.NoError(t, l.Check(a))
+		require.Equal(t, "8K", a.Spec())
+		path, raw := creativePayload(service.PlatformGemini, creation.Image, a, nil, l)
+		require.Equal(t, "/v1beta/models/gemini-nano-banana-3:generateContent?async=true", path)
+		require.Equal(t, tc.want, gjson.GetBytes(raw, "generationConfig.imageConfig.aspectRatio").String())
+		require.Equal(t, "8K", mediaImageSize("gemini", raw))
+		require.Equal(t, "4K", inflightEstimate(mediahub.Binding{}, a.Model, raw).ImageSize)
+		_, _, model := (&MediaHubRelayHandler{accountResolver: geminiSizeResolver(t)}).resolveUpstream(context.Background(), 97, a.Model, mediaImageSize("gemini", raw))
+		require.Equal(t, "gemini-nano-banana-3-8k", model)
+	}
+	require.Error(t, normalizeCreativeImageSize(&creation.Input{Model: creation.NanoBanana3, Size: "7680x4320", Ratio: "1:1"}))
+	other := creation.Input{Model: "gemini-3-pro-image", Size: "7680x4320", Count: 1}
+	require.NoError(t, normalizeCreativeImageSize(&other))
+	require.Error(t, creation.Profile(other.Model, false, false).Check(other))
+}
 
 func TestCreativeFrameRoles(t *testing.T) {
 	assets := creativeAssets{}

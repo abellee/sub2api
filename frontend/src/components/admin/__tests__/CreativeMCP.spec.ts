@@ -37,6 +37,24 @@ it('previews a draft without saving, filters subscription groups and uses the la
   wrapper.unmount()
 })
 
+it('offers 8K for Banana 3 defaults, rules and previews only', async () => {
+  const defaults = Object.fromEntries(['image', 'edit', 'video', 'animate'].map(kind => [kind, {
+    enabled: true, model: kind === 'image' ? 'gemini-nano-banana-3' : 'other', spec: '1K'
+  }]))
+  api.get.mockResolvedValueOnce({data: {config: {defaults, rules: []}, ready: true, bindings: []}})
+  const wrapper = mount(CreativeMCP)
+  await flushPromises()
+  const choices = () => wrapper.findAll('option').filter(o => o.text() === '8K')
+  expect(choices()).toHaveLength(2)
+  await wrapper.get('[data-testid="add-image"]').trigger('click')
+  expect(choices()).toHaveLength(3)
+  await wrapper.get('article input[list="creative-models"]').setValue('gemini-nano-banana-2.1')
+  expect(choices()).toHaveLength(2)
+  await wrapper.get('input[placeholder="mcp.model"]').setValue('gpt-image-2')
+  expect(choices()).toHaveLength(1)
+  wrapper.unmount()
+})
+
 it('saves the upload switch and limits, rejecting invalid values', async () => {
   api.put.mockClear()
   const defaults = Object.fromEntries(['image', 'edit', 'video', 'animate'].map(kind => [kind, { enabled: false }]))

@@ -9,6 +9,8 @@ import (
 	"strings"
 )
 
+const NanoBanana3 = "gemini-nano-banana-3"
+
 // Limits is shared by discovery, routing and validation of each actual model.
 type Limits struct {
 	Family      string   `json:"family"`
@@ -84,6 +86,10 @@ func Profile(model string, video, adobe bool) Limits {
 		l.Ratios = strings.Fields("1:1 2:3 3:2 3:4 4:3 4:5 5:4 9:16 16:9 21:9")
 		if strings.TrimSuffix(m, "-preview") == "gemini-3.1-flash-image" {
 			l.Ratios = append(l.Ratios, "1:4", "4:1", "1:8", "8:1")
+		}
+		if m == NanoBanana3 {
+			l.Specs = append(l.Specs, "8K")
+			l.Note = "8K 按上游档位生成，7680x4320 和 4320x7680 分别对应 16:9 和 9:16，实际像素以上游输出为准"
 		}
 		if m == "gemini-2.5-flash-image" || m == "gemini-3.1-flash-lite-image" {
 			l.Specs = []string{"1K"}

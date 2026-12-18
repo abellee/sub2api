@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"strings"
 	"unicode"
 
@@ -84,6 +85,14 @@ func imageModelTier(size string) string {
 		return "8K"
 	}
 	return ""
+}
+
+type requiredImageVariantKey struct{}
+
+// WithRequiredImageVariant keeps the public model for eligibility checks but
+// excludes accounts that would silently fall back to the base model.
+func WithRequiredImageVariant(ctx context.Context, tier string) context.Context {
+	return context.WithValue(ctx, requiredImageVariantKey{}, tier)
 }
 
 func (a *Account) GetMappedImageModel(model, size string) string {

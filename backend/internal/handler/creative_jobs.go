@@ -234,6 +234,9 @@ func (x *Creative) generate(ctx context.Context, p *service.MCPPrincipal, user *
 		j.Status = "acceptance_unknown"
 		x.gateway.ServeHTTP(rec, req)
 		if attempt.unavailable {
+			if a.Size == "8K" {
+				reason = "当前没有可用的 8K 生图账号"
+			}
 			j.Status = "failed"
 			continue
 		}

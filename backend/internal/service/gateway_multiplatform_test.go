@@ -1034,6 +1034,36 @@ func TestGatewayService_SelectAccountForModelWithPlatform_GeminiPreferOAuth(t *t
 	require.Equal(t, int64(2), acc.ID)
 }
 
+func TestCreativeRequiredImageVariant(t *testing.T) {
+	const model = "gemini-nano-banana-3"
+	repo := &mockAccountRepoForPlatform{accountsByID: map[int64]*Account{}}
+	for i := 1; i <= 2; i++ {
+		mapping := map[string]any{model: model}
+		if i == 2 {
+			mapping[model+"-8k"] = model + "-8k"
+		}
+		repo.accounts = append(repo.accounts, Account{ID: int64(i), Priority: i, Status: StatusActive, Schedulable: true, Platform: PlatformGemini, Type: AccountTypeAPIKey, Credentials: map[string]any{"model_mapping": mapping}})
+	}
+	for i := range repo.accounts {
+		repo.accountsByID[repo.accounts[i].ID] = &repo.accounts[i]
+	}
+	svc := &GatewayService{accountRepo: repo, cache: &mockGatewayCacheForPlatform{}, cfg: testConfig()}
+	selectModel := func(ctx context.Context) (*Account, error) {
+		return svc.selectAccountForModelWithPlatform(ctx, nil, "", model, nil, PlatformGemini)
+	}
+	ctx := WithRequiredImageVariant(context.Background(), "8K")
+	acc, err := selectModel(ctx)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), acc.ID)
+	require.Equal(t, model+"-8k", acc.GetMappedImageModel(model, "8K"))
+	repo.accounts = repo.accounts[:1]
+	_, err = selectModel(ctx)
+	require.Error(t, err)
+	acc, err = selectModel(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, int64(1), acc.ID)
+}
+
 func TestGatewayService_SelectAccountForModelWithPlatform_GeminiAPIKeyModelMappingFilter(t *testing.T) {
 	ctx := context.Background()
 

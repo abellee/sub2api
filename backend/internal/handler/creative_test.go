@@ -303,6 +303,14 @@ func TestCreativeAllBoundGroups(t *testing.T) {
 		11: group(11, "gemini-nano-banana-3"),
 	}
 	groups[11].Platform, groups[11].AllowImageGeneration = service.PlatformGemini, true
+	price := 0.065
+	groups[11].ImagePrice4K = &price
+	banana, err := x.capabilities(context.Background(), cfg, groups, creation.Preferences{}, creation.Input{Model: creation.NanoBanana3})
+	require.NoError(t, err)
+	bananaRows := banana.(gin.H)["models"].([]gin.H)
+	require.Len(t, bananaRows, 1)
+	require.Contains(t, bananaRows[0]["operations"].(map[string][]string)[creation.Image], "8K")
+	require.Contains(t, bananaRows[0]["limits"].(creation.Limits).Specs, "8K")
 	result, err := x.capabilities(context.Background(), cfg, groups, creation.Preferences{Custom: true, Entries: []creation.Favorite{{ID: 10, Type: creation.Video, Alias: "电影"}}}, creation.Input{Model: "h3-movie-fast-768p", Group: "电影"})
 	require.NoError(t, err)
 	rows := result.(gin.H)["models"].([]gin.H)
@@ -323,6 +331,9 @@ func TestCreativeAllBoundGroups(t *testing.T) {
 				require.NotContains(t, cap.Model, "*")
 				got[key][cap.Model] = true
 			}
+		}
+		if prices {
+			require.Contains(t, creation.FindOption(opts, creation.Image, 11).Capabilities, creation.Capability{Kind: creation.Image, Model: creation.NanoBanana3, Spec: "8K", Price: &price})
 		}
 		require.Len(t, got, 9)
 		require.Equal(t, map[string]bool{"happywan-720p": true, "h3-movie-fast-768p": true, "wan3-t": true, "omni-1.2-flash": true, "magi-2": true}, got["10video"])

@@ -24,7 +24,10 @@ const saved = ref(false)
 const preview = reactive({kind: 'image' as Kind, model: '', spec: ''})
 const match = ref<Match>()
 const video = (k: Kind) => k === 'video' || k === 'animate'
-const specs = (k: Kind) => video(k) ? ['480p', '720p', '768p', '1080p', '4k'] : ['1K', '2K', '4K']
+function specs(k: Kind, model?: string) {
+  if (video(k)) return ['480p', '720p', '768p', '1080p', '4k']
+  return model === 'gemini-nano-banana-3' ? ['1K', '2K', '4K', '8K'] : ['1K', '2K', '4K']
+}
 const groupName = (id: number) => groups.value.find(g => g.id === id)?.name || '#' + id
 const groupModels = computed(() => new Map(groups.value.map(g => [
   g.id, g.model_allowlist?.enabled ? g.model_allowlist.models : []
@@ -157,7 +160,7 @@ onMounted(() => run('load'))
       <div v-for="kind in kinds" :key="kind" class="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-[8rem_2fr_1fr_1fr_1fr]">
         <label class="py-2"><input v-model="cfg.defaults[kind].enabled" type="checkbox" class="mr-2" />{{ t(`mcp.${kind}`) }}</label>
         <label>{{ t('mcp.model') }}<input v-model.trim="cfg.defaults[kind].model" class="input w-full" list="creative-models" /></label>
-        <label>{{ t('mcp.spec') }}<select v-model="cfg.defaults[kind].spec" class="input w-full"><option v-for="s in specs(kind)" :key="s">{{ s }}</option></select></label>
+        <label>{{ t('mcp.spec') }}<select v-model="cfg.defaults[kind].spec" class="input w-full"><option v-for="s in specs(kind, cfg.defaults[kind].model)" :key="s">{{ s }}</option></select></label>
         <label>{{ t('mcp.ratio') }}<input v-model.trim="cfg.defaults[kind].ratio" class="input w-full" placeholder="16:9" /></label>
         <label v-if="video(kind)">{{ t('mcp.duration') }}<input v-model.number="cfg.defaults[kind].duration" type="number" min="1" max="60" class="input w-full" /></label>
         <label v-else>{{ t('mcp.count') }}<input v-model.number="cfg.defaults[kind].count" type="number" min="1" max="10" class="input w-full" /></label>
@@ -175,7 +178,7 @@ onMounted(() => run('load'))
         <div class="grid gap-3 sm:grid-cols-3">
           <label>{{ t('mcp.name') }}<input v-model.trim="r.name" class="input w-full" /></label>
           <label>{{ t('mcp.model') }}<input v-model.trim="r.model" class="input w-full" list="creative-models" /></label>
-          <label>{{ t('mcp.spec') }}<select v-model="r.spec" class="input w-full"><option value="">{{ t('mcp.any') }}</option><option v-for="s in specs(r.kind)" :key="s">{{ s }}</option></select></label>
+          <label>{{ t('mcp.spec') }}<select v-model="r.spec" class="input w-full"><option value="">{{ t('mcp.any') }}</option><option v-for="s in specs(r.kind, r.model)" :key="s">{{ s }}</option></select></label>
         </div>
         <p v-if="!options(r.kind).length" class="text-amber-600">{{ t('mcp.noBindings') }}</p>
         <div v-for="(id,j) in r.groups" v-show="!j || r.failover || r.selectable" :key="j" class="flex flex-wrap items-center gap-2">
@@ -217,7 +220,7 @@ onMounted(() => run('load'))
       <div class="flex flex-wrap gap-2">
         <select v-model="preview.kind" class="input" @change="preview.spec='' "><option v-for="k in kinds" :key="k" :value="k">{{ t(`mcp.${k}`) }}</option></select>
         <input v-model.trim="preview.model" class="input flex-1" :placeholder="t('mcp.model')" list="creative-models" />
-        <select v-model="preview.spec" class="input"><option value="">{{ t('mcp.defaultValue') }}</option><option v-for="s in specs(preview.kind)" :key="s">{{ s }}</option></select>
+        <select v-model="preview.spec" class="input"><option value="">{{ t('mcp.defaultValue') }}</option><option v-for="s in specs(preview.kind, preview.model || cfg.defaults[preview.kind].model)" :key="s">{{ s }}</option></select>
         <button class="btn btn-secondary" data-testid="preview" @click="run('preview')">{{ t('mcp.preview') }}</button>
       </div>
       <div v-if="match" role="status" class="space-y-1 rounded bg-gray-50 p-3 dark:bg-dark-800">

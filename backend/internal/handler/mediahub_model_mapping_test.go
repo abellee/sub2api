@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -39,7 +40,7 @@ func TestMediaRelaySendsMappedModelAndRetainsBillingModel(t *testing.T) {
 		bindings:        bindings,
 		cfg:             MediaHubConfig{MediadBaseURL: media.URL, ForwardTimeout: time.Second},
 		client:          media.Client(),
-		accountResolver: func(int64, string) *service.Account { return account },
+		accountResolver: func(context.Context, int64, string) *service.Account { return account },
 	}
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
@@ -58,7 +59,7 @@ func TestMediaImageModelRouting(t *testing.T) {
 	account.Extra = map[string]any{service.AccountExtraImageModelRouting: map[string]any{"mode": "custom", "rules": []any{
 		map[string]any{"model": base, "size": "4K", "target": "vendor-hd"},
 	}}}
-	relay := &MediaHubRelayHandler{accountResolver: func(_ int64, model string) *service.Account {
+	relay := &MediaHubRelayHandler{accountResolver: func(_ context.Context, _ int64, model string) *service.Account {
 		require.Equal(t, base, model)
 		return account
 	}}
@@ -72,7 +73,7 @@ func TestMediaImageModelRouting(t *testing.T) {
 		account.Platform = tc.platform
 		body := []byte(tc.body)
 		size := mediaModelSize(mediahub.Binding{EstimateKind: tc.kind}, tc.protocol, body, mediaImageSize(tc.protocol, body))
-		_, _, got := relay.resolveUpstream(97, base, size)
+		_, _, got := relay.resolveUpstream(context.Background(), 97, base, size)
 		require.Equal(t, tc.want, got, tc.body)
 	}
 }
@@ -81,11 +82,11 @@ func mediaTestAccount(baseURL, key string) *service.Account {
 	return &service.Account{Type: service.AccountTypeAPIKey, Credentials: map[string]any{"base_url": baseURL, "api_key": key}}
 }
 
-func mediaTestResolver(baseURL, key string) func(int64, string) *service.Account {
-	return func(int64, string) *service.Account { return mediaTestAccount(baseURL, key) }
+func mediaTestResolver(baseURL, key string) func(context.Context, int64, string) *service.Account {
+	return func(context.Context, int64, string) *service.Account { return mediaTestAccount(baseURL, key) }
 }
 
-func geminiSizeResolver(t *testing.T) func(int64, string) *service.Account {
+func geminiSizeResolver(t *testing.T) func(context.Context, int64, string) *service.Account {
 	t.Helper()
 	const base = "gemini-nano-banana-3"
 	account := mediaTestAccount("https://upstream.example", "supplier-key")
@@ -93,7 +94,7 @@ func geminiSizeResolver(t *testing.T) func(int64, string) *service.Account {
 	account.Credentials["model_mapping"] = map[string]any{
 		base: base, base + "-2k": base + "-2k", base + "-4k": base + "-4k", base + "-8k": base + "-8k",
 	}
-	return func(_ int64, model string) *service.Account {
+	return func(_ context.Context, _ int64, model string) *service.Account {
 		require.Equal(t, base, model)
 		return account
 	}

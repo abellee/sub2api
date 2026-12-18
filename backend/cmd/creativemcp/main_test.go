@@ -45,6 +45,9 @@ func TestCreativeStreamableHTTP(t *testing.T) {
 		if r.URL.Path != "/api/v1/internal/creative/media_generate_image" || gjson.GetBytes(body, "prompt").String() != "tree" || gjson.GetBytes(body, "group").String() != "精品" {
 			t.Errorf("unexpected call %s %s", r.URL.Path, body)
 		}
+		if gjson.GetBytes(body, "size").String() != "8K" || gjson.GetBytes(body, "model").String() != "gemini-nano-banana-3" {
+			t.Errorf("lost 8K request: %s", body)
+		}
 		calls.Add(1)
 		w.Header().Set("Content-Type", "application/json")
 		io.WriteString(w, `{"task_id":"mtask_2","status":"processing"}`)
@@ -98,7 +101,7 @@ func TestCreativeStreamableHTTP(t *testing.T) {
 	if calls.Load() != 0 || !gjson.Get(w.Body.String(), "error").Exists() && !gjson.Get(w.Body.String(), "result.isError").Bool() {
 		t.Fatal(w.Body.String())
 	}
-	w = rpc("tools/call", `{"name":"media_generate_image","arguments":{"operation_id":"sample-002","prompt":"tree","group":"精品"}}`, auth)
+	w = rpc("tools/call", `{"name":"media_generate_image","arguments":{"operation_id":"sample-002","prompt":"tree","group":"精品","model":"gemini-nano-banana-3","size":"8K"}}`, auth)
 	body := w.Body.String()
 	if reports.Load() != 2 {
 		t.Errorf("got %d validation reports", reports.Load())

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -91,13 +92,7 @@ func Initial() Config {
 }
 func IsVideo(k string) bool { return k == Video || k == Animate }
 func validSpec(k, s string) bool {
-	switch k {
-	case Video, Animate:
-		return s == "480p" || s == "720p" || s == "1080p" || s == "768p" || s == "4k"
-	case Image, Edit:
-		return s == "1K" || s == "2K" || s == "4K"
-	}
-	return false
+	return slices.Contains(specsFor(k), s)
 }
 
 // ModelFor keeps overrides attached to group IDs even when candidates are skipped.
@@ -142,6 +137,9 @@ func (c Config) ValidateWithProfiles(check GroupCheck, limits func(int64, string
 			}
 			if err := check(g, r.Kind, model); err != nil {
 				return fmt.Errorf("规则 %d：分组 %d %w", i+1, g, err)
+			}
+			if j == 0 && r.Spec == "8K" && !slices.Contains(limits(g, model, false).Specs, r.Spec) {
+				return fmt.Errorf("规则 %d：%s 不支持 8K", i+1, model)
 			}
 			seen[g] = true
 		}

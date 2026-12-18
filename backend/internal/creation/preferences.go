@@ -159,10 +159,13 @@ func videoSpec(model, fallback string) string {
 	return fallback
 }
 func specsFor(kind string) []string {
-	if IsVideo(kind) {
+	switch kind {
+	case Video, Animate:
 		return []string{"480p", "720p", "768p", "1080p", "4k"}
+	case Image, Edit:
+		return []string{"1K", "2K", "4K", "8K"}
 	}
-	return []string{"1K", "2K", "4K"}
+	return nil
 }
 
 // Options merges explicitly published rule models with each bound group's own catalog.

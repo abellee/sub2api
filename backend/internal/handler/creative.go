@@ -391,19 +391,8 @@ func (x *Creative) execute(ctx context.Context, p *service.MCPPrincipal, tool st
 		}
 		return gin.H{"custom": prefs.Custom, "groups": items}, nil
 	}
-	if a.Size == "auto" || strings.Contains(a.Size, "x") {
-		if a.Ratio != "" {
-			return nil, creativeIssue("精确尺寸或 auto 不能同时指定画幅")
-		}
-		a.Dimensions = a.Size
-		if a.Size == "auto" {
-			a.Size = ""
-		} else {
-			if _, _, ok := creation.Dimensions(a.Size); !ok {
-				return nil, creativeIssue("尺寸请填写宽x高，例如 1920x1080")
-			}
-			a.Size = service.NormalizeImageBillingTierOrDefault(a.Dimensions)
-		}
+	if err := normalizeCreativeImageSize(&a); err != nil {
+		return nil, err
 	}
 	if a.Resolution == "4K" {
 		a.Resolution = "4k"

@@ -8,6 +8,41 @@ import (
 	"time"
 )
 
+func TestCreativeBanana8K(t *testing.T) {
+	check := func(int64, string, string) error { return nil }
+	for _, kind := range []string{Image, Edit} {
+		c := Initial()
+		c.Defaults[kind] = Defaults{Enabled: true, Model: NanoBanana3, Spec: "8K", Count: 1}
+		c.Rules = []Rule{{Enabled: true, Selectable: true, Kind: kind, Model: NanoBanana3, Spec: "8K", Groups: []int64{2}}}
+		if err := c.Validate(check); err != nil {
+			t.Fatal(err)
+		}
+		if _, a, err := c.Match(kind, Input{}); err != nil || a.Size != "8K" {
+			t.Fatalf("default 8K rule: %+v %v", a, err)
+		}
+		c.Rules[0].Model = "gemini-3-pro-image"
+		c.Defaults[kind] = Defaults{Enabled: true, Model: "gpt-image-2", Spec: "1K", Count: 1}
+		c.Rules = append(c.Rules, Rule{Enabled: true, Kind: kind, Model: "gpt-image-2", Groups: []int64{1}})
+		if err := c.Validate(check); err == nil {
+			t.Fatal("accepted 8K on a 4K-only model")
+		}
+		c.Rules = nil
+		opts := c.Options(check, GroupModels{ID: 1, Family: Image, Models: []string{"gpt-image-2"}}, GroupModels{ID: 2, Family: Image, Models: []string{NanoBanana3, "gemini-nano-banana-2.1"}})
+		p := Preferences{Custom: true, Entries: []Favorite{{ID: 1, Type: Image, Alias: "生图", BackupIDs: []int64{2}}}}
+		a := Input{Model: NanoBanana3, Group: "生图", Size: "8K"}
+		r, in, err := c.Select(kind, a, p, opts)
+		if err != nil || !slices.Equal(r.Groups, []int64{2}) || in.Size != "8K" || in.Model != NanoBanana3 {
+			t.Fatalf("8K backup routing: %+v %+v %v", r, in, err)
+		}
+		for _, model := range []string{"gpt-image-2", "gemini-nano-banana-2.1"} {
+			a.Model = model
+			if _, _, err = c.Select(kind, a, p, opts); err == nil {
+				t.Fatalf("unexpected 8K support for %s", a.Model)
+			}
+		}
+	}
+}
+
 func TestCreativeUserDefaults(t *testing.T) {
 	c := Initial()
 	c.Defaults[Image] = Defaults{Enabled: true, Model: "paint", Spec: "4K", Ratio: "3:2", Count: 2}
