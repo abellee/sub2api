@@ -1,0 +1,304 @@
+package qualityd
+
+import (
+	"errors"
+	"fmt"
+	"math"
+	"slices"
+	"strings"
+	"time"
+)
+
+var Metrics = []string{"first", "tail", "cache", "keep", "success", "speed", "candy", "fingerprint", "inflation"}
+
+type Scheme struct {
+	Name           string
+	Weights, Gates map[string]float64
+	Bounds         map[string][2]float64
+	Disabled       []string
+}
+type Plan struct {
+	Group                                                           int64
+	Model, Protocol, Scheme, Candy, Effort                          string
+	Enabled, Route, Adaptive, ExcludeLow                            bool
+	Accounts                                                        []int64
+	Min, Max, Streak, Factor, Recovery, Rounds, Tokens, Delay, Hold int
+	Pass, High, Boost                                               float64
+	DailyLimit                                                      int
+	Prices                                                          [3]float64
+	Budget                                                          float64
+}
+type Digest struct {
+	Enabled                      bool
+	Hour, Days, Minimum          int
+	Groups                       []int64
+	Webhook, AIModel             string
+	AI                           bool
+	SlowMS, LowCache, LowSuccess float64
+}
+type Config struct {
+	Revision int64
+	Plans    []Plan
+	Schemes  []Scheme
+	Digest   Digest
+}
+type Point struct {
+	Group, Account  int64
+	Model, Protocol string
+}
+type Target struct {
+	Point
+	Name string
+}
+type Job struct {
+	Target
+	Plan       Plan
+	ID         string
+	Revision   int64
+	Recovering bool
+}
+type Turn struct {
+	First, Visible, Duration, Input, Read, Output, Reasoning, TextTokens int
+	Actual, Fingerprint, Pattern, Error, Owner                           string
+	Rate                                                                 float64
+	HasUsage                                                             bool
+}
+type Result struct {
+	Target
+	ID                         string
+	At                         int64
+	Data                       map[string]float64
+	Turns                      []Turn
+	Candy, Error, Owner        string
+	Calls, Input, Read, Output int
+	Cost                       float64
+	Unpriced                   bool
+	Similar                    []int64
+	Scheme                     string
+	Revision                   int64
+	Grade
+}
+type Grade struct {
+	Score           float64
+	Known, Excluded bool
+	Reason          string
+	Parts           map[string]float64
+}
+type Live struct {
+	Point
+	Bucket                                                             int64
+	N, Failures, Client, Platform, Unknown, Slow, Input, Read, Retries int
+	First, Tail                                                        float64
+}
+type Row struct {
+	Target
+	Last *Result
+	Real Live
+	Grade
+	Active, RealScore      float64
+	RealKnown, ActiveKnown bool
+	Next                   int64
+	Interval, Hits         int
+	Running, Routed        bool
+	Notice                 string
+}
+type Rank struct {
+	Point
+	Score, Boost float64
+	Excluded     bool
+	Until        int64
+}
+type Batch struct {
+	Targets  []Target
+	Live     []Live
+	Revision int64
+	Slots    int
+}
+type Update struct {
+	Jobs  []Job
+	Ranks []Rank
+}
+
+func (p Plan) Key() string    { return fmt.Sprintf("%d/%s/%s", p.Group, p.Protocol, p.Model) }
+func (p Point) Key() string   { return Plan{Group: p.Group, Model: p.Model, Protocol: p.Protocol}.Key() }
+func (p Point) IDKey() string { return fmt.Sprintf("%s/%d", p.Key(), p.Account) }
+func (c Config) Find(key string) (Plan, bool) {
+	for _, v := range c.Plans {
+		if v.Key() == key {
+			return v, true
+		}
+	}
+	return Plan{}, false
+}
+func (c Config) Scheme(name string) Scheme {
+	for _, s := range c.Schemes {
+		if s.Name == name {
+			return s
+		}
+	}
+	return Scheme{}
+}
+func DefaultPlan() Plan {
+	return Plan{Protocol: "responses", Scheme: "综合均衡", Candy: "off", Min: 30, Max: 240, Streak: 3, Factor: 2, Recovery: 30, Rounds: 3, Tokens: 8192, Delay: 10, Hold: 120, Pass: 70, High: 90, Boost: 4, DailyLimit: 300, Adaptive: true}
+}
+func Defaults() Config {
+	c := Config{Digest: Digest{Enabled: true, Hour: 8, Days: 180, Minimum: 10, SlowMS: 15000, LowCache: 70, LowSuccess: 95}}
+	names := []string{"综合均衡", "首字优先", "缓存优先", "稳定优先", "质量优先", "新账号筛选"}
+	weights := [][9]float64{{20, 10, 15, 10, 20, 5, 10, 5, 5}, {40, 20, 10, 5, 15, 5, 0, 0, 5}, {10, 5, 30, 25, 15, 5, 5, 0, 5}, {15, 15, 10, 10, 35, 5, 5, 0, 5}, {10, 5, 10, 5, 15, 5, 25, 15, 10}, {15, 10, 10, 10, 15, 5, 15, 10, 10}}
+	for i, n := range names {
+		s := Scheme{Name: n, Weights: map[string]float64{}, Gates: map[string]float64{}, Bounds: map[string][2]float64{"first": {2000, 60000}, "tail": {5000, 90000}, "cache": {95, 20}, "keep": {95, 20}, "success": {100, 70}, "speed": {80, 5}, "candy": {100, 0}, "fingerprint": {100, 0}, "inflation": {1, 2}}}
+		for j, k := range Metrics {
+			s.Weights[k] = weights[i][j]
+		}
+		c.Schemes = append(c.Schemes, s)
+	}
+	return c
+}
+func (p Plan) Validate() error {
+	if p.Group < 0 || strings.TrimSpace(p.Model) == "" || len(p.Model) > 160 || !slices.Contains([]string{"responses", "chat"}, p.Protocol) || !slices.Contains([]string{"off", "ignore", "score", "exclude"}, p.Candy) {
+		return errors.New("请检查分组、模型、接口和糖果策略")
+	}
+	if p.Min < 1 || p.Max < p.Min || p.Max > 10080 || p.Factor < 2 || p.Factor > 10 || p.Streak < 1 || p.Recovery < 1 || p.Recovery > 10080 || p.Pass < 0 || p.High < p.Pass || p.High > 100 || p.Boost < 0 || p.Boost > 20 {
+		return errors.New("请检查间隔、高分条件和调度权重")
+	}
+	if p.Rounds < 2 || p.Rounds > 6 || p.Tokens < 256 || p.Tokens > 131072 || p.Delay < 0 || p.Delay > 300 || p.Hold < 0 || p.Hold > 600 || p.DailyLimit < 1 || p.Budget < 0 || slices.Min(p.Prices[:]) < 0 || p.Budget > 0 && (p.Prices[0] <= 0 || p.Prices[2] <= 0 || p.Prices[0] < p.Prices[1]) {
+		return errors.New("请检查轮次、输入长度、等待时间、调用上限及采购价")
+	}
+	return nil
+}
+func (c Config) Validate() error {
+	if len(c.Schemes) == 0 {
+		return errors.New("至少保留一个评分方案")
+	}
+	seen := map[string]bool{}
+	for _, s := range c.Schemes {
+		if strings.TrimSpace(s.Name) == "" || seen[s.Name] {
+			return errors.New("方案名称为空或重复")
+		}
+		seen[s.Name] = true
+		sum := 0.
+		for _, k := range Metrics {
+			b := s.Bounds[k]
+			w := s.Weights[k]
+			lower := k == "first" || k == "tail" || k == "inflation"
+			if b[0] == b[1] || lower != (b[0] < b[1]) || w < 0 || s.Gates[k] < 0 || s.Gates[k] > 100 {
+				return errors.New("请检查评分区间、权重或淘汰线")
+			}
+			if !slices.Contains(s.Disabled, k) {
+				sum += w
+			}
+		}
+		if math.Abs(sum-100) > 0.001 {
+			return fmt.Errorf("%s 启用项权重合计应为 100", s.Name)
+		}
+	}
+	keys := map[string]bool{}
+	for _, p := range c.Plans {
+		if p.Group == 0 || keys[p.Key()] || !seen[p.Scheme] {
+			return errors.New("请检查分组、重复计划或评分方案")
+		}
+		keys[p.Key()] = true
+		if err := p.Validate(); err != nil {
+			return err
+		}
+	}
+	d := c.Digest
+	if d.Hour < 0 || d.Hour > 23 || d.Days < 1 || d.Days > 730 || d.Minimum < 1 || d.SlowMS <= 0 || d.LowCache < 0 || d.LowCache > 100 || d.LowSuccess < 0 || d.LowSuccess > 100 {
+		return errors.New("日报设置无效")
+	}
+	return nil
+}
+func (s Scheme) Grade(p Plan, data map[string]float64) Grade {
+	g := Grade{Parts: map[string]float64{}}
+	sum := 0.
+	if v, ok := data["candy"]; ok && p.Candy == "exclude" && v == 0 {
+		g.Excluded = true
+		g.Reason = "candy"
+	}
+	for _, k := range Metrics {
+		v, ok := data[k]
+		if !ok || slices.Contains(s.Disabled, k) || k == "candy" && (p.Candy == "ignore" || p.Candy == "off") {
+			continue
+		}
+		b := s.Bounds[k]
+		score := min(100., max(0., 100*(v-b[1])/(b[0]-b[1])))
+		g.Parts[k] = score
+		if !g.Excluded && score < s.Gates[k] {
+			g.Excluded = true
+			g.Reason = k
+		}
+		g.Score += score * s.Weights[k]
+		sum += s.Weights[k]
+	}
+	if sum > 0 {
+		g.Score = math.Round(g.Score/sum*10) / 10
+		g.Known = true
+	}
+	return g
+}
+func (v Live) Data() map[string]float64 {
+	m := map[string]float64{}
+	if v.N+v.Failures > 0 {
+		m["success"] = 100 * float64(v.N) / float64(v.N+v.Failures)
+	}
+	if v.N > 0 {
+		m["first"] = v.First
+		m["tail"] = v.Tail
+	}
+	if v.Input > 0 {
+		m["cache"] = 100 * float64(v.Read) / float64(v.Input)
+	}
+	return m
+}
+func Combine(p Plan, s Scheme, r *Result, v Live) (g Grade, active, real float64, known bool) {
+	if r != nil {
+		g = s.Grade(p, r.Data)
+		active = g.Score
+	}
+	l := s.Grade(p, v.Data())
+	n := v.N + v.Failures
+	if l.Known && n >= 5 {
+		w := .2
+		if n >= 100 {
+			w = .8
+		} else if n >= 20 {
+			w = .5
+		}
+		if !g.Known {
+			w = 1
+		}
+		g.Score = math.Round((g.Score*(1-w)+l.Score*w)*10) / 10
+		g.Known = true
+		if n >= 20 && l.Excluded {
+			g.Excluded = true
+			g.Reason = l.Reason
+		}
+	}
+	if !g.Excluded && p.ExcludeLow && g.Known && g.Score < p.Pass && (r != nil && r.Known || n >= 20) {
+		g.Excluded = true
+		g.Reason = "low"
+	}
+	return g, active, l.Score, l.Known
+}
+func Advance(p Plan, row Row, r Result) (interval, hits int) {
+	if r.Excluded || r.Candy == "wrong" && p.Candy == "exclude" {
+		return p.Recovery, 0
+	}
+	if !p.Adaptive || !r.Known || r.Error != "" || r.Excluded || r.Score < p.Pass {
+		return p.Min, 0
+	}
+	interval = min(p.Max, max(row.Interval, p.Min))
+	if r.Score >= p.High {
+		hits = row.Hits + 1
+		if hits >= p.Streak {
+			return min(interval*p.Factor, p.Max), 0
+		}
+	} else if r.Score < (p.Pass+p.High)/2 {
+		return max(p.Min, interval/2), 0
+	}
+	return
+}
+
+var Zone = time.FixedZone("Asia/Shanghai", 8*3600)
+
+func Day(ts int64) string { return time.Unix(ts, 0).In(Zone).Format(time.DateOnly) }

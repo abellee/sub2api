@@ -1,0 +1,207 @@
+<script setup lang="ts">
+import { computed, ref, shallowRef } from 'vue'
+import { quality, copy, type State, type Result } from '@/api/admin/quality'
+import accountsAPI from '@/api/admin/accounts'
+import { getDetectionModels } from '@/api/admin/iqDetection'
+import { useAppStore } from '@/stores/app'
+import { extractApiErrorMessage } from '@/utils/apiError'
+import PlanFields from './PlanFields.vue'
+import HistoryItem from './HistoryItem.vue'
+const props = defineProps<{ state: State; groups: { id: number; name: string }[] }>(),
+  emit = defineEmits<{ refresh: [] }>()
+const app = useAppStore(),
+  plan = ref({ ...copy(props.state.Plan), Scheme: '新账号筛选' }),
+  url = ref(''),
+  keys = shallowRef(''),
+  name = ref(''),
+  pending = ref(false),
+  concurrency = ref(1),
+  priority = ref(1),
+  rate = ref(1)
+const secrets = new Map<string, string>()
+const jobs = ref<{ id: string; url: string; group: number; pass: number; busy: boolean; added?: number }[]>(
+  [],
+)
+const results = computed(() =>
+  jobs.value.map((j) => ({ job: j, item: props.state.Results.find((r) => r.ID === j.id) })),
+)
+function passed(r: Result, p: number) {
+  return (
+    r.Known && !r.Excluded && !r.Error && r.Score >= p && !!r.Turns?.length && r.Turns.every((t) => !t.Error)
+  )
+}
+function usePlan(i: number) {
+  plan.value = copy(props.state.Config.Plans[i])
+}
+async function start() {
+  const list = [...new Set(keys.value.trim().split(/\s+/).filter(Boolean))]
+  if (!list.length || list.length > 3 || !name.value || !url.value || !plan.value.Model) {
+    app.showError('请填写名称、地址、模型和 1 至 3 个密钥')
+    return
+  }
+  const p = copy(plan.value)
+  p.Accounts = []
+  p.High = Math.max(p.High,p.Pass)
+  p.Enabled = false
+  p.Route = false
+  const endpoint = url.value,
+    base = name.value
+  if (
+    !window.confirm(
+      '将直接调用 ' +
+        endpoint +
+        '，最多 ' +
+        list.length * (p.Rounds + Number(p.Candy !== 'off')) +
+        ' 次，可能产生费用。继续？',
+    )
+  )
+    return
+  pending.value = true
+  try {
+    const iq = p.Candy === 'off' ? undefined : await getDetectionModels()
+    for (const [i, key] of list.entries()) {
+      const id = await quality.post<string>('instant', {
+        URL: endpoint,
+        Key: key,
+        Prompt: iq?.candy_prompt,
+        Answer: iq?.candy_answer,
+        Job: { Name: list.length === 1 ? base : base + '-' + (i + 1), Plan: p },
+      })
+      secrets.set(id, key)
+      jobs.value.unshift({ id, url: endpoint, group: p.Group, pass: p.Pass, busy: false })
+      keys.value = list.slice(i + 1).join('\n')
+    }
+  } catch (e) {
+    app.showError(extractApiErrorMessage(e, '检测启动失败'))
+  } finally {
+    pending.value = false
+    emit('refresh')
+  }
+}
+async function add(j: (typeof jobs.value)[number], r: Result) {
+  if (!j.group || !secrets.has(j.id) || !passed(r, j.pass)) return
+  if (
+    !window.confirm(
+      '将 ' + r.Name + ' 导入生产账号管理，分组 #' + j.group + '，仅映射 ' + r.Model + '。确认写入？',
+    )
+  )
+    return
+  j.busy = true
+  try {
+    const a = await accountsAPI.create({
+      name: r.Name,
+      platform: 'openai',
+      type: 'apikey',
+      credentials: { api_key: secrets.get(j.id), base_url: j.url, model_mapping: { [r.Model]: r.Model } },
+      group_ids: [j.group],
+      priority: priority.value,
+      concurrency: concurrency.value,
+      rate_multiplier: rate.value,
+    })
+    j.added = a.id
+    secrets.delete(j.id)
+    app.showSuccess('已加入账号管理')
+  } catch (e) {
+    app.showError(extractApiErrorMessage(e, '导入失败，请核对账号列表'))
+  } finally {
+    j.busy = false
+  }
+}
+function clear() {
+  secrets.clear()
+  jobs.value = []
+  keys.value = ''
+}
+</script>
+<template>
+  <div class="q-stack">
+    <section>
+      <div class="q-between">
+        <h2>导入前检测</h2>
+        <button :disabled="pending" @click="clear">清空本页密钥</button>
+      </div>
+      <p>
+        每行一个密钥，最多三个。密钥只用于本次检测和手动导入，离开页面后无法从记录恢复。请勿填写生产用户的调用密钥。
+      </p>
+      <div class="q-grid">
+        <label>
+          账号名称
+          <input v-model.trim="name" placeholder="供应商 / 线路" />
+        </label>
+        <label>
+          接口地址
+          <input type="url" placeholder="https://…/v1" v-model.trim="url" />
+        </label>
+        <label>
+          参考计划
+          <select :value="-1" @change="usePlan(Number(($event.target as HTMLSelectElement).value))">
+            <option :value="-1" disabled>载入已保存参数</option>
+            <option v-for="(p, i) in state.Config.Plans" :key="i" :value="i">
+              #{{ p.Group }} / {{ p.Model }} / {{ p.Protocol }}
+            </option>
+          </select>
+        </label>
+        <label>
+          目标分组
+          <select v-model="plan.Group">
+            <option :value="0">独立检测</option>
+            <option v-for="g in groups" :key="g.id" :value="g.id">{{ g.name }}</option>
+          </select>
+        </label>
+      </div>
+      <label>
+        上游 API Key
+        <textarea
+          autocomplete="off"
+          spellcheck="false"
+          rows="3"
+          :disabled="pending"
+          v-model="keys"
+          placeholder="每行一个，上限 3 个"
+        />
+      </label>
+      <PlanFields v-model="plan" :schemes="state.Config.Schemes" />
+      <div class="q-between">
+        <p>自动核对模型、多轮响应特征与指纹摘要。上游未返回指纹时标记未知。</p>
+        <button class="primary" :disabled="pending" @click="start">
+          {{ pending ? '提交中…' : '开始检测' }}
+        </button>
+      </div>
+    </section>
+    <section v-if="jobs.length">
+      <h2>本次检测</h2>
+      <div class="q-grid">
+        <label>
+          导入并发
+          <input type="number" min="1" v-model.number="concurrency" />
+        </label>
+        <label>
+          优先级
+          <input type="number" min="1" v-model.number="priority" />
+        </label>
+        <label>
+          计费倍率
+          <input type="number" min="0" step="0.01" v-model.number="rate" />
+        </label>
+      </div>
+      <article v-for="{ item, job } in results" :key="job.id">
+        <template v-if="item">
+          <HistoryItem :item="item" :group="job.url" />
+          <div class="q-line">
+            <strong v-if="job.added" class="good">已导入 #{{ job.added }}</strong>
+            <template v-else-if="passed(item, job.pass)">
+              <b class="good">通过</b>
+              <select v-model="job.group">
+                <option :value="0">选择导入分组</option>
+                <option v-for="g in groups" :key="g.id" :value="g.id">{{ g.name }}</option>
+              </select>
+              <button :disabled="job.busy || !job.group" @click="add(job, item)">加入账号管理</button>
+            </template>
+            <b v-else class="bad">未通过或结果不完整</b>
+          </div>
+        </template>
+        <p v-else>{{ state.Running[job.id] === false ? '结果保存失败' : '检测中，等待各轮返回…' }}</p>
+      </article>
+    </section>
+  </div>
+</template>

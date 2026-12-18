@@ -94,6 +94,7 @@ func provideCleanup(
 	r2Buckets *service.R2BucketService,
 	threeNetworkOptimization *service.ThreeNetworkOptimizationService,
 	inflationMonitor *service.InflationMonitorService,
+	qualityBridge *service.QualityBridge,
 	entClient *ent.Client,
 	rdb *redis.Client,
 	opsMetricsCollector *service.OpsMetricsCollector,
@@ -165,6 +166,7 @@ func provideCleanup(
 			{"R2Buckets", func() error { r2Buckets.Stop(); return nil }},
 			{"ThreeNetworkOptimization", func() error { threeNetworkOptimization.Stop(); return nil }},
 			{"InflationMonitor", func() error { inflationMonitor.Stop(); return nil }},
+			{"QualityBridge", func() error { qualityBridge.Stop(); return nil }},
 			{"ContentSafetyBilling", func() error {
 				if contentSafetyBilling != nil {
 					return contentSafetyBilling.Close()

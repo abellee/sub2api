@@ -1,0 +1,238 @@
+import { apiClient } from '../client'
+export const metrics: Record<string, string> = {
+  first: '首字中位 · ms',
+  tail: '首字长尾 · ms',
+  cache: '缓存复用率 · %',
+  keep: '末轮保持率 · %',
+  success: '请求成功率 · %',
+  speed: '输出速度 · t/s',
+  candy: '糖果测试 · %',
+  fingerprint: '指纹一致 · %',
+  inflation: 'Token 膨胀 · 倍',
+}
+export interface Scheme {
+  Name: string
+  Weights: Record<string, number>
+  Bounds: Record<string, [number, number]>
+  Gates: Record<string, number>
+  Disabled: string[]
+}
+export interface Plan {
+  Group: number
+  Model: string
+  Protocol: string
+  Scheme: string
+  Candy: string
+  Effort: string
+  Enabled: boolean
+  Route: boolean
+  Adaptive: boolean
+  ExcludeLow: boolean
+  Accounts: number[]
+  Min: number
+  Max: number
+  Streak: number
+  Factor: number
+  Recovery: number
+  Rounds: number
+  Tokens: number
+  Delay: number
+  Hold: number
+  Pass: number
+  High: number
+  Boost: number
+  DailyLimit: number
+  Prices: number[]
+  Budget: number
+}
+export interface Config {
+  Revision: number
+  Plans: Plan[]
+  Schemes: Scheme[]
+  Digest: {
+    Enabled: boolean
+    Hour: number
+    Days: number
+    Minimum: number
+    Groups: number[]
+    Webhook: string
+    AIModel: string
+    AI: boolean
+    SlowMS: number
+    LowCache: number
+    LowSuccess: number
+  }
+}
+export interface Point {
+  Group: number
+  Account: number
+  Model: string
+  Protocol: string
+}
+export interface Grade {
+  Score: number
+  Known: boolean
+  Excluded: boolean
+  Reason: string
+  Parts: Record<string, number>
+}
+export interface Result extends Point, Grade {
+  ID: string
+  Name: string
+  At: number
+  Candy: string
+  Scheme: string
+  Revision: number
+  Data: Record<string, number>
+  Owner: string
+  Error: string
+  Calls: number
+  Input: number
+  Read: number
+  Output: number
+  Cost: number
+  Unpriced: boolean
+  Similar: number[]
+  Turns: {
+    First: number
+    Visible: number
+    Input: number
+    Read: number
+    Output: number
+    Rate: number
+    Actual: string
+    Fingerprint: string
+    Pattern: string
+    Owner: string
+    Error: string
+  }[]
+}
+export interface Live {
+  N: number
+  Failures: number
+  Client: number
+  Unknown: number
+  Platform: number
+  First: number
+  Tail: number
+  Input: number
+  Read: number
+  Slow: number
+  Retries: number
+}
+export interface Row extends Point, Grade {
+  Name: string
+  Last: Result | null
+  Real: Live
+  Active: number
+  RealScore: number
+  RealKnown: boolean
+  ActiveKnown: boolean
+  Next: number
+  Interval: number
+  Hits: number
+  Running: boolean
+  Routed: boolean
+  Notice: string
+}
+export interface Advice extends Point {
+  ID: string
+  Day: string
+  Text: string
+  Action: string
+  Status: string
+  Before: Grade
+  After: Grade
+  Changed: number
+}
+export interface Summary extends Point {
+  Runs: number
+  Calls: number
+  Input: number
+  Read: number
+  Output: number
+  Unknown: number
+  Wrong: number
+  Cost: number
+  Score: number
+  Standard: number
+  Scored: number
+  Real: Live
+  Last: Result | null
+}
+export interface Report {
+  Day: string
+  AI: string
+  Delivery: string
+  Entries: Summary[]
+  Advice: Advice[]
+  Total: Summary
+}
+export interface State {
+  Config: Config
+  Defaults: Config
+  Plan: Plan
+  Rows: Row[]
+  Results: Result[]
+  Reports: Report[]
+  Actions: Advice[]
+  Synced: number
+  Local: boolean
+  Running: Record<string, boolean>
+}
+export const quality = {
+  async read() {
+    return (await apiClient.get<State>('/admin/quality/state')).data
+  },
+  async save(c: Config) {
+    return (await apiClient.put<Config>('/admin/quality/config', c)).data
+  },
+  async post<T>(action: string, value: unknown) {
+    return (await apiClient.post<T>('/admin/quality/' + action, value)).data
+  },
+}
+export function normalized(s: Scheme) {
+  const keys = Object.keys(metrics).filter((k) => !s.Disabled.includes(k))
+  const sum = keys.reduce((a, k) => a + s.Weights[k], 0)
+  let left = 10000
+  for (const [i, k] of keys.entries()) {
+    const w =
+      i === keys.length - 1
+        ? left
+        : Math.min(left, Math.round(sum ? (10000 * s.Weights[k]) / sum : 10000 / keys.length))
+    s.Weights[k] = w / 100
+    left -= w
+  }
+}
+export const date = (n: number) =>
+  n
+    ? new Date(n * 1000).toLocaleString('zh-CN', {
+        timeZone: 'Asia/Shanghai',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    : '—'
+export const score = (r?: Grade | null) => (r?.Known ? r.Score.toFixed(1) : '—')
+export const verdict: Record<string, string> = {
+  off: '未启用',
+  wrong: '答错',
+  pass: '通过',
+  unknown: '无法判定',
+}
+export const same = (a: Point, b: Point) =>
+  a.Group === b.Group && a.Account === b.Account && a.Model === b.Model && a.Protocol === b.Protocol
+export const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v))
+export function editable(c: Config) {
+  const v = copy(c)
+  v.Plans ??= []
+  v.Digest.Groups ??= []
+  for (const p of v.Plans) p.Accounts ??= []
+  for (const s of v.Schemes) {
+    s.Disabled ??= []
+    s.Gates ??= {}
+    for (const k in metrics) s.Gates[k] ??= 0
+  }
+  return v
+}

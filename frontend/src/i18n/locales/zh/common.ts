@@ -343,6 +343,7 @@ export default {
     accounts: '账号管理',
     plugins: '插件管理',
     appCatalog: '应用管理',
+    quality: '账号质量',
     iqDetection: '智商检测',
     menuManagement: '菜单管理',
     proxies: 'IP管理',

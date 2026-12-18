@@ -422,6 +422,9 @@ export default defineConfig(({ mode }) => {
         ...(documentationDirect ? {
           '^/api/v1/(?:admin/)?documentation(?:/categories|/[^/]+/skill)?/?(?:\\?.*)?$': { target: documentationDirect, changeOrigin: true }
         } : {}),
+        ...(env.VITE_QUALITY_DIRECT === '1' ? {
+          '/api/v1/admin/quality/': { target: 'http://127.0.0.1:18106', changeOrigin: true }
+        } : {}),
         '/push-api': {
           target: pushNotifierUrl,
           changeOrigin: true

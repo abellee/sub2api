@@ -108,6 +108,14 @@ func RegisterAdminRoutes(
 		registerAppCatalogRoutes(admin, h)
 
 		registerIQDetectRoutes(admin, h)
+		if h.Quality != nil {
+			quality := admin.Group("/quality")
+			quality.GET("/state", h.Quality.Proxy)
+			quality.PUT("/config", h.Quality.Proxy)
+			for _, path := range []string{"/preview", "/instant", "/retest", "/advice"} {
+				quality.POST(path, h.Quality.Proxy)
+			}
+		}
 
 		// OpenAI OAuth
 		registerOpenAIOAuthRoutes(admin, h)

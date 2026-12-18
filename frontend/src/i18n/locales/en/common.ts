@@ -343,6 +343,7 @@ export default {
     accounts: 'Accounts',
     plugins: 'Plugins',
     appCatalog: 'App Catalog',
+    quality: 'Account quality',
     iqDetection: 'IQ Detection',
     menuManagement: 'Menu Management',
     proxies: 'Proxies',

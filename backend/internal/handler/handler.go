@@ -56,6 +56,7 @@ type AdminHandlers struct {
 
 // Handlers contains all HTTP handlers
 type Handlers struct {
+	Quality          *QualityHandler
 	InflationMonitor *InflationMonitorHandler
 	MediaHub         *MediaHubController
 	MediaLinks       *mediahub.ResultLinkStore

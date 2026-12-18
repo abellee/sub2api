@@ -1,0 +1,217 @@
+package qualityd
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"github.com/stretchr/testify/require"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestQualityAttribution(t *testing.T) {
+	v := Live{N: 8}
+	for _, c := range []struct {
+		owner, phase, kind string
+		code               int
+		business, canceled bool
+		want               string
+	}{
+		{"provider", "upstream", "", 502, false, false, "provider"}, {"provider", "upstream", "", 429, false, false, "provider"}, {"provider", "upstream", "", 499, false, false, "client"}, {"provider", "upstream", "", 503, false, true, "client"}, {"client", "auth", "", 403, false, false, "client"}, {"provider", "upstream", "invalid_request_error", 400, false, false, "client"}, {"client", "request", "insufficient_balance", 429, true, false, "client"}, {"platform", "routing", "", 503, false, false, "platform"}, {"provider", "upstream", "", 429, true, false, "platform"}, {"provider", "upstream", "", 400, false, false, "unknown"}, {"", "", "", 0, false, false, "unknown"},
+	} {
+		got := Cause(c.owner, c.phase, c.kind, c.code, c.business, c.canceled)
+		require.Equal(t, c.want, got)
+		v.Count(got)
+	}
+	require.Equal(t, 80., v.Data()["success"])
+	require.Equal(t, 5, v.Client)
+	require.Equal(t, 2, v.Platform)
+	require.Equal(t, 2, v.Unknown)
+	require.Empty(t, Live{Client: 10, Platform: 50, Unknown: 3}.Data())
+}
+func TestQualityRules(t *testing.T) {
+	c := Defaults()
+	require.NoError(t, c.Validate())
+	p := DefaultPlan()
+	s := c.Schemes[0]
+	data := map[string]float64{"candy": 0, "first": 1000}
+	p.Candy = "ignore"
+	g := s.Grade(p, data)
+	require.Equal(t, 100., g.Score)
+	require.False(t, g.Excluded)
+	require.NotContains(t, g.Parts, "cache")
+	p.Candy = "score"
+	require.Equal(t, 66.7, s.Grade(p, data).Score)
+	p.Candy = "exclude"
+	s.Disabled = []string{"candy"}
+	g, _, _, _ = Combine(p, s, &Result{Data: data}, Live{N: 1000, First: 100})
+	require.True(t, g.Excluded)
+	require.Equal(t, "candy", g.Reason)
+	p.Max = 100
+	row := Row{}
+	for _, want := range []int{30, 30, 60, 60, 60, 100, 100, 100, 100} {
+		row.Interval, row.Hits = Advance(p, row, Result{Grade: Grade{Score: 94, Known: true}})
+		require.Equal(t, want, row.Interval)
+	}
+	n, h := Advance(p, row, Result{Error: "中断"})
+	require.Equal(t, p.Min, n)
+	require.Zero(t, h)
+	g, _, _, _ = Combine(p, s, nil, Live{Failures: 1, Client: 50})
+	require.False(t, g.Known)
+}
+
+type transportFn func(*http.Request) (*http.Response, error)
+
+func (f transportFn) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+func TestQualityConversation(t *testing.T) {
+	old := Client
+	defer func() { Client = old }()
+	p := DefaultPlan()
+	p.Candy = "exclude"
+	p.Model = "test"
+	p.Delay = 0
+	p.Hold = 0
+	p.Tokens = 256
+	in := Input{URL: "https://example.invalid", Key: "secret-value", Prompt: "candy?", Answer: "1", Job: Job{Plan: p}}
+	var calls int
+	var session string
+	Client = &http.Client{Transport: transportFn(func(r *http.Request) (*http.Response, error) {
+		calls++
+		body, _ := io.ReadAll(r.Body)
+		answer := "some private text"
+		if strings.Contains(string(body), "candy?") {
+			answer = "<final_answer>2</final_answer>"
+		} else {
+			if session == "" {
+				session = r.Header.Get("session_id")
+			}
+			require.Equal(t, session, r.Header.Get("session_id"))
+			if calls > 2 {
+				require.Contains(t, string(body), "some private text")
+			}
+		}
+		raw := fmt.Sprintf("data: {\"type\":\"response.output_text.delta\",\"delta\":%q}\n\ndata: {\"type\":\"response.completed\",\"response\":{\"model\":\"test\",\"system_fingerprint\":\"raw-fp\",\"usage\":{\"input_tokens\":300,\"output_tokens\":3,\"input_tokens_details\":{\"cached_tokens\":240}}}}\n\n", answer)
+		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(raw))}, nil
+	})}
+	r := Probe(context.Background(), in)
+	require.Equal(t, "wrong", r.Candy)
+	require.Equal(t, 1, calls)
+	require.Empty(t, r.Turns)
+	calls = 0
+	in.Job.Plan.Candy = "ignore"
+	r = Probe(context.Background(), in)
+	require.Empty(t, r.Error)
+	require.Equal(t, 4, calls)
+	require.Len(t, r.Turns, 3)
+	require.Equal(t, 80., r.Data["keep"])
+	require.Equal(t, 100., r.Data["fingerprint"])
+	require.Equal(t, 100., r.Data["success"])
+	raw, _ := json.Marshal(r)
+	for _, v := range []string{in.Key, "some private text", "raw-fp", in.Prompt} {
+		require.NotContains(t, string(raw), v)
+	}
+	Client = &http.Client{Transport: transportFn(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 400, Body: io.NopCloser(strings.NewReader(`{"error":{"type":"invalid_request_error"}}`))}, nil
+	})}
+	in.Job.Plan.Candy = "off"
+	r = Probe(context.Background(), in)
+	require.Equal(t, "client", r.Owner)
+	require.NotContains(t, r.Data, "success")
+}
+func TestQualityWorkAndReport(t *testing.T) {
+	s, e := Open(context.Background(), ":memory:", "test-token", "")
+	require.NoError(t, e)
+	defer s.Close()
+	c := Defaults()
+	p := DefaultPlan()
+	p.Group = 2
+	p.Model = "m"
+	p.Enabled = true
+	p.Route = true
+	p.Candy = "exclude"
+	p.DailyLimit = 4
+	c.Plans = []Plan{p}
+	require.NoError(t, s.save(c))
+	require.Error(t, s.save(c))
+	point := Point{2, 101, "m", "responses"}
+	now := time.Now().Unix()
+	bucket := now/300*300 - 600
+	batch := Batch{Revision: 1, Slots: 4, Targets: []Target{{point, "unit"}}, Live: []Live{{Point: point, Bucket: bucket, N: 8, Client: 4, Failures: 2}, {Point: point, Bucket: bucket - 300, N: 2, Unknown: 2}}}
+	u, e := s.syncBatch(batch)
+	require.NoError(t, e)
+	require.Len(t, u.Jobs, 1)
+	job := u.Jobs[0]
+	second, e := s.syncBatch(batch)
+	require.NoError(t, e)
+	require.Empty(t, second.Jobs)
+	r := Result{Target: job.Target, ID: job.ID, At: now, Calls: 1, Candy: "wrong", Data: map[string]float64{"candy": 0}}
+	_, e = s.finish(r)
+	require.NoError(t, e)
+	_, e = s.finish(r)
+	require.Error(t, e)
+	u, e = s.syncBatch(batch)
+	require.NoError(t, e)
+	require.Len(t, u.Ranks, 1)
+	require.True(t, u.Ranks[0].Excluded)
+	var row Row
+	require.NoError(t, fetch(s.db, "row", point.IDKey(), &row))
+	require.Equal(t, 10, row.Real.N)
+	row.Next = now
+	require.NoError(t, put(s.db, "row", point.IDKey(), now, row))
+	u, e = s.syncBatch(batch)
+	require.NoError(t, e)
+	require.Empty(t, u.Jobs)
+	start, _ := time.ParseInLocation(time.DateOnly, Day(bucket), Zone)
+	d, e := s.report(start)
+	require.NoError(t, e)
+	require.Equal(t, 4, d.Total.Real.Client)
+	require.Equal(t, 2, d.Total.Real.Failures)
+	c = s.cfg
+	c.Plans = []Plan{p}
+	c.Plans[0].DailyLimit = 100
+	require.NoError(t, s.save(c))
+	batch.Revision++
+	u, e = s.syncBatch(batch)
+	require.NoError(t, e)
+	require.Len(t, u.Jobs, 1)
+	require.True(t, u.Jobs[0].Recovering)
+	r.ID = u.Jobs[0].ID
+	r.Candy = "unknown"
+	r.Error = "timeout"
+	r.Data = nil
+	_, e = s.finish(r)
+	require.NoError(t, e)
+	u, e = s.syncBatch(batch)
+	require.NoError(t, e)
+	require.True(t, u.Ranks[0].Excluded)
+	require.NoError(t, fetch(s.db, "row", point.IDKey(), &row))
+	row.Next = now
+	require.NoError(t, put(s.db, "row", point.IDKey(), now, row))
+	u, e = s.syncBatch(batch)
+	require.NoError(t, e)
+	require.Len(t, u.Jobs, 1)
+	r.ID = u.Jobs[0].ID
+	r.Candy = "pass"
+	r.Calls = 4
+	r.Turns = make([]Turn, p.Rounds)
+	r.Data = map[string]float64{"candy": 100, "success": 100}
+	r.Error = ""
+	_, e = s.finish(r)
+	require.NoError(t, e)
+	u, e = s.syncBatch(batch)
+	require.NoError(t, e)
+	require.False(t, u.Ranks[0].Excluded)
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, httptest.NewRequest("GET", Prefix+"state", nil))
+	require.Equal(t, 403, w.Code)
+	w = httptest.NewRecorder()
+	req := httptest.NewRequest("GET", Prefix+"state", nil)
+	req.Header.Set("Authorization", "Bearer test-token")
+	s.ServeHTTP(w, req)
+	require.Equal(t, 200, w.Code)
+	require.NotContains(t, w.Body.String(), "test-token")
+}

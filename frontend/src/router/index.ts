@@ -777,6 +777,12 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/admin/quality',
+    name: 'AdminQuality',
+    component: () => import('@/views/admin/QualityView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: true, titleKey: 'nav.quality' }
+  },
+  {
     path: '/admin/inflation-monitor',
     name: 'AdminInflationMonitor',
     component: () => import('@/views/admin/InflationMonitorView.vue'),

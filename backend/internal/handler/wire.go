@@ -246,9 +246,11 @@ func ProvideHandlers(
 	_ *service.IdempotencyCleanupService,
 	_ *service.OpenAIQuotaAutoResetService,
 	inflationMonitorHandler *InflationMonitorHandler,
+	qualityHandler *QualityHandler,
 ) *Handlers {
 	return &Handlers{
 		InflationMonitor: inflationMonitorHandler,
+		Quality:          qualityHandler,
 		MediaLinks:       mediahub.NewResultLinkStore(mediaDB),
 		CreativeDB:       mediaDB,
 		Auth:             authHandler,
@@ -295,6 +297,7 @@ var ProviderSet = wire.NewSet(
 	NewChannelMonitorUserHandler,
 	NewIQDetectPublicHandler,
 	NewInflationMonitorHandler,
+	NewQualityHandler,
 	NewChannelMonitorV2Handler,
 	ProvideGatewayHandler,
 	ProvideOpenAIGatewayHandler,

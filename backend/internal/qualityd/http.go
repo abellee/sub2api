@@ -1,0 +1,216 @@
+package qualityd
+
+import (
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"github.com/google/uuid"
+	"github.com/tidwall/gjson"
+	"io"
+	"maps"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+)
+
+const Prefix = "/api/v1/admin/quality/"
+
+func (s *Server) admin(r *http.Request) bool {
+	auth := r.Header.Get("Authorization")
+	if s.Token != "" && subtle.ConstantTimeCompare([]byte(auth), []byte("Bearer "+s.Token)) == 1 {
+		return true
+	}
+	if s.Origin == "" || !strings.HasPrefix(auth, "Bearer ") || !strings.HasPrefix(r.URL.Path, Prefix) {
+		return false
+	}
+	req, e := http.NewRequestWithContext(r.Context(), "GET", s.Origin+"/api/v1/auth/me", nil)
+	if e != nil {
+		return false
+	}
+	req.Header.Set("Authorization", auth)
+	client := http.Client{Timeout: 12 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	res, e := client.Do(req)
+	if e != nil {
+		return false
+	}
+	defer res.Body.Close()
+	b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	return res.StatusCode == 200 && gjson.GetBytes(b, "data.role").String() == "admin"
+}
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	if r.URL.Path == "/health" {
+		_ = json.NewEncoder(w).Encode(map[string]bool{"ok": true})
+		return
+	}
+	if !s.admin(r) {
+		http.Error(w, "{}", 403)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 8<<20)
+	v, e := s.dispatch(r)
+	code := 0
+	msg := "ok"
+	if e != nil {
+		code = 400
+		msg = e.Error()
+		w.WriteHeader(code)
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{"code": code, "message": msg, "data": v})
+}
+func (s *Server) dispatch(r *http.Request) (any, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now().Unix()
+	decode := func(v any) error { return json.NewDecoder(r.Body).Decode(v) }
+	switch r.Method + " " + r.URL.Path {
+	case "GET /internal/config":
+		return s.cfg, nil
+	case "POST /internal/sync":
+		var b Batch
+		if e := decode(&b); e != nil {
+			return nil, e
+		}
+		return s.syncBatch(b)
+	case "POST /internal/result":
+		var v Result
+		if e := decode(&v); e != nil {
+			return nil, e
+		}
+		return s.finish(v)
+	case "GET " + Prefix + "state":
+		rows, e := all[Row](s.db, "row", -1)
+		if e != nil {
+			return nil, e
+		}
+		results, e := all[Result](s.db, "result", 500)
+		if e != nil {
+			return nil, e
+		}
+		days, e := all[Report](s.db, "daily", min(31, s.cfg.Digest.Days))
+		if e != nil {
+			return nil, e
+		}
+		actions, e := all[Advice](s.db, "action", -1)
+		if e != nil {
+			return nil, e
+		}
+		for i, a := range actions {
+			if a.Status != "accepted" {
+				continue
+			}
+			for _, d := range days {
+				if d.Day <= Day(a.Changed) {
+					continue
+				}
+				for _, v := range d.Entries {
+					if v.Point == a.Point && v.Scored > 0 {
+						actions[i].After = &Grade{Known: true, Score: v.Score}
+					}
+				}
+				if actions[i].After != nil {
+					break
+				}
+			}
+		}
+		return map[string]any{"Config": s.cfg, "Defaults": Defaults(), "Plan": DefaultPlan(), "Rows": rows, "Results": results, "Reports": days, "Actions": actions, "Synced": s.synced, "Local": s.Origin != "", "Running": maps.Clone(s.runs)}, nil
+	case "PUT " + Prefix + "config", "POST " + Prefix + "preview":
+		var c Config
+		if e := decode(&c); e != nil {
+			return nil, e
+		}
+		if r.Method == "PUT" {
+			if e := s.save(c); e != nil {
+				return nil, e
+			}
+			return s.cfg, nil
+		}
+		if e := c.Validate(); e != nil {
+			return nil, e
+		}
+		rows, e := all[Row](s.db, "row", -1)
+		if e != nil {
+			return nil, e
+		}
+		preview := []Row{}
+		for _, row := range rows {
+			if p, ok := c.Find(row.Key()); ok && (len(p.Accounts) == 0 || slices.Contains(p.Accounts, row.Account)) {
+				refresh(&row, p, c)
+				preview = append(preview, row)
+			}
+		}
+		return preview, nil
+	case "POST " + Prefix + "retest":
+		var p Point
+		if e := decode(&p); e != nil {
+			return nil, e
+		}
+		var v Row
+		if e := fetch(s.db, "row", p.IDKey(), &v); e != nil {
+			return nil, e
+		}
+		p0, _ := s.cfg.Find(p.Key())
+		if v.Account == 0 || v.Running || !p0.Enabled {
+			return nil, errors.New("账号不存在或正在检测")
+		}
+		v.Next = now
+		return true, put(s.db, "row", p.IDKey(), now, v)
+	case "POST " + Prefix + "advice":
+		var a Advice
+		if e := decode(&a); e != nil {
+			return nil, e
+		}
+		var d Report
+		if e := fetch(s.db, "daily", a.Day, &d); e != nil {
+			return nil, e
+		}
+		for _, item := range d.Advice {
+			if item.ID == a.ID && (a.Status == "accepted" || a.Status == "ignored" || a.Status == "pending") {
+				item.Status = a.Status
+				item.Changed = now
+				return true, put(s.db, "action", a.ID, now, item)
+			}
+		}
+	case "POST " + Prefix + "instant":
+		var in Input
+		if e := decode(&in); e != nil {
+			return nil, e
+		}
+		p := in.Job.Plan
+		if e := p.Validate(); e != nil {
+			return nil, e
+		}
+		scheme := s.cfg.Scheme(p.Scheme)
+		if scheme.Name == "" || checkURL(in.URL) != nil || strings.TrimSpace(in.Key) == "" || len(in.Prompt) > 32768 {
+			return nil, errors.New("请检查接口地址、密钥、题目及评分方案")
+		}
+		if p.Candy != "off" && (in.Prompt == "" || in.Answer == "") {
+			return nil, errors.New("请先在智商检测配置糖果题目及答案")
+		}
+		select {
+		case s.slots <- struct{}{}:
+		default:
+			return nil, errors.New("已有三项检测运行中")
+		}
+		id := uuid.NewString()
+		in.Job = Job{ID: id, Plan: p, Revision: s.cfg.Revision, Target: Target{Point: Point{Model: p.Model, Protocol: p.Protocol, Group: p.Group}, Name: in.Job.Name}}
+		s.runs[id] = true
+		go func() {
+			defer func() { <-s.slots }()
+			v := Probe(s.ctx, in)
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			delete(s.runs, id)
+			v.Grade = scheme.Grade(p, v.Data)
+			rows, _ := all[Row](s.db, "row", -1)
+			v.Similar = Matches(v, rows)
+			if err := put(s.db, "result", id, v.At, v); err != nil {
+				s.runs[id] = false
+			}
+		}()
+		return id, nil
+	}
+	return nil, errors.New("无效操作")
+}

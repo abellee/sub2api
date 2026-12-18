@@ -1038,6 +1038,10 @@ func (s *defaultOpenAIAccountScheduler) buildOpenAIAccountLoadPlan(
 			weights.Reset*resetFactor +
 			weights.QuotaHeadroom*quotaHeadroomFactor +
 			weights.UpstreamCost*(upstreamCostFactor-openAIUpstreamCostNeutralFactor)
+		// Keep capacity and priority. Quality replaces the two overlapping performance terms.
+		if rank, ok := s.service.qualityRank(ctx, req, item.account.ID); ok && rank.Boost > 0 {
+			item.score += weights.ErrorRate*(1-errorFactor) + weights.TTFT*(0.5-ttftFactor) + rank.Boost*(rank.Score/100-0.5)
+		}
 		if req.StickyWeighted {
 			if req.PreviousResponseCanMove && req.StickyPreviousAccountID > 0 && item.account.ID == req.StickyPreviousAccountID {
 				item.score += weights.Previous
@@ -2420,6 +2424,9 @@ func (s *OpenAIGatewayService) selectAccountWithSchedulerOnce(
 	ctx = s.withOpenAIQuotaAutoPauseContext(ctx)
 	ctx = s.withOpenAIGroupPrivacyRequirement(ctx, groupID)
 	ctx = s.withOpenAIVideoSchedulingChannelContext(ctx, groupID)
+	if requiredImageCapability == "" && !requireCompact {
+		excludedIDs = s.qualityExclusions(ctx, groupID, requestedModel, excludedIDs)
+	}
 	// 分组利润控制：唯一文本调度入口的防御性装门。handler 文本
 	// 入口已在请求开始经 WithOpenAIRequestPricingContext 装门并固定 pricingAt，
 	// 此处对同分组门直接复用（failover 重入阈值稳定），仅为不经 handler 装配的

@@ -583,6 +583,17 @@ func extractFinalAnswer(answer string) string {
 	return ""
 }
 
+// CandyVerdict separates formatting failures from a wrong answer.
+func CandyVerdict(answer, expected string) string {
+	if strings.TrimSpace(expected) == "" || extractFinalAnswer(answer) == "" {
+		return "unknown"
+	}
+	if gradeCandyAnswer(answer, strings.TrimSpace(expected)) {
+		return "pass"
+	}
+	return "wrong"
+}
+
 // gradeCandyAnswer compares the extracted final answer with the configured
 // expected answer (exact or numeric equality).
 func gradeCandyAnswer(answer, expected string) bool {

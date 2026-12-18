@@ -1,0 +1,15 @@
+# Merge into the gateway compose project on the same private network.
+services:
+  qualityd:
+    image: ghcr.io/abellee/sub2api-qualityd:${QUALITYD_VERSION:?set QUALITYD_VERSION}
+    restart: unless-stopped
+    environment:
+      QUALITYD_TOKEN: ${QUALITYD_TOKEN:?set a shared token of at least 32 characters}
+    volumes:
+      - quality-data:/app/data/quality
+  sub2api:
+    environment:
+      QUALITYD_URL: http://qualityd:18106
+      QUALITYD_TOKEN: ${QUALITYD_TOKEN:?set QUALITYD_TOKEN}
+volumes:
+  quality-data:
