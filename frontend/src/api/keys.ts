@@ -4,6 +4,7 @@
  */
 
 import { apiClient } from './client'
+import { backgroundRequest } from './networkWorker'
 import type { ApiKey, CreateApiKeyRequest, UpdateApiKeyRequest, PaginatedResponse } from '@/types'
 
 /**
@@ -41,7 +42,7 @@ export async function list(
  * @returns API key details
  */
 export async function getById(id: number): Promise<ApiKey> {
-  const { data } = await apiClient.get<ApiKey>(`/keys/${id}`)
+  const { data } = await apiClient.get<ApiKey>(`/keys/${id}`, backgroundRequest())
   return data
 }
 
@@ -96,7 +97,7 @@ export async function create(
     payload.rate_limit_7d = rateLimitData.rate_limit_7d
   }
 
-  const { data } = await apiClient.post<ApiKey>('/keys', payload)
+  const { data } = await apiClient.post<ApiKey>('/keys', payload, backgroundRequest())
   return data
 }
 
@@ -107,7 +108,7 @@ export async function create(
  * @returns Updated API key
  */
 export async function update(id: number, updates: UpdateApiKeyRequest): Promise<ApiKey> {
-  const { data } = await apiClient.put<ApiKey>(`/keys/${id}`, updates)
+  const { data } = await apiClient.put<ApiKey>(`/keys/${id}`, updates, backgroundRequest())
   return data
 }
 
@@ -143,7 +144,7 @@ export async function bulkUpdate(
  * @returns Success confirmation
  */
 export async function deleteKey(id: number): Promise<{ message: string }> {
-  const { data } = await apiClient.delete<{ message: string }>(`/keys/${id}`)
+  const { data } = await apiClient.delete<{ message: string }>(`/keys/${id}`, backgroundRequest())
   return data
 }
 

@@ -1,4 +1,5 @@
 import { apiClient } from './client'
+import { backgroundRequest } from './networkWorker'
 export type InflationAggregation = 'mean' | 'median'
 export interface InflationPlan {
   group_id: number
@@ -48,8 +49,8 @@ export const inflationMonitorAPI = {
   async statuses(signal?: AbortSignal) { return (await apiClient.get<InflationStatus[]>('/admin/inflation-monitor/status', { signal })).data },
   async plans() { return (await apiClient.get<InflationPlan[]>('/admin/inflation-monitor')).data.map(plan => ({ ...plan, no_inflation_threshold: plan.no_inflation_threshold ?? inflationNoneThreshold(plan.yellow_threshold) })) },
   async save(plans: InflationPlan[]) { await apiClient.put('/admin/inflation-monitor', plans) },
-  async summaries(signal?: AbortSignal) { return (await apiClient.get<InflationSummary[]>('/inflation-monitor', { signal })).data },
-  async history(keyId: number, signal?: AbortSignal) { return (await apiClient.get<InflationHistory>(`/keys/${keyId}/inflation-monitor`, { signal })).data },
+  async summaries(signal?: AbortSignal) { return (await apiClient.get<InflationSummary[]>('/inflation-monitor', backgroundRequest(signal))).data },
+  async history(keyId: number, signal?: AbortSignal) { return (await apiClient.get<InflationHistory>(`/keys/${keyId}/inflation-monitor`, backgroundRequest(signal))).data },
 }
 export function inflationAggregate(samples: InflationSample[], mode: InflationAggregation): number | null {
   const values = samples.filter(s => !s.error && s.rate !== null && Number.isFinite(s.rate)).map(s => s.rate!).sort((a, b) => a - b)

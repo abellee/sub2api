@@ -4,11 +4,12 @@
  */
 
 import { apiClient } from './client'
+import type { BackgroundRequest } from './networkWorker'
 import type { Group } from '@/types'
 import type { GroupUsageTierProgress } from '@/types/usageTiers'
 
-export async function getUsageTierProgress(): Promise<Record<number, GroupUsageTierProgress[]>> {
-  const { data } = await apiClient.get<Record<number, GroupUsageTierProgress[]>>('/groups/tier-progress')
+export async function getUsageTierProgress(request?: BackgroundRequest): Promise<Record<number, GroupUsageTierProgress[]>> {
+  const { data } = await apiClient.get<Record<number, GroupUsageTierProgress[]>>('/groups/tier-progress', request)
   return data || {}
 }
 
@@ -27,9 +28,12 @@ export interface GroupRecommendation {
  * - Subscription groups: user has active subscription
  * @returns List of available groups
  */
-export async function getAvailable(options?: { excludeExclusive?: boolean }): Promise<Group[]> {
-  const { data } = options?.excludeExclusive
-    ? await apiClient.get<Group[]>('/groups/available', { params: { exclude_exclusive: true } })
+export async function getAvailable(options?: { excludeExclusive?: boolean, request?: BackgroundRequest }): Promise<Group[]> {
+  const config = options?.excludeExclusive
+    ? { ...options.request, params: { exclude_exclusive: true } }
+    : options?.request
+  const { data } = config
+    ? await apiClient.get<Group[]>('/groups/available', config)
     : await apiClient.get<Group[]>('/groups/available')
   return data
 }
@@ -38,13 +42,13 @@ export async function getAvailable(options?: { excludeExclusive?: boolean }): Pr
  * Get current user's custom group rate multipliers
  * @returns Map of group_id to custom rate_multiplier
  */
-export async function getUserGroupRates(): Promise<Record<number, number>> {
-  const { data } = await apiClient.get<Record<number, number> | null>('/groups/rates')
+export async function getUserGroupRates(request?: BackgroundRequest): Promise<Record<number, number>> {
+  const { data } = await apiClient.get<Record<number, number> | null>('/groups/rates', request)
   return data || {}
 }
 
-export async function getRecommendations(): Promise<GroupRecommendation[]> {
-  const { data } = await apiClient.get<GroupRecommendation[]>('/groups/recommendations')
+export async function getRecommendations(request?: BackgroundRequest): Promise<GroupRecommendation[]> {
+  const { data } = await apiClient.get<GroupRecommendation[]>('/groups/recommendations', request)
   return data
 }
 
@@ -68,8 +72,8 @@ export interface GroupCategorySnapshot {
   group_tags?: Record<string, GroupTag[]>
 }
 
-export async function getCategories(): Promise<GroupCategorySnapshot> {
-  const { data } = await apiClient.get<GroupCategorySnapshot>('/groups/categories')
+export async function getCategories(request?: BackgroundRequest): Promise<GroupCategorySnapshot> {
+  const { data } = await apiClient.get<GroupCategorySnapshot>('/groups/categories', request)
   return {
     categories: data?.categories ?? [],
     assignments: data?.assignments ?? {},

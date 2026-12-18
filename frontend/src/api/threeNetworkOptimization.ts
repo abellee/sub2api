@@ -1,4 +1,5 @@
 import { apiClient } from './client'
+import { backgroundRequest } from './networkWorker'
 
 export interface ThreeNetworkEndpointStatus {
   mode: 'unknown' | 'optimized' | 'direct'
@@ -8,5 +9,5 @@ export interface ThreeNetworkEndpointStatus {
 }
 
 export async function fetchThreeNetworkEndpointStatus(): Promise<ThreeNetworkEndpointStatus> {
-  return (await apiClient.get<ThreeNetworkEndpointStatus>('/user/three-network-optimization')).data
+  return (await apiClient.get<ThreeNetworkEndpointStatus>('/user/three-network-optimization', backgroundRequest())).data
 }

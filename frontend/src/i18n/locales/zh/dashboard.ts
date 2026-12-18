@@ -109,6 +109,7 @@ export default {
     columnAlwaysVisible: '该列固定显示，不可隐藏',
     createKey: '创建密钥',
     editKey: '编辑密钥',
+    bulkActions: '批量操作',
     bulkEdit: {
       title: '批量编辑',
       selectedCount: '已选择 {count} 个密钥',

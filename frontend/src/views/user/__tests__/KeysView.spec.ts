@@ -186,13 +186,13 @@ const StudioLayoutStub = {
 
 const KeyCardGridStub = {
   name: 'KeyCardGrid',
-  props: { columns: Array, data: Array, selectedKeys: Array, loading: Boolean },
+  props: { columns: Array, data: Array, selectedKeys: Array, loading: Boolean, bulkMode: Boolean },
   emits: ['update:selectedKeys'],
   template: `
     <div>
       <div data-test="columns">{{ columns.map((col) => col.key).join(',') }}</div>
       <div data-test="columns-meta">{{ JSON.stringify(columns.map((col) => ({ key: col.key, sortable: !!col.sortable }))) }}</div>
-      <slot name="selection-actions" />
+      <slot v-if="bulkMode && selectedKeys.length" name="selection-actions" />
       <div v-for="row in data" :key="row.id">
         <div
           v-if="columns.some((col) => col.key === 'id')"
@@ -201,6 +201,8 @@ const KeyCardGridStub = {
           <slot name="cell-id" :value="row.id" :row="row" />
         </div>
         <div data-test="key-header">
+          <slot name="cell-status" :row="row" />
+          <slot name="cell-expires_at" :row="row" />
           <slot name="cell-name" :value="row.name" :row="row" />
           <slot name="card-tags" :row="row" />
         </div>
@@ -213,6 +215,7 @@ const KeyCardGridStub = {
         <div data-test="current-concurrency">
           <slot name="cell-current_concurrency" :value="row.current_concurrency" :row="row" />
         </div>
+        <slot name="cell-key" :row="row" />
         <div data-test="usage">
           <slot name="cell-usage" :row="row" />
         </div>
@@ -640,6 +643,7 @@ describe('user KeysView column settings', () => {
   it('opens bulk editing with only selected visible keys', async () => {
     const wrapper = await mountView()
     const table = wrapper.findComponent({ name: 'KeyCardGrid' })
+    await wrapper.get('.keys-bulk-toggle').trigger('click')
     table.vm.$emit('update:selectedKeys', [1, 99])
     await nextTick()
     await wrapper.get('[data-test="bulk-edit-keys"]').trigger('click')
@@ -652,6 +656,7 @@ describe('user KeysView column settings', () => {
   it('clears selection on filter changes', async () => {
     const wrapper = await mountView()
     const table = wrapper.findComponent({ name: 'KeyCardGrid' })
+    await wrapper.get('.keys-bulk-toggle').trigger('click')
     table.vm.$emit('update:selectedKeys', [1])
     await nextTick()
     wrapper.findComponent({ name: 'SearchInput' }).vm.$emit('search')
@@ -668,6 +673,7 @@ describe('user KeysView column settings', () => {
     })
     const wrapper = await mountView()
     const table = wrapper.findComponent({ name: 'KeyCardGrid' })
+    await wrapper.get('.keys-bulk-toggle').trigger('click')
     table.vm.$emit('update:selectedKeys', [1, 2])
     await nextTick()
     await wrapper.get('[data-test="bulk-edit-keys"]').trigger('click')
@@ -681,6 +687,7 @@ describe('user KeysView column settings', () => {
   it('drops keys that are no longer visible after a refresh', async () => {
     const wrapper = await mountView()
     const table = wrapper.findComponent({ name: 'KeyCardGrid' })
+    await wrapper.get('.keys-bulk-toggle').trigger('click')
     table.vm.$emit('update:selectedKeys', [1])
     await nextTick()
     listKeys.mockResolvedValue({ items: [], total: 0, pages: 0 })
@@ -763,7 +770,7 @@ describe('user KeysView column settings', () => {
     await wrapper.get('button[title="Column Settings"]').trigger('click')
     await nextTick()
 
-    const columnMenuText = wrapper.text()
+    const columnMenuText = wrapper.get('.studio-column-menu').text()
     expect(columnMenuText).toContain('API Key')
     expect(columnMenuText).toContain('ID')
     expect(columnMenuText).toContain('Current Concurrency')
@@ -771,6 +778,77 @@ describe('user KeysView column settings', () => {
     expect(columnMenuText).toContain('Last Used IP')
     expect(columnMenuText).not.toContain('Name')
     expect(columnMenuText).not.toContain('Actions')
+  })
+
+  it('starts secondary loads once, after the cards render, and aborts on unmount', async () => {
+    let complete!: (value: unknown) => void
+    listKeys.mockReturnValueOnce(new Promise(resolve => { complete = resolve }))
+    vi.mocked(inflationMonitorAPI.summaries).mockClear()
+    const wrapper = await mountView()
+    const loads = [getPublicSettings, getAvailableGroups, getGroupRecommendations, getUserGroupRates,
+      getGroupCategories, getUsageTierProgress, inflationMonitorAPI.summaries]
+    for (const load of [...loads, getDashboardApiKeysUsage]) expect(load).not.toHaveBeenCalled()
+    const seen: string[] = []
+    getPublicSettings.mockImplementationOnce(async () => {
+      seen.push(wrapper.get('.key-card-title').text())
+      return {}
+    })
+    complete({ items: [createApiKey()], total: 1, pages: 1 })
+    await flushPromises()
+    expect(seen).toEqual(['test-key'])
+    expect(getDashboardApiKeysUsage).toHaveBeenCalledOnce()
+    await wrapper.get('button[title="Refresh"]').trigger('click')
+    await flushPromises()
+    for (const load of loads) expect(load).toHaveBeenCalledOnce()
+    expect(getDashboardApiKeysUsage).toHaveBeenCalledTimes(2)
+    const request = getPublicSettings.mock.calls[0][0]
+    expect(request.adapter).toBeTypeOf('function')
+    wrapper.unmount()
+    expect(request.signal.aborted).toBe(true)
+  })
+
+  it('shows select-all beside bulk mode and clears selection when leaving', async () => {
+    listKeys.mockResolvedValue({ items: [createApiKey(), { ...createApiKey(), id: 2 }], total: 2, pages: 1 })
+    const wrapper = await mountView()
+    const table = wrapper.getComponent({ name: 'KeyCardGrid' })
+    const toggle = wrapper.get('.keys-bulk-toggle')
+    expect(toggle.attributes('aria-pressed')).toBe('false')
+    expect(wrapper.find('.keys-select-all').exists()).toBe(false)
+    await toggle.trigger('click')
+    expect(toggle.attributes('aria-pressed')).toBe('true')
+    const all = wrapper.get('.keys-summary-actions .keys-select-all input')
+    table.vm.$emit('update:selectedKeys', [1])
+    await nextTick()
+    expect((all.element as HTMLInputElement).indeterminate).toBe(true)
+    await all.setValue(true)
+    expect(table.props('selectedKeys')).toEqual([1, 2])
+    await all.setValue(false)
+    expect(table.props('selectedKeys')).toEqual([])
+    await all.setValue(true)
+    await toggle.trigger('click')
+    expect(table.props('selectedKeys')).toEqual([])
+    expect(wrapper.find('.keys-select-all').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('copies the original from the masked text and only shows expiry for dated keys', async () => {
+    const key = 'sk-demo-private-value-4321'
+    listKeys.mockResolvedValue({ items: [
+      { ...createApiKey(), key, name: '' },
+      { ...createApiKey(), id: 2, expires_at: '2026-01-01T00:00:00Z', status: 'expired' }
+    ], total: 2, pages: 1 })
+    copyToClipboard.mockResolvedValue(true)
+    const wrapper = await mountView()
+    expect(wrapper.html()).not.toContain(key)
+    expect(wrapper.get('.key-copy code').text()).toBe('sk-dem...4321')
+    await wrapper.get('.key-copy code').trigger('click')
+    expect(copyToClipboard).toHaveBeenCalledWith(key, 'keys.copied')
+    expect(wrapper.find('.key-copied').exists()).toBe(true)
+    expect(wrapper.findAll('.key-expiry')).toHaveLength(1)
+    expect(wrapper.get('.key-expiry').attributes('title')).toContain('Expires')
+    expect(wrapper.get('.key-status[data-status="expired"]').attributes('title')).toBe('Expired')
+    expect(wrapper.get('.key-concurrency').attributes('title')).toBe('Current Concurrency')
+    wrapper.unmount()
   })
 
   it('renders the current concurrency value', async () => {
@@ -837,7 +915,10 @@ describe('user KeysView column settings', () => {
     expect(header.find('[data-tour="keys-create-btn"]').exists()).toBe(false)
     const actions = row.get('.keys-summary-actions')
     expect(actions.element.children[0]).toBe(row.get('[data-test="keys-total"]').element)
-    expect(actions.element.children[1]).toBe(row.get('[data-tour="keys-create-btn"]').element)
+    const group = actions.get('.keys-action-group')
+    expect(group.element.children[0]).toBe(row.get('[data-tour="keys-create-btn"]').element)
+    expect(group.element.children[1]).toBe(group.get('.keys-action-divider').element)
+    expect(group.element.children[2]).toBe(group.get('.keys-bulk-toggle').element)
   })
 
   describe('infinite scrolling', () => {
@@ -847,6 +928,7 @@ describe('user KeysView column settings', () => {
       listKeys.mockReturnValueOnce(new Promise(resolve => { resolvePage = resolve }))
       const wrapper = await mountView()
       const cards = wrapper.findComponent({ name: 'KeyCardGrid' })
+      await wrapper.get('.keys-bulk-toggle').trigger('click')
       cards.vm.$emit('update:selectedKeys', [1])
       await reachEnd()
       await reachEnd()

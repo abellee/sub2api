@@ -127,12 +127,32 @@
           :api-base-url="publicSettings?.api_base_url || ''"
           :custom-endpoints="publicSettings?.custom_endpoints || []"
         />
-        <div class="keys-summary-actions">
+        <div class="keys-summary-actions" :class="{ 'is-bulk': bulkMode }">
           <span class="keys-total" data-test="keys-total" role="status">{{ t('keys.totalKeys', { count: pagination.total }) }}</span>
-          <button @click="openCreateModal" class="btn btn-primary btn-sm whitespace-nowrap" data-tour="keys-create-btn">
-            <Icon name="plus" size="sm" />
-            {{ t('keys.createKey') }}
-          </button>
+          <div class="keys-action-group">
+            <button @click="openCreateModal" class="btn btn-primary btn-sm whitespace-nowrap" data-tour="keys-create-btn">
+              <Icon name="plus" size="sm" />
+              {{ t('keys.createKey') }}
+            </button>
+            <span class="keys-action-divider" aria-hidden="true" />
+            <button
+              type="button"
+              class="btn btn-secondary btn-sm keys-bulk-toggle"
+              :aria-pressed="bulkMode"
+              @click="toggleBulkMode"
+            >{{ t('keys.bulkActions') }}</button>
+            <label v-if="bulkMode" class="keys-select-all">
+              <input
+                type="checkbox"
+                class="key-checkbox"
+                :checked="allSelected"
+                :indeterminate="selectedIds.length > 0 && !allSelected"
+                :disabled="!apiKeys.length"
+                @change="selectedIds = allSelected ? [] : apiKeys.map(key => key.id)"
+              />
+              {{ t('common.selectAll') }}
+            </label>
+          </div>
         </div>
       </div>
 
@@ -141,11 +161,12 @@
           :columns="columns"
           :data="apiKeys"
           :loading="loading"
+          :bulk-mode="bulkMode"
           :selected-keys="selectedIds"
           @update:selected-keys="handleSelectionChange"
         >
           <template #selection-actions>
-            <div v-if="selectedIds.length" class="studio-filters keys-bulk-actions">
+            <div class="studio-filters keys-bulk-actions">
               <span>{{ t('keys.bulkEdit.selectedCount', { count: selectedIds.length }) }}</span>
               <button class="studio-action" :disabled="loading" data-test="bulk-edit-keys" @click="showBulkEditModal = true">
                 {{ t('keys.bulkEdit.title') }}
@@ -160,29 +181,17 @@
           </template>
 
           <template #cell-key="{ row }">
-            <div class="flex items-center gap-2">
-              <code class="code text-xs">
-                {{ maskApiKey(row.key) }}
-              </code>
-              <button
-                @click="copyToClipboard(row.key, row.id)"
-                class="rounded-lg p-1 transition-colors hover:bg-gray-100 dark:hover:bg-dark-700"
-                :class="
-                  copiedKeyId === row.id
-                    ? 'text-green-500'
-                    : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300'
-                "
-                :title="copiedKeyId === row.id ? t('keys.copied') : t('keys.copyToClipboard')"
-              >
-                <Icon
-                  v-if="copiedKeyId === row.id"
-                  name="check"
-                  size="sm"
-                  :stroke-width="2"
-                />
-                <Icon v-else name="clipboard" size="sm" />
-              </button>
-            </div>
+            <button
+              type="button"
+              class="key-copy"
+              :class="{ 'key-copied': copiedKeyId === row.id }"
+              :title="copiedKeyId === row.id ? t('keys.copied') : t('keys.copyToClipboard')"
+              :aria-label="copiedKeyId === row.id ? t('keys.copied') : t('keys.copyToClipboard')"
+              @click="copyToClipboard(row.key, row.id)"
+            >
+              <code class="code">{{ maskApiKey(row.key) }}</code>
+              <Icon :name="copiedKeyId === row.id ? 'check' : 'clipboard'" size="sm" />
+            </button>
           </template>
 
           <template #cell-name="{ row }">
@@ -193,7 +202,7 @@
                 size="md"
                 class="key-card-model-icon"
               />
-              <span class="font-medium text-gray-900 dark:text-white">{{ row.name }}</span>
+              <KeyCardTitle :name="row.name" class="font-medium text-gray-900 dark:text-white" />
               <Icon
                 v-if="row.ip_whitelist?.length > 0 || row.ip_blacklist?.length > 0"
                 name="shield"
@@ -274,6 +283,9 @@
 
           <template #cell-current_concurrency="{ row }">
             <span
+              class="key-concurrency shrink-0"
+              :title="t('keys.currentConcurrency')"
+              :aria-label="t('keys.currentConcurrency') + ' ' + (row.current_concurrency ?? 0)"
               :class="[
                 'inline-flex min-w-8 items-center justify-center rounded px-2 py-1 text-sm font-semibold tabular-nums',
                 (row.current_concurrency ?? 0) > 0
@@ -439,25 +451,26 @@
           </template>
 
           <template #cell-expires_at="{ row }">
-            <span v-if="row.expires_at" :class="[
-              'text-sm',
-              new Date(row.expires_at) < new Date() ? 'text-red-500 dark:text-red-400' : 'text-gray-500 dark:text-dark-400'
-            ]">
-              {{ formatDateTime(row.expires_at) }}
+            <span
+              v-if="row.expires_at"
+              class="key-expiry shrink-0"
+              :class="new Date(row.expires_at) < now ? 'text-red-500 dark:text-red-400' : 'text-gray-500 dark:text-dark-400'"
+              :title="t('keys.expiresAt') + ' ' + formatDateTime(row.expires_at)"
+              role="img"
+              :aria-label="t('keys.expiresAt') + ' ' + formatDateTime(row.expires_at)"
+            >
+              <Icon name="clock" size="sm" />
             </span>
-            <span v-else class="text-sm text-gray-400 dark:text-dark-500">{{ t('keys.noExpiration') }}</span>
           </template>
 
           <template #cell-status="{ row }">
-            <span :class="[
-              'badge',
-              row.status === 'active' ? 'badge-success' :
-              row.status === 'quota_exhausted' ? 'badge-warning' :
-              row.status === 'expired' ? 'badge-danger' :
-              'badge-gray'
-            ]">
-              {{ t('keys.status.' + row.status) }}
-            </span>
+            <span
+              class="key-status"
+              :data-status="row.status"
+              role="img"
+              :title="t('keys.status.' + row.status)"
+              :aria-label="t('keys.status.' + row.status)"
+            />
           </template>
 
           <template #cell-last_used_at="{ row }">
@@ -490,7 +503,7 @@
               </button>
               <!-- Import to CC Switch Button -->
               <button
-                v-if="!publicSettings?.hide_ccs_import_button"
+                v-if="!endpointsLoading && !publicSettings?.hide_ccs_import_button"
                 @click="importToCcswitch(row)"
                 class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-900/20 dark:hover:text-blue-400"
               >
@@ -1396,10 +1409,12 @@
 
 const { t } = useI18n()
 import { keysAPI, authAPI, usageAPI, userGroupsAPI } from '@/api'
+import { backgroundRequest } from '@/api/networkWorker'
 import type { GroupCategory, GroupRecommendation, GroupTag } from '@/api/groups'
 import StudioLayout from '@/components/user/dashboard/studio/DashboardStudioLayout.vue'
 import BulkEditKeysModal from '@/components/keys/BulkEditKeysModal.vue'
 import Skeleton from '@/components/common/Skeleton.vue'
+import KeyCardTitle from '@/components/keys/KeyCardTitle.vue'
 import KeyCardGrid from '@/components/keys/KeyCardGrid.vue'
 import KeyCardOverlay from '@/components/keys/KeyCardOverlay.vue'
 import KeyInflationStatusButton from '@/components/keys/KeyInflationStatusButton.vue'
@@ -1572,19 +1587,23 @@ const columns = computed<Column[]>(() =>
 )
 
 const apiKeys = ref<ApiKey[]>([])
+const groups = ref<Group[]>([])
+const userGroupRates = ref<Record<number, number>>({})
+const backgroundStarted = ref(false)
 const channelStatusEnabled = computed(() =>
-  isChannelMonitorV2Mode() && isChannelMonitorVisibleToUser() && apiKeys.value.some(key => key.group_id != null)
+  backgroundStarted.value && isChannelMonitorV2Mode() && isChannelMonitorVisibleToUser() && apiKeys.value.some(key => key.group_id != null)
 )
 const channelStatusRange = ref<MonitorRange>('90m')
 const channelStatusKeyId = ref<number | null>(null)
 const inflationKeyId = ref<number | null>(null)
 const inflationSummaries = ref<InflationSummary[]>([])
 const inflationByGroup = computed(() => new Map(inflationSummaries.value.map(item => [item.group_id as number | null, item])))
-const inflationController = new AbortController()
+const pageController = new AbortController()
+const pageRequest = backgroundRequest(pageController.signal)
 async function loadInflationSummaries() {
   try {
-    const items = await inflationMonitorAPI.summaries(inflationController.signal)
-    if (!inflationController.signal.aborted) inflationSummaries.value = items
+    const items = await inflationMonitorAPI.summaries(pageController.signal)
+    if (!pageController.signal.aborted) inflationSummaries.value = items
   } catch { /* keep the last summary if monitoring is temporarily unavailable */ }
 }
 const {
@@ -1592,9 +1611,20 @@ const {
   coverage: channelCoverage,
   healthThresholds: channelHealthThresholds,
   showThroughput: channelShowThroughput,
-} = useStudioGroupCards({ range: channelStatusRange, enabled: channelStatusEnabled, reportError: false })
+} = useStudioGroupCards({
+  range: channelStatusRange,
+  enabled: channelStatusEnabled,
+  groupData: { groups, rates: userGroupRates },
+  reportError: false,
+})
 const channelCardsByGroup = computed(() => new Map(channelCards.value.map(card => [card.groupId, card])))
+const bulkMode = ref(false)
 const selectedIds = ref<number[]>([])
+const allSelected = computed(() => apiKeys.value.length > 0 && selectedIds.value.length === apiKeys.value.length)
+function toggleBulkMode() {
+  bulkMode.value = !bulkMode.value
+  if (!bulkMode.value) selectedIds.value = []
+}
 const showBulkEditModal = ref(false)
 const selectedApiKeys = computed(() => apiKeys.value.filter((key) => selectedIds.value.includes(key.id)))
 
@@ -1609,7 +1639,6 @@ const handleBulkUpdated = (succeededIds: number[]) => {
   loadApiKeys()
 }
 
-const groups = ref<Group[]>([])
 const loading = ref(false)
 const loadingMore = ref(false)
 const recommendationsLoading = ref(true)
@@ -1625,7 +1654,6 @@ let resetTimer: ReturnType<typeof setInterval> | null = null
 const usageStats = ref<Record<string, BatchApiKeyUsageStats>>({})
 const pendingUsageRequests = ref(0)
 const usageLoading = computed(() => pendingUsageRequests.value > 0)
-const userGroupRates = ref<Record<number, number>>({})
 const usageTierProgress = ref<Record<number, UsageTierProgress[]>>({})
 const groupRecommendations = ref<GroupRecommendation[]>([])
 const groupCategories = ref<GroupCategory[]>([])
@@ -2053,6 +2081,7 @@ const loadKeyPage = async (append: boolean) => {
   abortController = controller
   const { signal } = controller
   loadMoreError.value = false
+  let pageIds: number[] = []
   const page = append ? pagination.value.page + 1 : 1
   loading.value = !append
   loadingMore.value = append
@@ -2089,10 +2118,7 @@ const loadKeyPage = async (append: boolean) => {
     pagination.value.total = response.total
     pagination.value.pages = response.items.length ? response.pages : page
 
-    // 用量统计要聚合 30 天的 usage_logs，可能比列表慢很多：不阻塞表格渲染，单独加载
-    if (response.items.length > 0) {
-      void loadUsageStats(response.items.map((k) => k.id), usageController.signal)
-    }
+    pageIds = response.items.map(key => key.id)
   } catch (error) {
     if (isAbortError(error)) {
       return
@@ -2105,6 +2131,12 @@ const loadKeyPage = async (append: boolean) => {
       loadingMore.value = false
     }
   }
+
+  // Commit the cards before starting auxiliary requests, even on a slow connection.
+  await nextTick()
+  if (signal.aborted) return
+  if (!backgroundStarted.value) startBackgroundLoads()
+  if (pageIds.length) void loadUsageStats(pageIds, usageController.signal)
 }
 
 watch([loadMoreSentinel, loading, loadingMore, hasMore, loadMoreError], () => {
@@ -2269,8 +2301,9 @@ const loadUsageStats = async (keyIds: number[], signal: AbortSignal) => {
 
 const loadGroups = async () => {
   try {
-    groups.value = await userGroupsAPI.getAvailable()
+    groups.value = await userGroupsAPI.getAvailable({ request: pageRequest })
   } catch (error) {
+    if (isAbortError(error)) return
     console.error('Failed to load groups:', error)
     if (import.meta.env.DEV && import.meta.env.VITE_ENABLE_ADMIN_MOCK === 'true') {
       groups.value = devGroupFixtures
@@ -2280,12 +2313,13 @@ const loadGroups = async () => {
 
 const loadGroupCategories = async () => {
   try {
-    const snap = await userGroupsAPI.getCategories()
+    const snap = await userGroupsAPI.getCategories(pageRequest)
     groupCategories.value = snap.categories
     groupCategoryAssignments.value = snap.assignments
     groupCaps.value = snap.group_caps ?? {}
     groupTags.value = snap.group_tags ?? {}
   } catch (error) {
+    if (isAbortError(error)) return
     console.error('Failed to load group categories:', error)
     groupCategories.value = []
     groupCategoryAssignments.value = {}
@@ -2296,7 +2330,7 @@ const loadGroupCategories = async () => {
 
 const loadGroupRecommendations = async () => {
   try {
-    const recommendations = await userGroupsAPI.getRecommendations()
+    const recommendations = await userGroupsAPI.getRecommendations(pageRequest)
     if (recommendations.length > 0) {
       groupRecommendations.value = recommendations
     } else if (import.meta.env.DEV && import.meta.env.VITE_ENABLE_ADMIN_MOCK === 'true') {
@@ -2305,6 +2339,7 @@ const loadGroupRecommendations = async () => {
       groupRecommendations.value = []
     }
   } catch (error) {
+    if (isAbortError(error)) return
     console.error('Failed to load group recommendations:', error)
     groupRecommendations.value = import.meta.env.DEV && import.meta.env.VITE_ENABLE_ADMIN_MOCK === 'true'
       ? devGroupRecommendationFixtures
@@ -2314,24 +2349,27 @@ const loadGroupRecommendations = async () => {
 
 const loadUserGroupRates = async () => {
   try {
-    userGroupRates.value = await userGroupsAPI.getUserGroupRates()
+    userGroupRates.value = await userGroupsAPI.getUserGroupRates(pageRequest)
   } catch (error) {
+    if (isAbortError(error)) return
     console.error('Failed to load user group rates:', error)
   }
 }
 
 const loadUsageTierProgress = async () => {
   try {
-    usageTierProgress.value = await userGroupsAPI.getUsageTierProgress()
+    usageTierProgress.value = await userGroupsAPI.getUsageTierProgress(pageRequest)
   } catch (error) {
+    if (isAbortError(error)) return
     console.error('Failed to load usage tiers:', error)
   }
 }
 
 const loadPublicSettings = async () => {
   try {
-    publicSettings.value = await authAPI.getPublicSettings()
+    publicSettings.value = await authAPI.getPublicSettings(pageRequest)
   } catch (error) {
+    if (isAbortError(error)) return
     console.error('Failed to load public settings:', error)
   } finally {
     endpointsLoading.value = false
@@ -2731,6 +2769,23 @@ function formatResetTime(resetAt: string | null): string {
   return `${mins}m`
 }
 
+function startBackgroundLoads() {
+  backgroundStarted.value = true
+  void Promise.all([loadGroups(), loadGroupRecommendations(), loadUserGroupRates()]).finally(() => {
+    recommendationsLoading.value = false
+  })
+  void loadGroupCategories()
+  void loadUsageTierProgress()
+  void loadPublicSettings()
+  void loadInflationSummaries()
+  resetTimer = setInterval(() => {
+    now.value = new Date()
+    void loadInflationSummaries()
+    void loadUsageTierProgress()
+    void loadUserGroupRates()
+  }, 60000)
+}
+
 onMounted(() => {
   if (typeof IntersectionObserver !== 'undefined') {
     loadMoreObserver = new IntersectionObserver(entries => {
@@ -2739,19 +2794,11 @@ onMounted(() => {
   }
   loadSavedColumns()
   loadApiKeys()
-  void Promise.all([loadGroups(), loadGroupRecommendations(), loadUserGroupRates()]).finally(() => {
-    recommendationsLoading.value = false
-  })
-  loadGroupCategories()
-  void loadUsageTierProgress()
-  loadPublicSettings()
-  void loadInflationSummaries()
   document.addEventListener('click', closeGroupSelector)
-  resetTimer = setInterval(() => { now.value = new Date(); void loadInflationSummaries(); void loadUsageTierProgress(); void loadUserGroupRates() }, 60000)
 })
 
 onUnmounted(() => {
-  inflationController.abort()
+  pageController.abort()
   abortController?.abort()
   usageController.abort()
   loadMoreObserver?.disconnect()
@@ -2780,8 +2827,25 @@ onUnmounted(() => {
 .keys-header-search{width:190px}.keys-header-search :deep(.input){padding-left:36px}.keys-header-select{width:126px}
 .keys-header-controls :deep(.input::placeholder){color:var(--studio-muted)}
 .keys-page{display:flex;flex-direction:column;gap:24px;min-width:0}
-.keys-summary-actions{display:flex;align-items:center;flex-shrink:0;gap:12px;margin-left:auto}.keys-bulk-actions{flex-shrink:0;gap:8px;font-size:12px}.keys-bulk-actions .studio-action:disabled{opacity:.4;cursor:default}
-.keys-endpoint-row{display:flex;align-items:center;justify-content:space-between;gap:16px;min-width:0}
+.keys-summary-actions { display:flex; align-items:center; flex-wrap:wrap; justify-content:flex-end; gap:10px; margin-left:auto; }
+.keys-action-group { display:flex; align-items:center; gap:inherit; }
+.keys-action-divider { height:16px; width:1px; background:color-mix(in srgb,var(--studio-muted) 38%,transparent); }
+.keys-bulk-toggle { white-space:nowrap; }
+.keys-bulk-toggle[aria-pressed="true"] {
+  color:var(--tf-console-active-ink);
+  background:color-mix(in srgb,var(--tf-console-active-ink) 10%,var(--keys-card-surface));
+  box-shadow:inset 0 0 0 1px var(--tf-console-active-ink);
+}
+.keys-select-all { display:flex; align-items:center; gap:6px; cursor:pointer; font-size:13px; white-space:nowrap; color:var(--studio-ink); }
+.keys-bulk-actions { flex-wrap:wrap; gap:8px; font-size:12px; }
+.keys-bulk-actions .studio-action:disabled { opacity:.4; cursor:default; }
+.keys-page :deep(.key-checkbox){appearance:none;width:16px;height:16px;flex-shrink:0;margin:0;border:1px solid color-mix(in srgb,var(--studio-muted) 45%,transparent);border-radius:5px;background:transparent;cursor:pointer;transition:background-color .15s,border-color .15s}
+.keys-page :deep(.key-checkbox):hover{border-color:var(--tf-console-active-ink)}
+.keys-page :deep(.key-checkbox):checked,.keys-page :deep(.key-checkbox):indeterminate{border-color:var(--tf-console-active-ink);background-color:var(--tf-console-active-ink);background-position:center;background-repeat:no-repeat;background-size:12px}
+.keys-page :deep(.key-checkbox):checked{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3 8 3 3 7-7'/%3E%3C/svg%3E")}
+.keys-page :deep(.key-checkbox):indeterminate{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' stroke='white' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M4 8h8'/%3E%3C/svg%3E")}
+.keys-page :deep(.key-checkbox):focus-visible{outline:2px solid var(--tf-console-active-ink);outline-offset:3px}
+.keys-endpoint-row { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:16px; min-width:0; }
 .keys-endpoint-skeleton {
   display: flex;
   align-items: center;
@@ -2802,7 +2866,12 @@ onUnmounted(() => {
   .keys-header-select { flex: 1; min-width: 0; width: auto; }
   .keys-header-select :deep(.select-trigger) { padding-inline: 5px; }
   .keys-page { gap: 18px; }
-  .keys-summary-actions { width: auto; justify-content: flex-end; }
+  .keys-summary-actions { gap: 8px; width: 100%; }
+  .keys-summary-actions .btn { padding-inline: 9px; }
+  .keys-total { margin-right: auto; }
+  .keys-summary-actions.is-bulk { gap: 6px; }
+  .keys-summary-actions.is-bulk .btn { font-size: 12px; padding-inline: 7px; }
+  .keys-select-all { font-size: 12px; }
   .keys-bulk-actions { width: auto; justify-content: flex-start; }
   .keys-endpoint-row { align-items: flex-start; flex-wrap: wrap; }
   .keys-endpoints, .keys-endpoint-skeleton { width: 100%; }
@@ -2811,6 +2880,14 @@ onUnmounted(() => {
   .keys-endpoints :deep(.endpoint-divider) { display: none; }
   .keys-endpoints :deep(.endpoint-name) { max-width: 100%; overflow-wrap: anywhere; }
   .keys-endpoints :deep(.pointer-events-none) { max-width: 100%; }
+}
+
+@media (max-width: 380px) {
+  .keys-action-group { font-family: system-ui, sans-serif; }
+  .keys-summary-actions.is-bulk .keys-action-group { gap: 5px; }
+  .keys-summary-actions.is-bulk .btn { padding-inline: 5px; }
+  .keys-summary-actions.is-bulk .btn :deep(svg) { display:none; }
+  .key-actions > button { padding-inline: 3px; }
 }
 
 .group-picker-trigger {
@@ -2833,7 +2910,22 @@ onUnmounted(() => {
 .key-group-trigger:hover{background:var(--tf-console-hover)}
 .key-group-trigger:focus-visible{outline:2px solid var(--tf-console-active-ink);outline-offset:3px}
 .key-card-name{display:flex;align-items:center;gap:8px;min-width:0}
-.key-card-name>span{min-width:0}
+.key-card-name > :deep(svg) { flex-shrink: 0; }
+.key-status { flex: none; width: 4px; height: 20px; border-radius: 4px; background: #9ca3af; }
+.key-status[data-status="active"] { background: #10b981; }
+.key-status[data-status="quota_exhausted"] { background: #f59e0b; }
+.key-status[data-status="expired"] { background: #ef4444; }
+.key-status, .key-expiry, .key-concurrency { cursor: help; }
+.key-expiry { display: inline-flex; }
+.key-copy { display:flex; align-items:center; width:min(100%, 196px); gap:8px; color:var(--studio-muted); }
+.key-copy .code { flex:1; padding:4px 8px; text-align:center; white-space:nowrap; font-size:13px; letter-spacing:.04em; }
+.key-copy:hover, .key-copy:hover .code { color:var(--tf-console-active-ink); }
+.key-copy:hover .code { background:var(--tf-console-hover); }
+.key-copy.key-copied { color:#10b981; }
+@media(max-width:380px) {
+  .key-copy { gap:5px; }
+  .key-copy .code { padding-inline:3px; letter-spacing:normal; font-size:12px; }
+}
 .key-group-badge{display:grid;grid-template-columns:14px minmax(0,1fr) auto;align-items:center;flex:1;min-width:0;max-width:100%;column-gap:6px;row-gap:2px;padding:0;background:transparent}
 .key-group-badge :deep(>svg){grid-column:1;grid-row:1}
 .key-group-badge :deep(.group-badge-name){grid-column:2;grid-row:1;min-width:0}

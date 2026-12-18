@@ -1,4 +1,5 @@
 import { apiClient } from './client'
+import { backgroundRequest } from './networkWorker'
 
 export type MonitorRange = '90m' | '24h' | '7d' | '30d'
 export type HealthState = 'unknown' | 'healthy' | 'warning' | 'critical'
@@ -260,7 +261,7 @@ export function repeatedArrayParamsSerializer(values: Record<string, unknown>): 
 const requestConfig = (filter: MonitorFilter, signal?: AbortSignal, extraParams: Record<string, unknown> = {}) => ({
   params: { ...params(filter), ...extraParams },
   paramsSerializer: { serialize: repeatedArrayParamsSerializer },
-  signal,
+  ...backgroundRequest(signal),
 })
 
 function base(admin: boolean) { return admin ? '/admin/channel-monitor-v2' : '/channel-monitor-v2' }

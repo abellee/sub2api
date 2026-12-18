@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
+import { backgroundRequest } from '../networkWorker'
 import { bulkUpdate } from '../keys'
 
 const { put } = vi.hoisted(() => ({ put: vi.fn() }))
@@ -19,9 +20,7 @@ describe('API key bulk updates', () => {
     const updates = { group_id: 12, quota: 0, expires_at: '', ip_whitelist: [] }
     const result = await bulkUpdate([1, 2, 1, 3], updates)
 
-    expect(put.mock.calls).toEqual([
-      ['/keys/1', updates], ['/keys/2', updates], ['/keys/3', updates]
-    ])
+    expect(put.mock.calls).toEqual([1, 2, 3].map(id => [`/keys/${id}`, updates, backgroundRequest()]))
     expect(result).toEqual({ succeededIds: [1, 3], failures: [{ id: 2, error: failure }] })
   })
 

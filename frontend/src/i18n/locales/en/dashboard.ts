@@ -109,6 +109,7 @@ export default {
     columnAlwaysVisible: 'This column is always visible',
     createKey: 'Create API Key',
     editKey: 'Edit API Key',
+    bulkActions: 'Bulk actions',
     bulkEdit: {
       title: 'Bulk Edit',
       selectedCount: '{count} keys selected',

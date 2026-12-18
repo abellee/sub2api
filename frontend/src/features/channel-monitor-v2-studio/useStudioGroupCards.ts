@@ -1,4 +1,5 @@
 import { computed, onBeforeUnmount, ref, watch, type ComputedRef, type Ref } from 'vue'
+import type { Group } from '@/types'
 import { useI18n } from 'vue-i18n'
 import * as api from '@/api/channelMonitorV2'
 import { groupsAPI } from '@/api/admin/groups'
@@ -74,6 +75,7 @@ export function useStudioGroupCards(options: {
   reportError?: boolean
   autoRefresh?: boolean
   candles?: boolean
+  groupData?: { groups: Ref<Group[]>, rates: Ref<Record<number, number>> }
 }) {
   const { range, reportError = true, autoRefresh = true } = options
   const enabled = options.enabled ?? computed(() => true)
@@ -162,6 +164,14 @@ export function useStudioGroupCards(options: {
     })
   })
 
+  if (options.groupData) {
+    watch([options.groupData.groups, options.groupData.rates], ([groups, rates]) => {
+      groupCatalog.value = asStudioGroupCatalog(groups)
+      groupRates.value = collectStudioGroupRates(groupCatalog.value, rates)
+      groupCatalogLoaded.value = groups.length > 0
+    }, { immediate: true })
+  }
+
   async function loadGroupRates(signal?: AbortSignal) {
     try {
       const [groups, custom, adminGroups] = await Promise.all([
@@ -182,7 +192,7 @@ export function useStudioGroupCards(options: {
   async function loadMetrics(signal?: AbortSignal, id = sequence) {
     const snapshotPromise = api.getSnapshot(emptyFilter.value, isAdmin.value, signal)
     const matrixPromise = api.getMatrix(emptyFilter.value, 'platform_group', isAdmin.value, signal, options.candles)
-    const ratesPromise = loadGroupRates(signal)
+    const ratesPromise = options.groupData ? undefined : loadGroupRates(signal)
     const [nextSnapshot, nextMatrix] = await Promise.all([snapshotPromise, matrixPromise])
     await ratesPromise
     if (id !== sequence) return

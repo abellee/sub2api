@@ -4,6 +4,7 @@
  */
 
 import { apiClient } from './client'
+import { backgroundRequest } from './networkWorker'
 import type {
   UsageLog,
   UsageQueryParams,
@@ -349,9 +350,7 @@ export async function getDashboardApiKeysUsage(
     {
       api_key_ids: apiKeyIds
     },
-    {
-      signal: options?.signal
-    }
+    backgroundRequest(options?.signal)
   )
   return data
 }

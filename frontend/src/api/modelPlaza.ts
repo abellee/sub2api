@@ -1,4 +1,5 @@
 import { apiClient } from './client'
+import { backgroundRequest } from './networkWorker'
 import type { UserPricingInterval, UserSupportedModelPricing } from './channels'
 
 /** 官方参考价（USD per token，与计费目录同源；字段缺失 = 目录未覆盖）。 */
@@ -74,9 +75,7 @@ export interface ModelPlazaResponse {
 export async function getModelPlaza(options?: { signal?: AbortSignal }): Promise<ModelPlazaResponse> {
   const useLiveBackend = Boolean(import.meta.env.VITE_DEV_PROXY_TARGET)
   try {
-    const { data } = await apiClient.get<ModelPlazaResponse>('/model-plaza/public', {
-      signal: options?.signal
-    })
+    const { data } = await apiClient.get<ModelPlazaResponse>('/model-plaza/public', backgroundRequest(options?.signal))
     if (useLiveBackend || !import.meta.env.DEV || data.groups.length > 0) return data
   } catch (error) {
     if (useLiveBackend || !import.meta.env.DEV || options?.signal?.aborted) throw error
