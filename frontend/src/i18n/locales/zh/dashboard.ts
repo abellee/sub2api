@@ -196,6 +196,7 @@ export default {
     usage: '用量',
     today: '今日',
     total: '近30天',
+    todayUsageScale: '今日用量占此密钥近 30 天总用量（${amount}）的比例',
     usageScale: '已加载密钥中，{period}最高用量为 ${amount}',
     quota: '额度',
     lastUsedAt: '上次使用时间',

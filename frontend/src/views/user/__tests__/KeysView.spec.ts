@@ -92,6 +92,7 @@ const messages: Record<string, string> = {
   'keys.usage': 'Usage',
   'keys.today': 'Today',
   'keys.total': 'Last 30d',
+  'keys.todayUsageScale': 'Share of this key’s ${amount}',
   'keys.usageScale': 'Highest {period} ${amount}',
 }
 
@@ -887,7 +888,9 @@ describe('user KeysView column settings', () => {
     finishRates({ 1: 0.25 })
     await flushPromises()
     expect(wrapper.find(recommendations).exists()).toBe(false)
-    expect(wrapper.get('button.recommended-group-mini-card').text()).toContain('0.25x')
+    const card = wrapper.get('button.recommended-group-mini-card')
+    expect(card.text()).toContain('0.25x')
+    expect(card.get('.justify-self-end').text()).toBe('5⭐')
     wrapper.unmount()
   })
 
@@ -1164,25 +1167,25 @@ describe('user KeysView column settings', () => {
   })
 
   describe('usage stats loading', () => {
-    it('compares each usage period across loaded cards and keeps quota separate', async () => {
+    it('uses each key’s 30-day cost for today and the largest loaded cost for the 30-day bar', async () => {
       listKeys.mockResolvedValue({
         items: [{ ...createApiKey(), quota: 20, quota_used: 18 }, { ...createApiKey(), id: 2 }],
         total: 2, pages: 1,
       })
       getDashboardApiKeysUsage.mockResolvedValue({ stats: {
-        1: { today_actual_cost: 1.25, total_actual_cost: 15 },
-        2: { today_actual_cost: 5, total_actual_cost: 7.5 },
+        1: { today_actual_cost: 3, total_actual_cost: 15 },
+        2: { today_actual_cost: 4.5, total_actual_cost: 7.5 },
       } })
       const wrapper = await mountView()
       const cards = wrapper.findAll('[data-test="usage"]')
       const bars = cards[0].findAll('.key-usage-bar')
       expect(bars).toHaveLength(2)
-      expect(bars[0].get('.key-usage-amount').text()).toBe('$1.2500')
+      expect(bars[0].get('.key-usage-amount').text()).toBe('$3.0000')
       expect(bars[1].get('.key-usage-amount').text()).toBe('$15.0000')
-      expect(bars[0].attributes('title')).toBe('Highest Today $5.0000')
+      expect(bars[0].attributes('title')).toBe('Share of this key’s $15.0000')
       expect(bars[1].attributes('title')).toBe('Highest Last 30d $15.0000')
       expect(wrapper.findAll('.key-usage-fill').map(fill => (fill.element as HTMLElement).style.width))
-        .toEqual(['25%', '100%', '100%', '50%'])
+        .toEqual(['20%', '100%', '60%', '50%'])
       expect(cards[0].get('.key-usage-quota').text()).toContain('$18.00 / $20.00')
       expect(cards[1].find('.key-usage-quota').exists()).toBe(false)
       wrapper.unmount()

@@ -196,6 +196,7 @@ export default {
     usage: 'Usage',
     today: 'Today',
     total: 'Last 30d',
+    todayUsageScale: 'Today’s share of this key’s last 30 days (${amount})',
     usageScale: 'Highest usage among loaded keys ({period}) is ${amount}',
     quota: 'Quota',
     lastUsedAt: 'Last Used',

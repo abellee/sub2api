@@ -949,11 +949,21 @@ watch(
 )
 
 // 切换分类 tab 时,重置右侧分组列表的滚动位置
-watch(activeCategoryTab, () => {
+watch([activeCategoryTab, () => props.show], () => {
+  if (!props.show) return
   if (groupListRef.value) groupListRef.value.scrollTop = 0
-  groupTabsRef.value?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({
-    block: 'nearest', inline: 'nearest'
-  })
+  // Scroll only the tab strip, never the page underneath the dialog.
+  const tabs = groupTabsRef.value
+  const active = tabs?.querySelector<HTMLElement>('[aria-selected="true"]')
+  if (!tabs || !active) return
+  if (active.offsetLeft < tabs.scrollLeft) tabs.scrollLeft = active.offsetLeft
+  else if (active.offsetLeft + active.offsetWidth > tabs.scrollLeft + tabs.clientWidth) {
+    tabs.scrollLeft = active.offsetLeft + active.offsetWidth - tabs.clientWidth
+  }
+  if (active.offsetTop < tabs.scrollTop) tabs.scrollTop = active.offsetTop
+  else if (active.offsetTop + active.offsetHeight > tabs.scrollTop + tabs.clientHeight) {
+    tabs.scrollTop = active.offsetTop + active.offsetHeight - tabs.clientHeight
+  }
 }, { flush: 'post' })
 
 const scrollSelectedGroupIntoView = () => {
@@ -1083,7 +1093,7 @@ const recommendationStarEmoji = (rating: number | undefined, index: number) => {
 .group-layout[inert] { opacity: .55; }
 .group-layout[inert] .group-layout-list, .group-layout[inert] .group-layout-tabs { overflow: hidden; }
 .key-status { position: relative; padding-bottom: 12px; background: var(--key-form-surface); }
-.group-layout-tabs { display: flex; flex-direction: column; gap: 4px; min-width: 0; overflow-y: auto; padding: 2px; overscroll-behavior: contain; }
+.group-layout-tabs { position: relative; display: flex; flex-direction: column; gap: 4px; min-width: 0; overflow-y: auto; padding: 2px; overscroll-behavior: contain; }
 .key-form .group-layout .group-layout-tabs { scrollbar-width: none; }
 .key-form .group-layout .group-layout-tabs::-webkit-scrollbar { display: none; }
 .group-layout-tab { display: flex; flex-shrink: 0; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 9px; color: var(--key-form-muted); font-size: 13px; text-align: left; transition: background-color .15s, color .15s; }

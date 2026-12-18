@@ -79,7 +79,7 @@
             <Skeleton width="78%" :height="20" />
             <Skeleton :width="38" :height="14" />
             <Skeleton :height="16" />
-            <Skeleton :width="48" :height="14" />
+            <Skeleton class="justify-self-end" :width="48" :height="14" />
           </div>
         </div>
       </section>
@@ -102,7 +102,7 @@
             <span class="line-clamp-1 text-left text-xs text-gray-500 dark:text-gray-400">
               {{ option.recommendationReason || option.description || t('keys.recommendationReasonEmpty') }}
             </span>
-            <span class="shrink-0 text-xs font-semibold text-amber-600 dark:text-amber-400">
+            <span class="justify-self-end whitespace-nowrap text-xs font-semibold text-amber-600 dark:text-amber-400">
               {{ formatRecommendationRating(option.recommendationRating) }}
             </span>
           </button>
@@ -300,20 +300,20 @@
           <template #cell-usage="{ row }">
             <div class="key-usage" :data-test="usageLoading && !usageStats[row.id] ? 'usage-pending' : undefined">
               <div
-                v-for="period in usagePeriods"
-                :key="period.field"
+                v-for="period in usagePeriods(usageStats[row.id])"
+                :key="period.label"
                 class="key-usage-bar"
-                :title="usageStats[row.id] ? t('keys.usageScale', { period: period.label, amount: period.max.toFixed(4) }) : undefined"
+                :title="period.hint"
               >
                 <span
-                  v-if="usageStats[row.id] && period.max > 0"
+                  v-if="period.max > 0 && period.amount != null"
                   class="key-usage-fill"
                   aria-hidden="true"
-                  :style="{ width: (usageStats[row.id][period.field] / period.max) * 100 + '%' }"
+                  :style="{ width: Math.min(period.amount / period.max, 1) * 100 + '%' }"
                 />
                 <span>{{ period.label }}</span>
-                <span v-if="usageStats[row.id]" class="key-usage-amount">
-                  ${{ usageStats[row.id][period.field].toFixed(4) }}
+                <span v-if="period.amount != null" class="key-usage-amount">
+                  ${{ period.amount.toFixed(4) }}
                 </span>
                 <span v-else-if="usageLoading" class="h-3 w-14 animate-pulse rounded bg-gray-200 dark:bg-dark-600" />
                 <span v-else :title="t('usage.statsUnavailable')">—</span>
@@ -1630,18 +1630,25 @@ const submitting = ref(false)
 const now = ref(new Date())
 let resetTimer: ReturnType<typeof setInterval> | null = null
 const usageStats = ref<Record<string, BatchApiKeyUsageStats>>({})
-const usagePeriods = computed(() => {
-  let today = 0
-  let total = 0
-  for (const stats of Object.values(usageStats.value)) {
-    today = Math.max(today, stats.today_actual_cost)
-    total = Math.max(total, stats.total_actual_cost)
-  }
+const maxMonthlyUsage = computed(() => Object.values(usageStats.value).reduce(
+  (max, stats) => Math.max(max, stats.total_actual_cost), 0
+))
+function usagePeriods(stats?: BatchApiKeyUsageStats) {
   return [
-    { field: 'today_actual_cost', label: t('keys.today'), max: today },
-    { field: 'total_actual_cost', label: t('keys.total'), max: total }
-  ] as const
-})
+    {
+      label: t('keys.today'),
+      amount: stats?.today_actual_cost,
+      max: stats?.total_actual_cost ?? 0,
+      hint: stats && t('keys.todayUsageScale', { amount: stats.total_actual_cost.toFixed(4) })
+    },
+    {
+      label: t('keys.total'),
+      amount: stats?.total_actual_cost,
+      max: maxMonthlyUsage.value,
+      hint: stats && t('keys.usageScale', { period: t('keys.total'), amount: maxMonthlyUsage.value.toFixed(4) })
+    }
+  ]
+}
 const pendingUsageRequests = ref(0)
 const usageLoading = computed(() => pendingUsageRequests.value > 0)
 const usageTierProgress = ref<Record<number, UsageTierProgress[]>>({})
@@ -2801,6 +2808,8 @@ onUnmounted(() => {
 
 <style scoped>
 
+/* Keep the card grid at the same width while the dialog locks page scrolling. */
+:global(html:has(.keys-studio)) { scrollbar-gutter: stable; }
 .keys-studio{--keys-card-surface:var(--tf-console-surface)}
 .key-channel-enter-active, .key-channel-leave-active { transition: background-color .25s ease; }
 .key-channel-enter-active :deep(.key-channel-panel), .key-channel-leave-active :deep(.key-channel-panel) { transition: transform .25s ease; }
