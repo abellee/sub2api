@@ -9,6 +9,7 @@ import (
 
 // AdminHandlers contains all admin-related HTTP handlers
 type AdminHandlers struct {
+	R2Buckets                *admin.R2BucketHandler
 	ThreeNetworkOptimization *admin.ThreeNetworkOptimizationHandler
 
 	AccountMatching        *admin.AccountMatchingHandler

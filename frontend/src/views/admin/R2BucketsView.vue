@@ -1,0 +1,233 @@
+<template>
+  <AppLayout>
+    <div class="space-y-6">
+      <header class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 class="text-2xl font-semibold text-gray-900 dark:text-white">{{ t('admin.r2.title') }}</h1>
+          <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ t('admin.r2.description') }}</p>
+        </div>
+        <button class="btn btn-primary" :disabled="loading || loadFailed" @click="openForm()">
+          <Icon name="plus" size="sm" />{{ t('admin.r2.add') }}
+        </button>
+      </header>
+
+      <div v-if="loading" class="card p-8 text-center">{{ t('common.loading') }}</div>
+      <div v-else-if="loadFailed" class="card space-y-3 p-6" role="alert">
+        <p>{{ t('admin.r2.failed') }}</p>
+        <button class="btn btn-secondary" @click="load">{{ t('common.refresh') }}</button>
+      </div>
+      <div v-else-if="!accounts.length" class="card flex flex-col items-center gap-3 px-5 py-16 text-center">
+        <div class="rounded-2xl bg-primary-50 p-4 text-primary-600 dark:bg-primary-500/10 dark:text-primary-400"><Icon name="database" size="xl" /></div>
+        <h2 class="font-semibold">{{ t('admin.r2.empty') }}</h2>
+        <p class="text-sm text-gray-500 dark:text-gray-400">{{ t('admin.r2.hint') }}</p>
+      </div>
+
+      <section v-for="account in accounts" :key="account.account_id" class="card space-y-5 p-5">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="min-w-0">
+            <h2 class="break-all text-lg font-semibold">{{ account.name || account.account_id }}</h2>
+            <p v-if="account.name" class="break-all font-mono text-xs text-gray-500">{{ account.account_id }}</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <button class="btn btn-secondary btn-sm" :disabled="account.loading" @click="refresh(account)">
+              <Icon name="refresh" size="sm" :class="{ 'animate-spin': account.loading }" />{{ t('common.refresh') }}
+            </button>
+            <button class="btn btn-secondary btn-sm" :disabled="account.loading" @click="openForm(account)">{{ t('admin.r2.edit') }}</button>
+            <button class="rounded-lg p-2 text-gray-500 hover:text-red-500" :aria-label="t('admin.r2.remove')" :title="t('admin.r2.remove')" @click="openRemove(account)"><Icon name="trash" size="sm" /></button>
+          </div>
+        </div>
+        <p v-if="account.error" role="alert" class="text-sm text-red-500">{{ account.error }}</p>
+        <p v-else-if="account.loading" class="text-sm text-gray-500">{{ t('common.loading') }}</p>
+        <template v-else>
+          <div class="flex flex-wrap items-center gap-x-8 gap-y-2 border-t border-gray-100 pt-4 text-sm text-gray-500 dark:border-dark-700 dark:text-gray-400">
+            <span class="badge badge-primary">{{ t('admin.r2.count', { count: account.buckets.length }) }}</span>
+            <span>{{ t('admin.r2.total') }} <b class="ml-1 text-gray-900 dark:text-white">{{ t('admin.r2.unlimited') }}</b></span>
+            <span>{{ t('admin.r2.used') }} <b class="ml-1 text-lg tabular-nums text-gray-900 dark:text-white">{{ bytes(account.total) }}</b></span>
+          </div>
+          <p v-if="!account.buckets.length" class="text-sm text-gray-500">{{ t('admin.r2.noBuckets') }}</p>
+          <template v-else>
+            <p class="text-xs text-gray-500 dark:text-gray-400">{{ t(account.total === null ? 'admin.r2.partial' : 'admin.r2.legend') }}</p>
+            <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+              <button v-for="item in account.buckets" :key="item.bucket.jurisdiction + '/' + item.bucket.name"
+                class="flex items-center gap-4 rounded-xl border border-gray-200 p-4 text-left transition-colors hover:border-primary-400 hover:bg-primary-50/50 focus-visible:ring-2 focus-visible:ring-primary-500 dark:border-dark-700 dark:hover:border-primary-500 dark:hover:bg-primary-500/5"
+                @click="detail = { account, ...item }">
+                <span class="relative grid h-20 w-20 shrink-0 place-items-center">
+                  <svg viewBox="0 0 80 80" class="absolute inset-0 -rotate-90" aria-hidden="true" fill="none" stroke-width="7">
+                    <circle cx="40" cy="40" r="35" class="stroke-gray-100 dark:stroke-dark-700" />
+                    <circle v-if="item.share" cx="40" cy="40" r="35" class="stroke-primary-500" pathLength="100" :stroke-dasharray="item.share + ' 100'" />
+                  </svg>
+                  <span class="text-sm font-semibold tabular-nums">{{ percentage(item.share) }}</span>
+                </span>
+                <span class="min-w-0 flex-1">
+                  <span class="block break-all font-medium">{{ item.bucket.name }}</span>
+                  <span class="mt-1 block text-lg font-semibold tabular-nums text-primary-600 dark:text-primary-400">{{ bytes(item.used) }}</span>
+                  <span class="text-xs text-gray-500 dark:text-gray-400">{{ item.bucket.location || item.bucket.jurisdiction }} · {{ item.bucket.storage_class || '—' }}</span>
+                </span>
+                <Icon name="chevronRight" size="sm" class="shrink-0 text-gray-400" />
+              </button>
+            </div>
+          </template>
+        </template>
+      </section>
+    </div>
+
+    <BaseDialog :show="dialog !== null" :title="t('admin.r2.' + (dialog || 'add'))" :show-close-button="!busy" :close-on-escape="!busy" @close="close">
+      <form id="r2-account" class="space-y-4 text-sm" @submit.prevent="submit">
+        <p v-if="dialog === 'remove'" class="break-words">{{ t('admin.r2.confirmRemove', { name: draft.name || draft.account_id }) }}</p>
+        <fieldset v-else :disabled="busy" class="space-y-4">
+          <label class="block">{{ t('admin.r2.name') }}
+            <input v-model.trim="draft.name" class="input mt-1 w-full" maxlength="80" />
+          </label>
+          <label class="block">Account ID
+            <input v-model.trim="draft.account_id" class="input mt-1 w-full font-mono" :placeholder="t('admin.r2.idHint')" required pattern="[a-fA-F0-9]{32}" :readonly="dialog === 'edit'" />
+          </label>
+          <label class="block">API Token
+            <input v-model.trim="token" class="input mt-1 w-full" type="password" required maxlength="2048" autocomplete="new-password" />
+          </label>
+          <p class="leading-relaxed text-gray-500 dark:text-gray-400">{{ t('admin.r2.permissions') }}</p>
+        </fieldset>
+        <p v-if="formError" role="alert" class="text-red-500">{{ formError }}</p>
+      </form>
+      <template #footer>
+        <button class="btn btn-secondary" :disabled="busy" @click="close">{{ t('common.cancel') }}</button>
+        <button class="btn" :class="dialog === 'remove' ? 'btn-danger' : 'btn-primary'" form="r2-account" type="submit" :disabled="busy">
+          {{ t(dialog === 'remove' ? 'common.remove' : busy ? 'admin.r2.verifying' : 'admin.r2.verify') }}
+        </button>
+      </template>
+    </BaseDialog>
+
+    <BaseDialog :show="!!detail" :title="detail?.bucket.name || ''" @close="detail = null">
+      <template #title><span class="break-all">{{ detail?.bucket.name }}</span></template>
+      <dl v-if="detail" class="grid grid-cols-2 gap-5 text-sm">
+        <div class="col-span-2"><dt>Account ID</dt><dd class="break-all font-mono">{{ detail.account.account_id }}</dd></div>
+        <div v-for="[key, value] in fields" :key="key"><dt>{{ t('admin.r2.' + key) }}</dt><dd>{{ value || '—' }}</dd></div>
+      </dl>
+    </BaseDialog>
+  </AppLayout>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { r2BucketsAPI, type R2Account, type R2Bucket } from '@/api/admin/r2Buckets'
+import AppLayout from '@/components/layout/AppLayout.vue'
+import BaseDialog from '@/components/common/BaseDialog.vue'
+import Icon from '@/components/icons/Icon.vue'
+import { formatBytes, formatDateTime } from '@/utils/format'
+
+const { t, locale, te } = useI18n()
+const loading = ref(true)
+const loadFailed = ref(false)
+const dialog = ref<'add' | 'edit' | 'remove' | null>(null)
+const draft = ref<R2Account>({ name: '', account_id: '' })
+const token = ref('')
+const busy = ref(false)
+const formError = ref('')
+
+function summarize(buckets: R2Bucket[]) {
+  const items = buckets.map(bucket => ({ bucket, used: bucket.usage ? bucket.usage.payload_bytes + bucket.usage.metadata_bytes : null }))
+  const total = items.some(item => item.used === null) ? null : items.reduce((sum, item) => sum + (item.used ?? 0), 0)
+  return {
+    total,
+    buckets: items.map(item => ({ ...item, share: total === null ? null : total ? (item.used ?? 0) / total * 100 : 0 }))
+  }
+}
+
+type Panel = R2Account & ReturnType<typeof summarize> & { loading: boolean; error: string }
+const accounts = ref<Panel[]>([])
+const detail = ref<({ account: R2Account } & Panel['buckets'][number]) | null>(null)
+const bytes = (value: number | null) => value === null ? t('admin.r2.noData') : formatBytes(value)
+const percentage = (value: number | null) => value === null ? '—' : value > 0 && value < 0.1 ? '<0.1%' : Number(value.toFixed(1)) + '%'
+const fields = computed<[string, string | null | undefined][]>(() => {
+  if (!detail.value) return []
+  const { bucket, used } = detail.value
+  const u = bucket.usage
+  return [
+    ['total', t('admin.r2.unlimited')], ['used', bytes(used)],
+    ['payload', u && bytes(u.payload_bytes)], ['metadata', u && bytes(u.metadata_bytes)],
+    ['objects', u?.objects.toLocaleString(locale.value)], ['uploads', u?.uploads.toLocaleString(locale.value)],
+    ['region', bucket.location], ['jurisdiction', bucket.jurisdiction], ['storage', bucket.storage_class],
+    ['created', formatDateTime(bucket.creation_date, undefined, locale.value)], ['measured', formatDateTime(u?.measured_at, undefined, locale.value)]
+  ]
+})
+
+function message(error: unknown) {
+  const key = 'admin.r2.' + (error as { reason?: string })?.reason
+  return te(key) ? t(key) : t('admin.r2.failed')
+}
+
+async function load() {
+  loading.value = true
+  loadFailed.value = false
+  try {
+    accounts.value = (await r2BucketsAPI.accounts()).map(a => ({ ...a, ...summarize([]), loading: true, error: '' }))
+    accounts.value.forEach(refresh)
+  } catch {
+    loadFailed.value = true
+  } finally {
+    loading.value = false
+  }
+}
+
+async function refresh(account: Panel) {
+  account.loading = true
+  account.error = ''
+  try {
+    Object.assign(account, summarize(await r2BucketsAPI.buckets(account.account_id)))
+  } catch (error) {
+    account.error = message(error)
+  } finally {
+    account.loading = false
+  }
+}
+
+function openForm(account?: R2Account) {
+  draft.value = { account_id: account?.account_id ?? '', name: account?.name ?? '' }
+  dialog.value = account ? 'edit' : 'add'
+}
+
+function openRemove(account: R2Account) {
+  draft.value = { account_id: account.account_id, name: account.name }
+  dialog.value = 'remove'
+}
+
+function close() {
+  dialog.value = null
+  token.value = ''
+  formError.value = ''
+}
+
+async function submit() {
+  const account = { ...draft.value, account_id: draft.value.account_id.toLowerCase() }
+  const index = accounts.value.findIndex(a => a.account_id === account.account_id)
+  if (dialog.value === 'add' && index >= 0) {
+    formError.value = t('admin.r2.duplicate')
+    return
+  }
+  busy.value = true
+  formError.value = ''
+  try {
+    if (dialog.value === 'remove') {
+      await r2BucketsAPI.remove(account.account_id)
+      accounts.value.splice(index, 1)
+    } else {
+      const result = await r2BucketsAPI.save(account, token.value)
+      const panel = { ...account, ...summarize(result), loading: false, error: '' }
+      if (index >= 0) accounts.value[index] = panel
+      else accounts.value.unshift(panel)
+    }
+    close()
+  } catch (error) {
+    formError.value = message(error)
+  } finally {
+    busy.value = false
+  }
+}
+
+onMounted(load)
+</script>
+
+<style scoped>
+dt { @apply text-gray-500 dark:text-gray-400; }
+dd { @apply mt-1 font-medium tabular-nums; }
+</style>

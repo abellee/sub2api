@@ -920,6 +920,18 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/admin/r2-buckets',
+    name: 'AdminR2Buckets',
+    component: () => import('@/views/admin/R2BucketsView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: true,
+      title: 'R2 Buckets',
+      titleKey: 'admin.r2.title',
+      descriptionKey: 'admin.r2.description'
+    }
+  },
+  {
     path: '/admin/three-network-optimization',
     name: 'AdminThreeNetworkOptimization',
     component: () => import('@/views/admin/ThreeNetworkOptimizationView.vue'),

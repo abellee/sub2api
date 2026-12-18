@@ -13,6 +13,7 @@ import (
 
 // ProvideAdminHandlers creates the AdminHandlers struct
 func ProvideAdminHandlers(
+	r2BucketHandler *admin.R2BucketHandler,
 	threeNetworkOptimizationHandler *admin.ThreeNetworkOptimizationHandler,
 	accountMatchingHandler *admin.AccountMatchingHandler,
 	dashboardHandler *admin.DashboardHandler,
@@ -68,6 +69,7 @@ func ProvideAdminHandlers(
 	accountHandler.SetOpenCodeGoUsageService(opencodeGoUsage)
 	accountHandler.SetClaudeResetCreditService(claudeResetCredits)
 	return &AdminHandlers{
+		R2Buckets:                r2BucketHandler,
 		ThreeNetworkOptimization: threeNetworkOptimizationHandler,
 
 		AccountMatching:        accountMatchingHandler,
@@ -278,6 +280,7 @@ func ProvideHandlers(
 
 // ProviderSet is the Wire provider set for all handlers
 var ProviderSet = wire.NewSet(
+	admin.NewR2BucketHandler,
 	admin.NewThreeNetworkOptimizationHandler,
 	admin.NewAccountMatchingHandler,
 	// Top-level handlers

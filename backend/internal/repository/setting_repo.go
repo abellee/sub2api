@@ -42,6 +42,15 @@ type settingRepository struct {
 	client *ent.Client
 }
 
+func NewR2AccountRepository(client *ent.Client) service.R2AccountRepository {
+	return &settingRepository{client: client}
+}
+
+func (r *settingRepository) ListR2Accounts(ctx context.Context) ([]string, error) {
+	return r.client.Setting.Query().Where(setting.KeyHasPrefix(service.R2AccountPrefix)).
+		Order(ent.Asc(setting.FieldID)).Select(setting.FieldValue).Strings(ctx)
+}
+
 func NewSettingRepository(client *ent.Client) service.SettingRepository {
 	return &settingRepository{client: client}
 }

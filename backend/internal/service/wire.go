@@ -1025,6 +1025,7 @@ var ProviderSet = wire.NewSet(
 	ProvideIdempotencyCleanupService,
 	ProvideScheduledTestService,
 	NewInflationMonitorService,
+	NewR2BucketService,
 	NewThreeNetworkOptimizationService,
 	ProvideScheduledTestRunnerService,
 	NewGroupCapacityService,

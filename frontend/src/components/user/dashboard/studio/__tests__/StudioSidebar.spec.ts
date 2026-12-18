@@ -34,6 +34,7 @@ describe('StudioSidebar', () => {
         const wrapper = mount(component, { global: { stubs: { RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } } })
         wrappers.push(wrapper)
         await flushPromises()
+        expect(wrapper.find('.sidebar-nav a[href="/admin/r2-buckets"]').exists()).toBe(isAdmin)
         const profile = wrapper.get('.sidebar-nav a[href="/profile"]')
         expect(wrapper.findAll('.sidebar-nav a[href="/settings/mcp"]')).toHaveLength(1)
         const team = wrapper.findAll('.sidebar-nav button').find(button => button.text() === 'nav.teamManagement')!

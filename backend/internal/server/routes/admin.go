@@ -49,6 +49,14 @@ func RegisterAdminRoutes(
 			admin.GET("/inflation-monitor/status", h.InflationMonitor.Statuses)
 			admin.POST("/inflation-monitor/:id/run", h.InflationMonitor.RunNow)
 		}
+		if h.Admin.R2Buckets != nil {
+			r2 := admin.Group("/r2-buckets")
+			r2.GET("", h.Admin.R2Buckets.Accounts)
+			r2.GET("/:accountID", h.Admin.R2Buckets.Buckets)
+			r2.PUT("/:accountID", h.Admin.R2Buckets.Save)
+			r2.DELETE("/:accountID", h.Admin.R2Buckets.Remove)
+		}
+
 		// 三网优化
 		if h.Admin.ThreeNetworkOptimization != nil {
 			threeNetwork := admin.Group("/three-network-optimization")
