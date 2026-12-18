@@ -205,7 +205,7 @@
                 size="md"
                 class="key-card-model-icon"
               />
-              <KeyCardTitle :name="row.name" class="font-medium text-gray-900 dark:text-white" />
+              <MiddleEllipsis :text="row.name" class="key-card-title font-medium text-gray-900 dark:text-white" />
               <Icon
                 v-if="row.ip_whitelist?.length > 0 || row.ip_blacklist?.length > 0"
                 name="shield"
@@ -1396,7 +1396,7 @@ import type { GroupCategory, GroupRecommendation, GroupTag } from '@/api/groups'
 import StudioLayout from '@/components/user/dashboard/studio/DashboardStudioLayout.vue'
 import BulkEditKeysModal from '@/components/keys/BulkEditKeysModal.vue'
 import Skeleton from '@/components/common/Skeleton.vue'
-import KeyCardTitle from '@/components/keys/KeyCardTitle.vue'
+import MiddleEllipsis from '@/components/common/MiddleEllipsis.vue'
 import KeyCardGrid from '@/components/keys/KeyCardGrid.vue'
 import KeyCardOverlay from '@/components/keys/KeyCardOverlay.vue'
 import KeyInflationStatusButton from '@/components/keys/KeyInflationStatusButton.vue'

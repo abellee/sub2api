@@ -40,15 +40,42 @@
       <div class="studio-menu-section"><button type="button" class="studio-menu-item studio-logout" @click="handleLogout"><Icon name="arrowRight" size="sm" />{{ t('nav.logout') }}</button></div>
     </StudioPopover>
     <StudioPopover :anchor="panelAnchor" side="right" v-if="communityOpen && headerWidgetConfig" class="studio-flyout studio-community" role="dialog" :aria-label="communityOpen === 'qq' ? '加入 QQ 群' : '加入 Telegram'" @mouseenter="cancelHoverClose">
-      <img :src="communityOpen === 'qq' ? headerWidgetConfig.qq.qrUrl : headerWidgetConfig.telegram.qrUrl" :alt="communityOpen === 'qq' ? 'QQ群二维码' : 'Telegram 群组二维码'" />
-      <div class="community-detail"><span>{{ communityOpen === 'qq' ? headerWidgetConfig.qq.groupNumber : headerWidgetConfig.telegram.link }}</span><button type="button" class="utility-button" :aria-label="communityOpen === 'qq' ? '复制QQ群号' : '复制Telegram群组链接'" @click="copyCommunity"><Icon name="copy" size="sm" /></button></div>
+      <svg class="absolute" width="0" height="0" aria-hidden="true">
+        <defs>
+          <!-- QQ has a charcoal background and a black logo. Telegram has a white background. -->
+          <filter :id="qrFilterId" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+            <template v-if="communityOpen === 'qq'">
+              <feColorMatrix values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 1 0 0" />
+              <feComponentTransfer>
+                <feFuncA type="table" tableValues="1 0 0 .15 .3 .45 .6 .75 .9 1 1" />
+              </feComponentTransfer>
+            </template>
+            <feColorMatrix v-else values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  -1.15 0 0 0 1.15" />
+          </filter>
+        </defs>
+      </svg>
+      <img
+        :src="communityOpen === 'qq' ? headerWidgetConfig.qq.qrUrl : headerWidgetConfig.telegram.qrUrl"
+        :alt="communityOpen === 'qq' ? 'QQ群二维码' : 'Telegram 群组二维码'"
+        :class="{ 'qq-code': communityOpen === 'qq' }"
+        :style="{ filter: `url(#${qrFilterId}) brightness(var(--qr-brightness, 1))` }"
+      />
+      <div class="community-detail">
+        <span v-if="communityOpen === 'qq'">{{ headerWidgetConfig.qq.groupNumber }}</span>
+        <button v-else type="button" class="community-address" :aria-label="`复制 ${headerWidgetConfig.telegram.link}`" @click="copyCommunity">
+          <MiddleEllipsis :text="headerWidgetConfig.telegram.link" />
+        </button>
+        <button type="button" class="utility-button" :aria-label="communityOpen === 'qq' ? '复制QQ群号' : '复制Telegram群组链接'" @click="copyCommunity">
+          <Icon name="copy" size="sm" />
+        </button>
+      </div>
       <a :href="communityOpen === 'qq' ? 'https://qm.qq.com/q/iX3TeHnckw' : headerWidgetConfig.telegram.link" target="_blank" rel="noopener noreferrer" class="studio-community-link">{{ communityOpen === 'qq' ? '加入 QQ 群' : '加入 Telegram' }}<Icon name="externalLink" size="sm" /></a>
     </StudioPopover>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, useId, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -63,6 +90,7 @@ import { useTheme } from '@/composables/useTheme'
 import { useClipboard } from '@/composables/useClipboard'
 import { sanitizeUrl } from '@/utils/url'
 import { FeatureFlags, isFeatureFlagEnabled } from '@/utils/featureFlags'
+import MiddleEllipsis from '@/components/common/MiddleEllipsis.vue'
 import SubscriptionProgressMini from '@/components/common/SubscriptionProgressMini.vue'
 import AnnouncementBell from '@/components/common/AnnouncementBell.vue'
 import PushNotificationToggle from '@/components/common/PushNotificationToggle.vue'
@@ -83,6 +111,7 @@ const { t } = useI18n()
 const appStore = useAppStore()
 const authStore = useAuthStore()
 const onboardingStore = useOnboardingStore()
+const qrFilterId = useId()
 const { headerConfig: headerWidgetConfig } = storeToRefs(useRemoteWidgetsStore())
 const { copyToClipboard } = useClipboard()
 const { isDark, setTheme } = useTheme()
@@ -279,41 +308,46 @@ onBeforeUnmount(() => {
 .studio-menu-item svg{flex-shrink:0}.studio-logout{color:#bc657b}
 .studio-contact{display:flex;flex-direction:column;gap:5px;padding:10px;color:var(--studio-muted);font-size:12px;overflow-wrap:anywhere}
 .studio-subscription{padding:4px 10px}.studio-subscription :deep(.absolute){position:static;width:100%;margin-top:8px;box-shadow:none}.studio-subscription :deep([class*="text-[10px]"]){font-size:12px}
-.studio-community {
-  width: max-content;
-  min-width: min(340px, 100vw - 24px);
-  padding: 12px;
-  background: transparent;
-  backdrop-filter: blur(20px);
-}
+.studio-community { padding: 16px; }
 .studio-community > img {
-  width: 250px;
-  max-width: 100%;
-  max-height: 250px;
-  margin-inline: auto;
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
   object-fit: contain;
-  border-radius: 10px;
 }
+.studio-community > .qq-code { --qr-brightness: .72; }
+:global(.dark .studio-community > .qq-code) { --qr-brightness: 1; }
 .community-detail, .studio-community-link {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  margin-top: 8px;
 }
-.community-detail { font-size: 12px; }
-.community-detail > span {
+.community-detail { margin-top: 16px; font-size: 12px; }
+.community-address {
+  display: flex;
+  flex: 1;
   min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  padding: 8px 6px;
+  border-radius: 8px;
+  transition: background-color .15s;
 }
+.community-address:hover, .community-address:focus-visible { background: var(--tf-console-hover); }
 .studio-community-link {
-  padding: 8px;
+  margin-top: 10px;
+  padding: 10px;
   border-radius: 10px;
-  color: var(--tf-console-active-ink);
+  background: var(--tf-console-hover);
   font-size: 13px;
 }
-.studio-community-link:hover { background: var(--tf-console-hover); }
-
+@media (max-height: 412px) {
+  .studio-community {
+    width: clamp(208px, 100dvh - 110px, 280px);
+    padding: 12px;
+  }
+  .community-detail { margin-top: 12px; }
+  .community-detail .utility-button { height: 28px; }
+  .community-address { padding-block: 5px; }
+  .studio-community-link { margin-top: 4px; padding: 6px; }
+}
 </style>
