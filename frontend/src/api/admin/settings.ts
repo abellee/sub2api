@@ -685,6 +685,7 @@ export interface SystemSettings {
   risk_control_enabled: boolean;
   account_error_failover_enabled: boolean;
   account_error_failover_timeout_seconds: number;
+  account_error_failover_timeout_switch_limit: number;
   cost_guard_enabled: boolean;
   cost_guard_error_status_code: number;
   cost_guard_error_message: string;
@@ -1019,6 +1020,7 @@ export interface UpdateSettingsRequest {
   risk_control_enabled?: boolean;
   account_error_failover_enabled?: boolean;
   account_error_failover_timeout_seconds?: number;
+  account_error_failover_timeout_switch_limit?: number;
   cost_guard_enabled?: boolean;
   cost_guard_error_status_code?: number;
   cost_guard_error_message?: string;

@@ -5356,6 +5356,12 @@
                 <label for="account-error-failover-timeout" class="input-label">{{ t("admin.settings.gatewayForwarding.accountErrorFailoverTimeout") }}</label>
                 <input id="account-error-failover-timeout" v-model.number="form.account_error_failover_timeout_seconds" type="number" min="1" max="3600" step="1" required class="input" data-testid="account-error-failover-timeout" />
                 <p class="input-hint">{{ t("admin.settings.gatewayForwarding.accountErrorFailoverTimeoutHint") }}</p>
+              </div>
+
+              <div v-if="form.account_error_failover_enabled">
+                <label for="account-error-failover-timeout-switch-limit" class="input-label">{{ t("admin.settings.gatewayForwarding.accountErrorFailoverTimeoutSwitchLimit") }}</label>
+                <input id="account-error-failover-timeout-switch-limit" v-model.number="form.account_error_failover_timeout_switch_limit" type="number" min="0" step="1" required class="input" data-testid="account-error-failover-timeout-switch-limit" />
+                <p class="input-hint">{{ t("admin.settings.gatewayForwarding.accountErrorFailoverTimeoutSwitchLimitHint") }}</p>
                 <p class="input-hint">{{ t("admin.settings.gatewayForwarding.accountErrorFailoverBillingHint") }}</p>
               </div>
 
@@ -9866,6 +9872,7 @@ const form = reactive<SettingsForm>({
   risk_control_enabled: false,
   account_error_failover_enabled: false,
   account_error_failover_timeout_seconds: 60,
+  account_error_failover_timeout_switch_limit: 2,
   cost_guard_enabled: false,
   cost_guard_error_status_code: 403,
   cost_guard_error_message: "Insufficient balance for the estimated request cost.",
@@ -11373,6 +11380,13 @@ const siteBillingModeHint = computed(() =>
 async function saveSettings() {
   saving.value = true;
   try {
+    const switchLimit = form.account_error_failover_timeout_switch_limit;
+    const validSwitchLimit = Number.isSafeInteger(switchLimit) && switchLimit >= 0;
+    if (form.account_error_failover_enabled && !validSwitchLimit) {
+      appStore.showError(t("admin.settings.gatewayForwarding.accountErrorFailoverTimeoutSwitchLimitError"));
+      return;
+    }
+
     const normalizedTableDefaultPageSize = Math.floor(
       Number(form.table_default_page_size),
     );
@@ -11758,6 +11772,7 @@ async function saveSettings() {
       risk_control_enabled: form.risk_control_enabled,
       account_error_failover_enabled: form.account_error_failover_enabled,
       account_error_failover_timeout_seconds: form.account_error_failover_timeout_seconds,
+      account_error_failover_timeout_switch_limit: validSwitchLimit ? switchLimit : undefined,
       cost_guard_enabled: form.cost_guard_enabled,
       cost_guard_error_status_code: Number(form.cost_guard_error_status_code),
       cost_guard_error_message: form.cost_guard_error_message,

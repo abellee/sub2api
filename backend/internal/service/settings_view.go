@@ -14,6 +14,7 @@ func firstNonEmpty(values ...string) string {
 type SystemSettings struct {
 	AccountErrorFailoverEnabled         bool
 	AccountErrorFailoverTimeoutSeconds  int
+	AccountFailoverTimeoutSwitchLimit   int
 	CostGuardEnabled                    bool
 	CostGuardErrorStatusCode            int
 	CostGuardErrorMessage               string

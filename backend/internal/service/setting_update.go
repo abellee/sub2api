@@ -462,6 +462,7 @@ func (s *SettingService) buildSystemSettingsUpdates(ctx context.Context, setting
 	}
 	settings.AccountErrorFailoverTimeoutSeconds = parseAccountFailoverTimeout(strconv.Itoa(settings.AccountErrorFailoverTimeoutSeconds))
 	updates[SettingKeyAccountErrorFailoverTimeoutSeconds] = strconv.Itoa(settings.AccountErrorFailoverTimeoutSeconds)
+	updates[SettingKeyAccountErrorFailoverTimeoutSwitchLimit] = strconv.Itoa(settings.AccountFailoverTimeoutSwitchLimit)
 	updates[SettingKeyCostGuardEnabled] = strconv.FormatBool(settings.CostGuardEnabled)
 	if settings.CostGuardErrorStatusCode != 0 && (settings.CostGuardErrorStatusCode < 400 || settings.CostGuardErrorStatusCode > 599) {
 		return nil, infraerrors.BadRequest("INVALID_COST_GUARD_STATUS", "cost precheck HTTP status code must be between 400 and 599")
@@ -731,6 +732,7 @@ func (s *SettingService) refreshCachedSettings(settings *SystemSettings) {
 	s.accountErrorFailoverMu.Lock()
 	s.accountErrorFailoverEnabled = settings.AccountErrorFailoverEnabled
 	s.accountErrorFailoverTimeout = time.Duration(parseAccountFailoverTimeout(strconv.Itoa(settings.AccountErrorFailoverTimeoutSeconds))) * time.Second
+	s.failoverTimeoutSwitchLimit = settings.AccountFailoverTimeoutSwitchLimit
 	s.accountErrorFailoverExpiresAt = time.Now().Add(gatewayForwardingCacheTTL)
 	s.accountErrorFailoverMu.Unlock()
 	s.costGuardMu.Lock()

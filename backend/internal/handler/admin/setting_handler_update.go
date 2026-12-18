@@ -24,6 +24,7 @@ import (
 type UpdateSettingsRequest struct {
 	AccountErrorFailoverEnabled        *bool   `json:"account_error_failover_enabled"`
 	AccountErrorFailoverTimeoutSeconds *int    `json:"account_error_failover_timeout_seconds" binding:"omitempty,gte=1,lte=3600"`
+	AccountFailoverTimeoutSwitchLimit  *int    `json:"account_error_failover_timeout_switch_limit" binding:"omitempty,gte=0"`
 	CostGuardEnabled                   *bool   `json:"cost_guard_enabled"`
 	CostGuardErrorStatusCode           *int    `json:"cost_guard_error_status_code" binding:"omitempty,gte=400,lte=599"`
 	CostGuardErrorMessage              *string `json:"cost_guard_error_message" binding:"omitempty,max=2000"`
@@ -2067,6 +2068,12 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 			}
 			return previousSettings.AccountErrorFailoverTimeoutSeconds
 		}(),
+		AccountFailoverTimeoutSwitchLimit: func() int {
+			if req.AccountFailoverTimeoutSwitchLimit != nil {
+				return *req.AccountFailoverTimeoutSwitchLimit
+			}
+			return previousSettings.AccountFailoverTimeoutSwitchLimit
+		}(),
 		CostGuardEnabled: func() bool {
 			if req.CostGuardEnabled != nil {
 				return *req.CostGuardEnabled
@@ -2524,6 +2531,7 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		RiskControlEnabled:                 updatedSettings.RiskControlEnabled,
 		AccountErrorFailoverEnabled:        updatedSettings.AccountErrorFailoverEnabled,
 		AccountErrorFailoverTimeoutSeconds: updatedSettings.AccountErrorFailoverTimeoutSeconds,
+		AccountFailoverTimeoutSwitchLimit:  updatedSettings.AccountFailoverTimeoutSwitchLimit,
 		CostGuardEnabled:                   updatedSettings.CostGuardEnabled,
 		CostGuardErrorStatusCode:           updatedSettings.CostGuardErrorStatusCode,
 		CostGuardErrorMessage:              updatedSettings.CostGuardErrorMessage,

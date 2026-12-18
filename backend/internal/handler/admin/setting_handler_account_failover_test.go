@@ -3,6 +3,7 @@ package admin
 import (
 	"context"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -34,6 +35,24 @@ func TestSettingsAccountFailoverSwitchPersistsAndPreservesOmission(t *testing.T)
 		h.GetSettings(c)
 		require.Equal(t, 200, get.Code, get.Body.String())
 		require.Contains(t, get.Body.String(), `"account_error_failover_enabled":`+want)
+	}
+}
+
+func TestSettingsConversationFailoverTimeoutSwitchLimit(t *testing.T) {
+	h, repo := newStepUpSwitchTestHandler(t, map[string]string{})
+	const key = service.SettingKeyAccountErrorFailoverTimeoutSwitchLimit
+	for _, value := range []int{3, 0} {
+		rec := doUpdateSettings(t, h, map[string]any{key: value}, nil)
+		require.Equal(t, 200, rec.Code, rec.Body.String())
+		require.Contains(t, rec.Body.String(), `"`+key+`":`+strconv.Itoa(value))
+		rec = doUpdateSettings(t, h, map[string]any{"site_name": "preserve"}, nil)
+		require.Equal(t, 200, rec.Code, rec.Body.String())
+		require.Equal(t, strconv.Itoa(value), repo.values[key])
+	}
+	for _, invalid := range []any{-1, 1.5} {
+		rec := doUpdateSettings(t, h, map[string]any{key: invalid}, nil)
+		require.Equal(t, 400, rec.Code)
+		require.Equal(t, "0", repo.values[key])
 	}
 }
 

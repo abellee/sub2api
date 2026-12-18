@@ -31,6 +31,7 @@ type CustomEndpoint struct {
 type SystemSettings struct {
 	AccountErrorFailoverEnabled         bool                     `json:"account_error_failover_enabled"`
 	AccountErrorFailoverTimeoutSeconds  int                      `json:"account_error_failover_timeout_seconds"`
+	AccountFailoverTimeoutSwitchLimit   int                      `json:"account_error_failover_timeout_switch_limit"`
 	CostGuardEnabled                    bool                     `json:"cost_guard_enabled"`
 	CostGuardErrorStatusCode            int                      `json:"cost_guard_error_status_code"`
 	CostGuardErrorMessage               string                   `json:"cost_guard_error_message"`

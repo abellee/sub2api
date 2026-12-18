@@ -220,12 +220,13 @@ func (s *SettingService) InitializeDefaultSettings(ctx context.Context) error {
 		SettingKeyAffiliateAdminRechargeEnabled: strconv.FormatBool(AdminRechargeRebateEnabledDefault),
 
 		// 风控中心功能（默认关闭，显式启用）
-		SettingKeyRiskControlEnabled:                 "false",
-		SettingKeyAccountErrorFailoverEnabled:        "false",
-		SettingKeyAccountErrorFailoverTimeoutSeconds: "60",
-		SettingKeyCostGuardEnabled:                   "false",
-		SettingKeyCostGuardErrorStatusCode:           strconv.Itoa(DefaultCostGuardErrorStatusCode),
-		SettingKeyCostGuardErrorMessage:              DefaultCostGuardErrorMessage,
+		SettingKeyRiskControlEnabled:                     "false",
+		SettingKeyAccountErrorFailoverEnabled:            "false",
+		SettingKeyAccountErrorFailoverTimeoutSeconds:     "60",
+		SettingKeyAccountErrorFailoverTimeoutSwitchLimit: strconv.Itoa(defaultAccountFailoverTimeoutSwitchLimit),
+		SettingKeyCostGuardEnabled:                       "false",
+		SettingKeyCostGuardErrorStatusCode:               strconv.Itoa(DefaultCostGuardErrorStatusCode),
+		SettingKeyCostGuardErrorMessage:                  DefaultCostGuardErrorMessage,
 
 		// cyber 会话屏蔽（默认关闭，TTL 默认 3600s）
 		SettingKeyCyberSessionBlockEnabled:    "false",
@@ -857,6 +858,7 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 	result.RiskControlEnabled = settings[SettingKeyRiskControlEnabled] == "true"
 	result.AccountErrorFailoverEnabled = settings[SettingKeyAccountErrorFailoverEnabled] == "true"
 	result.AccountErrorFailoverTimeoutSeconds = parseAccountFailoverTimeout(settings[SettingKeyAccountErrorFailoverTimeoutSeconds])
+	result.AccountFailoverTimeoutSwitchLimit = parseAccountFailoverTimeoutSwitchLimit(settings[SettingKeyAccountErrorFailoverTimeoutSwitchLimit])
 	result.CostGuardEnabled = settings[SettingKeyCostGuardEnabled] == "true"
 	costGuardStatus, _ := strconv.Atoi(settings[SettingKeyCostGuardErrorStatusCode])
 	costGuardResponse := normalizedCostGuardErrorResponse(costGuardStatus, settings[SettingKeyCostGuardErrorMessage])

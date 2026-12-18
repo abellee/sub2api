@@ -268,6 +268,7 @@ func (h *SettingHandler) GetSettings(c *gin.Context) {
 		RiskControlEnabled:                                     settings.RiskControlEnabled,
 		AccountErrorFailoverEnabled:                            settings.AccountErrorFailoverEnabled,
 		AccountErrorFailoverTimeoutSeconds:                     settings.AccountErrorFailoverTimeoutSeconds,
+		AccountFailoverTimeoutSwitchLimit:                      settings.AccountFailoverTimeoutSwitchLimit,
 		CostGuardEnabled:                                       settings.CostGuardEnabled,
 		CostGuardErrorStatusCode:                               settings.CostGuardErrorStatusCode,
 		CostGuardErrorMessage:                                  settings.CostGuardErrorMessage,

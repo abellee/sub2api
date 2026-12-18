@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
@@ -15,11 +16,12 @@ import (
 
 func conversationFailoverTestContext(t *testing.T) (context.Context, *gin.Context, *httptest.ResponseRecorder) {
 	t.Helper()
-	ctx := withRequestAccountFailoverCount(t.Context(), 3)
+	ctx := withRequestAccountFailoverCount(t.Context(), 5)
 	ctx = context.WithValue(ctx, ctxkey.AccountID, int64(1))
 	trace, ok := ctx.Value(requestAccountFailoverTraceKey{}).(*RequestAccountFailoverTrace)
 	require.True(t, ok)
 	trace.timeout = 20 * time.Millisecond
+	trace.timeoutSwitchLimit = defaultAccountFailoverTimeoutSwitchLimit
 	recorder := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(recorder)
 	c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil).WithContext(ctx)
@@ -187,6 +189,57 @@ func TestConversationFailoverDeadlineStartsAfterErrorAndSwitch(t *testing.T) {
 	require.ErrorAs(t, err, &failure)
 	require.Equal(t, http.StatusGatewayTimeout, failure.StatusCode)
 	require.True(t, failure.ShouldRetryNextAccount())
+}
+
+func TestConversationFailoverConsecutiveTimeoutSwitches(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, c, _ := conversationFailoverTestContext(t)
+		trace := ctx.Value(requestAccountFailoverTraceKey{}).(*RequestAccountFailoverTrace)
+		// A fails, B and C time out, D returns a real 504 after the limit.
+		// E can time out again. B's late completion must not reset C's count.
+		attempt := func(id int64, delay time.Duration, status int) error {
+			MarkRequestAccountFailoverAction(ctx, "switch_account", id-1)
+			next := context.WithValue(ctx, ctxkey.AccountID, id)
+			c.Request = c.Request.WithContext(next)
+			_, err := ForwardConversationWithAccountRetries(next, c, nil, "gpt-5", func(context.Context, *gin.Context) (*ForwardResult, error) {
+				time.Sleep(delay)
+				if status != 0 {
+					return nil, &UpstreamFailoverError{StatusCode: status}
+				}
+				return &ForwardResult{}, nil
+			}, nil)
+			return err
+		}
+		require.ErrorIs(t, attempt(2, 30*time.Millisecond, 0), context.DeadlineExceeded)
+		require.ErrorIs(t, attempt(3, 50*time.Millisecond, 0), context.DeadlineExceeded)
+		require.Equal(t, 2, trace.consecutiveTimeouts)
+		err := attempt(4, 60*time.Millisecond, http.StatusGatewayTimeout)
+		var failure *UpstreamFailoverError
+		require.ErrorAs(t, err, &failure)
+		require.NotErrorIs(t, err, context.DeadlineExceeded)
+		require.True(t, failure.ShouldRetryNextAccount())
+		require.Zero(t, trace.consecutiveTimeouts)
+		require.ErrorIs(t, attempt(5, 50*time.Millisecond, 0), context.DeadlineExceeded)
+		<-trace.pending[5]
+		synctest.Wait()
+		require.Equal(t, 1, trace.consecutiveTimeouts, "late completion must not reset the foreground count")
+	})
+}
+
+func TestConversationFailoverZeroLimitWaitsForAnswer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, c, recorder := conversationFailoverTestContext(t)
+		trace := ctx.Value(requestAccountFailoverTraceKey{}).(*RequestAccountFailoverTrace)
+		trace.timeoutSwitchLimit = 0
+		MarkRequestAccountFailoverAction(ctx, "switch_account", 2)
+		_, err := ForwardConversationWithAccountRetries(ctx, c, nil, "gpt-5", func(_ context.Context, attemptC *gin.Context) (*ForwardResult, error) {
+			time.Sleep(2 * trace.timeout)
+			_, _ = attemptC.Writer.WriteString("answer")
+			return &ForwardResult{}, nil
+		}, nil)
+		require.NoError(t, err)
+		require.Equal(t, "answer", recorder.Body.String())
+	})
 }
 
 func TestConversationFailoverOutputStopsDeadline(t *testing.T) {

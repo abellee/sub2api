@@ -93,6 +93,8 @@ func ForwardConversationWithAccountRetries[T any](ctx context.Context, c *gin.Co
 			trace.pending = make(map[int64]<-chan struct{})
 		}
 		trace.pending[accountID] = finished
+		// Once the limit is reached, keep the current attempt in the foreground.
+		waitWithDeadline := len(trace.FailedAccountIDs) > 0 && trace.consecutiveTimeouts < trace.timeoutSwitchLimit
 		trace.mu.Unlock()
 		type outcome struct {
 			result *T
@@ -135,15 +137,16 @@ func ForwardConversationWithAccountRetries[T any](ctx context.Context, c *gin.Co
 		timer := time.NewTimer(trace.timeout)
 		defer timer.Stop()
 		timeoutCh := timer.C
-		trace.mu.Lock()
-		retrying := len(trace.FailedAccountIDs) > 0
-		trace.mu.Unlock()
-		if !retrying {
+		if !waitWithDeadline {
 			timer.Stop()
 			timeoutCh = nil
 		}
 		outputCh := writer.firstOutput
 		complete := func(completed outcome) (*T, error) {
+			// An upstream response (including HTTP 504) breaks the timeout streak.
+			trace.mu.Lock()
+			trace.consecutiveTimeouts = 0
+			trace.mu.Unlock()
 			for key, value := range attemptC.Keys {
 				c.Set(key, value)
 			}
@@ -189,6 +192,9 @@ func ForwardConversationWithAccountRetries[T any](ctx context.Context, c *gin.Co
 					finishInBackground()
 					return nil, ctx.Err()
 				}
+				trace.mu.Lock()
+				trace.consecutiveTimeouts++
+				trace.mu.Unlock()
 				finishInBackground()
 				message := "Upstream conversation attempt timed out"
 				setOpsUpstreamError(c, http.StatusGatewayTimeout, message, "")

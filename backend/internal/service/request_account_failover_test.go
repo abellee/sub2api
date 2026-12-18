@@ -176,21 +176,27 @@ func TestRequestAccountFailoverSwitchSavedAndRefreshed(t *testing.T) {
 
 func TestRequestAccountFailoverPolicyLoadedAndRefreshed(t *testing.T) {
 	settings := NewSettingService(&gatewayTTLSettingRepo{data: map[string]string{
-		SettingKeyAccountErrorFailoverEnabled:        "true",
-		SettingKeyAccountErrorFailoverTimeoutSeconds: "5",
+		SettingKeyAccountErrorFailoverEnabled:            "true",
+		SettingKeyAccountErrorFailoverTimeoutSeconds:     "5",
+		SettingKeyAccountErrorFailoverTimeoutSwitchLimit: "3",
 	}}, &config.Config{})
 	require.True(t, settings.IsAccountErrorFailoverEnabled(t.Context()))
 	ctx := settings.withRequestAccountFailoverPolicy(withRequestAccountFailoverCount(t.Context(), 2))
 	trace, ok := ctx.Value(requestAccountFailoverTraceKey{}).(*RequestAccountFailoverTrace)
 	require.True(t, ok)
 	require.Equal(t, 5*time.Second, trace.timeout)
+	require.Equal(t, 3, trace.timeoutSwitchLimit)
 	settings.refreshCachedSettings(&SystemSettings{AccountErrorFailoverEnabled: true, AccountErrorFailoverTimeoutSeconds: 8})
 	ctx = settings.withRequestAccountFailoverPolicy(withRequestAccountFailoverCount(t.Context(), 2))
 	trace, ok = ctx.Value(requestAccountFailoverTraceKey{}).(*RequestAccountFailoverTrace)
 	require.True(t, ok)
 	require.Equal(t, 8*time.Second, trace.timeout)
+	require.Zero(t, trace.timeoutSwitchLimit)
 	defaults := settings.parseSettings(map[string]string{})
 	require.Equal(t, 60, defaults.AccountErrorFailoverTimeoutSeconds)
+	require.Equal(t, 2, defaults.AccountFailoverTimeoutSwitchLimit)
+	require.Zero(t, parseAccountFailoverTimeoutSwitchLimit("0"))
+	require.Equal(t, 2, parseAccountFailoverTimeoutSwitchLimit("-1"))
 }
 
 type requestAccountFailoverAccountRepo struct {

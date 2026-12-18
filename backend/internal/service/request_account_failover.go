@@ -15,6 +15,16 @@ import (
 
 const SettingKeyAccountErrorFailoverEnabled = "account_error_failover_enabled"
 const SettingKeyAccountErrorFailoverTimeoutSeconds = "account_error_failover_timeout_seconds"
+const SettingKeyAccountErrorFailoverTimeoutSwitchLimit = "account_error_failover_timeout_switch_limit"
+const defaultAccountFailoverTimeoutSwitchLimit = 2
+
+func parseAccountFailoverTimeoutSwitchLimit(value string) int {
+	limit, err := strconv.Atoi(value)
+	if err != nil || limit < 0 {
+		return defaultAccountFailoverTimeoutSwitchLimit
+	}
+	return limit
+}
 
 func parseAccountFailoverTimeout(value string) int {
 	seconds, err := strconv.Atoi(value)
@@ -38,10 +48,12 @@ func (s *SettingService) IsAccountErrorFailoverEnabled(ctx context.Context) bool
 	}
 	dbCtx, cancel := context.WithTimeout(ctx, gatewayForwardingDBTimeout)
 	defer cancel()
-	value, err := s.settingRepo.GetValue(dbCtx, SettingKeyAccountErrorFailoverEnabled)
-	s.accountErrorFailoverEnabled = err == nil && value == "true"
-	timeout, _ := s.settingRepo.GetValue(dbCtx, SettingKeyAccountErrorFailoverTimeoutSeconds)
-	s.accountErrorFailoverTimeout = time.Duration(parseAccountFailoverTimeout(timeout)) * time.Second
+	values, err := s.settingRepo.GetMultiple(dbCtx, []string{
+		SettingKeyAccountErrorFailoverEnabled, SettingKeyAccountErrorFailoverTimeoutSeconds, SettingKeyAccountErrorFailoverTimeoutSwitchLimit,
+	})
+	s.accountErrorFailoverEnabled = err == nil && values[SettingKeyAccountErrorFailoverEnabled] == "true"
+	s.accountErrorFailoverTimeout = time.Duration(parseAccountFailoverTimeout(values[SettingKeyAccountErrorFailoverTimeoutSeconds])) * time.Second
+	s.failoverTimeoutSwitchLimit = parseAccountFailoverTimeoutSwitchLimit(values[SettingKeyAccountErrorFailoverTimeoutSwitchLimit])
 	ttl := gatewayForwardingCacheTTL
 	if err != nil {
 		ttl = gatewayForwardingErrorTTL
@@ -54,15 +66,17 @@ type requestAccountFailoverKey struct{}
 type requestAccountFailoverTraceKey struct{}
 
 type RequestAccountFailoverTrace struct {
-	mu               sync.Mutex
-	Actions          []string
-	FailedAccountIDs []int64
-	Attempts         []AccountFailoverAttempt
-	upstreams        map[int64]string
-	credentials      map[int64]string
-	finalAccountID   int64
-	timeout          time.Duration
-	pending          map[int64]<-chan struct{}
+	mu                  sync.Mutex
+	Actions             []string
+	FailedAccountIDs    []int64
+	Attempts            []AccountFailoverAttempt
+	upstreams           map[int64]string
+	credentials         map[int64]string
+	finalAccountID      int64
+	timeout             time.Duration
+	timeoutSwitchLimit  int
+	consecutiveTimeouts int
+	pending             map[int64]<-chan struct{}
 }
 
 type AccountFailoverAttempt struct {
@@ -274,6 +288,7 @@ func (s *SettingService) withRequestAccountFailoverPolicy(ctx context.Context) c
 	if trace != nil {
 		s.accountErrorFailoverMu.Lock()
 		trace.timeout = s.accountErrorFailoverTimeout
+		trace.timeoutSwitchLimit = s.failoverTimeoutSwitchLimit
 		s.accountErrorFailoverMu.Unlock()
 	}
 	return ctx
