@@ -43,6 +43,21 @@ describe('pinned announcements', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
+  it('keeps the current title when the navigation remounts after a page change', async () => {
+    const store = useAnnouncementStore()
+    store.announcements = [announcement(2), announcement(1)]
+    const firstPage = mount(PinnedAnnouncement)
+    expect(firstPage.text()).toBe('📢Notice 2')
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(firstPage.text()).toBe('📢Notice 1')
+
+    firstPage.unmount()
+    const nextPage = mount(PinnedAnnouncement)
+    expect(nextPage.text()).toBe('📢Notice 1')
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(nextPage.text()).toBe('📢Notice 2')
+  })
+
   it('starts and stops as pinned items change, including a pin with no icon', async () => {
     const store = useAnnouncementStore()
     const wrapper = mount(PinnedAnnouncement)

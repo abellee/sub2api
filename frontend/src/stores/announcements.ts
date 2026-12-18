@@ -43,6 +43,7 @@ export const useAnnouncementStore = defineStore('announcements', () => {
   const announcements = ref<UserAnnouncement[]>([])
   const loading = ref(false)
   const lastFetchTime = ref(0)
+  const pinnedAnnouncementIndex = ref(0)
   const detail = ref<UserAnnouncement | null>(null)
   const popupQueue = ref<UserAnnouncement[]>([])
   const currentPopup = ref<UserAnnouncement | null>(null)
@@ -139,6 +140,18 @@ export const useAnnouncementStore = defineStore('announcements', () => {
     detail.value = item
   }
 
+  function setPinnedAnnouncementIndex(index: number) {
+    pinnedAnnouncementIndex.value = Math.max(0, index)
+  }
+
+  function advancePinnedAnnouncement(count: number) {
+    if (count < 2) {
+      pinnedAnnouncementIndex.value = 0
+      return
+    }
+    pinnedAnnouncementIndex.value = (pinnedAnnouncementIndex.value + 1) % count
+  }
+
   function closeDetail() {
     detail.value = null
   }
@@ -216,6 +229,7 @@ export const useAnnouncementStore = defineStore('announcements', () => {
     fetchGeneration++
     detail.value = null
     announcements.value = []
+    pinnedAnnouncementIndex.value = 0
     lastFetchTime.value = 0
     shownPopupIds = new Set()
     popupQueue.value = []
@@ -229,12 +243,15 @@ export const useAnnouncementStore = defineStore('announcements', () => {
     loading,
     currentPopup,
     detail,
+    pinnedAnnouncementIndex,
     // Getters
     unreadCount,
     // Actions
     fetchAnnouncements,
     dismissPopup,
     openDetail,
+    setPinnedAnnouncementIndex,
+    advancePinnedAnnouncement,
     closeDetail,
     loadDetail,
     markAsRead,

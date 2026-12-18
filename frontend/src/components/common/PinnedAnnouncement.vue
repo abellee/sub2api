@@ -1,17 +1,20 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, watch } from 'vue'
 import { useAnnouncementStore } from '@/stores/announcements'
 
 const store = useAnnouncementStore()
 const pinned = computed(() => store.announcements.filter(item => item.is_pinned))
-const index = ref(0)
-const current = computed(() => pinned.value[index.value])
+const current = computed(() => pinned.value[store.pinnedAnnouncementIndex % Math.max(pinned.value.length, 1)])
 
 watch(pinned, (items, _, onCleanup) => {
-  index.value = 0
+  if (items.length === 0) {
+    store.setPinnedAnnouncementIndex(0)
+    return
+  }
+  store.setPinnedAnnouncementIndex(store.pinnedAnnouncementIndex % items.length)
   if (items.length < 2) return
   const timer = window.setInterval(() => {
-    index.value = (index.value + 1) % items.length
+    store.advancePinnedAnnouncement(items.length)
   }, 5000)
   onCleanup(() => window.clearInterval(timer))
 }, { immediate: true })
