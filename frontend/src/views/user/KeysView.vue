@@ -109,8 +109,9 @@
         </div>
       </section>
 
-      <div class="keys-endpoint-row" data-test="keys-filter-row">
-        <div v-if="endpointsLoading || hasEndpoints" class="keys-endpoint-pin">
+      <div v-if="showEndpoints" ref="endpointAnchor" class="keys-endpoint-anchor" aria-hidden="true" />
+      <div class="keys-endpoint-row" :class="{ 'is-stuck': endpointsStuck }" data-test="keys-filter-row">
+        <div v-if="showEndpoints" class="keys-endpoint-pin">
           <div
             v-if="endpointsLoading"
             class="keys-endpoint-skeleton"
@@ -1389,7 +1390,7 @@
 
 const { t } = useI18n()
 import { keysAPI, authAPI, usageAPI, userGroupsAPI } from '@/api'
-import { useElementSize } from '@vueuse/core'
+import { useElementSize, useIntersectionObserver } from '@vueuse/core'
 import { backgroundRequest } from '@/api/networkWorker'
 import type { GroupCategory, GroupRecommendation, GroupTag } from '@/api/groups'
 import StudioLayout from '@/components/user/dashboard/studio/DashboardStudioLayout.vue'
@@ -1735,10 +1736,16 @@ const ccsClientOptions = computed(() => {
 const selectedKey = ref<ApiKey | null>(null)
 const copiedKeyId = ref<number | null>(null)
 const publicSettings = ref<PublicSettings | null>(null)
-const hasEndpoints = computed(() => !!(publicSettings.value?.api_base_url || publicSettings.value?.custom_endpoints?.length))
+const showEndpoints = computed(() => endpointsLoading.value || !!publicSettings.value?.api_base_url || !!publicSettings.value?.custom_endpoints?.length)
 const headerControls = ref<HTMLElement | null>(null)
 const navigation = computed(() => headerControls.value?.closest('header'))
 const { height: navigationHeight } = useElementSize(navigation, undefined, { box: 'border-box' })
+const endpointAnchor = ref<HTMLElement | null>(null)
+const endpointsStuck = ref(false)
+useIntersectionObserver(endpointAnchor, ([entry]) => {
+  endpointsStuck.value = entry.boundingClientRect.bottom < 0
+}, { rootMargin: '0px 0px 100% 0px' })
+
 const columnDropdownRef = ref<HTMLElement | null>(null)
 let abortController: AbortController | null = null
 
@@ -2832,7 +2839,14 @@ onUnmounted(() => {
 .keys-header-controls{flex:1;min-width:0;flex-wrap:wrap;justify-content:flex-end;gap:12px}
 .keys-header-search{width:190px}.keys-header-search :deep(.input){padding-left:36px}.keys-header-select{width:126px}
 .keys-header-controls :deep(.input::placeholder){color:var(--studio-muted)}
-.keys-page{display:flex;flex-direction:column;gap:24px;min-width:0}
+.keys-page {
+  --keys-gap: 24px;
+  --endpoint-padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--keys-gap);
+  min-width: 0;
+}
 .keys-summary-actions { display:flex; align-items:center; flex-wrap:wrap; justify-content:flex-end; gap:10px; margin-left:auto; }
 .keys-action-group { display:flex; align-items:center; gap:inherit; }
 .keys-action-divider { height:16px; width:1px; background:color-mix(in srgb,var(--studio-muted) 38%,transparent); }
@@ -2851,30 +2865,47 @@ onUnmounted(() => {
 .keys-page :deep(.key-checkbox):checked{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3 8 3 3 7-7'/%3E%3C/svg%3E")}
 .keys-page :deep(.key-checkbox):indeterminate{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' stroke='white' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M4 8h8'/%3E%3C/svg%3E")}
 .keys-page :deep(.key-checkbox):focus-visible{outline:2px solid var(--tf-console-active-ink);outline-offset:3px}
+/* The anchor crosses the viewport top as the endpoints reach the navigation bar. */
+.keys-endpoint-anchor {
+  position: relative;
+  bottom: calc(var(--keys-nav-height) + var(--endpoint-padding));
+  margin-bottom: calc(-1 * var(--keys-gap));
+}
 .keys-endpoint-row { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:16px; min-width:0; }
 .keys-endpoint-pin { min-width: 0; max-width: 100%; }
+.keys-endpoint-row.is-stuck {
+  --endpoint-background: var(--studio-nav-bg);
+  --endpoint-filter: blur(24px);
+  --endpoint-surface: var(--keys-card-surface);
+}
 @media (min-width: 1024px) {
   .keys-endpoint-row:has(.keys-endpoint-pin) {
     position: sticky;
     top: var(--keys-nav-height);
     z-index: 20;
-    margin-block: -8px;
-    padding-block: 8px;
-    background: var(--studio-nav-bg);
-    backdrop-filter: blur(24px);
+    margin-block: calc(-1 * var(--endpoint-padding));
+    padding-block: var(--endpoint-padding);
+    background-color: var(--endpoint-background, transparent);
+    backdrop-filter: var(--endpoint-filter, none);
   }
 }
 @media (max-width: 1023px) {
+  .keys-page { --endpoint-padding: 6px; }
   .keys-endpoint-row { display: contents; }
   .keys-endpoint-pin {
     position: sticky;
     top: var(--keys-nav-height);
     z-index: 20;
     width: 100%;
-    margin-block: -6px;
-    padding-block: 6px;
-    background: var(--studio-nav-bg);
-    backdrop-filter: blur(24px);
+    margin-block: calc(-1 * var(--endpoint-padding));
+    padding-block: var(--endpoint-padding);
+    background-color: var(--endpoint-background, transparent);
+    backdrop-filter: var(--endpoint-filter, none);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .keys-endpoint-row, .keys-endpoint-pin, .keys-endpoint-skeleton {
+    transition: background-color .2s ease, backdrop-filter .2s ease;
   }
 }
 .keys-endpoint-skeleton {
@@ -2885,7 +2916,7 @@ onUnmounted(() => {
   min-width: 0;
   padding: 9px 10px;
   gap: 12px;
-  background: var(--keys-card-surface);
+  background-color: var(--endpoint-surface, transparent);
   border-radius: 8px;
 }
 .keys-endpoints :deep(.pointer-events-none){max-width:min(24rem,calc(100vw - 80px))}
@@ -2897,7 +2928,7 @@ onUnmounted(() => {
   .keys-header-search { width: 100%; }
   .keys-header-select { flex: 1; min-width: 0; width: auto; }
   .keys-header-select :deep(.select-trigger) { padding-inline: 5px; }
-  .keys-page { gap: 18px; }
+  .keys-page { --keys-gap: 18px; }
   .keys-summary-actions { gap: 8px; width: 100%; }
   .keys-summary-actions .btn { padding-inline: 9px; }
   .keys-total { margin-right: auto; }

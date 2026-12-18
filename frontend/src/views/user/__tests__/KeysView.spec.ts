@@ -26,6 +26,7 @@ vi.mock('@/utils/featureFlags', () => ({
 }))
 
 let intersectionCallback: IntersectionObserverCallback
+let endpointCallback: IntersectionObserverCallback
 const reachEnd = async () => {
   intersectionCallback([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver)
   await flushPromises()
@@ -316,7 +317,10 @@ describe('user KeysView column settings', () => {
     channelVisible.value = true
     channelV2.value = true
     vi.stubGlobal('IntersectionObserver', class {
-      constructor(callback: IntersectionObserverCallback) { intersectionCallback = callback }
+      constructor(callback: IntersectionObserverCallback, options: IntersectionObserverInit) {
+        if (options.rootMargin === '320px') intersectionCallback = callback
+        else endpointCallback = callback
+      }
       observe = vi.fn()
       disconnect = vi.fn()
     })
@@ -899,6 +903,19 @@ describe('user KeysView column settings', () => {
     expect(wrapper.find('.keys-recommendations').exists()).toBe(false)
     expect(wrapper.find('.keys-endpoint-skeleton').exists()).toBe(false)
     expect(wrapper.find('[data-test="endpoint-popover"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('shows the endpoint background only after scrolling past its anchor', async () => {
+    getPublicSettings.mockResolvedValue({ api_base_url: 'https://api.example.com' })
+    const wrapper = await mountView()
+    const row = wrapper.get('[data-test="keys-filter-row"]')
+    expect(row.classes()).not.toContain('is-stuck')
+    for (const bottom of [-1, 0, 1200]) {
+      endpointCallback([{ boundingClientRect: { bottom } } as IntersectionObserverEntry], {} as IntersectionObserver)
+      await nextTick()
+      expect(row.classes().includes('is-stuck')).toBe(bottom < 0)
+    }
     wrapper.unmount()
   })
 

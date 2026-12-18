@@ -238,7 +238,11 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .endpoint-list{display:flex;flex-wrap:wrap;gap:8px 16px;min-width:0}
-.endpoint-item{display:flex;align-items:center;gap:8px;min-width:0;max-width:100%;padding:8px 10px;border-radius:8px;background:var(--keys-card-surface);font-size:12px;color:var(--studio-muted)}
+.endpoint-item{display:flex;align-items:center;gap:8px;min-width:0;max-width:100%;padding:8px 10px;border-radius:8px;font-size:12px;color:var(--studio-muted)}
+.endpoint-item, .endpoint-tabbed { background-color: var(--endpoint-surface, transparent); }
+@media (prefers-reduced-motion: no-preference) {
+  .endpoint-item, .endpoint-tabbed { transition: background-color .2s ease; }
+}
 .endpoint-name{flex-shrink:0;font-weight:500;color:var(--studio-ink)}
 .endpoint-quota{position:relative;display:inline-flex;justify-content:center;min-width:76px;overflow:hidden;border-radius:5px;background:var(--studio-haze);font-size:10px;line-height:20px;color:var(--studio-ink);flex-shrink:0}
 .endpoint-quota-fill{position:absolute;inset:0 auto 0 0;background:#10b98140;transition:width .2s}.endpoint-quota-value{position:relative;padding:0 6px;font-variant-numeric:tabular-nums}
@@ -253,7 +257,6 @@ onBeforeUnmount(() => {
   display: block;
   padding: 0 12px;
   border-radius: 10px;
-  background: var(--keys-card-surface);
   font-size: 12px;
 }
 .endpoint-header { display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--studio-grid); }
