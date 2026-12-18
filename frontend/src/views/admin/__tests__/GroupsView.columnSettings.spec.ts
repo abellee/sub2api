@@ -296,6 +296,7 @@ describe('admin GroupsView column settings', () => {
     expect(columnKeys(wrapper)).toEqual([
       'name',
       'platform',
+      'group_type',
       'billing_type',
       'rate_multiplier',
       'is_exclusive',
@@ -322,6 +323,7 @@ describe('admin GroupsView column settings', () => {
       'name',
       'id',
       'platform',
+      'group_type',
       'billing_type',
       'rate_multiplier',
       'is_exclusive',
@@ -340,6 +342,7 @@ describe('admin GroupsView column settings', () => {
     expect(columnKeys(wrapper)).toEqual([
       'name',
       'platform',
+      'group_type',
       'billing_type',
       'rate_multiplier',
       'is_exclusive',
@@ -363,6 +366,7 @@ describe('admin GroupsView column settings', () => {
     expect(columnKeys(wrapper)).toEqual([
       'name',
       'platform',
+      'group_type',
       'billing_type',
       'rate_multiplier',
       'is_exclusive',
@@ -386,6 +390,7 @@ describe('admin GroupsView column settings', () => {
       'name',
       'id',
       'platform',
+      'group_type',
       'billing_type',
       'rate_multiplier',
       'is_exclusive',

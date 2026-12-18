@@ -38,21 +38,46 @@ watch(pinned, (items, _, onCleanup) => {
 
 <style scoped>
 .pinned-announcement {
+  --notch: #171d30;
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
   display: flex;
   justify-content: center;
-  justify-self: center;
-  min-width: 0;
-  max-width: 100%;
-  padding: 7px 12px;
-  border-radius: 10px;
-  color: var(--tf-console-active-ink, inherit);
-  background: var(--tf-console-active-bg);
+  width: max-content;
+  min-width: min(176px, 34%);
+  max-width: min(34%, 440px);
+  padding: 6px 22px 9px;
+  border: 0;
+  border-radius: 0 0 19px 19px;
+  background: var(--notch);
+  color: #f8faff;
+  box-shadow: 0 5px 12px -5px rgb(6 13 40 / 32%);
   font-size: 13px;
   font-weight: 500;
   line-height: 20px;
 }
-.pinned-announcement:hover, .pinned-announcement:focus-visible {
-  box-shadow: inset 0 0 0 1px var(--tf-console-line);
+.pinned-announcement::before,
+.pinned-announcement::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  width: 14px;
+  height: 14px;
+  background: radial-gradient(circle at bottom left, transparent 13.5px, var(--notch) 14px);
+  pointer-events: none;
+}
+.pinned-announcement::before { right: 100%; }
+.pinned-announcement::after { left: 100%; transform: scaleX(-1); }
+:global(.dark .pinned-announcement) {
+  --notch: #02040b;
+  box-shadow: 0 1px 0 rgb(255 255 255 / 13%), 0 5px 12px -5px #000;
+}
+.pinned-announcement:hover { --notch: #283452; }
+.pinned-announcement:focus-visible { outline: 2px solid #7693ff; outline-offset: 3px; }
+@media (max-width: 640px) {
+  .pinned-announcement { max-width: calc(100% - 64px); padding: 4px 16px 7px; font-size: 12px; }
 }
 .pinned-content {
   display: flex;
@@ -64,7 +89,7 @@ watch(pinned, (items, _, onCleanup) => {
   .pinned-content { animation: show-notice 220ms ease-out; }
 }
 @keyframes show-notice {
-  from { opacity: 0; transform: translateY(4px); }
+  from { opacity: 0; transform: translateY(-4px); }
   to { opacity: 1; transform: translateY(0); }
 }
 </style>

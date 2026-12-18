@@ -305,6 +305,8 @@ func (h *GroupHandler) rejectUnsupportedSimpleModeOperation(c *gin.Context, oper
 type simpleModeGroupResponse struct {
 	BlockedUserAgents           string `json:"blocked_user_agents"`
 	RequiredProtocol            string `json:"required_protocol"`
+	GroupType                   string `json:"group_type"`
+	GroupBillingUnit            string `json:"group_billing_unit"`
 	AccountErrorFailoverEnabled bool   `json:"account_error_failover_enabled"`
 	SyncIsolationEnabled        bool   `json:"sync_isolation_enabled"`
 	ID                          int64  `json:"id"`
@@ -330,6 +332,8 @@ func groupForSimpleMode(group *service.Group) *simpleModeGroupResponse {
 	return &simpleModeGroupResponse{
 		BlockedUserAgents:           group.BlockedUserAgents,
 		RequiredProtocol:            group.RequiredProtocol,
+		GroupType:                   group.GroupType,
+		GroupBillingUnit:            group.GroupBillingUnit,
 		AccountErrorFailoverEnabled: group.AccountErrorFailoverEnabled, SyncIsolationEnabled: group.SyncIsolationEnabled,
 		ID: group.ID, Name: group.Name, Description: group.Description, Platform: group.Platform,
 		Status:             group.Status,
@@ -344,7 +348,7 @@ func sanitizeCreateGroupRequestForSimpleMode(req *CreateGroupRequest) {
 	if req == nil {
 		return
 	}
-	allowed := CreateGroupRequest{Name: req.Name, Description: req.Description, I18n: req.I18n, BlockedUserAgents: req.BlockedUserAgents, RequiredProtocol: req.RequiredProtocol, Platform: req.Platform, AccountErrorFailoverEnabled: req.AccountErrorFailoverEnabled, SyncIsolationEnabled: req.SyncIsolationEnabled}
+	allowed := CreateGroupRequest{Name: req.Name, Description: req.Description, I18n: req.I18n, BlockedUserAgents: req.BlockedUserAgents, RequiredProtocol: req.RequiredProtocol, GroupType: req.GroupType, GroupBillingUnit: req.GroupBillingUnit, Platform: req.Platform, AccountErrorFailoverEnabled: req.AccountErrorFailoverEnabled, SyncIsolationEnabled: req.SyncIsolationEnabled}
 	allowed.RateMultiplier = 1
 	allowed.SubscriptionType = service.SubscriptionTypeStandard
 	*req = allowed
@@ -354,13 +358,15 @@ func sanitizeUpdateGroupRequestForSimpleMode(req *UpdateGroupRequest) {
 	if req == nil {
 		return
 	}
-	*req = UpdateGroupRequest{Name: req.Name, Description: req.Description, I18n: req.I18n, BlockedUserAgents: req.BlockedUserAgents, RequiredProtocol: req.RequiredProtocol, AccountErrorFailoverEnabled: req.AccountErrorFailoverEnabled, SyncIsolationEnabled: req.SyncIsolationEnabled}
+	*req = UpdateGroupRequest{Name: req.Name, Description: req.Description, I18n: req.I18n, BlockedUserAgents: req.BlockedUserAgents, RequiredProtocol: req.RequiredProtocol, GroupType: req.GroupType, GroupBillingUnit: req.GroupBillingUnit, AccountErrorFailoverEnabled: req.AccountErrorFailoverEnabled, SyncIsolationEnabled: req.SyncIsolationEnabled}
 }
 
 // CreateGroupRequest represents create group request
 type CreateGroupRequest struct {
 	BlockedUserAgents         string                        `json:"blocked_user_agents"`
 	RequiredProtocol          string                        `json:"required_protocol"`
+	GroupType                 string                        `json:"group_type"`
+	GroupBillingUnit          string                        `json:"group_billing_unit"`
 	Name                      string                        `json:"name" binding:"required"`
 	Description               string                        `json:"description"`
 	I18n                      service.GroupI18n             `json:"i18n"` // 名称与描述的界面语言译文
@@ -397,9 +403,11 @@ type CreateGroupRequest struct {
 	ImagePrice1K                    *float64                      `json:"image_price_1k"`
 	ImagePrice2K                    *float64                      `json:"image_price_2k"`
 	ImagePrice4K                    *float64                      `json:"image_price_4k"`
+	ImagePrice8K                    *float64                      `json:"image_price_8k"`
 	VideoPrice480P                  *float64                      `json:"video_price_480p"`
 	VideoPrice720P                  *float64                      `json:"video_price_720p"`
 	VideoPrice1080P                 *float64                      `json:"video_price_1080p"`
+	VideoPrice8K                    *float64                      `json:"video_price_8k"`
 	VideoModelPrices                map[string]map[string]float64 `json:"video_model_prices,omitempty"`
 	WebSearchPricePerCall           *float64                      `json:"web_search_price_per_call"`
 	SearchPricePer1k                *float64                      `json:"search_price_per_1k"`
@@ -446,6 +454,8 @@ type CreateGroupRequest struct {
 type UpdateGroupRequest struct {
 	BlockedUserAgents         *string                        `json:"blocked_user_agents"`
 	RequiredProtocol          *string                        `json:"required_protocol"`
+	GroupType                 *string                        `json:"group_type"`
+	GroupBillingUnit          *string                        `json:"group_billing_unit"`
 	Name                      string                         `json:"name"`
 	Description               *string                        `json:"description"`
 	I18n                      *service.GroupI18n             `json:"i18n"` // 缺省不修改，传入则整体替换
@@ -483,9 +493,11 @@ type UpdateGroupRequest struct {
 	ImagePrice1K                    *float64                      `json:"image_price_1k"`
 	ImagePrice2K                    *float64                      `json:"image_price_2k"`
 	ImagePrice4K                    *float64                      `json:"image_price_4k"`
+	ImagePrice8K                    *float64                      `json:"image_price_8k"`
 	VideoPrice480P                  *float64                      `json:"video_price_480p"`
 	VideoPrice720P                  *float64                      `json:"video_price_720p"`
 	VideoPrice1080P                 *float64                      `json:"video_price_1080p"`
+	VideoPrice8K                    *float64                      `json:"video_price_8k"`
 	VideoModelPrices                map[string]map[string]float64 `json:"video_model_prices,omitempty"`
 	WebSearchPricePerCall           *float64                      `json:"web_search_price_per_call"`
 	SearchPricePer1k                *float64                      `json:"search_price_per_1k"`
@@ -892,6 +904,8 @@ func (h *GroupHandler) Create(c *gin.Context) {
 		I18n:                            req.I18n,
 		Platform:                        req.Platform,
 		RequiredProtocol:                req.RequiredProtocol,
+		GroupType:                       req.GroupType,
+		GroupBillingUnit:                req.GroupBillingUnit,
 		BlockedUserAgents:               req.BlockedUserAgents,
 		RateSyncGroupIDs:                req.RateSyncGroupIDs,
 		RateMultiplier:                  req.RateMultiplier,
@@ -924,9 +938,11 @@ func (h *GroupHandler) Create(c *gin.Context) {
 		ImagePrice1K:                    req.ImagePrice1K,
 		ImagePrice2K:                    req.ImagePrice2K,
 		ImagePrice4K:                    req.ImagePrice4K,
+		ImagePrice8K:                    req.ImagePrice8K,
 		VideoPrice480P:                  req.VideoPrice480P,
 		VideoPrice720P:                  req.VideoPrice720P,
 		VideoPrice1080P:                 req.VideoPrice1080P,
+		VideoPrice8K:                    req.VideoPrice8K,
 		VideoModelPrices:                req.VideoModelPrices,
 		WebSearchPricePerCall:           req.WebSearchPricePerCall,
 		SearchPricePer1k:                req.SearchPricePer1k,
@@ -1048,6 +1064,8 @@ func (h *GroupHandler) Update(c *gin.Context) {
 		I18n:                            req.I18n,
 		Platform:                        req.Platform,
 		RequiredProtocol:                req.RequiredProtocol,
+		GroupType:                       req.GroupType,
+		GroupBillingUnit:                req.GroupBillingUnit,
 		BlockedUserAgents:               req.BlockedUserAgents,
 		RateSyncGroupIDs:                req.RateSyncGroupIDs,
 		RateMultiplier:                  req.RateMultiplier,
@@ -1081,9 +1099,11 @@ func (h *GroupHandler) Update(c *gin.Context) {
 		ImagePrice1K:                    req.ImagePrice1K,
 		ImagePrice2K:                    req.ImagePrice2K,
 		ImagePrice4K:                    req.ImagePrice4K,
+		ImagePrice8K:                    req.ImagePrice8K,
 		VideoPrice480P:                  req.VideoPrice480P,
 		VideoPrice720P:                  req.VideoPrice720P,
 		VideoPrice1080P:                 req.VideoPrice1080P,
+		VideoPrice8K:                    req.VideoPrice8K,
 		VideoModelPrices:                req.VideoModelPrices,
 		WebSearchPricePerCall:           req.WebSearchPricePerCall,
 		SearchPricePer1k:                req.SearchPricePer1k,

@@ -470,9 +470,16 @@ func intervalToModelPricing(iv *PricingInterval, base *ModelPricing, chPricing *
 // GetRequestTierPrice 根据层级标签获取按次价格
 func (r *ModelPricingResolver) GetRequestTierPrice(resolved *ResolvedPricing, tierLabel string) float64 {
 	for _, tier := range resolved.RequestTiers {
-		if tier.TierLabel == tierLabel && tier.PerRequestPrice != nil {
+		match := tier.TierLabel == tierLabel
+		if tierLabel == ImageBillingSize8K || tierLabel == VideoBillingResolution8K {
+			match = strings.EqualFold(tier.TierLabel, tierLabel)
+		}
+		if match && tier.PerRequestPrice != nil {
 			return *tier.PerRequestPrice
 		}
+	}
+	if tierLabel == ImageBillingSize8K && resolved.Mode != BillingModeVideo {
+		return r.GetRequestTierPrice(resolved, ImageBillingSize4K)
 	}
 	return 0
 }

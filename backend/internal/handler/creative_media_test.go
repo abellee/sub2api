@@ -28,7 +28,7 @@ func TestCreativeBanana8KPayload(t *testing.T) {
 		require.Equal(t, "/v1beta/models/gemini-nano-banana-3:generateContent?async=true", path)
 		require.Equal(t, tc.want, gjson.GetBytes(raw, "generationConfig.imageConfig.aspectRatio").String())
 		require.Equal(t, "8K", mediaImageSize("gemini", raw))
-		require.Equal(t, "4K", inflightEstimate(mediahub.Binding{}, a.Model, raw).ImageSize)
+		require.Equal(t, "8K", inflightEstimate(mediahub.Binding{}, a.Model, raw).ImageSize)
 		_, _, model := (&MediaHubRelayHandler{accountResolver: geminiSizeResolver(t)}).resolveUpstream(context.Background(), 97, a.Model, mediaImageSize("gemini", raw))
 		require.Equal(t, "gemini-nano-banana-3-8k", model)
 	}

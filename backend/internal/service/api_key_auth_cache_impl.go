@@ -14,7 +14,7 @@ import (
 	"github.com/dgraph-io/ristretto"
 )
 
-const apiKeyAuthSnapshotVersion = 30 // v30: sync isolation policy and source group
+const apiKeyAuthSnapshotVersion = 31 // group classification and 8K prices
 
 type apiKeyAuthCacheConfig struct {
 	l1Size        int
@@ -384,6 +384,8 @@ func (s *APIKeyService) snapshotFromAPIKey(ctx context.Context, apiKey *APIKey) 
 			Name:                            apiKey.Group.Name,
 			Platform:                        apiKey.Group.Platform,
 			RequiredProtocol:                apiKey.Group.RequiredProtocol,
+			GroupType:                       apiKey.Group.GroupType,
+			GroupBillingUnit:                apiKey.Group.GroupBillingUnit,
 			BlockedUserAgents:               apiKey.Group.BlockedUserAgents,
 			SyncIsolationEnabled:            apiKey.Group.SyncIsolationEnabled,
 			SyncIsolationSourceGroupID:      apiKey.Group.SyncIsolationSourceGroupID,
@@ -404,11 +406,13 @@ func (s *APIKeyService) snapshotFromAPIKey(ctx context.Context, apiKey *APIKey) 
 			ImagePrice1K:                    apiKey.Group.ImagePrice1K,
 			ImagePrice2K:                    apiKey.Group.ImagePrice2K,
 			ImagePrice4K:                    apiKey.Group.ImagePrice4K,
+			ImagePrice8K:                    apiKey.Group.ImagePrice8K,
 			VideoRateIndependent:            apiKey.Group.VideoRateIndependent,
 			VideoRateMultiplier:             apiKey.Group.VideoRateMultiplier,
 			VideoPrice480P:                  apiKey.Group.VideoPrice480P,
 			VideoPrice720P:                  apiKey.Group.VideoPrice720P,
 			VideoPrice1080P:                 apiKey.Group.VideoPrice1080P,
+			VideoPrice8K:                    apiKey.Group.VideoPrice8K,
 			VideoModelPrices:                NormalizeVideoModelPrices(apiKey.Group.VideoModelPrices),
 			WebSearchPricePerCall:           apiKey.Group.WebSearchPricePerCall,
 			SearchPricePer1k:                apiKey.Group.SearchPricePer1k,
@@ -497,6 +501,8 @@ func (s *APIKeyService) snapshotToAPIKey(key string, snapshot *APIKeyAuthSnapsho
 			Name:                            snapshot.Group.Name,
 			Platform:                        snapshot.Group.Platform,
 			RequiredProtocol:                snapshot.Group.RequiredProtocol,
+			GroupType:                       snapshot.Group.GroupType,
+			GroupBillingUnit:                snapshot.Group.GroupBillingUnit,
 			BlockedUserAgents:               snapshot.Group.BlockedUserAgents,
 			SyncIsolationEnabled:            snapshot.Group.SyncIsolationEnabled,
 			SyncIsolationSourceGroupID:      snapshot.Group.SyncIsolationSourceGroupID,
@@ -518,11 +524,13 @@ func (s *APIKeyService) snapshotToAPIKey(key string, snapshot *APIKeyAuthSnapsho
 			ImagePrice1K:                    snapshot.Group.ImagePrice1K,
 			ImagePrice2K:                    snapshot.Group.ImagePrice2K,
 			ImagePrice4K:                    snapshot.Group.ImagePrice4K,
+			ImagePrice8K:                    snapshot.Group.ImagePrice8K,
 			VideoRateIndependent:            snapshot.Group.VideoRateIndependent,
 			VideoRateMultiplier:             snapshot.Group.VideoRateMultiplier,
 			VideoPrice480P:                  snapshot.Group.VideoPrice480P,
 			VideoPrice720P:                  snapshot.Group.VideoPrice720P,
 			VideoPrice1080P:                 snapshot.Group.VideoPrice1080P,
+			VideoPrice8K:                    snapshot.Group.VideoPrice8K,
 			VideoModelPrices:                NormalizeVideoModelPrices(snapshot.Group.VideoModelPrices),
 			WebSearchPricePerCall:           snapshot.Group.WebSearchPricePerCall,
 			SearchPricePer1k:                snapshot.Group.SearchPricePer1k,

@@ -786,6 +786,11 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+@media (max-width: 1450px) {
+  header:has(.pinned-announcement) { padding-top: 36px; }
+  header :deep(.pinned-announcement) { max-width: min(440px, calc(100% - 64px)); }
+}
+
 .balance-popover {
   background: linear-gradient(135deg, rgb(83 110 255 / 0.08), transparent 70%),
     var(--tf-console-surface, #fff);

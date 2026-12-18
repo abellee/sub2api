@@ -253,6 +253,8 @@ type AdminBoundAuthIdentityChannel struct {
 type CreateGroupInput struct {
 	BlockedUserAgents         string
 	RequiredProtocol          string
+	GroupType                 string
+	GroupBillingUnit          string
 	Name                      string
 	Description               string
 	I18n                      GroupI18n // 名称与描述的界面语言译文
@@ -287,9 +289,11 @@ type CreateGroupInput struct {
 	ImagePrice1K       *float64
 	ImagePrice2K       *float64
 	ImagePrice4K       *float64
+	ImagePrice8K       *float64
 	VideoPrice480P     *float64
 	VideoPrice720P     *float64
 	VideoPrice1080P    *float64
+	VideoPrice8K       *float64
 	// VideoModelPrices 可选按模型族×分辨率覆盖视频每秒单价。
 	VideoModelPrices map[string]map[string]float64
 	// Codex alpha/search 网页搜索单次价格（USD/次，仅 openai 平台使用）；nil/负数按默认价 0.01 处理
@@ -344,6 +348,8 @@ type CreateGroupInput struct {
 type UpdateGroupInput struct {
 	BlockedUserAgents         *string
 	RequiredProtocol          *string
+	GroupType                 *string
+	GroupBillingUnit          *string
 	Name                      string
 	Description               *string
 	I18n                      *GroupI18n // nil 表示不修改；非 nil 整体替换
@@ -379,9 +385,11 @@ type UpdateGroupInput struct {
 	ImagePrice1K       *float64
 	ImagePrice2K       *float64
 	ImagePrice4K       *float64
+	ImagePrice8K       *float64
 	VideoPrice480P     *float64
 	VideoPrice720P     *float64
 	VideoPrice1080P    *float64
+	VideoPrice8K       *float64
 	// VideoModelPrices 可选按模型族×分辨率覆盖；nil 表示不修改，空 map 表示清除。
 	VideoModelPrices map[string]map[string]float64
 	// Codex alpha/search 网页搜索单次价格（USD/次）；nil 表示不修改，负数表示清除回默认价 0.01

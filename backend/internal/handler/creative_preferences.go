@@ -80,7 +80,7 @@ func (x *Creative) options(ctx context.Context, cfg creation.Config, groups map[
 					cap.Price = g.GetVideoPriceForModel(cap.Model, cap.Spec)
 				}
 			} else {
-				cap.Price = g.GetImagePrice(mediaImagePriceTier(cap.Spec))
+				cap.Price = g.GetImagePrice(cap.Spec)
 			}
 		}
 	}

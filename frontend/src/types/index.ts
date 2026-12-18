@@ -601,9 +601,13 @@ export interface GroupLocaleText {
 export type GroupI18n = Record<string, GroupLocaleText>
 
 // 用户侧接口返回的 name / description 已由后端按请求语言（Accept-Language）选好
+export type GroupType = 'chat' | 'image' | 'video'
+export type GroupBillingUnit = 'request' | 'usage' | 'image' | 'token' | 'video' | 'second'
 export type GroupProtocol = "" | "anthropic" | "openai" | "google"
 
 export interface Group {
+  group_type?: GroupType
+  group_billing_unit?: GroupBillingUnit
   required_protocol?: GroupProtocol
   blocked_user_agents?: string
   id: number
@@ -633,11 +637,13 @@ export interface Group {
   image_price_1k: number | null
   image_price_2k: number | null
   image_price_4k: number | null
+  image_price_8k?: number | null
   video_rate_independent: boolean
   video_rate_multiplier: number
   video_price_480p: number | null
   video_price_720p: number | null
   video_price_1080p: number | null
+  video_price_8k?: number | null
   // Optional model-family x resolution overrides for Grok video pricing.
   video_model_prices?: VideoModelPrices
   // Codex 网页搜索单次价格（USD/次）；null 表示使用默认价 0.01
@@ -858,6 +864,8 @@ export interface UpdateApiKeyRequest {
 
 export interface CreateGroupRequest {
   rate_sync_group_ids?: number[]
+  group_type?: GroupType
+  group_billing_unit?: GroupBillingUnit
   required_protocol?: GroupProtocol
   blocked_user_agents?: string
   name: string
@@ -889,11 +897,13 @@ export interface CreateGroupRequest {
   image_price_1k?: number | null
   image_price_2k?: number | null
   image_price_4k?: number | null
+  image_price_8k?: number | null
   video_rate_independent?: boolean
   video_rate_multiplier?: number
   video_price_480p?: number | null
   video_price_720p?: number | null
   video_price_1080p?: number | null
+  video_price_8k?: number | null
   video_model_prices?: VideoModelPrices
   web_search_price_per_call?: number | null
   search_price_per_1k?: number | null
@@ -935,6 +945,8 @@ export interface CreateGroupRequest {
 
 export interface UpdateGroupRequest {
   rate_sync_group_ids?: number[]
+  group_type?: GroupType
+  group_billing_unit?: GroupBillingUnit
   required_protocol?: GroupProtocol
   blocked_user_agents?: string
   name?: string
@@ -967,11 +979,13 @@ export interface UpdateGroupRequest {
   image_price_1k?: number | null
   image_price_2k?: number | null
   image_price_4k?: number | null
+  image_price_8k?: number | null
   video_rate_independent?: boolean
   video_rate_multiplier?: number
   video_price_480p?: number | null
   video_price_720p?: number | null
   video_price_1080p?: number | null
+  video_price_8k?: number | null
   video_model_prices?: VideoModelPrices
   web_search_price_per_call?: number | null
   search_price_per_1k?: number | null

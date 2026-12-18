@@ -1187,6 +1187,12 @@ export default {
         validityHint: '分配给用户时订阅的有效天数',
         noLimit: '无限制'
       },
+      classification: {
+        type: '分组类型', unit: '计费单位',
+        types: { chat: '对话', image: '图片', video: '视频' },
+        units: { request: '按次', usage: '按量', image: '按张', token: '按Token', video: '按条', second: '按秒' },
+        hint: '用于分组展示和密钥快捷入口。实际扣费按下方定价配置执行。'
+      },
       imagePricing: {
         title: '图片生成计费',
         description: '配置图片生成能力和图片基础单价，留空则使用默认价格',

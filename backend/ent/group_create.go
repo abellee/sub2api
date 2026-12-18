@@ -454,6 +454,34 @@ func (_c *GroupCreate) SetNillableImageRateMultiplier(v *float64) *GroupCreate {
 	return _c
 }
 
+// SetGroupType sets the "group_type" field.
+func (_c *GroupCreate) SetGroupType(v string) *GroupCreate {
+	_c.mutation.SetGroupType(v)
+	return _c
+}
+
+// SetNillableGroupType sets the "group_type" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableGroupType(v *string) *GroupCreate {
+	if v != nil {
+		_c.SetGroupType(*v)
+	}
+	return _c
+}
+
+// SetGroupBillingUnit sets the "group_billing_unit" field.
+func (_c *GroupCreate) SetGroupBillingUnit(v string) *GroupCreate {
+	_c.mutation.SetGroupBillingUnit(v)
+	return _c
+}
+
+// SetNillableGroupBillingUnit sets the "group_billing_unit" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableGroupBillingUnit(v *string) *GroupCreate {
+	if v != nil {
+		_c.SetGroupBillingUnit(*v)
+	}
+	return _c
+}
+
 // SetImagePrice1k sets the "image_price_1k" field.
 func (_c *GroupCreate) SetImagePrice1k(v float64) *GroupCreate {
 	_c.mutation.SetImagePrice1k(v)
@@ -492,6 +520,20 @@ func (_c *GroupCreate) SetImagePrice4k(v float64) *GroupCreate {
 func (_c *GroupCreate) SetNillableImagePrice4k(v *float64) *GroupCreate {
 	if v != nil {
 		_c.SetImagePrice4k(*v)
+	}
+	return _c
+}
+
+// SetImagePrice8k sets the "image_price_8k" field.
+func (_c *GroupCreate) SetImagePrice8k(v float64) *GroupCreate {
+	_c.mutation.SetImagePrice8k(v)
+	return _c
+}
+
+// SetNillableImagePrice8k sets the "image_price_8k" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableImagePrice8k(v *float64) *GroupCreate {
+	if v != nil {
+		_c.SetImagePrice8k(*v)
 	}
 	return _c
 }
@@ -590,6 +632,20 @@ func (_c *GroupCreate) SetVideoPrice1080p(v float64) *GroupCreate {
 func (_c *GroupCreate) SetNillableVideoPrice1080p(v *float64) *GroupCreate {
 	if v != nil {
 		_c.SetVideoPrice1080p(*v)
+	}
+	return _c
+}
+
+// SetVideoPrice8k sets the "video_price_8k" field.
+func (_c *GroupCreate) SetVideoPrice8k(v float64) *GroupCreate {
+	_c.mutation.SetVideoPrice8k(v)
+	return _c
+}
+
+// SetNillableVideoPrice8k sets the "video_price_8k" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableVideoPrice8k(v *float64) *GroupCreate {
+	if v != nil {
+		_c.SetVideoPrice8k(*v)
 	}
 	return _c
 }
@@ -1291,6 +1347,14 @@ func (_c *GroupCreate) defaults() error {
 		v := group.DefaultImageRateMultiplier
 		_c.mutation.SetImageRateMultiplier(v)
 	}
+	if _, ok := _c.mutation.GroupType(); !ok {
+		v := group.DefaultGroupType
+		_c.mutation.SetGroupType(v)
+	}
+	if _, ok := _c.mutation.GroupBillingUnit(); !ok {
+		v := group.DefaultGroupBillingUnit
+		_c.mutation.SetGroupBillingUnit(v)
+	}
 	if _, ok := _c.mutation.BatchImageDiscountMultiplier(); !ok {
 		v := group.DefaultBatchImageDiscountMultiplier
 		_c.mutation.SetBatchImageDiscountMultiplier(v)
@@ -1533,6 +1597,22 @@ func (_c *GroupCreate) check() error {
 	}
 	if _, ok := _c.mutation.ImageRateMultiplier(); !ok {
 		return &ValidationError{Name: "image_rate_multiplier", err: errors.New(`ent: missing required field "Group.image_rate_multiplier"`)}
+	}
+	if _, ok := _c.mutation.GroupType(); !ok {
+		return &ValidationError{Name: "group_type", err: errors.New(`ent: missing required field "Group.group_type"`)}
+	}
+	if v, ok := _c.mutation.GroupType(); ok {
+		if err := group.GroupTypeValidator(v); err != nil {
+			return &ValidationError{Name: "group_type", err: fmt.Errorf(`ent: validator failed for field "Group.group_type": %w`, err)}
+		}
+	}
+	if _, ok := _c.mutation.GroupBillingUnit(); !ok {
+		return &ValidationError{Name: "group_billing_unit", err: errors.New(`ent: missing required field "Group.group_billing_unit"`)}
+	}
+	if v, ok := _c.mutation.GroupBillingUnit(); ok {
+		if err := group.GroupBillingUnitValidator(v); err != nil {
+			return &ValidationError{Name: "group_billing_unit", err: fmt.Errorf(`ent: validator failed for field "Group.group_billing_unit": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.BatchImageDiscountMultiplier(); !ok {
 		return &ValidationError{Name: "batch_image_discount_multiplier", err: errors.New(`ent: missing required field "Group.batch_image_discount_multiplier"`)}
@@ -1814,6 +1894,14 @@ func (_c *GroupCreate) createSpec() (*Group, *sqlgraph.CreateSpec) {
 		_spec.SetField(group.FieldImageRateMultiplier, field.TypeFloat64, value)
 		_node.ImageRateMultiplier = value
 	}
+	if value, ok := _c.mutation.GroupType(); ok {
+		_spec.SetField(group.FieldGroupType, field.TypeString, value)
+		_node.GroupType = value
+	}
+	if value, ok := _c.mutation.GroupBillingUnit(); ok {
+		_spec.SetField(group.FieldGroupBillingUnit, field.TypeString, value)
+		_node.GroupBillingUnit = value
+	}
 	if value, ok := _c.mutation.ImagePrice1k(); ok {
 		_spec.SetField(group.FieldImagePrice1k, field.TypeFloat64, value)
 		_node.ImagePrice1k = &value
@@ -1825,6 +1913,10 @@ func (_c *GroupCreate) createSpec() (*Group, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.ImagePrice4k(); ok {
 		_spec.SetField(group.FieldImagePrice4k, field.TypeFloat64, value)
 		_node.ImagePrice4k = &value
+	}
+	if value, ok := _c.mutation.ImagePrice8k(); ok {
+		_spec.SetField(group.FieldImagePrice8k, field.TypeFloat64, value)
+		_node.ImagePrice8k = &value
 	}
 	if value, ok := _c.mutation.BatchImageDiscountMultiplier(); ok {
 		_spec.SetField(group.FieldBatchImageDiscountMultiplier, field.TypeFloat64, value)
@@ -1853,6 +1945,10 @@ func (_c *GroupCreate) createSpec() (*Group, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.VideoPrice1080p(); ok {
 		_spec.SetField(group.FieldVideoPrice1080p, field.TypeFloat64, value)
 		_node.VideoPrice1080p = &value
+	}
+	if value, ok := _c.mutation.VideoPrice8k(); ok {
+		_spec.SetField(group.FieldVideoPrice8k, field.TypeFloat64, value)
+		_node.VideoPrice8k = &value
 	}
 	if value, ok := _c.mutation.VideoModelPrices(); ok {
 		_spec.SetField(group.FieldVideoModelPrices, field.TypeJSON, value)
@@ -2592,6 +2688,30 @@ func (u *GroupUpsert) AddImageRateMultiplier(v float64) *GroupUpsert {
 	return u
 }
 
+// SetGroupType sets the "group_type" field.
+func (u *GroupUpsert) SetGroupType(v string) *GroupUpsert {
+	u.Set(group.FieldGroupType, v)
+	return u
+}
+
+// UpdateGroupType sets the "group_type" field to the value that was provided on create.
+func (u *GroupUpsert) UpdateGroupType() *GroupUpsert {
+	u.SetExcluded(group.FieldGroupType)
+	return u
+}
+
+// SetGroupBillingUnit sets the "group_billing_unit" field.
+func (u *GroupUpsert) SetGroupBillingUnit(v string) *GroupUpsert {
+	u.Set(group.FieldGroupBillingUnit, v)
+	return u
+}
+
+// UpdateGroupBillingUnit sets the "group_billing_unit" field to the value that was provided on create.
+func (u *GroupUpsert) UpdateGroupBillingUnit() *GroupUpsert {
+	u.SetExcluded(group.FieldGroupBillingUnit)
+	return u
+}
+
 // SetImagePrice1k sets the "image_price_1k" field.
 func (u *GroupUpsert) SetImagePrice1k(v float64) *GroupUpsert {
 	u.Set(group.FieldImagePrice1k, v)
@@ -2661,6 +2781,30 @@ func (u *GroupUpsert) AddImagePrice4k(v float64) *GroupUpsert {
 // ClearImagePrice4k clears the value of the "image_price_4k" field.
 func (u *GroupUpsert) ClearImagePrice4k() *GroupUpsert {
 	u.SetNull(group.FieldImagePrice4k)
+	return u
+}
+
+// SetImagePrice8k sets the "image_price_8k" field.
+func (u *GroupUpsert) SetImagePrice8k(v float64) *GroupUpsert {
+	u.Set(group.FieldImagePrice8k, v)
+	return u
+}
+
+// UpdateImagePrice8k sets the "image_price_8k" field to the value that was provided on create.
+func (u *GroupUpsert) UpdateImagePrice8k() *GroupUpsert {
+	u.SetExcluded(group.FieldImagePrice8k)
+	return u
+}
+
+// AddImagePrice8k adds v to the "image_price_8k" field.
+func (u *GroupUpsert) AddImagePrice8k(v float64) *GroupUpsert {
+	u.Add(group.FieldImagePrice8k, v)
+	return u
+}
+
+// ClearImagePrice8k clears the value of the "image_price_8k" field.
+func (u *GroupUpsert) ClearImagePrice8k() *GroupUpsert {
+	u.SetNull(group.FieldImagePrice8k)
 	return u
 }
 
@@ -2799,6 +2943,30 @@ func (u *GroupUpsert) AddVideoPrice1080p(v float64) *GroupUpsert {
 // ClearVideoPrice1080p clears the value of the "video_price_1080p" field.
 func (u *GroupUpsert) ClearVideoPrice1080p() *GroupUpsert {
 	u.SetNull(group.FieldVideoPrice1080p)
+	return u
+}
+
+// SetVideoPrice8k sets the "video_price_8k" field.
+func (u *GroupUpsert) SetVideoPrice8k(v float64) *GroupUpsert {
+	u.Set(group.FieldVideoPrice8k, v)
+	return u
+}
+
+// UpdateVideoPrice8k sets the "video_price_8k" field to the value that was provided on create.
+func (u *GroupUpsert) UpdateVideoPrice8k() *GroupUpsert {
+	u.SetExcluded(group.FieldVideoPrice8k)
+	return u
+}
+
+// AddVideoPrice8k adds v to the "video_price_8k" field.
+func (u *GroupUpsert) AddVideoPrice8k(v float64) *GroupUpsert {
+	u.Add(group.FieldVideoPrice8k, v)
+	return u
+}
+
+// ClearVideoPrice8k clears the value of the "video_price_8k" field.
+func (u *GroupUpsert) ClearVideoPrice8k() *GroupUpsert {
+	u.SetNull(group.FieldVideoPrice8k)
 	return u
 }
 
@@ -3919,6 +4087,34 @@ func (u *GroupUpsertOne) UpdateImageRateMultiplier() *GroupUpsertOne {
 	})
 }
 
+// SetGroupType sets the "group_type" field.
+func (u *GroupUpsertOne) SetGroupType(v string) *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetGroupType(v)
+	})
+}
+
+// UpdateGroupType sets the "group_type" field to the value that was provided on create.
+func (u *GroupUpsertOne) UpdateGroupType() *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateGroupType()
+	})
+}
+
+// SetGroupBillingUnit sets the "group_billing_unit" field.
+func (u *GroupUpsertOne) SetGroupBillingUnit(v string) *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetGroupBillingUnit(v)
+	})
+}
+
+// UpdateGroupBillingUnit sets the "group_billing_unit" field to the value that was provided on create.
+func (u *GroupUpsertOne) UpdateGroupBillingUnit() *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateGroupBillingUnit()
+	})
+}
+
 // SetImagePrice1k sets the "image_price_1k" field.
 func (u *GroupUpsertOne) SetImagePrice1k(v float64) *GroupUpsertOne {
 	return u.Update(func(s *GroupUpsert) {
@@ -4000,6 +4196,34 @@ func (u *GroupUpsertOne) UpdateImagePrice4k() *GroupUpsertOne {
 func (u *GroupUpsertOne) ClearImagePrice4k() *GroupUpsertOne {
 	return u.Update(func(s *GroupUpsert) {
 		s.ClearImagePrice4k()
+	})
+}
+
+// SetImagePrice8k sets the "image_price_8k" field.
+func (u *GroupUpsertOne) SetImagePrice8k(v float64) *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetImagePrice8k(v)
+	})
+}
+
+// AddImagePrice8k adds v to the "image_price_8k" field.
+func (u *GroupUpsertOne) AddImagePrice8k(v float64) *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.AddImagePrice8k(v)
+	})
+}
+
+// UpdateImagePrice8k sets the "image_price_8k" field to the value that was provided on create.
+func (u *GroupUpsertOne) UpdateImagePrice8k() *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateImagePrice8k()
+	})
+}
+
+// ClearImagePrice8k clears the value of the "image_price_8k" field.
+func (u *GroupUpsertOne) ClearImagePrice8k() *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.ClearImagePrice8k()
 	})
 }
 
@@ -4161,6 +4385,34 @@ func (u *GroupUpsertOne) UpdateVideoPrice1080p() *GroupUpsertOne {
 func (u *GroupUpsertOne) ClearVideoPrice1080p() *GroupUpsertOne {
 	return u.Update(func(s *GroupUpsert) {
 		s.ClearVideoPrice1080p()
+	})
+}
+
+// SetVideoPrice8k sets the "video_price_8k" field.
+func (u *GroupUpsertOne) SetVideoPrice8k(v float64) *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetVideoPrice8k(v)
+	})
+}
+
+// AddVideoPrice8k adds v to the "video_price_8k" field.
+func (u *GroupUpsertOne) AddVideoPrice8k(v float64) *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.AddVideoPrice8k(v)
+	})
+}
+
+// UpdateVideoPrice8k sets the "video_price_8k" field to the value that was provided on create.
+func (u *GroupUpsertOne) UpdateVideoPrice8k() *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateVideoPrice8k()
+	})
+}
+
+// ClearVideoPrice8k clears the value of the "video_price_8k" field.
+func (u *GroupUpsertOne) ClearVideoPrice8k() *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.ClearVideoPrice8k()
 	})
 }
 
@@ -5540,6 +5792,34 @@ func (u *GroupUpsertBulk) UpdateImageRateMultiplier() *GroupUpsertBulk {
 	})
 }
 
+// SetGroupType sets the "group_type" field.
+func (u *GroupUpsertBulk) SetGroupType(v string) *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetGroupType(v)
+	})
+}
+
+// UpdateGroupType sets the "group_type" field to the value that was provided on create.
+func (u *GroupUpsertBulk) UpdateGroupType() *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateGroupType()
+	})
+}
+
+// SetGroupBillingUnit sets the "group_billing_unit" field.
+func (u *GroupUpsertBulk) SetGroupBillingUnit(v string) *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetGroupBillingUnit(v)
+	})
+}
+
+// UpdateGroupBillingUnit sets the "group_billing_unit" field to the value that was provided on create.
+func (u *GroupUpsertBulk) UpdateGroupBillingUnit() *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateGroupBillingUnit()
+	})
+}
+
 // SetImagePrice1k sets the "image_price_1k" field.
 func (u *GroupUpsertBulk) SetImagePrice1k(v float64) *GroupUpsertBulk {
 	return u.Update(func(s *GroupUpsert) {
@@ -5621,6 +5901,34 @@ func (u *GroupUpsertBulk) UpdateImagePrice4k() *GroupUpsertBulk {
 func (u *GroupUpsertBulk) ClearImagePrice4k() *GroupUpsertBulk {
 	return u.Update(func(s *GroupUpsert) {
 		s.ClearImagePrice4k()
+	})
+}
+
+// SetImagePrice8k sets the "image_price_8k" field.
+func (u *GroupUpsertBulk) SetImagePrice8k(v float64) *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetImagePrice8k(v)
+	})
+}
+
+// AddImagePrice8k adds v to the "image_price_8k" field.
+func (u *GroupUpsertBulk) AddImagePrice8k(v float64) *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.AddImagePrice8k(v)
+	})
+}
+
+// UpdateImagePrice8k sets the "image_price_8k" field to the value that was provided on create.
+func (u *GroupUpsertBulk) UpdateImagePrice8k() *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateImagePrice8k()
+	})
+}
+
+// ClearImagePrice8k clears the value of the "image_price_8k" field.
+func (u *GroupUpsertBulk) ClearImagePrice8k() *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.ClearImagePrice8k()
 	})
 }
 
@@ -5782,6 +6090,34 @@ func (u *GroupUpsertBulk) UpdateVideoPrice1080p() *GroupUpsertBulk {
 func (u *GroupUpsertBulk) ClearVideoPrice1080p() *GroupUpsertBulk {
 	return u.Update(func(s *GroupUpsert) {
 		s.ClearVideoPrice1080p()
+	})
+}
+
+// SetVideoPrice8k sets the "video_price_8k" field.
+func (u *GroupUpsertBulk) SetVideoPrice8k(v float64) *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetVideoPrice8k(v)
+	})
+}
+
+// AddVideoPrice8k adds v to the "video_price_8k" field.
+func (u *GroupUpsertBulk) AddVideoPrice8k(v float64) *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.AddVideoPrice8k(v)
+	})
+}
+
+// UpdateVideoPrice8k sets the "video_price_8k" field to the value that was provided on create.
+func (u *GroupUpsertBulk) UpdateVideoPrice8k() *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateVideoPrice8k()
+	})
+}
+
+// ClearVideoPrice8k clears the value of the "video_price_8k" field.
+func (u *GroupUpsertBulk) ClearVideoPrice8k() *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.ClearVideoPrice8k()
 	})
 }
 

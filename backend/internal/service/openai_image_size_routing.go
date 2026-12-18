@@ -11,7 +11,7 @@ import (
 )
 
 // AccountExtraOpenAIImageSizeTiers 是账号允许承接的生图尺寸档位列表，档位口径与
-// ClassifyImageBillingTier 一致（1K/2K/4K）。缺省、空列表或三档齐全表示不限。
+// 账号原有的三个档位保持一致。缺省、空列表或三档齐全表示不限。
 const AccountExtraOpenAIImageSizeTiers = "openai_image_size_tiers"
 
 const openAIImageSizeTierUnsupportedReason = "image_size_tier_unsupported"
@@ -70,6 +70,15 @@ func (a *Account) OpenAIImageTestSize() string {
 		return ""
 	}
 	return openAIImageSizeTestSizes[tiers[0]]
+}
+
+// 账号的最高档仍是 4K。计费细分 8K 不应改变原有大图的账号选择。
+func openAIImageRoutingTier(size string) (string, bool) {
+	tier, ok := ClassifyImageBillingTier(size)
+	if tier == ImageBillingSize8K {
+		return ImageBillingSize4K, true
+	}
+	return tier, ok
 }
 
 type openAIImageSizeRoutingCtxKey struct{}
@@ -198,7 +207,7 @@ func openAIImageSizeRoutingUsesPreference(ctx context.Context) bool {
 	if !ok {
 		return false
 	}
-	_, explicit := ClassifyImageBillingTier(size)
+	_, explicit := openAIImageRoutingTier(size)
 	return !explicit
 }
 
@@ -243,7 +252,7 @@ func selectOpenAIAccountByImageSizePasses(ctx context.Context, selectFn openAIAc
 	if !ok {
 		return selectFn(ctx)
 	}
-	if tier, explicit := ClassifyImageBillingTier(size); explicit {
+	if tier, explicit := openAIImageRoutingTier(size); explicit {
 		return selectFn(context.WithValue(ctx, openAIImageSizePassCtxKey{}, &openAIImageSizePass{tier: tier}))
 	}
 	start := time.Now()
@@ -298,7 +307,7 @@ func (s *OpenAIGatewayService) OpenAIImageSizeTierUnsupported(
 	requiredCapability OpenAIEndpointCapability,
 	requiredImageCapability OpenAIImagesCapability,
 ) (string, bool) {
-	tier, ok := ClassifyImageBillingTier(size)
+	tier, ok := openAIImageRoutingTier(size)
 	if !ok || s == nil || s.accountRepo == nil {
 		return "", false
 	}

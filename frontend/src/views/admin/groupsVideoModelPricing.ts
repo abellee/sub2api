@@ -1,7 +1,8 @@
 export const grokVideoPriceResolutions = [
   { key: '480p', label: '480p' },
   { key: '720p', label: '720p' },
-  { key: '1080p', label: '1080p' }
+  { key: '1080p', label: '1080p' },
+  { key: '8k', label: '8K' }
 ] as const
 
 export const grokVideoPriceFamilies = [

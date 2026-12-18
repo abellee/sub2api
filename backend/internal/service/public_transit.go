@@ -701,6 +701,9 @@ func publicImageSizePrices(p *ChannelModelPricing, group Group) map[string]*floa
 	if group.ImagePrice4K != nil {
 		prices["4k"] = group.ImagePrice4K
 	}
+	if group.ImagePrice8K != nil {
+		prices["8k"] = group.ImagePrice8K
+	}
 	if len(prices) == 0 {
 		return nil
 	}

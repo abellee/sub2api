@@ -776,7 +776,7 @@ func (d inflightEstimateDeps) estimateOne(ctx context.Context, apiKey *APIKey, m
 			return 0
 		}
 		if d.billing != nil {
-			tiers := []string{ImageBillingSize1K, ImageBillingSize2K, ImageBillingSize4K}
+			tiers := []string{ImageBillingSize1K, ImageBillingSize2K, ImageBillingSize4K, ImageBillingSize8K}
 			if tier, ok := ClassifyImageBillingTier(req.ImageSize); ok {
 				tiers = []string{tier}
 			}
@@ -789,7 +789,7 @@ func (d inflightEstimateDeps) estimateOne(ctx context.Context, apiKey *APIKey, m
 	case InflightEstimateVideo:
 		if d.billing != nil {
 			videoRate := resolveVideoRateMultiplier(apiKey, d.baseRate(ctx, apiKey))
-			resolutions := []string{VideoBillingResolution480P, VideoBillingResolution720P, VideoBillingResolution1080P}
+			resolutions := []string{VideoBillingResolution480P, VideoBillingResolution720P, VideoBillingResolution1080P, VideoBillingResolution8K}
 			if resolution, ok := LookupVideoBillingResolution(req.VideoResolution); ok {
 				resolutions = []string{resolution}
 			}

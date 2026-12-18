@@ -539,14 +539,6 @@ func mediaImageSize(protocol string, body []byte) string {
 	}
 }
 
-// Prices currently stop at 4K. Keep the original size for routing and delivery.
-func mediaImagePriceTier(size string) string {
-	if strings.EqualFold(size, "8K") {
-		return "4K"
-	}
-	return size
-}
-
 func mediaInflightEstimate(binding mediahub.Binding, model string, body []byte, size string) service.InflightEstimateRequest {
 	switch strings.ToLower(strings.TrimSpace(binding.EstimateKind)) {
 	case "video":
@@ -568,7 +560,7 @@ func mediaInflightEstimate(binding mediahub.Binding, model string, body []byte, 
 		if units <= 0 {
 			units = 1
 		}
-		return service.InflightEstimateRequest{Model: model, Kind: service.InflightEstimateImage, Units: units, ImageSize: mediaImagePriceTier(size)}
+		return service.InflightEstimateRequest{Model: model, Kind: service.InflightEstimateImage, Units: units, ImageSize: size}
 	}
 }
 
@@ -744,7 +736,7 @@ func mediaHubUsageResult(req mediahub.SettleRequest) (*service.OpenAIForwardResu
 		result.ImageCount = int(q)
 		result.ImageSize = "1K"
 		if size, ok := req.Parameters["size"].(string); ok && size != "" {
-			result.ImageSize = mediaImagePriceTier(size)
+			result.ImageSize = size
 		}
 	case mediahub.UnitToken:
 		result.Usage = service.OpenAIUsage{OutputTokens: int(math.Ceil(q))}

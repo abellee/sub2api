@@ -525,6 +525,34 @@ func (_u *GroupUpdate) AddImageRateMultiplier(v float64) *GroupUpdate {
 	return _u
 }
 
+// SetGroupType sets the "group_type" field.
+func (_u *GroupUpdate) SetGroupType(v string) *GroupUpdate {
+	_u.mutation.SetGroupType(v)
+	return _u
+}
+
+// SetNillableGroupType sets the "group_type" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableGroupType(v *string) *GroupUpdate {
+	if v != nil {
+		_u.SetGroupType(*v)
+	}
+	return _u
+}
+
+// SetGroupBillingUnit sets the "group_billing_unit" field.
+func (_u *GroupUpdate) SetGroupBillingUnit(v string) *GroupUpdate {
+	_u.mutation.SetGroupBillingUnit(v)
+	return _u
+}
+
+// SetNillableGroupBillingUnit sets the "group_billing_unit" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableGroupBillingUnit(v *string) *GroupUpdate {
+	if v != nil {
+		_u.SetGroupBillingUnit(*v)
+	}
+	return _u
+}
+
 // SetImagePrice1k sets the "image_price_1k" field.
 func (_u *GroupUpdate) SetImagePrice1k(v float64) *GroupUpdate {
 	_u.mutation.ResetImagePrice1k()
@@ -603,6 +631,33 @@ func (_u *GroupUpdate) AddImagePrice4k(v float64) *GroupUpdate {
 // ClearImagePrice4k clears the value of the "image_price_4k" field.
 func (_u *GroupUpdate) ClearImagePrice4k() *GroupUpdate {
 	_u.mutation.ClearImagePrice4k()
+	return _u
+}
+
+// SetImagePrice8k sets the "image_price_8k" field.
+func (_u *GroupUpdate) SetImagePrice8k(v float64) *GroupUpdate {
+	_u.mutation.ResetImagePrice8k()
+	_u.mutation.SetImagePrice8k(v)
+	return _u
+}
+
+// SetNillableImagePrice8k sets the "image_price_8k" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableImagePrice8k(v *float64) *GroupUpdate {
+	if v != nil {
+		_u.SetImagePrice8k(*v)
+	}
+	return _u
+}
+
+// AddImagePrice8k adds value to the "image_price_8k" field.
+func (_u *GroupUpdate) AddImagePrice8k(v float64) *GroupUpdate {
+	_u.mutation.AddImagePrice8k(v)
+	return _u
+}
+
+// ClearImagePrice8k clears the value of the "image_price_8k" field.
+func (_u *GroupUpdate) ClearImagePrice8k() *GroupUpdate {
+	_u.mutation.ClearImagePrice8k()
 	return _u
 }
 
@@ -761,6 +816,33 @@ func (_u *GroupUpdate) AddVideoPrice1080p(v float64) *GroupUpdate {
 // ClearVideoPrice1080p clears the value of the "video_price_1080p" field.
 func (_u *GroupUpdate) ClearVideoPrice1080p() *GroupUpdate {
 	_u.mutation.ClearVideoPrice1080p()
+	return _u
+}
+
+// SetVideoPrice8k sets the "video_price_8k" field.
+func (_u *GroupUpdate) SetVideoPrice8k(v float64) *GroupUpdate {
+	_u.mutation.ResetVideoPrice8k()
+	_u.mutation.SetVideoPrice8k(v)
+	return _u
+}
+
+// SetNillableVideoPrice8k sets the "video_price_8k" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableVideoPrice8k(v *float64) *GroupUpdate {
+	if v != nil {
+		_u.SetVideoPrice8k(*v)
+	}
+	return _u
+}
+
+// AddVideoPrice8k adds value to the "video_price_8k" field.
+func (_u *GroupUpdate) AddVideoPrice8k(v float64) *GroupUpdate {
+	_u.mutation.AddVideoPrice8k(v)
+	return _u
+}
+
+// ClearVideoPrice8k clears the value of the "video_price_8k" field.
+func (_u *GroupUpdate) ClearVideoPrice8k() *GroupUpdate {
+	_u.mutation.ClearVideoPrice8k()
 	return _u
 }
 
@@ -1683,6 +1765,16 @@ func (_u *GroupUpdate) check() error {
 			return &ValidationError{Name: "subscription_type", err: fmt.Errorf(`ent: validator failed for field "Group.subscription_type": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.GroupType(); ok {
+		if err := group.GroupTypeValidator(v); err != nil {
+			return &ValidationError{Name: "group_type", err: fmt.Errorf(`ent: validator failed for field "Group.group_type": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.GroupBillingUnit(); ok {
+		if err := group.GroupBillingUnitValidator(v); err != nil {
+			return &ValidationError{Name: "group_billing_unit", err: fmt.Errorf(`ent: validator failed for field "Group.group_billing_unit": %w`, err)}
+		}
+	}
 	if v, ok := _u.mutation.SearchPricePer1k(); ok {
 		if err := group.SearchPricePer1kValidator(v); err != nil {
 			return &ValidationError{Name: "search_price_per_1k", err: fmt.Errorf(`ent: validator failed for field "Group.search_price_per_1k": %w`, err)}
@@ -1870,6 +1962,12 @@ func (_u *GroupUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if value, ok := _u.mutation.AddedImageRateMultiplier(); ok {
 		_spec.AddField(group.FieldImageRateMultiplier, field.TypeFloat64, value)
 	}
+	if value, ok := _u.mutation.GroupType(); ok {
+		_spec.SetField(group.FieldGroupType, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.GroupBillingUnit(); ok {
+		_spec.SetField(group.FieldGroupBillingUnit, field.TypeString, value)
+	}
 	if value, ok := _u.mutation.ImagePrice1k(); ok {
 		_spec.SetField(group.FieldImagePrice1k, field.TypeFloat64, value)
 	}
@@ -1896,6 +1994,15 @@ func (_u *GroupUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if _u.mutation.ImagePrice4kCleared() {
 		_spec.ClearField(group.FieldImagePrice4k, field.TypeFloat64)
+	}
+	if value, ok := _u.mutation.ImagePrice8k(); ok {
+		_spec.SetField(group.FieldImagePrice8k, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.AddedImagePrice8k(); ok {
+		_spec.AddField(group.FieldImagePrice8k, field.TypeFloat64, value)
+	}
+	if _u.mutation.ImagePrice8kCleared() {
+		_spec.ClearField(group.FieldImagePrice8k, field.TypeFloat64)
 	}
 	if value, ok := _u.mutation.BatchImageDiscountMultiplier(); ok {
 		_spec.SetField(group.FieldBatchImageDiscountMultiplier, field.TypeFloat64, value)
@@ -1944,6 +2051,15 @@ func (_u *GroupUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if _u.mutation.VideoPrice1080pCleared() {
 		_spec.ClearField(group.FieldVideoPrice1080p, field.TypeFloat64)
+	}
+	if value, ok := _u.mutation.VideoPrice8k(); ok {
+		_spec.SetField(group.FieldVideoPrice8k, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.AddedVideoPrice8k(); ok {
+		_spec.AddField(group.FieldVideoPrice8k, field.TypeFloat64, value)
+	}
+	if _u.mutation.VideoPrice8kCleared() {
+		_spec.ClearField(group.FieldVideoPrice8k, field.TypeFloat64)
 	}
 	if value, ok := _u.mutation.VideoModelPrices(); ok {
 		_spec.SetField(group.FieldVideoModelPrices, field.TypeJSON, value)
@@ -2933,6 +3049,34 @@ func (_u *GroupUpdateOne) AddImageRateMultiplier(v float64) *GroupUpdateOne {
 	return _u
 }
 
+// SetGroupType sets the "group_type" field.
+func (_u *GroupUpdateOne) SetGroupType(v string) *GroupUpdateOne {
+	_u.mutation.SetGroupType(v)
+	return _u
+}
+
+// SetNillableGroupType sets the "group_type" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableGroupType(v *string) *GroupUpdateOne {
+	if v != nil {
+		_u.SetGroupType(*v)
+	}
+	return _u
+}
+
+// SetGroupBillingUnit sets the "group_billing_unit" field.
+func (_u *GroupUpdateOne) SetGroupBillingUnit(v string) *GroupUpdateOne {
+	_u.mutation.SetGroupBillingUnit(v)
+	return _u
+}
+
+// SetNillableGroupBillingUnit sets the "group_billing_unit" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableGroupBillingUnit(v *string) *GroupUpdateOne {
+	if v != nil {
+		_u.SetGroupBillingUnit(*v)
+	}
+	return _u
+}
+
 // SetImagePrice1k sets the "image_price_1k" field.
 func (_u *GroupUpdateOne) SetImagePrice1k(v float64) *GroupUpdateOne {
 	_u.mutation.ResetImagePrice1k()
@@ -3011,6 +3155,33 @@ func (_u *GroupUpdateOne) AddImagePrice4k(v float64) *GroupUpdateOne {
 // ClearImagePrice4k clears the value of the "image_price_4k" field.
 func (_u *GroupUpdateOne) ClearImagePrice4k() *GroupUpdateOne {
 	_u.mutation.ClearImagePrice4k()
+	return _u
+}
+
+// SetImagePrice8k sets the "image_price_8k" field.
+func (_u *GroupUpdateOne) SetImagePrice8k(v float64) *GroupUpdateOne {
+	_u.mutation.ResetImagePrice8k()
+	_u.mutation.SetImagePrice8k(v)
+	return _u
+}
+
+// SetNillableImagePrice8k sets the "image_price_8k" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableImagePrice8k(v *float64) *GroupUpdateOne {
+	if v != nil {
+		_u.SetImagePrice8k(*v)
+	}
+	return _u
+}
+
+// AddImagePrice8k adds value to the "image_price_8k" field.
+func (_u *GroupUpdateOne) AddImagePrice8k(v float64) *GroupUpdateOne {
+	_u.mutation.AddImagePrice8k(v)
+	return _u
+}
+
+// ClearImagePrice8k clears the value of the "image_price_8k" field.
+func (_u *GroupUpdateOne) ClearImagePrice8k() *GroupUpdateOne {
+	_u.mutation.ClearImagePrice8k()
 	return _u
 }
 
@@ -3169,6 +3340,33 @@ func (_u *GroupUpdateOne) AddVideoPrice1080p(v float64) *GroupUpdateOne {
 // ClearVideoPrice1080p clears the value of the "video_price_1080p" field.
 func (_u *GroupUpdateOne) ClearVideoPrice1080p() *GroupUpdateOne {
 	_u.mutation.ClearVideoPrice1080p()
+	return _u
+}
+
+// SetVideoPrice8k sets the "video_price_8k" field.
+func (_u *GroupUpdateOne) SetVideoPrice8k(v float64) *GroupUpdateOne {
+	_u.mutation.ResetVideoPrice8k()
+	_u.mutation.SetVideoPrice8k(v)
+	return _u
+}
+
+// SetNillableVideoPrice8k sets the "video_price_8k" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableVideoPrice8k(v *float64) *GroupUpdateOne {
+	if v != nil {
+		_u.SetVideoPrice8k(*v)
+	}
+	return _u
+}
+
+// AddVideoPrice8k adds value to the "video_price_8k" field.
+func (_u *GroupUpdateOne) AddVideoPrice8k(v float64) *GroupUpdateOne {
+	_u.mutation.AddVideoPrice8k(v)
+	return _u
+}
+
+// ClearVideoPrice8k clears the value of the "video_price_8k" field.
+func (_u *GroupUpdateOne) ClearVideoPrice8k() *GroupUpdateOne {
+	_u.mutation.ClearVideoPrice8k()
 	return _u
 }
 
@@ -4104,6 +4302,16 @@ func (_u *GroupUpdateOne) check() error {
 			return &ValidationError{Name: "subscription_type", err: fmt.Errorf(`ent: validator failed for field "Group.subscription_type": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.GroupType(); ok {
+		if err := group.GroupTypeValidator(v); err != nil {
+			return &ValidationError{Name: "group_type", err: fmt.Errorf(`ent: validator failed for field "Group.group_type": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.GroupBillingUnit(); ok {
+		if err := group.GroupBillingUnitValidator(v); err != nil {
+			return &ValidationError{Name: "group_billing_unit", err: fmt.Errorf(`ent: validator failed for field "Group.group_billing_unit": %w`, err)}
+		}
+	}
 	if v, ok := _u.mutation.SearchPricePer1k(); ok {
 		if err := group.SearchPricePer1kValidator(v); err != nil {
 			return &ValidationError{Name: "search_price_per_1k", err: fmt.Errorf(`ent: validator failed for field "Group.search_price_per_1k": %w`, err)}
@@ -4308,6 +4516,12 @@ func (_u *GroupUpdateOne) sqlSave(ctx context.Context) (_node *Group, err error)
 	if value, ok := _u.mutation.AddedImageRateMultiplier(); ok {
 		_spec.AddField(group.FieldImageRateMultiplier, field.TypeFloat64, value)
 	}
+	if value, ok := _u.mutation.GroupType(); ok {
+		_spec.SetField(group.FieldGroupType, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.GroupBillingUnit(); ok {
+		_spec.SetField(group.FieldGroupBillingUnit, field.TypeString, value)
+	}
 	if value, ok := _u.mutation.ImagePrice1k(); ok {
 		_spec.SetField(group.FieldImagePrice1k, field.TypeFloat64, value)
 	}
@@ -4334,6 +4548,15 @@ func (_u *GroupUpdateOne) sqlSave(ctx context.Context) (_node *Group, err error)
 	}
 	if _u.mutation.ImagePrice4kCleared() {
 		_spec.ClearField(group.FieldImagePrice4k, field.TypeFloat64)
+	}
+	if value, ok := _u.mutation.ImagePrice8k(); ok {
+		_spec.SetField(group.FieldImagePrice8k, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.AddedImagePrice8k(); ok {
+		_spec.AddField(group.FieldImagePrice8k, field.TypeFloat64, value)
+	}
+	if _u.mutation.ImagePrice8kCleared() {
+		_spec.ClearField(group.FieldImagePrice8k, field.TypeFloat64)
 	}
 	if value, ok := _u.mutation.BatchImageDiscountMultiplier(); ok {
 		_spec.SetField(group.FieldBatchImageDiscountMultiplier, field.TypeFloat64, value)
@@ -4382,6 +4605,15 @@ func (_u *GroupUpdateOne) sqlSave(ctx context.Context) (_node *Group, err error)
 	}
 	if _u.mutation.VideoPrice1080pCleared() {
 		_spec.ClearField(group.FieldVideoPrice1080p, field.TypeFloat64)
+	}
+	if value, ok := _u.mutation.VideoPrice8k(); ok {
+		_spec.SetField(group.FieldVideoPrice8k, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.AddedVideoPrice8k(); ok {
+		_spec.AddField(group.FieldVideoPrice8k, field.TypeFloat64, value)
+	}
+	if _u.mutation.VideoPrice8kCleared() {
+		_spec.ClearField(group.FieldVideoPrice8k, field.TypeFloat64)
 	}
 	if value, ok := _u.mutation.VideoModelPrices(); ok {
 		_spec.SetField(group.FieldVideoModelPrices, field.TypeJSON, value)

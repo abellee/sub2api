@@ -205,6 +205,16 @@ func ImageRateMultiplier(v float64) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldImageRateMultiplier, v))
 }
 
+// GroupType applies equality check predicate on the "group_type" field. It's identical to GroupTypeEQ.
+func GroupType(v string) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldGroupType, v))
+}
+
+// GroupBillingUnit applies equality check predicate on the "group_billing_unit" field. It's identical to GroupBillingUnitEQ.
+func GroupBillingUnit(v string) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldGroupBillingUnit, v))
+}
+
 // ImagePrice1k applies equality check predicate on the "image_price_1k" field. It's identical to ImagePrice1kEQ.
 func ImagePrice1k(v float64) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldImagePrice1k, v))
@@ -218,6 +228,11 @@ func ImagePrice2k(v float64) predicate.Group {
 // ImagePrice4k applies equality check predicate on the "image_price_4k" field. It's identical to ImagePrice4kEQ.
 func ImagePrice4k(v float64) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldImagePrice4k, v))
+}
+
+// ImagePrice8k applies equality check predicate on the "image_price_8k" field. It's identical to ImagePrice8kEQ.
+func ImagePrice8k(v float64) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldImagePrice8k, v))
 }
 
 // BatchImageDiscountMultiplier applies equality check predicate on the "batch_image_discount_multiplier" field. It's identical to BatchImageDiscountMultiplierEQ.
@@ -253,6 +268,11 @@ func VideoPrice720p(v float64) predicate.Group {
 // VideoPrice1080p applies equality check predicate on the "video_price_1080p" field. It's identical to VideoPrice1080pEQ.
 func VideoPrice1080p(v float64) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldVideoPrice1080p, v))
+}
+
+// VideoPrice8k applies equality check predicate on the "video_price_8k" field. It's identical to VideoPrice8kEQ.
+func VideoPrice8k(v float64) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldVideoPrice8k, v))
 }
 
 // WebSearchPricePerCall applies equality check predicate on the "web_search_price_per_call" field. It's identical to WebSearchPricePerCallEQ.
@@ -1625,6 +1645,136 @@ func ImageRateMultiplierLTE(v float64) predicate.Group {
 	return predicate.Group(sql.FieldLTE(FieldImageRateMultiplier, v))
 }
 
+// GroupTypeEQ applies the EQ predicate on the "group_type" field.
+func GroupTypeEQ(v string) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldGroupType, v))
+}
+
+// GroupTypeNEQ applies the NEQ predicate on the "group_type" field.
+func GroupTypeNEQ(v string) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldGroupType, v))
+}
+
+// GroupTypeIn applies the In predicate on the "group_type" field.
+func GroupTypeIn(vs ...string) predicate.Group {
+	return predicate.Group(sql.FieldIn(FieldGroupType, vs...))
+}
+
+// GroupTypeNotIn applies the NotIn predicate on the "group_type" field.
+func GroupTypeNotIn(vs ...string) predicate.Group {
+	return predicate.Group(sql.FieldNotIn(FieldGroupType, vs...))
+}
+
+// GroupTypeGT applies the GT predicate on the "group_type" field.
+func GroupTypeGT(v string) predicate.Group {
+	return predicate.Group(sql.FieldGT(FieldGroupType, v))
+}
+
+// GroupTypeGTE applies the GTE predicate on the "group_type" field.
+func GroupTypeGTE(v string) predicate.Group {
+	return predicate.Group(sql.FieldGTE(FieldGroupType, v))
+}
+
+// GroupTypeLT applies the LT predicate on the "group_type" field.
+func GroupTypeLT(v string) predicate.Group {
+	return predicate.Group(sql.FieldLT(FieldGroupType, v))
+}
+
+// GroupTypeLTE applies the LTE predicate on the "group_type" field.
+func GroupTypeLTE(v string) predicate.Group {
+	return predicate.Group(sql.FieldLTE(FieldGroupType, v))
+}
+
+// GroupTypeContains applies the Contains predicate on the "group_type" field.
+func GroupTypeContains(v string) predicate.Group {
+	return predicate.Group(sql.FieldContains(FieldGroupType, v))
+}
+
+// GroupTypeHasPrefix applies the HasPrefix predicate on the "group_type" field.
+func GroupTypeHasPrefix(v string) predicate.Group {
+	return predicate.Group(sql.FieldHasPrefix(FieldGroupType, v))
+}
+
+// GroupTypeHasSuffix applies the HasSuffix predicate on the "group_type" field.
+func GroupTypeHasSuffix(v string) predicate.Group {
+	return predicate.Group(sql.FieldHasSuffix(FieldGroupType, v))
+}
+
+// GroupTypeEqualFold applies the EqualFold predicate on the "group_type" field.
+func GroupTypeEqualFold(v string) predicate.Group {
+	return predicate.Group(sql.FieldEqualFold(FieldGroupType, v))
+}
+
+// GroupTypeContainsFold applies the ContainsFold predicate on the "group_type" field.
+func GroupTypeContainsFold(v string) predicate.Group {
+	return predicate.Group(sql.FieldContainsFold(FieldGroupType, v))
+}
+
+// GroupBillingUnitEQ applies the EQ predicate on the "group_billing_unit" field.
+func GroupBillingUnitEQ(v string) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldGroupBillingUnit, v))
+}
+
+// GroupBillingUnitNEQ applies the NEQ predicate on the "group_billing_unit" field.
+func GroupBillingUnitNEQ(v string) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldGroupBillingUnit, v))
+}
+
+// GroupBillingUnitIn applies the In predicate on the "group_billing_unit" field.
+func GroupBillingUnitIn(vs ...string) predicate.Group {
+	return predicate.Group(sql.FieldIn(FieldGroupBillingUnit, vs...))
+}
+
+// GroupBillingUnitNotIn applies the NotIn predicate on the "group_billing_unit" field.
+func GroupBillingUnitNotIn(vs ...string) predicate.Group {
+	return predicate.Group(sql.FieldNotIn(FieldGroupBillingUnit, vs...))
+}
+
+// GroupBillingUnitGT applies the GT predicate on the "group_billing_unit" field.
+func GroupBillingUnitGT(v string) predicate.Group {
+	return predicate.Group(sql.FieldGT(FieldGroupBillingUnit, v))
+}
+
+// GroupBillingUnitGTE applies the GTE predicate on the "group_billing_unit" field.
+func GroupBillingUnitGTE(v string) predicate.Group {
+	return predicate.Group(sql.FieldGTE(FieldGroupBillingUnit, v))
+}
+
+// GroupBillingUnitLT applies the LT predicate on the "group_billing_unit" field.
+func GroupBillingUnitLT(v string) predicate.Group {
+	return predicate.Group(sql.FieldLT(FieldGroupBillingUnit, v))
+}
+
+// GroupBillingUnitLTE applies the LTE predicate on the "group_billing_unit" field.
+func GroupBillingUnitLTE(v string) predicate.Group {
+	return predicate.Group(sql.FieldLTE(FieldGroupBillingUnit, v))
+}
+
+// GroupBillingUnitContains applies the Contains predicate on the "group_billing_unit" field.
+func GroupBillingUnitContains(v string) predicate.Group {
+	return predicate.Group(sql.FieldContains(FieldGroupBillingUnit, v))
+}
+
+// GroupBillingUnitHasPrefix applies the HasPrefix predicate on the "group_billing_unit" field.
+func GroupBillingUnitHasPrefix(v string) predicate.Group {
+	return predicate.Group(sql.FieldHasPrefix(FieldGroupBillingUnit, v))
+}
+
+// GroupBillingUnitHasSuffix applies the HasSuffix predicate on the "group_billing_unit" field.
+func GroupBillingUnitHasSuffix(v string) predicate.Group {
+	return predicate.Group(sql.FieldHasSuffix(FieldGroupBillingUnit, v))
+}
+
+// GroupBillingUnitEqualFold applies the EqualFold predicate on the "group_billing_unit" field.
+func GroupBillingUnitEqualFold(v string) predicate.Group {
+	return predicate.Group(sql.FieldEqualFold(FieldGroupBillingUnit, v))
+}
+
+// GroupBillingUnitContainsFold applies the ContainsFold predicate on the "group_billing_unit" field.
+func GroupBillingUnitContainsFold(v string) predicate.Group {
+	return predicate.Group(sql.FieldContainsFold(FieldGroupBillingUnit, v))
+}
+
 // ImagePrice1kEQ applies the EQ predicate on the "image_price_1k" field.
 func ImagePrice1kEQ(v float64) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldImagePrice1k, v))
@@ -1773,6 +1923,56 @@ func ImagePrice4kIsNil() predicate.Group {
 // ImagePrice4kNotNil applies the NotNil predicate on the "image_price_4k" field.
 func ImagePrice4kNotNil() predicate.Group {
 	return predicate.Group(sql.FieldNotNull(FieldImagePrice4k))
+}
+
+// ImagePrice8kEQ applies the EQ predicate on the "image_price_8k" field.
+func ImagePrice8kEQ(v float64) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldImagePrice8k, v))
+}
+
+// ImagePrice8kNEQ applies the NEQ predicate on the "image_price_8k" field.
+func ImagePrice8kNEQ(v float64) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldImagePrice8k, v))
+}
+
+// ImagePrice8kIn applies the In predicate on the "image_price_8k" field.
+func ImagePrice8kIn(vs ...float64) predicate.Group {
+	return predicate.Group(sql.FieldIn(FieldImagePrice8k, vs...))
+}
+
+// ImagePrice8kNotIn applies the NotIn predicate on the "image_price_8k" field.
+func ImagePrice8kNotIn(vs ...float64) predicate.Group {
+	return predicate.Group(sql.FieldNotIn(FieldImagePrice8k, vs...))
+}
+
+// ImagePrice8kGT applies the GT predicate on the "image_price_8k" field.
+func ImagePrice8kGT(v float64) predicate.Group {
+	return predicate.Group(sql.FieldGT(FieldImagePrice8k, v))
+}
+
+// ImagePrice8kGTE applies the GTE predicate on the "image_price_8k" field.
+func ImagePrice8kGTE(v float64) predicate.Group {
+	return predicate.Group(sql.FieldGTE(FieldImagePrice8k, v))
+}
+
+// ImagePrice8kLT applies the LT predicate on the "image_price_8k" field.
+func ImagePrice8kLT(v float64) predicate.Group {
+	return predicate.Group(sql.FieldLT(FieldImagePrice8k, v))
+}
+
+// ImagePrice8kLTE applies the LTE predicate on the "image_price_8k" field.
+func ImagePrice8kLTE(v float64) predicate.Group {
+	return predicate.Group(sql.FieldLTE(FieldImagePrice8k, v))
+}
+
+// ImagePrice8kIsNil applies the IsNil predicate on the "image_price_8k" field.
+func ImagePrice8kIsNil() predicate.Group {
+	return predicate.Group(sql.FieldIsNull(FieldImagePrice8k))
+}
+
+// ImagePrice8kNotNil applies the NotNil predicate on the "image_price_8k" field.
+func ImagePrice8kNotNil() predicate.Group {
+	return predicate.Group(sql.FieldNotNull(FieldImagePrice8k))
 }
 
 // BatchImageDiscountMultiplierEQ applies the EQ predicate on the "batch_image_discount_multiplier" field.
@@ -2053,6 +2253,56 @@ func VideoPrice1080pIsNil() predicate.Group {
 // VideoPrice1080pNotNil applies the NotNil predicate on the "video_price_1080p" field.
 func VideoPrice1080pNotNil() predicate.Group {
 	return predicate.Group(sql.FieldNotNull(FieldVideoPrice1080p))
+}
+
+// VideoPrice8kEQ applies the EQ predicate on the "video_price_8k" field.
+func VideoPrice8kEQ(v float64) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldVideoPrice8k, v))
+}
+
+// VideoPrice8kNEQ applies the NEQ predicate on the "video_price_8k" field.
+func VideoPrice8kNEQ(v float64) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldVideoPrice8k, v))
+}
+
+// VideoPrice8kIn applies the In predicate on the "video_price_8k" field.
+func VideoPrice8kIn(vs ...float64) predicate.Group {
+	return predicate.Group(sql.FieldIn(FieldVideoPrice8k, vs...))
+}
+
+// VideoPrice8kNotIn applies the NotIn predicate on the "video_price_8k" field.
+func VideoPrice8kNotIn(vs ...float64) predicate.Group {
+	return predicate.Group(sql.FieldNotIn(FieldVideoPrice8k, vs...))
+}
+
+// VideoPrice8kGT applies the GT predicate on the "video_price_8k" field.
+func VideoPrice8kGT(v float64) predicate.Group {
+	return predicate.Group(sql.FieldGT(FieldVideoPrice8k, v))
+}
+
+// VideoPrice8kGTE applies the GTE predicate on the "video_price_8k" field.
+func VideoPrice8kGTE(v float64) predicate.Group {
+	return predicate.Group(sql.FieldGTE(FieldVideoPrice8k, v))
+}
+
+// VideoPrice8kLT applies the LT predicate on the "video_price_8k" field.
+func VideoPrice8kLT(v float64) predicate.Group {
+	return predicate.Group(sql.FieldLT(FieldVideoPrice8k, v))
+}
+
+// VideoPrice8kLTE applies the LTE predicate on the "video_price_8k" field.
+func VideoPrice8kLTE(v float64) predicate.Group {
+	return predicate.Group(sql.FieldLTE(FieldVideoPrice8k, v))
+}
+
+// VideoPrice8kIsNil applies the IsNil predicate on the "video_price_8k" field.
+func VideoPrice8kIsNil() predicate.Group {
+	return predicate.Group(sql.FieldIsNull(FieldVideoPrice8k))
+}
+
+// VideoPrice8kNotNil applies the NotNil predicate on the "video_price_8k" field.
+func VideoPrice8kNotNil() predicate.Group {
+	return predicate.Group(sql.FieldNotNull(FieldVideoPrice8k))
 }
 
 // VideoModelPricesIsNil applies the IsNil predicate on the "video_model_prices" field.

@@ -145,6 +145,13 @@
             >
           </template>
 
+          <template #cell-group_type="{ row }">
+            <span class="inline-flex items-center gap-1.5 whitespace-nowrap text-xs">
+              <span class="font-medium">{{ t('admin.groups.classification.types.' + (row.group_type ?? 'chat')) }}</span>
+              <span class="text-gray-500 dark:text-gray-400">{{ t('admin.groups.classification.units.' + (row.group_billing_unit ?? 'usage')) }}</span>
+            </span>
+          </template>
+
           <template #cell-platform="{ value }">
             <span
               :class="[
@@ -612,6 +619,7 @@
           />
           <p class="input-hint">{{ t("admin.groups.platformHint") }}</p>
         </div>
+        <GroupTypeFields v-model:kind="createForm.group_type" v-model:unit="createForm.group_billing_unit" />
         <!-- 从分组复制账号 -->
         <div v-if="!authStore.isSimpleMode && copyAccountsGroupOptions.length > 0">
           <div class="mb-1.5 flex items-center gap-1">
@@ -1054,40 +1062,18 @@
               placeholder="1"
             />
           </div>
-          <div class="grid grid-cols-3 gap-3">
-            <div>
-              <label class="input-label">1K ($)</label>
+          <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <label v-for="tier in imagePricingTiers" :key="tier.key">
+              <span class="input-label">{{ tier.label }} ($)</span>
               <input
-                v-model.number="createForm.image_price_1k"
+                v-model.number="createForm[tier.key]"
                 type="number"
-                step="0.001"
+                step="0.00000001"
                 min="0"
                 class="input"
-                :placeholder="getImagePricePlaceholder(createForm.platform, 'image_price_1k')"
+                :placeholder="getImagePricePlaceholder(createForm.platform, tier.key)"
               />
-            </div>
-            <div>
-              <label class="input-label">2K ($)</label>
-              <input
-                v-model.number="createForm.image_price_2k"
-                type="number"
-                step="0.001"
-                min="0"
-                class="input"
-                :placeholder="getImagePricePlaceholder(createForm.platform, 'image_price_2k')"
-              />
-            </div>
-            <div>
-              <label class="input-label">4K ($)</label>
-              <input
-                v-model.number="createForm.image_price_4k"
-                type="number"
-                step="0.001"
-                min="0"
-                class="input"
-                :placeholder="getImagePricePlaceholder(createForm.platform, 'image_price_4k')"
-              />
-            </div>
+            </label>
           </div>
           <p class="mt-3 text-xs text-gray-500 dark:text-gray-400">
             {{ t(imagePricingI18nKey(createForm.platform, "modeHint")) }}
@@ -1096,7 +1082,7 @@
             <div class="mb-1 font-medium">
               {{ t(imagePricingI18nKey(createForm.platform, "finalPricePreview")) }}
             </div>
-            <div class="grid grid-cols-3 gap-2">
+            <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
               <div
                 v-for="item in createImageFinalPricePreview"
                 :key="item.label"
@@ -1198,40 +1184,18 @@
               placeholder="1"
             />
           </div>
-          <div class="grid grid-cols-3 gap-3">
-            <div>
-              <label class="input-label">480p ($/s)</label>
+          <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <label v-for="tier in videoPricingTiers" :key="tier.key">
+              <span class="input-label">{{ tier.label }} ($/s)</span>
               <input
-                v-model.number="createForm.video_price_480p"
+                v-model.number="createForm[tier.key]"
                 type="number"
-                step="0.001"
+                step="0.00000001"
                 min="0"
                 class="input"
-                :placeholder="getVideoPricePlaceholder(createForm.platform, 'video_price_480p')"
+                :placeholder="getVideoPricePlaceholder(createForm.platform, tier.key)"
               />
-            </div>
-            <div>
-              <label class="input-label">720p ($/s)</label>
-              <input
-                v-model.number="createForm.video_price_720p"
-                type="number"
-                step="0.001"
-                min="0"
-                class="input"
-                :placeholder="getVideoPricePlaceholder(createForm.platform, 'video_price_720p')"
-              />
-            </div>
-            <div>
-              <label class="input-label">1080p ($/s)</label>
-              <input
-                v-model.number="createForm.video_price_1080p"
-                type="number"
-                step="0.001"
-                min="0"
-                class="input"
-                :placeholder="getVideoPricePlaceholder(createForm.platform, 'video_price_1080p')"
-              />
-            </div>
+            </label>
           </div>
           <div
             class="mt-4 border-t border-dashed border-gray-200 pt-4 dark:border-dark-700"
@@ -1247,9 +1211,9 @@
               <div
                 v-for="family in videoModelPriceFamilyRows(createForm.video_model_prices)"
                 :key="family.key"
-                class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_repeat(3,minmax(0,7rem))] sm:items-end"
+                class="grid grid-cols-2 gap-2 sm:grid-cols-4"
               >
-                <div class="min-w-0 pb-1 font-mono text-xs text-gray-700 dark:text-gray-300">
+                <div class="col-span-full min-w-0 font-mono text-xs text-gray-700 dark:text-gray-300">
                   {{ family.label }}
                 </div>
                 <label
@@ -1263,7 +1227,7 @@
                   <input
                     v-model.number="createForm.video_model_prices[family.key][resolution.key]"
                     type="number"
-                    step="0.001"
+                    step="0.00000001"
                     min="0"
                     class="input"
                     :data-testid="`create-grok-video-price-${family.key}-${resolution.key}`"
@@ -1279,7 +1243,7 @@
             <div class="mb-1 font-medium">
               {{ t(videoPricingI18nKey("finalPricePreview")) }}
             </div>
-            <div class="grid grid-cols-3 gap-2">
+            <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
               <div
                 v-for="item in createVideoFinalPricePreview"
                 :key="item.label"
@@ -2287,6 +2251,7 @@
           />
           <p class="input-hint">{{ t("admin.groups.platformNotEditable") }}</p>
         </div>
+        <GroupTypeFields v-model:kind="editForm.group_type" v-model:unit="editForm.group_billing_unit" />
         <template v-if="!authStore.isSimpleMode">
         <!-- 从分组复制账号（编辑时） -->
         <div v-if="copyAccountsGroupOptionsForEdit.length > 0">
@@ -2732,40 +2697,18 @@
               placeholder="1"
             />
           </div>
-          <div class="grid grid-cols-3 gap-3">
-            <div>
-              <label class="input-label">1K ($)</label>
+          <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <label v-for="tier in imagePricingTiers" :key="tier.key">
+              <span class="input-label">{{ tier.label }} ($)</span>
               <input
-                v-model.number="editForm.image_price_1k"
+                v-model.number="editForm[tier.key]"
                 type="number"
-                step="0.001"
+                step="0.00000001"
                 min="0"
                 class="input"
-                :placeholder="getImagePricePlaceholder(editForm.platform, 'image_price_1k')"
+                :placeholder="getImagePricePlaceholder(editForm.platform, tier.key)"
               />
-            </div>
-            <div>
-              <label class="input-label">2K ($)</label>
-              <input
-                v-model.number="editForm.image_price_2k"
-                type="number"
-                step="0.001"
-                min="0"
-                class="input"
-                :placeholder="getImagePricePlaceholder(editForm.platform, 'image_price_2k')"
-              />
-            </div>
-            <div>
-              <label class="input-label">4K ($)</label>
-              <input
-                v-model.number="editForm.image_price_4k"
-                type="number"
-                step="0.001"
-                min="0"
-                class="input"
-                :placeholder="getImagePricePlaceholder(editForm.platform, 'image_price_4k')"
-              />
-            </div>
+            </label>
           </div>
           <p class="mt-3 text-xs text-gray-500 dark:text-gray-400">
             {{ t(imagePricingI18nKey(editForm.platform, "modeHint")) }}
@@ -2774,7 +2717,7 @@
             <div class="mb-1 font-medium">
               {{ t(imagePricingI18nKey(editForm.platform, "finalPricePreview")) }}
             </div>
-            <div class="grid grid-cols-3 gap-2">
+            <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
               <div
                 v-for="item in editImageFinalPricePreview"
                 :key="item.label"
@@ -2876,40 +2819,18 @@
               placeholder="1"
             />
           </div>
-          <div class="grid grid-cols-3 gap-3">
-            <div>
-              <label class="input-label">480p ($/s)</label>
+          <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <label v-for="tier in videoPricingTiers" :key="tier.key">
+              <span class="input-label">{{ tier.label }} ($/s)</span>
               <input
-                v-model.number="editForm.video_price_480p"
+                v-model.number="editForm[tier.key]"
                 type="number"
-                step="0.001"
+                step="0.00000001"
                 min="0"
                 class="input"
-                :placeholder="getVideoPricePlaceholder(editForm.platform, 'video_price_480p')"
+                :placeholder="getVideoPricePlaceholder(editForm.platform, tier.key)"
               />
-            </div>
-            <div>
-              <label class="input-label">720p ($/s)</label>
-              <input
-                v-model.number="editForm.video_price_720p"
-                type="number"
-                step="0.001"
-                min="0"
-                class="input"
-                :placeholder="getVideoPricePlaceholder(editForm.platform, 'video_price_720p')"
-              />
-            </div>
-            <div>
-              <label class="input-label">1080p ($/s)</label>
-              <input
-                v-model.number="editForm.video_price_1080p"
-                type="number"
-                step="0.001"
-                min="0"
-                class="input"
-                :placeholder="getVideoPricePlaceholder(editForm.platform, 'video_price_1080p')"
-              />
-            </div>
+            </label>
           </div>
           <div
             class="mt-4 border-t border-dashed border-gray-200 pt-4 dark:border-dark-700"
@@ -2925,9 +2846,9 @@
               <div
                 v-for="family in videoModelPriceFamilyRows(editForm.video_model_prices)"
                 :key="family.key"
-                class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_repeat(3,minmax(0,7rem))] sm:items-end"
+                class="grid grid-cols-2 gap-2 sm:grid-cols-4"
               >
-                <div class="min-w-0 pb-1 font-mono text-xs text-gray-700 dark:text-gray-300">
+                <div class="col-span-full min-w-0 font-mono text-xs text-gray-700 dark:text-gray-300">
                   {{ family.label }}
                 </div>
                 <label
@@ -2941,7 +2862,7 @@
                   <input
                     v-model.number="editForm.video_model_prices[family.key][resolution.key]"
                     type="number"
-                    step="0.001"
+                    step="0.00000001"
                     min="0"
                     class="input"
                     :data-testid="`edit-grok-video-price-${family.key}-${resolution.key}`"
@@ -2957,7 +2878,7 @@
             <div class="mb-1 font-medium">
               {{ t(videoPricingI18nKey("finalPricePreview")) }}
             </div>
-            <div class="grid grid-cols-3 gap-2">
+            <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
               <div
                 v-for="item in editVideoFinalPricePreview"
                 :key="item.label"
@@ -4523,6 +4444,8 @@ import type {
   GroupI18n,
   GroupPlatform,
   GroupProtocol,
+  GroupType,
+  GroupBillingUnit,
   SubscriptionType,
 } from "@/types";
 import type { GroupRecommendation } from "@/api/admin/groups";
@@ -4541,6 +4464,7 @@ import BaseDialog from "@/components/common/BaseDialog.vue";
 import ConfirmDialog from "@/components/common/ConfirmDialog.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import Select from "@/components/common/Select.vue";
+import GroupTypeFields from "./GroupTypeFields.vue";
 import GroupSelector from "@/components/common/GroupSelector.vue";
 import PlatformIcon from "@/components/common/PlatformIcon.vue";
 import { platformLabel } from "@/utils/platformColors";
@@ -4728,20 +4652,21 @@ const allColumns = computed<Column[]>(() => {
     { key: "name", label: t("admin.groups.columns.name"), sortable: true },
     { key: "id", label: t("admin.groups.columns.id"), sortable: true },
     { key: "platform", label: t("admin.groups.columns.platform"), sortable: true },
+    { key: "group_type", label: t("admin.groups.classification.type"), sortable: false },
     { key: "account_count", label: t("admin.groups.columns.accounts"), sortable: true },
     { key: "status", label: t("admin.groups.columns.status"), sortable: true },
     { key: "actions", label: t("admin.groups.columns.actions"), sortable: false },
   ];
   if (authStore.isSimpleMode) return basic;
   return [
-    ...basic.slice(0, 3),
+    ...basic.slice(0, 4),
     { key: "billing_type", label: t("admin.groups.columns.billingType"), sortable: true },
     { key: "rate_multiplier", label: t("admin.groups.columns.rateMultiplier"), sortable: true },
     { key: "is_exclusive", label: t("admin.groups.columns.type"), sortable: true },
-    basic[3],
+    basic[4],
     { key: "capacity", label: t("admin.groups.columns.capacity"), sortable: false },
     { key: "usage", label: t("admin.groups.columns.usage"), sortable: false },
-    ...basic.slice(4),
+    ...basic.slice(5),
   ];
 });
 
@@ -5057,8 +4982,8 @@ const devGroupFixtures: AdminGroup[] = [
     id: 1001, name: 'GPT 标准池', description: 'OpenAI 通用模型，适合日常对话与代码任务', platform: 'openai', rate_multiplier: 0.06,
     is_exclusive: false, status: 'active', subscription_type: 'standard', daily_limit_usd: null, weekly_limit_usd: null, monthly_limit_usd: null,
     long_context_pricing_enabled: true, allow_image_generation: false, allow_batch_image_generation: false, image_count_billing: false, image_rate_independent: false, image_rate_multiplier: 1,
-    batch_image_discount_multiplier: 0.5, batch_image_hold_multiplier: 0.6, image_price_1k: null, image_price_2k: null, image_price_4k: null,
-    video_rate_independent: false, video_rate_multiplier: 1, video_price_480p: null, video_price_720p: null, video_price_1080p: null,
+    batch_image_discount_multiplier: 0.5, batch_image_hold_multiplier: 0.6, image_price_1k: null, image_price_2k: null, image_price_4k: null, image_price_8k: null,
+    video_rate_independent: false, video_rate_multiplier: 1, video_price_480p: null, video_price_720p: null, video_price_1080p: null, video_price_8k: null,
     web_search_price_per_call: null, search_price_per_1k: null, audio_realtime_price_per_min: null, audio_tts_price_per_million_chars: null, audio_stt_price_per_hour: null,
     peak_rate_enabled: false, peak_start: '', peak_end: '', peak_rate_multiplier: 0.06, claude_code_only: false, fallback_group_id: null, fallback_group_id_on_invalid_request: null,
     allow_live: false, require_oauth_only: false, require_privacy_set: false, created_at: '', updated_at: '', model_pricing: [], profit_control_enabled: false,
@@ -5068,8 +4993,8 @@ const devGroupFixtures: AdminGroup[] = [
     id: 1002, name: 'GPT 高峰池', description: 'OpenAI 高峰时段线路，适合高并发请求', platform: 'openai', rate_multiplier: 0.08,
     is_exclusive: false, status: 'active', subscription_type: 'standard', daily_limit_usd: null, weekly_limit_usd: null, monthly_limit_usd: null,
     long_context_pricing_enabled: true, allow_image_generation: false, allow_batch_image_generation: false, image_count_billing: false, image_rate_independent: false, image_rate_multiplier: 1,
-    batch_image_discount_multiplier: 0.5, batch_image_hold_multiplier: 0.6, image_price_1k: null, image_price_2k: null, image_price_4k: null,
-    video_rate_independent: false, video_rate_multiplier: 1, video_price_480p: null, video_price_720p: null, video_price_1080p: null,
+    batch_image_discount_multiplier: 0.5, batch_image_hold_multiplier: 0.6, image_price_1k: null, image_price_2k: null, image_price_4k: null, image_price_8k: null,
+    video_rate_independent: false, video_rate_multiplier: 1, video_price_480p: null, video_price_720p: null, video_price_1080p: null, video_price_8k: null,
     web_search_price_per_call: null, search_price_per_1k: null, audio_realtime_price_per_min: null, audio_tts_price_per_million_chars: null, audio_stt_price_per_hour: null,
     peak_rate_enabled: true, peak_start: '18:00', peak_end: '23:00', peak_rate_multiplier: 0.1, claude_code_only: false, fallback_group_id: null, fallback_group_id_on_invalid_request: null,
     allow_live: false, require_oauth_only: false, require_privacy_set: false, created_at: '', updated_at: '', model_pricing: [], profit_control_enabled: false,
@@ -5079,8 +5004,8 @@ const devGroupFixtures: AdminGroup[] = [
     id: 1003, name: 'Claude 稳定池', description: 'Anthropic 长文本与复杂分析线路', platform: 'anthropic', rate_multiplier: 0.12,
     is_exclusive: false, status: 'active', subscription_type: 'standard', daily_limit_usd: null, weekly_limit_usd: null, monthly_limit_usd: null,
     long_context_pricing_enabled: true, allow_image_generation: false, allow_batch_image_generation: false, image_count_billing: false, image_rate_independent: false, image_rate_multiplier: 1,
-    batch_image_discount_multiplier: 0.5, batch_image_hold_multiplier: 0.6, image_price_1k: null, image_price_2k: null, image_price_4k: null,
-    video_rate_independent: false, video_rate_multiplier: 1, video_price_480p: null, video_price_720p: null, video_price_1080p: null,
+    batch_image_discount_multiplier: 0.5, batch_image_hold_multiplier: 0.6, image_price_1k: null, image_price_2k: null, image_price_4k: null, image_price_8k: null,
+    video_rate_independent: false, video_rate_multiplier: 1, video_price_480p: null, video_price_720p: null, video_price_1080p: null, video_price_8k: null,
     web_search_price_per_call: null, search_price_per_1k: null, audio_realtime_price_per_min: null, audio_tts_price_per_million_chars: null, audio_stt_price_per_hour: null,
     peak_rate_enabled: false, peak_start: '', peak_end: '', peak_rate_multiplier: 0.12, claude_code_only: false, fallback_group_id: null, fallback_group_id_on_invalid_request: null,
     allow_live: false, require_oauth_only: false, require_privacy_set: false, created_at: '', updated_at: '', model_pricing: [], profit_control_enabled: false,
@@ -5090,8 +5015,8 @@ const devGroupFixtures: AdminGroup[] = [
     id: 1004, name: 'Gemini 多模态池', description: 'Gemini 文本与图片请求线路', platform: 'gemini', rate_multiplier: 0.08,
     is_exclusive: false, status: 'active', subscription_type: 'standard', daily_limit_usd: null, weekly_limit_usd: null, monthly_limit_usd: null,
     long_context_pricing_enabled: true, allow_image_generation: true, allow_batch_image_generation: false, image_count_billing: false, image_rate_independent: false, image_rate_multiplier: 1,
-    batch_image_discount_multiplier: 0.5, batch_image_hold_multiplier: 0.6, image_price_1k: null, image_price_2k: null, image_price_4k: null,
-    video_rate_independent: false, video_rate_multiplier: 1, video_price_480p: null, video_price_720p: null, video_price_1080p: null,
+    batch_image_discount_multiplier: 0.5, batch_image_hold_multiplier: 0.6, image_price_1k: null, image_price_2k: null, image_price_4k: null, image_price_8k: null,
+    video_rate_independent: false, video_rate_multiplier: 1, video_price_480p: null, video_price_720p: null, video_price_1080p: null, video_price_8k: null,
     web_search_price_per_call: null, search_price_per_1k: null, audio_realtime_price_per_min: null, audio_tts_price_per_million_chars: null, audio_stt_price_per_hour: null,
     peak_rate_enabled: false, peak_start: '', peak_end: '', peak_rate_multiplier: 0.08, claude_code_only: false, fallback_group_id: null, fallback_group_id_on_invalid_request: null,
     allow_live: false, require_oauth_only: false, require_privacy_set: false, created_at: '', updated_at: '', model_pricing: [], profit_control_enabled: false,
@@ -5101,8 +5026,8 @@ const devGroupFixtures: AdminGroup[] = [
     id: 1005, name: 'DeepSeek 性价比池', description: 'DeepSeek 高性价比代码线路', platform: 'deepseek', rate_multiplier: 0.03,
     is_exclusive: false, status: 'active', subscription_type: 'standard', daily_limit_usd: null, weekly_limit_usd: null, monthly_limit_usd: null,
     long_context_pricing_enabled: false, allow_image_generation: false, allow_batch_image_generation: false, image_count_billing: false, image_rate_independent: false, image_rate_multiplier: 1,
-    batch_image_discount_multiplier: 0.5, batch_image_hold_multiplier: 0.6, image_price_1k: null, image_price_2k: null, image_price_4k: null,
-    video_rate_independent: false, video_rate_multiplier: 1, video_price_480p: null, video_price_720p: null, video_price_1080p: null,
+    batch_image_discount_multiplier: 0.5, batch_image_hold_multiplier: 0.6, image_price_1k: null, image_price_2k: null, image_price_4k: null, image_price_8k: null,
+    video_rate_independent: false, video_rate_multiplier: 1, video_price_480p: null, video_price_720p: null, video_price_1080p: null, video_price_8k: null,
     web_search_price_per_call: null, search_price_per_1k: null, audio_realtime_price_per_min: null, audio_tts_price_per_million_chars: null, audio_stt_price_per_hour: null,
     peak_rate_enabled: false, peak_start: '', peak_end: '', peak_rate_multiplier: 0.03, claude_code_only: false, fallback_group_id: null, fallback_group_id_on_invalid_request: null,
     allow_live: false, require_oauth_only: false, require_privacy_set: false, created_at: '', updated_at: '', model_pricing: [], profit_control_enabled: false,
@@ -5307,6 +5232,8 @@ const requiredProtocolOptions = computed(() => [
 
 const createForm = reactive({
   blocked_user_agents: "",
+  group_type: "chat" as GroupType,
+  group_billing_unit: "usage" as GroupBillingUnit,
   required_protocol: "" as GroupProtocol,
   name: "",
   description: "",
@@ -5338,12 +5265,14 @@ const createForm = reactive({
   image_price_1k: null as number | null,
   image_price_2k: null as number | null,
   image_price_4k: null as number | null,
+  image_price_8k: null as number | null,
   // 视频生成计费配置（仅 Grok 平台）
   video_rate_independent: false,
   video_rate_multiplier: 1,
   video_price_480p: null as number | null,
   video_price_720p: null as number | null,
   video_price_1080p: null as number | null,
+  video_price_8k: null as number | null,
   video_model_prices: createVideoModelPricesForm(),
   // Codex 网页搜索按次计费（仅 openai 平台使用）；null = 使用默认价 0.01
   web_search_price_per_call: null as number | null,
@@ -5680,6 +5609,8 @@ const convertApiFormatToRoutingRules = async (
 
 const editForm = reactive({
   blocked_user_agents: "",
+  group_type: "chat" as GroupType,
+  group_billing_unit: "usage" as GroupBillingUnit,
   required_protocol: "" as GroupProtocol,
   name: "",
   description: "",
@@ -5712,12 +5643,14 @@ const editForm = reactive({
   image_price_1k: null as number | null,
   image_price_2k: null as number | null,
   image_price_4k: null as number | null,
+  image_price_8k: null as number | null,
   // 视频生成计费配置（仅 Grok 平台）
   video_rate_independent: false,
   video_rate_multiplier: 1,
   video_price_480p: null as number | null,
   video_price_720p: null as number | null,
   video_price_1080p: null as number | null,
+  video_price_8k: null as number | null,
   video_model_prices: createVideoModelPricesForm(),
   // Codex 网页搜索按次计费（仅 openai 平台使用）；null = 使用默认价 0.01
   web_search_price_per_call: null as number | null,
@@ -5777,6 +5710,7 @@ type ImagePricingFormState = {
   image_price_1k: number | string | null;
   image_price_2k: number | string | null;
   image_price_4k: number | string | null;
+  image_price_8k: number | string | null;
   peak_rate_enabled: boolean;
   peak_start: string;
   peak_end: string;
@@ -5791,18 +5725,21 @@ type VideoPricingFormState = {
   video_price_480p: number | string | null;
   video_price_720p: number | string | null;
   video_price_1080p: number | string | null;
+  video_price_8k: number | string | null;
 };
 
 const imagePricingTiers = [
   { key: "image_price_1k", label: "1K" },
   { key: "image_price_2k", label: "2K" },
   { key: "image_price_4k", label: "4K" },
+  { key: "image_price_8k", label: "8K" },
 ] as const;
 
 const videoPricingTiers = [
   { key: "video_price_480p", label: "480p" },
   { key: "video_price_720p", label: "720p" },
   { key: "video_price_1080p", label: "1080p" },
+  { key: "video_price_8k", label: "8K" },
 ] as const;
 
 const normalizePreviewNumber = (value: number | string | null | undefined, fallback = 0) => {
@@ -5851,6 +5788,7 @@ const buildImageFinalPricePreview = (form: ImagePricingFormState) => {
   return imagePricingTiers.map((tier) => {
     const basePrice =
       parsePreviewPrice(form[tier.key]) ??
+      (tier.key === "image_price_8k" ? parsePreviewPrice(form.image_price_4k) : null) ??
       getDefaultImagePreviewPrice(form.platform, tier.key);
     return {
       label: tier.label,
@@ -6312,6 +6250,8 @@ const closeCreateModal = () => {
     accountSearchRunner.clearKey(getCreateRuleSearchKey(rule));
   });
   clearAllAccountSearchState();
+  createForm.group_type = "chat";
+  createForm.group_billing_unit = "usage";
   createForm.required_protocol = "";
   createForm.blocked_user_agents = "";
   createForm.name = "";
@@ -6338,11 +6278,13 @@ const closeCreateModal = () => {
   createForm.image_price_1k = null;
   createForm.image_price_2k = null;
   createForm.image_price_4k = null;
+  createForm.image_price_8k = null;
   createForm.video_rate_independent = false;
   createForm.video_rate_multiplier = 1;
   createForm.video_price_480p = null;
   createForm.video_price_720p = null;
   createForm.video_price_1080p = null;
+  createForm.video_price_8k = null;
   createForm.video_model_prices = createVideoModelPricesForm();
   createForm.long_context_pricing_enabled = true;
   createForm.force_openai_fast = false;
@@ -6567,9 +6509,11 @@ const handleCreateGroup = async () => {
     requestData.image_price_1k = emptyToNull(requestData.image_price_1k);
     requestData.image_price_2k = emptyToNull(requestData.image_price_2k);
     requestData.image_price_4k = emptyToNull(requestData.image_price_4k);
+    requestData.image_price_8k = emptyToNull(requestData.image_price_8k);
     requestData.video_price_480p = emptyToNull(requestData.video_price_480p);
     requestData.video_price_720p = emptyToNull(requestData.video_price_720p);
     requestData.video_price_1080p = emptyToNull(requestData.video_price_1080p);
+    requestData.video_price_8k = emptyToNull(requestData.video_price_8k);
     requestData.search_price_per_1k = emptyToNull(
       requestData.search_price_per_1k,
     );
@@ -6600,6 +6544,8 @@ const handleCreateGroup = async () => {
           sync_isolation_enabled: createForm.sync_isolation_enabled,
           account_error_failover_enabled: createForm.account_error_failover_enabled,
           required_protocol: createForm.required_protocol,
+          group_type: createForm.group_type,
+          group_billing_unit: createForm.group_billing_unit,
           blocked_user_agents: createForm.blocked_user_agents,
         }
       : requestData;
@@ -6634,6 +6580,8 @@ const handleEdit = async (group: AdminGroup) => {
     ]),
   );
   editForm.platform = group.platform;
+  editForm.group_type = group.group_type ?? "chat";
+  editForm.group_billing_unit = group.group_billing_unit ?? "usage";
   editForm.required_protocol = group.required_protocol ?? "";
   editForm.blocked_user_agents = group.blocked_user_agents ?? "";
   editForm.rate_multiplier = group.rate_multiplier;
@@ -6665,11 +6613,13 @@ const handleEdit = async (group: AdminGroup) => {
   editForm.image_price_1k = group.image_price_1k;
   editForm.image_price_2k = group.image_price_2k;
   editForm.image_price_4k = group.image_price_4k;
+  editForm.image_price_8k = group.image_price_8k ?? null;
   editForm.video_rate_independent = group.video_rate_independent ?? false;
   editForm.video_rate_multiplier = group.video_rate_multiplier ?? 1;
   editForm.video_price_480p = group.video_price_480p;
   editForm.video_price_720p = group.video_price_720p;
   editForm.video_price_1080p = group.video_price_1080p;
+  editForm.video_price_8k = group.video_price_8k ?? null;
   editForm.video_model_prices = createVideoModelPricesForm(
     group.video_model_prices,
   );
@@ -6792,6 +6742,7 @@ const closeEditModal = () => {
   editForm.video_price_480p = null;
   editForm.video_price_720p = null;
   editForm.video_price_1080p = null;
+  editForm.video_price_8k = null;
   editForm.video_model_prices = createVideoModelPricesForm();
   editForm.long_context_pricing_enabled = true;
   editForm.force_openai_fast = false;
@@ -6966,9 +6917,11 @@ const handleUpdateGroup = async () => {
     payload.image_price_1k = emptyPriceToClear(payload.image_price_1k);
     payload.image_price_2k = emptyPriceToClear(payload.image_price_2k);
     payload.image_price_4k = emptyPriceToClear(payload.image_price_4k);
+    payload.image_price_8k = emptyPriceToClear(payload.image_price_8k);
     payload.video_price_480p = emptyPriceToClear(payload.video_price_480p);
     payload.video_price_720p = emptyPriceToClear(payload.video_price_720p);
     payload.video_price_1080p = emptyPriceToClear(payload.video_price_1080p);
+    payload.video_price_8k = emptyPriceToClear(payload.video_price_8k);
     payload.search_price_per_1k = emptyPriceToClear(
       payload.search_price_per_1k,
     );
@@ -6998,6 +6951,8 @@ const handleUpdateGroup = async () => {
           sync_isolation_enabled: editForm.sync_isolation_enabled,
           account_error_failover_enabled: editForm.account_error_failover_enabled,
           required_protocol: editForm.required_protocol,
+          group_type: editForm.group_type,
+          group_billing_unit: editForm.group_billing_unit,
           blocked_user_agents: editForm.blocked_user_agents,
         }
       : payload;

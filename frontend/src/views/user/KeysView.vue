@@ -474,25 +474,45 @@
 
           <template #cell-actions="{ row }">
             <div class="key-actions flex items-center gap-1">
-              <!-- Use Key Button -->
-              <button
-                :title="t('keys.useKey')"
-                @click="openUseKeyModal(row)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-green-50 hover:text-green-600 dark:hover:bg-green-900/20 dark:hover:text-green-400"
-              >
-                <Icon name="terminal" size="sm" />
-                <span class="text-xs">{{ t('keys.useKey') }}</span>
-              </button>
-              <!-- Import to CC Switch Button -->
-              <button
-                v-if="!endpointsLoading && !publicSettings?.hide_ccs_import_button"
-                :title="t('keys.importToCcSwitch')"
-                @click="importToCcswitch(row)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-900/20 dark:hover:text-blue-400"
-              >
-                <Icon name="upload" size="sm" />
-                <span class="text-xs">{{ t('keys.importToCcSwitch') }}</span>
-              </button>
+              <template v-if="row.group?.group_type === 'image' || row.group?.group_type === 'video'">
+                <button
+                  type="button"
+                  :title="t('nav.docs')"
+                  @click="$router.push({ name: 'CreativeDocs' })"
+                  class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-green-50 hover:text-green-600 dark:hover:bg-green-900/20 dark:hover:text-green-400"
+                >
+                  <Icon name="book" size="sm" />
+                  <span class="text-xs">{{ t('nav.docs') }}</span>
+                </button>
+                <button
+                  type="button"
+                  title="MCP"
+                  @click="$router.push({ name: 'MCP' })"
+                  class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-900/20 dark:hover:text-blue-400"
+                >
+                  <Icon name="mcp" size="sm" />
+                  <span class="text-xs">MCP</span>
+                </button>
+              </template>
+              <template v-else>
+                <button
+                  :title="t('keys.useKey')"
+                  @click="openUseKeyModal(row)"
+                  class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-green-50 hover:text-green-600 dark:hover:bg-green-900/20 dark:hover:text-green-400"
+                >
+                  <Icon name="terminal" size="sm" />
+                  <span class="text-xs">{{ t('keys.useKey') }}</span>
+                </button>
+                <button
+                  v-if="!endpointsLoading && !publicSettings?.hide_ccs_import_button"
+                  :title="t('keys.importToCcSwitch')"
+                  @click="importToCcswitch(row)"
+                  class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-900/20 dark:hover:text-blue-400"
+                >
+                  <Icon name="upload" size="sm" />
+                  <span class="text-xs">{{ t('keys.importToCcSwitch') }}</span>
+                </button>
+              </template>
               <!-- Toggle Status Button -->
               <button
                 :title="row.status === 'active' ? t('keys.disable') : t('keys.enable')"

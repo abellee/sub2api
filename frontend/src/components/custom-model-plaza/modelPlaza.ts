@@ -9,8 +9,8 @@ import {
 } from './billingModes'
 import { formatDecimal } from './pricing'
 
-export const MODEL_PLAZA_IMAGE_TIERS = ['1K', '2K', '4K'] as const
-export const MODEL_PLAZA_VIDEO_TIERS = ['480p', '720p', '1080p'] as const
+export const MODEL_PLAZA_IMAGE_TIERS = ['1K', '2K', '4K', '8K'] as const
+export const MODEL_PLAZA_VIDEO_TIERS = ['480p', '720p', '1080p', '8k'] as const
 
 export type ModelPlazaBillingKind = 'token' | 'image' | 'video'
 

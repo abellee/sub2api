@@ -54,8 +54,10 @@ function setProfile(id: number, profile: string) {
 }
 function label(g: AdminGroup, k: Kind) {
   const rate = video(k) ? (g.video_rate_independent ? g.video_rate_multiplier : g.rate_multiplier) : (g.image_rate_independent ? g.image_rate_multiplier : g.rate_multiplier)
-  const prices = video(k) ? [g.video_price_480p,g.video_price_720p,g.video_price_1080p] : [g.image_price_1k,g.image_price_2k,g.image_price_4k]
-  return [g.name, g.platform, `×${rate}`, ...prices.flatMap((p,i) => p == null ? [] : [`${specs(k)[i]} ${p}`]), ...(g.model_allowlist?.enabled ? g.model_allowlist.models : [])].join(' · ')
+  const prices = video(k)
+    ? { '480p': g.video_price_480p, '720p': g.video_price_720p, '1080p': g.video_price_1080p, '8K': g.video_price_8k }
+    : { '1K': g.image_price_1k, '2K': g.image_price_2k, '4K': g.image_price_4k, '8K': g.image_price_8k }
+  return [g.name, g.platform, `×${rate}`, ...Object.entries(prices).flatMap(([tier,p]) => p == null ? [] : [`${tier} ${p}`]), ...(g.model_allowlist?.enabled ? g.model_allowlist.models : [])].join(' · ')
 }
 function move<T>(list: T[], index: number, offset: number) {
   list.splice(index + offset, 0, ...list.splice(index, 1))

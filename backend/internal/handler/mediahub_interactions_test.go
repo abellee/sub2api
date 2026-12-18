@@ -69,5 +69,5 @@ func TestMediaGeminiInteractions_UsesMediaRelayAndPreservesParameters(t *testing
 	require.True(t, settled.ImageEndpoint)
 	settled, err = mediaHubUsageResult(mediahub.SettleRequest{Model: "gemini-nano-banana-3", Usage: &mediahub.Usage{Unit: mediahub.UnitImage, Quantity: 1}, Parameters: map[string]any{"size": "8K"}})
 	require.NoError(t, err)
-	require.Equal(t, "4K", settled.ImageSize)
+	require.Equal(t, "8K", settled.ImageSize)
 }

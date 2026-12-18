@@ -23,11 +23,12 @@ describe('Grok video model pricing form', () => {
       'grok-imagine-video-2': { '1080p': 0.4 }
     })
     form['grok-imagine-video']['480p'] = 0.05
+    form['grok-imagine-video']['8k'] = 0
     form['grok-imagine-video']['720p'] = ''
     form['grok-imagine-video-1.5']['1080p'] = -1
 
     expect(serializeVideoModelPrices(form)).toEqual({
-      'grok-imagine-video': { '480p': 0.05 },
+      'grok-imagine-video': { '480p': 0.05, '8k': 0 },
       'grok-imagine-video-2': { '1080p': 0.4 }
     })
   })

@@ -1885,7 +1885,7 @@ type CostInput struct {
 	Tokens                    UsageTokens
 	RequestCount              int     // 按次计费时使用
 	UsageUnits                float64 // 音频等连续计量单位（分钟/小时/百万字符）
-	SizeTier                  string  // 按次/图片模式的层级标签（"1K","2K","4K","HD" 等）
+	SizeTier                  string  // 按次/图片模式的层级标签（"1K","2K","4K","8K","HD" 等）
 	RateMultiplier            float64
 	PricingAt                 time.Time             // 渠道分时定价使用的计费时刻
 	ServiceTier               string                // "priority","flex","" 等
@@ -2542,6 +2542,7 @@ type ImagePriceConfig struct {
 	Price1K *float64 // 1K 尺寸价格（nil 表示使用默认值）
 	Price2K *float64 // 2K 尺寸价格（nil 表示使用默认值）
 	Price4K *float64 // 4K 尺寸价格（nil 表示使用默认值）
+	Price8K *float64 // 8K 未配置时沿用 4K 单价
 }
 
 // VideoPriceConfig 视频生成计费配置。所有价格均为**每秒**单价（USD/s），与 xAI 官方计费口径一致。
@@ -2549,6 +2550,7 @@ type VideoPriceConfig struct {
 	Price480P  *float64 // 480p 每秒价格（nil 表示使用默认值）
 	Price720P  *float64 // 720p 每秒价格（nil 表示使用默认值）
 	Price1080P *float64 // 1080p 每秒价格（nil 表示使用默认值）
+	Price8K    *float64 // 8K 每秒价格
 	// ModelPrices is optional per-model-family override: family → resolution → USD/s.
 	// When set for a model, it wins over Price* flat columns for that model only.
 	ModelPrices map[string]map[string]float64
@@ -2685,7 +2687,7 @@ func (s *BillingService) CalculateAudioCost(mode string, durationOrUnits float64
 
 // CalculateImageCost 计算图片生成费用
 // model: 请求的模型名称（用于获取 LiteLLM 默认价格）
-// imageSize: 图片尺寸 "1K", "2K", "4K"
+// imageSize: 图片尺寸 "1K", "2K", "4K", "8K"
 // imageCount: 生成的图片数量
 // groupConfig: 分组配置的价格（可能为 nil，表示使用默认值）
 // rateMultiplier: 费率倍数
@@ -2716,7 +2718,7 @@ func (s *BillingService) CalculateImageCost(model string, imageSize string, imag
 
 // CalculateVideoCost 计算视频生成费用（按秒计费，与 xAI 口径一致）。
 // model: 请求的模型名称（用于获取默认价格）
-// resolution: 视频分辨率 "480p", "720p", "1080p"
+// resolution: 视频分辨率 "480p", "720p", "1080p", "8k"
 // videoCount: 生成的视频数量
 // durationSeconds: 单个视频时长（秒），<=0 时按上游默认时长计
 // groupConfig: 分组配置的每秒价格（可能为 nil，表示使用默认值）
@@ -2756,6 +2758,11 @@ func (s *BillingService) getImageUnitPrice(model string, imageSize string, group
 			if groupConfig.Price2K != nil {
 				return *groupConfig.Price2K
 			}
+		case ImageBillingSize8K:
+			if groupConfig.Price8K != nil {
+				return *groupConfig.Price8K
+			}
+			fallthrough
 		case "4K":
 			if groupConfig.Price4K != nil {
 				return *groupConfig.Price4K
@@ -2781,6 +2788,10 @@ func (s *BillingService) getVideoUnitPrice(model string, resolution string, grou
 		case VideoBillingResolution720P:
 			if groupConfig.Price720P != nil {
 				return *groupConfig.Price720P
+			}
+		case VideoBillingResolution8K:
+			if groupConfig.Price8K != nil {
+				return *groupConfig.Price8K
 			}
 		case VideoBillingResolution1080P:
 			if groupConfig.Price1080P != nil {
@@ -2817,7 +2828,7 @@ func (s *BillingService) getDefaultImagePrice(model string, imageSize string) fl
 	if imageSize == "2K" {
 		return basePrice * 1.5
 	}
-	if imageSize == "4K" {
+	if imageSize == "4K" || imageSize == ImageBillingSize8K {
 		return basePrice * 2
 	}
 

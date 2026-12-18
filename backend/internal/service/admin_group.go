@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -377,12 +378,33 @@ func sanitizeGroupOpenAIFast(group *Group) {
 	}
 }
 
+// Classification describes a group in the UI. Charging still follows the model pricing rules.
+var groupBillingUnits = map[string][]string{
+	"chat":  {"usage", "request"},
+	"image": {"image", "token"},
+	"video": {"video", "token", "second"},
+}
+
+func defaultGroupBillingUnit(kind string) string {
+	if units := groupBillingUnits[kind]; len(units) > 0 {
+		return units[0]
+	}
+	return ""
+}
+
+func validateGroupClassification(kind, unit string) error {
+	if !slices.Contains(groupBillingUnits[kind], unit) {
+		return infraerrors.BadRequest("INVALID_GROUP_TYPE", "invalid group type or billing unit")
+	}
+	return nil
+}
+
 func normalizeCreateGroupInputForSimpleMode(input *CreateGroupInput) {
 	if input == nil {
 		return
 	}
 	*input = CreateGroupInput{
-		Name: input.Name, Description: input.Description, I18n: input.I18n, SyncIsolationEnabled: input.SyncIsolationEnabled, BlockedUserAgents: input.BlockedUserAgents, RequiredProtocol: input.RequiredProtocol, Platform: input.Platform,
+		Name: input.Name, Description: input.Description, I18n: input.I18n, SyncIsolationEnabled: input.SyncIsolationEnabled, BlockedUserAgents: input.BlockedUserAgents, RequiredProtocol: input.RequiredProtocol, GroupType: input.GroupType, GroupBillingUnit: input.GroupBillingUnit, Platform: input.Platform,
 		RateMultiplier: 1, SubscriptionType: SubscriptionTypeStandard,
 	}
 }
@@ -391,7 +413,7 @@ func normalizeUpdateGroupInputForSimpleMode(input *UpdateGroupInput) {
 	if input == nil {
 		return
 	}
-	*input = UpdateGroupInput{Name: input.Name, Description: input.Description, I18n: input.I18n, SyncIsolationEnabled: input.SyncIsolationEnabled, BlockedUserAgents: input.BlockedUserAgents, RequiredProtocol: input.RequiredProtocol}
+	*input = UpdateGroupInput{Name: input.Name, Description: input.Description, I18n: input.I18n, SyncIsolationEnabled: input.SyncIsolationEnabled, BlockedUserAgents: input.BlockedUserAgents, RequiredProtocol: input.RequiredProtocol, GroupType: input.GroupType, GroupBillingUnit: input.GroupBillingUnit}
 }
 
 func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupInput) (*Group, error) {
@@ -400,6 +422,15 @@ func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupIn
 	}
 	if s.cfg != nil && s.cfg.RunMode == config.RunModeSimple {
 		normalizeCreateGroupInputForSimpleMode(input)
+	}
+	if input.GroupType == "" {
+		input.GroupType = "chat"
+	}
+	if input.GroupBillingUnit == "" {
+		input.GroupBillingUnit = defaultGroupBillingUnit(input.GroupType)
+	}
+	if err := validateGroupClassification(input.GroupType, input.GroupBillingUnit); err != nil {
+		return nil, err
 	}
 	if err := ValidateRequiredProtocol(input.RequiredProtocol); err != nil {
 		return nil, err
@@ -449,9 +480,11 @@ func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupIn
 	imagePrice1K := normalizePrice(input.ImagePrice1K)
 	imagePrice2K := normalizePrice(input.ImagePrice2K)
 	imagePrice4K := normalizePrice(input.ImagePrice4K)
+	imagePrice8K := normalizePrice(input.ImagePrice8K)
 	videoPrice480P := normalizePrice(input.VideoPrice480P)
 	videoPrice720P := normalizePrice(input.VideoPrice720P)
 	videoPrice1080P := normalizePrice(input.VideoPrice1080P)
+	videoPrice8K := normalizePrice(input.VideoPrice8K)
 	webSearchPricePerCall := normalizePrice(input.WebSearchPricePerCall)
 	searchPricePer1k := normalizePrice(input.SearchPricePer1k)
 	audioRealtimePricePerMin := normalizePrice(input.AudioRealtimePricePerMin)
@@ -597,6 +630,8 @@ func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupIn
 		I18n:                            i18n,
 		Platform:                        platform,
 		RequiredProtocol:                input.RequiredProtocol,
+		GroupType:                       input.GroupType,
+		GroupBillingUnit:                input.GroupBillingUnit,
 		BlockedUserAgents:               strings.TrimSpace(input.BlockedUserAgents),
 		RateMultiplier:                  input.RateMultiplier,
 		IsExclusive:                     input.IsExclusive,
@@ -629,9 +664,11 @@ func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupIn
 		ImagePrice1K:                    imagePrice1K,
 		ImagePrice2K:                    imagePrice2K,
 		ImagePrice4K:                    imagePrice4K,
+		ImagePrice8K:                    imagePrice8K,
 		VideoPrice480P:                  videoPrice480P,
 		VideoPrice720P:                  videoPrice720P,
 		VideoPrice1080P:                 videoPrice1080P,
+		VideoPrice8K:                    videoPrice8K,
 		VideoModelPrices:                NormalizeVideoModelPrices(input.VideoModelPrices),
 		WebSearchPricePerCall:           webSearchPricePerCall,
 		SearchPricePer1k:                searchPricePer1k,
@@ -811,6 +848,20 @@ func (s *adminServiceImpl) UpdateGroup(ctx context.Context, id int64, input *Upd
 		normalizeUpdateGroupInputForSimpleMode(input)
 	}
 
+	if input.GroupType != nil || input.GroupBillingUnit != nil {
+		kind, unit := group.GroupType, group.GroupBillingUnit
+		if input.GroupType != nil && *input.GroupType != kind {
+			kind = *input.GroupType
+			unit = defaultGroupBillingUnit(kind)
+		}
+		if input.GroupBillingUnit != nil {
+			unit = *input.GroupBillingUnit
+		}
+		if err := validateGroupClassification(kind, unit); err != nil {
+			return nil, err
+		}
+		group.GroupType, group.GroupBillingUnit = kind, unit
+	}
 	if input.RequiredProtocol != nil {
 		if err := ValidateRequiredProtocol(*input.RequiredProtocol); err != nil {
 			return nil, err
@@ -983,6 +1034,9 @@ func (s *adminServiceImpl) UpdateGroup(ctx context.Context, id int64, input *Upd
 	if input.ImagePrice4K != nil {
 		group.ImagePrice4K = normalizePrice(input.ImagePrice4K)
 	}
+	if input.ImagePrice8K != nil {
+		group.ImagePrice8K = normalizePrice(input.ImagePrice8K)
+	}
 	if input.VideoPrice480P != nil {
 		group.VideoPrice480P = normalizePrice(input.VideoPrice480P)
 	}
@@ -991,6 +1045,9 @@ func (s *adminServiceImpl) UpdateGroup(ctx context.Context, id int64, input *Upd
 	}
 	if input.VideoPrice1080P != nil {
 		group.VideoPrice1080P = normalizePrice(input.VideoPrice1080P)
+	}
+	if input.VideoPrice8K != nil {
+		group.VideoPrice8K = normalizePrice(input.VideoPrice8K)
 	}
 	// nil = leave unchanged; empty map = clear per-model prices.
 	if input.VideoModelPrices != nil {

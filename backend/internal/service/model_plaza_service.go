@@ -574,21 +574,24 @@ func plazaIntervalsFromTiers(tiers []ContextPricingTier) []PricingInterval {
 }
 
 // plazaImageDisplayPricing 为图片计费模型合成展示定价，使档位价与实收口径一致：
-// 每档（1K/2K/4K）单价 = 分组图片价 > 渠道同档位价 > 渠道默认按次价，无价的档不展示。
+// 每档（1K/2K/4K/8K）单价 = 分组图片价 > 渠道同档位价 > 渠道默认按次价，无价的档不展示。
 // 分组未配任何图片价、或定价非图片模式时原样返回。返回克隆，不修改入参
 // （渠道定价指针指向缓存共享数据）。
 func plazaImageDisplayPricing(p *ChannelModelPricing, g *Group) *ChannelModelPricing {
 	if p == nil || g == nil || p.BillingMode != BillingModeImage {
 		return p
 	}
-	if g.ImagePrice1K == nil && g.ImagePrice2K == nil && g.ImagePrice4K == nil {
+	if g.ImagePrice1K == nil && g.ImagePrice2K == nil && g.ImagePrice4K == nil && g.ImagePrice8K == nil {
 		return p
 	}
 	channelTierPrice := func(label string) *float64 {
 		for i := range p.Intervals {
-			if p.Intervals[i].TierLabel == label && p.Intervals[i].PerRequestPrice != nil {
+			if strings.EqualFold(p.Intervals[i].TierLabel, label) && p.Intervals[i].PerRequestPrice != nil {
 				return p.Intervals[i].PerRequestPrice
 			}
+		}
+		if strings.EqualFold(label, "8k") {
+			return nil
 		}
 		return p.PerRequestPrice
 	}
@@ -599,6 +602,7 @@ func plazaImageDisplayPricing(p *ChannelModelPricing, g *Group) *ChannelModelPri
 		{"1K", g.ImagePrice1K},
 		{"2K", g.ImagePrice2K},
 		{"4K", g.ImagePrice4K},
+		{ImageBillingSize8K, g.ImagePrice8K},
 	}
 	clone := *p
 	clone.Intervals = make([]PricingInterval, 0, len(tiers))
@@ -621,24 +625,28 @@ func plazaImageDisplayPricing(p *ChannelModelPricing, g *Group) *ChannelModelPri
 }
 
 // plazaVideoDisplayPricing 为视频计费模型合成展示定价：
-// 每档（480p/720p/1080p）单价 = 分组模型族价 > 分组平面价 > 渠道同档位价 > 渠道默认按次价。
+// 每档（480p/720p/1080p/8K）单价 = 分组模型族价 > 分组平面价 > 渠道同档位价 > 渠道默认按次价。
 // 只展示有价格的档位；分组未配视频价时保持渠道定价原样。
 func plazaVideoDisplayPricing(model string, p *ChannelModelPricing, g *Group) *ChannelModelPricing {
 	if p == nil || g == nil || p.BillingMode != BillingModeVideo {
 		return p
 	}
-	hasGroupVideoPrice := g.VideoPrice480P != nil || g.VideoPrice720P != nil || g.VideoPrice1080P != nil ||
+	hasGroupVideoPrice := g.VideoPrice480P != nil || g.VideoPrice720P != nil || g.VideoPrice1080P != nil || g.VideoPrice8K != nil ||
 		LookupVideoModelPrice(g.VideoModelPrices, model, VideoBillingResolution480P) != nil ||
 		LookupVideoModelPrice(g.VideoModelPrices, model, VideoBillingResolution720P) != nil ||
-		LookupVideoModelPrice(g.VideoModelPrices, model, VideoBillingResolution1080P) != nil
+		LookupVideoModelPrice(g.VideoModelPrices, model, VideoBillingResolution1080P) != nil ||
+		LookupVideoModelPrice(g.VideoModelPrices, model, VideoBillingResolution8K) != nil
 	if !hasGroupVideoPrice {
 		return p
 	}
 	channelTierPrice := func(label string) *float64 {
 		for i := range p.Intervals {
-			if p.Intervals[i].TierLabel == label && p.Intervals[i].PerRequestPrice != nil {
+			if strings.EqualFold(p.Intervals[i].TierLabel, label) && p.Intervals[i].PerRequestPrice != nil {
 				return p.Intervals[i].PerRequestPrice
 			}
+		}
+		if strings.EqualFold(label, "8k") {
+			return nil
 		}
 		return p.PerRequestPrice
 	}
@@ -646,6 +654,7 @@ func plazaVideoDisplayPricing(model string, p *ChannelModelPricing, g *Group) *C
 		VideoBillingResolution480P,
 		VideoBillingResolution720P,
 		VideoBillingResolution1080P,
+		VideoBillingResolution8K,
 	}
 	clone := *p
 	clone.Intervals = make([]PricingInterval, 0, len(tiers))

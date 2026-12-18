@@ -255,9 +255,11 @@ const IconStub = {
   template: '<span data-test="icon">{{ name }}</span>',
 }
 
+const push = vi.fn()
 const mountView = async () => {
   const wrapper = mount(KeysView, {
     global: {
+      mocks: { $router: { push } },
       stubs: {
         StudioLayout: StudioLayoutStub,
         KeyCardGrid: KeyCardGridStub,
@@ -477,6 +479,24 @@ describe('user KeysView column settings', () => {
     expect(cards[0].find('.key-group-tags').exists()).toBe(false)
     expect(headers[1].find('.key-group-tags').exists()).toBe(false)
     expect(titles[1].find('.key-card-model-icon').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it.each(['image', 'video'])('opens docs and MCP for a %s key', async (group_type) => {
+    listKeys.mockResolvedValueOnce({
+      items: [{ ...createApiKey(), group_id: 2, group: { id: 2, name: 'Media', platform: 'grok', group_type } }],
+      total: 1, page: 1, page_size: 20, pages: 1,
+    })
+    const wrapper = await mountView()
+    const actions = wrapper.get('.key-actions')
+    expect(actions.text()).not.toContain('keys.useKey')
+    expect(actions.text()).not.toContain('keys.importToCcSwitch')
+    for (const [title, icon, name] of [['nav.docs', 'book', 'CreativeDocs'], ['MCP', 'mcp', 'MCP']]) {
+      const button = actions.get('button[title="' + title + '"]')
+      expect(button.get('[data-test="icon"]').text()).toBe(icon)
+      await button.trigger('click')
+      expect(push).toHaveBeenLastCalledWith({ name })
+    }
     wrapper.unmount()
   })
 

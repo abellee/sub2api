@@ -6,6 +6,7 @@ const (
 	VideoBillingResolution480P  = "480p"
 	VideoBillingResolution720P  = "720p"
 	VideoBillingResolution1080P = "1080p"
+	VideoBillingResolution8K    = "8k"
 )
 
 const VideoBillingDefaultDurationSeconds = 8
@@ -24,6 +25,8 @@ func NormalizeVideoBillingDurationSecondsOrDefault(durationSeconds int) int {
 // "1080i"）静默折算成 480p，会让管理员配的高分辨率单价被挂到低分辨率档上。
 func LookupVideoBillingResolution(resolution string) (string, bool) {
 	switch strings.ToLower(strings.TrimSpace(resolution)) {
+	case "8k", "4320", "4320p", "7680x4320", "4320x7680", "8192x4320", "4320x8192":
+		return VideoBillingResolution8K, true
 	case "480", "480p", "sd":
 		return VideoBillingResolution480P, true
 	case "720", "720p", "hd":

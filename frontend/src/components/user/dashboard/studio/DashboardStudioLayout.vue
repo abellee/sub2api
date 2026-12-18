@@ -240,6 +240,8 @@ main{padding:10px 32px 32px}
   text-overflow: ellipsis;
 }
 .studio-navigation:has(.pinned-announcement) .studio-toolbar {
+  grid-column: 3;
+  min-width: 0;
   display: flex;
   justify-content: flex-end;
 }
@@ -254,6 +256,9 @@ main{padding:10px 32px 32px}
   }
 }
 @media (max-width: 640px) {
-  .studio-navigation:has(.pinned-announcement) { grid-template-columns: minmax(0, 1fr); }
+  .dashboard-studio-shell .studio-navigation:has(.pinned-announcement) {
+    grid-template-columns: minmax(0, 1fr);
+    padding-top: 40px;
+  }
 }
 </style>

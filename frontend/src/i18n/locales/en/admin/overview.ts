@@ -1190,6 +1190,12 @@ export default {
         validityHint: 'Number of days the subscription is valid when assigned to a user',
         noLimit: 'No limit'
       },
+      classification: {
+        type: 'Group type', unit: 'Billing unit',
+        types: { chat: 'Chat', image: 'Image', video: 'Video' },
+        units: { request: 'Per request', usage: 'By usage', image: 'Per image', token: 'Per token', video: 'Per video', second: 'Per second' },
+        hint: 'Used for group labels and key shortcuts. Charges follow the pricing settings below.'
+      },
       imagePricing: {
         title: 'Image Generation Pricing',
         description: 'Configure image generation access and base image prices. Leave empty to use default prices.',
