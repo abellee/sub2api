@@ -234,6 +234,12 @@ describe('StudioAccountMenu', () => {
     for (const name of ['加入 QQ 群', '加入 Telegram']) {
       await wrapper.find(`[aria-label="${name}"]`).trigger('mouseenter')
       expect(wrapper.findComponent('.studio-community').props('side')).toBe('right')
+      const panel = wrapper.get('.studio-community')
+      expect(panel.attributes('aria-label')).toBe(name)
+      expect(panel.find('header').exists()).toBe(false)
+      expect(panel.findAll('button')).toHaveLength(1)
+      expect(panel.get('button').attributes('aria-label')).toMatch(/^复制/)
+      expect(panel.get('img').attributes('alt')).toContain('二维码')
     }
   })
   it('links directly to each community and keeps hover details and copying available', async () => {
@@ -253,6 +259,8 @@ describe('StudioAccountMenu', () => {
     expect(telegram.attributes('href')).toBe(wrapper.find('.studio-community-link').attributes('href'))
     expect(telegram.attributes('target')).toBe('_blank')
     expect(wrapper.find('.studio-community-link').attributes('href')).toBe('https://t.me/demo')
+    await wrapper.get('[aria-label="复制Telegram群组链接"]').trigger('click')
+    expect(mocks.copy).toHaveBeenLastCalledWith('https://t.me/demo', 'Telegram 群组链接已复制')
     expect(wrapper.find('.studio-settings-menu').isVisible()).toBe(false)
     document.body.click()
     await wrapper.vm.$nextTick()

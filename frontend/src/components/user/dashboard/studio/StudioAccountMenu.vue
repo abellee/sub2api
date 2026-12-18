@@ -40,7 +40,6 @@
       <div class="studio-menu-section"><button type="button" class="studio-menu-item studio-logout" @click="handleLogout"><Icon name="arrowRight" size="sm" />{{ t('nav.logout') }}</button></div>
     </StudioPopover>
     <StudioPopover :anchor="panelAnchor" side="right" v-if="communityOpen && headerWidgetConfig" class="studio-flyout studio-community" role="dialog" :aria-label="communityOpen === 'qq' ? '加入 QQ 群' : '加入 Telegram'" @mouseenter="cancelHoverClose">
-      <header><strong>{{ communityOpen === 'qq' ? headerWidgetConfig.qq.groupName : headerWidgetConfig.telegram.groupName }}</strong><button type="button" class="utility-button" :aria-label="t('common.close')" @click="communityOpen = null"><Icon name="x" size="sm" /></button></header>
       <img :src="communityOpen === 'qq' ? headerWidgetConfig.qq.qrUrl : headerWidgetConfig.telegram.qrUrl" :alt="communityOpen === 'qq' ? 'QQ群二维码' : 'Telegram 群组二维码'" />
       <div class="community-detail"><span>{{ communityOpen === 'qq' ? headerWidgetConfig.qq.groupNumber : headerWidgetConfig.telegram.link }}</span><button type="button" class="utility-button" :aria-label="communityOpen === 'qq' ? '复制QQ群号' : '复制Telegram群组链接'" @click="copyCommunity"><Icon name="copy" size="sm" /></button></div>
       <a :href="communityOpen === 'qq' ? 'https://qm.qq.com/q/iX3TeHnckw' : headerWidgetConfig.telegram.link" target="_blank" rel="noopener noreferrer" class="studio-community-link">{{ communityOpen === 'qq' ? '加入 QQ 群' : '加入 Telegram' }}<Icon name="externalLink" size="sm" /></a>
@@ -280,6 +279,41 @@ onBeforeUnmount(() => {
 .studio-menu-item svg{flex-shrink:0}.studio-logout{color:#bc657b}
 .studio-contact{display:flex;flex-direction:column;gap:5px;padding:10px;color:var(--studio-muted);font-size:12px;overflow-wrap:anywhere}
 .studio-subscription{padding:4px 10px}.studio-subscription :deep(.absolute){position:static;width:100%;margin-top:8px;box-shadow:none}.studio-subscription :deep([class*="text-[10px]"]){font-size:12px}
-.studio-community{padding:16px}.studio-community header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px;font-size:14px}.studio-community>img{width:100%;max-height:250px;object-fit:contain;border-radius:10px}.community-detail{display:flex;align-items:center;gap:6px;margin-top:8px;font-size:12px;color:var(--studio-muted)}.community-detail>span{flex:1;min-width:0;overflow-wrap:anywhere}.studio-community-link{display:flex;align-items:center;justify-content:center;gap:8px;margin-top:10px;padding:10px;border-radius:10px;background:var(--tf-console-hover);font-size:13px}
+.studio-community {
+  width: max-content;
+  min-width: min(340px, 100vw - 24px);
+  padding: 12px;
+  background: transparent;
+  backdrop-filter: blur(20px);
+}
+.studio-community > img {
+  width: 250px;
+  max-width: 100%;
+  max-height: 250px;
+  margin-inline: auto;
+  object-fit: contain;
+  border-radius: 10px;
+}
+.community-detail, .studio-community-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+.community-detail { font-size: 12px; }
+.community-detail > span {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.studio-community-link {
+  padding: 8px;
+  border-radius: 10px;
+  color: var(--tf-console-active-ink);
+  font-size: 13px;
+}
+.studio-community-link:hover { background: var(--tf-console-hover); }
 
 </style>
