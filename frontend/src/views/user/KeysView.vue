@@ -1,7 +1,7 @@
 <template>
   <StudioLayout class="keys-studio">
     <template #filters>
-      <div class="studio-filters keys-header-controls" data-test="keys-header-controls">
+      <div ref="headerControls" class="studio-filters keys-header-controls" data-test="keys-header-controls">
         <SearchInput
           v-model="filterSearch"
           :placeholder="t('keys.searchPlaceholder')"
@@ -65,7 +65,7 @@
         </div>
       </div>
     </template>
-    <div class="keys-page">
+    <div class="keys-page" :style="{ '--keys-nav-height': navigationHeight + 'px' }">
       <section
         v-if="recommendationsLoading"
         class="keys-recommendations"
@@ -110,23 +110,25 @@
       </section>
 
       <div class="keys-endpoint-row" data-test="keys-filter-row">
-        <div
-          v-if="endpointsLoading"
-          class="keys-endpoint-skeleton"
-          data-test="endpoints-skeleton"
-          role="status"
-          :aria-label="t('common.loading')"
-        >
-          <Skeleton :width="64" :height="16" />
-          <Skeleton class="min-w-0 flex-1" :height="14" />
-          <Skeleton :width="40" :height="18" />
+        <div v-if="endpointsLoading || hasEndpoints" class="keys-endpoint-pin">
+          <div
+            v-if="endpointsLoading"
+            class="keys-endpoint-skeleton"
+            data-test="endpoints-skeleton"
+            role="status"
+            :aria-label="t('common.loading')"
+          >
+            <Skeleton :width="64" :height="16" />
+            <Skeleton class="min-w-0 flex-1" :height="14" />
+            <Skeleton :width="40" :height="18" />
+          </div>
+          <EndpointPopover
+            v-else
+            class="keys-endpoints min-w-0"
+            :api-base-url="publicSettings?.api_base_url || ''"
+            :custom-endpoints="publicSettings?.custom_endpoints || []"
+          />
         </div>
-        <EndpointPopover
-          v-else-if="publicSettings?.api_base_url || (publicSettings?.custom_endpoints?.length ?? 0) > 0"
-          class="keys-endpoints min-w-0"
-          :api-base-url="publicSettings?.api_base_url || ''"
-          :custom-endpoints="publicSettings?.custom_endpoints || []"
-        />
         <div class="keys-summary-actions" :class="{ 'is-bulk': bulkMode }">
           <span class="keys-total" data-test="keys-total" role="status">{{ t('keys.totalKeys', { count: pagination.total }) }}</span>
           <div class="keys-action-group">
@@ -1387,6 +1389,7 @@
 
 const { t } = useI18n()
 import { keysAPI, authAPI, usageAPI, userGroupsAPI } from '@/api'
+import { useElementSize } from '@vueuse/core'
 import { backgroundRequest } from '@/api/networkWorker'
 import type { GroupCategory, GroupRecommendation, GroupTag } from '@/api/groups'
 import StudioLayout from '@/components/user/dashboard/studio/DashboardStudioLayout.vue'
@@ -1732,6 +1735,10 @@ const ccsClientOptions = computed(() => {
 const selectedKey = ref<ApiKey | null>(null)
 const copiedKeyId = ref<number | null>(null)
 const publicSettings = ref<PublicSettings | null>(null)
+const hasEndpoints = computed(() => !!(publicSettings.value?.api_base_url || publicSettings.value?.custom_endpoints?.length))
+const headerControls = ref<HTMLElement | null>(null)
+const navigation = computed(() => headerControls.value?.closest('header'))
+const { height: navigationHeight } = useElementSize(navigation, undefined, { box: 'border-box' })
 const columnDropdownRef = ref<HTMLElement | null>(null)
 let abortController: AbortController | null = null
 
@@ -2845,10 +2852,36 @@ onUnmounted(() => {
 .keys-page :deep(.key-checkbox):indeterminate{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' stroke='white' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M4 8h8'/%3E%3C/svg%3E")}
 .keys-page :deep(.key-checkbox):focus-visible{outline:2px solid var(--tf-console-active-ink);outline-offset:3px}
 .keys-endpoint-row { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:16px; min-width:0; }
+.keys-endpoint-pin { min-width: 0; max-width: 100%; }
+@media (min-width: 1024px) {
+  .keys-endpoint-row:has(.keys-endpoint-pin) {
+    position: sticky;
+    top: var(--keys-nav-height);
+    z-index: 20;
+    margin-block: -8px;
+    padding-block: 8px;
+    background: var(--studio-nav-bg);
+    backdrop-filter: blur(24px);
+  }
+}
+@media (max-width: 1023px) {
+  .keys-endpoint-row { display: contents; }
+  .keys-endpoint-pin {
+    position: sticky;
+    top: var(--keys-nav-height);
+    z-index: 20;
+    width: 100%;
+    margin-block: -6px;
+    padding-block: 6px;
+    background: var(--studio-nav-bg);
+    backdrop-filter: blur(24px);
+  }
+}
 .keys-endpoint-skeleton {
   display: flex;
   align-items: center;
-  width: min(100%, 340px);
+  width: 340px;
+  max-width: 100%;
   min-width: 0;
   padding: 9px 10px;
   gap: 12px;
@@ -2872,12 +2905,7 @@ onUnmounted(() => {
   .keys-summary-actions.is-bulk .btn { font-size: 12px; padding-inline: 7px; }
   .keys-select-all { font-size: 12px; }
   .keys-bulk-actions { width: auto; justify-content: flex-start; }
-  .keys-endpoint-row { align-items: flex-start; flex-wrap: wrap; }
   .keys-endpoints, .keys-endpoint-skeleton { width: 100%; }
-  .keys-endpoints :deep(.endpoint-item) { flex-wrap: wrap; width: 100%; }
-  .keys-endpoints :deep(.endpoint-address) { flex: 1 1 210px; }
-  .keys-endpoints :deep(.endpoint-divider) { display: none; }
-  .keys-endpoints :deep(.endpoint-name) { max-width: 100%; overflow-wrap: anywhere; }
   .keys-endpoints :deep(.pointer-events-none) { max-width: 100%; }
 }
 

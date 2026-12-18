@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
+import { useMediaQuery } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { useClipboard } from '@/composables/useClipboard'
 import type { CustomEndpoint } from '@/types'
@@ -41,6 +42,48 @@ const allEndpoints = computed(() => {
   }
   return items
 })
+
+const desktop = useMediaQuery('(min-width: 1024px)')
+const tabbed = computed(() => !desktop.value && allEndpoints.value.length > 1)
+const tabId = useId()
+const selected = ref(0)
+const activeIndex = computed(() => allEndpoints.value[selected.value] ? selected.value : 0)
+const visibleEndpoints = computed(() =>
+  tabbed.value ? allEndpoints.value.slice(activeIndex.value, activeIndex.value + 1) : allEndpoints.value
+)
+
+function endpointName(item: CustomEndpoint) {
+  return item.three_network_optimization && network.status?.mode === 'direct'
+    ? t('keys.endpoints.direct')
+    : item.name
+}
+
+function selectTab(index: number, tab: HTMLElement) {
+  selected.value = index
+  const strip = tab.parentElement!
+  const left = tab.offsetLeft
+  if (left < strip.scrollLeft) strip.scrollLeft = left
+  else if (left + tab.offsetWidth > strip.scrollLeft + strip.clientWidth) {
+    strip.scrollLeft = left + tab.offsetWidth - strip.clientWidth
+  }
+}
+
+function navigateTabs(event: KeyboardEvent) {
+  const count = allEndpoints.value.length
+  let index = activeIndex.value
+  switch (event.key) {
+    case 'ArrowLeft': index = (index + count - 1) % count; break
+    case 'ArrowRight': index = (index + 1) % count; break
+    case 'Home': index = 0; break
+    case 'End': index = count - 1; break
+    default: return
+  }
+  event.preventDefault()
+  const tabs = event.currentTarget as HTMLElement
+  const tab = tabs.querySelectorAll('button')[index]
+  selectTab(index, tab)
+  tab.focus({ preventScroll: true })
+}
 
 async function copy(url: string) {
   const success = await copyToClipboard(url, t('keys.endpoints.copied'))
@@ -88,13 +131,35 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div v-if="allEndpoints.length > 0" class="endpoint-list">
+  <div v-if="allEndpoints.length" class="endpoint-list" :class="{ 'endpoint-tabbed': tabbed }">
+    <div v-if="tabbed" class="endpoint-header">
+      <span class="endpoint-name">{{ t('keys.endpoints.title') }}</span>
+      <div role="tablist" class="endpoint-tabs" :aria-label="t('keys.endpoints.title')" @keydown="navigateTabs">
+        <button
+          v-for="(item, index) in allEndpoints"
+          :id="`${tabId}-tab-${index}`"
+          :key="index"
+          type="button"
+          role="tab"
+          :aria-controls="`${tabId}-panel`"
+          :aria-selected="activeIndex === index"
+          :title="item.description || undefined"
+          :tabindex="activeIndex === index ? 0 : -1"
+          @click="selectTab(index, $event.currentTarget as HTMLElement)"
+        >
+          {{ item.isDefault ? t('keys.endpoints.default') : endpointName(item) }}
+        </button>
+      </div>
+    </div>
     <div
-      v-for="(item, index) in allEndpoints"
+      v-for="(item, index) in visibleEndpoints"
+      :id="tabbed ? `${tabId}-panel` : undefined"
       :key="index"
       class="endpoint-item"
+      :role="tabbed ? 'tabpanel' : undefined"
+      :aria-labelledby="tabbed ? `${tabId}-tab-${activeIndex}` : undefined"
     >
-      <span class="endpoint-name">{{ item.three_network_optimization && network.status?.mode === 'direct' ? t('keys.endpoints.direct') : item.name }}</span>
+      <span v-if="!tabbed" class="endpoint-name">{{ endpointName(item) }}</span>
       <template v-if="item.three_network_optimization && network.status">
         <span v-if="network.status.mode === 'direct'" class="endpoint-recovery" :title="t('keys.endpoints.recoversAt', { time: network.status.resumes_at ? new Date(network.status.resumes_at).toLocaleString() : '—' })" data-testid="network-recovery">{{ recovery }}</span>
         <span v-else-if="network.status.mode === 'optimized' && network.status.quota" class="endpoint-quota" role="progressbar" :aria-label="t('keys.endpoints.remainingTraffic')" :aria-valuenow="Math.round(remainingPercent)" :aria-valuemin="0" :aria-valuemax="100" :aria-valuetext="formatBytes(remaining)" :title="t('keys.endpoints.remainingTraffic')" data-testid="network-quota">
@@ -103,15 +168,15 @@ onBeforeUnmount(() => {
         </span>
       </template>
       <span
-        v-if="item.isDefault"
+        v-if="!tabbed && item.isDefault"
         class="endpoint-default"
       >{{ t('keys.endpoints.default') }}</span>
 
-      <span class="endpoint-divider" aria-hidden="true"></span>
+      <span v-if="!tabbed" class="endpoint-divider" aria-hidden="true"></span>
 
       <div class="group/endpoint endpoint-address relative flex items-center gap-1.5">
         <div
-          class="pointer-events-none absolute bottom-full left-1/2 z-20 mb-2 w-max max-w-[24rem] -translate-x-1/2 translate-y-1 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-left opacity-0 shadow-[0_14px_36px_-20px_rgba(15,23,42,0.35)] ring-1 ring-slate-200/80 transition-all duration-150 group-hover/endpoint:translate-y-0 group-hover/endpoint:opacity-100 group-focus-within/endpoint:translate-y-0 group-focus-within/endpoint:opacity-100 dark:border-slate-700 dark:bg-slate-900 dark:ring-slate-700/70"
+          class="pointer-events-none absolute top-full left-1/2 z-20 mt-2 w-max max-w-[24rem] -translate-x-1/2 translate-y-1 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-left opacity-0 shadow-[0_14px_36px_-20px_rgba(15,23,42,0.35)] ring-1 ring-slate-200/80 transition-all duration-150 group-hover/endpoint:translate-y-0 group-hover/endpoint:opacity-100 group-focus-within/endpoint:translate-y-0 group-focus-within/endpoint:opacity-100 dark:border-slate-700 dark:bg-slate-900 dark:ring-slate-700/70"
         >
           <p
             v-if="item.description"
@@ -126,7 +191,7 @@ onBeforeUnmount(() => {
             <span class="h-1.5 w-1.5 rounded-full bg-primary-500 dark:bg-primary-300"></span>
             {{ tooltipHint(item.endpoint) }}
           </p>
-          <div class="absolute left-1/2 top-full h-3 w-3 -translate-x-1/2 -translate-y-1/2 rotate-45 border-b border-r border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900"></div>
+          <div class="absolute left-1/2 bottom-full h-3 w-3 -translate-x-1/2 translate-y-1/2 rotate-45 border-t border-l border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900"></div>
         </div>
 
         <code
@@ -184,4 +249,49 @@ onBeforeUnmount(() => {
 .endpoint-url:hover{color:var(--tf-console-active-ink);text-decoration:underline}.endpoint-url:focus-visible{outline:2px solid var(--tf-console-active-ink);outline-offset:3px;border-radius:4px}
 .endpoint-address>button,.endpoint-address>a{flex-shrink:0;border-radius:5px;padding:4px;color:var(--studio-muted)}.endpoint-address>button:hover,.endpoint-address>a:hover{background:var(--tf-console-hover);color:var(--tf-console-active-ink)}.endpoint-address>button:focus-visible,.endpoint-address>a:focus-visible{outline:2px solid var(--tf-console-active-ink);outline-offset:2px}
 .endpoint-address>button.text-emerald-500{color:#10b981}
+.endpoint-tabbed {
+  display: block;
+  padding: 0 12px;
+  border-radius: 10px;
+  background: var(--keys-card-surface);
+  font-size: 12px;
+}
+.endpoint-header { display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--studio-grid); }
+.endpoint-tabs {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.endpoint-tabs::-webkit-scrollbar { display: none; }
+.endpoint-tabs button {
+  flex: none;
+  padding: 9px 3px 7px;
+  font-weight: 500;
+  border-bottom: 2px solid transparent;
+  color: var(--studio-muted);
+  white-space: nowrap;
+}
+.endpoint-tabs button[aria-selected="true"] {
+  color: var(--tf-console-active-ink);
+  border-color: currentColor;
+}
+.endpoint-tabs button:focus-visible { outline: 2px solid var(--tf-console-active-ink); outline-offset: -2px; }
+.endpoint-tabbed .endpoint-item { padding: 4px 0; background: transparent; }
+@media (max-width: 1023px) {
+  .endpoint-item { width: 100%; flex-wrap: wrap; }
+  .endpoint-address { flex: 1 1 210px; }
+  .endpoint-address > button, .endpoint-address > a { padding: 8px; }
+  .endpoint-address svg { width: 14px; height: 14px; }
+  .endpoint-url { flex: 1; padding-block: 5px; }
+  .endpoint-divider { display: none; }
+  .endpoint-name { max-width: 100%; overflow-wrap: anywhere; }
+}
+@media (hover: none) {
+  .endpoint-address > .pointer-events-none { display: none; }
+}
 </style>

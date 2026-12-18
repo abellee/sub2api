@@ -43,7 +43,7 @@ describe('EndpointPopover', () => {
     fetchStatus.mockReset().mockResolvedValue({ mode: 'unknown', quota: null, resumes_at: null, server_time: new Date().toISOString() })
   })
 
-  it('将说明提示渲染到 URL 上方而不是旧的 title 图标上', () => {
+  it('在桌面端保留地址说明和复制提示', () => {
     const wrapper = mount(EndpointPopover, {
       props: {
         apiBaseUrl: 'https://default.example.com/v1',
@@ -61,6 +61,55 @@ describe('EndpointPopover', () => {
     expect(wrapper.text()).toContain('点击可复制此端点')
     expect(wrapper.find('[role="button"]').attributes('title')).toBeUndefined()
     expect(wrapper.find('[title="自定义说明"]').exists()).toBe(false)
+  })
+
+  it('switches the mobile address, copy action and speed test together', async () => {
+    const media = window.matchMedia('(min-width: 1024px)')
+    vi.spyOn(window, 'matchMedia').mockReturnValue({ ...media, matches: false })
+    const primary = 'https://default.example.com/v1'
+    const backup = 'https://backup.example.com/v1'
+    const wrapper = mount(EndpointPopover, { props: {
+      apiBaseUrl: primary,
+      customEndpoints: [{ name: '备用线路', endpoint: backup, description: '自定义说明' }],
+    } })
+    const tabs = wrapper.findAll('[role="tab"]')
+    expect(tabs.map(tab => tab.text())).toEqual(['默认', '备用线路'])
+    expect(tabs[0].attributes('aria-selected')).toBe('true')
+    expect(wrapper.findAll('.endpoint-url')).toHaveLength(1)
+    expect(wrapper.get('.endpoint-url').text()).toBe(primary)
+    await tabs[1].trigger('click')
+    expect(tabs[0].attributes('aria-selected')).toBe('false')
+    expect(tabs[1].attributes('aria-selected')).toBe('true')
+    expect(wrapper.get('[role="tabpanel"]').attributes('aria-labelledby')).toBe(tabs[1].attributes('id'))
+    expect(wrapper.get('.endpoint-url').text()).toBe(backup)
+    expect(wrapper.get('a').attributes('href')).toBe('https://www.tcptest.cn/http/' + encodeURIComponent(backup))
+    await wrapper.get('.endpoint-address button').trigger('click')
+    expect(copyToClipboard).toHaveBeenCalledWith(backup, '已复制')
+    await tabs[1].trigger('keydown', { key: 'ArrowRight' })
+    expect(wrapper.get('.endpoint-url').text()).toBe(primary)
+    await tabs[0].trigger('keydown', { key: 'End' })
+    expect(wrapper.get('.endpoint-url').text()).toBe(backup)
+    await wrapper.setProps({ customEndpoints: [] })
+    expect(wrapper.find('[role="tablist"]').exists()).toBe(false)
+    expect(wrapper.get('.endpoint-url').text()).toBe(primary)
+  })
+
+  it('uses the first custom tab without a default and shows traffic only on its own tab', async () => {
+    const media = window.matchMedia('(min-width: 1024px)')
+    vi.spyOn(window, 'matchMedia').mockReturnValue({ ...media, matches: false })
+    fetchStatus.mockResolvedValue({ mode: 'optimized', quota: { total_bytes: 2000, remaining_bytes: 1500 }, server_time: new Date().toISOString() })
+    const wrapper = mount(EndpointPopover, { props: { apiBaseUrl: '', customEndpoints: [
+      { name: '普通线路', endpoint: 'https://primary.example.com', description: '' },
+      { name: '快速线路', endpoint: 'https://fast.example.com', description: '', three_network_optimization: true },
+    ] } })
+    await flushPromises()
+    expect(wrapper.findAll('[role="tab"]').map(tab => tab.text())).toEqual(['普通线路', '快速线路'])
+    expect(wrapper.get('.endpoint-url').text()).toBe('https://primary.example.com')
+    expect(wrapper.find('[role="progressbar"]').exists()).toBe(false)
+    await wrapper.findAll('[role="tab"]')[1].trigger('click')
+    expect(wrapper.get('[role="progressbar"]').attributes('aria-valuenow')).toBe('75')
+    await wrapper.get('[role="tab"]').trigger('click')
+    expect(wrapper.find('[role="progressbar"]').exists()).toBe(false)
   })
 
   it('点击 URL 后会复制并切换为已复制提示', async () => {
