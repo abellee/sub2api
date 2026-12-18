@@ -7,31 +7,31 @@ defineProps<{ schemes: Scheme[] }>()
   <div class="q-grid">
     <label>
       模型
-      <input v-model.trim="plan.Model" placeholder="输入分组使用的模型名" />
+      <input class="input" v-model.trim="plan.Model" placeholder="输入分组使用的模型名" />
     </label>
     <label>
       接口
-      <select v-model="plan.Protocol">
+      <select class="input pr-9" v-model="plan.Protocol">
         <option value="responses">Responses</option>
         <option value="chat">Chat Completions</option>
       </select>
     </label>
     <label>
       推理强度
-      <select v-model="plan.Effort">
+      <select class="input pr-9" v-model="plan.Effort">
         <option value="">跟随上游</option>
         <option v-for="e in ['none', 'minimal', 'low', 'medium', 'high', 'xhigh']" :key="e">{{ e }}</option>
       </select>
     </label>
     <label>
       评分方案
-      <select v-model="plan.Scheme">
+      <select class="input pr-9" v-model="plan.Scheme">
         <option v-for="s in schemes" :key="s.Name">{{ s.Name }}</option>
       </select>
     </label>
     <label>
       糖果测试 · 首先执行
-      <select v-model="plan.Candy">
+      <select class="input pr-9" v-model="plan.Candy">
         <option value="off">不检测</option>
         <option value="ignore">答错忽略，继续检测</option>
         <option value="score">答错计分，继续检测</option>
@@ -40,15 +40,15 @@ defineProps<{ schemes: Scheme[] }>()
     </label>
     <label>
       合格线
-      <input type="number" min="0" max="100" v-model.number="plan.Pass" />
+      <input class="input" type="number" min="0" max="100" v-model.number="plan.Pass" />
     </label>
     <label>
       对话轮次
-      <input type="number" min="2" max="6" v-model.number="plan.Rounds" />
+      <input class="input" type="number" min="2" max="6" v-model.number="plan.Rounds" />
     </label>
     <label>
       前缀长度
-      <select v-model="plan.Tokens">
+      <select class="input pr-9" v-model="plan.Tokens">
         <option v-for="n in [2048, 8192, 16384, 32768, 65536, 131072]" :key="n" :value="n">
           约 {{ n / 1024 }}K tokens
         </option>
@@ -56,15 +56,15 @@ defineProps<{ schemes: Scheme[] }>()
     </label>
     <label>
       轮间等待 · 秒
-      <input type="number" min="0" max="300" v-model.number="plan.Delay" />
+      <input class="input" type="number" min="0" max="300" v-model.number="plan.Delay" />
     </label>
     <label v-if="plan.Rounds > 2">
       末轮等待 · 秒
-      <input type="number" min="0" max="600" v-model.number="plan.Hold" />
+      <input class="input" type="number" min="0" max="600" v-model.number="plan.Hold" />
     </label>
     <label v-for="(name, i) in ['普通输入', '缓存读取', '输出']" :key="i">
       {{ name }} · $ / 百万 token
-      <input type="number" step="0.01" min="0" v-model.number="plan.Prices[i]" />
+      <input class="input" type="number" step="0.01" min="0" v-model.number="plan.Prices[i]" />
     </label>
   </div>
 </template>

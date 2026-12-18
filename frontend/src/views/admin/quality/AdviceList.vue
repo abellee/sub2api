@@ -46,23 +46,34 @@ async function mark(a: Advice, status: string) {
 }
 </script>
 <template>
-  <section>
+  <section class="card q-stack p-4 sm:p-6">
     <div class="q-between">
       <h2>优化建议</h2>
-      <select aria-label="筛选建议日期" v-model="day">
+      <select class="input pr-9" aria-label="筛选建议日期" v-model="day">
         <option value="">所有已加载日期</option>
         <option v-for="d in state.Reports" :key="d.Day">{{ d.Day }}</option>
       </select>
     </div>
-    <div class="q-line">
-      <button v-for="(label, k) in options" :key="k" :aria-pressed="filter === k" @click="filter = k">
+    <div class="tabs w-fit max-w-full flex-wrap">
+      <button
+        class="tab"
+        :class="{ 'tab-active': filter === k }"
+        v-for="(label, k) in options"
+        :key="k"
+        :aria-pressed="filter === k"
+        @click="filter = k"
+      >
         {{ label }} · {{ list(k).length }}
       </button>
     </div>
     <p>
       采纳只记录处理状态。调整策略需单独保存。效果追踪按同分组、账号、模型和接口，对比建议当日与采纳后最近一个有样本的完整日。
     </p>
-    <article v-for="{ a, before, after, day: afterDay } in shown" :key="a.ID" class="q-stack">
+    <article
+      v-for="{ a, before, after, day: afterDay } in shown"
+      :key="a.ID"
+      class="card min-w-0 p-4 q-stack"
+    >
       <div class="q-between">
         <b>{{ name(a.Group) }} · #{{ a.Account }} · {{ a.Model }} / {{ a.Protocol }}</b
         ><small
@@ -77,8 +88,8 @@ async function mark(a: Advice, status: string) {
       </div>
       <template v-if="filter === 'effect'"
         ><p v-if="!before || !after">缺少对比样本，请加载历史日报或等待下一份日报。</p>
-        <div v-else class="q-scroll">
-          <table>
+        <div v-else class="table-container">
+          <table class="table whitespace-nowrap">
             <thead>
               <tr>
                 <th>日期</th>
@@ -105,13 +116,17 @@ async function mark(a: Advice, status: string) {
         </div></template
       >
       <div class="q-line">
-        <button @click="emit('history', a)">查看记录</button
-        ><button v-if="!state.Local" @click="emit('retest', a)">立即复测</button
-        ><button @click="emit('strategy', a)">调整调度策略</button>
+        <button class="btn btn-secondary" @click="emit('history', a)">查看记录</button
+        ><button class="btn btn-secondary" v-if="!state.Local" @click="emit('retest', a)">立即复测</button
+        ><button class="btn btn-secondary" @click="emit('strategy', a)">调整调度策略</button>
         <template v-if="a.Status === 'pending'"
-          ><button class="primary" :disabled="!!busy" @click="mark(a, 'accepted')">标记采纳</button
-          ><button :disabled="!!busy" @click="mark(a, 'ignored')">忽略</button></template
-        ><button v-else :disabled="!!busy" @click="mark(a, 'pending')">恢复待处理</button>
+          ><button class="btn btn-primary" :disabled="!!busy" @click="mark(a, 'accepted')">标记采纳</button
+          ><button class="btn btn-secondary" :disabled="!!busy" @click="mark(a, 'ignored')">
+            忽略
+          </button></template
+        ><button class="btn btn-secondary" v-else :disabled="!!busy" @click="mark(a, 'pending')">
+          恢复待处理
+        </button>
       </div>
     </article>
     <div class="q-empty" v-if="!shown.length">当前分类暂无建议。</div>

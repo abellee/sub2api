@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import EmptyState from '@/components/common/EmptyState.vue'
+import Icon from '@/components/icons/Icon.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import groupsAPI from '@/api/admin/groups'
 import {
@@ -38,7 +40,16 @@ const groups = ref<{ id: number; name: string }[]>([]),
   model = ref(''),
   search = ref(''),
   preview = ref<Row[]>()
-const tabs = ['质量概览', '即时检测', '检测策略', '评分方案', '调度策略', '检测记录', '质量日报', '优化建议']
+const tabs = [
+  ['质量概览', 'grid'],
+  ['即时检测', 'beaker'],
+  ['检测策略', 'cog'],
+  ['评分方案', 'chart'],
+  ['调度策略', 'arrowsUpDown'],
+  ['检测记录', 'clock'],
+  ['质量日报', 'document'],
+  ['优化建议', 'lightbulb'],
+] as const
 const index = ref(0),
   protocol = ref(''),
   adviceDay = ref(''),
@@ -166,11 +177,19 @@ const summary = computed(() => {
   const list = rows.value
   const scored = list.filter((v) => v.Known)
   return [
-    ['观察账号', new Set(list.map((v) => v.Account)).size],
-    ['综合均分', scored.length ? (scored.reduce((a, r) => a + r.Score, 0) / scored.length).toFixed(1) : '—'],
-    ['建议排除', list.filter((r) => r.Excluded).length],
-    ['正在检测', list.filter((r) => r.Running).length + Object.keys(state.value?.Running || {}).length],
-  ]
+    ['观察账号', 'users', new Set(list.map((v) => v.Account)).size],
+    [
+      '综合均分',
+      'chart',
+      scored.length ? (scored.reduce((a, r) => a + r.Score, 0) / scored.length).toFixed(1) : '—',
+    ],
+    ['建议排除', 'exclamationTriangle', list.filter((r) => r.Excluded).length],
+    [
+      '正在检测',
+      'radar',
+      list.filter((r) => r.Running).length + Object.keys(state.value?.Running || {}).length,
+    ],
+  ] as const
 })
 async function change(save: boolean) {
   if (!draft.value) return
@@ -234,64 +253,89 @@ function clearFilters() {
 </script>
 <template>
   <AppLayout>
-    <main class="quality-page">
-      <header class="q-between">
-        <div>
-          <h1>账号质量</h1>
-          <p>按分组、模型和接口比较，保留已有会话的缓存。</p>
+    <div class="quality-page flex min-w-0 flex-col gap-5 pb-6 text-sm tabular-nums">
+      <header class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex min-w-0 flex-1 items-center gap-3 text-gray-500 dark:text-gray-400">
+          <template v-if="state?.Local">
+            <span class="badge badge-gray shrink-0">本地预览</span>
+            <span>分组和账号来自生产，策略只在本地生效。手动检测会请求上游，确认导入会写入生产。</span>
+          </template>
+          <span v-else>按分组、模型和接口比较账号质量，保留已有会话的缓存。</span>
         </div>
         <div class="q-line">
-          <small>{{
-            state?.Synced ? '最近同步 ' + date(state.Synced) : state?.Local ? '本地预览' : '等待网关同步'
-          }}</small>
-          <button :disabled="busy" @click="refresh">{{ busy ? '同步中…' : '刷新' }}</button>
+          <small v-if="state?.Synced">最近同步 {{ date(state.Synced) }}</small>
+          <small v-else-if="!state?.Local">等待网关同步</small>
+          <button class="btn btn-secondary" :disabled="busy" @click="refresh">
+            <Icon name="refresh" size="sm" :class="{ 'animate-spin': busy }" />刷新
+          </button>
         </div>
       </header>
-      <div v-if="error" class="q-note warn">{{ error }}</div>
-      <div v-if="state?.Local" class="q-note">
-        本地预览 ·
-        分组和账号来自生产。策略保存在本机，不影响生产调度。手动检测会请求上游，确认导入会写入生产。
-      </div>
+      <div v-if="error" class="q-note warn" role="alert">{{ error }}</div>
       <template v-if="state && draft">
-        <nav>
+        <nav class="card grid grid-cols-4 gap-1 p-1.5 md:grid-cols-8" aria-label="账号质量">
           <button
-            v-for="(t, i) in tabs"
+            v-for="([t, icon], i) in tabs"
             :key="t"
-            :class="{ selected: i === tab }"
+            class="tab flex items-center justify-center gap-2 whitespace-nowrap px-1 py-2.5 text-xs sm:text-sm"
+            :class="{ 'tab-active': i === tab }"
             @click="i === 7 ? viewAdvice('') : (tab = i)"
             :aria-pressed="i === tab"
           >
-            {{ t }}
+            <Icon :name="icon" size="sm" class="hidden xl:block" />{{ t }}
           </button>
         </nav>
         <div v-if="dirty" class="q-note warn">配置尚未保存。新账号检测使用已保存的方案。</div>
-        <div v-if="tab === 0 || tab === 5" class="q-line">
-          <select v-model="gid" aria-label="筛选分组">
+        <div
+          v-if="tab === 0 || tab === 5"
+          class="grid grid-cols-2 gap-3 sm:grid-cols-[repeat(3,minmax(0,1fr))_minmax(0,1.2fr)_auto]"
+        >
+          <select class="input pr-9" v-model="gid" aria-label="筛选分组">
             <option :value="0">所有分组</option>
             <option v-for="g in groups" :key="g.id" :value="g.id">{{ g.name }}</option>
           </select>
-          <select v-model="model" aria-label="筛选模型">
+          <select class="input pr-9" v-model="model" aria-label="筛选模型">
             <option value="">所有模型</option>
             <option v-for="m in models" :key="m">{{ m }}</option>
           </select>
-          <select v-model="protocol" aria-label="筛选接口">
+          <select class="input pr-9" v-model="protocol" aria-label="筛选接口">
             <option value="">所有接口</option>
             <option value="chat">Chat Completions</option>
-            <option value="responses">Responses</option></select
-          ><input v-model="search" placeholder="账号名或 #编号" />
-          <button @click="clearFilters">清空筛选</button>
+            <option value="responses">Responses</option>
+          </select>
+          <div class="relative">
+            <Icon
+              name="search"
+              size="sm"
+              class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
+            /><input class="input pl-9" v-model="search" aria-label="搜索账号" placeholder="账号名或 #编号" />
+          </div>
+          <button class="btn btn-secondary" @click="clearFilters">清空筛选</button>
         </div>
         <template v-if="tab === 0">
           <div class="q-stats">
-            <article v-for="[label, n] in summary" :key="label">
-              <small>{{ label }}</small>
-              <strong>{{ n }}</strong>
+            <article
+              class="stat-card min-w-0 items-center gap-3 p-3 sm:p-5"
+              v-for="[label, icon, n] in summary"
+              :key="label"
+            >
+              <div
+                class="stat-icon hidden shrink-0 sm:flex"
+                :class="icon === 'exclamationTriangle' && n ? 'stat-icon-warning' : 'stat-icon-primary'"
+              >
+                <Icon :name="icon" size="lg" />
+              </div>
+              <div class="min-w-0">
+                <div class="stat-label">{{ label }}</div>
+                <div class="stat-value">{{ n }}</div>
+              </div>
             </article>
           </div>
-          <section>
+          <section class="card q-stack p-4 sm:p-6">
             <div class="q-between">
-              <div class="q-line">
+              <div class="tabs w-fit max-w-full flex-wrap">
                 <button
+                  class="tab"
+                  :class="{ 'tab-active': overview === v }"
                   v-for="v in ['账号排名', '分组排名', '降智账号', '异常账号']"
                   :key="v"
                   @click="overview = v"
@@ -300,15 +344,17 @@ function clearFilters() {
                   {{ v }}
                 </button>
               </div>
-              <button class="primary" @click="tab = 2">配置检测计划</button>
+              <button class="btn btn-primary" @click="tab = 2">
+                <Icon name="cog" size="sm" />配置检测计划
+              </button>
             </div>
             <p>
               成功率只计算成功和明确的上游失败。客户端取消、无效参数、平台限制和原因不明均单列。真实流量按最近
               30 分钟已结算的数据统计。
             </p>
             <Rankings v-if="overview === '分组排名'" :rows="rows" :name="name" />
-            <div v-else-if="displayed.length" class="q-scroll">
-              <table>
+            <div v-else-if="displayed.length" class="table-container">
+              <table class="table whitespace-nowrap">
                 <thead>
                   <tr>
                     <th>账号 / 模型</th>
@@ -354,20 +400,28 @@ function clearFilters() {
                       <small>{{ r.Notice || r.Interval + ' 分钟 · 连续高分 ' + r.Hits + ' 次' }}</small>
                     </td>
                     <td>
-                      <button @click="openHistory(r)">记录</button>
-                      <button :disabled="r.Running || state.Local" @click="retest(r)">复测</button>
+                      <button class="btn btn-secondary btn-sm mr-2" @click="openHistory(r)">记录</button>
+                      <button
+                        class="btn btn-secondary btn-sm"
+                        :disabled="r.Running || state.Local"
+                        @click="retest(r)"
+                      >
+                        复测
+                      </button>
                     </td>
                   </tr>
                 </tbody>
               </table>
             </div>
-            <div v-else class="q-empty">
-              暂无匹配的质量数据。{{
+            <EmptyState
+              v-else
+              title="暂无匹配的质量数据"
+              :description="
                 state.Local
                   ? '本地未接入生产调度，可先配置方案或检测新账号。'
                   : '启用分组计划后等待网关同步。'
-              }}
-            </div>
+              "
+            />
           </section>
         </template>
         <Candidate v-show="tab === 1" :state="state" :groups="groups" @refresh="refresh" />
@@ -390,7 +444,9 @@ function clearFilters() {
             :config="draft.Digest"
             @history="openHistory"
             @advice="viewAdvice"
-            ><button v-if="canLoad" :disabled="loadingMore" @click="more">加载更早日报</button></Daily
+            ><button class="btn btn-secondary" v-if="canLoad" :disabled="loadingMore" @click="more">
+              加载更早日报
+            </button></Daily
           >
           <AdviceList
             v-if="tab === 7"
@@ -401,10 +457,15 @@ function clearFilters() {
             @strategy="strategy"
             @history="openHistory"
             @retest="retest"
-            ><button v-if="canLoad" :disabled="loadingMore" @click="more">加载更早建议</button></AdviceList
+            ><button class="btn btn-secondary" v-if="canLoad" :disabled="loadingMore" @click="more">
+              加载更早建议
+            </button></AdviceList
           >
         </template>
-        <section v-if="(tab === 2 || tab === 3 || tab === 4 || tab === 6) && preview">
+        <section
+          class="card q-stack p-4 sm:p-6"
+          v-if="(tab === 2 || tab === 3 || tab === 4 || tab === 6) && preview"
+        >
           <h2>试算结果 · 对比已保存配置</h2>
           <div v-if="!preview.length" class="q-empty">暂无可用于试算的历史数据</div>
           <div v-for="(r, i) in [...preview].sort((a, b) => b.Score - a.Score)" :key="i" class="q-between">
@@ -414,16 +475,21 @@ function clearFilters() {
             </span>
           </div>
         </section>
-        <footer v-if="tab === 2 || tab === 3 || tab === 4 || tab === 6" class="q-between">
+        <footer
+          v-if="tab === 2 || tab === 3 || tab === 4 || tab === 6"
+          class="card q-between px-4 py-3 sm:sticky sm:bottom-2 sm:z-10"
+        >
           <small>配置版本 {{ draft.Revision }} · {{ dirty ? '待保存' : '已同步' }}</small>
           <div class="q-line">
-            <button @click="reset(state.Config)">撤销修改</button>
-            <button :disabled="saving" @click="change(false)">试算排名</button>
-            <button class="primary" :disabled="saving || !dirty" @click="change(true)">保存全部设置</button>
+            <button class="btn btn-secondary" @click="reset(state.Config)">撤销修改</button>
+            <button class="btn btn-secondary" :disabled="saving" @click="change(false)">试算排名</button>
+            <button class="btn btn-primary" :disabled="saving || !dirty" @click="change(true)">
+              保存全部设置
+            </button>
           </div>
         </footer>
       </template>
       <div v-else-if="!error" class="q-empty">正在读取账号质量…</div>
-    </main>
+    </div>
   </AppLayout>
 </template>

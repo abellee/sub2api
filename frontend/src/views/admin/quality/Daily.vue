@@ -70,55 +70,64 @@ function open(d: string) {
   <div class="q-stack">
     <div class="q-between">
       <h2>质量日报</h2>
-      <select v-if="report" v-model="day" aria-label="选择日报日期">
+      <select class="input pr-9" v-if="report" v-model="day" aria-label="选择日报日期">
         <option value="">最新日报</option>
         <option v-for="d in state.Reports" :key="d.Day">{{ d.Day }}</option>
       </select>
     </div>
-    <div class="q-line">
-      <button v-for="t in pages" :key="t" :aria-pressed="page === t" @click="page = t">{{ t }}</button>
+    <div class="tabs w-fit max-w-full flex-wrap">
+      <button
+        class="tab"
+        :class="{ 'tab-active': page === t }"
+        v-for="t in pages"
+        :key="t"
+        :aria-pressed="page === t"
+        @click="page = t"
+      >
+        {{ t }}
+      </button>
     </div>
-    <section>
+    <section class="card q-stack p-4 sm:p-6">
       <details>
         <summary>日报设置 · 北京时间 {{ settings.Hour }} 点汇总前一天</summary>
         <div class="q-line">
           <label>
-            <input type="checkbox" v-model="settings.Enabled" />
+            <input class="q-check" type="checkbox" v-model="settings.Enabled" />
             每天生成
           </label>
           <label>
-            <input type="checkbox" v-model="settings.AI" />
+            <input class="q-check" type="checkbox" v-model="settings.AI" />
             将统计与建议交给配置的 AI 总结
           </label>
         </div>
         <div class="q-grid">
           <label>
             发送小时
-            <input type="number" min="0" max="23" v-model.number="settings.Hour" />
+            <input class="input" type="number" min="0" max="23" v-model.number="settings.Hour" />
           </label>
           <label>
             保留天数
-            <input type="number" min="1" max="730" v-model.number="settings.Days" />
+            <input class="input" type="number" min="1" max="730" v-model.number="settings.Days" />
           </label>
           <label>
             最少有效样本
-            <input type="number" min="1" v-model.number="settings.Minimum" />
+            <input class="input" type="number" min="1" v-model.number="settings.Minimum" />
           </label>
           <label>
             首字提醒 · ms
-            <input type="number" v-model.number="settings.SlowMS" />
+            <input class="input" type="number" v-model.number="settings.SlowMS" />
           </label>
           <label>
             低缓存线 · %
-            <input type="number" v-model.number="settings.LowCache" />
+            <input class="input" type="number" v-model.number="settings.LowCache" />
           </label>
           <label>
             低成功率 · %
-            <input type="number" v-model.number="settings.LowSuccess" />
+            <input class="input" type="number" v-model.number="settings.LowSuccess" />
           </label>
           <label v-if="settings.AI">
             AI 模型
-            <input v-model.trim="settings.AIModel" />
+            <input class="input" v-model.trim="settings.AIModel" />
           </label>
           <div>
             <b>通知渠道 · 默认站内</b
@@ -130,27 +139,27 @@ function open(d: string) {
                 email: '邮件',
               }"
               :key="k"
-              ><input type="checkbox" :value="k" v-model="channels" />{{ text }}</label
+              ><input class="q-check" type="checkbox" :value="k" v-model="channels" />{{ text }}</label
             >
           </div>
         </div>
         <p>外部渠道须在服务端配置。默认汇总所有检测分组，不含独立新账号检测。</p>
         <div class="q-options">
           <label v-for="g in groups" :key="g.id">
-            <input type="checkbox" v-model="settings.Groups" :value="g.id" />
+            <input class="q-check" type="checkbox" v-model="settings.Groups" :value="g.id" />
             {{ g.name }}
           </label>
         </div>
       </details>
     </section>
 
-    <section v-if="page === '历史日报'">
+    <section class="card q-stack p-4 sm:p-6" v-if="page === '历史日报'">
       <div class="q-between">
         <h2>历史日报</h2>
         <small>已读取 {{ state.Reports.length }} 份</small>
       </div>
-      <div class="q-scroll" v-if="state.Reports.length">
-        <table>
+      <div class="table-container" v-if="state.Reports.length">
+        <table class="table whitespace-nowrap">
           <thead>
             <tr>
               <th>日期</th>
@@ -164,13 +173,15 @@ function open(d: string) {
           <tbody>
             <tr v-for="d in state.Reports" :key="d.Day">
               <td>
-                <button @click="open(d.Day)">{{ d.Day }}</button>
+                <button class="btn btn-secondary btn-sm" @click="open(d.Day)">{{ d.Day }}</button>
               </td>
               <td>{{ fmt(standard(d.Total)) }}</td>
               <td>{{ d.Total.Runs }}</td>
               <td>{{ fmt(success(d.Total.Real), '%') }}</td>
               <td>
-                <button @click="emit('advice', d.Day)">{{ d.Advice.length }} 条</button>
+                <button class="btn btn-secondary btn-sm" @click="emit('advice', d.Day)">
+                  {{ d.Advice.length }} 条
+                </button>
               </td>
               <td>{{ d.Delivery || '站内' }}</td>
             </tr>
@@ -180,15 +191,18 @@ function open(d: string) {
       <p v-else>尚未生成日报。</p>
       <slot />
     </section>
-    <section v-else-if="report && total">
+    <section class="card q-stack p-4 sm:p-6" v-else-if="report && total">
       <div class="q-between">
         <h2>{{ page }} · {{ report.Day }}</h2>
-        <button @click="emit('advice', report.Day)">查看当日建议 · {{ report.Advice.length }}</button>
+        <button class="btn btn-secondary" @click="emit('advice', report.Day)">
+          查看当日建议 · {{ report.Advice.length }}
+        </button>
       </div>
       <template v-if="page === '每日总结'">
         <p v-if="report.AI">{{ report.AI }}</p>
         <div class="q-stats">
           <article
+            class="card min-w-0 p-4"
             v-for="(v, k) in {
               检测账号: new Set(report.Entries.filter((e) => e.Runs).map((e) => e.Account)).size,
               主动均分: fmt(total.Scored ? total.Score : undefined),
@@ -204,7 +218,7 @@ function open(d: string) {
         <Attribution :live="total.Real" />
         <div class="q-between">
           <h3>趋势与前日对比</h3>
-          <select v-model.number="range" aria-label="趋势范围">
+          <select class="input pr-9" v-model.number="range" aria-label="趋势范围">
             <option :value="7">近 7 天</option>
             <option :value="30">近 30 天</option>
           </select>
@@ -237,10 +251,10 @@ function open(d: string) {
       <template v-else-if="page === '检测成本'">
         <p>按采购价估算，未接入上游实际账单。缺少费用的检测共 {{ total.Unknown }} 次。</p>
         <div class="q-stats">
-          <article>
+          <article class="card min-w-0 p-4">
             <small>已知部分估算</small><strong>{{ fmt(total.Cost, ' USD', 4) }}</strong>
           </article>
-          <article>
+          <article class="card min-w-0 p-4">
             <small>预算使用率</small
             ><strong>{{
               fmt(
@@ -249,14 +263,14 @@ function open(d: string) {
               )
             }}</strong>
           </article>
-          <article>
+          <article class="card min-w-0 p-4">
             <small>糖果 / 多轮请求</small
             ><strong
               >{{ total.CandyCalls ?? '—' }} /
               {{ total.CandyCalls == null ? '—' : total.Calls - total.CandyCalls }}</strong
             >
           </article>
-          <article>
+          <article class="card min-w-0 p-4">
             <small>检测次数 / 总请求</small><strong>{{ total.Runs }} / {{ total.Calls }}</strong>
           </article>
         </div>
@@ -273,8 +287,8 @@ function open(d: string) {
           {{ fmt(total.Real.N ? total.Real.Tail / 1000 : undefined, 's') }}
         </p></template
       >
-      <div v-if="!['每日总结', '分组排名'].includes(page) && visible.length" class="q-scroll">
-        <table>
+      <div v-if="!['每日总结', '分组排名'].includes(page) && visible.length" class="table-container">
+        <table class="table whitespace-nowrap">
           <thead>
             <tr>
               <th>分组 / 账号 / 模型</th>
@@ -298,7 +312,8 @@ function open(d: string) {
           <tbody>
             <tr v-for="({ e, old, issues, alerts, tags }, i) in visible" :key="i">
               <td>
-                <button @click="emit('history', e)">{{ name(e.Group) }} · #{{ e.Account }}</button
+                <button class="btn btn-secondary btn-sm" @click="emit('history', e)">
+                  {{ name(e.Group) }} · #{{ e.Account }}</button
                 ><small>{{ e.Model }} · {{ e.Protocol }}</small>
               </td>
               <template v-if="page === '检测成本'"
@@ -334,7 +349,7 @@ function open(d: string) {
         {{ report.Entries.length ? '当天没有发现异常' : '当天没有检测或真实请求样本' }}
       </p>
     </section>
-    <section v-else class="q-empty">
+    <section v-else class="card q-stack p-4 sm:p-6 q-empty">
       {{ page }} · 尚未生成日报。{{
         state.Local ? '本地预览未接入生产定时检测和流量。' : '请检查日报设置和检测计划。'
       }}

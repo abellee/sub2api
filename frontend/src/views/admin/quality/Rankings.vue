@@ -21,8 +21,8 @@ const prev = computed(() => grouped(props.previous || []))
     }}
     未评分的分组不参与排名。
   </p>
-  <div v-if="list.length" class="q-scroll">
-    <table>
+  <div v-if="list.length" class="table-container">
+    <table class="table whitespace-nowrap">
       <thead>
         <tr>
           <th>排名 / 分组</th>

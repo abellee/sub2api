@@ -26,12 +26,12 @@ const owner: Record<string, string> = {
     </p>
     <p v-if="item.Similar?.length">与账号 {{ item.Similar.join('、') }} 指纹相似，请核对上游。</p>
     <div class="q-line">
-      <span class="q-tag" v-for="(v, k) in item.Data" :key="k">
+      <span class="badge badge-primary" v-for="(v, k) in item.Data" :key="k">
         {{ metrics[k] }} · {{ v.toFixed(2) }} · {{ item.Parts?.[k]?.toFixed(1) ?? '未计' }} 分
       </span>
     </div>
-    <div class="q-scroll">
-      <table v-if="item.Turns?.length">
+    <div v-if="item.Turns?.length" class="table-container">
+      <table class="table whitespace-nowrap">
         <thead>
           <tr>
             <th>轮次</th>

@@ -5,7 +5,7 @@ const props = defineProps<{ label: string; unit: string; values: (number | undef
 const max = computed(() => Math.max(0.0001, ...props.values.map((v) => v ?? 0)))
 </script>
 <template>
-  <article>
+  <article class="card min-w-0 p-4">
     <div class="q-between">
       <b>{{ label }}</b
       ><small>{{ fmt(values[values.length - 1], unit, unit === ' USD' ? 4 : 1) }}</small>

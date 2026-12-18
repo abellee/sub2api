@@ -134,10 +134,10 @@ function clear() {
 </script>
 <template>
   <div class="q-stack">
-    <section>
+    <section class="card q-stack p-4 sm:p-6">
       <div class="q-between">
         <h2>新账号检测 · 单个或批量</h2>
-        <button :disabled="pending" @click="clear">清空本页密钥</button>
+        <button class="btn btn-secondary" :disabled="pending" @click="clear">清空本页密钥</button>
       </div>
       <p>
         每行一个密钥，最多三个。密钥只用于本次检测和手动导入，离开页面后无法从记录恢复。请勿填写生产用户的调用密钥。
@@ -145,15 +145,19 @@ function clear() {
       <div class="q-grid">
         <label>
           账号名称
-          <input v-model.trim="name" placeholder="供应商 / 线路" />
+          <input class="input" v-model.trim="name" placeholder="供应商 / 线路" />
         </label>
         <label>
           接口地址
-          <input type="url" placeholder="https://…/v1" v-model.trim="url" />
+          <input class="input" type="url" placeholder="https://…/v1" v-model.trim="url" />
         </label>
         <label>
           参考计划
-          <select :value="-1" @change="usePlan(Number(($event.target as HTMLSelectElement).value))">
+          <select
+            class="input pr-9"
+            :value="-1"
+            @change="usePlan(Number(($event.target as HTMLSelectElement).value))"
+          >
             <option :value="-1" disabled>载入已保存参数</option>
             <option v-for="(p, i) in state.Config.Plans" :key="i" :value="i">
               #{{ p.Group }} / {{ p.Model }} / {{ p.Protocol }}
@@ -162,7 +166,7 @@ function clear() {
         </label>
         <label>
           目标分组
-          <select v-model="plan.Group">
+          <select class="input pr-9" v-model="plan.Group">
             <option :value="0">独立检测</option>
             <option v-for="g in groups" :key="g.id" :value="g.id">{{ g.name }}</option>
           </select>
@@ -171,6 +175,7 @@ function clear() {
       <label>
         上游 API Key
         <textarea
+          class="input"
           autocomplete="off"
           spellcheck="false"
           rows="3"
@@ -182,37 +187,37 @@ function clear() {
       <PlanFields v-model="plan" :schemes="state.Config.Schemes" />
       <div class="q-between">
         <p>自动核对模型、多轮响应特征与指纹摘要。上游未返回指纹时标记未知。</p>
-        <button class="primary" :disabled="pending" @click="start">
+        <button class="btn btn-primary" :disabled="pending" @click="start">
           {{ pending ? '提交中…' : '开始检测' }}
         </button>
       </div>
     </section>
-    <section v-if="jobs.length">
+    <section class="card q-stack p-4 sm:p-6" v-if="jobs.length">
       <h2>本次检测</h2>
       <div class="q-grid">
         <label>
           导入并发
-          <input type="number" min="1" v-model.number="concurrency" />
+          <input class="input" type="number" min="1" v-model.number="concurrency" />
         </label>
         <label>
           优先级
-          <input type="number" min="1" v-model.number="priority" />
+          <input class="input" type="number" min="1" v-model.number="priority" />
         </label>
         <label>
           计费倍率
-          <input type="number" min="0" step="0.01" v-model.number="rate" />
+          <input class="input" type="number" min="0" step="0.01" v-model.number="rate" />
         </label>
       </div>
-      <article v-for="{ item, job } in results" :key="job.id">
+      <article class="card min-w-0 p-4" v-for="{ item, job } in results" :key="job.id">
         <template v-if="item">
           <HistoryItem :item="item" :group="job.url" />
           <div class="q-between">
             <h3>分组对比 · {{ peers(item).length }} 个参考账号</h3>
-            <button @click="saveReport(item)">保存检测报告</button>
+            <button class="btn btn-secondary" @click="saveReport(item)">保存检测报告</button>
           </div>
           <p v-if="!peers(item).length">同组同模型、同接口暂无有效检测样本。</p>
-          <div class="q-scroll">
-            <table>
+          <div class="table-container">
+            <table class="table whitespace-nowrap">
               <thead>
                 <tr>
                   <th>指标</th>
@@ -243,11 +248,13 @@ function clear() {
             <strong v-if="job.added" class="good">已导入 #{{ job.added }}</strong>
             <template v-else-if="passed(item, job.pass)">
               <b class="good">通过</b>
-              <select v-model="job.group">
+              <select class="input pr-9" v-model="job.group">
                 <option :value="0">选择导入分组</option>
                 <option v-for="g in groups" :key="g.id" :value="g.id">{{ g.name }}</option>
               </select>
-              <button :disabled="job.busy || !job.group" @click="add(job, item)">加入账号管理</button>
+              <button class="btn btn-secondary" :disabled="job.busy || !job.group" @click="add(job, item)">
+                加入账号管理
+              </button>
             </template>
             <b v-else class="bad">未通过或结果不完整</b>
           </div>

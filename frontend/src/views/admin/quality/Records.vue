@@ -9,7 +9,7 @@ const series = computed(() => props.items.slice(0, 30).reverse())
 const cost = computed(() => props.items.reduce((n, r) => n + r.Cost, 0))
 </script>
 <template>
-  <section>
+  <section class="card q-stack p-4 sm:p-6">
     <div class="q-between">
       <h2>最近检测 · {{ items.length }} 条</h2>
       <small
