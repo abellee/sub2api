@@ -64,6 +64,30 @@ describe('KeyCardGrid', () => {
     expect(wrapper.get('[data-key-id="1"] .key-card-fields').findAll('[data-field]').map(field => field.attributes('data-field'))).toEqual(['group', 'inflation', 'usage'])
   })
 
+  it('uses the widest action row and releases its space when that card is removed', async () => {
+    const wrapper = mount(KeyCardGrid, {
+      props: { data: rows, loading: false, bulkMode: false, selectedKeys: [], columns: [] },
+      slots: {
+        'cell-actions': `<template #default="{ row }">
+          <div style="column-gap: 6px"><button>Use</button><button v-if="row.id === 2">Import</button></div>
+        </template>`
+      }
+    })
+    const grid = wrapper.get<HTMLElement>('.key-card-rows').element
+    const buttons = wrapper.findAll('footer button')
+    for (const button of buttons) {
+      const width = button.text() === 'Import' ? 150 : 180
+      vi.spyOn(button.element, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, width, 40))
+    }
+    await wrapper.setProps({ data: [...rows, { id: 3 } as ApiKey] })
+    await wrapper.vm.$nextTick()
+    expect(grid.style.getPropertyValue('--actions-width')).toBe('336px')
+    await wrapper.setProps({ data: rows.slice(0, 1) })
+    await wrapper.vm.$nextTick()
+    expect(grid.style.getPropertyValue('--actions-width')).toBe('180px')
+    wrapper.unmount()
+  })
+
   it('shows skeletons only while the first page is loading', async () => {
     const wrapper = render()
     await wrapper.setProps({ data: [], loading: true })

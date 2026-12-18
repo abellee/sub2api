@@ -476,6 +476,7 @@
             <div class="key-actions flex items-center gap-1">
               <!-- Use Key Button -->
               <button
+                :title="t('keys.useKey')"
                 @click="openUseKeyModal(row)"
                 class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-green-50 hover:text-green-600 dark:hover:bg-green-900/20 dark:hover:text-green-400"
               >
@@ -485,6 +486,7 @@
               <!-- Import to CC Switch Button -->
               <button
                 v-if="!endpointsLoading && !publicSettings?.hide_ccs_import_button"
+                :title="t('keys.importToCcSwitch')"
                 @click="importToCcswitch(row)"
                 class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-900/20 dark:hover:text-blue-400"
               >
@@ -493,6 +495,7 @@
               </button>
               <!-- Toggle Status Button -->
               <button
+                :title="row.status === 'active' ? t('keys.disable') : t('keys.enable')"
                 @click="toggleKeyStatus(row)"
                 :class="[
                   'flex flex-col items-center gap-0.5 rounded-lg p-1.5 transition-colors',
@@ -507,6 +510,7 @@
               </button>
               <!-- Edit Button -->
               <button
+                :title="t('common.edit')"
                 @click="editKey(row)"
                 class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-primary-600 dark:hover:bg-dark-700 dark:hover:text-primary-400"
               >
@@ -515,6 +519,7 @@
               </button>
               <!-- Delete Button -->
               <button
+                :title="t('common.delete')"
                 @click="confirmDelete(row)"
                 class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-400"
               >
@@ -2833,7 +2838,6 @@ onUnmounted(() => {
   .key-channel-enter-active, .key-channel-leave-active, .key-channel-enter-active :deep(.key-channel-panel), .key-channel-leave-active :deep(.key-channel-panel) { transition: none; }
 }
 .keys-studio :deep(.key-actions:has(.key-channel-status)) { column-gap: 0; }
-.key-actions:has(.key-channel-status) > button { flex-shrink: 0; }
 .dark .keys-studio{--keys-card-surface:var(--studio-menu-surface)}
 .keys-studio :deep(.studio-navigation){flex-wrap:wrap}
 .keys-header-controls{flex:1;min-width:0;flex-wrap:wrap;justify-content:flex-end;gap:12px}
