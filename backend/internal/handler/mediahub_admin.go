@@ -103,6 +103,7 @@ func (h *MediaHubController) RegisterAdmin(admin *gin.RouterGroup) {
 	g := admin.Group("/media-service")
 	if h.creative != nil {
 		g.GET("/creative", h.creative.adminRead)
+		g.GET("/creative/stats", h.creative.adminStats)
 		g.PUT("/creative", h.creative.adminSave)
 		g.POST("/creative/preview", h.creative.adminPreview)
 	}

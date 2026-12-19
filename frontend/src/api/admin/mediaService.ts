@@ -19,8 +19,20 @@ export interface DownloadRecord { id: string; user_id: number; task_id: string; 
 export interface UpstreamDomain { domain: string; count: number; whitelisted: boolean; last_seen_at?: string }
 export interface UpstreamLink { url: string; task_id: string; file_id: string; recorded_at: string }
 export interface UpstreamLinksPage { indexing?: boolean; incomplete?: boolean; domains: UpstreamDomain[]; links: UpstreamLink[]; domain: string; page: number; page_size: number; total: number }
+export interface CreativeDailyStats {
+  date: string
+  timezone: string
+  total: number
+  succeeded: number
+  failed: number
+  pending: number
+  images: number
+  videos: number
+  unclassified: number
+}
 const base = '/admin/media-service'
 export const mediaServiceAPI = {
+  async creativeStats(): Promise<CreativeDailyStats> { return (await apiClient.get(`${base}/creative/stats`)).data },
   async records(userID: number): Promise<{ records: DownloadRecord[] }> { return (await apiClient.get(`${base}/records`, { params: { user_id: userID } })).data },
   async config(): Promise<ConfigView> { return (await apiClient.get(`${base}/config`)).data },
   async saveConfig(body: Fields): Promise<ConfigView> { return (await apiClient.put(`${base}/config`, body)).data },

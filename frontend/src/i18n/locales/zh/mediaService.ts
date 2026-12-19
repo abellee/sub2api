@@ -2,6 +2,12 @@ import help from './mediaServiceHelp'
 export default {
   mediaService: {
     help,
+    mcpStats: {
+      title: '今日 MCP 调用', total: '调用总数', succeeded: '成功', failed: '失败', pending: '待确认', images: '生图', videos: '视频',
+      hint: '按生成任务统计，包含改图和图生视频。重复提交和进度查询不计次。',
+      unclassified: '另有 {count} 次历史调用无法区分图片或视频，已计入总数。',
+      unavailable: '暂时无法读取 MCP 统计，请刷新重试。',
+    },
     userId: '用户 ID', queryRecords: '查询下载记录', recordsHint: '主站只保存下载链接、用户归属和文件信息。输入用户 ID 查看最近 200 条已完成记录；文件由中转服务直接提供。', fileInfo: '文件信息', downloadLink: '下载链接', openDownload: '打开下载', noRecords: '该用户暂无已完成下载记录。',
     title: '媒体服务', description: '文件由中转服务保存，主站只记录用户下载链接并处理扣费。',
     preview: '本地测试环境：配置保存到本地，连接与通知检查会真实请求本地微服务。此环境不处理真实用户扣费。',

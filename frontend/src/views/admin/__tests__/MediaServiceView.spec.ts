@@ -2,7 +2,7 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import MediaServiceView from '../MediaServiceView.vue'
 
-const api = vi.hoisted(() => ({ config: vi.fn(), saveConfig: vi.fn(), agent: vi.fn(), bindings: vi.fn(), saveBinding: vi.fn(), deleteBinding: vi.fn(), records: vi.fn() }))
+const api = vi.hoisted(() => ({ creativeStats: vi.fn(), config: vi.fn(), saveConfig: vi.fn(), agent: vi.fn(), bindings: vi.fn(), saveBinding: vi.fn(), deleteBinding: vi.fn(), records: vi.fn() }))
 vi.mock('@/api/admin/mediaService', () => ({ mediaServiceAPI: api }))
 vi.mock('vue-i18n', async (importOriginal) => ({ ...(await importOriginal<typeof import('vue-i18n')>()), useI18n: () => ({ t: (key: string) => key }) }))
 
@@ -13,11 +13,69 @@ function mountView() { return mount(MediaServiceView, { global: { stubs: { AppLa
 describe('Media service administration', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    api.creativeStats.mockResolvedValue({ date: '2026-12-19', timezone: 'Asia/Shanghai', total: 0, succeeded: 0, failed: 0, pending: 0, images: 0, videos: 0, unclassified: 0 })
     api.config.mockResolvedValue(view)
     api.saveConfig.mockResolvedValue({ ...view, restart_required: true, pending_fields: ['mediad_base_url'] })
     api.bindings.mockResolvedValue({ bindings: [] })
     api.records.mockResolvedValue({ records: [] })
     api.agent.mockImplementation((_method, path) => Promise.resolve(path === '/schemas' ? { schemas: [{ id: 'image-default', version: 1 }] } : {}))
+  })
+  it('shows daily MCP counts above the tabs and refreshes without resetting edits', async () => {
+    api.creativeStats.mockResolvedValueOnce({ date: '2026-12-19', timezone: 'Asia/Shanghai', total: 16, succeeded: 2, failed: 3, pending: 11, images: 13, videos: 2, unclassified: 1 })
+    const wrapper = mountView()
+    await flushPromises()
+    const panel = wrapper.get('[data-testid="mcp-stats"]')
+    expect(panel.text()).toContain('2026-12-19 · Asia/Shanghai')
+    expect(panel.findAll('dd').map(item => item.text())).toEqual(['16', '2', '3', '11', '13', '2'])
+    expect(panel.text()).toContain('mediaService.mcpStats.unclassified')
+    const input = wrapper.get<HTMLInputElement>('[data-testid="main-mediad_base_url"]')
+    await input.setValue('http://unsaved.example')
+    await panel.get('button').trigger('click')
+    await flushPromises()
+    expect(panel.findAll('dd').map(item => item.text())).toEqual(Array(6).fill('0'))
+    expect(panel.text()).not.toContain('mediaService.mcpStats.unclassified')
+    expect(input.element.value).toBe('http://unsaved.example')
+    await wrapper.get('[data-testid="tab-bindings"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="mcp-stats"]').exists()).toBe(true)
+    expect(api.creativeStats).toHaveBeenCalledTimes(2)
+  })
+  it('refreshes every minute while visible and stops on unmount', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    try {
+      const wrapper = mountView()
+      await flushPromises()
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(api.creativeStats).toHaveBeenCalledTimes(2)
+      hidden.mockReturnValue(true)
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(api.creativeStats).toHaveBeenCalledTimes(2)
+      hidden.mockReturnValue(false)
+      document.dispatchEvent(new Event('visibilitychange'))
+      await flushPromises()
+      expect(api.creativeStats).toHaveBeenCalledTimes(3)
+      wrapper.unmount()
+      await vi.advanceTimersByTimeAsync(60_000)
+      document.dispatchEvent(new Event('visibilitychange'))
+      expect(api.creativeStats).toHaveBeenCalledTimes(3)
+    } finally {
+      hidden.mockRestore()
+      vi.useRealTimers()
+    }
+  })
+  it('keeps the settings usable when stats fail and retries independently', async () => {
+    api.creativeStats.mockRejectedValueOnce(new Error('unavailable'))
+    const wrapper = mountView()
+    await flushPromises()
+    const panel = wrapper.get('[data-testid="mcp-stats"]')
+    expect(panel.get('[role="alert"]').text()).toBe('mediaService.mcpStats.unavailable')
+    expect(panel.find('dd').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="save-main"]').attributes('disabled')).toBeUndefined()
+    await panel.get('button').trigger('click')
+    await flushPromises()
+    expect(panel.find('[role="alert"]').exists()).toBe(false)
+    expect(panel.get('dd').text()).toBe('0')
   })
   it('does not round-trip saved secret flags and clears entered secrets after save', async () => {
     const wrapper = mountView(); await flushPromises()

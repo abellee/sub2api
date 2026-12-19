@@ -8,6 +8,7 @@
       <p v-if="preview" class="rounded-lg bg-blue-50 p-3 text-sm text-blue-800 dark:bg-blue-950 dark:text-blue-200">{{ t('mediaService.preview') }}</p>
       <p v-if="error" role="alert" class="rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950 dark:text-red-200">{{ error }}</p>
       <p v-if="notice" role="status" class="rounded-lg bg-green-50 p-3 text-sm text-green-800 dark:bg-green-950 dark:text-green-200">{{ notice }}</p>
+      <CreativeMCPStats v-if="!preview" />
       <nav class="flex flex-wrap gap-2 border-b border-gray-200 pb-3 dark:border-dark-700" :aria-label="t('mediaService.tabsLabel')">
         <button v-for="item in tabs" :key="item" class="btn" :class="tab === item ? 'btn-primary' : 'btn-secondary'" :aria-current="tab === item ? 'page' : undefined" :data-testid="`tab-${item}`" @click="selectTab(item)">{{ t(`mediaService.tabs.${item}`) }}</button>
       </nav>
@@ -116,6 +117,7 @@ import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import CreativeMCP from '@/components/admin/CreativeMCP.vue'
+import CreativeMCPStats from '@/components/admin/CreativeMCPStats.vue'
 import MediaSettingInfo from '@/components/admin/MediaSettingInfo.vue'
 import MediaUpstreamLinks from '@/components/admin/MediaUpstreamLinks.vue'
 import { mediaServiceAPI as api, type Binding, type ConfigView, type Fields, type DownloadRecord } from '@/api/admin/mediaService'

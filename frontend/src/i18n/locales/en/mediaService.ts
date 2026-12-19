@@ -2,6 +2,12 @@ import help from './mediaServiceHelp'
 export default {
   mediaService: {
     help,
+    mcpStats: {
+      title: 'MCP calls today', total: 'Total calls', succeeded: 'Succeeded', failed: 'Failed', pending: 'Pending', images: 'Images', videos: 'Videos',
+      hint: 'Counts generation tasks, including image edits and image-to-video. Excludes duplicate submissions and status checks.',
+      unclassified: 'The total includes {count} older calls with an unknown media type.',
+      unavailable: 'MCP statistics are unavailable. Refresh to try again.',
+    },
     userId: 'User ID', queryRecords: 'Query download records', recordsHint: 'The main site stores links, owners and metadata only. Enter a user ID to view up to 200 completed records. Downloads come directly from the media service.', fileInfo: 'File information', downloadLink: 'Download link', openDownload: 'Open download', noRecords: 'No completed download records for this user.',
     title: 'Media Service', description: 'The media service stores files. The main site records user download links and handles billing.',
     preview: 'Local preview: settings are saved locally. Connection and callback checks call the local service. Real user billing is unavailable here.',

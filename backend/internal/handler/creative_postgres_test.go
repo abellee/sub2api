@@ -36,7 +36,8 @@ func TestCreativePostgresConcurrency(t *testing.T) {
 	_, err = db.Exec(`CREATE TABLE users(id bigint PRIMARY KEY); INSERT INTO users VALUES(2);
  CREATE TABLE mcp_oauth_grants(id varchar(43) PRIMARY KEY,user_id bigint,client_name text); INSERT INTO mcp_oauth_grants VALUES('grant-2',2,'demo');
  CREATE TABLE usage_logs(user_id bigint, api_key_id bigint, request_id text, actual_cost numeric);
- CREATE TABLE media_generation_files(user_id bigint, api_key_id bigint, task_id text, file_id text,download_url text, ready boolean, deleted_at timestamptz);
+ CREATE TABLE media_generation_files(user_id bigint, api_key_id bigint, task_id text, file_id text,download_url text, ready boolean, deleted_at timestamptz,content_type text);
+ CREATE TABLE ops_error_logs(request_id text,user_id bigint,api_key_id bigint,error_source text,error_phase text);
  CREATE TABLE api_keys(id bigserial PRIMARY KEY,user_id bigint,group_id bigint,key varchar(64) UNIQUE,name text); ALTER SEQUENCE api_keys_id_seq RESTART WITH 4`)
 	require.NoError(t, err)
 	mig, err := os.ReadFile("../../migrations/292_creative_mcp.sql")
@@ -45,7 +46,7 @@ func TestCreativePostgresConcurrency(t *testing.T) {
 	require.NoError(t, err)
 	_, err = db.Exec(`INSERT INTO mcp_oauth_grants VALUES('grant-2b',2,'second');
 	INSERT INTO creative_mcp_jobs(grant_id,user_id,operation_id,fingerprint,kind,model,spec,config_version,created_at)
-	SELECT 'grant-2b',2,'old-'||i,'hash','image','old-model','1K',1,now()-i*interval '1 minute' FROM generate_series(1,13) i`)
+	SELECT 'grant-2b',2,'old-'||i,'hash','image','old-model','1K',1,'2026-12-19 00:12:00+08'::timestamptz-i*interval '1 minute' FROM generate_series(1,13) i`)
 	require.NoError(t, err)
 	mig, err = os.ReadFile("../../migrations/293_creative_mcp_history_limit.sql")
 	require.NoError(t, err)
@@ -55,9 +56,22 @@ func TestCreativePostgresConcurrency(t *testing.T) {
 	require.NoError(t, err)
 	_, err = db.Exec(string(mig))
 	require.NoError(t, err)
+	mig, err = os.ReadFile("../../migrations/301_creative_mcp_receipt_kind.sql")
+	require.NoError(t, err)
+	_, err = db.Exec(string(mig))
+	require.NoError(t, err)
+	mig, err = os.ReadFile("../../migrations/302_creative_mcp_daily_indexes_notx.sql")
+	require.NoError(t, err)
+	for _, stmt := range strings.Split(strings.TrimSpace(string(mig)), ";") {
+		if strings.TrimSpace(stmt) != "" {
+			_, err = db.Exec(stmt)
+			require.NoError(t, err)
+		}
+	}
 	var retained int
 	require.NoError(t, db.QueryRow("SELECT count(*) FROM creative_mcp_jobs WHERE user_id=2").Scan(&retained))
 	require.Equal(t, 10, retained)
+	t.Run("daily stats", func(t *testing.T) { testCreativeDailyStats(t, db) })
 	_, err = db.Exec("DELETE FROM mcp_oauth_grants WHERE id='grant-2b'")
 	require.NoError(t, err)
 	bindings, err := mediahub.NewBindingStore(filepath.Join(t.TempDir(), "bindings.json"))
@@ -163,6 +177,36 @@ func TestCreativePostgresConcurrency(t *testing.T) {
 	require.Equal(t, int32(1), calls.Load())
 	require.NoError(t, db.QueryRow("SELECT count(*) FROM creative_mcp_jobs WHERE user_id=2").Scan(&retained))
 	require.Equal(t, 10, retained)
+}
+
+func testCreativeDailyStats(t *testing.T, db *sql.DB) {
+	// old-13 is just before midnight, old-12 and old-11 are legacy receipts without kind.
+	_, err := db.Exec(`UPDATE creative_mcp_receipts SET status='failed' WHERE operation_id='old-12';
+    UPDATE creative_mcp_receipts SET status='expired',task_id='mtask_old',key_id=4 WHERE operation_id='old-11';
+    INSERT INTO media_generation_files VALUES
+      (2,4,'mtask_old','f0001','url',true,now(),'image/png'),
+      (2,4,'mtask_old','f0002','url',true,now(),'image/png'),
+      (2,4,'mtask_pending','f0001','url',false,NULL,'video/mp4');
+    INSERT INTO creative_mcp_jobs(grant_id,user_id,operation_id,fingerprint,kind,model,spec,config_version,created_at,key_id,task_id,status)
+    SELECT 'grant-2b',2,task,'hash',kind,'model','spec',1,created::timestamptz,4,task,status FROM (VALUES
+      ('mtask_edit','edit','completed','2026-12-19 12:00+08'),
+      ('mtask_video','video','processing','2026-12-19 13:00+08'),
+      ('mtask_pending','animate','settling','2026-12-19 14:00+08'),
+      ('mtask_failed','image','failed','2026-12-19 23:59:59+08'),
+      ('mtask_next','image','completed','2026-12-20 00:00+08')
+    ) AS v(task,kind,status,created);
+    INSERT INTO ops_error_logs VALUES
+      ('mtask_video',2,4,'mcp','upstream'),('mtask_video',2,4,'mcp','upstream'),
+      ('mtask_pending',2,4,'mcp','internal'),('mtask_pending',2,5,'mcp','upstream')`)
+	require.NoError(t, err)
+	x := Creative{db: db}
+	start := time.Date(2026, 12, 19, 0, 0, 0, 0, time.FixedZone("Asia/Shanghai", 8*3600))
+	stats, err := x.dailyStats(context.Background(), start)
+	require.NoError(t, err)
+	require.Equal(t, creativeDailyStats{Date: "2026-12-19", Timezone: "Asia/Shanghai", Total: 16, Succeeded: 2, Failed: 3, Pending: 11, Images: 13, Videos: 2, Unclassified: 1}, stats)
+	empty, err := x.dailyStats(context.Background(), start.AddDate(0, 0, 2))
+	require.NoError(t, err)
+	require.Equal(t, creativeDailyStats{Date: "2026-12-21", Timezone: "Asia/Shanghai"}, empty)
 }
 
 type creativeGrantFixture struct {
