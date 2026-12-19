@@ -146,7 +146,7 @@ func (s *Server) dispatch(r *http.Request) (any, error) {
 		if p.Model == "" || !slices.Contains([]string{"responses", "chat"}, p.Protocol) {
 			return nil, errors.New("请选择有效模型和接口")
 		}
-		return pointItems[Sample](s.db, "sample", p, now/300*300-35*300, now+1)
+		return pointItems[Sample](s.db, "sample", p, now-3*60*60, now+1)
 	case "PUT " + Prefix + "config", "POST " + Prefix + "preview":
 		var c Config
 		if e := decode(&c); e != nil {

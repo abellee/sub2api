@@ -1,69 +1,86 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { date, score, type Row } from '@/api/admin/quality'
-import { compareRanks, confidence, fmt } from './analysis'
-const props = defineProps<{ rows: Row[]; name: (id: number) => string }>()
-const list = computed(() => compareRanks(props.rows))
+import { computed, ref } from 'vue'
+import { date } from '@/api/admin/quality'
+import { compareRanks, confidence, dimensions, fmt, type ComparisonRow, type Dimension } from './analysis'
+import ScoreLabel from './ScoreLabel.vue'
+const props = defineProps<{ rows: ComparisonRow[]; name: (id: number) => string }>()
+const dimension = ref<Dimension>('score')
+const list = computed(() => compareRanks(props.rows, dimension.value))
 const sources = ['同组同接口', '跨组同接口', '跨接口', '其他模型']
 </script>
 <template>
   <div class="q-stack">
-    <p>
-      按当前筛选范围在同组、同模型和同接口内分别排名。真实排名至少需要 5
-      次折算后的同模型样本。仅真实流量模式不参与主动排名。
-    </p>
+    <div class="q-between">
+      <div class="q-line">
+        <label for="quality-dimension">按维度排名</label>
+        <select id="quality-dimension" v-model="dimension" class="input pr-9">
+          <option v-for="(label, key) in dimensions" :key="key" :value="key">{{ label }}</option>
+        </select>
+      </div>
+      <small>同组、同模型、同接口内比较。样本少也参与排名，缺少该项数据的账号排在最后。</small>
+    </div>
     <div v-if="list.length" class="table-container">
       <table class="table whitespace-nowrap">
         <thead>
           <tr>
+            <th>{{ dimensions[dimension] }}排名</th>
             <th>账号 / 模型</th>
-            <th>主动排名</th>
-            <th>真实排名</th>
             <th>综合分</th>
+            <th>真实排名</th>
+            <th>主动排名</th>
             <th>可信度 / 同模型折算</th>
-            <th>真实首字 / 续轮缓存</th>
+            <th>首字 / 长尾 / 续轮缓存</th>
             <th>成功率 / 输出速度</th>
             <th>负载分 / 排队</th>
           </tr>
         </thead>
         <tbody>
           <template
-            v-for="{ r, active, real } in list"
+            v-for="{ r, active, real, rank, score } in list"
             :key="[r.Group, r.Model, r.Protocol, r.Account].join('/')"
           >
             <tr>
               <td>
+                <b>{{ rank ? '#' + rank : '—' }}</b>
+              </td>
+              <td>
                 <b>{{ r.Name }} #{{ r.Account }}</b
                 ><small>{{ name(r.Group) }} · {{ r.Model }} · {{ r.Protocol }}</small>
               </td>
-              <td>{{ active ? '#' + active + ' · ' + fmt(r.Active) : '—' }}</td>
+              <td>
+                <ScoreLabel :row="r" />
+                <small v-if="dimension !== 'score' && score">综合排名 #{{ score }}</small>
+                <small v-if="r.Evidence?.Alert" class="bad">近期异常</small>
+              </td>
               <td>
                 {{ real ? '#' + real + ' · ' + fmt(r.RealScore) : '—' }}
                 <small v-if="active && real && active !== real" :class="real > active ? 'bad' : 'good'"
                   >比主动排名{{ real > active ? '低' : '高' }} {{ Math.abs(real - active) }} 位</small
                 >
               </td>
-              <td>
-                <strong>{{ score(r) }}</strong
-                ><small v-if="r.Evidence?.Alert" class="bad">近期异常</small>
-              </td>
+              <td>{{ active ? '#' + active + ' · ' + fmt(r.Active) : '—' }}</td>
               <td>
                 {{ confidence(r) }} · {{ fmt(r.Evidence?.SameModel, ' 次')
                 }}<small>{{ r.PassiveOnly ? '仅真实流量' : '混合评分' }}</small>
               </td>
               <td>
-                {{ fmt(r.Evidence?.Metrics?.first, ' ms', 0) }} / {{ fmt(r.Evidence?.Metrics?.cache, '%') }}
+                {{ fmt(r.Evidence?.Metrics?.first, ' ms', 0) }} /
+                {{ fmt(r.Evidence?.Metrics?.tail, ' ms', 0) }} /
+                {{ fmt(r.Evidence?.Metrics?.cache, '%') }}
               </td>
               <td>
                 {{ fmt(r.Evidence?.Metrics?.success, '%') }} / {{ fmt(r.Evidence?.Metrics?.speed, ' t/s') }}
               </td>
               <td>
-                {{ r.Load ? fmt(r.LoadScore) + ' / ' + r.Load.Waiting : '—'
+                {{
+                  r.Load
+                    ? fmt(!r.PassiveOnly && r.Known ? r.LoadScore : undefined) + ' / ' + r.Load.Waiting
+                    : '—'
                 }}<small v-if="r.Load">并发 {{ r.Load.Current }} / {{ r.Load.Capacity }}</small>
               </td>
             </tr>
             <tr v-if="r.Evidence?.AsOf">
-              <td colspan="8">
+              <td colspan="9">
                 <details>
                   <summary>
                     样本明细 · {{ date(r.Evidence.AsOf) }} 截止 · 5 分钟 / 30 分钟 / 6 小时 / 24 小时共

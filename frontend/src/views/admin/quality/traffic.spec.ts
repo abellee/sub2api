@@ -31,7 +31,7 @@ const row = {
 } as Row
 
 describe('真实流量评分', () => {
-  it('按计划分别排名，排除停用账号，低样本不排真实名次', () => {
+  it('按计划分别排名，排除停用账号，低样本仍排真实名次', () => {
     const rows = [
       row,
       { ...row, Account: 2, RealScore: 90, Active: 72 },
@@ -42,12 +42,51 @@ describe('真实流量评分', () => {
     expect(compareRanks(rows).map((v) => [v.active, v.real])).toEqual([
       [1, 2],
       [2, 1],
-      [undefined, undefined],
+      [undefined, 2],
       [1, 1],
     ])
     const w = mount(TrafficComparison, { props: { rows, name: String } })
     expect(w.text()).toContain('比主动排名低 1 位')
     expect(w.text()).toContain('0.0%')
+  })
+  it('合格线只标色，综合排名包含零分，按维度重排时保留综合名次和无数据账号', async () => {
+    const rows = [
+      {
+        ...row,
+        pass: 70,
+        Score: 70,
+        Provisional: true,
+        Evidence: { ...row.Evidence!, SameModel: 1, Metrics: { first: 400 } },
+      },
+      {
+        ...row,
+        pass: 70,
+        Account: 2,
+        Score: 0,
+        RealScore: 0,
+        Evidence: { ...row.Evidence!, Metrics: { first: 200 } },
+      },
+      {
+        ...row,
+        pass: 70,
+        Account: 3,
+        Known: false,
+        ActiveKnown: false,
+        RealKnown: false,
+        Evidence: undefined,
+      },
+    ]
+    expect(compareRanks(rows).map((v) => v.rank)).toEqual([1, 2, undefined])
+    expect(compareRanks(rows, 'first').map((v) => v.r.Account)).toEqual([2, 1, 3])
+    const w = mount(TrafficComparison, { props: { rows, name: String } })
+    const scores = w.findAll('strong')
+    expect(scores[0].classes()).toContain('text-emerald-600')
+    expect(scores[1].classes()).toContain('text-red-600')
+    expect(scores[1].text()).toContain('0.0')
+    expect(w.text()).toContain('暂无评分')
+    expect(w.text()).toContain('样本较少')
+    await w.get('select').setValue('first')
+    expect(w.get('tbody tr').text()).toContain('综合排名 #2')
   })
   it('旧计划保留主动检测，关闭后保留设置和评估开关，隐藏轮次费用', async () => {
     const config = reactive(

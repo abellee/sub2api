@@ -26,6 +26,7 @@ import Records from './quality/Records.vue'
 import AdviceList from './quality/AdviceList.vue'
 import Rankings from './quality/Rankings.vue'
 import TrafficComparison from './quality/TrafficComparison.vue'
+import ScoreLabel from './quality/ScoreLabel.vue'
 import { confidence } from './quality/analysis'
 import { verdict, type Report } from '@/api/admin/quality'
 import Daily from './quality/Daily.vue'
@@ -43,9 +44,6 @@ const app = useAppStore(),
   saving = ref(false)
 const groups = ref<{ id: number; name: string }[]>([]),
   tab = ref(0),
-  gid = ref(0),
-  model = ref(''),
-  search = ref(''),
   preview = ref<Row[]>()
 const tabs = [
   ['质量概览', 'grid'],
@@ -58,11 +56,14 @@ const tabs = [
   ['优化建议', 'lightbulb'],
 ] as const
 const index = ref(0),
-  protocol = ref(''),
   adviceDay = ref(''),
   overview = ref('账号排名'),
   loadingMore = ref(false),
   end = ref(false)
+const emptyFilters = () => ({ gid: 0, model: '', protocol: '', search: '' })
+const overviewFilters = ref(emptyFilters())
+const recordFilters = ref(emptyFilters())
+const filters = computed(() => (tab.value === 5 ? recordFilters.value : overviewFilters.value))
 const selectedTrendKey = ref(''),
   trendSeries = ref<Sample[]>([]),
   trendError = ref(false),
@@ -179,24 +180,20 @@ onUnmounted(() => clearInterval(timer))
 function name(id: number) {
   return groups.value.find((g) => g.id === id)?.name || (id ? '分组 #' + id : '独立检测')
 }
-const filter = (p: Point & { Name: string }) =>
-  (!gid.value || gid.value === p.Group) &&
-  (!model.value || model.value === p.Model) &&
-  (!protocol.value || protocol.value === p.Protocol) &&
-  (/^#\d+$/.test(search.value.trim())
-    ? p.Account === Number(search.value.trim().slice(1))
-    : p.Name.toLowerCase().includes(search.value.trim().toLowerCase()))
+function matches(p: Point & { Name: string }, { gid, model, protocol, search }: ReturnType<typeof emptyFilters>) {
+  const q = search.trim()
+  return (!gid || gid === p.Group) && (!model || model === p.Model) && (!protocol || protocol === p.Protocol) &&
+    (/^#\d+$/.test(q) ? p.Account === Number(q.slice(1)) : p.Name.toLowerCase().includes(q.toLowerCase()))
+}
+const observed = computed(() => (state.value?.Rows || []).filter((r) => !r.Inactive))
 const rows = computed(() =>
-  (state.value?.Rows || [])
-    .filter((r) => !r.Inactive && filter(r))
-    .map((r) => ({
-      ...r,
-      status: detection(r, plans.value.get(planKey(r)), state.value!.Synced, currentBucket.value),
-    }))
-    .sort(
-      (a, b) =>
-        Number(a.Excluded) - Number(b.Excluded) || Number(b.Known) - Number(a.Known) || b.Score - a.Score,
-    ),
+  observed.value
+    .filter((r) => matches(r, overviewFilters.value))
+    .map((r) => {
+      const plan = plans.value.get(planKey(r))
+      return { ...r, pass: plan?.Pass, status: detection(r, plan, state.value!.Synced, currentBucket.value) }
+    })
+    .sort((a, b) => Number(b.Known) - Number(a.Known) || b.Score - a.Score || a.Account - b.Account),
 )
 const trendKey = (r: Point) => JSON.stringify([r.Group, r.Account, r.Model, r.Protocol])
 const trendRow = computed(() => rows.value.find((r) => trendKey(r) === selectedTrendKey.value))
@@ -229,29 +226,37 @@ const displayed = computed(() =>
         : true,
   ),
 )
-const history = computed(() => state.value?.Results.filter(filter) || [])
+const history = computed(() => state.value?.Results.filter((r) => matches(r, recordFilters.value)) || [])
 const models = computed(() => [
   ...new Set([...(state.value?.Config.Plans || []), ...(state.value?.Results || [])].map((v) => v.Model)),
 ])
 const waitingCount = computed(() => rows.value.filter((r) => r.status.phase === 'waiting').length)
 const instantCount = computed(() => Object.values(state.value?.Running || {}).filter(Boolean).length)
+const accountCount = (list: Point[]) => new Set(list.map((r) => r.Account)).size
 const summary = computed(() => {
   const list = rows.value
   const scored = list.filter((v) => v.Known)
+  const total = accountCount(observed.value)
+  const count = accountCount(list)
+  const enabled = state.value?.Config.Plans?.filter((p) => p.Enabled) ?? []
+  const specified = enabled.length === 1 ? enabled[0].Accounts?.length : 0
+  const scope = count < total ? '已筛选，共 ' + total + ' 个' : specified ? '计划指定 ' + specified + ' 个' : ''
   return [
-    ['观察账号', 'users', new Set(list.map((v) => v.Account)).size],
+    [
+      '观察账号', 'users', count,
+      [scope, '有真实分 ' + accountCount(list.filter((r) => r.RealKnown)) + ' 个'].filter(Boolean).join(' · '),
+    ],
     [
       '综合均分',
       'chart',
       scored.length ? (scored.reduce((a, r) => a + r.Score, 0) / scored.length).toFixed(1) : '—',
+      '有综合分 ' + accountCount(scored) + ' 个',
     ],
     ['建议排除', 'exclamationTriangle', list.filter((r) => r.Excluded).length],
     [
       '正在检测',
       'radar',
-      new Set(
-        list.filter((r) => r.status.phase === 'collecting' || r.status.probing).map((r) => r.Account),
-      ).size,
+      accountCount(list.filter((r) => r.status.phase === 'collecting' || r.status.probing)),
     ],
   ] as const
 })
@@ -274,6 +279,7 @@ async function change(save: boolean) {
             r.Protocol === p.Protocol &&
             !r.Inactive &&
             r.Known &&
+            !r.Provisional &&
             !r.Excluded,
         ),
     )
@@ -308,17 +314,11 @@ async function retest(p: Point) {
   }
 }
 function openHistory(p: Point) {
-  protocol.value = p.Protocol
-  gid.value = p.Group
-  model.value = p.Model
-  search.value = '#' + p.Account
+  recordFilters.value = { gid: p.Group, model: p.Model, protocol: p.Protocol, search: '#' + p.Account }
   tab.value = 5
 }
 function clearFilters() {
-  protocol.value = ''
-  gid.value = 0
-  model.value = ''
-  search.value = ''
+  Object.assign(filters.value, emptyFilters())
 }
 </script>
 <template>
@@ -359,15 +359,15 @@ function clearFilters() {
           v-if="tab === 0 || tab === 5"
           class="grid grid-cols-2 gap-3 sm:grid-cols-[repeat(3,minmax(0,1fr))_minmax(0,1.2fr)_auto]"
         >
-          <select class="input pr-9" v-model="gid" aria-label="筛选分组">
+          <select class="input pr-9" v-model="filters.gid" aria-label="筛选分组">
             <option :value="0">所有分组</option>
             <option v-for="g in groups" :key="g.id" :value="g.id">{{ g.name }}</option>
           </select>
-          <select class="input pr-9" v-model="model" aria-label="筛选模型">
+          <select class="input pr-9" v-model="filters.model" aria-label="筛选模型">
             <option value="">所有模型</option>
             <option v-for="m in models" :key="m">{{ m }}</option>
           </select>
-          <select class="input pr-9" v-model="protocol" aria-label="筛选接口">
+          <select class="input pr-9" v-model="filters.protocol" aria-label="筛选接口">
             <option value="">所有接口</option>
             <option value="chat">Chat Completions</option>
             <option value="responses">Responses</option>
@@ -377,7 +377,7 @@ function clearFilters() {
               name="search"
               size="sm"
               class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
-            /><input class="input pl-9" v-model="search" aria-label="搜索账号" placeholder="账号名或 #编号" />
+            /><input class="input pl-9" v-model="filters.search" aria-label="搜索账号" placeholder="账号名或 #编号" />
           </div>
           <button class="btn btn-secondary" @click="clearFilters">清空筛选</button>
         </div>
@@ -385,7 +385,7 @@ function clearFilters() {
           <div class="q-stats">
             <article
               class="stat-card min-w-0 items-center gap-3 p-3 sm:p-5"
-              v-for="[label, icon, n] in summary"
+              v-for="[label, icon, n, note] in summary"
               :key="label"
             >
               <div
@@ -397,6 +397,7 @@ function clearFilters() {
               <div class="min-w-0">
                 <div class="stat-label">{{ label }}</div>
                 <div class="stat-value">{{ n }}</div>
+                <small v-if="note">{{ note }}</small>
                 <small v-if="icon === 'radar' && waitingCount">{{ waitingCount }} 项等待下一轮</small>
                 <small v-if="icon === 'radar' && instantCount">另有 {{ instantCount }} 项即时检测</small>
               </div>
@@ -405,8 +406,8 @@ function clearFilters() {
           <section class="card q-stack p-4 sm:p-6">
             <div class="q-between">
               <label class="max-w-xl flex-1">
-                查看账号
-                <select class="input pr-9" v-model="selectedTrendKey">
+                单个账号趋势
+                <select class="input pr-9" aria-label="单个账号趋势" v-model="selectedTrendKey">
                   <option v-for="r in rows" :key="[r.Group, r.Account, r.Model, r.Protocol].join('/')" :value="trendKey(r)">
                     {{ name(r.Group) }} / {{ r.Name }} #{{ r.Account }} · {{ r.Model }} · {{ r.Protocol }}
                   </option>
@@ -425,6 +426,7 @@ function clearFilters() {
                 :synced="state.Synced"
                 :title="trendTitle"
                 :passive-only="trendRow.PassiveOnly"
+                :pass="trendRow.pass"
               />
               <small v-else-if="trendLoading">正在读取趋势…</small>
             </template>
@@ -459,7 +461,7 @@ function clearFilters() {
                   <tr>
                     <th>账号 / 模型</th>
                     <th>检测状态</th>
-                    <th>综合分 / 糖果</th>
+                    <th>综合分</th>
                     <th>主动 / 真实</th>
                     <th>本组首字 / 续轮缓存</th>
                     <th>本组成功率与归因</th>
@@ -488,8 +490,8 @@ function clearFilters() {
                     </td>
                     <td>
                       <small v-if="r.status.previous">上轮结果</small>
-                      <strong :class="r.Excluded ? 'bad' : 'good'">{{ score(r) }}</strong
-                      ><small>{{
+                      <ScoreLabel :row="r" />
+                      <small>{{
                         r.PassiveOnly ? '仅真实流量' : r.Last ? verdict[r.Last.Candy] : '等待主动检测'
                       }}</small
                       ><small class="bad">{{
@@ -499,7 +501,7 @@ function clearFilters() {
                     <td>
                       {{ r.ActiveKnown ? r.Active.toFixed(1) : '—' }} /
                       {{ r.RealKnown ? r.RealScore.toFixed(1) : '—' }}
-                      <small v-if="r.Evidence">可信度 · {{ confidence(r) }}</small>
+                      <small v-if="r.Evidence">{{ confidence(r) }} · 同模型折算 {{ Number(r.Evidence.SameModel.toFixed(2)) }} 次</small>
                       <small v-if="r.Load"
                         >并发 {{ r.Load.Current }}/{{ r.Load.Capacity }} · 排队 {{ r.Load.Waiting }}</small
                       >

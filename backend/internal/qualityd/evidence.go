@@ -233,6 +233,7 @@ func mixGrades(r *Row, p Plan, s Scheme, last *Result) {
 	r.Grade = active
 	r.Score = 0
 	r.Known = false
+	r.Provisional = false
 	r.Shares = [3]float64{}
 	r.LoadScore = 0
 	// Gates require enough comparable evidence. A load reading is never proof of quality.
@@ -247,7 +248,7 @@ func mixGrades(r *Row, p Plan, s Scheme, last *Result) {
 	if active.Known {
 		r.Shares[1] = float64(m.Active)
 	}
-	if live.Known && (active.Known && m.Active > 0 || e.SameModel >= 5) {
+	if live.Known {
 		r.Shares[0] = float64(m.Real) * e.Confidence
 	}
 	if l := r.Load; l != nil && l.Capacity > 0 {
@@ -262,6 +263,7 @@ func mixGrades(r *Row, p Plan, s Scheme, last *Result) {
 	total := r.Shares[0] + r.Shares[1] + r.Shares[2]
 	r.Score = roundScore((r.RealScore*r.Shares[0] + r.Active*r.Shares[1] + r.LoadScore*r.Shares[2]) / total)
 	r.Known = true
+	r.Provisional = r.Shares[1] == 0 && e.SameModel < 5
 	for i := range r.Shares {
 		r.Shares[i] = roundScore(100 * r.Shares[i] / total)
 	}

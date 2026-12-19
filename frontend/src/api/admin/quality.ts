@@ -151,6 +151,7 @@ export interface Row extends Point, Grade {
   LoadScore?: number
   Inactive?: boolean
   PassiveOnly?: boolean
+  Provisional?: boolean
   Name: string
   Last: Result | null
   Real: Live

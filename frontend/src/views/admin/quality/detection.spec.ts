@@ -12,10 +12,10 @@ vi.mock('./Candidate.vue', () => ({ default: { template: '<div />' } }))
 
 const start = 1_800_000_000
 const point = { Group: 2, Model: 'test', Protocol: 'responses' }
-const plan = { ...point, Enabled: true, WindowMinutes: 5, PassiveOnly: true } as Plan
+const plan = { ...point, Enabled: true, WindowMinutes: 5, PassiveOnly: true, Pass: 70 } as Plan
 const row = {
   ...point, Account: 101, Name: '测试', WindowStart: start, PassiveOnly: true, Running: false,
-  Real: { N: 2, Failures: 1 }, RealScore: 80, RealKnown: true, Known: false,
+  Real: { N: 2, Failures: 1 }, RealScore: 80, RealKnown: true, Known: true, Score: 80, Provisional: true,
   Evidence: { AsOf: start + 60, SameModel: 3.75, Effective: 3.75 },
 } as Row
 
@@ -47,6 +47,37 @@ describe('账号检测进度', () => {
     expect(detection(row, { ...plan, Enabled: false }, start, start).phase).toBe('off')
   })
 
+  it('查看单个账号的记录后回到概览，原有筛选和观察范围保持不变', async () => {
+    const state = {
+      Config: { Plans: [plan], Schemes: [], Digest: { Days: 7 } },
+      Synced: start, Reports: [], Results: [], Running: {},
+      Rows: [row, { ...row, Account: 102, Score: 0 }, { ...row, Account: 103, Inactive: true }],
+    } as State
+    vi.spyOn(quality, 'read').mockResolvedValue(state)
+    vi.spyOn(quality, 'series').mockResolvedValue([])
+    const view = mount(QualityView, { global: { stubs: { Icon: true } } })
+    try {
+      await flushPromises()
+      const count = () => view.get('.stat-value').text()
+      expect(count()).toBe('2')
+      expect(view.findAll('.stat-value')[1].text()).toBe('40.0')
+      const selector = view.get('[aria-label="单个账号趋势"]')
+      await selector.setValue(selector.findAll('option')[1].element.value)
+      expect(count()).toBe('2')
+      await view.get('tbody button').trigger('click')
+      expect(view.get<HTMLInputElement>('[aria-label="搜索账号"]').element.value).toBe('#101')
+      await view.get('nav button').trigger('click')
+      expect(count()).toBe('2')
+      await view.get('[aria-label="搜索账号"]').setValue('#102')
+      expect(count()).toBe('1')
+      expect(view.text()).toContain('已筛选，共 2 个')
+      await view.findAll('button').find((b) => b.text() === '清空筛选')!.trigger('click')
+      expect(count()).toBe('2')
+    } finally {
+      view.unmount()
+    }
+  })
+
   it('概览按账号去重，默认画真实分，倒计时和样本提示随轮次更新', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
     vi.setSystemTime((start + 60) * 1000)
@@ -67,16 +98,13 @@ describe('账号检测进度', () => {
       expect(view.text()).toContain('本轮剩余 04:00')
       expect(view.text()).toContain('本组有效请求 3 次')
       expect(view.text()).toContain('同模型折算 3.75 次')
-      expect(view.text()).toContain('满 5 次才计算综合分')
-      expect(view.get('svg title').text()).toContain('开 80.0')
+      expect(view.text()).toContain('样本较少，仍参与对比')
+      expect(view.text()).toContain('有综合分 1 个')
+      expect(view.get('[role="img"] [title]').attributes('title')).toContain('80.0 分')
       await vi.advanceTimersByTimeAsync(1000)
       expect(view.text()).toContain('本轮剩余 03:59')
       expect(read).toHaveBeenCalledTimes(1)
-      const metric = view.get('[aria-label="K 线指标"]')
-      await metric.setValue('Score')
-      expect(view.text()).toContain('查看真实分')
-      await view.get('.q-empty button').trigger('click')
-      expect(view.get('svg title').text()).toContain('开 80.0')
+      expect(view.find('[aria-label="K 线指标"]').exists()).toBe(false)
 
       const at = start + 300
       vi.setSystemTime(at * 1000)
@@ -89,7 +117,7 @@ describe('账号检测进度', () => {
       expect(view.text()).toContain('上轮结果')
       expect(view.findAll('.stat-value').at(-1)?.text()).toBe('0')
       expect(view.get('[role="alert"]').text()).toContain('保留上次结果')
-      expect(view.get('svg title').text()).toContain('开 80.0')
+      expect(view.get('[role="img"] [title]').attributes('title')).toContain('80.0 分')
       await view.get('[role="alert"] button').trigger('click')
       await flushPromises()
       expect(view.find('[role="alert"]').exists()).toBe(false)

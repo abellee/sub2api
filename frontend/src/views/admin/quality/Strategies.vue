@@ -23,7 +23,7 @@ const app = useAppStore(),
   selected = ref<number[]>([]),
   editing = ref(0),
   newName = ref(''),
-  accounts = ref<Record<number, { id: number; name: string }[]>>({})
+  accounts = ref<Record<number, { id: number; name: string; schedulable: boolean }[]>>({})
 const config = computed(() => props.config),
   current = computed(() => config.value.Plans[index.value]),
   scheme = computed(() => config.value.Schemes[editing.value] || config.value.Schemes[0])
@@ -80,7 +80,7 @@ async function load(id: number, passive: boolean) {
         lite: 'true',
         type: passive ? undefined : 'apikey',
       })
-      rows.push(...page.items.filter((v) => passive || !v.proxy_id).map(({ id, name }) => ({ id, name })))
+      rows.push(...page.items.filter((v) => passive || !v.proxy_id).map(({ id, name, schedulable }) => ({ id, name, schedulable })))
       if (page.pages <= i || !page.items.length) break
     }
     accounts.value[id] = rows
@@ -140,7 +140,7 @@ function removePlan() {
         </div>
         <div v-if="!active" class="q-note">
           仅真实流量 · 真实分占 100%。不发起定时检测或手动复测，不使用历史主动分、糖果结果或负载分。
-          同模型折算样本不足 5 次时显示待评分。重新开启可沿用原检测设置。
+          有有效评分就参与对比。仅靠真实流量参与调度时，同模型折算需满 5 次。
         </div>
         <details
           :key="current.Group + '/' + active"
@@ -152,11 +152,13 @@ function removePlan() {
               current.Accounts?.length ? '已指定 ' + current.Accounts.length + ' 个' : '全组符合条件的账号'
             }}
           </summary>
+          <p>只观察可调度且支持当前模型的账号。账号恢复可用后会自动加入观察。</p>
           <button class="btn btn-secondary" @click="current.Accounts = []">恢复全组</button>
           <div class="q-options">
             <label v-for="a in accounts[current.Group]" :key="a.id">
               <input class="q-check" type="checkbox" v-model="current.Accounts" :value="a.id" />
               #{{ a.id }} {{ a.name }}
+              <small v-if="!a.schedulable">已关闭调度</small>
             </label>
           </div>
         </details>

@@ -39,6 +39,44 @@ func TestCompletedWindowControlsFollowingWindow(t *testing.T) {
 	require.Equal(t, 100., syncAt(600)[0].Score)
 }
 
+func TestSmallSampleVisibleWithoutChangingRouting(t *testing.T) {
+	s, err := Open(context.Background(), ":memory:", "test", "")
+	require.NoError(t, err)
+	defer s.Close()
+	p := DefaultPlan()
+	p.Enabled, p.Route, p.PassiveOnly, p.Group, p.Model, p.Min = true, true, true, 2, "test", 0
+	s.cfg.Plans = []Plan{p}
+	point := Point{2, 10, "test", "responses"}
+	start := time.Now().Unix()/30*30 - 600
+	b := Batch{Collected: start, Targets: []Target{{point, "unit"}}}
+	_, err = s.syncBatch(b)
+	require.NoError(t, err)
+	b.Collected += 300
+	b.Live = []Live{{Point: point, Bucket: start, Failures: 1}}
+	u, err := s.syncBatch(b)
+	require.NoError(t, err)
+	require.Empty(t, u.Ranks)
+	var r Row
+	require.NoError(t, fetch(s.db, "row", point.IDKey(), &r))
+	require.True(t, r.Known)
+	require.True(t, r.Provisional)
+	require.Zero(t, r.Score)
+	require.False(t, r.Reference.Known)
+	samples, err := pointItems[Sample](s.db, "sample", point, start, start+300)
+	require.NoError(t, err)
+	require.Len(t, samples, 2)
+	require.False(t, samples[0].Known)
+	require.True(t, samples[1].Known)
+	require.Zero(t, samples[1].Score)
+
+	b.Live = []Live{{Point: point, Bucket: b.Collected, N: 5}}
+	b.Collected += 300
+	u, err = s.syncBatch(b)
+	require.NoError(t, err)
+	require.Len(t, u.Ranks, 1)
+	require.Equal(t, 100., u.Ranks[0].Score)
+}
+
 func TestRepeatedProbesThenGapWithoutRouting(t *testing.T) {
 	s, err := Open(context.Background(), ":memory:", "test", "")
 	require.NoError(t, err)

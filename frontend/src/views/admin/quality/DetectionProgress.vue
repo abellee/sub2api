@@ -46,8 +46,8 @@ const sameModel = computed(() => props.row.Evidence?.SameModel ?? 0)
       <span>本组有效请求 {{ row.Real.N + row.Real.Failures }} 次</span>
       <span v-if="!row.PassiveOnly">主动样本 {{ row.ActiveSamples }} 次</span>
       <span>同模型折算 {{ Number(sameModel.toFixed(2)) }} 次</span>
-      <span v-if="row.PassiveOnly && !row.Known && sameModel < minSameModel">
-        满 {{ minSameModel }} 次才计算综合分
+      <span v-if="row.RealKnown && sameModel < minSameModel">
+        样本较少，仍参与对比
       </span>
     </div>
     <small v-if="collecting && (status.previous || !row.Evidence?.Effective)">

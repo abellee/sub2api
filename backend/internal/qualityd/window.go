@@ -75,6 +75,9 @@ func (s *Server) observeWindow(tx storage, r *Row, p Plan, traffic []Live, end, 
 	if cutoff == stop {
 		at-- // The closing observation belongs to the window just completed.
 		grade := r.Grade
+		if r.Provisional {
+			grade.Known, grade.Score = false, 0
+		}
 		r.Reference = &grade
 		if !p.PassiveOnly && p.Min > 0 {
 			r.Interval, r.Hits = Advance(p, *r, Result{Grade: grade})

@@ -115,6 +115,7 @@ type Row struct {
 	WindowStart   int64
 	Reference     *Grade
 	Grade
+	Provisional            bool // Visible for comparison, insufficient evidence for routing.
 	Active, RealScore      float64
 	RealKnown, ActiveKnown bool
 	Next                   int64

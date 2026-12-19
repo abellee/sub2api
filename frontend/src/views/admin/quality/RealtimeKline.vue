@@ -1,89 +1,122 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import type { Sample } from '@/api/admin/quality'
-const props = defineProps<{ samples: Sample[]; title: string; synced?: number; passiveOnly?: boolean }>()
-const source = ref<'Score' | 'Active' | 'Real'>('Score')
-watch(() => props.passiveOnly, (passive) => {
-  source.value = passive ? 'Real' : 'Score'
-}, { immediate: true })
-const last = computed(() => props.samples.at(-1))
-const start = computed(() => Math.floor((props.synced || last.value?.At || 0) / 300) * 300 - 35 * 300)
+import { scoreColor } from './analysis'
+import { timeOfDay } from './detection'
+
+const props = defineProps<{
+  samples: Sample[]
+  title: string
+  synced?: number
+  passiveOnly?: boolean
+  pass?: number
+}>()
+const metrics = { Score: '综合分', Active: '主动分', Real: '真实分' }
+const source = ref<keyof typeof metrics>('Score')
+watch(
+  () => props.passiveOnly,
+  (passive) => {
+    source.value = passive ? 'Real' : 'Score'
+  },
+  { immediate: true },
+)
+
 const candles = computed(() => {
-  const buckets = new Map<number, Sample[]>()
-  for (const sample of props.samples) {
-    const known = source.value === 'Score' ? sample.Known : source.value === 'Real' ? sample.RealKnown : sample.ActiveKnown
-    if (!known || sample.At < start.value) continue
-    const key = Math.floor(sample.At / 300) * 300
-    const list = buckets.get(key) || []
-    list.push(sample)
-    buckets.set(key, list)
-  }
-  return [...buckets.entries()]
-    .sort(([a], [b]) => a - b)
-    .slice(-36)
-    .map(([at, values]) => {
-      values.sort((a, b) => a.At - b.At)
-      const scores = values.map((v) => v[source.value])
-      return {
-        at,
-        open: scores[0],
-        close: scores[scores.length - 1],
-        high: Math.max(...scores),
-        low: Math.min(...scores),
-        count: values.length,
-        excluded: values.some((v) => v.Excluded),
-      }
-    })
+  const key = source.value
+  const known = { Score: 'Known', Active: 'ActiveKnown', Real: 'RealKnown' } as const
+  const since = (props.synced || 0) - 3 * 3600
+  const samples = props.samples.filter((s) => s.At > since && s[known[key]]).sort((a, b) => a.At - b.At)
+  return samples.map((s, i) => {
+    const close = s[key]
+    const open = i ? samples[i - 1][key] : close
+    return { at: s.At, open, close, color: scoreColor(close, props.pass) }
+  })
 })
-const left = 54, top = 18, width = 920, height = 220
-const y = (value: number) => top + height * (100 - value) / 100
-const step = width / 36
-const x = (index: number) => left + ((candles.value[index].at - start.value) / 300 + 0.5) * step
-const bodyTop = (c: { open: number; close: number }) => y(Math.max(c.open, c.close))
-const bodyHeight = (c: { open: number; close: number }) => Math.max(2, Math.abs(y(c.open) - y(c.close)))
-const label = (at: number) => new Date(at * 1000).toLocaleTimeString('zh-CN', { timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit' })
+const selected = ref<number>()
+const readout = computed(() => candles.value.find((c) => c.at === selected.value) ?? candles.value.at(-1))
+// 按实际时间排布，两个采样之间的空档保留为空白。
+const sampleSeconds = 30
+const slotWidth = 10
+const start = computed(() => candles.value[0]?.at ?? 0)
+const span = computed(() => (candles.value.at(-1)?.at ?? 0) - start.value)
+const chartWidth = computed(() => 64 + (span.value / sampleSeconds) * slotWidth + 'px')
+const barWidth = computed(() =>
+  span.value ? 'min(32px, ' + (100 * sampleSeconds) / span.value + '%)' : '32px',
+)
+const x = (at: number) => (span.value ? ((at - start.value) / span.value) * 100 : 50)
+const ticks = computed(() => {
+  if (!span.value) return [start.value]
+  const steps = Math.max(2, Math.ceil(span.value / 600))
+  return Array.from({ length: steps + 1 }, (_, i) => start.value + Math.round((span.value * i) / steps))
+})
 </script>
 <template>
   <div class="q-stack">
     <div class="q-between">
-      <div><h3>实时检测 K 线</h3><small>{{ title }} · 每 5 分钟一根，最近 3 小时</small></div>
       <div class="q-line">
-        <select v-model="source" class="input w-auto pr-9" aria-label="K 线指标">
-          <option value="Score">综合分</option>
-          <option value="Active">主动分</option>
-          <option value="Real">真实分</option>
+        <h3>实时检测 K 线</h3>
+        <small v-if="passiveOnly">真实分</small>
+        <select v-else v-model="source" class="input pr-9" aria-label="K 线指标">
+          <option v-for="(label, key) in metrics" :key="key" :value="key">{{ label }}</option>
         </select>
-        <template v-if="last">
-        <span>综合 {{ last.Known ? last.Score.toFixed(1) : '—' }}</span>
-        <span>主动 {{ last.ActiveKnown ? last.Active.toFixed(1) : '—' }}</span>
-        <span>真实 {{ last.RealKnown ? last.Real.toFixed(1) : '—' }}</span>
-        </template>
+        <small v-if="pass != null">合格线 {{ pass }} 分</small>
+      </div>
+      <div v-if="readout" class="q-line">
+        <small>{{ readout.at === candles.at(-1)?.at ? '最新' : '' }} {{ timeOfDay(readout.at) }}</small>
+        <strong :class="readout.color">{{ readout.close.toFixed(1) }} 分</strong>
       </div>
     </div>
-    <p class="text-gray-500 dark:text-gray-400">实体表示首尾分数，竖线表示最高和最低分。空白处无有效评分，悬停可查看详情。</p>
-    <div v-if="candles.length" class="w-full overflow-x-auto">
-      <svg viewBox="0 0 1000 290" role="img" :aria-label="title + '实时检测 K 线'" class="min-w-[640px] w-full">
-        <g v-for="v in [0, 50, 100]" :key="v">
-          <line :x1="left" :x2="left + width" :y1="y(v)" :y2="y(v)" stroke="currentColor" opacity=".14" />
-          <text x="8" :y="y(v) + 4" fill="currentColor" opacity=".65" font-size="12">{{ v }}</text>
-        </g>
-        <g v-for="(c, i) in candles" :key="c.at">
-          <title>{{ label(c.at) }} · 开 {{ c.open.toFixed(1) }} · 高 {{ c.high.toFixed(1) }} · 低 {{ c.low.toFixed(1) }} · 收 {{ c.close.toFixed(1) }} · {{ c.count }} 次评分{{ c.excluded ? ' · 曾触发排除' : '' }}</title>
-          <rect :x="x(i) - step / 2" :y="top" :width="step" :height="height" fill="transparent" />
-          <line :x1="x(i)" :x2="x(i)" :y1="y(c.high)" :y2="y(c.low)" :stroke="c.close >= c.open ? '#16a36a' : '#dc4b4b'" stroke-width="2" />
-          <rect :x="x(i) - Math.max(3, step * .24)" :y="bodyTop(c)" :width="Math.max(6, step * .48)" :height="bodyHeight(c)" :fill="c.close >= c.open ? '#16a36a' : '#dc4b4b'" :opacity="c.excluded ? .55 : .9" />
-        </g>
-        <text v-for="i in 6" :key="i" :x="left + ((i - 1) * 6 + 0.5) * step" y="264" fill="currentColor" opacity=".7" text-anchor="middle" font-size="13">{{ label(start + (i - 1) * 1800) }}</text>
-      </svg>
+    <div v-if="candles.length" class="flex pt-2 text-xs text-gray-500 dark:text-gray-400">
+      <div class="relative h-48 w-7 shrink-0">
+        <span
+          v-for="v in [0, 25, 50, 75, 100]"
+          :key="v"
+          class="absolute right-0 -translate-y-1/2"
+          :style="{ top: 100 - v + '%' }"
+          >{{ v }}</span
+        >
+      </div>
+      <div class="min-w-0 flex-1 overflow-x-auto" dir="rtl" @pointerleave="selected = undefined">
+        <div dir="ltr" class="px-8" :style="{ minWidth: chartWidth }">
+          <div class="relative h-48" role="img" :aria-label="title + '实时检测 K 线 · ' + metrics[source]">
+            <div
+              v-for="v in [0, 25, 50, 75, 100]"
+              :key="v"
+              class="absolute inset-x-0 border-t border-current opacity-20"
+              :style="{ top: 100 - v + '%' }"
+            ></div>
+            <div
+              v-for="c in candles"
+              :key="c.at"
+              class="absolute inset-y-0 flex -translate-x-1/2 justify-center hover:bg-gray-400/10"
+              :class="c.color"
+              :style="{ left: x(c.at) + '%', width: barWidth }"
+              :title="timeOfDay(c.at) + ' · ' + c.close.toFixed(1) + ' 分'"
+              @pointerenter="selected = c.at"
+              @pointerdown="selected = c.at"
+            >
+              <span
+                class="absolute w-2/3 bg-current"
+                :style="{ bottom: Math.min(c.open, c.close) + '%', height: Math.abs(c.close - c.open) + '%' }"
+              ></span>
+              <span
+                class="absolute h-0.5 w-4/5 bg-current"
+                :style="{ bottom: 'clamp(0px, ' + c.close + '%, 100% - 2px)' }"
+              ></span>
+            </div>
+          </div>
+          <div class="relative mt-3 h-6">
+            <span
+              v-for="at in ticks"
+              :key="at"
+              class="absolute -translate-x-1/2"
+              :style="{ left: x(at) + '%' }"
+              >{{ timeOfDay(at) }}</span
+            >
+          </div>
+        </div>
+      </div>
     </div>
-    <div v-else class="q-empty">
-      <template v-if="source === 'Active' && passiveOnly">当前仅采集真实流量，主动检测已关闭。</template>
-      <template v-else-if="source === 'Score' && samples.some((s) => s.At >= start && s.RealKnown)">
-        最近 3 小时暂无综合分。
-        <button type="button" class="good underline" @click="source = 'Real'">查看真实分</button>
-      </template>
-      <template v-else>最近 3 小时内该指标没有有效评分。</template>
-    </div>
-    <div v-if="candles.length" class="q-line text-xs text-gray-500 dark:text-gray-400"><span class="good">收盘高于或等于开盘</span><span class="bad">收盘低于开盘</span></div>
+    <div v-else class="q-empty">最近 3 小时暂无{{ metrics[source] }}。</div>
   </div>
 </template>

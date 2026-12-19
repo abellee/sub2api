@@ -62,10 +62,11 @@ func TestQualityRules(t *testing.T) {
 	n, h := Advance(p, row, Result{Error: "中断"})
 	require.Equal(t, p.Min, n)
 	require.Zero(t, h)
-	single := Row{Evidence: Evidence{Effective: 1, Metrics: map[string]float64{"success": 0}}}
+	single := Row{Evidence: Evidence{Effective: 1, SameModel: 1, Confidence: .05, Metrics: map[string]float64{"success": 0}}}
 	mixGrades(&single, p, s, nil)
-	g = single.Grade
-	require.False(t, g.Known)
+	require.True(t, single.Known)
+	require.True(t, single.Provisional)
+	require.Zero(t, single.Score)
 }
 
 func TestZeroMinuteActiveChecksAndWindowAverage(t *testing.T) {

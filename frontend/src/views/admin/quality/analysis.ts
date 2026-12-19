@@ -134,8 +134,25 @@ export function anomalies(e: Summary) {
 }
 
 export const minSameModel = 5
-export function compareRanks(rows: Row[]) {
-  const groups = new Map<string, Row[]>()
+export type ComparisonRow = Row & { pass?: number }
+export function scoreColor(score: number, pass?: number) {
+  if (pass == null) return 'text-slate-500 dark:text-slate-400'
+  return score >= pass ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'
+}
+export const dimensions = {
+  score: '综合分',
+  real: '真实分',
+  active: '主动分',
+  first: '首字耗时',
+  tail: '首字长尾',
+  cache: '续轮缓存',
+  success: '成功率',
+  speed: '输出速度',
+  load: '负载分',
+}
+export type Dimension = keyof typeof dimensions
+export function compareRanks(rows: ComparisonRow[], dimension: Dimension = 'score') {
+  const groups = new Map<string, ComparisonRow[]>()
   for (const r of rows) {
     if (r.Inactive) continue
     const key = JSON.stringify([r.Group, r.Model, r.Protocol])
@@ -144,22 +161,40 @@ export function compareRanks(rows: Row[]) {
     groups.set(key, list)
   }
   return [...groups.values()].flatMap((group) => {
-    const ranked = (key: 'Active' | 'RealScore', available: (r: Row) => boolean) => {
-      const list = group.filter(available).sort((a, b) => b[key] - a[key])
+    const ranked = (value: (r: Row) => number | undefined, lower = false) => {
+      const values = group.map(value).filter((v): v is number => v != null)
+      values.sort((a, b) => (lower ? a - b : b - a))
       const ranks = new Map<number, number>()
-      list.forEach((r, i) => {
-        if (!ranks.has(r[key])) ranks.set(r[key], i + 1)
+      values.forEach((v, i) => {
+        if (!ranks.has(v)) ranks.set(v, i + 1)
       })
-      return (r: Row) => (available(r) ? ranks.get(r[key]) : undefined)
+      return (r: Row) => {
+        const v = value(r)
+        return v == null ? undefined : ranks.get(v)
+      }
     }
-    const active = ranked('Active', (r) => r.ActiveKnown && !r.PassiveOnly)
-    const real = ranked('RealScore', (r) => r.RealKnown && (r.Evidence?.SameModel ?? 0) >= minSameModel)
-    return group.map((r) => ({ r, active: active(r), real: real(r) }))
+    const score = ranked((r) => (r.Known ? r.Score : undefined))
+    const active = ranked((r) => (r.ActiveKnown && !r.PassiveOnly ? r.Active : undefined))
+    const real = ranked((r) => (r.RealKnown ? r.RealScore : undefined))
+    const rankings = { score, active, real }
+    const rank =
+      dimension === 'score' || dimension === 'active' || dimension === 'real'
+        ? rankings[dimension]
+        : dimension === 'load'
+          ? ranked((r) => (r.Load && r.Known && !r.PassiveOnly ? r.LoadScore : undefined))
+          : ranked((r) => r.Evidence?.Metrics?.[dimension], dimension === 'first' || dimension === 'tail')
+    return group
+      .map((r) => ({ r, score: score(r), active: active(r), real: real(r), rank: rank(r) }))
+      .sort(
+        (a, b) =>
+          (a.rank ?? Infinity) - (b.rank ?? Infinity) || (a.score ?? Infinity) - (b.score ?? Infinity),
+      )
   })
 }
 export function confidence(row: Row) {
   const e = row.Evidence
   if (!e?.Effective) return '无样本'
-  if (e.SameModel < minSameModel) return '样本不足'
+  if (!e.SameModel && e.Sources?.[3]) return '仅其他模型成功率'
+  if (e.SameModel < minSameModel) return '样本较少'
   return e.Confidence >= 0.99 ? '高' : e.Confidence >= 0.5 ? '中' : '低'
 }
