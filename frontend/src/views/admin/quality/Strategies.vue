@@ -193,15 +193,15 @@ function removePlan() {
         <PlanFields :model-value="current" :schemes="config.Schemes" />
         <div class="q-grid">
           <label>轮次间隔 · 分钟<input class="input" type="number" min="0" max="10080" v-model.number="current.Min" /></label>
-    <label>
-      持续检测时长
-      <select class="input pr-9" v-model.number="plan.WindowMinutes">
-        <option :value="5">5 分钟</option>
-        <option :value="30">30 分钟</option>
-        <option :value="360">6 小时</option>
-        <option :value="1440">24 小时</option>
-      </select>
-    </label>
+          <label>
+            持续检测时长
+            <select class="input pr-9" v-model.number="current.WindowMinutes">
+              <option :value="5">5 分钟</option>
+              <option :value="30">30 分钟</option>
+              <option :value="360">6 小时</option>
+              <option :value="1440">24 小时</option>
+            </select>
+          </label>
         </div>
         <p>每轮持续采集，结束后等待设定的间隔再开始下一轮。间隔为 0 时连续检测。实时分约每 30 秒更新一次。开启调度后，上一轮的汇总分用于下一轮选号。</p>
         <template v-if="active">
