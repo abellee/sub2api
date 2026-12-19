@@ -2898,7 +2898,7 @@ onUnmounted(() => {
   bottom: calc(var(--keys-nav-height) + var(--endpoint-padding));
   margin-bottom: calc(-1 * var(--keys-gap));
 }
-.keys-endpoint-row { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:16px; min-width:0; }
+.keys-endpoint-row { display:flex; align-items:center; gap:16px; min-width:0; }
 .keys-endpoint-pin { min-width: 0; max-width: 100%; }
 .keys-endpoint-row.is-stuck {
   --endpoint-background: var(--studio-nav-bg);
@@ -2906,6 +2906,8 @@ onUnmounted(() => {
   --endpoint-surface: var(--keys-card-surface);
 }
 @media (min-width: 1024px) {
+  .keys-endpoint-pin { flex: 1 1 0; }
+  .keys-summary-actions { flex: none; }
   .keys-endpoint-row:has(.keys-endpoint-pin) {
     position: sticky;
     top: var(--keys-nav-height);

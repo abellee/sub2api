@@ -94,6 +94,7 @@ export default {
     searchPlaceholder: 'Search name or key...',
     endpoints: {
       direct: 'Direct',
+      usedTraffic: '{amount} used',
       remainingTraffic: 'Remaining traffic',
       recoversAt: 'Optimized route resumes: {time}',
       title: 'API Endpoints',

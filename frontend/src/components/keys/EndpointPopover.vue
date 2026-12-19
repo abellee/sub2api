@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
-import { useMediaQuery } from '@vueuse/core'
+import { createReusableTemplate, useMediaQuery, useResizeObserver } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { useClipboard } from '@/composables/useClipboard'
 import type { CustomEndpoint } from '@/types'
@@ -21,8 +21,7 @@ const clock = ref(Date.now())
 const hasOptimizedEndpoint = computed(() => props.customEndpoints.some(item => item.three_network_optimization))
 const networkNow = computed(() => network.status ? Date.parse(network.status.server_time) + clock.value - network.receivedAt : clock.value)
 const recovery = computed(() => networkRecoveryCountdown(network.status?.resumes_at || null, networkNow.value))
-const remaining = computed(() => Math.max(0, network.status?.quota?.remaining_bytes || 0))
-const remainingPercent = computed(() => Math.min(100, remaining.value / (network.status?.quota?.total_bytes || 1) * 100))
+const [DefineNetworkStatus, NetworkStatus] = createReusableTemplate()
 let statusTimer: ReturnType<typeof setInterval> | undefined
 
 let copiedResetTimer: number | undefined
@@ -44,7 +43,40 @@ const allEndpoints = computed(() => {
 })
 
 const desktop = useMediaQuery('(min-width: 1024px)')
-const tabbed = computed(() => !desktop.value && allEndpoints.value.length > 1)
+const list = ref<HTMLElement>()
+const container = computed(() => list.value?.parentElement)
+const availableWidth = ref(0)
+const inlineWidth = ref(0)
+const multiple = computed(() => allEndpoints.value.length > 1)
+const tabbed = computed(() => multiple.value && (!desktop.value || inlineWidth.value > availableWidth.value))
+
+// Keep the full row width while tabs are visible so switching layouts cannot change the threshold.
+let resizeFrame = 0
+useResizeObserver([container, list], () => {
+  if (!desktop.value || !multiple.value) return
+  cancelAnimationFrame(resizeFrame)
+  resizeFrame = requestAnimationFrame(() => {
+    if (!list.value || !container.value) return
+    if (!tabbed.value) inlineWidth.value = list.value.getBoundingClientRect().width
+    availableWidth.value = container.value.getBoundingClientRect().width
+  })
+})
+watch([desktop, allEndpoints, () => network.status?.mode, () => !!network.status?.quota], () => {
+  inlineWidth.value = 0
+})
+
+const traffic = computed(() => {
+  const quota = network.status?.quota
+  if (network.status?.mode !== 'optimized' || !quota) return null
+  const bytes = Math.max(0, tabbed.value ? quota.used_bytes : quota.remaining_bytes)
+  const remaining = formatBytes(Math.max(0, quota.remaining_bytes))
+  return {
+    label: tabbed.value ? t('keys.endpoints.usedTraffic', { amount: formatBytes(bytes) }) : remaining,
+    title: t('keys.endpoints.remainingTraffic') + ' · ' + remaining,
+    percent: Math.min(100, bytes / (quota.total_bytes || 1) * 100),
+  }
+})
+
 const tabId = useId()
 const selected = ref(0)
 const activeIndex = computed(() => allEndpoints.value[selected.value] ? selected.value : 0)
@@ -122,6 +154,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  cancelAnimationFrame(resizeFrame)
   clearInterval(statusTimer)
   document.removeEventListener('visibilitychange', refreshNetwork)
   if (copiedResetTimer !== undefined) {
@@ -131,7 +164,35 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div v-if="allEndpoints.length" class="endpoint-list" :class="{ 'endpoint-tabbed': tabbed }">
+  <div
+    v-if="allEndpoints.length"
+    ref="list"
+    class="endpoint-list"
+    :class="{ 'endpoint-tabbed': tabbed, 'endpoint-inline': multiple && !tabbed }"
+  >
+    <DefineNetworkStatus>
+      <span
+        v-if="network.status?.mode === 'direct'"
+        class="endpoint-recovery"
+        :title="t('keys.endpoints.recoversAt', { time: network.status.resumes_at ? new Date(network.status.resumes_at).toLocaleString() : '—' })"
+        data-testid="network-recovery"
+      >{{ recovery }}</span>
+      <span
+        v-else-if="traffic"
+        class="endpoint-quota"
+        role="progressbar"
+        :aria-label="tabbed ? traffic.label : t('keys.endpoints.remainingTraffic')"
+        :aria-valuenow="Math.round(traffic.percent)"
+        :aria-valuemin="0"
+        :aria-valuemax="100"
+        :aria-valuetext="traffic.label"
+        :title="traffic.title"
+        data-testid="network-quota"
+      >
+        <span class="endpoint-quota-fill" :style="{ width: `${traffic.percent}%` }" aria-hidden="true"></span>
+        <span class="endpoint-quota-value">{{ traffic.label }}</span>
+      </span>
+    </DefineNetworkStatus>
     <div v-if="tabbed" class="endpoint-header">
       <span class="endpoint-name">{{ t('keys.endpoints.title') }}</span>
       <div role="tablist" class="endpoint-tabs" :aria-label="t('keys.endpoints.title')" @keydown="navigateTabs">
@@ -148,6 +209,7 @@ onBeforeUnmount(() => {
           @click="selectTab(index, $event.currentTarget as HTMLElement)"
         >
           {{ item.isDefault ? t('keys.endpoints.default') : endpointName(item) }}
+          <NetworkStatus v-if="item.three_network_optimization" />
         </button>
       </div>
     </div>
@@ -160,13 +222,7 @@ onBeforeUnmount(() => {
       :aria-labelledby="tabbed ? `${tabId}-tab-${activeIndex}` : undefined"
     >
       <span v-if="!tabbed" class="endpoint-name">{{ endpointName(item) }}</span>
-      <template v-if="item.three_network_optimization && network.status">
-        <span v-if="network.status.mode === 'direct'" class="endpoint-recovery" :title="t('keys.endpoints.recoversAt', { time: network.status.resumes_at ? new Date(network.status.resumes_at).toLocaleString() : '—' })" data-testid="network-recovery">{{ recovery }}</span>
-        <span v-else-if="network.status.mode === 'optimized' && network.status.quota" class="endpoint-quota" role="progressbar" :aria-label="t('keys.endpoints.remainingTraffic')" :aria-valuenow="Math.round(remainingPercent)" :aria-valuemin="0" :aria-valuemax="100" :aria-valuetext="formatBytes(remaining)" :title="t('keys.endpoints.remainingTraffic')" data-testid="network-quota">
-          <span class="endpoint-quota-fill" :style="{ width: `${remainingPercent}%` }" aria-hidden="true"></span>
-          <span class="endpoint-quota-value">{{ formatBytes(remaining) }}</span>
-        </span>
-      </template>
+      <NetworkStatus v-if="!tabbed && item.three_network_optimization" />
       <span
         v-if="!tabbed && item.isDefault"
         class="endpoint-default"
@@ -237,7 +293,8 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.endpoint-list{display:flex;flex-wrap:wrap;gap:8px 16px;min-width:0}
+.endpoint-list { display: flex; gap: 16px; min-width: 0; }
+.endpoint-inline { width: max-content; }
 .endpoint-item{display:flex;align-items:center;gap:8px;min-width:0;max-width:100%;padding:8px 10px;border-radius:8px;font-size:12px;color:var(--studio-muted)}
 .endpoint-item, .endpoint-tabbed { background-color: var(--endpoint-surface, transparent); }
 @media (prefers-reduced-motion: no-preference) {
@@ -254,6 +311,7 @@ onBeforeUnmount(() => {
 .endpoint-address>button,.endpoint-address>a{flex-shrink:0;border-radius:5px;padding:4px;color:var(--studio-muted)}.endpoint-address>button:hover,.endpoint-address>a:hover{background:var(--tf-console-hover);color:var(--tf-console-active-ink)}.endpoint-address>button:focus-visible,.endpoint-address>a:focus-visible{outline:2px solid var(--tf-console-active-ink);outline-offset:2px}
 .endpoint-address>button.text-emerald-500{color:#10b981}
 .endpoint-tabbed {
+  container-type: inline-size;
   display: block;
   padding: 0 12px;
   border-radius: 10px;
@@ -272,6 +330,9 @@ onBeforeUnmount(() => {
 }
 .endpoint-tabs::-webkit-scrollbar { display: none; }
 .endpoint-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   flex: none;
   padding: 9px 3px 7px;
   font-weight: 500;
@@ -293,6 +354,11 @@ onBeforeUnmount(() => {
   .endpoint-url { flex: 1; padding-block: 5px; }
   .endpoint-divider { display: none; }
   .endpoint-name { max-width: 100%; overflow-wrap: anywhere; }
+}
+@container (max-width: 325px) {
+  .endpoint-header > .endpoint-name { display: none; }
+  .endpoint-tabs { gap: 6px; }
+  .endpoint-tabs button { padding-inline: 2px; }
 }
 @media (hover: none) {
   .endpoint-address > .pointer-events-none { display: none; }

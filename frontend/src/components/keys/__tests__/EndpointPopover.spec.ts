@@ -16,12 +16,14 @@ const messages: Record<string, string> = {
   'keys.endpoints.clickToCopy': '点击可复制此端点',
   'keys.endpoints.speedTest': '测速',
   'keys.endpoints.direct': '直连',
+  'keys.endpoints.usedTraffic': '已用 {amount}',
+  'keys.endpoints.remainingTraffic': '剩余流量',
 }
 
 vi.mock('vue-i18n', async (importOriginal) => ({
   ...await importOriginal<typeof import('vue-i18n')>(),
   useI18n: () => ({
-    t: (key: string) => messages[key] ?? key,
+    t: (key: string, params?: { amount: string }) => (messages[key] ?? key).replace('{amount}', params?.amount ?? ''),
   }),
 }))
 
@@ -33,7 +35,7 @@ vi.mock('@/composables/useClipboard', () => ({
 
 import EndpointPopover from '../EndpointPopover.vue'
 enableAutoUnmount(afterEach)
-afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
 describe('EndpointPopover', () => {
   beforeEach(() => {
@@ -61,6 +63,44 @@ describe('EndpointPopover', () => {
     expect(wrapper.text()).toContain('点击可复制此端点')
     expect(wrapper.find('[role="button"]').attributes('title')).toBeUndefined()
     expect(wrapper.find('[title="自定义说明"]').exists()).toBe(false)
+  })
+
+  it('tabs all desktop endpoints only while the full row cannot fit next to the actions', async () => {
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => callback(0))
+    let resize: ResizeObserverCallback
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: ResizeObserverCallback) { resize = callback }
+      observe = vi.fn()
+      disconnect = vi.fn()
+    })
+    const wrapper = mount(EndpointPopover, { props: {
+      apiBaseUrl: 'https://default.example.com',
+      customEndpoints: [
+        { name: '三网优化', endpoint: 'https://fast.example.com', description: '' },
+        { name: '生图/视频', endpoint: 'https://media.example.com', description: '' },
+      ],
+    } })
+    await flushPromises()
+    const row = wrapper.get('.endpoint-list').element
+    const width = vi.spyOn(row.parentElement!, 'getBoundingClientRect')
+    vi.spyOn(row, 'getBoundingClientRect').mockImplementation(() => ({ width: row.classList.contains('endpoint-tabbed') ? 450 : 960 } as DOMRect))
+    async function fit(space: number) {
+      width.mockReturnValue({ width: space } as DOMRect)
+      resize([], {} as ResizeObserver)
+      await flushPromises()
+    }
+    await fit(960)
+    expect(wrapper.findAll('.endpoint-url')).toHaveLength(3)
+    await fit(959)
+    expect(wrapper.findAll('[role=tab]')).toHaveLength(3)
+    await wrapper.findAll('[role=tab]')[2].trigger('click')
+    await fit(900)
+    expect(wrapper.get('[role=tabpanel] .endpoint-url').text()).toBe('https://media.example.com')
+    await fit(990)
+    expect(wrapper.find('[role=tablist]').exists()).toBe(false)
+    expect(wrapper.findAll('.endpoint-url')).toHaveLength(3)
+    await fit(800)
+    expect(wrapper.get('[role=tab][aria-selected=true]').text()).toBe('生图/视频')
   })
 
   it('switches the mobile address, copy action and speed test together', async () => {
@@ -97,19 +137,29 @@ describe('EndpointPopover', () => {
   it('uses the first custom tab without a default and shows traffic only on its own tab', async () => {
     const media = window.matchMedia('(min-width: 1024px)')
     vi.spyOn(window, 'matchMedia').mockReturnValue({ ...media, matches: false })
-    fetchStatus.mockResolvedValue({ mode: 'optimized', quota: { total_bytes: 2000, remaining_bytes: 1500 }, server_time: new Date().toISOString() })
+    fetchStatus.mockResolvedValue({ mode: 'optimized', quota: { total_bytes: 2000, used_bytes: 500, remaining_bytes: 1500 }, server_time: new Date().toISOString() })
     const wrapper = mount(EndpointPopover, { props: { apiBaseUrl: '', customEndpoints: [
       { name: '普通线路', endpoint: 'https://primary.example.com', description: '' },
       { name: '快速线路', endpoint: 'https://fast.example.com', description: '', three_network_optimization: true },
     ] } })
     await flushPromises()
-    expect(wrapper.findAll('[role="tab"]').map(tab => tab.text())).toEqual(['普通线路', '快速线路'])
+    const [primary, fast] = wrapper.findAll('[role=tab]')
+    expect(primary.text()).toBe('普通线路')
+    expect(fast.text()).toContain('快速线路')
     expect(wrapper.get('.endpoint-url').text()).toBe('https://primary.example.com')
-    expect(wrapper.find('[role="progressbar"]').exists()).toBe(false)
-    await wrapper.findAll('[role="tab"]')[1].trigger('click')
-    expect(wrapper.get('[role="progressbar"]').attributes('aria-valuenow')).toBe('75')
-    await wrapper.get('[role="tab"]').trigger('click')
-    expect(wrapper.find('[role="progressbar"]').exists()).toBe(false)
+    expect(fast.get('[role=progressbar]').text()).toBe('已用 500 Bytes')
+    expect(fast.get('[role=progressbar]').attributes('aria-valuenow')).toBe('25')
+    expect(fast.get('[role=progressbar]').attributes('title')).toContain('剩余流量')
+    await fast.trigger('click')
+    expect(wrapper.get('.endpoint-url').text()).toBe('https://fast.example.com')
+    expect(wrapper.find('[role=tabpanel] [role=progressbar]').exists()).toBe(false)
+    await primary.trigger('click')
+    expect(fast.find('[role=progressbar]').exists()).toBe(true)
+    useThreeNetworkEndpointStore().status = { mode: 'direct', quota: null, resumes_at: null, server_time: new Date().toISOString() }
+    await flushPromises()
+    expect(fast.text()).toContain('直连')
+    expect(fast.find('[data-testid=network-recovery]').exists()).toBe(true)
+    expect(wrapper.find('[role=progressbar]').exists()).toBe(false)
   })
 
   it('点击 URL 后会复制并切换为已复制提示', async () => {

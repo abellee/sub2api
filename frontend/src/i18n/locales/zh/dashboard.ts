@@ -94,6 +94,7 @@ export default {
     searchPlaceholder: '搜索名称或Key...',
     endpoints: {
       direct: '直连',
+      usedTraffic: '已用 {amount}',
       remainingTraffic: '剩余流量',
       recoversAt: '恢复三网优化：{time}',
       title: 'API 端点',
