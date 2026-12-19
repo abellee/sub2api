@@ -2899,11 +2899,11 @@ onUnmounted(() => {
   margin-bottom: calc(-1 * var(--keys-gap));
 }
 .keys-endpoint-row { display:flex; align-items:center; gap:16px; min-width:0; }
-.keys-endpoint-pin { min-width: 0; max-width: 100%; }
+.keys-endpoint-pin { min-width: 0; }
 .keys-endpoint-row.is-stuck {
+  --endpoint-gutter: var(--studio-main-gutter);
   --endpoint-background: var(--studio-nav-bg);
   --endpoint-filter: blur(24px);
-  --endpoint-surface: var(--keys-card-surface);
 }
 @media (min-width: 1024px) {
   .keys-endpoint-pin { flex: 1 1 0; }
@@ -2912,8 +2912,8 @@ onUnmounted(() => {
     position: sticky;
     top: var(--keys-nav-height);
     z-index: 20;
-    margin-block: calc(-1 * var(--endpoint-padding));
-    padding-block: var(--endpoint-padding);
+    margin: calc(-1 * var(--endpoint-padding)) calc(-1 * var(--endpoint-gutter, 0px));
+    padding: var(--endpoint-padding) var(--endpoint-gutter, 0px);
     background-color: var(--endpoint-background, transparent);
     backdrop-filter: var(--endpoint-filter, none);
   }
@@ -2925,15 +2925,14 @@ onUnmounted(() => {
     position: sticky;
     top: var(--keys-nav-height);
     z-index: 20;
-    width: 100%;
-    margin-block: calc(-1 * var(--endpoint-padding));
-    padding-block: var(--endpoint-padding);
+    margin: calc(-1 * var(--endpoint-padding)) calc(-1 * var(--endpoint-gutter, 0px));
+    padding: var(--endpoint-padding) var(--endpoint-gutter, 0px);
     background-color: var(--endpoint-background, transparent);
     backdrop-filter: var(--endpoint-filter, none);
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .keys-endpoint-row, .keys-endpoint-pin, .keys-endpoint-skeleton {
+  .keys-endpoint-row, .keys-endpoint-pin {
     transition: background-color .2s ease, backdrop-filter .2s ease;
   }
 }
@@ -2945,7 +2944,6 @@ onUnmounted(() => {
   min-width: 0;
   padding: 9px 10px;
   gap: 12px;
-  background-color: var(--endpoint-surface, transparent);
   border-radius: 8px;
 }
 .keys-endpoints :deep(.pointer-events-none){max-width:min(24rem,calc(100vw - 80px))}
