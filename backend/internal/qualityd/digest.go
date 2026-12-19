@@ -176,7 +176,7 @@ func (s *Server) report(start time.Time) (Report, error) {
 		if b := daily[a.Point]; b != nil && b.same >= 5 {
 			var h history
 			h.bands[1] = *b
-			a.RealGrade = std.Grade(Plan{}, h.summarize(end).Metrics)
+			a.RealGrade = std.realGrade(h.summarize(end).Metrics)
 			if a.RealGrade.Known {
 				realMean.add(a.RealGrade.Score, 1)
 			}

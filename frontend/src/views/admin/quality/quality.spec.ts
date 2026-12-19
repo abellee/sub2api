@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import Attribution from './Attribution.vue'
-import { metrics, normalized, type Scheme } from '@/api/admin/quality'
+import HistoryItem from './HistoryItem.vue'
+import { metrics, normalized, type Result, type Scheme } from '@/api/admin/quality'
 vi.mock('@/api/client', () => ({ apiClient: {} }))
 describe('账号质量', () => {
   it('只用成功和上游失败作分母', () => {
@@ -25,6 +26,19 @@ describe('账号质量', () => {
     expect(wrapper.text()).toContain('90.0%')
     expect(wrapper.text()).toContain('9 / 10')
     expect(wrapper.text()).toContain('客户端 14')
+  })
+  it('主动检测记录区分缺失的缓存和实测零分', () => {
+    const item = {
+      Known: true,
+      At: 100,
+      Score: 40,
+      Cost: 0,
+      Data: { first: 300, speed: 0 },
+      Parts: { first: 100, cache: 0, speed: 0 },
+    } as Result
+    const w = mount(HistoryItem, { props: { item, group: '测试分组' } })
+    expect(w.text()).toContain('缓存复用率 · 无数据，按 0.0 分')
+    expect(w.text()).toContain('输出速度 · t/s · 0.00 · 0.0 分')
   })
   it('按启用项等比调整权重', () => {
     const s: Scheme = {

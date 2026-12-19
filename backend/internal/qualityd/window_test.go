@@ -30,13 +30,13 @@ func TestCompletedWindowControlsFollowingWindow(t *testing.T) {
 	b.Live = append(b.Live, Live{Point: point, Bucket: start + 150, Failures: 5})
 	first := syncAt(300)
 	require.Len(t, first, 1)
-	require.Equal(t, 33.3, first[0].Score)
+	require.Equal(t, 9.5, first[0].Score)
 	b.Live = append(b.Live, Live{Point: point, Bucket: start + 300, N: 20})
 	require.Equal(t, first[0].Score, syncAt(330)[0].Score)
 	var row Row
 	require.NoError(t, fetch(s.db, "row", point.IDKey(), &row))
-	require.Equal(t, 100., row.Score)
-	require.Equal(t, 100., syncAt(600)[0].Score)
+	require.Equal(t, 28.6, row.Score)
+	require.Equal(t, 28.6, syncAt(600)[0].Score)
 }
 
 func TestSmallSampleVisibleWithoutChangingRouting(t *testing.T) {
@@ -74,7 +74,7 @@ func TestSmallSampleVisibleWithoutChangingRouting(t *testing.T) {
 	u, err = s.syncBatch(b)
 	require.NoError(t, err)
 	require.Len(t, u.Ranks, 1)
-	require.Equal(t, 100., u.Ranks[0].Score)
+	require.Equal(t, 28.6, u.Ranks[0].Score)
 }
 
 func TestRepeatedProbesThenGapWithoutRouting(t *testing.T) {
@@ -105,11 +105,11 @@ func TestRepeatedProbesThenGapWithoutRouting(t *testing.T) {
 	var row Row
 	require.NoError(t, fetch(s.db, "row", point.IDKey(), &row))
 	require.Equal(t, 2, row.ActiveSamples)
-	require.Equal(t, 66.7, row.Reference.Score)
+	require.Equal(t, 14.8, row.Reference.Score)
 	require.Equal(t, start+420, row.Next)
 	samples, err := pointItems[Sample](s.db, "sample", point, start, start+300)
 	require.NoError(t, err)
 	require.Len(t, samples, 3)
-	require.Equal(t, 100., samples[1].Score)
-	require.Equal(t, 66.7, samples[2].Score)
+	require.Equal(t, 22.2, samples[1].Score)
+	require.Equal(t, 14.8, samples[2].Score)
 }

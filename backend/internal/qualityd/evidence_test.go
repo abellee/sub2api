@@ -60,6 +60,7 @@ func TestTrafficMixAndPressure(t *testing.T) {
 	p := DefaultPlan()
 	p.Model = "test"
 	s := Defaults().Schemes[0]
+	s.Weights = map[string]float64{"success": 100}
 	r := Row{Load: &Load{Capacity: 10}, Evidence: Evidence{AsOf: 300, Confidence: 1, SameModel: 30, Recent: 20, Metrics: map[string]float64{"success": 100}}}
 	a := &Result{Data: map[string]float64{"success": 70}}
 	mixGrades(&r, p, s, a)
@@ -203,5 +204,5 @@ func TestPassiveReportUsesGroupOnly(t *testing.T) {
 	require.Equal(t, 0, report.Total.Scored)
 	require.Zero(t, report.Unlimited)
 	require.True(t, report.Total.RealGrade.Known)
-	require.Equal(t, 33.3, report.Total.RealGrade.Score)
+	require.Equal(t, 9.5, report.Total.RealGrade.Score)
 }

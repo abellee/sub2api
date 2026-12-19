@@ -29,6 +29,11 @@ const owner: Record<string, string> = {
       <span class="badge badge-primary" v-for="(v, k) in item.Data" :key="k">
         {{ metrics[k] }} · {{ v.toFixed(2) }} · {{ item.Parts?.[k]?.toFixed(1) ?? '未计' }} 分
       </span>
+      <template v-for="(part, k) in item.Parts" :key="k">
+        <span v-if="item.Known && item.Data[k] == null" class="badge badge-primary">
+          {{ metrics[k].split(' · ')[0] }} · 无数据，按 {{ part.toFixed(1) }} 分
+        </span>
+      </template>
     </div>
     <div v-if="item.Turns?.length" class="table-container">
       <table class="table whitespace-nowrap">

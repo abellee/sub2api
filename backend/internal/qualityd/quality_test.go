@@ -41,11 +41,13 @@ func TestQualityRules(t *testing.T) {
 	data := map[string]float64{"candy": 0, "first": 1000}
 	p.Candy = "ignore"
 	g := s.Grade(p, data)
-	require.Equal(t, 100., g.Score)
+	require.Equal(t, 22.2, g.Score)
 	require.False(t, g.Excluded)
-	require.NotContains(t, g.Parts, "cache")
+	require.NotContains(t, g.Parts, "candy")
+	require.Contains(t, g.Parts, "cache")
+	require.Zero(t, g.Parts["cache"])
 	p.Candy = "score"
-	require.Equal(t, 66.7, s.Grade(p, data).Score)
+	require.Equal(t, 20., s.Grade(p, data).Score)
 	p.Candy = "exclude"
 	s.Disabled = []string{"candy"}
 	rowWithCandy := Row{Last: &Result{Data: data}, Evidence: Evidence{Effective: 100, Metrics: map[string]float64{"first": 100}}}
@@ -67,6 +69,50 @@ func TestQualityRules(t *testing.T) {
 	require.True(t, single.Known)
 	require.True(t, single.Provisional)
 	require.Zero(t, single.Score)
+}
+
+func TestMissingMetricsKeepTheirWeight(t *testing.T) {
+	p := DefaultPlan()
+	s := Defaults().Schemes[0]
+	s.Weights = map[string]float64{"first": 40, "cache": 60}
+	s.Gates["cache"] = 50
+	first := map[string]float64{"first": 200}
+	g := s.Grade(p, first)
+	require.True(t, g.Known)
+	require.Equal(t, 40., g.Score)
+	require.Equal(t, map[string]float64{"first": 100, "cache": 0}, g.Parts)
+	require.NotContains(t, first, "cache")
+	require.False(t, g.Excluded)
+	require.False(t, s.Grade(p, nil).Known)
+	require.True(t, s.Grade(p, map[string]float64{"first": 200, "cache": 0}).Excluded)
+	require.Equal(t, 60., s.Grade(p, map[string]float64{"cache": 100}).Score)
+	s.Disabled = []string{"cache"}
+	g = s.Grade(p, first)
+	require.Equal(t, 100., g.Score)
+	require.NotContains(t, g.Parts, "cache")
+}
+
+func TestRealFirstTurnAndFollowup(t *testing.T) {
+	p := DefaultPlan()
+	p.PassiveOnly = true
+	s := Defaults().Schemes[0]
+	s.Weights = map[string]float64{"first": 30, "cache": 45, "keep": 25}
+	var h history
+	h.add(Live{Bucket: 300, N: 1, Classified: true, Cold: Timing{1, 200, 200}}, 330)
+	r := Row{Evidence: h.summarize(330)}
+	mixGrades(&r, p, s, nil)
+	require.True(t, r.Provisional)
+	require.Equal(t, 40., r.Score)
+	require.Equal(t, r.RealScore, r.Score)
+	require.NotContains(t, r.Evidence.Metrics, "cache")
+	require.Contains(t, r.Evidence.Parts, "cache")
+	require.Zero(t, r.Evidence.Parts["cache"])
+	require.NotContains(t, r.Evidence.Parts, "keep")
+	h.add(Live{Bucket: 330, N: 1, Classified: true, Input: 1000, Read: 950, Followups: 1}, 360)
+	r.Evidence = h.summarize(360)
+	mixGrades(&r, p, s, nil)
+	require.Equal(t, 100., r.Score)
+	require.Equal(t, 95., r.Evidence.Metrics["cache"])
 }
 
 func TestZeroMinuteActiveChecksAndWindowAverage(t *testing.T) {

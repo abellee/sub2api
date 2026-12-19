@@ -34,7 +34,7 @@ type Evidence struct {
 	Effective, Recent, SameModel, Confidence float64
 	Limited, Interrupted                     int
 	Alert                                    bool
-	Metrics                                  map[string]float64
+	Metrics, Parts                           map[string]float64
 }
 
 type weighted struct{ sum, n float64 }
@@ -227,7 +227,8 @@ func mixGrades(r *Row, p Plan, s Scheme, last *Result) {
 	if last != nil && last.Candy == "wrong" && p.Candy == "exclude" {
 		active.Excluded, active.Reason = true, "candy"
 	}
-	live := s.Grade(p, e.Metrics)
+	live := s.realGrade(e.Metrics)
+	r.Evidence.Parts = live.Parts
 	r.Active, r.ActiveKnown = active.Score, active.Known
 	r.RealScore, r.RealKnown = live.Score, live.Known
 	r.Grade = active

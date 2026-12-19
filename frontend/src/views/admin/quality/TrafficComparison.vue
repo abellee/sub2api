@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { date } from '@/api/admin/quality'
+import { date, metrics } from '@/api/admin/quality'
 import { compareRanks, confidence, dimensions, fmt, type ComparisonRow, type Dimension } from './analysis'
 import ScoreLabel from './ScoreLabel.vue'
 const props = defineProps<{ rows: ComparisonRow[]; name: (id: number) => string }>()
@@ -97,6 +97,11 @@ const sources = ['同组同接口', '跨组同接口', '跨接口', '其他模�
                     确认续轮 {{ r.Evidence.Followups }} 次 · 近 5 分钟限流 {{ r.Evidence.Limited }} 次、中断
                     {{ r.Evidence.Interrupted }} 次
                   </p>
+                  <div v-if="r.RealKnown && r.Evidence.Parts" class="q-line">
+                    <span v-for="(part, key) in r.Evidence.Parts" :key="key" class="badge badge-primary">
+                      {{ metrics[key].split(' · ')[0] }} · {{ r.Evidence.Metrics[key] == null ? '无数据，按 ' : '' }}{{ part.toFixed(1) }} 分
+                    </span>
+                  </div>
                   <p v-if="r.Known && r.Shares">
                     实际占比 · 真实 {{ r.Shares[0] }}% / 主动 {{ r.Shares[1] }}% / 负载 {{ r.Shares[2] }}%
                   </p>
@@ -110,7 +115,7 @@ const sources = ['同组同接口', '跨组同接口', '跨接口', '其他模�
     <p v-else class="q-empty">暂无可比较的账号</p>
     <p>
       各窗口为累计次数，不相加。首字比较输入长度在设定值一半到两倍之间、推理强度匹配的请求，分开统计命中和未命中缓存的情况。缓存只统计
-      30 分钟内可确认的同会话续轮。其他模型仅补充成功率。
+      30 分钟内可确认的同会话续轮。首轮没有续轮缓存数据时，缓存项按 0 分计算。其他模型仅补充成功率。
     </p>
   </div>
 </template>

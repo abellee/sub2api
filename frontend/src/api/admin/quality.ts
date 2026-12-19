@@ -143,6 +143,7 @@ export interface Evidence {
   Interrupted: number
   Alert: boolean
   Metrics: Partial<Record<string, number>>
+  Parts?: Record<string, number>
 }
 export interface Row extends Point, Grade {
   Evidence?: Evidence

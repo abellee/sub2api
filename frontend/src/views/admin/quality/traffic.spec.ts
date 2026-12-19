@@ -88,6 +88,15 @@ describe('真实流量评分', () => {
     await w.get('select').setValue('first')
     expect(w.get('tbody tr').text()).toContain('综合排名 #2')
   })
+  it('首轮缺少缓存时显示零分，并保留缺少实测值的标记', () => {
+    const first = {
+      ...row,
+      Evidence: { ...row.Evidence!, Metrics: { first: 300 }, Parts: { first: 100, cache: 0 } },
+    }
+    const w = mount(TrafficComparison, { props: { rows: [first], name: String } })
+    expect(w.get('details').text()).toContain('缓存复用率 · 无数据，按 0.0 分')
+    expect(w.get('details').text()).toContain('首字中位 · 100.0 分')
+  })
   it('旧计划保留主动检测，关闭后保留设置和评估开关，隐藏轮次费用', async () => {
     const config = reactive(
       editable({

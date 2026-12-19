@@ -252,17 +252,42 @@ func (c Config) Validate() error {
 	return nil
 }
 func (s Scheme) Grade(p Plan, data map[string]float64) Grade {
+	return s.grade(p, data, Metrics)
+}
+
+// Real traffic cannot measure probe-only checks such as fingerprint consistency.
+var realMetrics = []string{"first", "tail", "cache", "success", "speed"}
+
+func (s Scheme) realGrade(data map[string]float64) Grade {
+	return s.grade(Plan{}, data, realMetrics)
+}
+
+func (s Scheme) grade(p Plan, data map[string]float64, metrics []string) Grade {
 	g := Grade{Parts: map[string]float64{}}
+	if len(data) == 0 {
+		return g
+	}
 	sum := 0.
+	observed := false
 	if v, ok := data["candy"]; ok && p.Candy == "exclude" && v == 0 {
 		g.Excluded = true
 		g.Reason = "candy"
 	}
-	for _, k := range Metrics {
-		v, ok := data[k]
-		if !ok || slices.Contains(s.Disabled, k) || k == "candy" && (p.Candy == "ignore" || p.Candy == "off") {
+	for _, k := range metrics {
+		if slices.Contains(s.Disabled, k) || k == "candy" && (p.Candy == "ignore" || p.Candy == "off") {
 			continue
 		}
+		weight := s.Weights[k]
+		sum += weight
+		v, ok := data[k]
+		if !ok {
+			// Retain the weight, but only apply a gate to an actual measurement.
+			if weight > 0 {
+				g.Parts[k] = 0
+			}
+			continue
+		}
+		observed = true
 		b := s.Bounds[k]
 		score := min(100., max(0., 100*(v-b[1])/(b[0]-b[1])))
 		g.Parts[k] = score
@@ -270,11 +295,10 @@ func (s Scheme) Grade(p Plan, data map[string]float64) Grade {
 			g.Excluded = true
 			g.Reason = k
 		}
-		g.Score += score * s.Weights[k]
-		sum += s.Weights[k]
+		g.Score += score * weight
 	}
-	if sum > 0 {
-		g.Score = math.Round(g.Score/sum*10) / 10
+	if observed && sum > 0 {
+		g.Score = roundScore(g.Score / sum)
 		g.Known = true
 	}
 	return g
