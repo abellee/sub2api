@@ -12,7 +12,7 @@ const config = { enabled: true, baseURL: 'http://astrbot:6185', apiKey: 'private
 const notice = { title: '维护公告', body: '请提前保存', generate: true }
 const quiet = { error() {}, info() {} }
 function generated(text) {
-  return new Response(['plain', 'end'].map(type => `data: ${JSON.stringify({ type, data: type === 'plain' ? text : '' })}\n\n`).join(''),
+  return new Response(['plain', 'end'].map(type => `data: ${JSON.stringify({ type, data: type === 'plain' ? '【通知开始】' + text + '【通知结束】' : '' })}\n\n`).join(''),
     { headers: { 'content-type': 'text/event-stream' } })
 }
 async function fixture(run) {
@@ -116,6 +116,23 @@ test('restart resumes queued and generated work without losing copy or replaying
     assert.equal(restored.state.groupJobs.find(j => j.id === 'queued-job').status, 'sent')
     assert.equal(generations, 1)
     assert.deepEqual(messages, ['新任务的通知。', '重启前已经保存的文案。'])
+  })
+})
+
+test('legacy runner errors are never replayed from saved jobs or group receipts', async () => {
+  await fixture(async store => {
+    const text = 'LLM 响应错误: All chat models failed: Error code: 503'
+    await store.enqueueGroupJob('old-job', notice, config)
+    await store.updateGroupJob('old-job', { status: 'sending', generatedText: text })
+    await store.enqueueGroupJob('old-receipt', notice, config)
+    await store.saveGroupReceipt({ key: 'old-receipt:napcat:764163343', groupID: '764163343', status: 'failed', generated: true, body: text })
+    const restored = await new PushStore(store.filePath).init()
+    const calls = []
+    const worker = createGroupJobs({ store: restored, logger: quiet, groupFetch: async url => { calls.push(url) } })
+    await worker.run()
+    await worker.stop()
+    assert.deepEqual(calls, [])
+    assert.ok(restored.state.groupJobs.every(job => job.status === 'failed' && job.result.generationFailed))
   })
 })
 

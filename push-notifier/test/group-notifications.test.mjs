@@ -162,6 +162,10 @@ test('disabled group delivery remains compatible with private push requests', as
 })
 
 function chatResponse(text, complete = true) {
+  return rawChatResponse('【通知开始】' + text + '【通知结束】', complete)
+}
+
+function rawChatResponse(text, complete = true) {
   const events = [{ type: 'session_id', session_id: 'test' }, { type: 'plain', data: '私密思考', chain_type: 'reasoning' }, { type: 'plain', data: text, streaming: false, chain_type: 'llm_result' }, { type: 'complete', data: text }]
   if (complete) events.push({ type: 'end', data: '' })
   const encoded = new TextEncoder().encode(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(''))
@@ -182,6 +186,7 @@ test('announcement and manual notices always use the persona model and dedupe ac
     assert.equal((await request('/admin/group-notifications/send', input)).status, 200)
     assert.equal(chatCalls.length, 1)
     assert.match(chatCalls[0].message, /当前的人设/)
+    assert.match(chatCalls[0].message, /【通知开始】通知正文【通知结束】/)
     assert.match(chatCalls[0].message, /公告不得编造成抽奖活动/)
     assert.match(chatCalls[0].message, /维护公告/)
     assert.deepEqual(messages, ['凌晨要维护。记得提前保存。', '凌晨要维护。记得提前保存。'])
@@ -207,6 +212,64 @@ test('announcement generation failure reports an error and never sends the raw a
   }, async url => {
     assert.ok(url.endsWith('/chat'))
     return Response.json({ status: 'error' }, { status: 503 })
+  })
+})
+
+test('AstrBot plain-text runner failure stops the whole job and a manual retry generates new copy', async () => {
+  const messages = []
+  let generations = 0
+  const valid = '昨晚的 LLM 请求失败问题已修复，请重试。'
+  await fixture(async ({ store, request, finish }) => {
+    await store.saveGroupConfig(config)
+    const send = () => request('/admin/group-notifications/send', {
+      title: '维护通知', body: '模型服务已恢复', requestID: 'model-error-001',
+    })
+    assert.equal((await send()).status, 202)
+    await finish()
+    const job = store.state.groupJobs[0]
+    assert.equal(job.status, 'failed')
+    assert.equal(job.result.generationFailed, true)
+    assert.equal(job.result.failed, config.groupIDs.length)
+    assert.equal(job.generatedText, undefined)
+    assert.equal(store.state.groupNotifies.length, 0)
+    assert.deepEqual(messages, [])
+    assert.equal((await send()).status, 202)
+    await finish()
+    assert.equal(generations, 2)
+    assert.deepEqual(messages, [valid, valid])
+    assert.equal(store.state.groupJobs[0].generatedText, valid)
+  }, async (url, options) => {
+    if (url.endsWith('/chat')) {
+      generations++
+      return generations === 1 ? rawChatResponse('LLM 响应错误: All chat models failed: Error code: 503') : chatResponse(valid)
+    }
+    messages.push(JSON.parse(options.body).message)
+    return ok()
+  })
+})
+
+test('an error event cancels even a seemingly complete generated notice', async () => {
+  const events = [
+    'event: error\ndata: {}',
+    'data: {"type":"err"}',
+    'data: {"type":"plain","chain_type":"agent_runner_error","data":""}',
+    'data: {"type":"complete","data":{"error":{"code":503}}}',
+    'data: {"type":"end","status":"failed"}',
+  ]
+  await fixture(async ({ store }) => {
+    await store.saveGroupConfig(config)
+    const calls = []
+    for (const event of events) {
+      const response = new Response([
+        'data: {"type":"plain","data":"【通知开始】请提前保存。【通知结束】"}', event, 'data: {"type":"end"}', '', '',
+      ].join('\n\n'), { headers: { 'Content-Type': 'text/event-stream' } })
+      const { group } = await deliverNotification({ store, browserEnabled: false, validation: {},
+        groupNotification: { title: '提醒', body: '保存', generate: true },
+        groupFetch: async url => { calls.push(url); return response } })
+      assert.equal(group.generationFailed, true)
+    }
+    assert.deepEqual(calls, events.map(() => config.baseURL + '/api/v1/chat'))
+    assert.equal(store.state.groupNotifies.length, 0)
   })
 })
 
@@ -253,7 +316,11 @@ test('model creates persona copy once; retries reuse generated copy and never ap
 })
 
 test('failed or incomplete generation never sends draft, reasoning, errors, or a link to the group', async () => {
-  for (const response of [Response.json({ status: 'error' }), chatResponse('partial', false), chatResponse('https://example.com'), chatResponse('')]) {
+  for (const response of [
+    Response.json({ status: 'error' }), chatResponse('partial', false), chatResponse('https://example.com'), chatResponse(''),
+    chatResponse('{"error":{"message":"unavailable"}}'), rawChatResponse('模型忙，请稍后再试'), rawChatResponse('【通知开始】半条通知'),
+    rawChatResponse('【通知开始】通知【通知结束】后续发生异常'), chatResponse('LLM 请求失败：未找到可用模型'),
+  ]) {
     await fixture(async ({ store }) => {
       await store.saveGroupConfig(config)
       const result = await deliverNotification({ store, browserEnabled: false, validation: { dedupeKey: 'generated-test' }, groupNotification: { title: 'Test', body: 'Public facts', generate: true }, groupFetch: async url => {
