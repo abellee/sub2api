@@ -23,11 +23,6 @@ const timestamp = ref('')
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
-@media (min-width: 860px) {
-  .plaza-workspace :deep(.studio-navigation:has(.pinned-announcement) .studio-toolbar) {
-    grid-column: 3;
-  }
-}
 @media (min-width: 761px) {
   .plaza-workspace :deep(.studio-workspace) {
     display: grid;

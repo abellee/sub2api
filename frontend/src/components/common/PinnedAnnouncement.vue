@@ -38,46 +38,54 @@ watch(pinned, (items, _, onCleanup) => {
 
 <style scoped>
 .pinned-announcement {
-  --notch: #171d30;
+  --notch: rgb(118 139 255 / 17%);
+  --notch-hover: rgb(118 139 255 / 25%);
   position: absolute;
-  top: 0;
-  left: 50%;
+  inset: 0 auto auto 50%;
   transform: translateX(-50%);
   display: flex;
   justify-content: center;
   width: max-content;
-  min-width: min(176px, 34%);
-  max-width: min(34%, 440px);
-  padding: 6px 22px 9px;
+  max-width: min(44%, 440px);
+  padding: 2px 18px 4px;
   border: 0;
-  border-radius: 0 0 19px 19px;
+  border-radius: 0 0 14px 14px;
   background: var(--notch);
-  color: #f8faff;
-  box-shadow: 0 5px 12px -5px rgb(6 13 40 / 32%);
-  font-size: 13px;
+  color: #394ba5;
+  font-size: 12px;
   font-weight: 500;
-  line-height: 20px;
+  line-height: 16px;
 }
 .pinned-announcement::before,
 .pinned-announcement::after {
   content: '';
   position: absolute;
   top: 0;
-  width: 14px;
-  height: 14px;
-  background: radial-gradient(circle at bottom left, transparent 13.5px, var(--notch) 14px);
+  width: 10px;
+  height: 10px;
+  background: radial-gradient(circle at bottom left, transparent 9.5px, var(--notch) 10px);
   pointer-events: none;
 }
 .pinned-announcement::before { right: 100%; }
 .pinned-announcement::after { left: 100%; transform: scaleX(-1); }
 :global(.dark .pinned-announcement) {
-  --notch: #02040b;
-  box-shadow: 0 1px 0 rgb(255 255 255 / 13%), 0 5px 12px -5px #000;
+  --notch: rgb(145 164 255 / 30%);
+  --notch-hover: rgb(145 164 255 / 40%);
+  color: #e2e8ff;
 }
-.pinned-announcement:hover { --notch: #283452; }
-.pinned-announcement:focus-visible { outline: 2px solid #7693ff; outline-offset: 3px; }
+.pinned-announcement:hover { --notch: var(--notch-hover); }
+.pinned-announcement:focus-visible { outline: 2px solid #7693ff; outline-offset: 2px; }
+@media (max-width: 1023px) {
+  .pinned-announcement { padding: 1px 14px 2px; }
+}
 @media (max-width: 640px) {
-  .pinned-announcement { max-width: calc(100% - 64px); padding: 4px 16px 7px; font-size: 12px; }
+  .pinned-announcement {
+    max-width: calc(100% - 112px);
+    padding: 0 12px 2px;
+    border-radius: 0 0 10px 10px;
+    font-size: 11px;
+    line-height: 14px;
+  }
 }
 .pinned-content {
   display: flex;

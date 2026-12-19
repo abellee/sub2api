@@ -6,7 +6,7 @@
       <header class="studio-navigation">
         <div class="studio-page-title"><button type="button" class="studio-menu-toggle" :aria-label="t('common.toggleMenu')" @click="appStore.toggleMobileSidebar()"><Icon name="menu" size="md" /></button><h1>{{ pageTitle }}</h1></div>
         <PinnedAnnouncement v-if="authStore.user" />
-        <div v-if="$slots.filters" class="studio-toolbar"><slot name="filters" /></div>
+        <slot name="filters" />
       </header>
       <main><slot /></main>
     </div>
@@ -227,38 +227,4 @@ main{padding:10px 32px 32px}
 @media(max-width:1023px){.dashboard-studio-shell{--studio-sidebar-width:256px}.studio-workspace{margin-left:0}.studio-menu-toggle{display:grid}.dashboard-studio-shell :deep(.sidebar){width:var(--studio-sidebar-width)}.studio-navigation{padding:14px 20px;min-height:76px}.studio-page-title h1{font-size:20px}main{padding:10px 20px 24px}}
 @media(max-width:640px){.studio-navigation{flex-wrap:wrap;gap:8px;padding:10px 16px}.studio-page-title h1{font-size:19px}main{padding:8px 16px 24px}}
 @media(prefers-reduced-motion:reduce){.dashboard-studio-shell{--studio-motion:0ms}.dashboard-studio-shell :deep(.sidebar),.dashboard-studio-shell :deep(.sidebar *){transition:none!important}}
-.studio-toolbar { display: contents; }
-/* Keep the notice centered. Wide toolbars get their own row on smaller screens. */
-.studio-navigation:has(.pinned-announcement) {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) min(34%, 440px) minmax(0, 1fr);
-  row-gap: 8px;
-}
-.studio-navigation:has(.pinned-announcement) .studio-page-title h1 {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.studio-navigation:has(.pinned-announcement) .studio-toolbar {
-  grid-column: 3;
-  min-width: 0;
-  display: flex;
-  justify-content: flex-end;
-}
-@media (max-width: 1650px) {
-  .studio-navigation:has(.pinned-announcement) .studio-toolbar:has(.keys-header-controls) {
-    grid-column: 1 / -1;
-  }
-}
-@media (max-width: 1550px) {
-  .studio-navigation:has(.pinned-announcement) .studio-toolbar {
-    grid-column: 1 / -1;
-  }
-}
-@media (max-width: 640px) {
-  .dashboard-studio-shell .studio-navigation:has(.pinned-announcement) {
-    grid-template-columns: minmax(0, 1fr);
-    padding-top: 40px;
-  }
-}
 </style>
