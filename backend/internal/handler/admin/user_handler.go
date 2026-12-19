@@ -96,6 +96,8 @@ type UpdateUserRequest struct {
 	Status               string   `json:"status" binding:"omitempty,oneof=active disabled"`
 	AllowedGroups        *[]int64 `json:"allowed_groups"`
 	RestrictPublicGroups *bool    `json:"restrict_public_groups"`
+	// 弹窗打开时的授权，空数组与未传含义不同。
+	OriginalAllowedGroups *[]int64 `json:"original_allowed_groups"`
 	// GroupRates 用户专属分组倍率配置
 	// map[groupID]*rate，nil 表示删除该分组的专属倍率
 	GroupRates map[int64]*float64 `json:"group_rates"`
@@ -391,6 +393,8 @@ func (h *UserHandler) Update(c *gin.Context) {
 		RestrictPublicGroups: req.RestrictPublicGroups,
 		GroupRates:           req.GroupRates,
 		ActorAdminID:         getAdminIDFromContext(c),
+
+		OriginalAllowedGroups: req.OriginalAllowedGroups,
 	})
 	if err != nil {
 		response.ErrorFrom(c, err)

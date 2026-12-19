@@ -129,7 +129,7 @@
             <div class="flex items-center gap-2 md:contents">
               <!-- Refresh Button -->
               <button
-                @click="loadUsers"
+                @click="refreshUsersAndGroups"
                 :disabled="loading"
                 class="btn btn-secondary px-2 md:px-3"
                 :title="t('common.refresh')"
@@ -806,7 +806,7 @@
       @success="loadUsers"
     />
     <UserApiKeysModal :show="showApiKeysModal" :user="viewingUser" @close="closeApiKeysModal" />
-    <UserAllowedGroupsModal :show="showAllowedGroupsModal" :user="allowedGroupsUser" @close="closeAllowedGroupsModal" @success="loadUsers" />
+    <UserAllowedGroupsModal :show="showAllowedGroupsModal" :user="allowedGroupsUser" @close="closeAllowedGroupsModal" @success="refreshUsersAndGroups" />
     <UserBalanceModal :show="showBalanceModal" :user="balanceUser" :operation="balanceOperation" @close="closeBalanceModal" @success="loadUsers" />
     <UserBalanceHistoryModal :show="showBalanceHistoryModal" :user="balanceHistoryUser" @close="closeBalanceHistoryModal" @deposit="handleDepositFromHistory" @withdraw="handleWithdrawFromHistory" />
     <PointsModal v-if="pointsHistoryUser" :show="true" :user-id="pointsHistoryUser.id" admin @close="pointsHistoryUser = null" @loaded="userPoints[pointsHistoryUser.id] = $event" />
@@ -1088,8 +1088,8 @@ const sortState = reactive(loadInitialSortState())
 
 // Groups data for the groups column and the existing "authorised group" filter (active only)
 const allGroups = ref<AdminGroup[]>([])
-const loadAllGroups = async () => {
-  if (allGroups.value.length > 0) return
+const loadAllGroups = async (refresh = false) => {
+  if (!refresh && allGroups.value.length > 0) return
   try {
     allGroups.value = await adminAPI.groups.getAll()
   } catch (e) {
@@ -1598,6 +1598,11 @@ const handleAttributesModalClose = async () => {
   showAttributesModal.value = false
   await loadAttributeDefinitions()
   loadUsers()
+}
+
+const refreshUsersAndGroups = () => {
+  void loadUsers()
+  if (hasVisibleGroupsColumn.value || visibleFilters.has('group')) void loadAllGroups(true)
 }
 
 const loadUsers = async () => {

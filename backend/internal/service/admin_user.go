@@ -318,6 +318,7 @@ func (s *adminServiceImpl) UpdateUser(ctx context.Context, id int64, input *Upda
 	if input.AllowedGroups != nil {
 		user.AllowedGroups = *input.AllowedGroups
 		fields.AllowedGroups = true
+		fields.OriginalAllowedGroups = input.OriginalAllowedGroups
 	}
 
 	oldRestrictPublicGroups := user.RestrictPublicGroups

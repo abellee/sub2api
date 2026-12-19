@@ -103,6 +103,64 @@ func TestSyncIsolationPostgresLifecycle(t *testing.T) {
 		require.Equal(t, source.ID, stored.Group.SyncIsolationSourceGroupID)
 		require.Contains(t, stored.User.AllowedGroups, childID)
 	}
+	t.Run("editing grants during isolation", func(t *testing.T) {
+		users := NewUserRepository(client, db)
+		api := service.NewAPIKeyService(keyRepo, users, repo, NewUserSubscriptionRepository(client), nil, nil, nil)
+		defer api.StopSyncIsolation()
+		checkVisible := func(want bool) {
+			t.Helper()
+			available, err := api.GetAvailableGroups(ctx, user.ID)
+			require.NoError(t, err)
+			visible := false
+			for _, g := range available {
+				if g.ID == childID {
+					visible = true
+				}
+			}
+			require.Equal(t, want, visible)
+			for _, key := range keys {
+				stored, err := keyRepo.GetByKeyForAuth(ctx, key.Key)
+				require.NoError(t, err)
+				require.Equal(t, childID, *stored.GroupID)
+				require.Equal(t, want, stored.User.CanBindGroup(childID, true))
+			}
+		}
+		save := func(before *[]int64, after []int64, restrict bool) []int64 {
+			t.Helper()
+			u := &service.User{ID: user.ID, AllowedGroups: after, RestrictPublicGroups: restrict}
+			require.NoError(t, users.Update(ctx, u, service.UserUpdateFields{
+				AllowedGroups: true, OriginalAllowedGroups: before, RestrictPublicGroups: true,
+			}))
+			return u.AllowedGroups
+		}
+		// 弹窗打开后才发生隔离。保存公开分组限制时，不能删掉随后新增的授权。
+		both := []int64{source.ID, childID}
+		childOnly := []int64{childID}
+		require.Equal(t, childOnly, save(&[]int64{}, nil, false))
+		require.ElementsMatch(t, both, save(&[]int64{}, []int64{source.ID}, true))
+		checkVisible(true)
+		require.Equal(t, childOnly, save(&both, childOnly, false))
+		checkVisible(true)
+
+		// 主动取消隔离组后，旧弹窗中未修改的勾选不能恢复授权。
+		require.Empty(t, save(&childOnly, nil, false))
+		require.Empty(t, save(&childOnly, childOnly, false))
+		checkVisible(false)
+
+		// 未传原授权的旧接口仍完整替换，受限用户撤销原组时一并撤销隔离组。
+		require.ElementsMatch(t, both, save(nil, both, true))
+		require.Empty(t, save(&both, childOnly, true))
+		checkVisible(false)
+		_, err := db.Exec("UPDATE groups SET is_exclusive=true WHERE id=$1", source.ID)
+		require.NoError(t, err)
+		require.ElementsMatch(t, both, save(nil, both, false))
+		require.Empty(t, save(&both, childOnly, false))
+		checkVisible(false)
+		_, err = db.Exec("UPDATE groups SET is_exclusive=false WHERE id=$1", source.ID)
+		require.NoError(t, err)
+		require.Equal(t, childOnly, save(nil, childOnly, false))
+		checkVisible(true)
+	})
 	var rate float64
 	var rpm int
 	require.NoError(t, db.QueryRow(`SELECT rate_multiplier,rpm_override FROM user_group_rate_multipliers WHERE user_id=2 AND group_id=$1`, childID).Scan(&rate, &rpm))

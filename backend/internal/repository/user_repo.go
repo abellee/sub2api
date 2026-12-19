@@ -166,7 +166,7 @@ func (r *userRepository) create(ctx context.Context, userIn *service.User, guard
 		return translatePersistenceError(err, nil, service.ErrEmailExists)
 	}
 
-	if err := r.syncUserAllowedGroupsWithClient(txCtx, txClient, created.ID, userIn.AllowedGroups); err != nil {
+	if err := r.syncUserAllowedGroupsWithClient(txCtx, txClient, created.ID, nil, userIn.AllowedGroups); err != nil {
 		return err
 	}
 	if err := ensureEmailAuthIdentityWithClient(txCtx, txClient, created.ID, created.Email, "user_repo_create"); err != nil {
@@ -378,9 +378,25 @@ func (r *userRepository) Update(ctx context.Context, userIn *service.User, field
 	}
 
 	if fields.AllowedGroups {
-		if err := r.syncUserAllowedGroupsWithClient(txCtx, txClient, updated.ID, userIn.AllowedGroups); err != nil {
+		var original []int64
+		if fields.OriginalAllowedGroups != nil {
+			original = *fields.OriginalAllowedGroups
+		} else {
+			current, err := r.loadAllowedGroups(txCtx, []int64{updated.ID})
+			if err != nil {
+				return err
+			}
+			original = current[updated.ID]
+		}
+		if err := r.syncUserAllowedGroupsWithClient(txCtx, txClient, updated.ID, original, userIn.AllowedGroups); err != nil {
 			return err
 		}
+		// 自动隔离可能在编辑期间新增授权，撤销原组也可能连带撤销隔离组。
+		grants, err := r.loadAllowedGroups(txCtx, []int64{updated.ID})
+		if err != nil {
+			return err
+		}
+		userIn.AllowedGroups = grants[updated.ID]
 	}
 	// 停用或降级时在同一事务内吊销 MCP 授权，恢复账号或角色后旧授权不会复活。
 	disabled := fields.Status && updated.Status != existing.Status && updated.Status != service.StatusActive
@@ -1604,7 +1620,7 @@ func (r *userRepository) loadAllowedGroups(ctx context.Context, userIDs []int64)
 		return out, nil
 	}
 
-	rows, err := r.client.UserAllowedGroup.Query().
+	rows, err := clientFromContext(ctx, r.client).UserAllowedGroup.Query().
 		Where(userallowedgroup.UserIDIn(userIDs...)).
 		All(ctx)
 	if err != nil {
@@ -1622,20 +1638,8 @@ func (r *userRepository) loadAllowedGroups(ctx context.Context, userIDs []int64)
 	return out, nil
 }
 
-// syncUserAllowedGroupsWithClient 在 ent client/事务内同步用户允许分组：
-// 仅操作 user_allowed_groups 联接表，legacy users.allowed_groups 列已弃用。
-func (r *userRepository) syncUserAllowedGroupsWithClient(ctx context.Context, client *dbent.Client, userID int64, groupIDs []int64) error {
-	if client == nil {
-		return nil
-	}
-
-	existingRows, err := client.UserAllowedGroup.Query().
-		Where(userallowedgroup.UserIDEQ(userID)).
-		All(ctx)
-	if err != nil {
-		return err
-	}
-
+// 只增删编辑前后有变化的授权，保留期间其他操作新增或撤销的权限。
+func (r *userRepository) syncUserAllowedGroupsWithClient(ctx context.Context, client *dbent.Client, userID int64, original, groupIDs []int64) error {
 	desired := make(map[int64]struct{}, len(groupIDs))
 	for _, id := range groupIDs {
 		if id <= 0 {
@@ -1644,12 +1648,12 @@ func (r *userRepository) syncUserAllowedGroupsWithClient(ctx context.Context, cl
 		desired[id] = struct{}{}
 	}
 
-	existing := make(map[int64]struct{}, len(existingRows))
+	existing := make(map[int64]struct{}, len(original))
 	removed := make([]int64, 0)
-	for _, row := range existingRows {
-		existing[row.GroupID] = struct{}{}
-		if _, keep := desired[row.GroupID]; !keep {
-			removed = append(removed, row.GroupID)
+	for _, id := range original {
+		existing[id] = struct{}{}
+		if _, keep := desired[id]; !keep {
+			removed = append(removed, id)
 		}
 	}
 	if len(removed) > 0 {

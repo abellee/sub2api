@@ -231,6 +231,19 @@ describe('admin UsersView', () => {
     vi.useRealTimers()
   })
 
+  it('refreshes the group list together with users after an isolation group is created', async () => {
+    localStorage.setItem('user-hidden-columns', '[]')
+    localStorage.setItem('user-column-settings-version', '3')
+    getAllGroups.mockResolvedValueOnce([{ id: 7, name: 'Source' }])
+    const wrapper = mountBulkDeleteView()
+    await flushPromises()
+    await wrapper.get('button[title="common.refresh"]').trigger('click')
+    await flushPromises()
+    expect(getAllGroups).toHaveBeenCalledTimes(2)
+    expect(listUsers).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+  })
+
   it('cancels bulk deletion without deleting or clearing selected users', async () => {
     const wrapper = mountBulkDeleteView()
     await flushPromises()

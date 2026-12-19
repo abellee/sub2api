@@ -20,6 +20,7 @@
         </svg>
       </div>
 
+      <p v-else-if="!loaded" class="py-12 text-center text-gray-500">{{ t('admin.users.failedToLoadGroups') }}</p>
       <div v-else class="space-y-6">
         <!-- 专属分组区域 -->
         <div v-if="exclusiveGroups.length > 0">
@@ -226,6 +227,8 @@ const appStore = useAppStore()
 
 const groups = ref<Group[]>([])
 const groupConfigs = ref<GroupRateConfig[]>([])
+const originalAllowedGroups = ref<number[]>([])
+const originalRestrictPublicGroups = ref(false)
 const originalGroupRates = ref<Record<number, number>>({}) // 记录原始专属倍率，用于检测删除
 const loading = ref(false)
 const loaded = ref(false)
@@ -239,27 +242,26 @@ const publicGroups = computed(() => groups.value.filter((g) => !g.is_exclusive))
 const exclusiveGroupConfigs = computed(() => groupConfigs.value.filter((c) => c.isExclusive))
 const publicGroupConfigs = computed(() => groupConfigs.value.filter((c) => !c.isExclusive))
 
-watch(
-  () => props.show,
-  (v) => {
-    if (v && props.user) {
-      load()
-    }
-  }
-)
-
-const load = async () => {
+watch(() => props.show && props.user?.id, async (userId, _, onCleanup) => {
   loaded.value = false
+  if (!userId) return
+  let cancelled = false
+  onCleanup(() => { cancelled = true })
   loading.value = true
   try {
-    const res = await adminAPI.groups.list(1, 1000)
+    const [activeGroups, user] = await Promise.all([
+      adminAPI.groups.getAll(),
+      adminAPI.users.getById(userId),
+    ])
+    if (cancelled) return
     // 只显示标准类型且活跃的分组
-    groups.value = res.items.filter((g) => g.subscription_type === 'standard' && g.status === 'active')
+    groups.value = activeGroups.filter((g) => g.subscription_type === 'standard' && g.status === 'active')
 
     // 初始化配置
-    const userAllowedGroups = props.user?.allowed_groups || []
-    const userGroupRates = props.user?.group_rates || {}
-    restrictPublicGroups.value = props.user?.restrict_public_groups ?? false
+    originalAllowedGroups.value = user.allowed_groups ?? []
+    const userGroupRates = user.group_rates ?? {}
+    originalRestrictPublicGroups.value = user.restrict_public_groups ?? false
+    restrictPublicGroups.value = originalRestrictPublicGroups.value
 
     // 保存原始专属倍率，用于检测删除操作
     originalGroupRates.value = { ...userGroupRates }
@@ -274,15 +276,15 @@ const load = async () => {
       // 专属分组：检查是否在 allowed_groups 中
       // 公开分组：未开启限制时恒可用；开启后同样以 allowed_groups 为准
       isSelected:
-        g.is_exclusive || restrictPublicGroups.value ? userAllowedGroups.includes(g.id) : true,
+        g.is_exclusive || restrictPublicGroups.value ? originalAllowedGroups.value.includes(g.id) : true,
     }))
     loaded.value = true
   } catch (error) {
-    console.error('Failed to load groups:', error)
+    if (!cancelled) console.error('Failed to load groups:', error)
   } finally {
-    loading.value = false
+    if (!cancelled) loading.value = false
   }
-}
+}, { immediate: true })
 
 const toggleExclusiveGroup = (groupId: number) => {
   const config = groupConfigs.value.find((c) => c.groupId === groupId)
@@ -325,31 +327,23 @@ const handleSave = async () => {
   submitting.value = true
 
   try {
-    // 构建 allowed_groups：专属分组中被勾选的，以及开启限制后被勾选的公开分组。
-    // 未开启限制时不写入公开分组，保持该表"额外授予"的原有语义。
-    const allowedGroups = groupConfigs.value
-      .filter((c) => c.isSelected && (c.isExclusive || restrictPublicGroups.value))
-      .map((c) => c.groupId)
-
-    // 构建 group_rates
-    // - 有新专属倍率: 设置为该值
-    // - 原本有专属倍率但现在被清空: 设置为 null（表示删除）
+    // 未展示的分组保持原样。服务端按打开弹窗时的授权计算差异。
+    const allowedGroups = new Set(originalAllowedGroups.value)
     const groupRates: Record<number, number | null> = {}
     for (const c of groupConfigs.value) {
-      const hadOriginalRate = originalGroupRates.value[c.groupId] !== undefined
-
-      if (c.customRate !== null) {
-        // 有专属倍率
+      if (c.customRate !== (originalGroupRates.value[c.groupId] ?? null)) {
         groupRates[c.groupId] = c.customRate
-      } else if (hadOriginalRate) {
-        // 原本有专属倍率，现在被清空，需要显式删除
-        groupRates[c.groupId] = null
       }
+      if (!c.isExclusive && !originalRestrictPublicGroups.value && !restrictPublicGroups.value) continue
+      if (c.isSelected && (c.isExclusive || restrictPublicGroups.value)) allowedGroups.add(c.groupId)
+      else allowedGroups.delete(c.groupId)
     }
 
     await adminAPI.users.update(props.user.id, {
-      allowed_groups: allowedGroups,
-      restrict_public_groups: restrictPublicGroups.value,
+      original_allowed_groups: originalAllowedGroups.value,
+      allowed_groups: [...allowedGroups],
+      restrict_public_groups: restrictPublicGroups.value !== originalRestrictPublicGroups.value
+        ? restrictPublicGroups.value : undefined,
       group_rates: Object.keys(groupRates).length > 0 ? groupRates : undefined,
     })
 
