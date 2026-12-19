@@ -20,7 +20,7 @@ beforeEach(() => {
   vi.resetAllMocks()
   mocks.list.mockResolvedValue({ items: [], page: 1, page_size: 20, total: 0, pages: 0 })
   mocks.getAll.mockResolvedValue([])
-  mocks.create.mockImplementation(async payload => ({ ...payload, id: 42, starts_at: '2099-01-01T00:00:00Z' }))
+  mocks.create.mockImplementation(async payload => ({ ...payload, id: 42, starts_at: '2099-01-01T00:00:00Z', ends_at: '2099-01-02T00:00:00Z' }))
   mocks.sendGroupNotification.mockResolvedValue({ group: { delivered: 1, failed: 0 } })
 })
 
@@ -189,18 +189,25 @@ describe('announcement group notification', () => {
     wrapper.unmount()
   })
 
-  it('passes saved announcement facts and Beijing schedule to the shared group sender', async () => {
+  it('saves the website schedule but omits it from the group notice', async () => {
     const wrapper = await render()
     await publish(wrapper)
+    const [start, end] = wrapper.findAll('input[type="datetime-local"]')
+    await start.setValue('2099-01-01T08:00')
+    await end.setValue('2099-01-02T08:00')
     await wrapper.get('#announcement-group-notify').setValue(true)
     await wrapper.get('#announcement-form').trigger('submit')
     await flushPromises()
+    expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({
+      starts_at: new Date('2099-01-01T08:00').getTime() / 1000,
+      ends_at: new Date('2099-01-02T08:00').getTime() / 1000,
+    }))
     expect(mocks.sendGroupNotification).toHaveBeenCalledTimes(1)
     const payload = mocks.sendGroupNotification.mock.calls[0][0]
     expect(payload.requestID).toBe('announcement-42')
-    expect(JSON.parse(payload.body)).toMatchObject({ 类型: '公告', 标题: '维护公告', 内容: '凌晨维护，请提前保存。' })
-    expect(JSON.parse(payload.body).生效时间).toContain('08:00:00（北京时间）')
-    expect(JSON.parse(payload.body).通知方式).toContain('作为预告')
+    expect(JSON.parse(payload.body)).toEqual({
+      类型: '公告', 标题: '维护公告', 内容: '凌晨维护，请提前保存。', 适用范围: 'admin.announcements.targetingSummaryAll',
+    })
     expect(payload).not.toHaveProperty('url')
     wrapper.unmount()
   })
@@ -243,7 +250,7 @@ describe('announcement group notification', () => {
 
 describe('resend a saved announcement', () => {
   const row = {
-    id: 42, title: '维护公告', content: '已更新的维护时间', created_at: '2026-01-01T00:00:00Z',
+    id: 42, title: '维护公告', content: '维护改到 03:00', created_at: '2026-01-01T00:00:00Z',
     status: 'active', notify_mode: 'silent', targeting: { any_of: [] },
   }
   const action = '[title="admin.announcements.groupNotifyAgain"]'
@@ -264,14 +271,16 @@ describe('resend a saved announcement', () => {
     expect(wrapper.get('[role="alert"]').text()).toContain('offline')
     const first = mocks.sendGroupNotification.mock.calls[0][0]
     expect(first.requestID).toMatch(/^announcement-42-.+/)
-    expect(JSON.parse(first.body)).toMatchObject({ 标题: row.title, 内容: row.content })
+    expect(JSON.parse(first.body)).toEqual({
+      类型: '公告', 标题: row.title, 内容: row.content, 适用范围: 'admin.announcements.targetingSummaryAll',
+    })
     mocks.sendGroupNotification.mockResolvedValueOnce({ group: { queued: true, delivered: 0, failed: 0 } })
     await wrapper.get('.key-dialog-primary').trigger('click')
     expect(mocks.sendGroupNotification).toHaveBeenCalledTimes(1)
     await wrapper.get('.resend-second-confirm').trigger('click')
     await flushPromises()
     expect(mocks.showSuccess).toHaveBeenLastCalledWith('admin.announcements.groupNotifyQueued')
-    expect(mocks.sendGroupNotification.mock.calls[1][0].requestID).toBe(first.requestID)
+    expect(mocks.sendGroupNotification.mock.calls[1][0]).toEqual(first)
     await wrapper.get(action).trigger('click')
     await wrapper.get('.key-dialog-primary').trigger('click')
     expect(mocks.sendGroupNotification).toHaveBeenCalledTimes(2)

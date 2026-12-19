@@ -400,7 +400,7 @@ export default {
       groupNotifySending: 'Submitting…',
       groupNotifyQueued: 'Group notification queued for generation and delivery.',
       groupNotifyResendError: 'Group notification incomplete. Check group messages before retrying. {error}',
-      groupNotifyHint: 'Available for active announcements. Sends immediately to all configured groups using the bot persona; future announcements are previews. Drafts and archived announcements are not sent.',
+      groupNotifyHint: 'Available only for active announcements. On save, the bot immediately notifies all configured groups without including the website display schedule.',
       groupNotifyPending: 'Announcement created; group notification is incomplete. Retry without creating another announcement. Check group messages first if delivery is uncertain.',
       groupNotifyRetry: 'Retry group notification',
       groupNotifyFailed: 'Announcement created; group notification incomplete: {error}',

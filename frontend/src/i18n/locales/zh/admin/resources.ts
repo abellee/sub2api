@@ -397,7 +397,7 @@ export default {
       groupNotifySending: '正在提交…',
       groupNotifyQueued: '群通知已提交，后台将继续生成并发送。',
       groupNotifyResendError: '群通知未完成，请先核对群消息。{error}',
-      groupNotifyHint: '仅“展示中”可选。保存后立即按机器人人设发送到已配置的全部群；未到生效时间时作为预告，草稿和归档不发送。',
+      groupNotifyHint: '仅“展示中”可选。保存后，机器人会立即通知所有已配置的群，不附带站内公告的展示起止时间。',
       groupNotifyPending: '公告已创建，群通知尚未完成。可重试发送，不会重复创建公告；结果不确定时请先核对群消息。',
       groupNotifyRetry: '重试群通知',
       groupNotifyFailed: '公告已创建，群通知未完成：{error}',

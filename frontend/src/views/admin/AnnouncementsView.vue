@@ -671,19 +671,11 @@ function buildUpdatePayload(original: Announcement) {
   return payload
 }
 
-function groupNotificationTime(value: string) {
-  return new Date(value).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }) + '（北京时间）'
-}
-
 async function notifyGroups(row: Announcement, requestID: string) {
   const { group } = await sendGroupNotification({
     title: t('admin.announcements.groupNotify'),
     body: JSON.stringify({
       类型: '公告', 标题: row.title, 内容: row.content,
-      生效时间: row.starts_at ? groupNotificationTime(row.starts_at) : '立即生效',
-      结束时间: row.ends_at ? groupNotificationTime(row.ends_at) : '不设结束时间',
-      通知方式: '现在发送；生效时间晚于当前时间时作为预告，不要说已经生效',
-      当前时间: groupNotificationTime(new Date().toISOString()),
       适用范围: targetingSummary(row.targeting),
     }),
     requestID,

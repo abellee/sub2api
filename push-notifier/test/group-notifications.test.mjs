@@ -188,7 +188,9 @@ test('announcement and manual notices always use the persona model and dedupe ac
     assert.match(chatCalls[0].message, /当前的人设/)
     assert.match(chatCalls[0].message, /【通知开始】通知正文【通知结束】/)
     assert.match(chatCalls[0].message, /公告不得编造成抽奖活动/)
-    assert.match(chatCalls[0].message, /维护公告/)
+    assert.match(chatCalls[0].message, /仅保留标题或正文明确写出的时间/)
+    assert.doesNotMatch(chatCalls[0].message, /尚未生效的公告要说明是预告/)
+    assert.match(chatCalls[0].message, /凌晨维护，请提前保存。/)
     assert.deepEqual(messages, ['凌晨要维护。记得提前保存。', '凌晨要维护。记得提前保存。'])
     assert.ok(store.state.groupNotifies.every(record => record.generated))
   }, async (url, options) => {
@@ -300,6 +302,7 @@ test('model creates persona copy once; retries reuse generated copy and never ap
       assert.equal(payload.username, 'tokenfree-notifications')
       assert.equal(payload.flags.enable_default_system_prompt, true)
       assert.match(payload.message, /当前的人设/)
+      assert.match(payload.message, /开奖前5分钟/)
       assert.match(payload.message, /余额5美元/)
       assert.ok(!payload.message.includes('Browser stays unchanged'))
       return chatResponse('双11还有5分钟开奖。想参加的抓紧。')
