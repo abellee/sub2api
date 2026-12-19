@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { Sample } from '@/api/admin/quality'
-const props = defineProps<{ samples: Sample[]; title: string; synced?: number }>()
+const props = defineProps<{ samples: Sample[]; title: string; synced?: number; passiveOnly?: boolean }>()
 const source = ref<'Score' | 'Active' | 'Real'>('Score')
+watch(() => props.passiveOnly, (passive) => {
+  source.value = passive ? 'Real' : 'Score'
+}, { immediate: true })
 const last = computed(() => props.samples.at(-1))
 const start = computed(() => Math.floor((props.synced || last.value?.At || 0) / 300) * 300 - 35 * 300)
 const candles = computed(() => {
@@ -73,7 +76,14 @@ const label = (at: number) => new Date(at * 1000).toLocaleTimeString('zh-CN', { 
         <text v-for="i in 6" :key="i" :x="left + ((i - 1) * 6 + 0.5) * step" y="264" fill="currentColor" opacity=".7" text-anchor="middle" font-size="13">{{ label(start + (i - 1) * 1800) }}</text>
       </svg>
     </div>
-    <div v-else class="q-empty">最近 3 小时内该指标没有有效评分。</div>
-    <div class="q-line text-xs text-gray-500 dark:text-gray-400"><span class="good">收盘高于或等于开盘</span><span class="bad">收盘低于开盘</span></div>
+    <div v-else class="q-empty">
+      <template v-if="source === 'Active' && passiveOnly">当前仅采集真实流量，主动检测已关闭。</template>
+      <template v-else-if="source === 'Score' && samples.some((s) => s.At >= start && s.RealKnown)">
+        最近 3 小时暂无综合分。
+        <button type="button" class="good underline" @click="source = 'Real'">查看真实分</button>
+      </template>
+      <template v-else>最近 3 小时内该指标没有有效评分。</template>
+    </div>
+    <div v-if="candles.length" class="q-line text-xs text-gray-500 dark:text-gray-400"><span class="good">收盘高于或等于开盘</span><span class="bad">收盘低于开盘</span></div>
   </div>
 </template>

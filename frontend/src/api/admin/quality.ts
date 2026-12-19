@@ -162,6 +162,7 @@ export interface Row extends Point, Grade {
   Interval: number
   Hits: number
   Running: boolean
+  ActiveSamples: number
   WindowStart?: number
   Reference?: Grade | null
   Routed: boolean

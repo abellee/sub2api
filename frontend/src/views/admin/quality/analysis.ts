@@ -133,6 +133,7 @@ export function anomalies(e: Summary) {
   return items
 }
 
+export const minSameModel = 5
 export function compareRanks(rows: Row[]) {
   const groups = new Map<string, Row[]>()
   for (const r of rows) {
@@ -152,13 +153,13 @@ export function compareRanks(rows: Row[]) {
       return (r: Row) => (available(r) ? ranks.get(r[key]) : undefined)
     }
     const active = ranked('Active', (r) => r.ActiveKnown && !r.PassiveOnly)
-    const real = ranked('RealScore', (r) => r.RealKnown && (r.Evidence?.SameModel ?? 0) >= 5)
+    const real = ranked('RealScore', (r) => r.RealKnown && (r.Evidence?.SameModel ?? 0) >= minSameModel)
     return group.map((r) => ({ r, active: active(r), real: real(r) }))
   })
 }
 export function confidence(row: Row) {
   const e = row.Evidence
   if (!e?.Effective) return '无样本'
-  if (e.SameModel < 5) return '样本不足'
+  if (e.SameModel < minSameModel) return '样本不足'
   return e.Confidence >= 0.99 ? '高' : e.Confidence >= 0.5 ? '中' : '低'
 }

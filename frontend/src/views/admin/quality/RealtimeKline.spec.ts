@@ -24,4 +24,18 @@ describe('账号质量实时 K 线', () => {
     await wrapper.setProps({ synced: start + 10800 })
     expect(wrapper.find('svg').exists()).toBe(false)
   })
+  it('仅真实流量默认看真实分，刷新保留手选项，切换模式恢复对应默认值', async () => {
+    const sample = { At: 1_800_000_000, RealKnown: true, Real: 67, Known: false } as Sample
+    const wrapper = mount(RealtimeKline, {
+      props: { samples: [sample], title: '账号 101', passiveOnly: true },
+    })
+    const select = wrapper.get('select')
+    expect(select.element.value).toBe('Real')
+    await select.setValue('Active')
+    await wrapper.setProps({ samples: [{ ...sample, At: sample.At + 30 }] })
+    expect(select.element.value).toBe('Active')
+    expect(wrapper.text()).toContain('主动检测已关闭')
+    await wrapper.setProps({ passiveOnly: false })
+    expect(select.element.value).toBe('Score')
+  })
 })

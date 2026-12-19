@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useTimestamp } from '@vueuse/core'
 import EmptyState from '@/components/common/EmptyState.vue'
 import Icon from '@/components/icons/Icon.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
@@ -30,6 +31,8 @@ import { verdict, type Report } from '@/api/admin/quality'
 import Daily from './quality/Daily.vue'
 import Attribution from './quality/Attribution.vue'
 import RealtimeKline from './quality/RealtimeKline.vue'
+import DetectionProgress from './quality/DetectionProgress.vue'
+import { detection, planKey, timeOfDay } from './quality/detection'
 import './quality/quality.css'
 const app = useAppStore(),
   state = ref<State>(),
@@ -61,7 +64,13 @@ const index = ref(0),
   loadingMore = ref(false),
   end = ref(false)
 const selectedTrendKey = ref(''),
-  trendSeries = ref<Sample[]>([])
+  trendSeries = ref<Sample[]>([]),
+  trendError = ref(false),
+  trendLoading = ref(false)
+const timestamp = useTimestamp({ interval: 1000 })
+// 检测轮次对齐网关的 30 秒采样时间，倒计时单独更新。
+const currentBucket = computed(() => Math.floor(timestamp.value / 30000) * 30)
+const plans = computed(() => new Map(state.value?.Config.Plans?.map((p) => [planKey(p), p])))
 const archives = ref<Report[]>([])
 const fullState = computed(() => {
   const v = state.value
@@ -136,19 +145,22 @@ async function refresh() {
     busy.value = false
   }
 }
+let trendRequest = 0
 async function loadTrend() {
-  const key = selectedTrendKey.value
-  if (!key) {
-    trendSeries.value = []
-    return
-  }
+  const request = ++trendRequest
   const row = trendRow.value
+  trendLoading.value = !!row
   if (!row) return
   try {
     const samples = await quality.series(row)
-    if (selectedTrendKey.value === key) trendSeries.value = samples
+    if (request === trendRequest) {
+      trendSeries.value = samples
+      trendError.value = false
+    }
   } catch {
-    if (selectedTrendKey.value === key) trendSeries.value = []
+    if (request === trendRequest) trendError.value = true
+  } finally {
+    if (request === trendRequest) trendLoading.value = false
   }
 }
 
@@ -177,6 +189,10 @@ const filter = (p: Point & { Name: string }) =>
 const rows = computed(() =>
   (state.value?.Rows || [])
     .filter((r) => !r.Inactive && filter(r))
+    .map((r) => ({
+      ...r,
+      status: detection(r, plans.value.get(planKey(r)), state.value!.Synced, currentBucket.value),
+    }))
     .sort(
       (a, b) =>
         Number(a.Excluded) - Number(b.Excluded) || Number(b.Known) - Number(a.Known) || b.Score - a.Score,
@@ -188,7 +204,10 @@ watch(rows, (list) => {
   if (!trendRow.value) selectedTrendKey.value = list.length ? trendKey(list[0]) : ''
 })
 watch([selectedTrendKey, tab, () => state.value?.Synced], ([key, page], [previous]) => {
-  if (key !== previous) trendSeries.value = []
+  if (key !== previous) {
+    trendSeries.value = []
+    trendError.value = false
+  }
   if (page === 0) void loadTrend()
 })
 const trendTitle = computed(() =>
@@ -214,6 +233,8 @@ const history = computed(() => state.value?.Results.filter(filter) || [])
 const models = computed(() => [
   ...new Set([...(state.value?.Config.Plans || []), ...(state.value?.Results || [])].map((v) => v.Model)),
 ])
+const waitingCount = computed(() => rows.value.filter((r) => r.status.phase === 'waiting').length)
+const instantCount = computed(() => Object.values(state.value?.Running || {}).filter(Boolean).length)
 const summary = computed(() => {
   const list = rows.value
   const scored = list.filter((v) => v.Known)
@@ -228,7 +249,9 @@ const summary = computed(() => {
     [
       '正在检测',
       'radar',
-      list.filter((r) => r.Running).length + Object.keys(state.value?.Running || {}).length,
+      new Set(
+        list.filter((r) => r.status.phase === 'collecting' || r.status.probing).map((r) => r.Account),
+      ).size,
     ],
   ] as const
 })
@@ -374,6 +397,8 @@ function clearFilters() {
               <div class="min-w-0">
                 <div class="stat-label">{{ label }}</div>
                 <div class="stat-value">{{ n }}</div>
+                <small v-if="icon === 'radar' && waitingCount">{{ waitingCount }} 项等待下一轮</small>
+                <small v-if="icon === 'radar' && instantCount">另有 {{ instantCount }} 项即时检测</small>
               </div>
             </article>
           </div>
@@ -388,12 +413,21 @@ function clearFilters() {
                 </select>
               </label>
             </div>
-            <RealtimeKline
-              v-if="selectedTrendKey"
-              :samples="trendSeries"
-              :synced="state.Synced"
-              :title="trendTitle"
-            />
+            <template v-if="trendRow">
+              <DetectionProgress :row="trendRow" :status="trendRow.status" />
+              <div v-if="trendError" class="q-between q-note warn" role="alert">
+                {{ trendSeries.length ? '趋势更新失败，保留上次结果。' : '趋势读取失败。' }}
+                <button class="btn btn-secondary btn-sm" :disabled="trendLoading" @click="loadTrend">重试</button>
+              </div>
+              <RealtimeKline
+                v-if="trendSeries.length || (!trendLoading && !trendError)"
+                :samples="trendSeries"
+                :synced="state.Synced"
+                :title="trendTitle"
+                :passive-only="trendRow.PassiveOnly"
+              />
+              <small v-else-if="trendLoading">正在读取趋势…</small>
+            </template>
             <div v-else class="q-empty">暂无账号可查看检测趋势</div>
           </section>
           <section class="card q-stack p-4 sm:p-6">
@@ -424,12 +458,12 @@ function clearFilters() {
                 <thead>
                   <tr>
                     <th>账号 / 模型</th>
+                    <th>检测状态</th>
                     <th>综合分 / 糖果</th>
                     <th>主动 / 真实</th>
                     <th>本组首字 / 续轮缓存</th>
                     <th>本组成功率与归因</th>
                     <th>调度状态</th>
-                    <th>下次检测</th>
                     <th>操作</th>
                   </tr>
                 </thead>
@@ -440,9 +474,23 @@ function clearFilters() {
                       <small>{{ name(r.Group) }} · {{ r.Model }} · {{ r.Protocol }}</small>
                     </td>
                     <td>
+                      <b :class="{ good: r.status.phase === 'collecting', bad: r.status.phase === 'late' }">
+                        {{ r.status.label }}
+                      </b>
+                      <small v-if="r.status.phase === 'collecting'">{{ timeOfDay(r.status.end) }} 结束</small>
+                      <small v-else-if="r.status.phase === 'waiting'">
+                        {{ r.status.start - currentBucket >= 86400 ? date(r.status.start) : timeOfDay(r.status.start) }} 开始
+                      </small>
+                      <small v-if="r.status.probing" class="good">主动对话中</small>
+                      <small v-else-if="!r.PassiveOnly && r.Notice" class="bad">主动检测 · {{ r.Notice }}</small>
+                      <small v-else-if="!r.PassiveOnly && r.Next > currentBucket">下次主动检测 {{ date(r.Next) }}</small>
+                      <small v-if="!r.PassiveOnly && r.Hits">间隔 {{ r.Interval }} 分钟 · 连续高分 {{ r.Hits }} 次</small>
+                    </td>
+                    <td>
+                      <small v-if="r.status.previous">上轮结果</small>
                       <strong :class="r.Excluded ? 'bad' : 'good'">{{ score(r) }}</strong
                       ><small>{{
-                        r.PassiveOnly ? '仅真实流量' : r.Last ? verdict[r.Last.Candy] : '未检测'
+                        r.PassiveOnly ? '仅真实流量' : r.Last ? verdict[r.Last.Candy] : '等待主动检测'
                       }}</small
                       ><small class="bad">{{
                         r.Last?.Error || (r.Last?.Data?.fingerprint === 0 ? '指纹异常' : '')
@@ -463,15 +511,9 @@ function clearFilters() {
                     <td><Attribution :live="r.Real" /></td>
                     <td>
                       <b :class="{ bad: r.Routed && r.Reference?.Excluded }">
-                        {{ r.Routed ? (r.Reference?.Excluded ? '已排除' : r.Reference?.Known ? '调度分 ' + r.Reference.Score.toFixed(1) : '等待首轮') : '仅观察' }}
+                        {{ r.Routed ? (r.Reference?.Excluded ? '已排除' : r.Reference?.Known ? '调度分 ' + r.Reference.Score.toFixed(1) : r.Reference ? '上轮未评分' : '等待首轮') : '仅观察' }}
                       </b>
                       <small>{{ r.Reference?.Reason ? metrics[r.Reference.Reason] || r.Reference.Reason : r.Last?.Scheme }}</small>
-                    </td>
-                    <td>
-                      {{ r.PassiveOnly ? '主动检测已关闭' : r.Running ? '检测中' : date(r.Next) }}
-                      <small v-if="!r.PassiveOnly">{{
-                        r.Notice || r.Interval + ' 分钟 · 连续高分 ' + r.Hits + ' 次'
-                      }}</small>
                     </td>
                     <td>
                       <button class="btn btn-secondary btn-sm mr-2" @click="openHistory(r)">记录</button>
