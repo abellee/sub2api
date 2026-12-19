@@ -83,6 +83,25 @@ describe('质量日报和建议', () => {
       expect(w.text()).toContain(result)
     }
   })
+  it('仅真实流量的日报按本组真实分排名', async () => {
+    const item = { ...base, Scored: 0, Runs: 0, RealGrade: { Known: true, Score: 86.7 } }
+    const data = { ...state, Reports: [{ ...d, Total: item, Entries: [item] }] } as State
+    const w = mount(Daily, {
+      props: {
+        state: data,
+        name,
+        config: { Webhook: '', Groups: [] } as State['Config']['Digest'],
+        groups: [],
+      },
+    })
+    expect(w.text()).toContain('86.7')
+    await w
+      .findAll('button')
+      .find((b) => b.text() === '分组排名')!
+      .trigger('click')
+    expect(w.text()).toContain('按真实均分排名')
+    expect(w.text()).toContain('86.7')
+  })
   it('建议可查看、采纳和追踪，显示正确基准日', async () => {
     const w = mount(AdviceList, { props: { state, name, day: '' } })
     expect(w.text()).toContain(a.Text)

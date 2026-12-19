@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { quality, date, type State, type Advice, type Point } from '@/api/admin/quality'
+import { quality, date, same, type State, type Advice, type Point } from '@/api/admin/quality'
 import { effect, suggestions, fmt, standard, first, cache, success } from './analysis'
 import { useAppStore } from '@/stores/app'
 const props = defineProps<{ state: State; name: (id: number) => string; day: string }>()
@@ -26,6 +26,7 @@ const expected: Record<string, string> = {
   fingerprint: '减少模型不一致',
   inflation: '核对额外费用',
   fail: '减少上游失败',
+  provider: '减少上游中断和限流',
   idle: '提高优质账号利用率',
   traffic: '减少低分账号承载量',
   gap: '减少真实请求失败',
@@ -117,7 +118,14 @@ async function mark(a: Advice, status: string) {
       >
       <div class="q-line">
         <button class="btn btn-secondary" @click="emit('history', a)">查看记录</button
-        ><button class="btn btn-secondary" v-if="!state.Local" @click="emit('retest', a)">立即复测</button
+        ><button
+          class="btn btn-secondary"
+          v-if="
+            !state.Local && state.Rows.some((r) => same(r, a) && !r.Inactive && !r.PassiveOnly && !r.Running)
+          "
+          @click="emit('retest', a)"
+        >
+          立即复测</button
         ><button class="btn btn-secondary" @click="emit('strategy', a)">调整调度策略</button>
         <template v-if="a.Status === 'pending'"
           ><button class="btn btn-primary" :disabled="!!busy" @click="mark(a, 'accepted')">标记采纳</button

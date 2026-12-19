@@ -48,7 +48,9 @@ func TestQualityRules(t *testing.T) {
 	require.Equal(t, 66.7, s.Grade(p, data).Score)
 	p.Candy = "exclude"
 	s.Disabled = []string{"candy"}
-	g, _, _, _ = Combine(p, s, &Result{Data: data}, Live{N: 1000, First: 100})
+	rowWithCandy := Row{Last: &Result{Data: data}, Evidence: Evidence{Effective: 100, Metrics: map[string]float64{"first": 100}}}
+	mixGrades(&rowWithCandy, p, s, rowWithCandy.Last)
+	g = rowWithCandy.Grade
 	require.True(t, g.Excluded)
 	require.Equal(t, "candy", g.Reason)
 	p.Max = 100
@@ -60,7 +62,9 @@ func TestQualityRules(t *testing.T) {
 	n, h := Advance(p, row, Result{Error: "中断"})
 	require.Equal(t, p.Min, n)
 	require.Zero(t, h)
-	g, _, _, _ = Combine(p, s, nil, Live{Failures: 1, Client: 50})
+	single := Row{Evidence: Evidence{Effective: 1, Metrics: map[string]float64{"success": 0}}}
+	mixGrades(&single, p, s, nil)
+	g = single.Grade
 	require.False(t, g.Known)
 }
 

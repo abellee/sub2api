@@ -12,6 +12,9 @@ func Cause(owner, phase, kind string, code int, business, canceled bool) string 
 	if owner == "platform" || business || phase == "routing" || phase == "internal" {
 		return "platform"
 	}
+	if owner == "provider" && interrupted(kind) {
+		return "provider"
+	}
 	if owner == "provider" && (kind == "server_error" || kind == "rate_limit_exceeded") {
 		return "provider"
 	}
@@ -30,5 +33,26 @@ func (v *Live) Count(cause string) {
 		v.Platform++
 	default:
 		v.Unknown++
+	}
+}
+
+func interrupted(kind string) bool {
+	switch kind {
+	case "stream_read_error", "stream_timeout", "stream_incomplete", "upstream_http2_stream_error", "upstream_stream_read_error", "upstream_stream_truncated":
+		return true
+	}
+	return false
+}
+func (v *Live) CountAttempt(owner, phase, kind string, code int, business, canceled bool) {
+	cause := Cause(owner, phase, kind, code, business, canceled)
+	v.Count(cause)
+	if cause != "provider" {
+		return
+	}
+	if code == 429 || kind == "rate_limit_exceeded" {
+		v.Limited++
+	}
+	if interrupted(kind) {
+		v.Interrupted++
 	}
 }

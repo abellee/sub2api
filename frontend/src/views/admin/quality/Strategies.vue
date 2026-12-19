@@ -1,6 +1,14 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { copy, metrics, normalized, type Config, type State, type Plan } from '@/api/admin/quality'
+import {
+  copy,
+  defaultMix,
+  metrics,
+  normalized,
+  type Config,
+  type State,
+  type Plan,
+} from '@/api/admin/quality'
 import accountsAPI from '@/api/admin/accounts'
 import { useAppStore } from '@/stores/app'
 const props = defineProps<{
@@ -19,6 +27,8 @@ const app = useAppStore(),
 const config = computed(() => props.config),
   current = computed(() => config.value.Plans[index.value]),
   scheme = computed(() => config.value.Schemes[editing.value] || config.value.Schemes[0])
+const mixFields = { Real: '真实体验', Active: '主动检测', Load: '实时负载' }
+const mixTotal = computed(() => Object.values(current.value?.Mix ?? {}).reduce((n, v) => n + Number(v), 0))
 const sum = computed(() =>
   Object.keys(metrics).reduce(
     (a, k) => a + (scheme.value.Disabled.includes(k) ? 0 : Number(scheme.value.Weights[k])),
@@ -29,6 +39,7 @@ function add() {
   for (const id of selected.value) {
     const p: Plan = copy(current.value || props.state.Plan)
     p.Group = id
+    p.Mix ??= defaultMix()
     p.Accounts = []
     p.Enabled = false
     p.Route = false
@@ -54,12 +65,22 @@ function duplicate() {
   editing.value = config.value.Schemes.length - 1
   newName.value = ''
 }
-async function load(id: number) {
+const active = computed({
+  get: () => !current.value?.PassiveOnly,
+  set: (value: boolean) => {
+    current.value.PassiveOnly = !value
+  },
+})
+async function load(id: number, passive: boolean) {
   try {
     const rows = []
     for (let i = 1; ; i++) {
-      const page = await accountsAPI.list(i, 100, { group: String(id), lite: 'true', type: 'apikey' })
-      rows.push(...page.items.filter((v) => !v.proxy_id).map(({ id, name }) => ({ id, name })))
+      const page = await accountsAPI.list(i, 100, {
+        group: String(id),
+        lite: 'true',
+        type: passive ? undefined : 'apikey',
+      })
+      rows.push(...page.items.filter((v) => passive || !v.proxy_id).map(({ id, name }) => ({ id, name })))
       if (page.pages <= i || !page.items.length) break
     }
     accounts.value[id] = rows
@@ -83,7 +104,8 @@ function removePlan() {
         </button>
       </div>
       <p>
-        可为同组配置多个模型或接口。新增计划沿用当前参数，默认关闭。仅检测可调度、直连的 OpenAI 兼容 API Key。
+        可为同组配置多个模型或接口。新增计划沿用当前参数，默认关闭。主动检测仅支持可调度、直连的 OpenAI 兼容
+        API Key。
       </p>
       <details>
         <summary>选择分组 · {{ selected.length }} 个已选</summary>
@@ -112,12 +134,17 @@ function removePlan() {
               v-model="current.Enabled"
               @change="!current.Enabled && (current.Route = false)"
             />
-            启用定时检测</label
+            启用质量评估</label
           >
+          <label><input class="q-check" type="checkbox" v-model="active" />主动检测</label>
+        </div>
+        <div v-if="!active" class="q-note">
+          仅真实流量 · 真实分占 100%。不发起定时检测或手动复测，不使用历史主动分、糖果结果或负载分。
+          同模型折算样本不足 5 次时显示待评分。重新开启可沿用原检测设置。
         </div>
         <details
-          :key="current.Group"
-          @toggle="($event.target as HTMLDetailsElement).open && load(current.Group)"
+          :key="current.Group + '/' + active"
+          @toggle="($event.target as HTMLDetailsElement).open && load(current.Group, !active)"
         >
           <summary>
             账号范围 ·
@@ -133,53 +160,87 @@ function removePlan() {
             </label>
           </div>
         </details>
-        <h3>检测项目与轮次</h3>
+        <template v-if="active && current.Mix">
+          <div class="q-between">
+            <h3>综合评分占比</h3>
+            <div class="q-line">
+              <strong :class="mixTotal === 100 && current.Mix.Load < 100 ? 'good' : 'bad'"
+                >合计 {{ mixTotal }}%</strong
+              >
+              <button class="btn btn-secondary btn-sm" @click="current.Mix = defaultMix()">
+                恢复 60 / 30 / 10
+              </button>
+            </div>
+          </div>
+          <div class="q-grid">
+            <label v-for="(label, key) in mixFields" :key="key">
+              {{ label }} · %
+              <input
+                class="input"
+                type="number"
+                min="0"
+                :max="key === 'Load' ? 99 : 100"
+                v-model.number="current.Mix[key]"
+              />
+            </label>
+          </div>
+          <p>
+            三项合计
+            100%，负载不能单独评分。真实样本不足时降低其占比，缺失的指标不计分。评分方案控制各项内的指标权重。
+          </p>
+        </template>
+        <h3>{{ active ? '检测项目与轮次' : '真实请求的比较条件' }}</h3>
         <PlanFields :model-value="current" :schemes="config.Schemes" />
-        <div class="q-between">
-          <h3>检测间隔</h3>
-          <label
-            ><input class="q-check" type="checkbox" v-model="current.Adaptive" />连续高分自动延长间隔</label
-          >
-        </div>
-        <div class="q-grid">
-          <label
-            >基础间隔 · 分钟<input class="input" type="number" min="1" v-model.number="current.Min"
-          /></label>
-          <label
-            >间隔上限 · 分钟<input class="input" type="number" min="1" v-model.number="current.Max"
-          /></label>
-          <label
-            >高分线<input class="input" type="number" min="0" max="100" v-model.number="current.High"
-          /></label>
-          <label
-            >连续高分次数<input class="input" type="number" min="1" v-model.number="current.Streak"
-          /></label>
-          <label
-            >延长倍数<input class="input" type="number" min="2" max="10" v-model.number="current.Factor"
-          /></label>
-          <label
-            >降智后复检 · 分钟<input class="input" type="number" min="1" v-model.number="current.Recovery"
-          /></label>
-        </div>
-        <p>间隔达到上限后保持不变。未达合格线或检测失败时重回基础间隔，排除后按复检间隔执行。</p>
-        <h3>检测预算</h3>
-        <div class="q-grid">
-          <label>
-            每日调用上限
-            <input class="input" type="number" min="1" v-model.number="current.DailyLimit" />
-          </label>
-          <label>
-            每日预算 · $，0 不限
-            <input class="input" type="number" step="0.1" min="0" v-model.number="current.Budget" />
-          </label>
-        </div>
-        <p>费用和次数按计划分别限制。预留本次全部轮次的估算费用，余额不足时暂停派发。</p>
+        <template v-if="active">
+          <div class="q-between">
+            <h3>检测间隔</h3>
+            <label
+              ><input class="q-check" type="checkbox" v-model="current.Adaptive" />连续高分自动延长间隔</label
+            >
+          </div>
+          <div class="q-grid">
+            <label
+              >基础间隔 · 分钟<input class="input" type="number" min="1" v-model.number="current.Min"
+            /></label>
+            <label
+              >间隔上限 · 分钟<input class="input" type="number" min="1" v-model.number="current.Max"
+            /></label>
+            <label
+              >高分线<input class="input" type="number" min="0" max="100" v-model.number="current.High"
+            /></label>
+            <label
+              >连续高分次数<input class="input" type="number" min="1" v-model.number="current.Streak"
+            /></label>
+            <label
+              >延长倍数<input class="input" type="number" min="2" max="10" v-model.number="current.Factor"
+            /></label>
+            <label
+              >降智后复检 · 分钟<input class="input" type="number" min="1" v-model.number="current.Recovery"
+            /></label>
+          </div>
+          <p>
+            启用自适应后，真实流量充足且表现优秀可提前延长间隔。近期样本不足或出现异常时恢复基础间隔。并发达到
+            90% 或有排队时推迟 1 分钟再检查，排除后按复检间隔执行。
+          </p>
+          <h3>检测预算</h3>
+          <div class="q-grid">
+            <label>
+              每日调用上限
+              <input class="input" type="number" min="1" v-model.number="current.DailyLimit" />
+            </label>
+            <label>
+              每日预算 · $，0 不限
+              <input class="input" type="number" step="0.1" min="0" v-model.number="current.Budget" />
+            </label>
+          </div>
+          <p>费用和次数按计划分别限制。预留本次全部轮次的估算费用，余额不足时暂停派发。</p>
+        </template>
       </template>
     </section>
     <section class="card q-stack p-4 sm:p-6" v-if="section === 'schedule'">
       <div class="q-between"><h2>调度策略</h2></div>
       <p>
-        未开启调度的计划只观察。开启后按质量加权，优先保留已有会话。糖果策略选择排除时，明确答错的账号直接跳过。
+        未开启调度的计划只观察。开启后按质量加权，优先保留已有会话。开启主动检测且糖果策略选择排除时，明确答错的账号直接跳过。
       </p>
       <label v-if="current" class="max-w-xl">
         选择分组计划
@@ -227,18 +288,29 @@ function removePlan() {
       <div v-else class="q-empty">
         <button class="btn btn-secondary" @click="emit('detect')">前往检测策略添加分组计划</button>
       </div>
-      <h3>真实表现占比</h3>
-      <p>主动分和真实分都有时，按成功和上游失败的总数计算。客户端、平台和未知原因不计入样本。</p>
+      <h3>真实流量如何参与评分</h3>
+      <p>
+        在检测策略中按计划设置综合评分占比。按同一账号的流式请求统计，客户端取消、平台限制和原因不明均不扣分。仅开启参与调度后，综合分才会影响选路。
+      </p>
       <div class="q-stats">
         <article
           class="card min-w-0 p-4"
-          v-for="(v, k) in { '少于 5 次': '0%', '5–19 次': '20%', '20–99 次': '50%', '100 次以上': '80%' }"
+          v-for="(v, k) in {
+            同组同模型同接口: '100%',
+            同模型同接口跨组: '90%',
+            同模型跨接口: '75%',
+            其他模型仅参考稳定性: '30%',
+          }"
           :key="k"
         >
           <small>{{ k }}</small
           ><strong>{{ v }}</strong>
         </article>
       </div>
+      <p>
+        最近 5 分钟识别异常，30 分钟样本不足时依次补充 6 小时和 24 小时历史。较早的样本分段按 35% 和 10%
+        折算，每次请求只计一次。其他模型不能单独触发排除。
+      </p>
     </section>
     <section class="card q-stack p-4 sm:p-6" v-if="section === 'score'">
       <div class="q-between">

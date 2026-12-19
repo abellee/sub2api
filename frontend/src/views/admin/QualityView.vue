@@ -23,6 +23,8 @@ import Candidate from './quality/Candidate.vue'
 import Records from './quality/Records.vue'
 import AdviceList from './quality/AdviceList.vue'
 import Rankings from './quality/Rankings.vue'
+import TrafficComparison from './quality/TrafficComparison.vue'
+import { confidence } from './quality/analysis'
 import { verdict, type Report } from '@/api/admin/quality'
 import Daily from './quality/Daily.vue'
 import Attribution from './quality/Attribution.vue'
@@ -154,7 +156,7 @@ const filter = (p: Point & { Name: string }) =>
     : p.Name.toLowerCase().includes(search.value.trim().toLowerCase()))
 const rows = computed(() =>
   (state.value?.Rows || [])
-    .filter(filter)
+    .filter((r) => !r.Inactive && filter(r))
     .sort(
       (a, b) =>
         Number(a.Excluded) - Number(b.Excluded) || Number(b.Known) - Number(a.Known) || b.Score - a.Score,
@@ -165,7 +167,12 @@ const displayed = computed(() =>
     overview.value === '降智账号'
       ? r.Last?.Candy === 'wrong'
       : overview.value === '异常账号'
-        ? r.Excluded || r.Last?.Error || r.Notice || r.Last?.Data?.fingerprint === 0 || r.Real.Failures > 0
+        ? r.Excluded ||
+          r.Last?.Error ||
+          r.Notice ||
+          r.Last?.Data?.fingerprint === 0 ||
+          r.Real.Failures > 0 ||
+          r.Evidence?.Alert
         : true,
   ),
 )
@@ -204,7 +211,13 @@ async function change(save: boolean) {
         p.Enabled &&
         p.Route &&
         !trial.some(
-          (r) => r.Group === p.Group && r.Model === p.Model && r.Protocol === p.Protocol && !r.Excluded,
+          (r) =>
+            r.Group === p.Group &&
+            r.Model === p.Model &&
+            r.Protocol === p.Protocol &&
+            !r.Inactive &&
+            r.Known &&
+            !r.Excluded,
         ),
     )
     if (
@@ -214,7 +227,7 @@ async function change(save: boolean) {
           : '') +
           (state.value?.Local
             ? '保存到本地预览？'
-            : '启用检测会产生上游费用，启用调度会影响选路。保存配置？'),
+            : '主动检测会产生上游费用。关闭主动检测后，正在执行的任务将在网关同步时停止。启用调度会影响选路。保存配置？'),
       )
     )
       return
@@ -336,7 +349,7 @@ function clearFilters() {
                 <button
                   class="tab"
                   :class="{ 'tab-active': overview === v }"
-                  v-for="v in ['账号排名', '分组排名', '降智账号', '异常账号']"
+                  v-for="v in ['账号排名', '排名对比', '分组排名', '降智账号', '异常账号']"
                   :key="v"
                   @click="overview = v"
                   :aria-pressed="overview === v"
@@ -349,10 +362,11 @@ function clearFilters() {
               </button>
             </div>
             <p>
-              成功率只计算成功和明确的上游失败。客户端取消、无效参数、平台限制和原因不明均单列。真实流量按最近
-              30 分钟已结算的数据统计。
+              成功率只计算成功和明确的上游失败。客户端取消、无效参数、平台限制和原因不明均单列。本组指标取最近
+              30 分钟，真实评分的跨组样本、时间窗口和实际权重可在「排名对比」查看。
             </p>
-            <Rankings v-if="overview === '分组排名'" :rows="rows" :name="name" />
+            <TrafficComparison v-if="overview === '排名对比'" :rows="rows" :name="name" />
+            <Rankings v-else-if="overview === '分组排名'" :rows="rows" :name="name" />
             <div v-else-if="displayed.length" class="table-container">
               <table class="table whitespace-nowrap">
                 <thead>
@@ -360,8 +374,8 @@ function clearFilters() {
                     <th>账号 / 模型</th>
                     <th>综合分 / 糖果</th>
                     <th>主动 / 真实</th>
-                    <th>真实首字 / 读缓存</th>
-                    <th>成功率与归因</th>
+                    <th>本组首字 / 续轮缓存</th>
+                    <th>本组成功率与归因</th>
                     <th>调度状态</th>
                     <th>下次检测</th>
                     <th>操作</th>
@@ -375,7 +389,9 @@ function clearFilters() {
                     </td>
                     <td>
                       <strong :class="r.Excluded ? 'bad' : 'good'">{{ score(r) }}</strong
-                      ><small>{{ r.Last ? verdict[r.Last.Candy] : '未检测' }}</small
+                      ><small>{{
+                        r.PassiveOnly ? '仅真实流量' : r.Last ? verdict[r.Last.Candy] : '未检测'
+                      }}</small
                       ><small class="bad">{{
                         r.Last?.Error || (r.Last?.Data?.fingerprint === 0 ? '指纹异常' : '')
                       }}</small>
@@ -383,6 +399,10 @@ function clearFilters() {
                     <td>
                       {{ r.ActiveKnown ? r.Active.toFixed(1) : '—' }} /
                       {{ r.RealKnown ? r.RealScore.toFixed(1) : '—' }}
+                      <small v-if="r.Evidence">可信度 · {{ confidence(r) }}</small>
+                      <small v-if="r.Load"
+                        >并发 {{ r.Load.Current }}/{{ r.Load.Capacity }} · 排队 {{ r.Load.Waiting }}</small
+                      >
                     </td>
                     <td>
                       {{ r.Real.N ? (r.Real.First / 1000).toFixed(2) + 's' : '—' }} /
@@ -396,13 +416,16 @@ function clearFilters() {
                       <small>{{ metrics[r.Reason] || r.Reason || r.Last?.Scheme }}</small>
                     </td>
                     <td>
-                      {{ r.Running ? '检测中' : date(r.Next) }}
-                      <small>{{ r.Notice || r.Interval + ' 分钟 · 连续高分 ' + r.Hits + ' 次' }}</small>
+                      {{ r.PassiveOnly ? '主动检测已关闭' : r.Running ? '检测中' : date(r.Next) }}
+                      <small v-if="!r.PassiveOnly">{{
+                        r.Notice || r.Interval + ' 分钟 · 连续高分 ' + r.Hits + ' 次'
+                      }}</small>
                     </td>
                     <td>
                       <button class="btn btn-secondary btn-sm mr-2" @click="openHistory(r)">记录</button>
                       <button
                         class="btn btn-secondary btn-sm"
+                        v-if="!r.PassiveOnly"
                         :disabled="r.Running || state.Local"
                         @click="retest(r)"
                       >

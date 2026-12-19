@@ -1,7 +1,19 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import { same, type State, type Config, type Point, type Summary } from '@/api/admin/quality'
-import { fmt, first, cache, success, standard, entry, delta, daysTo, anomalies, percent } from './analysis'
+import {
+  fmt,
+  first,
+  cache,
+  success,
+  realGrade,
+  standard,
+  entry,
+  delta,
+  daysTo,
+  anomalies,
+  percent,
+} from './analysis'
 import Attribution from './Attribution.vue'
 import Rankings from './Rankings.vue'
 import Trend from './Trend.vue'
@@ -29,7 +41,8 @@ const series = computed(() =>
   }),
 )
 const lines: [string, string, (s: Summary) => number | undefined][] = [
-  ['统一评分', '', standard],
+  ['主动统一评分', '', standard],
+  ['真实评分', '', realGrade],
   ['真实首字', 's', (s) => first(s.Real)],
   ['缓存读取', '%', (s) => cache(s.Real)],
   ['成功率', '%', (s) => success(s.Real)],
@@ -204,9 +217,10 @@ function open(d: string) {
           <article
             class="card min-w-0 p-4"
             v-for="(v, k) in {
-              检测账号: new Set(report.Entries.filter((e) => e.Runs).map((e) => e.Account)).size,
+              评估账号: new Set(report.Entries.map((e) => e.Account)).size,
+              真实均分: fmt(realGrade(total)),
               主动均分: fmt(total.Scored ? total.Score : undefined),
-              糖果答错: total.Wrong + ' 次',
+
               上游失败: total.Real.Failures + ' 次',
             }"
             :key="k"
@@ -216,6 +230,10 @@ function open(d: string) {
           </article>
         </div>
         <Attribution :live="total.Real" />
+        <p>
+          真实分只统计当日本组同模型、同接口的请求，满 5 个有效样本后按综合均衡方案评分。主动检测糖果答错
+          {{ total.Wrong }} 次。
+        </p>
         <div class="q-between">
           <h3>趋势与前日对比</h3>
           <select class="input pr-9" v-model.number="range" aria-label="趋势范围">
@@ -302,7 +320,8 @@ function open(d: string) {
                 <th>请求归因</th></template
               >
               <template v-else
-                ><th>统一分 / 较前日</th>
+                ><th>主动统一分 / 较前日</th>
+                <th>真实分 / 较前日</th>
                 <th>{{ page === '调度效果' ? '成功占比 / 重试 / 慢请求' : '变化' }}</th>
                 <th>真实首字 / 缓存</th>
                 <th>真实成功率</th></template
@@ -329,6 +348,7 @@ function open(d: string) {
               ></template>
               <template v-else
                 ><td>{{ fmt(standard(e)) }} / {{ delta(standard(e), standard(old)) }}</td>
+                <td>{{ fmt(realGrade(e)) }} / {{ delta(realGrade(e), realGrade(old)) }}</td>
                 <td v-if="page === '调度效果'">
                   {{ fmt(percent(e.Real.N, total.Real.N), '%') }} / {{ e.Real.Retries }} / {{ e.Real.Slow }}
                 </td>

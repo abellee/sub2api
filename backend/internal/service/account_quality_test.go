@@ -57,3 +57,17 @@ func TestQualityAttempts(t *testing.T) {
 	require.Zero(t, stats[3].Failures)
 	require.Equal(t, 1, stats[3].Retries)
 }
+
+func TestQualityPassiveCancelsRunningProbes(t *testing.T) {
+	p := q.Point{Group: 94, Model: "test", Account: 148, Protocol: "responses"}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	b := QualityBridge{probes: map[q.Point]qualityWorker{p: {ctx, cancel}}}
+	c := q.Config{Plans: []q.Plan{{Model: p.Model, Group: p.Group, Protocol: p.Protocol, Enabled: true}}}
+	b.stopDisabled(c)
+	require.NoError(t, ctx.Err())
+	c.Plans[0].PassiveOnly = true
+	b.stopDisabled(c)
+	require.ErrorIs(t, ctx.Err(), context.Canceled)
+	require.Empty(t, b.probes)
+}

@@ -22,6 +22,7 @@ type Advice struct {
 	Changed       int64
 }
 type Summary struct {
+	RealGrade Grade
 	Point
 	Runs, Calls, Input, Read, Output, Unknown, Wrong int
 	CandyCalls, Errors                               int
@@ -41,6 +42,11 @@ type Report struct {
 
 func (a *Summary) add(v Live) {
 	t := &a.Real
+	t.Speed += v.Speed * float64(v.SpeedN)
+	t.SpeedN += v.SpeedN
+	t.Followups += v.Followups
+	t.Limited += v.Limited
+	t.Interrupted += v.Interrupted
 	t.N += v.N
 	t.Failures += v.Failures
 	t.Client += v.Client
@@ -54,6 +60,9 @@ func (a *Summary) add(v Live) {
 	t.Tail += v.Tail * float64(v.N)
 }
 func (a *Summary) finish() {
+	if a.Real.SpeedN > 0 {
+		a.Real.Speed /= float64(a.Real.SpeedN)
+	}
 	if a.Real.N > 0 {
 		a.Real.First /= float64(a.Real.N)
 		a.Real.Tail /= float64(a.Real.N)
@@ -95,6 +104,9 @@ func (s *Server) report(start time.Time) (Report, error) {
 	// Snapshot the budget at report creation, independent of later plan edits.
 	for _, plan := range s.cfg.Plans {
 		if !plan.Enabled || len(d.Groups) > 0 && !slices.Contains(d.Groups, plan.Group) {
+			continue
+		}
+		if plan.PassiveOnly {
 			continue
 		}
 		if plan.Budget == 0 {
@@ -143,23 +155,41 @@ func (s *Server) report(start time.Time) (Report, error) {
 			}
 		}
 	}
+	daily := map[Point]*evidenceBand{}
 	for _, v := range stats {
 		if v.Account == 0 && (len(d.Groups) == 0 || slices.Contains(d.Groups, v.Group)) {
 			r.Total.add(v)
 		} else if a := get(v.Point); a != nil {
 			a.add(v)
+			if daily[v.Point] == nil {
+				daily[v.Point] = &evidenceBand{}
+			}
+			daily[v.Point].add(v, 1)
 			r.Total.add(v)
 		}
 	}
 	r.Total.finish()
+	var realMean weighted
 	for _, a := range entries {
 		a.finish()
+		// Daily scores compare the group's own requests with a common rubric across plans.
+		if b := daily[a.Point]; b != nil && b.same >= 5 {
+			var h history
+			h.bands[1] = *b
+			a.RealGrade = std.Grade(Plan{}, h.summarize(end).Metrics)
+			if a.RealGrade.Known {
+				realMean.add(a.RealGrade.Score, 1)
+			}
+		}
 		r.Entries = append(r.Entries, *a)
 		old := past[a.Point]
 		v := a.Real
 		m := v.Data()
 		suggest := func(action, text string) {
 			g := Grade{Score: a.Score, Known: a.Scored > 0}
+			if !g.Known {
+				g = a.RealGrade
+			}
 			r.Advice = append(r.Advice, Advice{ID: day + "/" + a.IDKey() + "/" + action, Day: day, Point: a.Point, Text: text, Action: action, Status: "pending", Before: &g})
 		}
 		if a.Wrong > 0 {
@@ -181,6 +211,9 @@ func (s *Server) report(start time.Time) (Report, error) {
 				}
 			}
 		}
+		if v.Interrupted > 0 || v.Limited > 0 {
+			suggest("provider", fmt.Sprintf("上游中断 %d 次，限流 %d 次。检查并发和可用额度。", v.Interrupted, v.Limited))
+		}
 		if v.N+v.Failures >= d.Minimum {
 			if a.Scored >= 3 && a.Score >= 90 && m["success"] < d.LowSuccess {
 				suggest("gap", fmt.Sprintf("主动均分 %.1f，真实成功率 %.1f%%，检查请求差异并降低新会话分流。", a.Score, m["success"]))
@@ -196,7 +229,7 @@ func (s *Server) report(start time.Time) (Report, error) {
 			}
 		}
 		if a.Scored >= 3 && a.Score >= 90 && v.N < d.Minimum {
-			suggest("idle", "检测连续表现优秀但请求较少，检查分流并考虑延长间隔。")
+			suggest("idle", "检测表现优秀但同组请求较少，查看跨组参考样本后再决定是否调整分流。")
 		}
 		if old.Scored > 0 && a.Scored > 0 && old.Standard-a.Standard >= 10 {
 			suggest("decline", fmt.Sprintf("统一评分从 %.1f 降至 %.1f，复核首字和缓存变化。", old.Standard, a.Standard))
@@ -208,6 +241,7 @@ func (s *Server) report(start time.Time) (Report, error) {
 			suggest("traffic", "评分低于 70 且仍在承接请求，复核分流比例。")
 		}
 	}
+	r.Total.RealGrade = Grade{Known: realMean.n > 0, Score: roundScore(realMean.mean())}
 	sort.Slice(r.Entries, func(i, j int) bool { return r.Entries[i].Standard > r.Entries[j].Standard })
 	sort.Slice(r.Advice, func(i, j int) bool { return r.Advice[i].ID < r.Advice[j].ID })
 	return r, nil
@@ -260,6 +294,9 @@ func notify(r *Report, d Digest) {
 			}
 			payload := any(data)
 			msg := fmt.Sprintf("%s 账号质量日报\n检测 %d 次，均分 %.1f，糖果答错 %d 次，建议 %d 条。", r.Day, r.Total.Runs, r.Total.Score, r.Total.Wrong, len(r.Advice))
+			if r.Total.RealGrade.Known {
+				msg += fmt.Sprintf(" 真实均分 %.1f。", r.Total.RealGrade.Score)
+			}
 			if kind == "telegram" {
 				payload = map[string]string{"chat_id": os.Getenv("QUALITY_TELEGRAM_CHAT"), "text": msg}
 			} else if kind == "wecom" {

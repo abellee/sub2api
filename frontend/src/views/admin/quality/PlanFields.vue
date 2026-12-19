@@ -29,7 +29,7 @@ defineProps<{ schemes: Scheme[] }>()
         <option v-for="s in schemes" :key="s.Name">{{ s.Name }}</option>
       </select>
     </label>
-    <label>
+    <label v-if="!plan.PassiveOnly">
       糖果测试 · 首先执行
       <select class="input pr-9" v-model="plan.Candy">
         <option value="off">不检测</option>
@@ -42,29 +42,31 @@ defineProps<{ schemes: Scheme[] }>()
       合格线
       <input class="input" type="number" min="0" max="100" v-model.number="plan.Pass" />
     </label>
-    <label>
+    <label v-if="!plan.PassiveOnly">
       对话轮次
       <input class="input" type="number" min="2" max="6" v-model.number="plan.Rounds" />
     </label>
     <label>
-      前缀长度
+      {{ plan.PassiveOnly ? '对比输入长度' : '前缀长度' }}
       <select class="input pr-9" v-model="plan.Tokens">
         <option v-for="n in [2048, 8192, 16384, 32768, 65536, 131072]" :key="n" :value="n">
           约 {{ n / 1024 }}K tokens
         </option>
       </select>
     </label>
-    <label>
-      轮间等待 · 秒
-      <input class="input" type="number" min="0" max="300" v-model.number="plan.Delay" />
-    </label>
-    <label v-if="plan.Rounds > 2">
-      末轮等待 · 秒
-      <input class="input" type="number" min="0" max="600" v-model.number="plan.Hold" />
-    </label>
-    <label v-for="(name, i) in ['普通输入', '缓存读取', '输出']" :key="i">
-      {{ name }} · $ / 百万 token
-      <input class="input" type="number" step="0.01" min="0" v-model.number="plan.Prices[i]" />
-    </label>
+    <template v-if="!plan.PassiveOnly">
+      <label>
+        轮间等待 · 秒
+        <input class="input" type="number" min="0" max="300" v-model.number="plan.Delay" />
+      </label>
+      <label v-if="plan.Rounds > 2">
+        末轮等待 · 秒
+        <input class="input" type="number" min="0" max="600" v-model.number="plan.Hold" />
+      </label>
+      <label v-for="(name, i) in ['普通输入', '缓存读取', '输出']" :key="i">
+        {{ name }} · $ / 百万 token
+        <input class="input" type="number" step="0.01" min="0" v-model.number="plan.Prices[i]" />
+      </label>
+    </template>
   </div>
 </template>

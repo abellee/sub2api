@@ -25,6 +25,7 @@ type Server struct {
 	Token, Origin string
 	slots         chan struct{}
 	synced        int64
+	observed      int64
 	runs          map[string]bool
 	ctx           context.Context
 }
@@ -56,6 +57,7 @@ func Open(ctx context.Context, path, token, origin string) (*Server, error) {
 		db.Close()
 		return nil, e
 	}
+	s.cfg.fillMix()
 	return s, nil
 }
 func (s *Server) Close() error { return s.db.Close() }
@@ -115,6 +117,7 @@ func (s *Server) save(c Config) error {
 	if err := c.Validate(); err != nil {
 		return err
 	}
+	c.fillMix()
 	c.Revision++
 	now := time.Now().Unix()
 	tx, e := s.db.Begin()
@@ -153,17 +156,28 @@ func (s *Server) save(c Config) error {
 	}
 	if e = tx.Commit(); e == nil {
 		s.cfg = c
+		s.observed = 0
 	}
 	return e
 }
 func refresh(r *Row, p Plan, c Config) {
+	r.PassiveOnly = p.PassiveOnly
+	if p.PassiveOnly {
+		r.Last = nil
+		r.Next = 0
+		r.Hits = 0
+		r.Interval = 0
+		r.Running = false
+		if !r.Inactive {
+			r.Notice = ""
+		}
+	}
 	last := r.Last
 	if last != nil && time.Now().Unix()-last.At > int64(max(p.Max, p.Recovery)*120) && !(last.Candy == "wrong" && p.Candy == "exclude") {
 		last = nil
 	}
-	r.Grade, r.Active, r.RealScore, r.RealKnown = Combine(p, c.Scheme(p.Scheme), last, r.Real)
-	r.ActiveKnown = last != nil && c.Scheme(p.Scheme).Grade(p, last.Data).Known
-	r.Routed = p.Enabled && p.Route
+	mixGrades(r, p, c.Scheme(p.Scheme), last)
+	r.Routed = p.Enabled && p.Route && !r.Inactive
 }
 func (p Plan) reserve(prompt int) (int, float64) {
 	calls := p.Rounds
@@ -188,33 +202,14 @@ func (s *Server) syncBatch(b Batch) (Update, error) {
 	defer tx.Rollback()
 	now := time.Now().Unix()
 	day := Day(now)
-	live := map[string]Live{}
-	for _, v := range b.Live {
-		p, ok := s.cfg.Find(v.Key())
-		if !ok || !p.Enabled || v.Account > 0 && len(p.Accounts) > 0 && !slices.Contains(p.Accounts, v.Account) {
-			continue
-		}
-		if e = put(tx, "live", fmt.Sprintf("%s/%d", v.IDKey(), v.Bucket), v.Bucket, v); e != nil {
+
+	end := now / 300 * 300
+	var histories map[Point]*history
+	if s.observed != end || b.Collected > 0 || len(b.Live)+len(b.References) > 0 {
+		histories, e = s.collect(tx, b, end)
+		if e != nil {
 			return u, e
 		}
-	}
-	// Six closed windows, with one extra window allowed for delayed log writes.
-	start := now/300*300 - 2100
-	windows, e := list[Live](tx, "live", start, start+1800, -1)
-	if e != nil {
-		return u, e
-	}
-	totals := map[string]*Summary{}
-	for _, v := range windows {
-		key := v.IDKey()
-		if totals[key] == nil {
-			totals[key] = &Summary{Real: Live{Point: v.Point, Bucket: v.Bucket}}
-		}
-		totals[key].add(v)
-	}
-	for key, total := range totals {
-		total.finish()
-		live[key] = total.Real
 	}
 	old, e := all[Row](tx, "row", -1)
 	if e != nil {
@@ -243,29 +238,45 @@ func (s *Server) syncBatch(b Batch) (Update, error) {
 		key := t.IDKey()
 		r := rows[key]
 		r.Target = t
-		if r.Notice == "今日预算不足" || r.Notice == "不在当前调度池" {
+		if r.Notice == "今日预算不足" || r.Notice == "不在当前调度池" || r.Notice == "负载较高，推迟检测" {
 			r.Notice = ""
 		}
-		if r.Interval == 0 {
+		if !p.PassiveOnly && r.Interval == 0 {
 			r.Interval = p.Min
 		}
-		if v, ok := live[key]; ok {
-			r.Real = v
-			if v.N+v.Failures >= 10 && (v.Failures*5 >= v.N+v.Failures || v.Slow*3 >= v.N && v.N > 0) && r.Last != nil && r.Interval > p.Min && !r.Excluded && now-r.Last.At >= int64(60*p.Min) {
-				r.Next = now
+		if r.Inactive && histories == nil {
+			r.Evidence = Evidence{}
+			r.Real = Live{}
+		}
+		r.Inactive = false
+		r.Load = nil
+		if l, ok := b.Loads[t.Account]; ok {
+			r.Load = &l
+		}
+		if histories != nil {
+			h := histories[t.Point]
+			if h == nil {
+				h = &history{}
+			}
+			h.exact.finish()
+			r.Real = h.exact.Real
+			r.Evidence = h.summarize(end)
+			if !p.PassiveOnly && p.Adaptive && !r.Excluded && !r.Running && r.Last != nil && (r.Evidence.Alert || r.Evidence.Recent < 5 && r.Interval > p.Min) {
 				r.Interval = p.Min
 				r.Hits = 0
+				r.Next = min(r.Next, r.Last.At+int64(p.Min*60))
 			}
-		} else {
-			r.Real = Live{}
 		}
 		refresh(&r, p, s.cfg)
 		var l lease
 		if e = fetch(tx, "lease", key, &l); e != nil {
 			return u, e
 		}
-		r.Running = l.Until > now
-		if !busy[t.Account] && r.Next <= now && len(u.Jobs) < min(4, b.Slots) {
+		r.Running = !p.PassiveOnly && l.Until > now
+		if !p.PassiveOnly && !r.Running && r.Next <= now && r.Load.busy() {
+			r.Next = now + 60
+			r.Notice = "负载较高，推迟检测"
+		} else if !p.PassiveOnly && !busy[t.Account] && r.Next <= now && len(u.Jobs) < min(4, b.Slots) {
 			calls, cost := p.reserve(32768)
 			var v spend
 			budgetKey := day + "/" + p.Key()
@@ -298,7 +309,10 @@ func (s *Server) syncBatch(b Batch) (Update, error) {
 		}
 	}
 	for key, r := range rows {
-		if r.Routed {
+		if !r.Inactive || r.Routed {
+			r.Inactive = true
+			r.Running = false
+			r.Load = nil
 			r.Routed = false
 			r.Notice = "不在当前调度池"
 			if e = put(tx, "row", key, now, r); e != nil {
@@ -308,6 +322,7 @@ func (s *Server) syncBatch(b Batch) (Update, error) {
 	}
 	if e = tx.Commit(); e == nil {
 		s.synced = now
+		s.observed = end
 	}
 	return u, e
 }
@@ -339,6 +354,9 @@ func (s *Server) finish(r Result) (Result, error) {
 	if l.Job.Revision == s.cfg.Revision && row.Account != 0 {
 		row.Running = false
 		row.Notice = ""
+		if row.Inactive {
+			row.Notice = "不在当前调度池"
+		}
 		row.Interval, row.Hits = Advance(p, row, r)
 		if l.Job.Recovering && (r.Error != "" || r.Candy != "pass" || len(r.Turns) != p.Rounds) {
 			row.Interval = p.Recovery
@@ -387,4 +405,60 @@ func (s *Server) Run() {
 		case <-tick.C:
 		}
 	}
+}
+
+// Keep auxiliary traffic separate from group reports. Replace the latest buckets
+// so a late cancellation can also retract the last success in a bucket.
+func (s *Server) collect(tx *sql.Tx, b Batch, end int64) (map[Point]*history, error) {
+	if b.Collected > 0 {
+		for _, t := range b.Targets {
+			for _, bucket := range []int64{b.Collected - 600, b.Collected - 300} {
+				k := fmt.Sprintf("%s/%d", t.IDKey(), bucket)
+				if _, err := tx.Exec("DELETE FROM items WHERE (kind='live' AND k=?) OR (kind='reference' AND k IN (?,?,?))", k, k+"/1", k+"/2", k+"/3"); err != nil {
+					return nil, err
+				}
+			}
+		}
+		if _, err := tx.Exec("DELETE FROM items WHERE kind='reference' AND at<?", end-86400); err != nil {
+			return nil, err
+		}
+	}
+	for kind, items := range map[string][]Live{"live": b.Live, "reference": b.References} {
+		for _, v := range items {
+			p, ok := s.cfg.Find(v.Key())
+			if !ok || !p.Enabled || v.Account > 0 && len(p.Accounts) > 0 && !slices.Contains(p.Accounts, v.Account) {
+				continue
+			}
+			key := fmt.Sprintf("%s/%d", v.IDKey(), v.Bucket)
+			if kind == "reference" {
+				key += fmt.Sprintf("/%d", v.Source)
+			}
+			if err := put(tx, kind, key, v.Bucket, v); err != nil {
+				return nil, err
+			}
+		}
+	}
+	histories := map[Point]*history{}
+	rows, err := tx.Query("SELECT body FROM items WHERE kind IN ('live','reference') AND at>=? AND at<?", end-86400, end)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var data []byte
+		var v Live
+		if err = rows.Scan(&data); err != nil {
+			return nil, err
+		}
+		if err = json.Unmarshal(data, &v); err != nil {
+			return nil, err
+		}
+		h := histories[v.Point]
+		if h == nil {
+			h = &history{}
+			histories[v.Point] = h
+		}
+		h.add(v, end)
+	}
+	return histories, rows.Err()
 }

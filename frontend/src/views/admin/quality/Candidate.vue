@@ -29,6 +29,8 @@ const results = computed(() =>
 function peers(item: Result) {
   return props.state.Rows.filter(
     (r) =>
+      !r.Inactive &&
+      !r.PassiveOnly &&
       r.Group === item.Group &&
       r.Model === item.Model &&
       r.Protocol === item.Protocol &&
@@ -50,7 +52,7 @@ function passed(r: Result, p: number) {
   )
 }
 function usePlan(i: number) {
-  plan.value = copy(props.state.Config.Plans[i])
+  plan.value = { ...copy(props.state.Config.Plans[i]), PassiveOnly: false }
 }
 async function start() {
   const list = [...new Set(keys.value.trim().split(/\s+/).filter(Boolean))]

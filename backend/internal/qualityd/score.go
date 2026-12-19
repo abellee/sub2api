@@ -18,6 +18,8 @@ type Scheme struct {
 	Disabled       []string
 }
 type Plan struct {
+	PassiveOnly                                                     bool
+	Mix                                                             *Mix // nil on plans saved before three-source scoring
 	Group                                                           int64
 	Model, Protocol, Scheme, Candy, Effort                          string
 	Enabled, Route, Adaptive, ExcludeLow                            bool
@@ -85,12 +87,25 @@ type Grade struct {
 	Parts           map[string]float64
 }
 type Live struct {
+	Source               int // 0 exact, 1 other group, 2 other protocol, 3 stability only
+	Limited, Interrupted int
+	Speed                float64
+	SpeedN, Followups    int
+	// Only comparable prompts contribute latency to the score. Keep unfiltered latency for display.
+	Cold, Warm Timing
+	Classified bool
 	Point
 	Bucket                                                             int64
 	N, Failures, Client, Platform, Unknown, Slow, Input, Read, Retries int
 	First, Tail                                                        float64
 }
 type Row struct {
+	PassiveOnly bool
+	Evidence    Evidence
+	Load        *Load
+	Shares      [3]float64
+	LoadScore   float64
+	Inactive    bool
 	Target
 	Last *Result
 	Real Live
@@ -109,10 +124,13 @@ type Rank struct {
 	Until        int64
 }
 type Batch struct {
-	Targets  []Target
-	Live     []Live
-	Revision int64
-	Slots    int
+	References []Live
+	Loads      map[int64]Load
+	Collected  int64
+	Targets    []Target
+	Live       []Live
+	Revision   int64
+	Slots      int
 }
 type Update struct {
 	Jobs  []Job
@@ -139,7 +157,7 @@ func (c Config) Scheme(name string) Scheme {
 	return Scheme{}
 }
 func DefaultPlan() Plan {
-	return Plan{Protocol: "responses", Scheme: "综合均衡", Candy: "off", Min: 30, Max: 240, Streak: 3, Factor: 2, Recovery: 30, Rounds: 3, Tokens: 8192, Delay: 10, Hold: 120, Pass: 70, High: 90, Boost: 4, DailyLimit: 300, Adaptive: true}
+	return Plan{Mix: defaultMix(), Protocol: "responses", Scheme: "综合均衡", Candy: "off", Min: 30, Max: 240, Streak: 3, Factor: 2, Recovery: 30, Rounds: 3, Tokens: 8192, Delay: 10, Hold: 120, Pass: 70, High: 90, Boost: 4, DailyLimit: 300, Adaptive: true}
 }
 func Defaults() Config {
 	c := Config{Digest: Digest{Enabled: true, Hour: 8, Days: 180, Minimum: 10, SlowMS: 15000, LowCache: 70, LowSuccess: 95}}
@@ -155,8 +173,17 @@ func Defaults() Config {
 	return c
 }
 func (p Plan) Validate() error {
+	if m := p.Mix; !p.PassiveOnly && m != nil && (m.Real < 0 || m.Active < 0 || m.Load < 0 || m.Real > 100 || m.Active > 100 || m.Load >= 100 || m.Real+m.Active+m.Load != 100) {
+		return errors.New("真实、主动和负载权重合计应为 100%，负载不能单独评分")
+	}
 	if p.Group < 0 || strings.TrimSpace(p.Model) == "" || len(p.Model) > 160 || !slices.Contains([]string{"responses", "chat"}, p.Protocol) || !slices.Contains([]string{"off", "ignore", "score", "exclude"}, p.Candy) {
 		return errors.New("请检查分组、模型、接口和糖果策略")
+	}
+	if p.PassiveOnly {
+		if p.Pass < 0 || p.Pass > 100 || p.Boost < 0 || p.Boost > 20 || p.Tokens < 256 || p.Tokens > 131072 {
+			return errors.New("请检查合格线、输入长度和调度权重")
+		}
+		return nil
 	}
 	if p.Min < 1 || p.Max < p.Min || p.Max > 10080 || p.Factor < 2 || p.Factor > 10 || p.Streak < 1 || p.Recovery < 1 || p.Recovery > 10080 || p.Pass < 0 || p.High < p.Pass || p.High > 100 || p.Boost < 0 || p.Boost > 20 {
 		return errors.New("请检查间隔、高分条件和调度权重")
@@ -241,7 +268,10 @@ func (v Live) Data() map[string]float64 {
 	if v.N+v.Failures > 0 {
 		m["success"] = 100 * float64(v.N) / float64(v.N+v.Failures)
 	}
-	if v.N > 0 {
+	if v.SpeedN > 0 {
+		m["speed"] = v.Speed
+	}
+	if v.N > 0 && v.First > 0 {
 		m["first"] = v.First
 		m["tail"] = v.Tail
 	}
@@ -249,36 +279,6 @@ func (v Live) Data() map[string]float64 {
 		m["cache"] = 100 * float64(v.Read) / float64(v.Input)
 	}
 	return m
-}
-func Combine(p Plan, s Scheme, r *Result, v Live) (g Grade, active, real float64, known bool) {
-	if r != nil {
-		g = s.Grade(p, r.Data)
-		active = g.Score
-	}
-	l := s.Grade(p, v.Data())
-	n := v.N + v.Failures
-	if l.Known && n >= 5 {
-		w := .2
-		if n >= 100 {
-			w = .8
-		} else if n >= 20 {
-			w = .5
-		}
-		if !g.Known {
-			w = 1
-		}
-		g.Score = math.Round((g.Score*(1-w)+l.Score*w)*10) / 10
-		g.Known = true
-		if n >= 20 && l.Excluded {
-			g.Excluded = true
-			g.Reason = l.Reason
-		}
-	}
-	if !g.Excluded && p.ExcludeLow && g.Known && g.Score < p.Pass && (r != nil && r.Known || n >= 20) {
-		g.Excluded = true
-		g.Reason = "low"
-	}
-	return g, active, l.Score, l.Known
 }
 func Advance(p Plan, row Row, r Result) (interval, hits int) {
 	if r.Excluded || r.Candy == "wrong" && p.Candy == "exclude" {
@@ -288,6 +288,18 @@ func Advance(p Plan, row Row, r Result) (interval, hits int) {
 		return p.Min, 0
 	}
 	interval = min(p.Max, max(row.Interval, p.Min))
+	if row.Evidence.Alert {
+		return p.Min, 0
+	}
+	// With observations available, require corroboration before reducing probe frequency.
+	if row.Evidence.AsOf > 0 {
+		if row.Evidence.Recent < 5 || !row.RealKnown || row.RealScore < p.Pass {
+			return p.Min, 0
+		}
+		if row.Evidence.Recent >= 20 && row.RealScore >= p.High && r.Score >= p.Pass {
+			return min(interval*p.Factor, p.Max), 0
+		}
+	}
 	if r.Score >= p.High {
 		hits = row.Hits + 1
 		if hits >= p.Streak {

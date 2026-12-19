@@ -1,0 +1,252 @@
+package qualityd
+
+import "math"
+
+type Mix struct{ Real, Active, Load int }
+
+func defaultMix() *Mix { return &Mix{60, 30, 10} }
+func (c *Config) fillMix() {
+	for i := range c.Plans {
+		if c.Plans[i].Mix == nil {
+			c.Plans[i].Mix = defaultMix()
+		}
+	}
+}
+
+type Load struct{ Current, Capacity, Waiting int }
+
+func (l *Load) busy() bool {
+	return l != nil && (l.Waiting > 0 || l.Capacity > 0 && l.Current*10 >= l.Capacity*9)
+}
+
+type Timing struct {
+	N           int
+	First, Tail float64
+}
+type Evidence struct {
+	AsOf int64
+	// Cumulative counts for display. Scoring uses disjoint time bands and sources.
+	Windows, Sources                         [4]int
+	Minutes, Followups, Comparable           int
+	Effective, Recent, SameModel, Confidence float64
+	Limited, Interrupted                     int
+	Alert                                    bool
+	Metrics                                  map[string]float64
+}
+
+type weighted struct{ sum, n float64 }
+
+func (w *weighted) add(v, n float64) { w.sum += v * n; w.n += n }
+func (w weighted) mean() float64 {
+	if w.n == 0 {
+		return 0
+	}
+	return w.sum / w.n
+}
+
+type evidenceBand struct {
+	success, speed, cache                                       weighted
+	first, tail                                                 [2]weighted
+	sources                                                     [4]int
+	same, general                                               float64
+	slow, ok, fail, limited, interrupted, comparable, followups int
+}
+
+var relevance = [4]float64{1, .9, .75, .3}
+var periods = [4]int{5, 30, 360, 1440}
+var freshness = [4]float64{1, 1, .35, .1}
+
+func (b *evidenceBand) add(v Live, age float64) {
+	n := v.N + v.Failures
+	if n == 0 {
+		return
+	}
+	b.sources[v.Source] += n
+	w := relevance[v.Source] * age
+	if v.Source == 3 {
+		b.general += w * float64(n)
+		b.success.add(100*float64(v.N)/float64(n), w*float64(n))
+		return
+	}
+	b.same += w * float64(n)
+	b.ok += v.N
+	b.fail += v.Failures
+	b.slow += v.Slow
+	b.limited += v.Limited
+	b.interrupted += v.Interrupted
+	b.success.add(100*float64(v.N)/float64(n), w*float64(n))
+	if v.Input > 0 && v.Classified {
+		b.cache.add(100*float64(v.Read)/float64(v.Input), w*float64(v.Input))
+		b.followups += v.Followups
+	}
+	if v.SpeedN > 0 {
+		b.speed.add(v.Speed, w*float64(v.SpeedN))
+	}
+	for i, t := range [2]Timing{v.Cold, v.Warm} {
+		if t.N == 0 {
+			continue
+		}
+		b.first[i].add(t.First, w*float64(t.N))
+		b.tail[i].add(t.Tail, w*float64(t.N))
+		b.comparable += t.N
+	}
+}
+func (b evidenceBand) alert() bool {
+	total := b.ok + b.fail
+	return b.limited >= 2 || b.interrupted >= 2 || total >= 5 && (b.fail*5 >= total || b.ok >= 3 && b.slow*3 >= b.ok)
+}
+
+type history struct {
+	exact   Summary
+	bands   [4]evidenceBand
+	general [4]evidenceBand
+}
+
+func (h *history) add(v Live, end int64) {
+	delta := end - v.Bucket
+	if delta <= 0 || v.Source < 0 || v.Source >= len(relevance) {
+		return
+	}
+	if delta <= 1800 && v.Source == 0 {
+		h.exact.add(v)
+	}
+	for i, m := range periods {
+		if delta <= int64(m*60) {
+			if v.Source == 3 {
+				h.general[i].add(v, freshness[i])
+			} else {
+				h.bands[i].add(v, freshness[i])
+			}
+			break
+		}
+	}
+}
+func (h *history) summarize(end int64) Evidence {
+	e := Evidence{AsOf: end, Minutes: 30, Metrics: map[string]float64{}}
+	var success, other, speed, cache weighted
+	var first, tail [2]weighted
+	for i, b := range h.bands {
+		if i > 0 {
+			e.Windows[i] = e.Windows[i-1]
+		}
+		g := h.general[i]
+		e.Windows[i] += b.ok + b.fail + g.sources[3]
+		if i == 0 {
+			e.Alert = b.alert()
+			e.Limited = b.limited
+			e.Interrupted = b.interrupted
+		}
+		if i < 2 {
+			e.Recent += b.same
+		}
+		// Stop extending the comparison once recent same-model traffic is sufficient.
+		if i >= 2 && e.SameModel >= 20 {
+			continue
+		}
+		if i >= 2 && b.same+g.general > 0 {
+			e.Minutes = periods[i]
+		}
+		e.SameModel += b.same
+		for j, n := range b.sources {
+			e.Sources[j] += n
+		}
+		e.Sources[3] += g.sources[3]
+		success.add(b.success.mean(), b.success.n)
+		other.add(g.success.mean(), g.success.n)
+		speed.add(b.speed.mean(), b.speed.n)
+		cache.add(b.cache.mean(), b.cache.n)
+		e.Followups += b.followups
+		e.Comparable += b.comparable
+		for j := range first {
+			first[j].add(b.first[j].mean(), b.first[j].n)
+			tail[j].add(b.tail[j].mean(), b.tail[j].n)
+		}
+	}
+	// Other models may inform stability but cannot swamp the target model or create high confidence alone.
+	success.add(other.mean(), min(other.n, max(3., success.n*.3)))
+	e.Effective = success.n
+	if success.n > 0 {
+		e.Metrics["success"] = success.mean()
+	}
+	if cache.n > 0 {
+		e.Metrics["cache"] = cache.mean()
+	}
+	if speed.n > 0 {
+		e.Metrics["speed"] = speed.mean()
+	}
+	// Compare cold and warm requests separately so the account's cache mix doesn't decide its latency score.
+	for k, pair := range map[string][2]weighted{"first": first, "tail": tail} {
+		var v weighted
+		for _, t := range pair {
+			if t.n > 0 {
+				v.add(t.mean(), 1)
+			}
+		}
+		if v.n > 0 {
+			e.Metrics[k] = v.mean()
+		}
+	}
+	e.Confidence = min(1., e.Effective/20)
+	if e.Comparable == 0 && e.Followups == 0 && e.Metrics["success"] > 0 {
+		e.Confidence *= .5
+	}
+	return e
+}
+func roundScore(v float64) float64 { return math.Round(v*10) / 10 }
+func mixGrades(r *Row, p Plan, s Scheme, last *Result) {
+	m := p.Mix
+	if m == nil {
+		m = defaultMix()
+	}
+	if p.PassiveOnly {
+		m = &Mix{Real: 100}
+		last = nil
+	}
+	e := r.Evidence
+	var active Grade
+	if last != nil {
+		active = s.Grade(p, last.Data)
+	}
+	live := s.Grade(p, e.Metrics)
+	r.Active, r.ActiveKnown = active.Score, active.Known
+	r.RealScore, r.RealKnown = live.Score, live.Known
+	r.Grade = active
+	r.Score = 0
+	r.Known = false
+	r.Shares = [3]float64{}
+	r.LoadScore = 0
+	// Gates require enough comparable evidence. A load reading is never proof of quality.
+	if m.Active == 0 && r.Reason != "candy" {
+		r.Excluded = false
+		r.Reason = ""
+	}
+	if m.Real > 0 && e.SameModel >= 20 && live.Excluded && !r.Excluded {
+		r.Excluded = true
+		r.Reason = live.Reason
+	}
+	if active.Known {
+		r.Shares[1] = float64(m.Active)
+	}
+	if live.Known && (active.Known && m.Active > 0 || e.SameModel >= 5) {
+		r.Shares[0] = float64(m.Real) * e.Confidence
+	}
+	if l := r.Load; l != nil && l.Capacity > 0 {
+		used := min(1., float64(l.Current)/float64(l.Capacity))
+		r.LoadScore = roundScore(max(0., 100-80*used*used-20*float64(l.Waiting)-10*float64(e.Limited+e.Interrupted)))
+		r.Shares[2] = float64(m.Load) * (r.Shares[0] + r.Shares[1]) / float64(100-m.Load)
+	}
+	if r.Shares[0]+r.Shares[1] == 0 {
+		r.Shares = [3]float64{}
+		return
+	}
+	total := r.Shares[0] + r.Shares[1] + r.Shares[2]
+	r.Score = roundScore((r.RealScore*r.Shares[0] + r.Active*r.Shares[1] + r.LoadScore*r.Shares[2]) / total)
+	r.Known = true
+	for i := range r.Shares {
+		r.Shares[i] = roundScore(100 * r.Shares[i] / total)
+	}
+	if !r.Excluded && p.ExcludeLow && r.Score < p.Pass && (active.Known && m.Active > 0 || e.SameModel >= 20) {
+		r.Excluded = true
+		r.Reason = "low"
+	}
+}

@@ -118,8 +118,12 @@ func (s *Server) dispatch(r *http.Request) (any, error) {
 					continue
 				}
 				for _, v := range d.Entries {
-					if v.Point == a.Point && v.Scored > 0 {
-						actions[i].After = &Grade{Known: true, Score: v.Score}
+					if v.Point == a.Point && (v.Scored > 0 || v.RealGrade.Known) {
+						if v.Scored > 0 {
+							actions[i].After = &Grade{Known: true, Score: v.Score}
+						} else {
+							actions[i].After = &v.RealGrade
+						}
 					}
 				}
 				if actions[i].After != nil {
@@ -164,7 +168,10 @@ func (s *Server) dispatch(r *http.Request) (any, error) {
 			return nil, e
 		}
 		p0, _ := s.cfg.Find(p.Key())
-		if v.Account == 0 || v.Running || !p0.Enabled {
+		if p0.PassiveOnly {
+			return nil, errors.New("该计划仅根据真实流量评分，已关闭主动检测")
+		}
+		if v.Account == 0 || v.Inactive || v.Running || !p0.Enabled {
 			return nil, errors.New("账号不存在或正在检测")
 		}
 		v.Next = now
@@ -191,6 +198,9 @@ func (s *Server) dispatch(r *http.Request) (any, error) {
 			return nil, e
 		}
 		p := in.Job.Plan
+		if p.PassiveOnly {
+			return nil, errors.New("即时检测需要启用主动检测")
+		}
 		if e := p.Validate(); e != nil {
 			return nil, e
 		}

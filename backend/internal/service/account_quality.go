@@ -82,15 +82,20 @@ func countQualityAttempts(attempts []AccountFailoverAttempt, status int, owner, 
 		}
 		// A request may end in cancellation, platform error or a successful fallback after an independent provider failure.
 		if !final {
-			v.Count(q.Cause("provider", "upstream", "", a.StatusCode, false, false))
+			v.CountAttempt("provider", "upstream", "", a.StatusCode, false, false)
 			continue
 		}
-		v.Count(q.Cause(owner, phase, kind, a.StatusCode, limited, false))
+		v.CountAttempt(owner, phase, kind, a.StatusCode, limited, false)
 	}
 }
 
 type qualityScores = atomic.Pointer[qualitySnapshot]
+type qualityWorker struct {
+	ctx    context.Context
+	cancel context.CancelFunc
+}
 type QualityBridge struct {
+	probes     map[q.Point]qualityWorker // owned by the bridge ticker
 	url, token string
 	db         *sql.DB
 	repo       AccountRepository
@@ -178,10 +183,15 @@ func (b *QualityBridge) tick(ctx context.Context) error {
 	if e := b.call(ctx, "config", nil, &c); e != nil {
 		return e
 	}
+	b.stopDisabled(c)
 	window := time.Now().Unix() / 300 * 300
 	batch := q.Batch{Revision: c.Revision, Slots: cap(b.workers) - len(b.workers)}
 	groups := map[int64][]Account{}
 	accounts := map[q.Point]*Account{}
+	capacities := map[int64]int{}
+	if b.last != window || b.revision != c.Revision {
+		batch.Collected = window
+	}
 	for _, p := range c.Plans {
 		if !p.Enabled {
 			continue
@@ -195,21 +205,46 @@ func (b *QualityBridge) tick(ctx context.Context) error {
 			}
 			groups[p.Group] = pool
 		}
+		var selected []int64
 		for i := range pool {
 			a := &pool[i]
-			if (len(p.Accounts) > 0 && !slices.Contains(p.Accounts, a.ID)) || !a.IsSchedulable() || a.Type != AccountTypeAPIKey || !a.IsOpenAICompatible() || !a.IsModelSupported(p.Model) || a.GetOpenAIProtocolAPIKey() == "" || a.GetOpenAIBaseURL() == "" || a.ProxyID != nil {
+			if (len(p.Accounts) > 0 && !slices.Contains(p.Accounts, a.ID)) || !a.IsSchedulable() || !a.IsOpenAICompatible() || !a.IsModelSupported(p.Model) || !p.PassiveOnly && (a.Type != AccountTypeAPIKey || a.GetOpenAIProtocolAPIKey() == "" || a.GetOpenAIBaseURL() == "" || a.ProxyID != nil) {
 				continue
 			}
 			point := q.Point{Group: p.Group, Account: a.ID, Model: p.Model, Protocol: p.Protocol}
 			accounts[point] = a
+			selected = append(selected, a.ID)
+			if a.Concurrency > 0 {
+				capacities[a.ID] = a.Concurrency
+			}
 			batch.Targets = append(batch.Targets, q.Target{Point: point, Name: a.Name})
 		}
-		if b.last != window || b.revision != c.Revision {
-			stats, e := b.observe(ctx, p, window)
+		if batch.Collected > 0 && len(selected) > 0 {
+			stats, e := b.observe(ctx, p, window, selected)
 			if e != nil {
 				return e
 			}
-			batch.Live = append(batch.Live, stats...)
+			for _, v := range stats {
+				if v.Source == 0 {
+					batch.Live = append(batch.Live, v)
+				} else {
+					batch.References = append(batch.References, v)
+				}
+			}
+		}
+	}
+	if len(capacities) > 0 && b.gateway.concurrencyService != nil {
+		req := make([]AccountWithConcurrency, 0, len(capacities))
+		for id, n := range capacities {
+			req = append(req, AccountWithConcurrency{ID: id, MaxConcurrency: n})
+		}
+		if loads, err := b.gateway.concurrencyService.GetAccountsLoadBatch(ctx, req); err == nil {
+			batch.Loads = make(map[int64]q.Load, len(loads))
+			for id, l := range loads {
+				if l != nil {
+					batch.Loads[id] = q.Load{Current: l.CurrentConcurrency, Capacity: capacities[id], Waiting: l.WaitingCount}
+				}
+			}
 		}
 	}
 	var update q.Update
@@ -233,18 +268,21 @@ func (b *QualityBridge) tick(ctx context.Context) error {
 			continue
 		}
 		in := q.Input{Job: job, Key: a.GetOpenAIProtocolAPIKey(), URL: a.GetOpenAIBaseURL(), Upstream: a.GetMappedModel(job.Model)}
+		jobCtx, cancel := context.WithCancel(ctx)
+		b.probes[job.Point] = qualityWorker{jobCtx, cancel}
 		b.workers <- struct{}{}
 		b.wg.Add(1)
 		go func() {
 			defer b.wg.Done()
+			defer cancel()
 			defer func() { <-b.workers }()
 			if job.Plan.Candy != "off" {
-				if d, e := b.iq.GetDetectionModels(ctx); e == nil && len(d.CandyPrompt) <= 32768 {
+				if d, e := b.iq.GetDetectionModels(jobCtx); e == nil && len(d.CandyPrompt) <= 32768 {
 					in.Prompt = d.CandyPrompt
 					in.Answer = d.CandyAnswer
 				}
 			}
-			v := q.Probe(ctx, in)
+			v := q.Probe(jobCtx, in)
 			if e := b.call(ctx, "result", v, nil); e != nil {
 				slog.Warn("quality result not stored", "account", job.Account, "error", e)
 			}
@@ -253,102 +291,15 @@ func (b *QualityBridge) tick(ctx context.Context) error {
 	return nil
 }
 
-// Allow late account-attempt events to settle before closing a five-minute bucket.
-func (b *QualityBridge) observe(ctx context.Context, p q.Plan, end int64) ([]q.Live, error) {
-	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
-	defer cancel()
-	end -= 300
-	ep := "/v1/responses"
-	if p.Protocol == "chat" {
-		ep = "/v1/chat/completions"
+func (b *QualityBridge) stopDisabled(c q.Config) {
+	if b.probes == nil {
+		b.probes = make(map[q.Point]qualityWorker)
 	}
-	stats := map[int64]*q.Live{}
-	get := func(id int64) *q.Live {
-		if stats[id] == nil {
-			stats[id] = &q.Live{Point: q.Point{Group: p.Group, Model: p.Model, Protocol: p.Protocol, Account: id}, Bucket: end - 300}
+	for point, w := range b.probes {
+		p, ok := c.Find(point.Key())
+		if w.ctx.Err() != nil || !ok || !p.Enabled || p.PassiveOnly || len(p.Accounts) > 0 && !slices.Contains(p.Accounts, point.Account) {
+			w.cancel()
+			delete(b.probes, point)
 		}
-		return stats[id]
 	}
-	args := []any{p.Group, p.Model, ep, end}
-	rows, e := b.db.QueryContext(ctx, `
-SELECT coalesce(account_id,0),coalesce(error_owner,''),coalesce(error_phase,''),coalesce(error_type,''),
-       coalesce(upstream_status_code,0),coalesce(is_business_limited,false),status_code,
-       coalesce(jsonb_path_query_first(upstream_errors,'$[*].failover_result')->'attempts','[]'::jsonb)
-FROM ops_error_logs WHERE group_id=$1 AND model=$2 AND inbound_endpoint=$3 AND stream
-  AND created_at>=to_timestamp($4)-interval '5 minutes' AND created_at<to_timestamp($4)`, args...)
-	if e != nil {
-		return nil, e
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id int64
-		var owner, phase, kind string
-		var code, status int
-		var limited bool
-		var attempts []AccountFailoverAttempt
-		var raw []byte
-		if e = rows.Scan(&id, &owner, &phase, &kind, &code, &limited, &status, &raw); e != nil {
-			return nil, e
-		}
-		if e = json.Unmarshal(raw, &attempts); e != nil {
-			return nil, e
-		}
-		if len(attempts) == 0 {
-			if id == 0 && owner == "provider" {
-				owner = ""
-			}
-			get(id).Count(q.Cause(owner, phase, kind, code, limited, status == 499))
-			continue
-		}
-		countQualityAttempts(attempts, status, owner, phase, kind, limited, get)
-	}
-	if e = rows.Err(); e != nil {
-		return nil, e
-	}
-	rows.Close()
-	// Never credit a canceled, failed, or superseded billable attempt as a success.
-	good, e := b.db.QueryContext(ctx, `
-WITH events AS (
- SELECT api_key_id, client_request_id, status_code, jsonb_path_query_first(upstream_errors,'$[*].failover_result') f
- FROM ops_error_logs WHERE group_id=$1 AND model=$2 AND inbound_endpoint=$3 AND stream
-   AND created_at>=to_timestamp($4)-interval '60 minutes' AND created_at<to_timestamp($4)+interval '5 minutes'
-), blocked AS (
- SELECT api_key_id, 'client:'||client_request_id rid, coalesce(a->>'account_id','') aid
- FROM events LEFT JOIN LATERAL jsonb_array_elements(NULLIF(f->'attempts','null'::jsonb)) a ON true
- WHERE a->>'result'<>'success' OR a IS NULL OR status_code=499
-)
-SELECT u.account_id,count(*),count(*) FILTER(WHERE first_token_ms>30000),
-       sum(input_tokens+cache_read_tokens+cache_creation_tokens),sum(cache_read_tokens),
-       percentile_disc(.5) WITHIN GROUP(ORDER BY first_token_ms),
-       percentile_disc(.95) WITHIN GROUP(ORDER BY first_token_ms)
-FROM usage_logs u WHERE group_id=$1 AND model=$2 AND inbound_endpoint=$3 AND stream
-  AND created_at>=to_timestamp($4)-interval '5 minutes' AND created_at<to_timestamp($4)
-  AND coalesce(image_count,0)=0 AND coalesce(video_count,0)=0 AND output_tokens>0 AND first_token_ms>0
-  AND NOT EXISTS (SELECT 1 FROM blocked WHERE blocked.api_key_id=u.api_key_id
-    AND (u.request_id=rid OR u.request_id=rid||':account:'||u.account_id::text)
-    AND (aid='' OR aid=u.account_id::text))
-GROUP BY u.account_id`, args...)
-	if e != nil {
-		return nil, e
-	}
-	defer good.Close()
-	for good.Next() {
-		var id int64
-		var v q.Live
-		if e = good.Scan(&id, &v.N, &v.Slow, &v.Input, &v.Read, &v.First, &v.Tail); e != nil {
-			return nil, e
-		}
-		t := get(id)
-		t.N = v.N
-		t.Slow = v.Slow
-		t.Input = v.Input
-		t.Read = v.Read
-		t.First = v.First
-		t.Tail = v.Tail
-	}
-	var out []q.Live
-	for _, v := range stats {
-		out = append(out, *v)
-	}
-	return out, good.Err()
 }

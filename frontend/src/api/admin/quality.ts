@@ -17,7 +17,15 @@ export interface Scheme {
   Gates: Record<string, number>
   Disabled: string[]
 }
+export interface Mix {
+  Real: number
+  Active: number
+  Load: number
+}
+export const defaultMix = (): Mix => ({ Real: 60, Active: 30, Load: 10 })
 export interface Plan {
+  PassiveOnly?: boolean
+  Mix?: Mix
   Group: number
   Model: string
   Protocol: string
@@ -120,7 +128,28 @@ export interface Live {
   Slow: number
   Retries: number
 }
+export interface Evidence {
+  AsOf: number
+  Windows: number[]
+  Sources: number[]
+  Minutes: number
+  Effective: number
+  SameModel: number
+  Confidence: number
+  Comparable: number
+  Followups: number
+  Limited: number
+  Interrupted: number
+  Alert: boolean
+  Metrics: Partial<Record<string, number>>
+}
 export interface Row extends Point, Grade {
+  Evidence?: Evidence
+  Load?: { Current: number; Capacity: number; Waiting: number } | null
+  Shares?: number[]
+  LoadScore?: number
+  Inactive?: boolean
+  PassiveOnly?: boolean
   Name: string
   Last: Result | null
   Real: Live
@@ -146,6 +175,7 @@ export interface Advice extends Point {
   Changed: number
 }
 export interface Summary extends Point {
+  RealGrade?: Grade
   CandyCalls?: number
   Errors?: number
   Runs: number
@@ -232,7 +262,11 @@ export function editable(c: Config) {
   const v = copy(c)
   v.Plans ??= []
   v.Digest.Groups ??= []
-  for (const p of v.Plans) p.Accounts ??= []
+  for (const p of v.Plans) {
+    p.Accounts ??= []
+    p.Mix ??= defaultMix()
+    p.PassiveOnly ??= false
+  }
   for (const s of v.Schemes) {
     s.Disabled ??= []
     s.Gates ??= {}
