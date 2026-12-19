@@ -68,6 +68,28 @@ func TestQualityRules(t *testing.T) {
 	require.False(t, g.Known)
 }
 
+func TestZeroMinuteActiveChecksAndWindowAverage(t *testing.T) {
+	p := DefaultPlan()
+	p.Model = "test"
+	p.Min = 0
+	require.NoError(t, p.Validate())
+	interval, _ := Advance(p, Row{}, Result{Grade: Grade{Score: 95, Known: true}})
+	require.Zero(t, interval)
+
+	p.Mix = &Mix{Real: 0, Active: 100, Load: 0}
+	r := Row{ActiveMetrics: map[string]float64{"success": 78}, ActiveSamples: 4}
+	scheme := Defaults().Schemes[0]
+	for metric := range scheme.Weights {
+		scheme.Weights[metric] = 0
+	}
+	scheme.Weights["success"] = 100
+	scheme.Bounds["success"] = [2]float64{100, 0}
+	mixGrades(&r, p, scheme, nil)
+	require.True(t, r.ActiveKnown)
+	require.Equal(t, 78., r.Active)
+	require.Equal(t, 4, r.ActiveSamples)
+}
+
 type transportFn func(*http.Request) (*http.Response, error)
 
 func (f transportFn) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
@@ -143,8 +165,10 @@ func TestQualityWorkAndReport(t *testing.T) {
 	require.Error(t, s.save(c))
 	point := Point{2, 101, "m", "responses"}
 	now := time.Now().Unix()
-	bucket := now/300*300 - 600
-	batch := Batch{Revision: 1, Slots: 4, Targets: []Target{{point, "unit"}}, Live: []Live{{Point: point, Bucket: bucket, N: 8, Client: 4, Failures: 2}, {Point: point, Bucket: bucket - 300, N: 2, Unknown: 2}}}
+	bucket := now/30*30 - 30
+	batch := Batch{Revision: 1, Collected: now / 30 * 30, Slots: 4, Targets: []Target{{point, "unit"}}, Live: []Live{{Point: point, Bucket: bucket, N: 8, Client: 4, Failures: 2}, {Point: point, Bucket: bucket - 30, N: 2, Unknown: 2}}}
+	_, e = s.syncBatch(Batch{Revision: 1, Collected: bucket - 30, Targets: batch.Targets})
+	require.NoError(t, e)
 	u, e := s.syncBatch(batch)
 	require.NoError(t, e)
 	require.Len(t, u.Jobs, 1)
@@ -218,6 +242,16 @@ func TestQualityWorkAndReport(t *testing.T) {
 	s.ServeHTTP(w, req)
 	require.Equal(t, 200, w.Code)
 	require.NotContains(t, w.Body.String(), "test-token")
+	series := httptest.NewRecorder()
+	req = httptest.NewRequest("GET", Prefix+"series?group=2&account=101&model=m&protocol=responses", nil)
+	req.Header.Set("Authorization", "Bearer test-token")
+	s.ServeHTTP(series, req)
+	require.Equal(t, 200, series.Code)
+	var response struct {
+		Data []Sample `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(series.Body.Bytes(), &response))
+	require.NotEmpty(t, response.Data)
 }
 
 func TestReportArchiveAndCosts(t *testing.T) {

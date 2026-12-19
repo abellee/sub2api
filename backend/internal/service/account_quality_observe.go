@@ -9,14 +9,14 @@ import (
 	"github.com/lib/pq"
 )
 
-// Only the two most recent closed buckets are scanned for new observations.
-// The second pass finalizes late attempts. Session identifiers never leave Postgres.
+// Each sync refreshes ten minutes of 30-second observations, including late attempts.
+// Session identifiers never leave Postgres.
 const qualityScope = `CASE WHEN model IS DISTINCT FROM $1 THEN 3 WHEN inbound_endpoint<>$2 THEN 2
  WHEN group_id IS DISTINCT FROM $3 THEN 1 ELSE 0 END`
 const qualityErrors = `SELECT coalesce(account_id,0),coalesce(error_owner,''),coalesce(error_phase,''),coalesce(error_type,''),
  coalesce(upstream_status_code,0),coalesce(is_business_limited,false),status_code,
  coalesce(jsonb_path_query_first(upstream_errors,'$[*].failover_result')->'attempts','[]'::jsonb),
- floor(extract(epoch from created_at)/300)::bigint*300,` + qualityScope + `
+ floor(extract(epoch from created_at)/30)::bigint*30,` + qualityScope + `
  FROM ops_error_logs WHERE inbound_endpoint in ('/v1/responses','/v1/chat/completions') AND stream
  AND created_at>=to_timestamp($4)-interval '10 minutes' AND created_at<to_timestamp($4)
  AND (account_id=ANY($5::bigint[]) OR (account_id IS NULL AND group_id=$3 AND model=$1 AND inbound_endpoint=$2)
@@ -33,7 +33,7 @@ const qualityUsage = `WITH events AS (
  WHERE a->>'result'<>'success' OR a IS NULL OR status_code=499
 ), recent AS (
  SELECT u.account_id, u.created_at, u.api_key_id, u.request_id, u.first_token_ms AS ttft,
- floor(extract(epoch from u.created_at)/300)::bigint*300 AS bucket, ` + qualityScope + ` AS src,
+ floor(extract(epoch from u.created_at)/30)::bigint*30 AS bucket, ` + qualityScope + ` AS src,
  input_tokens+cache_read_tokens+cache_creation_tokens AS tokens,cache_read_tokens AS hit,
  CASE WHEN duration_ms>first_token_ms AND output_tokens>=16 THEN 1000.0*(output_tokens-1)/(duration_ms-first_token_ms) END AS speed,
  lower(coalesce(reasoning_effort,'')) effort,

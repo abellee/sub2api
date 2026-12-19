@@ -25,6 +25,7 @@ type Plan struct {
 	Enabled, Route, Adaptive, ExcludeLow                            bool
 	Accounts                                                        []int64
 	Min, Max, Streak, Factor, Recovery, Rounds, Tokens, Delay, Hold int
+	WindowMinutes                                                   int
 	Pass, High, Boost                                               float64
 	DailyLimit                                                      int
 	Prices                                                          [3]float64
@@ -107,8 +108,12 @@ type Row struct {
 	LoadScore   float64
 	Inactive    bool
 	Target
-	Last *Result
-	Real Live
+	Last          *Result
+	Real          Live
+	ActiveMetrics map[string]float64
+	ActiveSamples int
+	WindowStart   int64
+	Reference     *Grade
 	Grade
 	Active, RealScore      float64
 	RealKnown, ActiveKnown bool
@@ -123,10 +128,17 @@ type Rank struct {
 	Excluded     bool
 	Until        int64
 }
+type Sample struct {
+	Point
+	At                                      int64
+	Score, Active, Real                     float64
+	Known, ActiveKnown, RealKnown, Excluded bool
+	ActiveSamples                           int
+}
 type Batch struct {
 	References []Live
 	Loads      map[int64]Load
-	Collected  int64
+	Collected  int64 // 30-second observation cutoff and the end of the refresh window.
 	Targets    []Target
 	Live       []Live
 	Revision   int64
@@ -157,7 +169,7 @@ func (c Config) Scheme(name string) Scheme {
 	return Scheme{}
 }
 func DefaultPlan() Plan {
-	return Plan{Mix: defaultMix(), Protocol: "responses", Scheme: "综合均衡", Candy: "off", Min: 30, Max: 240, Streak: 3, Factor: 2, Recovery: 30, Rounds: 3, Tokens: 8192, Delay: 10, Hold: 120, Pass: 70, High: 90, Boost: 4, DailyLimit: 300, Adaptive: true}
+	return Plan{Mix: defaultMix(), Protocol: "responses", Scheme: "综合均衡", Candy: "off", Min: 30, Max: 240, Streak: 3, Factor: 2, Recovery: 30, Rounds: 3, Tokens: 8192, Delay: 10, Hold: 120, WindowMinutes: 5, Pass: 70, High: 90, Boost: 4, DailyLimit: 300, Adaptive: true}
 }
 func Defaults() Config {
 	c := Config{Digest: Digest{Enabled: true, Hour: 8, Days: 180, Minimum: 10, SlowMS: 15000, LowCache: 70, LowSuccess: 95}}
@@ -179,13 +191,16 @@ func (p Plan) Validate() error {
 	if p.Group < 0 || strings.TrimSpace(p.Model) == "" || len(p.Model) > 160 || !slices.Contains([]string{"responses", "chat"}, p.Protocol) || !slices.Contains([]string{"off", "ignore", "score", "exclude"}, p.Candy) {
 		return errors.New("请检查分组、模型、接口和糖果策略")
 	}
+	if p.Min < 0 || p.Min > 10080 || !slices.Contains([]int{5, 30, 360, 1440}, p.WindowMinutes) {
+		return errors.New("评分窗口无效")
+	}
 	if p.PassiveOnly {
 		if p.Pass < 0 || p.Pass > 100 || p.Boost < 0 || p.Boost > 20 || p.Tokens < 256 || p.Tokens > 131072 {
 			return errors.New("请检查合格线、输入长度和调度权重")
 		}
 		return nil
 	}
-	if p.Min < 1 || p.Max < p.Min || p.Max > 10080 || p.Factor < 2 || p.Factor > 10 || p.Streak < 1 || p.Recovery < 1 || p.Recovery > 10080 || p.Pass < 0 || p.High < p.Pass || p.High > 100 || p.Boost < 0 || p.Boost > 20 {
+	if p.Max < max(1, p.Min) || p.Max > 10080 || p.Factor < 2 || p.Factor > 10 || p.Streak < 1 || p.Recovery < 1 || p.Recovery > 10080 || p.Pass < 0 || p.High < p.Pass || p.High > 100 || p.Boost < 0 || p.Boost > 20 {
 		return errors.New("请检查间隔、高分条件和调度权重")
 	}
 	if p.Rounds < 2 || p.Rounds > 6 || p.Tokens < 256 || p.Tokens > 131072 || p.Delay < 0 || p.Delay > 300 || p.Hold < 0 || p.Hold > 600 || p.DailyLimit < 1 || p.Budget < 0 || slices.Min(p.Prices[:]) < 0 || p.Budget > 0 && (p.Prices[0] <= 0 || p.Prices[2] <= 0 || p.Prices[0] < p.Prices[1]) {

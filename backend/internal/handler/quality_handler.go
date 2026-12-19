@@ -14,7 +14,11 @@ type QualityHandler struct{ bridge *service.QualityBridge }
 
 func NewQualityHandler(b *service.QualityBridge) *QualityHandler { return &QualityHandler{bridge: b} }
 func (h *QualityHandler) Proxy(c *gin.Context) {
-	res, err := h.bridge.Do(c.Request.Context(), c.Request.Method, qualityd.Prefix+path.Base(c.FullPath()), http.MaxBytesReader(c.Writer, c.Request.Body, 2<<20))
+	endpoint := qualityd.Prefix + path.Base(c.FullPath())
+	if c.Request.URL.RawQuery != "" {
+		endpoint += "?" + c.Request.URL.RawQuery
+	}
+	res, err := h.bridge.Do(c.Request.Context(), c.Request.Method, endpoint, http.MaxBytesReader(c.Writer, c.Request.Body, 2<<20))
 	if err != nil {
 		response.Error(c, 503, "账号质量服务未连接")
 		return

@@ -25,7 +25,6 @@ type Server struct {
 	Token, Origin string
 	slots         chan struct{}
 	synced        int64
-	observed      int64
 	runs          map[string]bool
 	ctx           context.Context
 }
@@ -114,10 +113,10 @@ func (s *Server) save(c Config) error {
 	if c.Revision != s.cfg.Revision {
 		return errors.New("配置已更新，请刷新页面")
 	}
+	c.fillMix()
 	if err := c.Validate(); err != nil {
 		return err
 	}
-	c.fillMix()
 	c.Revision++
 	now := time.Now().Unix()
 	tx, e := s.db.Begin()
@@ -141,10 +140,7 @@ func (s *Server) save(c Config) error {
 		if !reflect.DeepEqual(old, p) || !reflect.DeepEqual(s.cfg.Scheme(old.Scheme), c.Scheme(p.Scheme)) {
 			r.Hits = 0
 			r.Interval = p.Min
-			r.Next = min(r.Next, now+int64(60*p.Min))
-			if p.Candy != "off" && old.Candy == "off" {
-				r.Next = now
-			}
+			r.WindowStart, r.Next, r.Reference = 0, now, nil
 		}
 		refresh(&r, p, c)
 		if e = put(tx, "row", r.IDKey(), now, r); e != nil {
@@ -156,7 +152,6 @@ func (s *Server) save(c Config) error {
 	}
 	if e = tx.Commit(); e == nil {
 		s.cfg = c
-		s.observed = 0
 	}
 	return e
 }
@@ -172,9 +167,9 @@ func refresh(r *Row, p Plan, c Config) {
 			r.Notice = ""
 		}
 	}
-	last := r.Last
-	if last != nil && time.Now().Unix()-last.At > int64(max(p.Max, p.Recovery)*120) && !(last.Candy == "wrong" && p.Candy == "exclude") {
-		last = nil
+	var last *Result
+	if r.Last != nil && r.Last.Candy == "wrong" && p.Candy == "exclude" {
+		last = r.Last
 	}
 	mixGrades(r, p, c.Scheme(p.Scheme), last)
 	r.Routed = p.Enabled && p.Route && !r.Inactive
@@ -203,13 +198,13 @@ func (s *Server) syncBatch(b Batch) (Update, error) {
 	now := time.Now().Unix()
 	day := Day(now)
 
-	end := now / 300 * 300
-	var histories map[Point]*history
-	if s.observed != end || b.Collected > 0 || len(b.Live)+len(b.References) > 0 {
-		histories, e = s.collect(tx, b, end)
-		if e != nil {
-			return u, e
-		}
+	end := b.Collected
+	if end <= 0 {
+		end = now / 30 * 30
+	}
+	observations, e := s.collect(tx, b, end)
+	if e != nil {
+		return u, e
 	}
 	old, e := all[Row](tx, "row", -1)
 	if e != nil {
@@ -244,30 +239,17 @@ func (s *Server) syncBatch(b Batch) (Update, error) {
 		if !p.PassiveOnly && r.Interval == 0 {
 			r.Interval = p.Min
 		}
-		if r.Inactive && histories == nil {
-			r.Evidence = Evidence{}
-			r.Real = Live{}
+		if r.Inactive || r.WindowStart == 0 {
+			r.WindowStart, r.Reference = end, nil
 		}
 		r.Inactive = false
 		r.Load = nil
 		if l, ok := b.Loads[t.Account]; ok {
 			r.Load = &l
 		}
-		if histories != nil {
-			h := histories[t.Point]
-			if h == nil {
-				h = &history{}
-			}
-			h.exact.finish()
-			r.Real = h.exact.Real
-			r.Evidence = h.summarize(end)
-			if !p.PassiveOnly && p.Adaptive && !r.Excluded && !r.Running && r.Last != nil && (r.Evidence.Alert || r.Evidence.Recent < 5 && r.Interval > p.Min) {
-				r.Interval = p.Min
-				r.Hits = 0
-				r.Next = min(r.Next, r.Last.At+int64(p.Min*60))
-			}
+		if e = s.observeWindow(tx, &r, p, observations[t.Point], end, now); e != nil {
+			return u, e
 		}
-		refresh(&r, p, s.cfg)
 		var l lease
 		if e = fetch(tx, "lease", key, &l); e != nil {
 			return u, e
@@ -300,13 +282,19 @@ func (s *Server) syncBatch(b Batch) (Update, error) {
 				r.Running = true
 			}
 		}
-		if r.Routed && (r.Known || r.Excluded) {
-			u.Ranks = append(u.Ranks, Rank{r.Point, r.Score, p.Boost, r.Excluded, now + 180})
+		if ref := r.Reference; r.Routed && ref != nil && (ref.Known || ref.Excluded) {
+			u.Ranks = append(u.Ranks, Rank{r.Point, ref.Score, p.Boost, ref.Excluded, now + 180})
 		}
 		delete(rows, key)
 		if e = put(tx, "row", key, now, r); e != nil {
 			return u, e
 		}
+	}
+	if _, e = tx.Exec("DELETE FROM items WHERE kind='sample' AND at<?", now-86400); e != nil {
+		return u, e
+	}
+	if _, e = tx.Exec("DELETE FROM items WHERE kind='active' AND at<?", now-86400); e != nil {
+		return u, e
 	}
 	for key, r := range rows {
 		if !r.Inactive || r.Routed {
@@ -322,7 +310,6 @@ func (s *Server) syncBatch(b Batch) (Update, error) {
 	}
 	if e = tx.Commit(); e == nil {
 		s.synced = now
-		s.observed = end
 	}
 	return u, e
 }
@@ -357,17 +344,26 @@ func (s *Server) finish(r Result) (Result, error) {
 		if row.Inactive {
 			row.Notice = "不在当前调度池"
 		}
-		row.Interval, row.Hits = Advance(p, row, r)
+		row.Next = r.At
 		if l.Job.Recovering && (r.Error != "" || r.Candy != "pass" || len(r.Turns) != p.Rounds) {
-			row.Interval = p.Recovery
+			row.Next = r.At + int64(p.Recovery*60)
 			row.Notice = "等待恢复复检"
 		} else if r.Error == "" || r.Owner == "provider" {
 			row.Last = &r
+			if len(r.Data) > 0 {
+				if e = put(tx, "active", key+"/"+r.ID, max(r.At, row.WindowStart), r.Data); e != nil {
+					return r, e
+				}
+			}
+			if r.Candy == "wrong" && p.Candy == "exclude" {
+				row.Next = r.At + int64(p.Recovery*60)
+			} else if l.Job.Recovering {
+				row.Reference = &r.Grade
+			}
 		} else {
 			row.Notice = r.Error
 		}
-		row.Next = r.At + int64(row.Interval*60)
-		refresh(&row, p, s.cfg)
+		row.Next = max(row.Next, row.WindowStart)
 		if e = put(tx, "row", key, r.At, row); e != nil {
 			return r, e
 		}
@@ -407,16 +403,14 @@ func (s *Server) Run() {
 	}
 }
 
-// Keep auxiliary traffic separate from group reports. Replace the latest buckets
-// so a late cancellation can also retract the last success in a bucket.
-func (s *Server) collect(tx *sql.Tx, b Batch, end int64) (map[Point]*history, error) {
+// Keep auxiliary traffic separate from group reports. Refresh the latest ten
+// minutes so late requests and cancellations update the live score promptly.
+func (s *Server) collect(tx *sql.Tx, b Batch, end int64) (map[Point][]Live, error) {
 	if b.Collected > 0 {
 		for _, t := range b.Targets {
-			for _, bucket := range []int64{b.Collected - 600, b.Collected - 300} {
-				k := fmt.Sprintf("%s/%d", t.IDKey(), bucket)
-				if _, err := tx.Exec("DELETE FROM items WHERE (kind='live' AND k=?) OR (kind='reference' AND k IN (?,?,?))", k, k+"/1", k+"/2", k+"/3"); err != nil {
-					return nil, err
-				}
+			prefix := t.IDKey() + "/"
+			if _, err := tx.Exec("DELETE FROM items WHERE kind IN ('live','reference') AND at>=? AND at<? AND k>=? AND k<?", b.Collected-600, b.Collected, prefix+fmt.Sprint(b.Collected-600), prefix+fmt.Sprint(b.Collected)); err != nil {
+				return nil, err
 			}
 		}
 		if _, err := tx.Exec("DELETE FROM items WHERE kind='reference' AND at<?", end-86400); err != nil {
@@ -438,7 +432,7 @@ func (s *Server) collect(tx *sql.Tx, b Batch, end int64) (map[Point]*history, er
 			}
 		}
 	}
-	histories := map[Point]*history{}
+	histories := map[Point][]Live{}
 	rows, err := tx.Query("SELECT body FROM items WHERE kind IN ('live','reference') AND at>=? AND at<?", end-86400, end)
 	if err != nil {
 		return nil, err
@@ -453,12 +447,7 @@ func (s *Server) collect(tx *sql.Tx, b Batch, end int64) (map[Point]*history, er
 		if err = json.Unmarshal(data, &v); err != nil {
 			return nil, err
 		}
-		h := histories[v.Point]
-		if h == nil {
-			h = &history{}
-			histories[v.Point] = h
-		}
-		h.add(v, end)
+		histories[v.Point] = append(histories[v.Point], v)
 	}
 	return histories, rows.Err()
 }

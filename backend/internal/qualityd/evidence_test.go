@@ -45,6 +45,17 @@ func TestTrafficWindowsAndConfidence(t *testing.T) {
 	require.NotContains(t, cold.summarize(end).Metrics, "cache")
 	require.NotContains(t, cold.summarize(end).Metrics, "first")
 }
+
+func TestScoringWindowUsesOnlySamplesInsideSelectedWindow(t *testing.T) {
+	const end = 100000
+	h := history{}
+	h.add(Live{Bucket: end - 300, N: 10}, end, 5)
+	h.add(Live{Bucket: end - 600, Failures: 10}, end, 5)
+	short := h.summarize(end, 5)
+	require.Equal(t, 100., short.Metrics["success"])
+	long := h.summarize(end, 30)
+	require.Less(t, long.Metrics["success"], 100.)
+}
 func TestTrafficMixAndPressure(t *testing.T) {
 	p := DefaultPlan()
 	p.Model = "test"
@@ -101,7 +112,12 @@ func TestPassiveSwitchAndReconciliation(t *testing.T) {
 	point := Point{94, 148, "test", "responses"}
 	now := time.Now().Unix()
 	end := now / 300 * 300
-	b := Batch{Revision: 1, Collected: end, Slots: 4, Targets: []Target{{point, "unit"}}, Loads: map[int64]Load{148: {Capacity: 5, Waiting: 1}}, References: []Live{{Point: point, Source: 1, Bucket: end - 300, N: 12, Cold: Timing{12, 5000, 9000}}}}
+	b := Batch{Revision: 1, Collected: end, Slots: 4, Targets: []Target{{point, "unit"}}, Loads: map[int64]Load{148: {Capacity: 5, Waiting: 1}}, References: []Live{{Point: point, Source: 1, Bucket: end - 270, N: 12, Cold: Timing{12, 5000, 9000}}}}
+	seed := func() {
+		_, err := s.syncBatch(Batch{Revision: b.Revision, Collected: end - 270, Targets: b.Targets})
+		require.NoError(t, err)
+	}
+	seed()
 	get := func() Row { var r Row; require.NoError(t, fetch(s.db, "row", point.IDKey(), &r)); return r }
 	u, err := s.syncBatch(b)
 	require.NoError(t, err)
@@ -115,6 +131,7 @@ func TestPassiveSwitchAndReconciliation(t *testing.T) {
 	c.Plans[0].PassiveOnly = true
 	require.NoError(t, s.save(c))
 	b.Revision = 2
+	seed()
 	for range 2 {
 		u, err = s.syncBatch(b)
 		require.NoError(t, err)

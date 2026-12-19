@@ -38,6 +38,7 @@ export interface Plan {
   ExcludeLow: boolean
   Accounts: number[]
   Min: number
+  WindowMinutes: number
   Max: number
   Streak: number
   Factor: number
@@ -161,6 +162,8 @@ export interface Row extends Point, Grade {
   Interval: number
   Hits: number
   Running: boolean
+  WindowStart?: number
+  Reference?: Grade | null
   Routed: boolean
   Notice: string
 }
@@ -214,12 +217,28 @@ export interface State {
   Local: boolean
   Running: Record<string, boolean>
 }
+export interface Sample extends Point {
+  At: number
+  Score: number
+  Active: number
+  Real: number
+  Known: boolean
+  ActiveKnown: boolean
+  RealKnown: boolean
+  Excluded: boolean
+  ActiveSamples: number
+}
 export const quality = {
   async read() {
     return (await apiClient.get<State>('/admin/quality/state')).data
   },
   async save(c: Config) {
     return (await apiClient.put<Config>('/admin/quality/config', c)).data
+  },
+  async series(point: Point) {
+    return (await apiClient.get<Sample[]>('/admin/quality/series', { params: {
+      group: point.Group, account: point.Account, model: point.Model, protocol: point.Protocol,
+    } })).data
   },
   async post<T>(action: string, value: unknown) {
     return (await apiClient.post<T>('/admin/quality/' + action, value)).data
@@ -266,6 +285,8 @@ export function editable(c: Config) {
     p.Accounts ??= []
     p.Mix ??= defaultMix()
     p.PassiveOnly ??= false
+    p.Min ??= 30
+    p.WindowMinutes ??= 5
   }
   for (const s of v.Schemes) {
     s.Disabled ??= []

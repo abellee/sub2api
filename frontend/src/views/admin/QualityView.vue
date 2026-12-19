@@ -15,6 +15,7 @@ import {
   type Config,
   type Row,
   type Point,
+  type Sample,
 } from '@/api/admin/quality'
 import { useAppStore } from '@/stores/app'
 import { extractApiErrorMessage } from '@/utils/apiError'
@@ -28,6 +29,7 @@ import { confidence } from './quality/analysis'
 import { verdict, type Report } from '@/api/admin/quality'
 import Daily from './quality/Daily.vue'
 import Attribution from './quality/Attribution.vue'
+import RealtimeKline from './quality/RealtimeKline.vue'
 import './quality/quality.css'
 const app = useAppStore(),
   state = ref<State>(),
@@ -58,6 +60,8 @@ const index = ref(0),
   overview = ref('账号排名'),
   loadingMore = ref(false),
   end = ref(false)
+const selectedTrendKey = ref(''),
+  trendSeries = ref<Sample[]>([])
 const archives = ref<Report[]>([])
 const fullState = computed(() => {
   const v = state.value
@@ -132,6 +136,22 @@ async function refresh() {
     busy.value = false
   }
 }
+async function loadTrend() {
+  const key = selectedTrendKey.value
+  if (!key) {
+    trendSeries.value = []
+    return
+  }
+  const row = trendRow.value
+  if (!row) return
+  try {
+    const samples = await quality.series(row)
+    if (selectedTrendKey.value === key) trendSeries.value = samples
+  } catch {
+    if (selectedTrendKey.value === key) trendSeries.value = []
+  }
+}
+
 let timer: ReturnType<typeof setInterval>
 onMounted(() => {
   void groupsAPI
@@ -161,6 +181,20 @@ const rows = computed(() =>
       (a, b) =>
         Number(a.Excluded) - Number(b.Excluded) || Number(b.Known) - Number(a.Known) || b.Score - a.Score,
     ),
+)
+const trendKey = (r: Point) => JSON.stringify([r.Group, r.Account, r.Model, r.Protocol])
+const trendRow = computed(() => rows.value.find((r) => trendKey(r) === selectedTrendKey.value))
+watch(rows, (list) => {
+  if (!trendRow.value) selectedTrendKey.value = list.length ? trendKey(list[0]) : ''
+})
+watch([selectedTrendKey, tab, () => state.value?.Synced], ([key, page], [previous]) => {
+  if (key !== previous) trendSeries.value = []
+  if (page === 0) void loadTrend()
+})
+const trendTitle = computed(() =>
+  trendRow.value
+    ? `${name(trendRow.value.Group)} / ${trendRow.value.Name} #${trendRow.value.Account} · ${trendRow.value.Model} · ${trendRow.value.Protocol}`
+    : '账号',
 )
 const displayed = computed(() =>
   rows.value.filter((r) =>
@@ -345,6 +379,25 @@ function clearFilters() {
           </div>
           <section class="card q-stack p-4 sm:p-6">
             <div class="q-between">
+              <label class="max-w-xl flex-1">
+                查看账号
+                <select class="input pr-9" v-model="selectedTrendKey">
+                  <option v-for="r in rows" :key="[r.Group, r.Account, r.Model, r.Protocol].join('/')" :value="trendKey(r)">
+                    {{ name(r.Group) }} / {{ r.Name }} #{{ r.Account }} · {{ r.Model }} · {{ r.Protocol }}
+                  </option>
+                </select>
+              </label>
+            </div>
+            <RealtimeKline
+              v-if="selectedTrendKey"
+              :samples="trendSeries"
+              :synced="state.Synced"
+              :title="trendTitle"
+            />
+            <div v-else class="q-empty">暂无账号可查看检测趋势</div>
+          </section>
+          <section class="card q-stack p-4 sm:p-6">
+            <div class="q-between">
               <div class="tabs w-fit max-w-full flex-wrap">
                 <button
                   class="tab"
@@ -362,8 +415,7 @@ function clearFilters() {
               </button>
             </div>
             <p>
-              成功率只计算成功和明确的上游失败。客户端取消、无效参数、平台限制和原因不明均单列。本组指标取最近
-              30 分钟，真实评分的跨组样本、时间窗口和实际权重可在「排名对比」查看。
+              成功率只计算成功和明确的上游失败。客户端取消、无效参数、平台限制和原因不明均单列。本组指标和综合分在本轮检测期间持续更新，真实评分的跨组样本、时间窗口和实际权重可在「排名对比」查看。
             </p>
             <TrafficComparison v-if="overview === '排名对比'" :rows="rows" :name="name" />
             <Rankings v-else-if="overview === '分组排名'" :rows="rows" :name="name" />
@@ -410,10 +462,10 @@ function clearFilters() {
                     </td>
                     <td><Attribution :live="r.Real" /></td>
                     <td>
-                      <b :class="{ bad: r.Excluded }">
-                        {{ r.Routed ? (r.Excluded ? '已排除' : r.Known ? '参与调度' : '待评分') : '仅观察' }}
+                      <b :class="{ bad: r.Routed && r.Reference?.Excluded }">
+                        {{ r.Routed ? (r.Reference?.Excluded ? '已排除' : r.Reference?.Known ? '调度分 ' + r.Reference.Score.toFixed(1) : '等待首轮') : '仅观察' }}
                       </b>
-                      <small>{{ metrics[r.Reason] || r.Reason || r.Last?.Scheme }}</small>
+                      <small>{{ r.Reference?.Reason ? metrics[r.Reference.Reason] || r.Reference.Reason : r.Last?.Scheme }}</small>
                     </td>
                     <td>
                       {{ r.PassiveOnly ? '主动检测已关闭' : r.Running ? '检测中' : date(r.Next) }}

@@ -10,6 +10,9 @@ func (c *Config) fillMix() {
 		if c.Plans[i].Mix == nil {
 			c.Plans[i].Mix = defaultMix()
 		}
+		if c.Plans[i].WindowMinutes == 0 {
+			c.Plans[i].WindowMinutes = 5
+		}
 	}
 }
 
@@ -102,12 +105,16 @@ type history struct {
 	general [4]evidenceBand
 }
 
-func (h *history) add(v Live, end int64) {
+func (h *history) add(v Live, end int64, windows ...int) {
+	exactMinutes := 30
+	if len(windows) > 0 {
+		exactMinutes = windows[0]
+	}
 	delta := end - v.Bucket
 	if delta <= 0 || v.Source < 0 || v.Source >= len(relevance) {
 		return
 	}
-	if delta <= 1800 && v.Source == 0 {
+	if delta <= int64(exactMinutes*60) && v.Source == 0 {
 		h.exact.add(v)
 	}
 	for i, m := range periods {
@@ -121,10 +128,13 @@ func (h *history) add(v Live, end int64) {
 		}
 	}
 }
-func (h *history) summarize(end int64) Evidence {
+func (h *history) summarize(end int64, windows ...int) Evidence {
 	e := Evidence{AsOf: end, Minutes: 30, Metrics: map[string]float64{}}
 	var success, other, speed, cache weighted
 	var first, tail [2]weighted
+	if len(windows) > 0 {
+		e.Minutes = windows[0]
+	}
 	for i, b := range h.bands {
 		if i > 0 {
 			e.Windows[i] = e.Windows[i-1]
@@ -136,14 +146,17 @@ func (h *history) summarize(end int64) Evidence {
 			e.Limited = b.limited
 			e.Interrupted = b.interrupted
 		}
+		if len(windows) > 0 && periods[i] > windows[0] {
+			continue
+		}
 		if i < 2 {
 			e.Recent += b.same
 		}
 		// Stop extending the comparison once recent same-model traffic is sufficient.
-		if i >= 2 && e.SameModel >= 20 {
+		if len(windows) == 0 && i >= 2 && e.SameModel >= 20 {
 			continue
 		}
-		if i >= 2 && b.same+g.general > 0 {
+		if len(windows) == 0 && i >= 2 && b.same+g.general > 0 {
 			e.Minutes = periods[i]
 		}
 		e.SameModel += b.same
@@ -204,8 +217,15 @@ func mixGrades(r *Row, p Plan, s Scheme, last *Result) {
 	}
 	e := r.Evidence
 	var active Grade
-	if last != nil {
-		active = s.Grade(p, last.Data)
+	if !p.PassiveOnly {
+		if r.ActiveSamples > 0 {
+			active = s.Grade(p, r.ActiveMetrics)
+		} else if last != nil {
+			active = s.Grade(p, last.Data)
+		}
+	}
+	if last != nil && last.Candy == "wrong" && p.Candy == "exclude" {
+		active.Excluded, active.Reason = true, "candy"
 	}
 	live := s.Grade(p, e.Metrics)
 	r.Active, r.ActiveKnown = active.Score, active.Known

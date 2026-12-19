@@ -106,8 +106,6 @@ type QualityBridge struct {
 	done       chan struct{}
 	workers    chan struct{}
 	wg         sync.WaitGroup
-	last       int64
-	revision   int64
 }
 
 var qualityHTTP = &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -184,14 +182,12 @@ func (b *QualityBridge) tick(ctx context.Context) error {
 		return e
 	}
 	b.stopDisabled(c)
-	window := time.Now().Unix() / 300 * 300
+	observed := time.Now().Unix() / 30 * 30
 	batch := q.Batch{Revision: c.Revision, Slots: cap(b.workers) - len(b.workers)}
 	groups := map[int64][]Account{}
 	accounts := map[q.Point]*Account{}
 	capacities := map[int64]int{}
-	if b.last != window || b.revision != c.Revision {
-		batch.Collected = window
-	}
+	batch.Collected = observed
 	for _, p := range c.Plans {
 		if !p.Enabled {
 			continue
@@ -219,8 +215,8 @@ func (b *QualityBridge) tick(ctx context.Context) error {
 			}
 			batch.Targets = append(batch.Targets, q.Target{Point: point, Name: a.Name})
 		}
-		if batch.Collected > 0 && len(selected) > 0 {
-			stats, e := b.observe(ctx, p, window, selected)
+		if len(selected) > 0 {
+			stats, e := b.observe(ctx, p, observed, selected)
 			if e != nil {
 				return e
 			}
@@ -251,8 +247,6 @@ func (b *QualityBridge) tick(ctx context.Context) error {
 	if e := b.call(ctx, "sync", batch, &update); e != nil {
 		return e
 	}
-	b.last = window
-	b.revision = c.Revision
 	ranks := qualitySnapshot{}
 	for _, r := range update.Ranks {
 		ranks[r.Point] = r

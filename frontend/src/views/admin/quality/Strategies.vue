@@ -191,17 +191,27 @@ function removePlan() {
         </template>
         <h3>{{ active ? '检测项目与轮次' : '真实请求的比较条件' }}</h3>
         <PlanFields :model-value="current" :schemes="config.Schemes" />
+        <div class="q-grid">
+          <label>轮次间隔 · 分钟<input class="input" type="number" min="0" max="10080" v-model.number="current.Min" /></label>
+    <label>
+      持续检测时长
+      <select class="input pr-9" v-model.number="plan.WindowMinutes">
+        <option :value="5">5 分钟</option>
+        <option :value="30">30 分钟</option>
+        <option :value="360">6 小时</option>
+        <option :value="1440">24 小时</option>
+      </select>
+    </label>
+        </div>
+        <p>每轮持续采集，结束后等待设定的间隔再开始下一轮。间隔为 0 时连续检测。实时分约每 30 秒更新一次。开启调度后，上一轮的汇总分用于下一轮选号。</p>
         <template v-if="active">
           <div class="q-between">
-            <h3>检测间隔</h3>
+            <h3>主动复测频率</h3>
             <label
               ><input class="q-check" type="checkbox" v-model="current.Adaptive" />连续高分自动延长间隔</label
             >
           </div>
           <div class="q-grid">
-            <label
-              >基础间隔 · 分钟<input class="input" type="number" min="1" v-model.number="current.Min"
-            /></label>
             <label
               >间隔上限 · 分钟<input class="input" type="number" min="1" v-model.number="current.Max"
             /></label>
@@ -219,7 +229,8 @@ function removePlan() {
             /></label>
           </div>
           <p>
-            启用自适应后，真实流量充足且表现优秀可提前延长间隔。近期样本不足或出现异常时恢复基础间隔。并发达到
+            每次主动对话结束后，轮内下次同步可再次检测。实际次数受对话时长、并发和预算限制。间隔大于 0 且开启自适应时，
+            真实流量充足且表现优秀可延长间隔。近期样本不足或出现异常时恢复基础间隔。并发达到
             90% 或有排队时推迟 1 分钟再检查，排除后按复检间隔执行。
           </p>
           <h3>检测预算</h3>
@@ -308,7 +319,7 @@ function removePlan() {
         </article>
       </div>
       <p>
-        最近 5 分钟识别异常，30 分钟样本不足时依次补充 6 小时和 24 小时历史。较早的样本分段按 35% 和 10%
+        只统计本轮的请求。超过 30 分钟和 6 小时的样本分别按 35% 和 10%
         折算，每次请求只计一次。其他模型不能单独触发排除。
       </p>
     </section>

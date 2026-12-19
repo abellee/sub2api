@@ -10,6 +10,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -132,6 +133,20 @@ func (s *Server) dispatch(r *http.Request) (any, error) {
 			}
 		}
 		return map[string]any{"Config": s.cfg, "Defaults": Defaults(), "Plan": DefaultPlan(), "Rows": rows, "Results": results, "Reports": days, "Actions": actions, "Synced": s.synced, "Local": s.Origin != "", "Running": maps.Clone(s.runs)}, nil
+	case "GET " + Prefix + "series":
+		group, err := strconv.ParseInt(r.URL.Query().Get("group"), 10, 64)
+		if err != nil || group <= 0 {
+			return nil, errors.New("请选择有效分组")
+		}
+		account, err := strconv.ParseInt(r.URL.Query().Get("account"), 10, 64)
+		if err != nil || account <= 0 {
+			return nil, errors.New("请选择有效账号")
+		}
+		p := Point{Group: group, Account: account, Model: r.URL.Query().Get("model"), Protocol: r.URL.Query().Get("protocol")}
+		if p.Model == "" || !slices.Contains([]string{"responses", "chat"}, p.Protocol) {
+			return nil, errors.New("请选择有效模型和接口")
+		}
+		return pointItems[Sample](s.db, "sample", p, now/300*300-35*300, now+1)
 	case "PUT " + Prefix + "config", "POST " + Prefix + "preview":
 		var c Config
 		if e := decode(&c); e != nil {
@@ -143,6 +158,7 @@ func (s *Server) dispatch(r *http.Request) (any, error) {
 			}
 			return s.cfg, nil
 		}
+		c.fillMix()
 		if e := c.Validate(); e != nil {
 			return nil, e
 		}
@@ -173,6 +189,9 @@ func (s *Server) dispatch(r *http.Request) (any, error) {
 		}
 		if v.Account == 0 || v.Inactive || v.Running || !p0.Enabled {
 			return nil, errors.New("账号不存在或正在检测")
+		}
+		if v.WindowStart > now {
+			v.WindowStart = now / 30 * 30
 		}
 		v.Next = now
 		return true, put(s.db, "row", p.IDKey(), now, v)
