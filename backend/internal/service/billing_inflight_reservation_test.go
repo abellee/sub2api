@@ -530,3 +530,68 @@ func TestInflightEstimate_AccountMappingNoNegativeCaching(t *testing.T) {
 	require.True(t, priced, "new mapping (incl. wildcard) visible on next request")
 	require.Greater(t, est, 0.0)
 }
+
+func TestInflightEstimate_TokenHoldUsesOnlyBoundedByteCounts(t *testing.T) {
+	withCostGuard(t, true)
+	gw := newInflightEstimateGateway(t, nil)
+	cfg := gw.cfg.Billing.InflightReservation
+	ctx := context.Background()
+	key := &APIKey{User: &User{ID: 2}}
+	for _, size := range []int{4000, 4000000} {
+		req := InflightEstimateRequest{Model: "claude-sonnet-4-5", FixedOnly: true, TokenHold: &TokenHoldEstimate{}, BodyBytes: size, Body: []byte("invalid JSON")}
+		fixed, known := gw.EstimateInflightReservation(ctx, key, req)
+		require.True(t, known)
+		require.Zero(t, fixed)
+		require.True(t, req.TokenHold.Metered)
+		expected, ok := EstimateInflightReservationCost(gw.billingService, cfg, req.Model, size, 0, 1)
+		require.True(t, ok)
+		require.InDelta(t, expected, req.TokenHold.Amount, 1e-12)
+	}
+	gid := int64(100)
+	price := .75
+	key.GroupID = &gid
+	key.Group = &Group{ID: gid, RateMultiplier: 2, ModelPricing: []ChannelModelPricing{{Models: []string{"per-request"}, BillingMode: BillingModePerRequest, PerRequestPrice: &price}}}
+	req := InflightEstimateRequest{Model: "per-request", FixedOnly: true, TokenHold: &TokenHoldEstimate{}}
+	fixed, ok := gw.EstimateInflightReservation(ctx, key, req)
+	require.True(t, ok)
+	require.Equal(t, 1.5, fixed)
+	require.False(t, req.TokenHold.Metered)
+	req.Model = "unpriced-xyz"
+	fixed, _ = gw.EstimateInflightReservation(ctx, key, req)
+	require.Zero(t, fixed)
+	require.True(t, req.TokenHold.Metered)
+	require.Zero(t, req.TokenHold.Amount)
+	key.Group.RateMultiplier = 0
+	req.TokenHold = &TokenHoldEstimate{}
+	req.Model = "claude-sonnet-4-5"
+	_, _ = gw.EstimateInflightReservation(ctx, key, req)
+	require.False(t, req.TokenHold.Metered)
+}
+
+func BenchmarkInflightTokenHold(b *testing.B) {
+	cfg := &config.Config{}
+	cfg.Billing.InflightReservation = config.InflightReservationConfig{Enabled: true, MaxInputTokens: 200000, DefaultMaxTokens: 8192}
+	billing := NewBillingService(cfg, nil)
+	deps := inflightEstimateDeps{cfg: cfg, billing: billing, resolver: NewModelPricingResolver(nil, billing)}
+	key := &APIKey{User: &User{ID: 2}}
+	ctx := context.Background()
+	for _, size := range []int{0, 4096, 4194304} {
+		name := fmt.Sprintf("bytes_%d", size)
+		if size == 0 {
+			name = "fixed_only_baseline"
+		}
+		b.Run(name, func(b *testing.B) {
+			req := InflightEstimateRequest{Model: "claude-sonnet-4-5", BodyBytes: size, Body: make([]byte, size), FixedOnly: true}
+			b.ReportAllocs()
+			for b.Loop() {
+				if size > 0 {
+					req.TokenHold = &TokenHoldEstimate{}
+				}
+				deps.estimate(ctx, key, req)
+				if size > 0 && req.TokenHold.Amount <= 0 {
+					b.Fatal("missing hold")
+				}
+			}
+		})
+	}
+}

@@ -40,7 +40,7 @@ func (*costGuardDisabledCache) ReserveInflightBalance(context.Context, int64, st
 	panic("disabled precheck requests must never reserve a balance")
 }
 
-func TestTextRequestsCheckOnlyFixedPrices(t *testing.T) {
+func TestTextRequestsPrecheckOnlyFixedPrices(t *testing.T) {
 	for _, enabled := range []bool{false, true} {
 		t.Run(fmt.Sprintf("enabled=%t", enabled), func(t *testing.T) {
 			var repo service.SettingRepository = costGuardDisabledSettingRepo{}
@@ -245,7 +245,7 @@ func TestCostGuardWebSocketSendsConfiguredRejection(t *testing.T) {
 			return
 		}
 		defer func() { _ = conn.CloseNow() }()
-		writeCostGuardWSError(r.Context(), conn, &service.CostGuardRejectedError{StatusCode: 429, Message: message})
+		writeBillingWSError(r.Context(), conn, 429, costGuardErrorType, message)
 	}))
 	t.Cleanup(srv.Close)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -297,6 +297,57 @@ func TestCostGuardStreamingErrorIncludesConfiguredCode(t *testing.T) {
 			if protocol == "responses" {
 				require.Contains(t, rec.Body.String(), "response.failed")
 			}
+		})
+	}
+}
+
+func TestTextTokenReservationAcrossKeysIndependentOfPrecheck(t *testing.T) {
+	for _, guardOn := range []bool{false, true} {
+		t.Run(fmt.Sprintf("precheck=%t", guardOn), func(t *testing.T) {
+			var repo service.SettingRepository = costGuardDisabledSettingRepo{}
+			if guardOn {
+				repo = costGuardSettingRepo{}
+			}
+			guard := service.NewCostGuardService(service.NewSettingService(repo, nil))
+			t.Cleanup(guard.Stop)
+			ctx := context.Background()
+			require.NoError(t, guard.Start(ctx))
+			cfg := &config.Config{}
+			cfg.Billing.InflightReservation = config.InflightReservationConfig{Enabled: true, DefaultMaxTokens: 8192, MaxInputTokens: 200000, MaxOutputTokens: 128000}
+			cache := newHandlerInflightCache(.01)
+			billing := service.NewBillingCacheService(cache, nil, nil, nil, nil, nil, cfg, nil)
+			t.Cleanup(billing.Stop)
+			bs := service.NewBillingService(cfg, nil)
+			gw := service.NewGatewayService(nil, nil, nil, nil, nil, nil, nil, nil, cfg, nil, nil, bs, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, service.NewModelPricingResolver(nil, bs), nil, nil, nil)
+			user := &service.User{ID: 2}
+			a := &service.APIKey{ID: 1, User: user}
+			b := &service.APIKey{ID: 2, User: user}
+			req := tokenInflightEstimate("claude-sonnet-4-5", []byte("{}"))
+			parent, done, err := reserveInflightBalanceCtx(ctx, billing, gw, a, nil, req)
+			require.NoError(t, err)
+			defer done()
+			r := service.InflightReservationFromContext(parent)
+			require.NotNil(t, r)
+			require.Greater(t, r.Amount(), cache.balance, "a coarse estimate must not block a lone request")
+			task, _ := wrapUsageRecordTaskContext(parent, func(context.Context) {})
+			done()
+			_, _, err = reserveInflightBalanceCtx(ctx, billing, gw, b, nil, req)
+			require.ErrorIs(t, err, service.ErrInflightBalanceBusy)
+			require.False(t, service.IsUserBalanceError(err))
+			status, code, _, _ := billingErrorDetails(err)
+			require.Equal(t, 429, status)
+			require.Equal(t, "rate_limit_exceeded", code)
+			task(ctx)
+			require.Zero(t, cache.count())
+			_, release, err := reserveInflightBalanceCtx(ctx, billing, gw, b, nil, req)
+			require.NoError(t, err)
+			require.Equal(t, 1, cache.count())
+			release()
+			cfg.Billing.InflightReservation.Enabled = false
+			_, release, err = reserveInflightBalanceCtx(ctx, billing, gw, a, nil, req)
+			require.NoError(t, err)
+			require.Zero(t, cache.count())
+			release()
 		})
 	}
 }

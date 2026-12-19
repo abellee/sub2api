@@ -3318,14 +3318,11 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 	if inflightErr != nil {
 		reqLog.Info("openai.websocket_inflight_reservation_rejected", zap.Error(inflightErr))
 		markOpsUserBalanceError(c, inflightErr)
-		var costGuardErr *service.CostGuardRejectedError
-		if errors.As(inflightErr, &costGuardErr) {
-			service.MarkOpsStreamErrorValue(c, service.OpsStreamError{
-				ErrType: costGuardErrorType, Code: strconv.Itoa(costGuardErr.StatusCode),
-				Message: costGuardErr.Message, IntendedStatus: costGuardErr.StatusCode, RequestScoped: true,
-			})
-			writeCostGuardWSError(ctx, wsConn, costGuardErr)
-		}
+		status, code, message, _ := billingErrorDetails(inflightErr)
+		service.MarkOpsStreamErrorValue(c, service.OpsStreamError{
+			ErrType: code, Code: strconv.Itoa(status), Message: message, IntendedStatus: status, RequestScoped: true,
+		})
+		writeBillingWSError(ctx, wsConn, status, code, message)
 		closeOpenAIClientWS(wsConn, coderws.StatusPolicyViolation, "billing check failed")
 		return
 	}

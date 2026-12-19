@@ -2783,6 +2783,9 @@ func extractQuotaResetSeconds(err error) int {
 }
 
 func billingErrorDetails(err error) (status int, code, message string, retryAfter int) {
+	if errors.Is(err, service.ErrInflightBalanceBusy) {
+		return http.StatusTooManyRequests, "rate_limit_exceeded", pkgerrors.Message(err), 0
+	}
 	var costGuardErr *service.CostGuardRejectedError
 	if errors.As(err, &costGuardErr) {
 		return costGuardErr.StatusCode, costGuardErrorType, costGuardErr.Message, 0

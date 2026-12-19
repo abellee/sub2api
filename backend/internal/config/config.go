@@ -1041,9 +1041,8 @@ type BillingConfig struct {
 }
 
 // InflightReservationConfig 余额模式在途预留配置。
-// 准入时按 输入估算 + 输出单价 × max_tokens 估算单请求费用，在 Redis 中原子地
-// 校验 缓存余额 - 在途预留合计 >= 估算 后登记预留，请求结束（任意路径）释放。
-// 估算失败或 Redis 不可用时 fail-open，退回旧的仅余额 > 阈值检查。
+// 普通文本估价仅限制并发。已有请求未结算时，可用余额须达到 1 并覆盖本次预留。
+// 普通文本无报价时只登记在途数量，Redis 不可用时保留基础余额检查。
 type InflightReservationConfig struct {
 	Enabled bool `mapstructure:"enabled"`
 	// TTLSeconds 单条预留的最长存活时间；进程崩溃等泄漏的预留到期自动失效。
@@ -1056,7 +1055,7 @@ type InflightReservationConfig struct {
 	MaxInputTokens int `mapstructure:"max_input_tokens"`
 	// MaxReservationUSD 单请求预留金额上限；0 表示不设上限。
 	MaxReservationUSD float64 `mapstructure:"max_reservation_usd"`
-	// FailClosedOnUnpriced 无法为请求估算费用（模型/分组/渠道均无定价）时是否拒绝请求。
+	// FailClosedOnUnpriced 费用预检无法定价时是否拒绝请求，不影响普通文本的并发预占。
 	// 默认 false：放行且不预留（fail-open，节流告警日志）。
 	FailClosedOnUnpriced bool `mapstructure:"fail_closed_on_unpriced"`
 }

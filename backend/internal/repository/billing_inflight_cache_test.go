@@ -64,7 +64,7 @@ func TestInflightReservation_ConcurrentAdmitsOnlyWhatBalanceCovers(t *testing.T)
 	_, cache, svc := newInflightTestEnv(t, true, 60)
 	ctx := context.Background()
 	user := &service.User{ID: 42}
-	require.NoError(t, cache.SetUserBalance(ctx, user.ID, 1.0))
+	require.NoError(t, cache.SetUserBalance(ctx, user.ID, 10.0))
 
 	const n = 20
 	var admitted, rejected atomic.Int32
@@ -76,7 +76,7 @@ func TestInflightReservation_ConcurrentAdmitsOnlyWhatBalanceCovers(t *testing.T)
 		go func() {
 			defer wg.Done()
 			<-start
-			release, err := svc.ReserveInflightBalance(ctx, user, nil, nil, 0.3)
+			release, err := svc.ReserveInflightBalance(ctx, user, nil, nil, 3)
 			if err != nil {
 				if !errors.Is(err, service.ErrInsufficientBalance) {
 					t.Errorf("unexpected error: %v", err)
@@ -92,7 +92,7 @@ func TestInflightReservation_ConcurrentAdmitsOnlyWhatBalanceCovers(t *testing.T)
 	wg.Wait()
 	close(releases)
 
-	// balance 1.0, estimate 0.3: first always admitted, then while 1.0 - inflight >= 0.3 → 3 total.
+	// Balance 10 covers three reservations of 3.
 	require.Equal(t, int32(3), admitted.Load())
 	require.Equal(t, int32(n-3), rejected.Load())
 	require.Equal(t, int64(3), inflightCount(t, cache, user.ID))
@@ -104,7 +104,7 @@ func TestInflightReservation_ConcurrentAdmitsOnlyWhatBalanceCovers(t *testing.T)
 	require.Equal(t, int64(0), inflightCount(t, cache, user.ID))
 
 	// After release, capacity is available again.
-	release, err := svc.ReserveInflightBalance(ctx, user, nil, nil, 0.3)
+	release, err := svc.ReserveInflightBalance(ctx, user, nil, nil, 3)
 	require.NoError(t, err)
 	release()
 }
@@ -373,4 +373,80 @@ func TestReserveFixedCharge_ConcurrentChargesAdmitOnlyWhatAPIKeyQuotaCovers(t *t
 	require.NoError(t, err)
 	require.Zero(t, remaining)
 	require.Equal(t, int64(0), inflightCount(t, cache, user.ID))
+}
+
+func TestInflightReservation_LowBalanceConcurrentAcrossGateways(t *testing.T) {
+	_, cache, svc := newInflightTestEnv(t, true, 60)
+	cfg := &config.Config{}
+	cfg.Billing.InflightReservation.Enabled = true
+	other := service.NewBillingCacheService(cache, nil, nil, nil, nil, nil, cfg, nil)
+	t.Cleanup(other.Stop)
+	ctx := context.Background()
+	user := &service.User{ID: 2}
+	require.NoError(t, cache.SetUserBalance(ctx, user.ID, 0.99))
+	var accepted atomic.Int32
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	holds := make(chan *service.InflightReservation, 32)
+	for i := range 32 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			gateway := []*service.BillingCacheService{svc, other}[i%2]
+			r, err := gateway.ReserveTokenInflight(ctx, user, 0.001)
+			if err != nil {
+				if !errors.Is(err, service.ErrInflightBalanceBusy) {
+					t.Errorf("unexpected rejection %v", err)
+				}
+				return
+			}
+			accepted.Add(1)
+			holds <- r
+		}()
+	}
+	close(start)
+	wg.Wait()
+	close(holds)
+	require.Equal(t, int32(1), accepted.Load())
+	require.Equal(t, int64(1), inflightCount(t, cache, user.ID))
+	held := <-holds
+	billed := held.Acquire()
+	held.HandlerDone()
+	_, err := other.ReserveTokenInflight(ctx, user, 0)
+	require.ErrorIs(t, err, service.ErrInflightBalanceBusy)
+	billed()
+	unknown, err := other.ReserveTokenInflight(ctx, user, 0)
+	require.NoError(t, err)
+	require.NotNil(t, unknown)
+	_, err = svc.ReserveTokenInflight(ctx, user, .001)
+	require.ErrorIs(t, err, service.ErrInflightBalanceBusy)
+	unknown.HandlerDone()
+	require.Zero(t, inflightCount(t, cache, user.ID))
+}
+
+func TestInflightReservation_AvailableBalanceBoundary(t *testing.T) {
+	_, cache, svc := newInflightTestEnv(t, true, 60)
+	ctx := context.Background()
+	user := &service.User{ID: 2}
+	require.NoError(t, cache.SetUserBalance(ctx, user.ID, 2))
+	fixed, err := svc.ReserveInflight(ctx, user, nil, nil, 1)
+	require.NoError(t, err)
+	defer fixed.HandlerDone()
+	_, err = svc.ReserveTokenInflight(ctx, user, 1.01)
+	require.ErrorIs(t, err, service.ErrInflightBalanceBusy)
+	text, err := svc.ReserveTokenInflight(ctx, user, .01)
+	require.NoError(t, err)
+	require.NotNil(t, text)
+	defer text.HandlerDone()
+	_, err = svc.ReserveTokenInflight(ctx, user, .01)
+	require.ErrorIs(t, err, service.ErrInflightBalanceBusy)
+	_, err = svc.ReserveInflight(ctx, user, nil, nil, .01)
+	require.ErrorIs(t, err, service.ErrInflightBalanceBusy)
+	require.Equal(t, int64(2), inflightCount(t, cache, user.ID))
+	text.HandlerDone()
+	fixed.HandlerDone()
+	require.NoError(t, cache.SetUserBalance(ctx, user.ID, 0))
+	_, err = svc.ReserveTokenInflight(ctx, user, .01)
+	require.ErrorIs(t, err, service.ErrInsufficientBalance)
 }

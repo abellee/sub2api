@@ -20,7 +20,7 @@ import (
 // BillingCache 的 Redis 实现同时实现此接口；未实现时在途预留自动关闭（fail-open）。
 type InflightBalanceReservationCache interface {
 	// ReserveInflightBalance 原子地：清理过期预留；若用户已有在途预留且
-	// balance - sum(在途) < amount 则拒绝；否则登记 requestID 的预留（ttl 后自动失效）。
+	// 可用余额不足 1 或无法覆盖 amount 则拒绝；否则登记 requestID 的预留（ttl 后自动失效）。
 	// 返回是否放行以及登记前的在途合计。
 	ReserveInflightBalance(ctx context.Context, userID int64, requestID string, amount, balance float64, ttl time.Duration) (bool, float64, error)
 	// ReleaseInflightBalance 释放 requestID 的预留（幂等）。
@@ -265,6 +265,11 @@ func (s *BillingCacheService) InflightReservationEnabled() bool {
 	return ok
 }
 
+// TokenReservationEnabled 普通文本预占只受原版开关控制。
+func (s *BillingCacheService) TokenReservationEnabled() bool {
+	return s != nil && s.cfg != nil && s.cfg.RunMode != config.RunModeSimple && s.cfg.Billing.InflightReservation.Enabled
+}
+
 // CostGuardAvailable reports whether request estimation is initialized.
 func (s *BillingCacheService) CostGuardAvailable() bool {
 	return s != nil && s.cfg != nil && s.cfg.RunMode != config.RunModeSimple && costGuardAvailable()
@@ -278,7 +283,7 @@ func (s *BillingCacheService) InflightReservationFailClosedOnUnpriced() bool {
 
 // ReserveInflightBalance 简化封装：返回释放函数，不续期、不做计费交接（预留最长存活 TTL）。
 func (s *BillingCacheService) ReserveInflightBalance(ctx context.Context, user *User, group *Group, subscription *UserSubscription, estimate float64) (func(), error) {
-	r, err := s.reserveInflight(ctx, user, group, subscription, estimate, false, true)
+	r, err := s.reserveInflight(ctx, user, group, subscription, estimate, inflightOptions{capped: true})
 	if err != nil {
 		return noopRelease, err
 	}
@@ -295,10 +300,9 @@ func (s *BillingCacheService) ReserveInflightBalance(ctx context.Context, user *
 //
 // 以下情况直接放行且不登记预留（fail-open，保持旧行为）：
 // 开关关闭 / 简易模式 / 订阅模式 / estimate <= 0 / 缓存不支持 / 余额读取失败 / Redis 执行失败。
-// 仅当 Redis 明确判定 缓存余额 - 在途合计 < estimate（且已有在途请求）时返回 ErrInsufficientBalance。
 func (s *BillingCacheService) ReserveInflight(ctx context.Context, user *User, group *Group, subscription *UserSubscription, estimate float64) (*InflightReservation, error) {
 	// Fixed fees must reserve their full amount, including long videos and multiple images.
-	return s.reserveInflight(ctx, user, group, subscription, estimate, true, false)
+	return s.reserveInflight(ctx, user, group, subscription, estimate, inflightOptions{renew: true})
 }
 
 // inflightSubscriptionScope / inflightAPIKeyScope 是订阅 / API Key 维度在途预留的 scope 名。
@@ -341,7 +345,18 @@ func (s *BillingCacheService) reserveInflightScope(ctx context.Context, res *Inf
 	return res, pending
 }
 
-func (s *BillingCacheService) reserveInflight(ctx context.Context, user *User, group *Group, subscription *UserSubscription, estimate float64, renew, capped bool) (*InflightReservation, error) {
+type inflightOptions struct {
+	renew  bool
+	capped bool
+	token  bool // 粗估金额只限制并发，不做单笔预检。
+}
+
+// ReserveTokenInflight 无报价时只登记在途请求数。
+func (s *BillingCacheService) ReserveTokenInflight(ctx context.Context, user *User, estimate float64) (*InflightReservation, error) {
+	return s.reserveInflight(ctx, user, nil, nil, estimate, inflightOptions{renew: true, capped: true, token: true})
+}
+
+func (s *BillingCacheService) reserveInflight(ctx context.Context, user *User, group *Group, subscription *UserSubscription, estimate float64, opts inflightOptions) (*InflightReservation, error) {
 	cfg, ok := s.inflightReservationConfig()
 	if !ok || user == nil {
 		return nil, nil
@@ -350,10 +365,10 @@ func (s *BillingCacheService) reserveInflight(ctx context.Context, user *User, g
 		return nil, nil
 	}
 	costGuardEstimate := estimate
-	if capped && cfg.MaxReservationUSD > 0 && estimate > cfg.MaxReservationUSD {
+	if opts.capped && cfg.MaxReservationUSD > 0 && estimate > cfg.MaxReservationUSD {
 		estimate = cfg.MaxReservationUSD
 	}
-	if estimate <= 0 || math.IsNaN(estimate) || math.IsInf(estimate, 0) {
+	if !validCost(estimate) && !(opts.token && estimate == 0) {
 		return nil, nil
 	}
 	rc, ok := s.cache.(InflightBalanceReservationCache)
@@ -367,7 +382,12 @@ func (s *BillingCacheService) reserveInflight(ctx context.Context, user *User, g
 		return nil, nil
 	}
 	// fork(cost-guard): reuse the balance already loaded for this request.
-	if costGuardRejects(balance, costGuardEstimate) {
+	if opts.token {
+		// 上一笔可能刚结算，仍须满足钱包的实际余额门槛。
+		if s.balanceBelowEligibilityThreshold(balance) {
+			return nil, ErrInsufficientBalance
+		}
+	} else if costGuardRejects(balance, costGuardEstimate) {
 		return nil, CostGuardRejection()
 	}
 
@@ -384,13 +404,16 @@ func (s *BillingCacheService) reserveInflight(ctx context.Context, user *User, g
 		return nil, nil
 	}
 	if !allowed {
+		if opts.token || balance-inflight >= estimate {
+			return nil, ErrInflightBalanceBusy
+		}
 		logger.LegacyPrintf("service.billing_cache", "inflight reservation rejected: user=%d balance=%.6f inflight=%.6f estimate=%.6f", user.ID, balance, inflight, estimate)
 		return nil, CostGuardRejection()
 	}
 
 	r := &InflightReservation{cache: rc, userID: user.ID, requestID: requestID, amount: estimate, ttl: ttl}
 	r.refs.Store(1)
-	if renewer, ok := s.cache.(InflightBalanceReservationRenewer); renew && ok && renewer != nil {
+	if renewer, ok := s.cache.(InflightBalanceReservationRenewer); opts.renew && ok && renewer != nil {
 		r.startRenewal(renewer)
 	}
 	return r, nil
@@ -416,18 +439,26 @@ const (
 	InflightEstimateAudio
 )
 
+// TokenHoldEstimate 在解析固定价的同一轮收集普通文本预占，避免重复查价。
+// 无报价时 Amount 为零，低余额用户仍只允许一笔在途请求。
+type TokenHoldEstimate struct {
+	Metered bool
+	Amount  float64
+}
+
 // InflightEstimateRequest 单请求估算输入。
 type InflightEstimateRequest struct {
 	Model     string
 	BodyBytes int
-	// Body is inspected in both cost precheck modes; BodyBytes keeps the legacy estimate.
+	// 普通文本预占只用 BodyBytes，不解析 Body。
 	Body        []byte
 	inputTokens *int
 	tokenPriced *bool
 	MaxTokens   int
 	Kind        InflightEstimateKind
-	// FixedOnly skips token estimation on text interfaces with no fixed price.
+	// FixedOnly 只向单笔预检返回固定费用。TokenHold 单独记录并发预占估值。
 	FixedOnly bool
+	TokenHold *TokenHoldEstimate
 	ImageSize string
 	// Turns 多轮服务端循环（如 video_read）的最大推理轮次数；<=1 表示普通单轮。
 	Turns int
@@ -636,6 +667,19 @@ func satMulInt(a, b int) int {
 
 func validCost(v float64) bool { return v > 0 && !math.IsNaN(v) && !math.IsInf(v, 0) }
 
+func (d inflightEstimateDeps) inflightTokenPricing(resolved *ResolvedPricing, model string, input int) *ModelPricing {
+	if resolved != nil && (resolved.Mode == BillingModeToken || resolved.Mode == "") && d.resolver != nil {
+		if p := d.resolver.GetIntervalPricing(resolved, input); p != nil {
+			return p
+		}
+	}
+	if d.billing == nil {
+		return nil
+	}
+	p, _ := d.billing.GetModelPricing(model)
+	return p
+}
+
 // estimateOne 估算单个候选计费模型（未乘倍率的 token 部分与按次部分分开返回，便于套用不同倍率）。
 func (d inflightEstimateDeps) estimateOne(ctx context.Context, apiKey *APIKey, model string, req InflightEstimateRequest, textRate, imageRate float64) float64 {
 	cfg := inflightReservationCfg(d.cfg)
@@ -657,6 +701,24 @@ func (d inflightEstimateDeps) estimateOne(ctx context.Context, apiKey *APIKey, m
 	if req.FixedOnly && !perRequestMode {
 		if req.tokenPriced != nil && resolved != nil && resolved.Mode == BillingModeToken && resolved.BasePricing != nil {
 			*req.tokenPriced = true
+		}
+		if req.TokenHold == nil || textRate <= 0 {
+			return 0
+		}
+		// 只按长度和输出上限粗估，不分词、不解析正文、不查历史缓存。
+		in, out := tokenCounts(cfg, req.BodyBytes, req.MaxTokens)
+		pricing := d.inflightTokenPricing(resolved, model, in)
+		if pricing == nil {
+			req.TokenHold.Metered = true
+			return 0
+		}
+		cost := (float64(in)*pricing.InputPricePerToken + float64(out)*pricing.OutputPricePerToken) * textRate * resolvedChannelTimeMultiplier(resolved, inflightPricingAt(ctx))
+		if validCost(cost) {
+			req.TokenHold.Metered = true
+			req.TokenHold.Amount = math.Max(req.TokenHold.Amount, cost)
+			if req.tokenPriced != nil {
+				*req.tokenPriced = true
+			}
 		}
 		return 0
 	}
@@ -684,17 +746,11 @@ func (d inflightEstimateDeps) estimateOne(ctx context.Context, apiKey *APIKey, m
 	pricingAt := inflightPricingAt(ctx)
 	tokenCostForTurn := func(inTok, outTok int) float64 {
 		var baseCost float64
-		var pricing *ModelPricing
-		if resolved != nil && (resolved.Mode == BillingModeToken || resolved.Mode == "") && d.resolver != nil {
-			pricingContext := inTok
-			if costGuardAvailable() && !resolved.longContextPricingEnabled {
-				pricingContext = 1
-			}
-			pricing = d.resolver.GetIntervalPricing(resolved, pricingContext)
+		pricingContext := inTok
+		if resolved != nil && costGuardAvailable() && !resolved.longContextPricingEnabled {
+			pricingContext = 1
 		}
-		if pricing == nil && d.billing != nil {
-			pricing, _ = d.billing.GetModelPricing(model)
-		}
+		pricing := d.inflightTokenPricing(resolved, model, pricingContext)
 		if pricing != nil {
 			// fork(cost-guard): only reuse this API key/model's previous cache usage.
 			cache := costguard.InputEstimate{Price: pricing.InputPricePerToken}

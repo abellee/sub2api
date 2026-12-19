@@ -133,7 +133,7 @@ func inflightNoop() {}
 // 成功时把预留句柄挂到 c.Request 的 context 上：之后通过 submit*UsageRecordTask 提交的
 // 计费任务会接管一个引用，直到余额缓存实际扣减后才释放。返回的 done 必须 defer 调用
 // （停止续期并归还 handler 引用；没有提交计费任务时即刻释放）。
-// 费用预检关闭时不预留或拦截；订阅模式、Redis 故障时返回 no-op。
+// 普通文本按原版开关预占，固定费用按费用预检开关处理。订阅模式、Redis 故障时返回 no-op。
 // 启用拦截时，无法定价默认 fail-open，
 // 配置 fail_closed_on_unpriced=true 时返回 ErrInsufficientBalance。
 func reserveInflightBalance(
@@ -166,28 +166,32 @@ func reserveInflightBalanceCtx(
 	subscription *service.UserSubscription,
 	req service.InflightEstimateRequest,
 ) (context.Context, func(), error) {
-	// Text interfaces may have fixed pricing; token-priced models still skip estimation.
-	if req.Kind == service.InflightEstimateToken && req.Turns <= 1 {
-		req.FixedOnly = true
-	}
 	if billing == nil || estimator == nil || apiKey == nil || apiKey.User == nil || (!billing.InflightReservationEnabled() && !billing.CostGuardAvailable()) {
 		return ctx, inflightNoop, nil
 	}
 	if apiKey.Group != nil && apiKey.Group.IsSubscriptionType() && subscription != nil {
 		return ctx, inflightNoop, nil
 	}
+	if req.Kind == service.InflightEstimateToken && req.Turns <= 1 {
+		req.FixedOnly = true
+		if billing.TokenReservationEnabled() {
+			req.TokenHold = &service.TokenHoldEstimate{}
+		}
+	}
 	check := service.BeginCostGuardCheck(apiKey)
 	estimate, priced := estimator.EstimateInflightReservation(ctx, apiKey, req)
-	if check.EnforcementDisabled() {
+	var res *service.InflightReservation
+	var err error
+	switch {
+	case estimate == 0 && req.TokenHold != nil && req.TokenHold.Metered:
+		res, err = billing.ReserveTokenInflight(ctx, apiKey.User, req.TokenHold.Amount)
+	case check.EnforcementDisabled():
 		return ctx, inflightNoop, nil
-	}
-	if !priced && billing.InflightReservationFailClosedOnUnpriced() {
+	case !priced && billing.InflightReservationFailClosedOnUnpriced():
 		return ctx, inflightNoop, service.CostGuardUnpricedRejection()
+	case estimate > 0:
+		res, err = billing.ReserveInflight(ctx, apiKey.User, apiKey.Group, subscription, estimate)
 	}
-	if estimate <= 0 {
-		return ctx, inflightNoop, nil
-	}
-	res, err := billing.ReserveInflight(ctx, apiKey.User, apiKey.Group, subscription, estimate)
 	if err != nil {
 		return ctx, inflightNoop, err
 	}
@@ -198,13 +202,13 @@ func reserveInflightBalanceCtx(
 }
 
 // An upgraded WebSocket carries the configured HTTP code in its error event.
-func writeCostGuardWSError(ctx context.Context, conn *coderws.Conn, rejection *service.CostGuardRejectedError) {
-	if conn == nil || rejection == nil {
+func writeBillingWSError(ctx context.Context, conn *coderws.Conn, status int, code, message string) {
+	if conn == nil {
 		return
 	}
 	payload, err := json.Marshal(gin.H{
-		"type": "error", "status_code": rejection.StatusCode,
-		"error": gin.H{"type": costGuardErrorType, "code": rejection.StatusCode, "message": rejection.Message},
+		"type": "error", "status_code": status,
+		"error": gin.H{"type": code, "code": status, "message": message},
 	})
 	if err != nil {
 		return
