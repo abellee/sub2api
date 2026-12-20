@@ -1041,7 +1041,7 @@ type BillingConfig struct {
 }
 
 // InflightReservationConfig 余额模式在途预留配置。
-// 普通文本估价仅限制并发。已有请求未结算时，可用余额须达到 1 并覆盖本次预留。
+// 普通文本单笔估价最多可比余额高 1 元。已有请求未结算时，可用余额须达到 1 元并覆盖本次预留。
 // 普通文本无报价时只登记在途数量，Redis 不可用时保留基础余额检查。
 type InflightReservationConfig struct {
 	Enabled bool `mapstructure:"enabled"`

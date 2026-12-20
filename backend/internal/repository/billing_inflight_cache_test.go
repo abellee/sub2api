@@ -425,6 +425,27 @@ func TestInflightReservation_LowBalanceConcurrentAcrossGateways(t *testing.T) {
 	require.Zero(t, inflightCount(t, cache, user.ID))
 }
 
+func TestInflightReservation_TextEstimateTolerance(t *testing.T) {
+	_, cache, svc := newInflightTestEnv(t, true, 60)
+	ctx := context.Background()
+	user := &service.User{ID: 2}
+	require.NoError(t, cache.SetUserBalance(ctx, user.ID, 0.5))
+
+	for _, estimate := range []float64{1.500001, 5} {
+		hold, err := svc.ReserveTokenInflight(ctx, user, estimate)
+		require.ErrorIs(t, err, service.ErrInsufficientBalance)
+		require.Nil(t, hold)
+		require.Zero(t, inflightCount(t, cache, user.ID))
+	}
+	hold, err := svc.ReserveTokenInflight(ctx, user, 1.5)
+	require.NoError(t, err)
+	require.Equal(t, 1.5, hold.Amount())
+	defer hold.HandlerDone()
+	_, err = svc.ReserveTokenInflight(ctx, user, 0.01)
+	require.ErrorIs(t, err, service.ErrInflightBalanceBusy)
+	require.EqualValues(t, 1, inflightCount(t, cache, user.ID))
+}
+
 func TestInflightReservation_AvailableBalanceBoundary(t *testing.T) {
 	_, cache, svc := newInflightTestEnv(t, true, 60)
 	ctx := context.Background()

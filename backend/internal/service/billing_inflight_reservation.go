@@ -51,6 +51,7 @@ const (
 	inflightReservationReserveTimeout      = 2 * time.Second
 	inflightReservationRenewTimeout        = 2 * time.Second
 	inflightInputBytesPerTokenEstimate     = 4
+	tokenEstimateToleranceUSD              = 1.0
 	inflightUnpricedLogInterval            = time.Minute
 )
 
@@ -348,10 +349,10 @@ func (s *BillingCacheService) reserveInflightScope(ctx context.Context, res *Inf
 type inflightOptions struct {
 	renew  bool
 	capped bool
-	token  bool // 粗估金额只限制并发，不做单笔预检。
+	token  bool // 普通文本允许单笔估价误差，固定费用仍须全额覆盖。
 }
 
-// ReserveTokenInflight 无报价时只登记在途请求数。
+// ReserveTokenInflight 使用未截断的预估费用检查单笔余额，无报价时只登记在途请求数。
 func (s *BillingCacheService) ReserveTokenInflight(ctx context.Context, user *User, estimate float64) (*InflightReservation, error) {
 	return s.reserveInflight(ctx, user, nil, nil, estimate, inflightOptions{renew: true, capped: true, token: true})
 }
@@ -386,6 +387,10 @@ func (s *BillingCacheService) reserveInflight(ctx context.Context, user *User, g
 		// 上一笔可能刚结算，仍须满足钱包的实际余额门槛。
 		if s.balanceBelowEligibilityThreshold(balance) {
 			return nil, ErrInsufficientBalance
+		}
+		// 单笔允许 1 元估价误差。并发仍由 Redis 按扣除已有预留后的余额判断。
+		if costGuardEstimate > balance+tokenEstimateToleranceUSD {
+			return nil, CostGuardRejection()
 		}
 	} else if costGuardRejects(balance, costGuardEstimate) {
 		return nil, CostGuardRejection()
@@ -456,7 +461,7 @@ type InflightEstimateRequest struct {
 	tokenPriced *bool
 	MaxTokens   int
 	Kind        InflightEstimateKind
-	// FixedOnly 只向单笔预检返回固定费用。TokenHold 单独记录并发预占估值。
+	// FixedOnly 只直接返回固定费用。TokenHold 记录文本单笔检查与并发预占共用的估值。
 	FixedOnly bool
 	TokenHold *TokenHoldEstimate
 	ImageSize string

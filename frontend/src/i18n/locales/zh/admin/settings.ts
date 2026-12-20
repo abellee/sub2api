@@ -81,11 +81,11 @@ export default {
         },
         riskControl: {
           costGuardTitle: '费用预检',
-          costGuardHint: '按次、图片按张、视频按秒等费用，在提交前按价格、数量和用户倍率检查可用余额，并预留本次额度。异步媒体任务结算成功或失败后释放预留，异常未回调最长保留 24 小时。按 Token 计费的文本请求不做费用预估。',
+          costGuardHint: '按次、图片按张、视频按秒等费用，在提交前按价格、数量和用户倍率检查可用余额，并预留本次额度。异步媒体任务结算成功或失败后释放预留，异常未回调最长保留 24 小时。按 Token 计费的文本请求由余额预占单独控制。没有待结算请求时，预估费用最多可比余额高 1 元。有待结算请求时，可用余额须达到 1 元并覆盖本次预留。',
           costGuardEnabled: '开启费用预检',
           costGuardErrorStatusCode: '拒绝时的 HTTP 错误码（400–599）',
           costGuardErrorMessage: '拒绝时的错误信息',
-          costGuardErrorHint: '单次费用或并发预留导致余额不足时，统一返回以上错误码和信息。信息留空则使用默认提示。',
+          costGuardErrorHint: '费用预检拒绝请求时返回以上错误码和信息。信息留空则使用默认提示。文本并发受限时返回 429。',
           title: '风控中心',
           description: '启用内容审计菜单和全端点请求审核入口。默认关闭。',
           configureLink: '前往 风控中心 配置内容审计',

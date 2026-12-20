@@ -40,7 +40,7 @@ func (*costGuardDisabledCache) ReserveInflightBalance(context.Context, int64, st
 	panic("disabled precheck requests must never reserve a balance")
 }
 
-func TestTextRequestsPrecheckOnlyFixedPrices(t *testing.T) {
+func TestTextEndpointFixedPricePrecheck(t *testing.T) {
 	for _, enabled := range []bool{false, true} {
 		t.Run(fmt.Sprintf("enabled=%t", enabled), func(t *testing.T) {
 			var repo service.SettingRepository = costGuardDisabledSettingRepo{}
@@ -322,13 +322,26 @@ func TestTextTokenReservationAcrossKeysIndependentOfPrecheck(t *testing.T) {
 			user := &service.User{ID: 2}
 			a := &service.APIKey{ID: 1, User: user}
 			b := &service.APIKey{ID: 2, User: user}
+			// The single-request check uses the original estimate even if the hold is capped.
+			cfg.Billing.InflightReservation.MaxReservationUSD = 0.1
+			large := tokenInflightEstimate("claude-sonnet-4-5", []byte(`{"max_tokens":128000}`))
+			denied, finish, err := reserveInflightBalanceCtx(ctx, billing, gw, a, nil, large)
+			require.ErrorIs(t, err, service.ErrInsufficientBalance)
+			require.True(t, service.IsUserBalanceError(err))
+			require.Nil(t, service.InflightReservationFromContext(denied))
+			require.Zero(t, cache.count())
+			if guardOn {
+				assertCostGuardHTTPResponse(t, err)
+			}
+			finish()
+			cfg.Billing.InflightReservation.MaxReservationUSD = 0
 			req := tokenInflightEstimate("claude-sonnet-4-5", []byte("{}"))
 			parent, done, err := reserveInflightBalanceCtx(ctx, billing, gw, a, nil, req)
 			require.NoError(t, err)
 			defer done()
 			r := service.InflightReservationFromContext(parent)
 			require.NotNil(t, r)
-			require.Greater(t, r.Amount(), cache.balance, "a coarse estimate must not block a lone request")
+			require.Greater(t, r.Amount(), cache.balance, "a lone request may exceed the balance within tolerance")
 			task, _ := wrapUsageRecordTaskContext(parent, func(context.Context) {})
 			done()
 			_, _, err = reserveInflightBalanceCtx(ctx, billing, gw, b, nil, req)
@@ -344,7 +357,7 @@ func TestTextTokenReservationAcrossKeysIndependentOfPrecheck(t *testing.T) {
 			require.Equal(t, 1, cache.count())
 			release()
 			cfg.Billing.InflightReservation.Enabled = false
-			_, release, err = reserveInflightBalanceCtx(ctx, billing, gw, a, nil, req)
+			_, release, err = reserveInflightBalanceCtx(ctx, billing, gw, a, nil, large)
 			require.NoError(t, err)
 			require.Zero(t, cache.count())
 			release()

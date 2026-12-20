@@ -81,11 +81,11 @@ export default {
         },
         riskControl: {
           costGuardTitle: 'Cost precheck',
-          costGuardHint: 'Check available balance and reserve fixed fees using the price, quantity and user multiplier before submission, including per-request, per-image and per-second video charges. Async media holds are released after successful settlement or task failure, and expire after 24 hours if no callback arrives. Token-billed text requests skip cost estimation.',
+          costGuardHint: 'Check available balance and reserve fixed fees using the price, quantity and user multiplier before submission, including per-request, per-image and per-second video charges. Async media holds are released after successful settlement or task failure, and expire after 24 hours if no callback arrives. Reservations for token-billed text are controlled separately. With no pending charges, the estimate may exceed the balance by up to 1 credit. Concurrent requests need at least 1 available credit and enough to cover the new hold.',
           costGuardEnabled: 'Enable cost precheck',
           costGuardErrorStatusCode: 'Rejection HTTP status code (400–599)',
           costGuardErrorMessage: 'Rejection message',
-          costGuardErrorHint: 'Use this status and message when a request or concurrent reservations exceed the available balance. Leave the message empty to use the default.',
+          costGuardErrorHint: 'Use this status and message for cost precheck rejections. Leave the message empty to use the default. Text concurrency limits return 429.',
           title: 'Risk Control',
           description: 'Enable the content moderation menu and gateway audit entry point. Disabled by default.',
           configureLink: 'Configure content moderation in Risk Control',

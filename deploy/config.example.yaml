@@ -1263,10 +1263,10 @@ billing:
   # Cache TTL (seconds) for per-user × per-platform quota records
   # 用户 × 平台 quota 缓存 TTL（秒），默认 86400=1天，覆盖典型 daily 窗口
   user_platform_quota_cache_ttl_seconds: 86400
-  # All keys of a user share pending charges. Text estimates limit concurrent
-  # requests only. Below 1 available credit, wait for outstanding work to settle.
-  # 普通文本按请求字节数 / 4 和输出上限估算，首笔不按估价拦截，结算按实际用量。
-  # 同一用户所有 Key 共用预留。扣除预留后不足 1 时，已有请求未结算就不再放行。
+  # A single text estimate may exceed the balance by up to 1 credit. All keys share holds.
+  # Concurrent requests need at least 1 available credit and enough to cover the new hold.
+  # 普通文本按请求字节数 / 4 和输出上限估算，预估费用大于余额加 1 元时拒绝，结算按实际用量。
+  # 同一用户所有 Key 共用预留。已有未结算请求时，可用余额须达到 1 元并覆盖本次预留。
   # Redis 故障时沿用原余额检查。普通文本无报价时只登记在途数量。
   inflight_reservation:
     enabled: true
