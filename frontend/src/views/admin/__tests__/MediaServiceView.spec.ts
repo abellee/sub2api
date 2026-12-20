@@ -110,8 +110,8 @@ describe('Media service administration', () => {
     expect(wrapper.get('[data-testid="main-restart"]').text()).toContain('mediaService.fields.sync_wait_seconds')
     expect((input.element as HTMLInputElement).value).toBe('180')
   })
-  it('searches issues, requires total billable seconds and submits once', async () => {
-    const row = { task_id: 'mtask_missing', user_id: '2', group_id: '2', model: 'video', created_at: '2026-12-20T04:00:00Z', kind: 'settlement', reason: 'textDuration', needs_seconds: true, attempts: 10 }
+  it('searches video issues, requires total billable seconds and submits once', async () => {
+    const row = { task_id: 'mtask_missing', upstream_task_id: 'provider-02', user_id: '2', group_id: '2', model: 'H3', created_at: '2026-12-20T04:00:00Z', kind: 'settlement', reason: 'textDuration', needs_seconds: true, attempts: 10 }
     api.agent.mockResolvedValue({ tasks: [row], page: 1, total: 1, counts: { settlement: 1 }, page_size: 25 })
     const wrapper = mountView()
     await flushPromises()
@@ -119,12 +119,14 @@ describe('Media service administration', () => {
     await flushPromises()
     const issues = wrapper.get('[data-testid="media-issues"]')
     expect(issues.text()).toContain('mediaService.issues.textDuration')
-    await issues.get('input[type="search"]').setValue(' video ')
+    expect(issues.text()).toContain(row.task_id)
+    expect(issues.text()).toContain(row.upstream_task_id)
+    await issues.get('input[type="search"]').setValue(' H3 ')
     await issues.get('form').trigger('submit')
     await flushPromises()
     await issues.findAll('button').find(b => b.text().includes('issues.settlement'))!.trigger('click')
     await flushPromises()
-    expect(api.agent).toHaveBeenLastCalledWith('GET', '/tasks/issues?page=1&q=video&kind=settlement')
+    expect(api.agent).toHaveBeenLastCalledWith('GET', '/tasks/issues?page=1&q=H3&kind=settlement')
     await issues.get('[data-testid="settle"]').trigger('click')
     const form = issues.get('[data-testid="issue-form"]')
     const confirm = form.get('button.btn-primary')
@@ -143,6 +145,7 @@ describe('Media service administration', () => {
     expect(api.settleTask).toHaveBeenCalledTimes(1)
     expect(api.settleTask).toHaveBeenCalledWith(row.task_id, 13)
     expect(issues.text()).toContain('issues.started')
+    expect(issues.text()).toContain('issues.empty')
     expect(issues.text()).not.toContain(row.task_id)
   })
   it('checks a timeout before asking for missing seconds and keeps failures visible', async () => {

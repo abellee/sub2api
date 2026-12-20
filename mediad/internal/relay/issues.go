@@ -41,6 +41,40 @@ func canRecheck(t *Task) bool {
 	return t.Status == StatusFailed || t.Status == StatusRecoveryRequired || t.Status == StatusInterrupted
 }
 
+// Use the same scope for the list and manual settlement. Failed creations
+// can have neither a result file nor a reported duration.
+func (tr *Tracker) videoIssueKind(t *Task) string {
+	kind := issueKind(t)
+	if kind == "" || !tr.isVideoTask(t) {
+		return ""
+	}
+	return kind
+}
+
+func (tr *Tracker) isVideoTask(t *Task) bool {
+	if t.Schema != nil {
+		return usageUnit(t.Schema) == UnitSecond
+	}
+	// Recovery expiry clears the schema snapshot but keeps the original route.
+	switch t.InboundEndpoint {
+	case "/v1/videos", "/v1/videos/generations", "/videos", "/videos/generations":
+		return true
+	}
+	if t.Usage != nil {
+		return t.Usage.Unit == UnitSecond
+	}
+	if len(t.VideoArchives) > 0 {
+		return true
+	}
+	for _, file := range t.Files {
+		if strings.HasPrefix(file.ContentType, "video/") {
+			return true
+		}
+	}
+	schema, ok := tr.taskSchema(t)
+	return ok && (t.SchemaVersion == 0 || t.SchemaVersion == schema.Version) && usageUnit(schema) == UnitSecond
+}
+
 func issueKind(t *Task) string {
 	switch {
 	case t.Status == StatusSucceeded && t.CallbackState != CallbackConfirmed && (t.CallbackAttempts > 0 || t.CallbackState == CallbackDisabled || t.CallbackState == CallbackExhausted || t.Usage == nil || t.ManualSettlement != nil):
@@ -156,7 +190,7 @@ func (h *ManagementHandler) issue(t *Task) taskIssue {
 			v.Reason = "auth"
 		case t.ResponseStatus == 400 || t.ResponseStatus == 422:
 			v.Reason = "invalid"
-		case strings.Contains(msg, "no images"):
+		case strings.Contains(msg, "no video"), strings.Contains(msg, "no result files"):
 			v.Reason = "noOutput"
 		}
 	}
@@ -180,7 +214,7 @@ func (h *ManagementHandler) handleIssues(w http.ResponseWriter, r *http.Request)
 	counts := map[string]int{}
 	h.store.mu.RLock()
 	for _, t := range h.store.tasks {
-		kind := issueKind(t)
+		kind := h.tracker.videoIssueKind(t)
 		if kind == "" {
 			continue
 		}

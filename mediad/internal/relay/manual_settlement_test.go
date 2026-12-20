@@ -26,6 +26,7 @@ type manualFixture struct {
 	failUpload   atomic.Bool
 	uploads      atomic.Int32
 	reads        atomic.Int32
+	queries      atomic.Int32
 	failCallback atomic.Bool
 }
 
@@ -47,6 +48,7 @@ func newManualFixture(t *testing.T) *manualFixture {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method + " " + r.URL.Path {
 		case "GET /v1/videos/original":
+			f.queries.Add(1)
 			if r.Header.Get("Authorization") != "Bearer provider-private" {
 				t.Error("wrong credentials")
 			}
@@ -223,6 +225,68 @@ func TestManualLateVideoAfterFailedCallback(t *testing.T) {
 		t.Fatalf("invalid restored task %+v", got)
 	}
 }
+
+func TestIssuesOnlyIncludeVideoGeneration(t *testing.T) {
+	f := newManualFixture(t)
+	image := testSchema()
+	image.ID = "image-rule"
+	for _, kind := range []string{"failed", "timeout", "settlement", "retrieval", "unknown"} {
+		task := f.task("mtask_image_" + kind)
+		task.Schema, task.SchemaID = image, image.ID
+		task.InboundEndpoint = "/v1/images/generations/async"
+		switch kind {
+		case "timeout":
+			task.Schema, task.ErrorCode = nil, "recovery_expired"
+		case "settlement":
+			task.Status, task.CallbackState = StatusSucceeded, CallbackExhausted
+			task.Usage = &Usage{Unit: UnitImage, Quantity: 1}
+		case "retrieval":
+			task.ErrorCode = "result_staging_failed"
+		case "unknown":
+			task.Status = StatusRecoveryRequired
+		}
+		if err := f.tr.store.Create(task); err != nil {
+			t.Fatal(err)
+		}
+		f.settle(t, task.ID, "{}", "resolved")
+	}
+	if f.queries.Load() != 0 || len(f.callbacks) != 0 {
+		t.Fatal("image task triggered verification or billing")
+	}
+	failed := f.task("mtask_h3")
+	failed.Model, failed.UpstreamTaskID, failed.ErrorMessage = "H3", "", "no video returned"
+	expired := f.task("mtask_expired_route")
+	expired.Schema, expired.SchemaID, expired.ErrorCode = nil, "removed", "recovery_expired"
+	expired.InboundEndpoint = "/v1/videos/generations"
+	legacy := f.task("mtask_expired_rule")
+	legacy.Schema, legacy.ErrorCode = nil, "recovery_expired"
+	for _, task := range []*Task{failed, expired, legacy} {
+		if err := f.tr.store.Create(task); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := 1; i <= 3; i++ {
+		raw := f.request(t, fmt.Sprintf("issues?q=2&page_size=1&page=%d", i), "", 200)
+		var page struct {
+			Tasks  []taskIssue
+			Counts map[string]int
+			Total  int
+		}
+		if json.Unmarshal([]byte(raw), &page) != nil || page.Total != 3 || len(page.Tasks) != 1 || strings.HasPrefix(page.Tasks[0].ID, "mtask_image_") {
+			t.Fatal(raw)
+		}
+		if len(page.Counts) != 2 || page.Counts["failed"] != 1 || page.Counts["timeout"] != 2 {
+			t.Fatal(raw)
+		}
+	}
+	if raw := f.request(t, "issues?q=mtask_image", "", 200); !strings.Contains(raw, `"total":0`) || !strings.Contains(raw, `"counts":{}`) {
+		t.Fatal(raw)
+	}
+	if raw := f.request(t, "issues?kind=failed", "", 200); !strings.Contains(raw, `"reason":"noOutput"`) {
+		t.Fatal(raw)
+	}
+}
+
 func TestManualIssuesAndMissingSeconds(t *testing.T) {
 	f := newManualFixture(t)
 	store := f.tr.store

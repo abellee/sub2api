@@ -48,7 +48,7 @@ func (h *ManagementHandler) handleSettleIssue(w http.ResponseWriter, r *http.Req
 		tr.wg.Done()
 	}()
 	task, ok := h.store.Get(id)
-	if !ok || issueKind(task) == "" {
+	if !ok || tr.videoIssueKind(task) == "" {
 		result("resolved")
 		return
 	}
