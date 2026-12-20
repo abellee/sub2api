@@ -459,9 +459,10 @@ func TestEnhanceCSPPolicy(t *testing.T) {
 		assert.Equal(t, 1, countDirectiveValue(enhanced, "frame-src", WidgetDomain))
 	})
 
-	t.Run("allows_only_the_alipay_gateway_and_cashier_for_embedding", func(t *testing.T) {
+	t.Run("allows_each_alipay_checkout_origin_without_a_wildcard", func(t *testing.T) {
 		enhanced := enhanceCSPPolicy("default-src 'self'; frame-src 'self' https://openapi.alipay.com")
 		assert.Equal(t, 1, countDirectiveValue(enhanced, "frame-src", "https://openapi.alipay.com"))
+		assert.Equal(t, 1, countDirectiveValue(enhanced, "frame-src", "https://unitradeprod.alipay.com"))
 		assert.Equal(t, 1, countDirectiveValue(enhanced, "frame-src", "https://excashier.alipay.com"))
 		assert.Equal(t, 0, countDirectiveValue(enhanced, "frame-src", "https://*.alipay.com"))
 	})
