@@ -10,6 +10,10 @@ on:
         description: 'Image version, for example 0.1.0'
         required: true
         type: string
+      from_tag:
+        description: 'Rebuild the existing qualityd-v<version> tag'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -23,6 +27,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.from_tag && format('refs/tags/qualityd-v{0}', inputs.version) || github.sha }}
+          persist-credentials: false
       - name: Resolve pinned private SDK
         if: ${{ hashFiles('.github/release-tools/audit_sdk.py') != '' }}
         id: audit-sdk
@@ -40,6 +47,7 @@ jobs:
           AUDIT_SDK_BUNDLE_PART8: ${{ secrets[format('AUDIT_SDK_{0}_PART8', steps.audit-sdk.outputs.commit)] }}
           AUDIT_SDK_BUNDLE_PART9: ${{ secrets[format('AUDIT_SDK_{0}_PART9', steps.audit-sdk.outputs.commit)] }}
           AUDIT_SDK_BUNDLE_PART10: ${{ secrets[format('AUDIT_SDK_{0}_PART10', steps.audit-sdk.outputs.commit)] }}
+          AUDIT_SDK_BUNDLE_PART11: ${{ secrets[format('AUDIT_SDK_{0}_PART11', steps.audit-sdk.outputs.commit)] }}
         run: python3 .github/release-tools/audit_sdk.py restore
 
       - name: Set up QEMU
@@ -105,8 +113,12 @@ jobs:
           docker buildx build \
             --platform linux/amd64,linux/arm64 \
             --file Dockerfile.qualityd \
+            --build-arg GOPROXY=https://proxy.golang.org,direct \
+            --build-arg GOSUMDB=sum.golang.org \
             --build-arg "VERSION=${VERSION}" \
-            --build-arg "COMMIT=${GITHUB_SHA}" \
+            --build-arg "COMMIT=$(git rev-parse HEAD)" \
+            --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
+            --label "org.opencontainers.image.version=${VERSION}" \
             --push \
             "${tag_args[@]}" \
             .

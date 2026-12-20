@@ -56,7 +56,12 @@ func TestAccountRecommendations(t *testing.T) {
 		7: {Action: "pause", Label: "建议暂停"},
 		9: {Action: "use", Label: "优先使用", Priority: 1},
 	}
-	for _, r := range data.(map[string]any)["Rows"].([]Row) {
+	state, ok := data.(map[string]any)
+	require.True(t, ok)
+	actual, ok := state["Rows"].([]Row)
+	require.True(t, ok)
+	require.Len(t, actual, len(rows))
+	for _, r := range actual {
 		expected, ok := want[r.Account]
 		if !ok {
 			require.Nil(t, r.Recommendation)
