@@ -3,8 +3,10 @@ package main
 import (
 	"bytes"
 	"crypto/rand"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -17,6 +19,10 @@ import (
 func TestAdminSettings(t *testing.T) {
 	_, _ = pageChannel(t)
 	cfg := channelSettings(t, "alipay")
+	exerciseAdminSettings(t, cfg)
+}
+
+func exerciseAdminSettings(t *testing.T, cfg settings) {
 	cfg.Config.AES = true
 	cfg.Secrets["alipay_aes_key"] = base64.StdEncoding.EncodeToString([]byte(strings.Repeat("a", 16)))
 	dir := t.TempDir()
@@ -94,6 +100,20 @@ func TestAdminSettings(t *testing.T) {
 	check(t, err)
 	if !strings.Contains(o.payURL, "encrypt_type=AES") {
 		t.Fatal("lost AES")
+	}
+	if cfg.Config.AuthMode == "certificate" {
+		if m.current.Secrets["alipay_platform_cert"] != cfg.Secrets["alipay_platform_cert"] || !strings.Contains(o.payURL, "app_cert_sn=") {
+			t.Fatal("lost certificates")
+		}
+		previous := change
+		previous.Config.AuthMode = "public_key"
+		block, _ := pem.Decode([]byte(cfg.Secrets["alipay_platform_cert"]))
+		cert, err := x509.ParseCertificate(block.Bytes)
+		check(t, err)
+		previous.Secrets = map[string]string{"alipay_public_key": base64.StdEncoding.EncodeToString(cert.RawSubjectPublicKeyInfo)}
+		if call("PUT", token, previous).Code != 409 {
+			t.Fatal("changed mode with pending payment")
+		}
 	}
 	change.Config.NotifyURL = "https://other.example.com/notify"
 	if call("PUT", token, change).Code != 409 {

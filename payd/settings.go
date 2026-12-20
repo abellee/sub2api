@@ -24,6 +24,7 @@ type publicSettings struct {
 	Minutes   int    `json:"ttl_minutes"`
 	Alipay    bool   `json:"alipay_enabled"`
 	Mode      string `json:"alipay_mode"`
+	AuthMode  string `json:"alipay_auth_mode"`
 	AliApp    string `json:"alipay_app_id"`
 	Seller    string `json:"alipay_seller_id"`
 	AES       bool   `json:"alipay_aes"`
@@ -39,13 +40,23 @@ type settings struct {
 	Secrets map[string]string `json:"secrets"`
 }
 
-var secretNames = []string{"key", "alipay_private_key", "alipay_public_key", "alipay_aes_key", "wxpay_private_key", "wxpay_public_key", "wxpay_api_v3_key"}
+var secretNames = []string{"key", "alipay_private_key", "alipay_public_key", "alipay_app_cert", "alipay_platform_cert", "alipay_root_cert", "alipay_aes_key", "wxpay_private_key", "wxpay_public_key", "wxpay_api_v3_key"}
+
+func usesAlipayCredential(name, mode string) bool {
+	switch name {
+	case "alipay_public_key":
+		return mode != "certificate"
+	case "alipay_app_cert", "alipay_platform_cert", "alipay_root_cert":
+		return mode == "certificate"
+	}
+	return true
+}
 
 // Environment-only installations keep working until the first admin save.
 func environmentSettings() (settings, error) {
 	c := settings{Config: publicSettings{
 		PID: env("PID", ""), PublicURL: strings.TrimRight(env("PUBLIC_URL", ""), "/"), NotifyURL: env("NOTIFY_URL", ""),
-		Mode: env("ALIPAY_MODE", "page"), AliApp: env("ALIPAY_APP_ID", ""), Seller: env("ALIPAY_SELLER_ID", ""),
+		Mode: env("ALIPAY_MODE", "page"), AuthMode: env("ALIPAY_AUTH_MODE", "public_key"), AliApp: env("ALIPAY_APP_ID", ""), Seller: env("ALIPAY_SELLER_ID", ""),
 		WxApp: env("WXPAY_APP_ID", ""), Merchant: env("WXPAY_MCH_ID", ""), Serial: env("WXPAY_CERT_SERIAL", ""), KeyID: env("WXPAY_PUBLIC_KEY_ID", ""),
 	}, Secrets: map[string]string{}}
 	ttl, err := time.ParseDuration(env("TTL", "30m"))
@@ -60,7 +71,7 @@ func environmentSettings() (settings, error) {
 		return c, nil
 	}
 	for _, name := range secretNames {
-		if strings.HasPrefix(name, "alipay_") && !c.Config.Alipay || strings.HasPrefix(name, "wxpay_") && !c.Config.Wechat || name == "alipay_aes_key" && !c.Config.AES {
+		if strings.HasPrefix(name, "alipay_") && (!c.Config.Alipay || !usesAlipayCredential(name, c.Config.AuthMode)) || strings.HasPrefix(name, "wxpay_") && !c.Config.Wechat || name == "alipay_aes_key" && !c.Config.AES {
 			continue
 		}
 		value, err := secret(strings.ToUpper(name))
@@ -174,6 +185,9 @@ func newManager(db *sql.DB, client *http.Client) (*manager, error) {
 			return nil, errors.New("cannot open payment settings")
 		}
 	}
+	if m.current.Config.AuthMode == "" {
+		m.current.Config.AuthMode = "public_key"
+	}
 	s, err := m.build(m.current)
 	if err != nil {
 		return nil, err
@@ -236,9 +250,15 @@ func (m *manager) update(w http.ResponseWriter, r *http.Request) {
 	next.Config.PublicURL = strings.TrimRight(next.Config.PublicURL, "/")
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if next.Config.AuthMode == "" {
+		next.Config.AuthMode = m.current.Config.AuthMode
+	}
 	input := next.Secrets
 	next.Secrets = map[string]string{}
 	for _, name := range secretNames {
+		if !usesAlipayCredential(name, next.Config.AuthMode) {
+			continue
+		}
 		value := strings.TrimSpace(input[name])
 		if value == "" {
 			value = m.current.Secrets[name]
@@ -277,7 +297,7 @@ func (m *manager) update(w http.ResponseWriter, r *http.Request) {
 func (m *manager) pending(ctx context.Context, next settings) (bool, error) {
 	a, b := m.current.Config, next.Config
 	shared := a.NotifyURL != b.NotifyURL || m.current.Secrets["key"] != next.Secrets["key"]
-	ali := a.Alipay != b.Alipay || a.AliApp != b.AliApp || a.Seller != b.Seller || a.AES != b.AES
+	ali := a.AuthMode != b.AuthMode || a.Alipay != b.Alipay || a.AliApp != b.AliApp || a.Seller != b.Seller || a.AES != b.AES
 	wx := a.Wechat != b.Wechat || a.WxApp != b.WxApp || a.Merchant != b.Merchant || a.Serial != b.Serial || a.KeyID != b.KeyID
 	for k, v := range next.Secrets {
 		if v != m.current.Secrets[k] {

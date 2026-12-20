@@ -68,6 +68,7 @@ export interface PaymentServiceConfig {
   ttl_minutes: number
   alipay_enabled: boolean
   alipay_mode: 'page' | 'precreate'
+  alipay_auth_mode: 'public_key' | 'certificate'
   alipay_app_id: string
   alipay_seller_id: string
   alipay_aes: boolean
@@ -78,7 +79,8 @@ export interface PaymentServiceConfig {
   wxpay_public_key_id: string
 }
 
-export type ServiceSecret = 'key' | 'alipay_private_key' | 'alipay_public_key' | 'alipay_aes_key'
+export type AlipayCertificate = 'alipay_app_cert' | 'alipay_platform_cert' | 'alipay_root_cert'
+export type ServiceSecret = AlipayCertificate | 'key' | 'alipay_private_key' | 'alipay_public_key' | 'alipay_aes_key'
   | 'wxpay_private_key' | 'wxpay_public_key' | 'wxpay_api_v3_key'
 
 export interface PaymentServiceState {

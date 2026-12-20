@@ -5,3 +5,5 @@
 *.pem
 /secrets/
 /data/
+*.crt
+*.csr

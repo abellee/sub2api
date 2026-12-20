@@ -16,6 +16,7 @@ var china = time.FixedZone("CST", 8*3600)
 
 type aliChannel struct {
 	app, seller, mode string
+	certSN            string
 	client            *alipay.Client
 }
 
@@ -27,13 +28,23 @@ func newAlipay(c settings, httpClient *http.Client) (provider, error) {
 	if mode != "page" && mode != "precreate" {
 		return nil, errors.New("alipay_mode")
 	}
-	private, public := c.Secrets["alipay_private_key"], c.Secrets["alipay_public_key"]
+	private := c.Secrets["alipay_private_key"]
 	client, err := alipay.New(app, private, true, alipay.WithHTTPClient(httpClient), alipay.WithTimeLocation(china))
 	if err != nil {
 		return nil, errors.New("alipay_private_key")
 	}
-	if client.LoadAliPayPublicKey(public) != nil {
-		return nil, errors.New("alipay_public_key")
+	a := &aliChannel{app: app, seller: seller, mode: mode, client: client}
+	switch c.Config.AuthMode {
+	case "certificate":
+		if err := a.loadCertificates(c.Secrets); err != nil {
+			return nil, err
+		}
+	case "", "public_key":
+		if client.LoadAliPayPublicKey(c.Secrets["alipay_public_key"]) != nil {
+			return nil, errors.New("alipay_public_key")
+		}
+	default:
+		return nil, errors.New("alipay_auth_mode")
 	}
 	if c.Config.AES {
 		key := c.Secrets["alipay_aes_key"]
@@ -42,7 +53,7 @@ func newAlipay(c settings, httpClient *http.Client) (provider, error) {
 			return nil, errors.New("alipay_aes_key")
 		}
 	}
-	return &aliChannel{app, seller, mode, client}, nil
+	return a, nil
 }
 
 func (a *aliChannel) create(ctx context.Context, o order, publicURL string) (checkout, error) {
@@ -83,9 +94,14 @@ func (a *aliChannel) query(ctx context.Context, trade string) (*receipt, error) 
 	return aliReceipt(rsp.TradeStatus, rsp.OutTradeNo, rsp.TradeNo, rsp.TotalAmount)
 }
 
+// Never let callback parameters trigger SDK downloads of unknown certificates.
+func (a *aliChannel) acceptsSignature(v url.Values) bool {
+	return v.Get("sign_type") == "RSA2" && (!v.Has("alipay_cert_sn") || (a.certSN != "" && v.Get("alipay_cert_sn") == a.certSN))
+}
+
 func (a *aliChannel) verify(r *http.Request) (*receipt, error) {
 	v, err := form(r)
-	if err != nil || v.Get("sign_type") != "RSA2" || v.Has("alipay_cert_sn") {
+	if err != nil || !a.acceptsSignature(v) {
 		return nil, errInvalid
 	}
 	n, err := a.client.DecodeNotification(r.Context(), v)
@@ -99,7 +115,7 @@ func (a *aliChannel) verify(r *http.Request) (*receipt, error) {
 // A valid return only authorizes navigation, never settlement.
 func (a *aliChannel) verifyReturn(r *http.Request) (*receipt, error) {
 	v, err := url.ParseQuery(r.URL.RawQuery)
-	if err != nil || v.Get("sign_type") != "RSA2" || v.Has("alipay_cert_sn") {
+	if err != nil || !a.acceptsSignature(v) {
 		return nil, errInvalid
 	}
 	if v.Get("method") != "alipay.trade.page.pay.return" || v.Get("app_id") != a.app || v.Get("seller_id") != a.seller {

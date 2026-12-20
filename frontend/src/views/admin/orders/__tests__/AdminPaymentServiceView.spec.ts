@@ -47,6 +47,42 @@ describe('payment service settings', () => {
     expect(saveService).toHaveBeenLastCalledWith(expect.objectContaining({ wxpay_enabled: true }), {})
   })
 
+  it('uploads three certificate files without the inactive public key and keeps saved files', async () => {
+    const wrapper = setup()
+    await flushPromises()
+    await wrapper.get('[name="alipay_public_key"]').setValue('unused')
+    await wrapper.get('[name="alipay_auth_mode"]').setValue('certificate')
+    expect(wrapper.find('[name="alipay_public_key"]').exists()).toBe(false)
+    expect(wrapper.findAll('input[type="file"]')).toHaveLength(3)
+    const names = ['alipay_app_cert', 'alipay_platform_cert', 'alipay_root_cert']
+    const files: Record<string, string> = {}
+    for (const name of names) {
+      const input = wrapper.get('[name="' + name + '"]').element as HTMLInputElement
+      expect(input.required).toBe(true)
+      files[name] = '-----BEGIN CERTIFICATE-----' + name + '-----END CERTIFICATE-----'
+      Object.defineProperty(input, 'files', { configurable: true, get: () => files[name] ? [{ size: 200, text: async () => files[name] }] : [] })
+    }
+    const stored = { ...files }
+    files.alipay_root_cert = '-----BEGIN CERTIFICATE REQUEST-----'
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('alipayRootCert.crt')
+    expect(saveService).not.toHaveBeenCalled()
+    files.alipay_root_cert = stored.alipay_root_cert
+    saveService.mockImplementation(async config => ({ data: { ready: true, config, configured: Object.fromEntries(names.map(name => [name, true])) } }))
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(saveService).toHaveBeenCalledWith(expect.objectContaining({ alipay_auth_mode: 'certificate', alipay_aes: true }), stored)
+    for (const name of names) files[name] = ''
+    expect(wrapper.findAll('input[type="file"][required]')).toHaveLength(0)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(saveService).toHaveBeenLastCalledWith(expect.anything(), {})
+    await wrapper.get('[name="alipay_auth_mode"]').setValue('public_key')
+    expect(wrapper.findAll('input[type="file"]')).toHaveLength(0)
+    expect(wrapper.find('[name="alipay_public_key"]').exists()).toBe(true)
+  })
+
   it('shows a connection error and supports retry without overwriting settings', async () => {
     getService.mockRejectedValueOnce({ message: 'connection' })
     const wrapper = setup()
