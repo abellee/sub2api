@@ -121,6 +121,11 @@ func (s *service) createAPI(w http.ResponseWriter, r *http.Request) {
 	data := map[string]any{"code": 1, "trade_no": o.trade}
 	if o.payURL != "" {
 		data["payurl"] = o.payURL
+		if a, ok := s.channels[o.channel].(*aliChannel); ok && a.mode == "page" && v.Get("device") != "mobile" {
+			if page, err := a.qrPage(o, s.publicURL); err == nil {
+				data["alipay_qr_page_url"] = page.String()
+			}
+		}
 	} else {
 		data["qrcode"] = o.qr
 	}

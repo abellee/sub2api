@@ -168,6 +168,38 @@ describe('decidePaymentLaunch', () => {
     expect(decision.recovery.resumeToken).toBe('resume-2')
   })
 
+  it('shows the official Alipay QR page in place on desktop and restores it after refresh', () => {
+    const url = 'https://openapi.alipay.com/gateway.do?method=alipay.trade.page.pay&sign=example'
+    const context = { visibleMethod: 'alipay', orderType: 'balance' as const, isMobile: false }
+    const order = createOrderResult({
+      alipay_qr_page_url: url,
+      pay_url: 'https://pay.example.com/session/abc',
+      payment_mode: 'qrcode',
+    })
+    const desktop = decidePaymentLaunch(order, context)
+    expect(desktop.kind).toBe('qr_waiting')
+    expect(desktop.paymentState.alipayQrPageUrl).toBe(url)
+    expect(desktop.paymentState.payUrl).toBe(order.pay_url)
+    expect(readPaymentRecoverySnapshot(JSON.stringify(desktop.recovery))?.alipayQrPageUrl).toBe(url)
+
+    const mobile = decidePaymentLaunch(order, { ...context, isMobile: true })
+    expect(mobile.kind).toBe('redirect_waiting')
+    expect(mobile.paymentState.alipayQrPageUrl).toBeUndefined()
+  })
+
+  it('keeps the normal checkout for an invalid or unrelated QR page', () => {
+    const context = { visibleMethod: 'alipay', orderType: 'balance' as const, isMobile: false }
+    const url = 'https://openapi.alipay.com/gateway.do?method=alipay.trade.page.pay'
+    const order = createOrderResult({
+      alipay_qr_page_url: url.replace('openapi.alipay.com', 'openapi.alipay.com.example.test'),
+      pay_url: 'https://pay.example.com/session/abc',
+    })
+    expect(decidePaymentLaunch(order, context).kind).toBe('redirect_waiting')
+    const wechat = decidePaymentLaunch({ ...order, alipay_qr_page_url: url }, { ...context, visibleMethod: 'wxpay' })
+    expect(wechat.kind).toBe('redirect_waiting')
+    expect(wechat.paymentState.alipayQrPageUrl).toBeUndefined()
+  })
+
   it('prefers redirect on mobile when both pay_url and qr_code are present', () => {
     const decision = decidePaymentLaunch(createOrderResult({
       pay_url: 'https://pay.example.com/mobile/session',

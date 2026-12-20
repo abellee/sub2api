@@ -183,11 +183,19 @@
     </template>
 
     <!-- QR Code Mode -->
-    <template v-else-if="showQRCode">
+    <template v-else-if="showQRCode || alipayQrPageUrl">
       <div class="card p-6">
         <div class="flex flex-col items-center space-y-4">
           <p class="text-lg font-semibold text-gray-900 dark:text-white">{{ scanTitle }}</p>
-          <div :class="['relative rounded-lg border-2 p-4', qrBorderClass]">
+          <iframe
+            v-if="alipayQrPageUrl"
+            :src="alipayQrPageUrl"
+            :title="scanTitle"
+            class="h-[320px] w-full max-w-[320px] rounded-lg border-0 bg-white"
+            sandbox="allow-forms allow-scripts allow-same-origin"
+            referrerpolicy="no-referrer"
+          ></iframe>
+          <div v-else :class="['relative rounded-lg border-2 p-4', qrBorderClass]">
             <canvas ref="qrCanvas" class="mx-auto"></canvas>
             <!-- Brand logo overlay -->
             <div class="pointer-events-none absolute inset-0 flex items-center justify-center">
@@ -264,6 +272,7 @@ const props = defineProps<{
   expiresAt: string
   paymentType: string
   payUrl?: string
+  alipayQrPageUrl?: string
   orderType?: string
   currency?: string
   outTradeNo?: string

@@ -100,6 +100,30 @@ describe('PaymentStatusPanel', () => {
     expect(wrapper.emitted('success')).toHaveLength(1)
   })
 
+  it('renders the Alipay checkout in place and hides it when payment completes', async () => {
+    pollOrderStatus.mockResolvedValue(orderFactory('COMPLETED'))
+    const alipayQrPageUrl = 'https://openapi.alipay.com/gateway.do?method=alipay.trade.page.pay'
+    const wrapper = mount(PaymentStatusPanel, {
+      props: {
+        orderId: 42,
+        qrCode: '',
+        alipayQrPageUrl,
+        payUrl: 'https://pay.example.com/session/42',
+        expiresAt: '2099-01-01T12:30:00Z',
+        paymentType: 'alipay',
+      },
+      global: { stubs: { Icon: true } },
+    })
+    expect(wrapper.get('iframe').attributes('src')).toBe(alipayQrPageUrl)
+    expect(wrapper.get('iframe').attributes('sandbox')).not.toContain('allow-top-navigation')
+    expect(wrapper.find('canvas').exists()).toBe(false)
+    expect(wrapper.text()).toContain('payment.qr.openPayWindow')
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(wrapper.find('iframe').exists()).toBe(false)
+    expect(wrapper.emitted('success')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
   it('shows reopen button in QR mode when payUrl is also available', async () => {
     const openSpy = vi.spyOn(window, 'open').mockReturnValue({ closed: false } as Window)
 

@@ -49,10 +49,16 @@ func TestEasyPayClient(t *testing.T) {
 			if channel == "alipay" {
 				u, err := url.Parse(rsp.PayURL)
 				check(t, err)
-				if u.Query().Get("method") != "alipay.trade.page.pay" || rsp.QRCode != "" {
-					t.Fatal("invalid page checkout")
+				if u.Query().Get("method") != "alipay.trade.page.pay" || rsp.QRCode != "" || rsp.AlipayQRPageURL == "" {
+					t.Fatal("invalid desktop page checkout")
 				}
-			} else if rsp.QRCode != "qr:"+rsp.TradeNo || f.calls.Load() != 1 {
+				req.IsMobile = true
+				mobile, err := client.CreatePayment(t.Context(), req)
+				check(t, err)
+				if mobile.AlipayQRPageURL != "" || mobile.PayURL != rsp.PayURL || mobile.TradeNo != rsp.TradeNo {
+					t.Fatal("mobile checkout changed the order or returned an embedded page")
+				}
+			} else if rsp.QRCode != "qr:"+rsp.TradeNo || rsp.AlipayQRPageURL != "" || f.calls.Load() != 1 {
 				t.Fatal(rsp)
 			}
 			check(t, s.settle(t.Context(), channel, &receipt{rsp.TradeNo, "txn", 121}))

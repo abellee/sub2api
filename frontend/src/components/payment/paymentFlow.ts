@@ -40,6 +40,7 @@ export interface PaymentRecoverySnapshot {
   expiresAt: string
   paymentType: string
   payUrl: string
+  alipayQrPageUrl?: string
   outTradeNo: string
   clientSecret: string
   intentId: string
@@ -148,11 +149,27 @@ export function buildCreateOrderPayload(input: BuildCreateOrderPayloadInput): Cr
   return payload
 }
 
+function getAlipayQRPageURL(value: unknown): string | undefined {
+  if (typeof value !== 'string' || !value) return
+  try {
+    const url = new URL(value)
+    // Only Alipay's page payment gateway can be loaded by the iframe.
+    if (url.origin === 'https://openapi.alipay.com' && url.pathname === '/gateway.do'
+      && !url.username && !url.password && !url.hash
+      && url.searchParams.get('method') === 'alipay.trade.page.pay') return value
+  } catch {
+    // Keep the normal checkout link if the QR page is unavailable.
+  }
+}
+
 export function decidePaymentLaunch(
   result: CreateOrderFlowResult,
   context: PaymentLaunchContext,
 ): PaymentLaunchDecision {
   const visibleMethod = normalizeVisibleMethod(context.visibleMethod) || context.visibleMethod
+  const effectiveMobile = (context.forceQRCode && !context.mobilePrecreateDeepLink && visibleMethod === 'alipay')
+    ? false
+    : context.isMobile
   const baseState = createPaymentRecoverySnapshot({
     orderId: result.order_id,
     amount: result.amount,
@@ -160,6 +177,9 @@ export function decidePaymentLaunch(
     expiresAt: result.expires_at || '',
     paymentType: visibleMethod,
     payUrl: result.pay_url || '',
+    alipayQrPageUrl: visibleMethod === 'alipay' && !effectiveMobile
+      ? getAlipayQRPageURL(result.alipay_qr_page_url)
+      : undefined,
     outTradeNo: result.out_trade_no || '',
     clientSecret: result.client_secret || '',
     intentId: result.intent_id || '',
@@ -221,11 +241,10 @@ export function decidePaymentLaunch(
   }
 
   const normalizedPaymentMode = baseState.paymentMode.trim().toLowerCase()
-  // When forceQRCode is on for alipay, treat the device as desktop so the mobile-redirect
-  // branch is bypassed and we fall through to qr_waiting.
-  const effectiveMobile = (context.forceQRCode && !context.mobilePrecreateDeepLink && visibleMethod === 'alipay')
-    ? false
-    : context.isMobile
+  if (baseState.alipayQrPageUrl) {
+    return { kind: 'qr_waiting', paymentState: baseState, recovery: baseState }
+  }
+
   const prefersRedirect = normalizedPaymentMode === 'redirect'
     || normalizedPaymentMode === 'popup'
     || (effectiveMobile && !!baseState.payUrl)
@@ -323,6 +342,9 @@ export function readPaymentRecoverySnapshot(
       expiresAt: parsed.expiresAt,
       paymentType: parsed.paymentType,
       payUrl: parsed.payUrl,
+      alipayQrPageUrl: normalizeVisibleMethod(parsed.paymentType) === 'alipay'
+        ? getAlipayQRPageURL(parsed.alipayQrPageUrl)
+        : undefined,
       outTradeNo: parsed.outTradeNo || '',
       clientSecret: parsed.clientSecret,
       intentId: parsed.intentId || '',

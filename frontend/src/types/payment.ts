@@ -235,6 +235,7 @@ export interface CreateOrderResult {
   order_id: number
   amount: number
   pay_url?: string
+  alipay_qr_page_url?: string
   qr_code?: string
   client_secret?: string
   intent_id?: string

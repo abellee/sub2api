@@ -192,12 +192,13 @@ func (e *EasyPay) createAPIPayment(ctx context.Context, req payment.CreatePaymen
 		return nil, fmt.Errorf("easypay create: %w", err)
 	}
 	var resp struct {
-		Code    int    `json:"code"`
-		Msg     string `json:"msg"`
-		TradeNo string `json:"trade_no"`
-		PayURL  string `json:"payurl"`
-		PayURL2 string `json:"payurl2"` // H5 mobile payment URL
-		QRCode  string `json:"qrcode"`
+		Code            int    `json:"code"`
+		Msg             string `json:"msg"`
+		TradeNo         string `json:"trade_no"`
+		PayURL          string `json:"payurl"`
+		PayURL2         string `json:"payurl2"` // H5 mobile payment URL
+		AlipayQRPageURL string `json:"alipay_qr_page_url"`
+		QRCode          string `json:"qrcode"`
 	}
 	if err := json.Unmarshal(body, &resp); err != nil {
 		return nil, fmt.Errorf("easypay parse: %w", err)
@@ -209,11 +210,15 @@ func (e *EasyPay) createAPIPayment(ctx context.Context, req payment.CreatePaymen
 	if req.IsMobile && resp.PayURL2 != "" {
 		payURL = resp.PayURL2
 	}
+	if req.IsMobile || paymentType != payment.TypeAlipay {
+		resp.AlipayQRPageURL = ""
+	}
 	base := e.apiBase()
 	return &payment.CreatePaymentResponse{
-		TradeNo: resp.TradeNo,
-		PayURL:  resolveEasyPayReturnedRef(base, payURL),
-		QRCode:  resolveEasyPayReturnedRef(base, resp.QRCode),
+		AlipayQRPageURL: resp.AlipayQRPageURL,
+		TradeNo:         resp.TradeNo,
+		PayURL:          resolveEasyPayReturnedRef(base, payURL),
+		QRCode:          resolveEasyPayReturnedRef(base, resp.QRCode),
 	}, nil
 }
 

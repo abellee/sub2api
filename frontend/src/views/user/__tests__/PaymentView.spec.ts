@@ -18,6 +18,7 @@ const routerReplace = vi.hoisted(() => vi.fn())
 const routerPush = vi.hoisted(() => vi.fn())
 const routerResolve = vi.hoisted(() => vi.fn(() => ({ href: '/payment/stripe?mock=1' })))
 const createOrder = vi.hoisted(() => vi.fn())
+const isMobileDevice = vi.hoisted(() => vi.fn(() => true))
 const refreshUser = vi.hoisted(() => vi.fn())
 const fetchActiveSubscriptions = vi.hoisted(() => vi.fn().mockResolvedValue(undefined))
 const showError = vi.hoisted(() => vi.fn())
@@ -102,9 +103,7 @@ vi.mock('@/api/payment', () => ({
   },
 }))
 
-vi.mock('@/utils/device', () => ({
-  isMobileDevice: () => true,
-}))
+vi.mock('@/utils/device', () => ({ isMobileDevice }))
 
 function checkoutInfoFixture(overrides: Partial<CheckoutInfoResponse> = {}) {
   const wxpayMethod: MethodLimit = {
@@ -319,6 +318,38 @@ describe('PaymentView help text', () => {
     await flushPromises()
     return wrapper
   }
+
+  it('starts the desktop Alipay QR checkout without opening a window', async () => {
+    isMobileDevice.mockReturnValue(false)
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    try {
+      getCheckoutInfo.mockReset().mockResolvedValue(checkoutInfoFixture({
+        methods: { alipay: checkoutInfoFixture().data.methods.wxpay },
+      }))
+      const qrUrl = 'https://openapi.alipay.com/gateway.do?method=alipay.trade.page.pay&sign=example'
+      createOrder.mockResolvedValue({
+        order_id: 2, amount: 5, pay_amount: 5, fee_rate: 0,
+        expires_at: '2099-01-01T00:10:00Z', payment_type: 'alipay', payment_mode: 'qrcode',
+        pay_url: 'https://pay.example.com/session/2', alipay_qr_page_url: qrUrl,
+      })
+      const wrapper = shallowMount(PaymentView, { global: { stubs: {
+        StudioLayout: { template: '<div><slot /></div>' }, Teleport: true, Transition: false,
+      } } })
+      await flushPromises()
+      wrapper.findComponent(AmountInput).vm.$emit('update:modelValue', 5)
+      await flushPromises()
+      const pay = wrapper.findAll('button').find(button => button.text().includes('payment.createOrder'))!
+      await pay.trigger('click')
+      await flushPromises()
+      expect(createOrder).toHaveBeenCalledWith(expect.objectContaining({ payment_type: 'alipay', is_mobile: false }))
+      expect(wrapper.getComponent({ name: 'PaymentStatusPanel' }).props('alipayQrPageUrl')).toBe(qrUrl)
+      expect(open).not.toHaveBeenCalled()
+      wrapper.unmount()
+    } finally {
+      open.mockRestore()
+      isMobileDevice.mockReturnValue(true)
+    }
+  })
 
   it('allows custom USDT amounts above the system minimum and keeps preset buttons', async () => {
     getCheckoutInfo.mockReset().mockResolvedValue(checkoutInfoFixture({ global_min: 5, global_max: 100, methods: { bepusdt: checkoutInfoFixture().data.methods.wxpay } }))

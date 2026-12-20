@@ -205,6 +205,7 @@ func TestAlipayPage(t *testing.T) {
 	channel, key := pageChannel(t)
 	s.channels["alipay"] = channel
 	v := url.Values{"pid": {s.pid}, "sign_type": {"MD5"}, "type": {"alipay"}, "name": {"充值"}, "money": {"1.21"}, "notify_url": {s.notifyURL}, "out_trade_no": {"sub2_test"}}
+	var qrPage string
 	send := func(dest string, want int) string {
 		t.Helper()
 		v.Set("return_url", dest)
@@ -221,6 +222,7 @@ func TestAlipayPage(t *testing.T) {
 		if _, ok := data["qrcode"]; ok {
 			t.Fatal("page checkout returned a QR code")
 		}
+		qrPage, _ = data["alipay_qr_page_url"].(string)
 		return data["payurl"].(string)
 	}
 	dest := "https://console.example.com/payment/result?order_id=42&out_trade_no=sub2_test&resume_token=opaque&status=success"
@@ -244,6 +246,26 @@ func TestAlipayPage(t *testing.T) {
 	check(t, json.Unmarshal([]byte(q.Get("biz_content")), &biz))
 	if biz["product_code"] != "FAST_INSTANT_TRADE_PAY" || biz["out_trade_no"] != o.trade || biz["total_amount"] != "1.21" || biz["seller_id"] != "seller" || biz["time_expire"] != time.Unix(o.expires, 0).In(china).Format(time.DateTime) {
 		t.Fatal(biz)
+	}
+	qrURL, err := url.Parse(qrPage)
+	check(t, err)
+	qrQuery := qrURL.Query()
+	var qrBiz map[string]any
+	check(t, json.Unmarshal([]byte(qrQuery.Get("biz_content")), &qrBiz))
+	if qrURL.Scheme != u.Scheme || qrURL.Host != u.Host || qrURL.Path != "/gateway.do" ||
+		qrQuery.Get("method") != q.Get("method") || qrQuery.Get("sign") == "" ||
+		qrQuery.Get("notify_url") != q.Get("notify_url") || qrQuery.Get("return_url") != "" ||
+		qrBiz["qr_pay_mode"] != "4" || qrBiz["qrcode_width"] != "220" || biz["qr_pay_mode"] != nil {
+		t.Fatal("invalid embedded QR page")
+	}
+	for _, field := range []string{"out_trade_no", "total_amount", "seller_id", "time_expire", "product_code"} {
+		if qrBiz[field] != biz[field] {
+			t.Fatalf("embedded page differs from normal checkout on %s", field)
+		}
+	}
+	v.Set("device", "mobile")
+	if send(dest, 200) != page || qrPage != "" {
+		t.Fatal("mobile checkout must only use the normal pay URL")
 	}
 	back := q.Get("return_url")
 	if !strings.HasPrefix(back, s.publicURL+"/return/alipay/") {
@@ -430,6 +452,9 @@ func TestAlipayAES(t *testing.T) {
 	u, err := url.Parse(page.payURL)
 	check(t, err)
 	inspect(u.Query())
+	qrURL, err := a.(*aliChannel).qrPage(o, cfg.Config.PublicURL)
+	check(t, err)
+	inspect(qrURL.Query())
 	receipt, err := a.query(t.Context(), o.trade)
 	check(t, err)
 	if receipt == nil || receipt.fen != 121 || receipt.trade != o.trade {

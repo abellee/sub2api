@@ -56,11 +56,15 @@ func newAlipay(c settings, httpClient *http.Client) (provider, error) {
 	return a, nil
 }
 
-func (a *aliChannel) create(ctx context.Context, o order, publicURL string) (checkout, error) {
-	trade := alipay.Trade{
+func (a *aliChannel) trade(o order, publicURL string) alipay.Trade {
+	return alipay.Trade{
 		OutTradeNo: o.trade, Subject: o.name, SellerId: a.seller, TotalAmount: money(o.fen),
 		NotifyURL: publicURL + "/notify/alipay", TimeExpire: time.Unix(o.expires, 0).In(china).Format(time.DateTime),
 	}
+}
+
+func (a *aliChannel) create(ctx context.Context, o order, publicURL string) (checkout, error) {
+	trade := a.trade(o, publicURL)
 	if a.mode == "page" {
 		trade.ProductCode = "FAST_INSTANT_TRADE_PAY"
 		returnID := rand.Text()
@@ -77,6 +81,14 @@ func (a *aliChannel) create(ctx context.Context, o order, publicURL string) (che
 		return checkout{}, errUnavailable
 	}
 	return checkout{qr: rsp.QRCode}, nil
+}
+
+// Sign a second presentation of the same order. No return URL is needed for
+// the embedded QR page because the parent page polls the order status.
+func (a *aliChannel) qrPage(o order, publicURL string) (*url.URL, error) {
+	trade := a.trade(o, publicURL)
+	trade.ProductCode = "FAST_INSTANT_TRADE_PAY"
+	return a.client.TradePagePay(alipay.TradePagePay{Trade: trade, QRPayMode: "4", QRCodeWidth: "220"})
 }
 
 func (a *aliChannel) query(ctx context.Context, trade string) (*receipt, error) {

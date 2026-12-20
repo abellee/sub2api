@@ -144,6 +144,22 @@ func TestBuildCreateOrderResponseCopiesJSAPIPayload(t *testing.T) {
 	}
 }
 
+func TestBuildCreateOrderResponseCopiesAlipayQRPageURL(t *testing.T) {
+	t.Parallel()
+
+	const embed = "https://openapi.alipay.com/gateway.do?method=alipay.trade.page.pay"
+	const checkout = "https://openapi.alipay.com/gateway.do?method=alipay.trade.page.pay&return_url=example"
+	resp := buildCreateOrderResponse(
+		&dbent.PaymentOrder{ID: 2}, CreateOrderRequest{PaymentType: payment.TypeAlipay}, 5,
+		&payment.InstanceSelection{ProviderKey: payment.TypeEasyPay, PaymentMode: "qrcode"},
+		&payment.CreatePaymentResponse{PayURL: checkout, AlipayQRPageURL: embed},
+		payment.CreatePaymentResultOrderCreated,
+	)
+	if resp.AlipayQRPageURL != embed || resp.PayURL != checkout || resp.QRCode != "" {
+		t.Fatalf("unexpected checkout response: %+v", resp)
+	}
+}
+
 func TestSanitizeCreatePaymentResponseDetailsRemovesNULBytes(t *testing.T) {
 	t.Parallel()
 

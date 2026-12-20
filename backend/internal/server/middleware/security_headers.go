@@ -81,6 +81,9 @@ var requiredCSPDirectiveValues = []struct {
 	{"worker-src", TencentCaptchaWorkerSource},
 	{"script-src", StripeDomain},
 	{"frame-src", StripeDomain},
+	// Alipay's embedded PC checkout redirects from the API gateway to its cashier.
+	{"frame-src", "https://openapi.alipay.com"},
+	{"frame-src", "https://excashier.alipay.com"},
 	{"script-src", AirwallexStaticDomain},
 	{"script-src", AirwallexCheckoutDomain},
 	{"style-src", AirwallexStaticDomain},

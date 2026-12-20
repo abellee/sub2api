@@ -96,6 +96,7 @@ type CreateOrderResponse struct {
 	PaymentType                   string                          `json:"payment_type"`
 	OutTradeNo                    string                          `json:"out_trade_no,omitempty"`
 	PayURL                        string                          `json:"pay_url,omitempty"`
+	AlipayQRPageURL               string                          `json:"alipay_qr_page_url,omitempty"`
 	QRCode                        string                          `json:"qr_code,omitempty"`
 	ClientSecret                  string                          `json:"client_secret,omitempty"`
 	IntentID                      string                          `json:"intent_id,omitempty"`
