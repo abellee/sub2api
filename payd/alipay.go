@@ -1,0 +1,94 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"time"
+
+	"github.com/smartwalle/alipay/v3"
+)
+
+var china = time.FixedZone("CST", 8*3600)
+
+type aliChannel struct {
+	app, seller string
+	client      *alipay.Client
+}
+
+func newAlipay(app string, httpClient *http.Client) (provider, error) {
+	seller := env("ALIPAY_SELLER_ID", "")
+	if seller == "" {
+		return nil, errors.New("PAYD_ALIPAY_SELLER_ID is required")
+	}
+	private, err := secret("ALIPAY_PRIVATE_KEY")
+	if err != nil {
+		return nil, err
+	}
+	public, err := secret("ALIPAY_PUBLIC_KEY")
+	if err != nil {
+		return nil, err
+	}
+	client, err := alipay.New(app, private, true, alipay.WithHTTPClient(httpClient), alipay.WithTimeLocation(china))
+	if err != nil {
+		return nil, errors.New("invalid Alipay private key")
+	}
+	if client.LoadAliPayPublicKey(public) != nil {
+		return nil, errors.New("invalid Alipay public key")
+	}
+	return &aliChannel{app, seller, client}, nil
+}
+
+func (a *aliChannel) create(ctx context.Context, o order, callback string) (string, error) {
+	var req alipay.TradePreCreate
+	req.OutTradeNo = o.trade
+	req.Subject = o.name
+	req.SellerId = a.seller
+	req.TotalAmount = money(o.fen)
+	req.ProductCode = "FACE_TO_FACE_PAYMENT"
+	req.NotifyURL = callback
+	req.TimeExpire = time.Unix(o.expires, 0).In(china).Format(time.DateTime)
+	rsp, err := a.client.TradePreCreate(ctx, req)
+	if err != nil || rsp == nil || rsp.IsFailure() || rsp.OutTradeNo != o.trade {
+		return "", errUnavailable
+	}
+	return rsp.QRCode, nil
+}
+
+func (a *aliChannel) query(ctx context.Context, trade string) (*receipt, error) {
+	rsp, err := a.client.TradeQuery(ctx, alipay.TradeQuery{OutTradeNo: trade})
+	var apiErr *alipay.Error
+	if (errors.As(err, &apiErr) && apiErr.SubCode == "ACQ.TRADE_NOT_EXIST") || (rsp != nil && rsp.SubCode == "ACQ.TRADE_NOT_EXIST") {
+		return nil, nil
+	}
+	if err != nil || rsp == nil || rsp.IsFailure() {
+		return nil, errUnavailable
+	}
+	if rsp.TransCurrency != "" && rsp.TransCurrency != "CNY" && rsp.TransCurrency != "156" {
+		return nil, errInvalid
+	}
+	return aliReceipt(rsp.TradeStatus, rsp.OutTradeNo, rsp.TradeNo, rsp.TotalAmount)
+}
+
+func (a *aliChannel) verify(r *http.Request) (*receipt, error) {
+	v, err := form(r)
+	if err != nil || v.Get("sign_type") != "RSA2" || v.Has("alipay_cert_sn") {
+		return nil, errInvalid
+	}
+	n, err := a.client.DecodeNotification(r.Context(), v)
+	if err != nil || n.AppId != a.app || n.SellerId != a.seller {
+		return nil, errInvalid
+	}
+	return aliReceipt(n.TradeStatus, n.OutTradeNo, n.TradeNo, n.TotalAmount)
+}
+
+func aliReceipt(status alipay.TradeStatus, trade, transaction, amount string) (*receipt, error) {
+	if status != alipay.TradeStatusSuccess && status != alipay.TradeStatusFinished {
+		return nil, nil
+	}
+	fen, err := parseFen(amount)
+	if err != nil {
+		return nil, err
+	}
+	return &receipt{trade, transaction, fen}, nil
+}

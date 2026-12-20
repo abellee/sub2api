@@ -1,0 +1,6 @@
+/payd
+/payd.exe
+*.db*
+*.pem
+/secrets/
+/data/

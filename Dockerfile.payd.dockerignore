@@ -1,0 +1,7 @@
+**
+!payd/
+payd/*
+!payd/go.mod
+!payd/go.sum
+!payd/*.go
+payd/*_test.go
