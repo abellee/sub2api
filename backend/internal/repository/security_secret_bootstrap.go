@@ -32,6 +32,14 @@ func ensureBootstrapSecrets(ctx context.Context, client *ent.Client, cfg *config
 		return fmt.Errorf("nil config")
 	}
 
+	if config.GatewayOnly() {
+		stored, err := querySecuritySecretWithRetry(ctx, client, securitySecretKeyJWT)
+		if err != nil {
+			return fmt.Errorf("gateway requires an initialized database: %w", err)
+		}
+		cfg.JWT.Secret = strings.TrimSpace(stored.Value)
+		return nil
+	}
 	cfg.JWT.Secret = strings.TrimSpace(cfg.JWT.Secret)
 	if cfg.JWT.Secret != "" {
 		storedSecret, err := createSecuritySecretIfAbsent(ctx, client, securitySecretKeyJWT, cfg.JWT.Secret)

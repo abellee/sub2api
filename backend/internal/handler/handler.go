@@ -2,6 +2,7 @@ package handler
 
 import (
 	"database/sql"
+	"github.com/Wei-Shaw/sub2api/internal/gatewaytrial"
 	"github.com/Wei-Shaw/sub2api/internal/handler/admin"
 	"github.com/Wei-Shaw/sub2api/internal/mediahub"
 	"github.com/Wei-Shaw/sub2api/internal/securityaudit"
@@ -56,6 +57,7 @@ type AdminHandlers struct {
 
 // Handlers contains all HTTP handlers
 type Handlers struct {
+	Trial            *gatewaytrial.Runtime
 	Quality          *QualityHandler
 	InflationMonitor *InflationMonitorHandler
 	MediaHub         *MediaHubController

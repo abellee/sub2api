@@ -938,6 +938,18 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/admin/gateway-trial',
+    name: 'AdminGatewayTrial',
+    component: () => import('@/views/admin/GatewayTrialView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: true,
+      title: 'Gateway trial',
+      titleKey: 'admin.gatewayTrial.title',
+      descriptionKey: 'admin.gatewayTrial.description'
+    }
+  },
+  {
     path: '/admin/three-network-optimization',
     name: 'AdminThreeNetworkOptimization',
     component: () => import('@/views/admin/ThreeNetworkOptimizationView.vue'),

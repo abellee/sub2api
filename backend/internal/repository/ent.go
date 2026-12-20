@@ -135,13 +135,14 @@ func InitEnt(cfg *config.Config) (*ent.Client, *sql.DB, error) {
 	// 这种方式比 Ent 的自动迁移更可控，支持复杂的迁移场景。
 	migrationCtx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
-	if err := initializeDatabaseWithRetry(migrationCtx, func(ctx context.Context) error {
-		return applyMigrationsFS(ctx, drv.DB(), migrations.FS)
-	}); err != nil {
-		_ = drv.Close() // 迁移失败时关闭驱动，避免资源泄露
-		return nil, nil, err
+	if !config.GatewayOnly() {
+		if err := initializeDatabaseWithRetry(migrationCtx, func(ctx context.Context) error {
+			return applyMigrationsFS(ctx, drv.DB(), migrations.FS)
+		}); err != nil {
+			_ = drv.Close() // 迁移失败时关闭驱动，避免资源泄露
+			return nil, nil, err
+		}
 	}
-
 	// 创建 Ent 客户端，绑定到已配置的数据库驱动。
 	client := ent.NewClient(ent.Driver(drv))
 
@@ -157,6 +158,9 @@ func InitEnt(cfg *config.Config) (*ent.Client, *sql.DB, error) {
 		return nil, nil, fmt.Errorf("validate config after secret bootstrap: %w", err)
 	}
 
+	if config.GatewayOnly() {
+		return client, drv.DB(), nil
+	}
 	seedCtx, seedCancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer seedCancel()
 	if err := ensureSimpleModeStartup(seedCtx, client, cfg); err != nil {

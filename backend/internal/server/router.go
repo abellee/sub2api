@@ -78,6 +78,31 @@ func SetupRouter(
 		r.Use(handlers.OpenAIGateway.ProxyStoredGrokVideo())
 	}
 
+	if config.GatewayOnly() {
+		r.Use(func(c *gin.Context) {
+			if c.Request.URL.Path == "/health" {
+				c.Next()
+				return
+			}
+			defer func() {
+				if panicValue := recover(); panicValue != nil {
+					handlers.Trial.Observe(500, false)
+					panic(panicValue)
+				}
+				if !c.Writer.Written() && c.Writer.Status() == 200 {
+					return
+				}
+				events, _ := c.Get(service.OpsUpstreamErrorsKey)
+				attempts, _ := events.([]*service.OpsUpstreamErrorEvent)
+				handlers.Trial.Observe(c.Writer.Status(), len(attempts) > 0 || c.GetInt(service.OpsUpstreamStatusCodeKey) > 0 || c.GetString(service.OpsUpstreamErrorMessageKey) != "")
+			}()
+			c.Next()
+		})
+		routes.RegisterCommonRoutes(r)
+		routes.RegisterGatewayRoutes(r, handlers, apiKeyAuth, apiKeyService, subscriptionService, opsService, settingService, compositeResolver, cfg)
+		return r
+	}
+
 	// Serve embedded frontend with settings injection if available
 	if web.HasEmbeddedFrontend() {
 		frontendServer, err := web.NewFrontendServer(settingService) //nolint:staticcheck // SA4023: the !embed stub always errors; embed builds can return nil
@@ -145,7 +170,7 @@ func registerRoutes(
 	routes.RegisterModelPlazaRoutes(v1, h, optionalJWTAuth, settingService, panelRateLimiter)
 	routes.RegisterIQDetectPublicRoutes(v1, h, panelRateLimiter)
 	routes.RegisterPublicTransitRoutes(r, v1, h)
-	routes.RegisterAdminRoutes(v1, h, adminAuth, auditLog, stepUpAuth, settingService, panelRateLimiter)
+	routes.RegisterAdminRoutes(v1, h, adminAuth, auditLog, stepUpAuth, settingService, panelRateLimiter, redisClient)
 	routes.RegisterMCPRoutes(v1, h, auditLog, stepUpAuth, settingService, panelRateLimiter, cfg.CORS.AllowedOrigins, redisClient)
 	routes.RegisterMCPOAuthRoutes(r, v1, h, redisClient)
 	routes.RegisterGatewayRoutes(r, h, apiKeyAuth, apiKeyService, subscriptionService, opsService, settingService, compositeResolver, cfg)

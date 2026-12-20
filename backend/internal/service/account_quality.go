@@ -174,6 +174,33 @@ func (b *QualityBridge) call(ctx context.Context, path string, in, out any) erro
 	return nil
 }
 
+// FollowQualityRanks consumes the main process's snapshot without submitting probes or duplicating observations.
+func (g *OpenAIGatewayService) FollowQualityRanks(ctx context.Context, cache *redis.Client) {
+	ticker := time.NewTicker(5 * time.Second)
+	defer ticker.Stop()
+	for {
+		raw, err := cache.Get(ctx, qualityCacheKey).Bytes()
+		var ranks []q.Rank
+		if errors.Is(err, redis.Nil) {
+			g.quality.Store(nil)
+		} else if err == nil && json.Unmarshal(raw, &ranks) == nil {
+			g.installQualityRanks(ranks)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+func (g *OpenAIGatewayService) installQualityRanks(list []q.Rank) {
+	ranks := qualitySnapshot{}
+	for _, r := range list {
+		ranks[r.Point] = r
+	}
+	g.quality.Store(&ranks)
+}
+
 const qualityCacheKey = "account-quality:v1:ranks"
 
 func (b *QualityBridge) tick(ctx context.Context) error {
@@ -247,12 +274,8 @@ func (b *QualityBridge) tick(ctx context.Context) error {
 	if e := b.call(ctx, "sync", batch, &update); e != nil {
 		return e
 	}
-	ranks := qualitySnapshot{}
-	for _, r := range update.Ranks {
-		ranks[r.Point] = r
-	}
-	b.gateway.quality.Store(&ranks)
-	if b.cache != nil && len(c.Plans) > 0 {
+	b.gateway.installQualityRanks(update.Ranks)
+	if b.cache != nil {
 		raw, _ := json.Marshal(update.Ranks)
 		_ = b.cache.Set(ctx, qualityCacheKey, raw, 3*time.Minute).Err()
 	}

@@ -20,6 +20,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/config"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 	"golang.org/x/sync/singleflight"
@@ -624,17 +625,17 @@ func NewContentModerationService(
 		stopCh:               make(chan struct{}),
 	}
 	if settingRepo != nil && repo != nil {
-		svc.workers.Add(svc.workerCount + 1)
+		svc.workers.Add(svc.workerCount)
 		for i := 0; i < svc.workerCount; i++ {
 			go func(id int) {
 				defer svc.workers.Done()
 				svc.worker(id)
 			}(i)
 		}
-		go func() {
-			defer svc.workers.Done()
-			svc.cleanupWorker()
-		}()
+		if !config.GatewayOnly() {
+			svc.workers.Add(1)
+			go func() { defer svc.workers.Done(); svc.cleanupWorker() }()
+		}
 	}
 	return svc
 }

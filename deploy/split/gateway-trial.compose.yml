@@ -1,0 +1,47 @@
+# Optional sidecar for a Linux frontend using host networking. See docs/gateway-trial.md.
+name: sub2api-gateway-trial
+services:
+  gatewayd:
+    image: ${GATEWAY_IMAGE:?set the pinned backend image built from Dockerfile.backend}
+    network_mode: host
+    user: "1000:1000"
+    restart: unless-stopped
+    stop_grace_period: 61m
+    security_opt:
+      - no-new-privileges:true
+    env_file:
+      - ${GATEWAY_ENV_FILE:?set the private gateway env file}
+    environment:
+      SUB2API_ROLE: gateway
+      GATEWAY_TRIAL_ALLOW_PUBLIC: "false"
+      SERVER_HOST: 127.0.0.1
+      SERVER_PORT: "8095"
+      SERVER_TRUSTED_PROXIES: 127.0.0.1/32
+      CONCURRENCY_SKIP_STARTUP_CLEANUP: "true"
+      DATA_DIR: /app/data
+      PRICING_DATA_DIR: /app/data
+      PLUGINS_DATA_DIR: /app/gateway-state/plugins
+      AUDIT_SPOOL_DIR: /app/gateway-state/audit
+      AUDIT_DIAG_LISTEN: 127.0.0.1:18125
+    volumes:
+      - type: bind
+        source: ${BACKEND_DATA_DIR:?set existing backend data directory}
+        target: /app/data
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${GATEWAY_STATE_DIR:?set dedicated gateway state directory}
+        target: /app/gateway-state
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${AUDIT_CONFIG_DIR:?set existing audit client configuration directory}
+        target: /audit-client-config
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-T", "3", "-O", "/dev/null", "http://127.0.0.1:8095/health"]
+      interval: 10s
+      timeout: 4s
+      retries: 3

@@ -67,6 +67,14 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 	return nil, nil
 }
 
+// The gateway graph deliberately excludes the console, cron jobs and media workers.
+func initializeGateway(buildInfo handler.BuildInfo) (*Application, error) {
+	wire.Build(config.ProviderSet, repository.ProviderSet, service.ProviderSet, securityaudit.ProviderSet,
+		middleware.ProviderSet, handler.ProviderSet, provideCostGuard, providePluginHostInfo, providePrivacyClientFactory,
+		provideGatewayApplication)
+	return nil, nil
+}
+
 // provideCostGuard 构造费用预检的内存历史与开关同步服务。
 func provideCostGuard(settings *service.SettingService) *service.CostGuardService {
 	return service.NewCostGuardService(settings)

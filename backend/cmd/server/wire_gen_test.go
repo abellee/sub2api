@@ -51,10 +51,12 @@ func TestProvideCleanup_WithMinimalDependencies_NoPanic(t *testing.T) {
 	schedulerSnapshotSvc := service.NewSchedulerSnapshotService(nil, nil, nil, nil, cfg)
 	opsSystemLogSinkSvc := service.NewOpsSystemLogSink(nil)
 
+	t.Setenv("QUALITYD_URL", "")
 	cleanup := provideCleanup(
-		nil, // r2Buckets
-		nil, // threeNetworkOptimization
+		&service.R2BucketService{},                 // r2Buckets
+		&service.ThreeNetworkOptimizationService{}, // threeNetworkOptimization
 		nil, // inflationMonitor
+		service.StartQualityBridge(nil, nil, nil, nil, nil), // qualityBridge
 		nil, // entClient
 		nil, // redis
 		&service.OpsMetricsCollector{},

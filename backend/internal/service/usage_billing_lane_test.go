@@ -403,6 +403,8 @@ func TestUsageBillingLane_PerCommandOutcomeErrorReachesItsCaller(t *testing.T) {
 	repo := newLaneTestRepo()
 	repo.outcomeErrs["q1"] = ErrUsageBillingRequestConflict
 	c := newLaneTestCombiner(repo, 8)
+	conflicts := make(chan struct{}, 3)
+	c.OnConflict = func() { conflicts <- struct{}{} }
 	out := make(chan laneTestResult, 8)
 
 	release := repo.block("first")
@@ -416,6 +418,7 @@ func TestUsageBillingLane_PerCommandOutcomeErrorReachesItsCaller(t *testing.T) {
 	results := collectResults(t, out, 3)
 	require.NoError(t, results["q0"].err)
 	require.ErrorIs(t, results["q1"].err, ErrUsageBillingRequestConflict)
+	require.Len(t, conflicts, 1)
 	require.Nil(t, results["q1"].res)
 	require.Zero(t, c.Stats().BatchFallbacks)
 }

@@ -9,6 +9,12 @@ map $http_accept $models_api {
     ~*text/html 0;
 }
 
+# Only an exact affirmative result from the private, bodyless subrequest can switch upstream.
+map $upstream_http_x_trial_decision $trial_destination {
+    default http://${BACKEND_UPSTREAM};
+    standalone http://127.0.0.1:8095;
+}
+
 server {
     listen ${FRONTEND_LISTEN};
     server_name _;
@@ -40,6 +46,9 @@ server {
         if ($models_api) { return 418; }
         rewrite ^ /index.html last;
     }
+
+    # Empty by default. Mount gateway-trial.conf here only on the gateway host.
+    include /etc/nginx/sub2api-trial/*.conf;
 
     # API locations must precede the extension rule: media API paths may end in .png/.mp4.
     location ~ ^/(api|v1|v1beta|backend-api|antigravity|\.well-known|media|internal|m|responses|models|images|videos|custom-voices)(/|$) {

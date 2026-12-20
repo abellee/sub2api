@@ -2,6 +2,7 @@ import overview from './overview'
 import accountMatching from './accountMatching'
 import logCollection from './logCollection'
 import r2 from './r2'
+import gatewayTrial from './gatewayTrial'
 import threeNetwork from './threeNetwork'
 import channels from './channels'
 import accounts from './accounts'
@@ -22,6 +23,7 @@ export default {
   ...accountMatching,
   ...logCollection,
   ...r2,
+  ...gatewayTrial,
   ...threeNetwork,
   ...overview,
   ...channels,

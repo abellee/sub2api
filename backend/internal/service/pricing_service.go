@@ -371,6 +371,14 @@ func NewPricingService(cfg *config.Config, remoteClient PricingRemoteClient) *Pr
 
 // Initialize 初始化价格服务
 func (s *PricingService) Initialize() error {
+	// The console owns the shared price file. The gateway never downloads or overwrites it.
+	if config.GatewayOnly() {
+		if err := s.loadPricingData(s.getPricingFilePath()); err != nil {
+			return err
+		}
+		s.startUpdateScheduler()
+		return nil
+	}
 	// 确保数据目录存在
 	if err := os.MkdirAll(s.cfg.Pricing.DataDir, 0755); err != nil {
 		logger.LegacyPrintf("service.pricing", "[Pricing] Failed to create data directory: %v", err)
@@ -407,12 +415,13 @@ func (s *PricingService) startUpdateScheduler() {
 	if s == nil || s.cfg == nil {
 		return
 	}
-	remoteEnabled := strings.TrimSpace(s.cfg.Pricing.RemoteURL) != ""
+	followLocal := config.GatewayOnly()
+	remoteEnabled := !followLocal && strings.TrimSpace(s.cfg.Pricing.RemoteURL) != ""
 	watchCustom := s.hasCustomPricingFiles()
 	if !remoteEnabled {
 		logger.LegacyPrintf("service.pricing", "%s", "[Pricing] Remote sync disabled: pricing remote URL is empty")
 	}
-	if !remoteEnabled && !watchCustom {
+	if !remoteEnabled && !watchCustom && !followLocal {
 		return
 	}
 
@@ -430,6 +439,12 @@ func (s *PricingService) startUpdateScheduler() {
 		for {
 			select {
 			case <-ticker.C:
+				if followLocal {
+					if err := s.loadPricingData(s.getPricingFilePath()); err != nil {
+						logger.LegacyPrintf("service.pricing", "[Pricing] Gateway reload failed: %v", err)
+					}
+					continue
+				}
 				if remoteEnabled {
 					if err := s.syncWithRemote(); err != nil {
 						logger.LegacyPrintf("service.pricing", "[Pricing] Sync failed: %v", err)

@@ -68,6 +68,10 @@ func main() {
 		return
 	}
 
+	if config.GatewayOnly() {
+		runMainServer()
+		return
+	}
 	// CLI setup mode
 	if *setupMode {
 		if err := setup.RunCLI(); err != nil {
@@ -153,7 +157,11 @@ func runMainServer() {
 	// Initialize outside request handling; opening/recovering the SDK spool may
 	// use disk. Capture failures leave the gateway available.
 	audit := auditclient.Default()
-	app, err := initializeApplication(buildInfo)
+	initialize := initializeApplication
+	if config.GatewayOnly() {
+		initialize = initializeGateway
+	}
+	app, err := initialize(buildInfo)
 	if err != nil {
 		log.Fatalf("Failed to initialize application: %v", err)
 	}
@@ -195,7 +203,11 @@ func runMainServer() {
 
 	log.Println("Shutting down server...")
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	grace := 5 * time.Second
+	if config.GatewayOnly() {
+		grace = time.Hour
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), grace)
 	defer cancel()
 
 	if err := app.Server.Shutdown(ctx); err != nil {
