@@ -17,6 +17,9 @@ func (t *Tracker) taskSchema(task *Task) (*Schema, bool) {
 	if task.Schema != nil {
 		return task.Schema, true
 	}
+	if t.schemas == nil {
+		return nil, false
+	}
 	return t.schemas(task.SchemaID)
 }
 

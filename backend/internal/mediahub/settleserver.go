@@ -2,6 +2,7 @@ package mediahub
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"lotteryd/api/events"
@@ -29,6 +30,7 @@ func (NoopSink) Settle(SettleRequest) error { return nil }
 
 // settleEvent 是 mediad 终态回调的 body(契约见 mediad/README.md)。
 type settleEvent struct {
+	Manual            bool           `json:"manual"`
 	CreativeOperation string         `json:"creative_operation"`
 	ResponseStatus    int            `json:"response_status"`
 	InboundEndpoint   string         `json:"inbound_endpoint"`
@@ -149,18 +151,18 @@ func (s *SettleServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if s.alreadyProcessed(ev.TaskID) {
-		writeJSON(w, http.StatusOK, map[string]any{"already_settled": true})
-		return
-	}
+	// A failure releases the reservation but does not settle a later verified success.
+	key := ev.TaskID + ":" + ev.Status
 	s.mu.Lock()
+	s.gcLocked()
 	if s.processing[ev.TaskID] {
 		s.mu.Unlock()
 		writeJSON(w, 409, map[string]any{"error": "task processing"})
 		return
 	}
-	// 前一个请求可能刚结束，再查一次完成标记。
-	if _, ok := s.seen[ev.TaskID]; ok {
+	_, succeeded := s.seen[ev.TaskID+":succeeded"]
+	_, failed := s.seen[ev.TaskID+":failed"]
+	if succeeded || (failed && !(ev.Manual && ev.Status == "succeeded")) {
 		s.mu.Unlock()
 		writeJSON(w, 200, map[string]any{"already_settled": true})
 		return
@@ -170,6 +172,7 @@ func (s *SettleServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer func() { s.mu.Lock(); delete(s.processing, ev.TaskID); s.mu.Unlock() }()
 
 	req := SettleRequest{
+		Manual:            ev.Manual,
 		CreativeOperation: ev.CreativeOperation,
 		ResponseStatus:    ev.ResponseStatus,
 		ErrorMessage:      ev.ErrorMessage,
@@ -197,12 +200,26 @@ func (s *SettleServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err := s.sink.Settle(req); err != nil {
 		s.logf("[mediahub] settle failed task=%s: %v", ev.TaskID, err)
 		// 5xx 触发 mediad 重试;已幂等,重试安全。
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "settle failed"})
+		reason := "billing"
+		var failure *SettlementFailure
+		if errors.As(err, &failure) {
+			reason = failure.Reason
+		}
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "settle failed", "reason": reason})
 		return
 	}
-	s.markProcessed(ev.TaskID)
+	s.markProcessed(key)
 	writeJSON(w, http.StatusOK, map[string]any{"settled": true})
 }
+
+// Only the stage name is returned to mediad. Never forward internal errors or credentials.
+type SettlementFailure struct {
+	Reason string
+	Err    error
+}
+
+func (e *SettlementFailure) Error() string { return e.Err.Error() }
+func (e *SettlementFailure) Unwrap() error { return e.Err }
 
 // Only authenticated media lifecycle snapshots are forwarded; task.completed keeps its billing semantics.
 func (s *SettleServer) receiveGameplay(w http.ResponseWriter, body []byte) {
@@ -230,14 +247,6 @@ func (s *SettleServer) receiveGameplay(w http.ResponseWriter, body []byte) {
 	e.Data = data
 	events.Emit(e)
 	writeJSON(w, 200, map[string]any{"received": true})
-}
-
-func (s *SettleServer) alreadyProcessed(taskID string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.gcLocked()
-	ts, ok := s.seen[taskID]
-	return ok && time.Since(ts) <= s.dedupTTL
 }
 
 func (s *SettleServer) markProcessed(taskID string) {

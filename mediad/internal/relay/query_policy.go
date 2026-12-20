@@ -14,6 +14,16 @@ const (
 	taskQueryInterval = 3 * time.Second
 )
 
+// After late settlement give the owner a full window to fetch the original result.
+func (t *Task) accessStart(original time.Time) time.Time {
+	if t.ManualSettlement != nil && t.Status == StatusSucceeded && t.CallbackState == CallbackConfirmed && t.LastCallbackAt != nil {
+		return *t.LastCallbackAt
+	}
+	return original
+}
+
+func (t *Task) queryExpires() time.Time { return t.accessStart(t.CreatedAt).Add(taskQueryLifetime) }
+
 // Only public polling is limited; settlement, recovery and synchronous waits are internal.
 type taskQueryLimits struct {
 	mu        sync.Mutex
@@ -26,7 +36,7 @@ func (h *RelayHandler) allowTaskQuery(w http.ResponseWriter, task *Task, content
 		return false
 	}
 	now := h.now()
-	expires := task.CreatedAt.Add(taskQueryLifetime)
+	expires := task.queryExpires()
 	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("X-Task-Query-Expires-At", expires.UTC().Format(time.RFC3339))
 	if !now.Before(expires) {

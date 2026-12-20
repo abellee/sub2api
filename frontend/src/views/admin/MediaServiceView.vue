@@ -14,6 +14,7 @@
       </nav>
 
       <CreativeMCP v-if="tab === 'creative'" />
+      <MediaTaskIssues v-else-if="tab === 'issues'" />
       <section v-else-if="tab === 'main'" class="card space-y-5 p-5">
         <h2 class="text-lg font-medium">{{ t('mediaService.tabs.main') }}</h2>
         <p class="text-sm text-gray-500">{{ t('mediaService.mainHint') }}</p>
@@ -120,13 +121,15 @@ import CreativeMCP from '@/components/admin/CreativeMCP.vue'
 import CreativeMCPStats from '@/components/admin/CreativeMCPStats.vue'
 import MediaSettingInfo from '@/components/admin/MediaSettingInfo.vue'
 import MediaUpstreamLinks from '@/components/admin/MediaUpstreamLinks.vue'
+import MediaTaskIssues from '@/components/admin/MediaTaskIssues.vue'
 import { mediaServiceAPI as api, type Binding, type ConfigView, type Fields, type DownloadRecord } from '@/api/admin/mediaService'
 
 const { t } = useI18n()
 const preview = import.meta.env.DEV && import.meta.env.VITE_MEDIA_SERVICE_PREVIEW === 'true'
-const tabs = ['main', 'runtime', 'rules', 'bindings', 'creative', 'callback', 'tasks', 'records', 'upstreamLinks'] as const
+const tabs = ['main', 'runtime', 'rules', 'bindings', 'creative', 'callback', 'issues', 'tasks', 'records', 'upstreamLinks'] as const
 type Tab = typeof tabs[number]
-const initialTab = new URLSearchParams(window.location.search).get('tab') === 'creative' ? 'creative' : 'main'
+const requestedTab = new URLSearchParams(window.location.search).get('tab')
+const initialTab = requestedTab === 'creative' || requestedTab === 'issues' ? requestedTab : 'main'
 const tab = ref<Tab>(initialTab), busy = ref(false), error = ref(''), notice = ref(''), output = ref('')
 const main = ref<Fields>({}), runtime = ref<Fields>({})
 const mainView = ref<ConfigView>(), runtimeView = ref<ConfigView>()

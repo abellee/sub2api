@@ -171,7 +171,7 @@ func (s *ResultStager) Stage(ctx context.Context, task *Task) ([]ResultFile, err
 		id := fmt.Sprintf("f%04d", i)
 		path := filepath.Join(s.Root, task.ID, id)
 		var meta ResultFile
-		if buf, err := os.ReadFile(path + ".json"); err == nil && json.Unmarshal(buf, &meta) == nil {
+		if buf, err := os.ReadFile(path + ".json"); err == nil && json.Unmarshal(buf, &meta) == nil && !(meta.Remote && task.ManualSettlement != nil) {
 			if meta.Remote {
 				path += ".remote"
 			}

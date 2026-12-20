@@ -62,6 +62,7 @@ type ResultFile struct {
 
 // SettleRequest 是结算请求:由同步 usage 头或异步回调触发。
 type SettleRequest struct {
+	Manual            bool
 	CreativeOperation string
 	ResponseStatus    int
 	ErrorMessage      string

@@ -16,12 +16,13 @@ import (
 // → 回调 sub2api(confirmed)→ TTL 回收。
 // interrupted 表示持久化恢复时缺少凭证、无法继续轮询的任务。
 type Task struct {
-	CreativeOperation string      `json:"creative_operation,omitempty"`
-	RequestData       *payloadRef `json:"request_data,omitempty"`
-	ResponseData      *payloadRef `json:"response_data,omitempty"`
-	ResultData        *payloadRef `json:"result_data,omitempty"`
-	ResponseSummary   []byte      `json:"response_summary,omitempty"`
-	RecoveryAt        *time.Time  `json:"recovery_at,omitempty"`
+	ManualSettlement  *manualSettlement `json:"manual_settlement,omitempty"`
+	CreativeOperation string            `json:"creative_operation,omitempty"`
+	RequestData       *payloadRef       `json:"request_data,omitempty"`
+	ResponseData      *payloadRef       `json:"response_data,omitempty"`
+	ResultData        *payloadRef       `json:"result_data,omitempty"`
+	ResponseSummary   []byte            `json:"response_summary,omitempty"`
+	RecoveryAt        *time.Time        `json:"recovery_at,omitempty"`
 	// Private diagnostic for the final attempt. A dash means that attempt had no archived HTTP response.
 	ErrorArchive      string           `json:"error_archive,omitempty"`
 	PrivateCause      string           `json:"private_cause,omitempty"`
@@ -166,12 +167,18 @@ func (s *MemoryStore) PublicTask(id string) (*Task, bool) {
 		return nil, false
 	}
 	return &Task{ID: t.ID, Status: t.Status, CallbackState: t.CallbackState, CreatedAt: t.CreatedAt,
+		ManualSettlement: t.ManualSettlement, LastCallbackAt: t.LastCallbackAt,
 		UserID: t.UserID, KeyID: t.KeyID, GroupID: t.GroupID, Model: t.Model, FilesDeletedAt: t.FilesDeletedAt,
 		ErrorMessage: t.ErrorMessage, ErrorCode: t.ErrorCode, FilesAcknowledged: t.FilesAcknowledged, DownloadToken: t.DownloadToken,
 		Files: append([]ResultFile(nil), t.Files...)}, true
 }
 
 func (s *MemoryStore) Update(task *Task) error {
+	return s.update(task, false)
+}
+
+// Only a verified provider result may reopen a failed task whose files were cleared.
+func (s *MemoryStore) update(task *Task, reopen bool) error {
 	s.mu.Lock()
 	var notifications []gameplayEvent
 	sink := s.gameplay
@@ -184,26 +191,32 @@ func (s *MemoryStore) Update(task *Task) error {
 		}
 	}()
 	previous := s.tasks[task.ID]
-	if prev := s.tasks[task.ID]; prev != nil && prev.ErrorCode == "recovery_expired" && task.ErrorCode != "recovery_expired" {
-		return errTaskExpired
-	}
-	if prev := s.tasks[task.ID]; prev != nil && len(prev.DeletedFileIDs) > 0 {
-		task.DeletedFileIDs = slices.Clone(prev.DeletedFileIDs)
-		task.Files = slices.DeleteFunc(task.Files, func(f ResultFile) bool { return slices.Contains(task.DeletedFileIDs, f.ID) })
-		task.Response, task.Result = nil, nil
-		task.ResponseData, task.ResultData = nil, nil
-		task.ResponseSummary = nil
-	}
-	if prev := s.tasks[task.ID]; prev != nil && prev.FilesAcknowledged {
-		task.FilesAcknowledged = true
-		task.FilesDeletedAt = prev.FilesDeletedAt
-		if !task.stagingFailed() {
-			task.Response = nil
-			task.ResponseData = nil
+	if reopen {
+		if previous == nil || !canRecheck(previous) || task.Status != StatusDownloading || len(previous.DeletedFileIDs) != 0 {
+			return errTaskExpired
+		}
+	} else if prev := previous; prev != nil {
+		if prev.ErrorCode == "recovery_expired" && task.ErrorCode != "recovery_expired" {
+			return errTaskExpired
+		}
+		if len(prev.DeletedFileIDs) > 0 {
+			task.DeletedFileIDs = slices.Clone(prev.DeletedFileIDs)
+			task.Files = slices.DeleteFunc(task.Files, func(f ResultFile) bool { return slices.Contains(task.DeletedFileIDs, f.ID) })
+			task.Response, task.Result = nil, nil
+			task.ResponseData, task.ResultData = nil, nil
 			task.ResponseSummary = nil
 		}
-		task.Result = nil
-		task.ResultData = nil
+		if prev.FilesAcknowledged {
+			task.FilesAcknowledged = true
+			task.FilesDeletedAt = prev.FilesDeletedAt
+			if !task.stagingFailed() {
+				task.Response = nil
+				task.ResponseData = nil
+				task.ResponseSummary = nil
+			}
+			task.Result = nil
+			task.ResultData = nil
+		}
 	}
 	task.releaseCompletedRequest()
 	if err := s.persist(task); err != nil {
@@ -300,7 +313,7 @@ func (s *MemoryStore) GCFiles(minutes int, root string) (int, error) {
 		if s.taskDownloadProtected(id) {
 			continue
 		}
-		if prev.CallbackState != CallbackConfirmed || prev.FilesDeletedAt != nil || prev.Status != StatusSucceeded || prev.CompletedAt == nil || (!prev.FilesAcknowledged && !s.deletions.hasRetentionTask(id) && (minutes <= 0 || time.Since(*prev.CompletedAt)/time.Minute < time.Duration(minutes))) {
+		if prev.CallbackState != CallbackConfirmed || prev.FilesDeletedAt != nil || prev.Status != StatusSucceeded || prev.CompletedAt == nil || (!prev.FilesAcknowledged && !s.deletions.hasRetentionTask(id) && (minutes <= 0 || time.Since(prev.accessStart(*prev.CompletedAt))/time.Minute < time.Duration(minutes))) {
 			continue
 		}
 		// Never let a malformed persisted task turn cleanup into deletion outside the media directory.

@@ -14,6 +14,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/mediahub"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
+	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/gin-gonic/gin"
 )
 
@@ -101,6 +102,7 @@ func (h *MediaHubController) Callback(c *gin.Context) {
 // RegisterAdmin must only be called on an authenticated administrator group.
 func (h *MediaHubController) RegisterAdmin(admin *gin.RouterGroup) {
 	g := admin.Group("/media-service")
+	g.POST("/tasks/:id/settle", h.settleIssue)
 	if h.creative != nil {
 		g.GET("/creative", h.creative.adminRead)
 		g.GET("/creative/stats", h.creative.adminStats)
@@ -191,7 +193,9 @@ func (h *MediaHubController) deleteBinding(c *gin.Context) {
 	response.Success(c, gin.H{"deleted": deleted})
 }
 func (h *MediaHubController) client() *mediahub.ManagementClient {
-	s := h.settings.Desired()
+	return mediaManagementClient(h.settings.Desired())
+}
+func mediaManagementClient(s mediahub.Settings) *mediahub.ManagementClient {
 	return &mediahub.ManagementClient{BaseURL: s.MediadBaseURL, Token: s.ManagementToken, HTTP: &http.Client{Timeout: time.Duration(s.ManagementSeconds) * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 }
 
@@ -205,7 +209,7 @@ func allowedMediaAgent(method, path string) bool {
 		return method == "GET" || method == "PUT"
 	case "/config", "/callback":
 		return method == "GET" || method == "PUT"
-	case "/schemas", "/tasks/pending":
+	case "/schemas", "/tasks/pending", "/tasks/issues":
 		return method == "GET"
 	case "/callback/test", "/dry-run":
 		return method == "POST"
@@ -258,9 +262,13 @@ func (h *MediaHubController) agent(c *gin.Context) {
 	if path == "/capabilities" {
 		endpoint = path
 	}
-	if path == "/upstream-links" {
+	if path == "/upstream-links" || path == "/tasks/issues" {
 		query := url.Values{}
-		for _, key := range []string{"domain", "page", "page_size"} {
+		keys := []string{"domain", "page", "page_size"}
+		if path == "/tasks/issues" {
+			keys = []string{"kind", "q", "page", "page_size"}
+		}
+		for _, key := range keys {
 			if value := c.Query(key); value != "" {
 				query.Set(key, value)
 			}
@@ -269,12 +277,63 @@ func (h *MediaHubController) agent(c *gin.Context) {
 			endpoint += "?" + query.Encode()
 		}
 	}
-	out, err := h.client().Request(c.Request.Context(), method, endpoint, body)
+	settings := h.settings.Desired()
+	if path == "/tasks/issues" {
+		settings = h.settings.Active()
+	}
+	out, err := mediaManagementClient(settings).Request(c.Request.Context(), method, endpoint, body)
 	if err != nil {
-		response.Error(c, 502, fmt.Sprintf("微服务请求失败：%s", safeMediaError(err, h.settings.Desired())))
+		response.Error(c, 502, fmt.Sprintf("微服务请求失败：%s", safeMediaError(err, settings)))
 		return
 	}
 	response.Success(c, json.RawMessage(out))
+}
+
+// Keep the provider connection entirely server-side. The browser only chooses a task and seconds.
+func (h *MediaHubController) settleIssue(c *gin.Context) {
+	id := c.Param("id")
+	var in struct {
+		Seconds *int `json:"seconds"`
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1024)
+	if !mediaID.MatchString(id) || c.ShouldBindJSON(&in) != nil {
+		response.Error(c, 400, "任务号或计费秒数不正确")
+		return
+	}
+	if h.relay == nil {
+		response.Error(c, 503, "媒体服务未启用")
+		return
+	}
+	subject, _ := middleware.GetAuthSubjectFromContext(c)
+	body := gin.H{"admin_id": subject.UserID, "seconds": in.Seconds}
+	client := mediaManagementClient(h.settings.Active())
+	ctx := c.Request.Context()
+	for attempt := 0; attempt < 2; attempt++ {
+		raw, err := client.Request(ctx, http.MethodPost, "/management/tasks/"+id+"/settle", body)
+		var out struct {
+			Outcome string `json:"outcome"`
+			Group   string `json:"group_id"`
+			Model   string `json:"model"`
+		}
+		if err != nil || json.Unmarshal(raw, &out) != nil || out.Outcome == "" {
+			response.Error(c, 502, "无法确认处理结果，请刷新任务状态")
+			return
+		}
+		if out.Outcome != "connection" {
+			response.Success(c, gin.H{"outcome": out.Outcome})
+			return
+		}
+		group, err := strconv.ParseInt(out.Group, 10, 64)
+		if err != nil || group <= 0 || attempt != 0 {
+			break
+		}
+		base, credential, _ := h.relay.resolveUpstream(ctx, group, out.Model, "")
+		if base == "" || credential == "" {
+			break
+		}
+		body["base"], body["credential"] = base, credential
+	}
+	response.Success(c, gin.H{"outcome": "connection"})
 }
 
 func safeMediaError(err error, s mediahub.Settings) string {

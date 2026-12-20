@@ -38,6 +38,19 @@ func TestMediaHubVideoUsesMainSiteVideoFields(t *testing.T) {
 	}
 }
 
+func TestMediaHubManualVideoUsesTotalSeconds(t *testing.T) {
+	req := mediahub.SettleRequest{Manual: true, Model: "video-720p-test", Usage: &mediahub.Usage{Unit: mediahub.UnitSecond, Quantity: 13}, Parameters: map[string]any{"duration": "5"}, Result: map[string]any{"duration": 5}}
+	r, err := mediaHubUsageResult(req)
+	if err != nil || r.VideoDurationSeconds != 13 || r.VideoResolution != "720p" {
+		t.Fatalf("manual usage %+v %v", r, err)
+	}
+	req.Result["resolution"] = "1080p"
+	r, err = mediaHubUsageResult(req)
+	if err != nil || r.VideoResolution != "1080p" {
+		t.Fatal(r, err)
+	}
+}
+
 func TestMediaHubVideoRejectsInvalidUsage(t *testing.T) {
 	for _, quantity := range []float64{0, -1, math.NaN(), math.Inf(1), math.Inf(-1), float64(math.MaxInt32) + 1} {
 		_, err := mediaHubUsageResult(mediahub.SettleRequest{Usage: &mediahub.Usage{Unit: mediahub.UnitSecond, Quantity: quantity}})

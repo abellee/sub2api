@@ -97,7 +97,7 @@ func (c *mediaHubSettleChain) Settle(req mediahub.SettleRequest) error {
 			ctx = context.Background()
 		}
 		if err := c.h.oai.billingCacheService.ReleaseAsyncInflight(ctx, req.UserID, req.ReservationID); err != nil {
-			return err
+			return &mediahub.SettlementFailure{Reason: "release", Err: err}
 		}
 		// Only the signed terminal callback reports a failed generation. Polling
 		// the same task never inserts another error or depends on a live client.
@@ -115,12 +115,15 @@ func (c *mediaHubSettleChain) settle(req mediahub.SettleRequest) error {
 	}
 	if req.Status == "succeeded" && len(req.Files) > 0 {
 		if err := c.h.links.Prepare(ctx, req, c.h.cfg.MediadBaseURL); err != nil {
-			return err
+			return &mediahub.SettlementFailure{Reason: "register", Err: err}
 		}
 		if err := c.h.billingSink.Settle(req); err != nil {
 			return err
 		}
-		return c.h.links.MarkReady(ctx, req.UserID, req.TaskID)
+		if err := c.h.links.MarkReady(ctx, req.UserID, req.TaskID); err != nil {
+			return &mediahub.SettlementFailure{Reason: "publish", Err: err}
+		}
+		return nil
 	}
 	return c.h.billingSink.Settle(req)
 }
@@ -682,13 +685,10 @@ func (s *mediaHubBillingSink) Settle(req mediahub.SettleRequest) error {
 	}
 	apiKey, err := s.h.oai.apiKeyService.GetByID(billingCtx, req.APIKeyID)
 	if err != nil || apiKey == nil {
-		return fmt.Errorf("mediahub: load api key %d: %w", req.APIKeyID, err)
+		return &mediahub.SettlementFailure{Reason: "owner", Err: fmt.Errorf("mediahub: load api key %d: %w", req.APIKeyID, err)}
 	}
-	if apiKey.User == nil {
-		return fmt.Errorf("mediahub: api key %d has no user", req.APIKeyID)
-	}
-	if apiKey.User.ID != req.UserID {
-		return errors.New("mediahub: task owner does not match API key")
+	if apiKey.User == nil || apiKey.User.ID != req.UserID || req.Manual && (apiKey.GroupID == nil || *apiKey.GroupID != req.GroupID) {
+		return &mediahub.SettlementFailure{Reason: "owner", Err: errors.New("mediahub: task owner or group does not match API key")}
 	}
 	var gid *int64
 	if apiKey.GroupID != nil {
@@ -696,7 +696,7 @@ func (s *mediaHubBillingSink) Settle(req mediahub.SettleRequest) error {
 	}
 	account, err := s.h.selectAccount(billingCtx, gid, req.Model)
 	if err != nil || account == nil {
-		return fmt.Errorf("mediahub: select account for model %s: %w", req.Model, err)
+		return &mediahub.SettlementFailure{Reason: "connection", Err: fmt.Errorf("mediahub: select account for model %s: %w", req.Model, err)}
 	}
 
 	endpoint := "/v1/images/generations"
@@ -746,6 +746,14 @@ func mediaHubUsageResult(req mediahub.SettleRequest) (*service.OpenAIForwardResu
 		resolution, _ := req.Parameters["resolution"].(string)
 		if value, ok := req.Result["resolution"].(string); ok && value != "" {
 			resolution = value
+		}
+		if req.Manual && resolution == "" {
+			for _, part := range strings.Split(req.Model, "-") {
+				if value, ok := service.LookupVideoBillingResolution(part); ok {
+					resolution = value
+					break
+				}
+			}
 		}
 		result.VideoResolution = service.NormalizeVideoBillingResolutionOrDefault(resolution)
 	default:

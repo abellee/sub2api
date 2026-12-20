@@ -31,7 +31,26 @@ export interface CreativeDailyStats {
   unclassified: number
 }
 const base = '/admin/media-service'
+export interface MediaIssue {
+  task_id: string
+  upstream_task_id: string
+  user_id: string
+  group_id: string
+  model: string
+  created_at: string
+  kind: 'failed' | 'settlement' | 'timeout' | 'retrieval' | 'unknown'
+  reason: string
+  http_status?: number
+  attempts: number
+  needs_seconds: boolean
+  seconds?: number
+  busy: boolean
+}
+export interface IssuePage { tasks: MediaIssue[]; page: number; page_size: number; total: number; counts: Record<string, number> }
 export const mediaServiceAPI = {
+  async settleTask(id: string, seconds?: number): Promise<{ outcome: string }> {
+    return (await apiClient.post(`${base}/tasks/${encodeURIComponent(id)}/settle`, { seconds }, { timeout: 610000 })).data
+  },
   async creativeStats(): Promise<CreativeDailyStats> { return (await apiClient.get(`${base}/creative/stats`)).data },
   async records(userID: number): Promise<{ records: DownloadRecord[] }> { return (await apiClient.get(`${base}/records`, { params: { user_id: userID } })).data },
   async config(): Promise<ConfigView> { return (await apiClient.get(`${base}/config`)).data },

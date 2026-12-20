@@ -2,13 +2,13 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import MediaServiceView from '../MediaServiceView.vue'
 
-const api = vi.hoisted(() => ({ creativeStats: vi.fn(), config: vi.fn(), saveConfig: vi.fn(), agent: vi.fn(), bindings: vi.fn(), saveBinding: vi.fn(), deleteBinding: vi.fn(), records: vi.fn() }))
+const api = vi.hoisted(() => ({ settleTask: vi.fn(), creativeStats: vi.fn(), config: vi.fn(), saveConfig: vi.fn(), agent: vi.fn(), bindings: vi.fn(), saveBinding: vi.fn(), deleteBinding: vi.fn(), records: vi.fn() }))
 vi.mock('@/api/admin/mediaService', () => ({ mediaServiceAPI: api }))
 vi.mock('vue-i18n', async (importOriginal) => ({ ...(await importOriginal<typeof import('vue-i18n')>()), useI18n: () => ({ t: (key: string) => key }) }))
 
 const view = { settings: { mediad_base_url: 'http://127.0.0.1:18090', sync_wait_seconds: 90, management_token_configured: true, relay_secret_configured: true, callback_secret_configured: true }, active: {}, restart_required: false, pending_fields: [] }
 enableAutoUnmount(afterEach)
-function mountView() { return mount(MediaServiceView, { global: { stubs: { AppLayout: { template: '<main><slot /></main>' } } } }) }
+function mountView() { return mount(MediaServiceView, { global: { stubs: { AppLayout: { template: '<main><slot /></main>' }, BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /></div>' } } } }) }
 
 describe('Media service administration', () => {
   beforeEach(() => {
@@ -109,6 +109,61 @@ describe('Media service administration', () => {
     expect(api.saveConfig).toHaveBeenCalledWith(expect.objectContaining({ sync_wait_seconds: 180 }))
     expect(wrapper.get('[data-testid="main-restart"]').text()).toContain('mediaService.fields.sync_wait_seconds')
     expect((input.element as HTMLInputElement).value).toBe('180')
+  })
+  it('searches issues, requires total billable seconds and submits once', async () => {
+    const row = { task_id: 'mtask_missing', user_id: '2', group_id: '2', model: 'video', created_at: '2026-12-20T04:00:00Z', kind: 'settlement', reason: 'textDuration', needs_seconds: true, attempts: 10 }
+    api.agent.mockResolvedValue({ tasks: [row], page: 1, total: 1, counts: { settlement: 1 }, page_size: 25 })
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.get('[data-testid="tab-issues"]').trigger('click')
+    await flushPromises()
+    const issues = wrapper.get('[data-testid="media-issues"]')
+    expect(issues.text()).toContain('mediaService.issues.textDuration')
+    await issues.get('input[type="search"]').setValue(' video ')
+    await issues.get('form').trigger('submit')
+    await flushPromises()
+    await issues.findAll('button').find(b => b.text().includes('issues.settlement'))!.trigger('click')
+    await flushPromises()
+    expect(api.agent).toHaveBeenLastCalledWith('GET', '/tasks/issues?page=1&q=video&kind=settlement')
+    await issues.get('[data-testid="settle"]').trigger('click')
+    const form = issues.get('[data-testid="issue-form"]')
+    const confirm = form.get('button.btn-primary')
+    expect(confirm.attributes('disabled')).toBeDefined()
+    for (const n of [0, -1, 1.5]) {
+      await form.get('input').setValue(n)
+      await form.trigger('submit')
+    }
+    expect(api.settleTask).not.toHaveBeenCalled()
+    await form.get('input').setValue(13)
+    expect(confirm.attributes('disabled')).toBeUndefined()
+    api.settleTask.mockResolvedValueOnce({ outcome: 'started' })
+    api.agent.mockResolvedValueOnce({ tasks: [], counts: {}, total: 0, page: 1, page_size: 25 })
+    await Promise.all([form.trigger('submit'), form.trigger('submit')])
+    await flushPromises()
+    expect(api.settleTask).toHaveBeenCalledTimes(1)
+    expect(api.settleTask).toHaveBeenCalledWith(row.task_id, 13)
+    expect(issues.text()).toContain('issues.started')
+    expect(issues.text()).not.toContain(row.task_id)
+  })
+  it('checks a timeout before asking for missing seconds and keeps failures visible', async () => {
+    const row = { task_id: 'mtask_late', user_id: '2', group_id: '2', model: 'video', created_at: '2026-12-20T04:00:00Z', kind: 'timeout', reason: 'poll', needs_seconds: false }
+    api.agent.mockResolvedValue({ tasks: [row], page: 1, total: 1, counts: { timeout: 1 }, page_size: 25 })
+    api.settleTask.mockResolvedValueOnce({ outcome: 'duration' }).mockResolvedValueOnce({ outcome: 'file' })
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.get('[data-testid="tab-issues"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="settle"]').trigger('click')
+    const form = wrapper.get('[data-testid="issue-form"]')
+    expect(form.find('input').exists()).toBe(false)
+    await form.trigger('submit')
+    await flushPromises()
+    expect(api.settleTask).toHaveBeenCalledWith(row.task_id, undefined)
+    await form.get('input').setValue(13)
+    await form.trigger('submit')
+    await flushPromises()
+    expect(form.get('[role="alert"]').text()).toContain('issues.file')
+    expect(wrapper.text()).not.toContain('issues.started')
   })
   it('queries download records with an explicit user ID', async () => {
     const wrapper = mountView(); await flushPromises()

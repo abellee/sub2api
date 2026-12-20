@@ -54,6 +54,8 @@ func (h *ManagementHandler) Register(mux *http.ServeMux) {
 	mux.Handle("POST /management/dry-run", h.auth(h.handleDryRun))
 	mux.Handle("GET /management/settlements/pending", h.auth(h.handlePending))
 	mux.Handle("GET /management/tasks/pending", h.auth(h.handlePending))
+	mux.Handle("GET /management/tasks/issues", h.auth(h.handleIssues))
+	mux.Handle("POST /management/tasks/{taskID}/settle", h.auth(h.handleSettleIssue))
 	mux.Handle("POST /management/tasks/{taskID}/recover", h.auth(h.handleRecover))
 	mux.Handle("POST /management/files/reconcile", h.auth(h.handleReconcileFiles))
 }
@@ -466,7 +468,7 @@ func publicTaskView(t *Task) map[string]any {
 		"callback_state":        t.CallbackState,
 		"callback_attempts":     t.CallbackAttempts,
 		"created_at":            t.CreatedAt.UTC().Format(time.RFC3339),
-		"query_expires_at":      t.CreatedAt.Add(taskQueryLifetime).UTC().Format(time.RFC3339),
+		"query_expires_at":      t.queryExpires().UTC().Format(time.RFC3339),
 		"poll_interval_seconds": 3,
 		"files_acknowledged":    t.FilesAcknowledged,
 	}
@@ -479,7 +481,7 @@ func publicTaskView(t *Task) map[string]any {
 	if t.ErrorMessage != "" {
 		out["error_message"] = t.ErrorMessage
 	}
-	if t.LastCallbackError != "" {
+	if t.LastCallbackError != "" && !strings.HasPrefix(t.LastCallbackError, "settlement:") {
 		out["last_callback_error"] = t.LastCallbackError
 	}
 	return out

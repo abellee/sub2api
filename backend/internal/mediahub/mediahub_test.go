@@ -139,6 +139,32 @@ func TestSettleServerVerifiesAndDedups(t *testing.T) {
 	}
 }
 
+func TestSettleServerManualSuccessAfterFailure(t *testing.T) {
+	var calls []SettleRequest
+	srv := NewSettleServer(func() string { return "test" }, sinkFunc(func(r SettleRequest) error { calls = append(calls, r); return nil }), time.Hour)
+	post := func(status string, manual bool) {
+		body := fmt.Sprintf(`{"task_id":"mtask_late","user_id":"2","status":%q,"manual":%t}`, status, manual)
+		ts := fmt.Sprint(time.Now().Unix())
+		r := httptest.NewRequest("POST", "/settle", strings.NewReader(body))
+		r.Header.Set(HeaderTimestamp, ts)
+		r.Header.Set(HeaderSignature, Sign("test", ts, "POST", "/settle", []byte(body)))
+		w := httptest.NewRecorder()
+		srv.ServeHTTP(w, r)
+		if w.Code != 200 {
+			t.Fatal(w.Body.String())
+		}
+	}
+	post("failed", false)
+	post("failed", false)
+	post("succeeded", false)
+	post("succeeded", true)
+	post("succeeded", true)
+	post("failed", false)
+	if len(calls) != 2 || calls[0].Status != "failed" || !calls[1].Manual || calls[1].Status != "succeeded" || calls[1].RequestID != "media_task_settle:mtask_late" {
+		t.Fatalf("unexpected settlements: %+v", calls)
+	}
+}
+
 func TestSettleServerDisabledWithoutSecret(t *testing.T) {
 	srv := NewSettleServer(func() string { return "" }, NoopSink{}, 0)
 	req := httptest.NewRequest("POST", "/internal/media/settle", strings.NewReader("{}"))

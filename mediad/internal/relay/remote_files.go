@@ -123,15 +123,19 @@ func (s *ResultStager) saveRemote(ctx context.Context, task *Task, id, ref strin
 		}
 	}
 	// Read headers first; only sniff a small prefix when HEAD cannot describe the file.
-	resp, err := s.requestRemote(ctx, file, http.MethodHead, nil)
+	var resp *http.Response
 	ct := ""
 	size := int64(0)
-	if err == nil {
+	// A late settlement needs a readable result, even when HEAD still reports success.
+	if task.ManualSettlement == nil {
+		resp, _ = s.requestRemote(ctx, file, http.MethodHead, nil)
+	}
+	if resp != nil {
 		ct, _, _ = mime.ParseMediaType(resp.Header.Get("Content-Type"))
 		size = remoteSize(resp)
 		resp.Body.Close()
 	}
-	if err != nil || resp.StatusCode < 200 || resp.StatusCode >= 300 || size == 0 || ct == "" || ct == "application/octet-stream" {
+	if resp == nil || resp.StatusCode < 200 || resp.StatusCode >= 300 || size == 0 || ct == "" || ct == "application/octet-stream" {
 		resp, err = s.requestRemote(ctx, file, http.MethodGet, http.Header{"Range": {"bytes=0-511"}})
 		if err != nil {
 			return ResultFile{}, fmt.Errorf("upstream file metadata unavailable")
@@ -149,6 +153,9 @@ func (s *ResultStager) saveRemote(ctx context.Context, task *Task, id, ref strin
 		}
 		if ct == "" || ct == "application/octet-stream" {
 			ct = http.DetectContentType(sample)
+		}
+		if task.ManualSettlement != nil && !isMediaResponse(ct, sample) {
+			return ResultFile{}, fmt.Errorf("upstream did not return media")
 		}
 	}
 	if size > s.fileLimit() {

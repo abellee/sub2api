@@ -167,19 +167,23 @@ func (t *Tracker) CallbackSnapshot() CallbackConfig {
 func (t *Tracker) Track(task *Task) {
 	t.activeMu.Lock()
 	defer t.activeMu.Unlock()
-	if t.ctx.Err() != nil || t.active[task.ID] {
+	t.trackLocked(task.ID)
+}
+
+func (t *Tracker) trackLocked(id string) {
+	if t.ctx.Err() != nil || t.active[id] {
 		return
 	}
-	t.active[task.ID] = true
+	t.active[id] = true
 	t.wg.Add(1)
 	go func() {
 		defer t.wg.Done()
-		defer func() { t.activeMu.Lock(); delete(t.active, task.ID); t.activeMu.Unlock() }()
+		defer func() { t.activeMu.Lock(); delete(t.active, id); t.activeMu.Unlock() }()
 		if err := t.slots.acquire(t.ctx); err != nil {
 			return
 		}
 		defer t.slots.release()
-		t.run(task.ID)
+		t.run(id)
 	}()
 }
 
@@ -455,6 +459,10 @@ func (t *Tracker) deliver(task *Task) {
 	if maxAttempts <= 0 {
 		maxAttempts = 10
 	}
+	// Retrying the identical event cannot supply missing billable seconds.
+	if task.Status == StatusSucceeded && (task.Usage == nil || task.Usage.Quantity <= 0) && task.Schema != nil && usageUnit(task.Schema) == UnitSecond {
+		maxAttempts = 1
+	}
 	base := time.Duration(cfg.BackoffBase) * time.Second
 	if base <= 0 {
 		base = 2 * time.Second
@@ -496,7 +504,7 @@ func (t *Tracker) deliver(task *Task) {
 
 		resp, err := t.client.Do(req)
 		if err == nil {
-			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+			data, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 			resp.Body.Close()
 			if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 				now := t.now()
@@ -511,6 +519,15 @@ func (t *Tracker) deliver(task *Task) {
 				return
 			}
 			lastErr = fmt.Sprintf("callback status %d", resp.StatusCode)
+			var failure struct {
+				Reason string `json:"reason"`
+			}
+			if json.Unmarshal(data, &failure) == nil {
+				switch failure.Reason {
+				case "billing", "release", "register", "publish", "owner", "connection":
+					lastErr = "settlement:" + failure.Reason
+				}
+			}
 		} else {
 			lastErr = err.Error()
 		}
@@ -520,6 +537,9 @@ func (t *Tracker) deliver(task *Task) {
 		task.LastCallbackError = lastErr
 		_ = t.store.Update(task)
 
+		if attempt == maxAttempts {
+			break
+		}
 		backoff := base
 		for i := 1; i < attempt && backoff < 60*time.Second; i++ {
 			backoff *= 2
@@ -602,6 +622,7 @@ func BuildCallbackPayload(task *Task) ([]byte, error) {
 		}
 	}
 	payload := map[string]any{
+		"manual":            task.ManualSettlement != nil,
 		"event":             CallbackEventTaskCompleted,
 		"inbound_endpoint":  task.InboundEndpoint,
 		"upstream_endpoint": task.UpstreamEndpoint,

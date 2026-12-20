@@ -24,7 +24,7 @@ func (h *RelayHandler) writeAccepted(w http.ResponseWriter, task *Task, duplicat
 	w.Header().Set("Retry-After", "3")
 	out := map[string]any{"task_id": task.ID, "upstream_task_id": task.UpstreamTaskID, "status": task.Status, "poll_url": "/relay/tasks/" + task.ID, "duplicated": duplicate}
 	out["poll_interval_seconds"] = 3
-	out["query_expires_at"] = task.CreatedAt.Add(taskQueryLifetime).UTC().Format(time.RFC3339)
+	out["query_expires_at"] = task.queryExpires().UTC().Format(time.RFC3339)
 	if base := h.tracker.downloadBaseURL(); base != "" {
 		out["result_url"] = strings.TrimRight(base, "/") + "/downloads/" + task.ID + "/result?token=" + h.resultToken(task.ID)
 	}
