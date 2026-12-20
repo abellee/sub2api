@@ -45,6 +45,8 @@ OpenAI 视频规则（创建 `/v1/videos`、查询 `/v1/videos/{task_id}`）查�
 - `GET/PUT /management/callback`、`POST /management/callback/test`：通知设置及真实签名测试。
 - `POST /management/dry-run`：不调用上游的请求/响应预演。
 - `GET /management/tasks/pending`：未完成或通知未确认的任务，不包含已正常保存且确认的长期文件。
+- `GET /management/tasks/issues` 返回当前的视频异常列表和分类计数。
+- `POST /management/tasks/issues/reset` 将当前视频异常的任务 ID 记入 `data_dir/tasks/views/video-issues.json`。此后列表、搜索和计数都跳过这些任务。仍在生成的任务以后出现异常会照常显示。重置不改动任务、文件或结算状态，原有保留期限继续生效。移走该清单即可重新显示仍保留的异常。
 - `POST /management/tasks/{id}/recover`：提供空对象、upstream_task_id 或 response 恢复原任务。
 
 `/healthz` 和 `/capabilities` 是不含密钥的只读信息。

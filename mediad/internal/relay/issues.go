@@ -197,8 +197,70 @@ func (h *ManagementHandler) issue(t *Task) taskIssue {
 	return v
 }
 
+// Keep the view independent of task state, including recovery and billing.
+// A task still running at reset may become an issue later.
+type issueView struct {
+	ResetAt time.Time       `json:"reset_at"`
+	Hidden  map[string]bool `json:"hidden"`
+}
+
+func (h *ManagementHandler) issueViewPath() string {
+	return filepath.Join(h.store.root, "views", "video-issues.json")
+}
+
+func (h *ManagementHandler) readIssueView() (v issueView, err error) {
+	if h.store.root == "" {
+		return v, nil
+	}
+	b, err := os.ReadFile(h.issueViewPath())
+	if os.IsNotExist(err) {
+		return v, nil
+	}
+	if err != nil {
+		return v, err
+	}
+	err = json.Unmarshal(b, &v)
+	return v, err
+}
+
+func (h *ManagementHandler) handleResetIssues(w http.ResponseWriter, r *http.Request) {
+	if h.store.root == "" {
+		writeError(w, 503, "storage_required", "persistent task storage required")
+		return
+	}
+	h.issueResetMu.Lock()
+	defer h.issueResetMu.Unlock()
+	previous, err := h.readIssueView()
+	if err != nil {
+		writeError(w, 500, "issue_view_read", "cannot read video issue view")
+		return
+	}
+	h.store.mu.RLock()
+	v := issueView{ResetAt: h.now().UTC(), Hidden: make(map[string]bool)}
+	added := 0
+	for id, task := range h.store.tasks {
+		if previous.Hidden[id] {
+			v.Hidden[id] = true
+		} else if h.tracker.videoIssueKind(task) != "" {
+			v.Hidden[id] = true
+			added++
+		}
+	}
+	h.store.mu.RUnlock()
+	if err := WriteState(h.issueViewPath(), v); err != nil {
+		writeError(w, 500, "issue_view_write", "cannot save video issue view")
+		return
+	}
+	writeJSON(w, 200, map[string]any{"reset_at": v.ResetAt, "newly_hidden": added, "hidden": len(v.Hidden)})
+}
+
 func (h *ManagementHandler) handleIssues(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
+	view, err := h.readIssueView()
+	if err != nil {
+		writeError(w, 500, "issue_view_read", "cannot read video issue view")
+		return
+	}
 	q := r.URL.Query()
 	filter := q.Get("kind")
 	search := strings.ToLower(strings.TrimSpace(q.Get("q")))
@@ -214,6 +276,9 @@ func (h *ManagementHandler) handleIssues(w http.ResponseWriter, r *http.Request)
 	counts := map[string]int{}
 	h.store.mu.RLock()
 	for _, t := range h.store.tasks {
+		if view.Hidden[t.ID] {
+			continue
+		}
 		kind := h.tracker.videoIssueKind(t)
 		if kind == "" {
 			continue

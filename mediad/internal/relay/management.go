@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -17,12 +18,13 @@ import (
 // 未配置 token 时整体返回 503(fail-closed)。
 // 管理端点永不返回凭证。
 type ManagementHandler struct {
-	registry *SchemaRegistry
-	store    *MemoryStore
-	tracker  *Tracker
-	token    string
-	now      func() time.Time
-	Settings *config.SettingsStore
+	issueResetMu sync.Mutex
+	registry     *SchemaRegistry
+	store        *MemoryStore
+	tracker      *Tracker
+	token        string
+	now          func() time.Time
+	Settings     *config.SettingsStore
 }
 
 // NewManagementHandler 创建管理处理器。
@@ -55,6 +57,7 @@ func (h *ManagementHandler) Register(mux *http.ServeMux) {
 	mux.Handle("GET /management/settlements/pending", h.auth(h.handlePending))
 	mux.Handle("GET /management/tasks/pending", h.auth(h.handlePending))
 	mux.Handle("GET /management/tasks/issues", h.auth(h.handleIssues))
+	mux.Handle("POST /management/tasks/issues/reset", h.auth(h.handleResetIssues))
 	mux.Handle("POST /management/tasks/{taskID}/settle", h.auth(h.handleSettleIssue))
 	mux.Handle("POST /management/tasks/{taskID}/recover", h.auth(h.handleRecover))
 	mux.Handle("POST /management/files/reconcile", h.auth(h.handleReconcileFiles))
