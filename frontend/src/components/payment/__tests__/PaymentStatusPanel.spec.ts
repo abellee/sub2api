@@ -118,8 +118,15 @@ describe('PaymentStatusPanel', () => {
     expect(wrapper.get('iframe').attributes('sandbox')).not.toContain('allow-top-navigation')
     expect(wrapper.find('canvas').exists()).toBe(false)
     expect(wrapper.text()).toContain('payment.qr.openPayWindow')
+    expect(wrapper.get('[role="status"]').text()).toBe('common.loading')
+    await wrapper.get('iframe').trigger('load')
+    expect(wrapper.find('[role="status"]').exists()).toBe(false)
+
+    await wrapper.setProps({ alipayQrPageUrl: alipayQrPageUrl + '&retry=1' })
+    expect(wrapper.get('[role="status"] .animate-spin').exists()).toBe(true)
     await vi.advanceTimersByTimeAsync(3000)
     expect(wrapper.find('iframe').exists()).toBe(false)
+    expect(wrapper.find('[role="status"]').exists()).toBe(false)
     expect(wrapper.emitted('success')).toHaveLength(1)
     wrapper.unmount()
   })
@@ -145,6 +152,8 @@ describe('PaymentStatusPanel', () => {
 
     await flushPromises()
     expect(wrapper.text()).toContain('payment.qr.openPayWindow')
+    expect(wrapper.find('canvas').exists()).toBe(true)
+    expect(wrapper.find('[role="status"]').exists()).toBe(false)
 
     await wrapper.get('button.btn.btn-secondary.text-sm').trigger('click')
     expect(openSpy).toHaveBeenCalledWith(

@@ -187,14 +187,12 @@
       <div class="card p-6">
         <div class="flex flex-col items-center space-y-4">
           <p class="text-lg font-semibold text-gray-900 dark:text-white">{{ scanTitle }}</p>
-          <iframe
+          <AlipayQrFrame
             v-if="alipayQrPageUrl"
+            :key="`${orderId}:${alipayQrPageUrl}`"
             :src="alipayQrPageUrl"
             :title="scanTitle"
-            class="h-[320px] w-full max-w-[320px] rounded-lg border-0 bg-white"
-            sandbox="allow-forms allow-scripts allow-same-origin"
-            referrerpolicy="no-referrer"
-          ></iframe>
+          />
           <div v-else :class="['relative rounded-lg border-2 p-4', qrBorderClass]">
             <canvas ref="qrCanvas" class="mx-auto"></canvas>
             <!-- Brand logo overlay -->
@@ -257,6 +255,7 @@ import QRCode from 'qrcode'
 import alipayIcon from '@/assets/icons/alipay.svg'
 import wxpayIcon from '@/assets/icons/wxpay.svg'
 import paymentIcon from '@/assets/icons/payment.svg'
+import AlipayQrFrame from './AlipayQrFrame.vue'
 import BEpusdtCheckout from './BEpusdtCheckout.vue'
 import {
   createAlipayDeepLinkLauncher,
