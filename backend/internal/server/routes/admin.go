@@ -40,7 +40,7 @@ func RegisterAdminRoutes(
 	admin.Use(h.Admin.Account.ScopedAdminKeyAccounts)
 	{
 		if len(trialCache) > 0 && trialCache[0] != nil {
-			registerGatewayTrial(admin, trialCache[0], stepUpAuth)
+			registerGatewayTrial(admin, trialCache[0], stepUpAuth, &h.BuiltinTraffic)
 		}
 		if h.MediaHub != nil {
 			h.MediaHub.RegisterAdmin(admin)

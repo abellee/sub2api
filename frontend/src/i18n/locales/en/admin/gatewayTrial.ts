@@ -6,13 +6,17 @@ export default {
     requestID: 'Request ID', clientID: 'Client request ID', code: 'Error code', raw: 'Original error',
     response: 'Error returned to the client', truncated: 'Truncated', empty: 'No error body was returned', privacy: 'Credentials are masked. Restarting the trial clears this record.',
     builtin: 'Built-in gateway', standalone: 'Standalone gateway', users: 'Selected users', canary: 'Percentage of users',
-    ready: 'Standalone gateway online', offline: 'Standalone gateway unavailable', active: 'In progress', total: 'Received since startup',
-    restricted: 'The trial is limited to user 2. All other users stay on the built-in gateway.', scope: 'Media, WebSocket and other routes stay on the built-in gateway.',
+    switchAll: 'Switch all to standalone', trial: 'Run trial for user 2', all: 'All eligible requests',
+    ready: 'Standalone gateway online', offline: 'Standalone gateway unavailable', traffic: 'Actual traffic', active: 'In progress', last_minute: 'Received in 60s', total: 'Received since startup',
+    share: 'Standalone share of requests (last 60s)', refreshHint: 'Updates every 5 seconds. Counts all eligible requests, including failures. A dash means no traffic or missing data.',
+    canaryHint: 'Each user stays on the same gateway. Request share can differ from user share because activity varies.',
+    restricted: 'Only user 2 can use this deployment. Enable GATEWAY_TRIAL_ALLOW_PUBLIC and recreate the standalone gateway to unlock other policies.',
+    scope: 'Only text and model list requests are eligible. Media, WebSocket and other routes stay on the built-in gateway.',
     health_failed: 'Health checks failed until the gateway heartbeat expired. Traffic returned to the built-in gateway.',
     expired: 'Gateway restarted or missed heartbeats. Traffic returned to the built-in gateway.', local_errors: 'Five consecutive local 5xx errors triggered automatic rollback.',
     billing_conflict: 'Billing request conflict triggered automatic rollback. Check the charges.',
     rollback: 'Switch back immediately', apply: 'Apply routing policy', saved: 'Routing policy updated', failed: 'Unable to read or update gateway status',
     ids: 'User IDs (comma separated)', percent: 'Percentage of users (1–99%)', confirm: 'Route new requests in this scope to the standalone gateway?',
-    route: 'Enable the trial on the frontend proxy and check the received count to verify traffic.', refresh: 'Refresh'
+    refresh: 'Refresh'
   }
 }

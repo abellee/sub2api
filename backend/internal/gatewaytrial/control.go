@@ -43,6 +43,7 @@ type Status struct {
 	Restricted   bool      `json:"restricted"`
 	Active       int64     `json:"active"`
 	Total        int64     `json:"total"`
+	LastMinute   *int64    `json:"last_minute,omitempty"`
 	Reason       string    `json:"reason,omitempty"`
 	RolledBackAt int64     `json:"rolled_back_at,omitempty"`
 	Failures     []Failure `json:"failures,omitempty"`
@@ -63,6 +64,7 @@ type heartbeat struct {
 	Epoch         string
 	Restricted    bool
 	Active, Total int64
+	LastMinute    *int64
 	Reason        string
 }
 
@@ -128,7 +130,7 @@ func decode(v []any, err error) (selection, heartbeat, error) {
 	return s, h, err
 }
 func status(s selection, h heartbeat) Status {
-	st := Status{Policy: Policy{Mode: Builtin}, Ready: h.Epoch != "", Restricted: h.Epoch == "" || h.Restricted, Active: h.Active, Total: h.Total}
+	st := Status{Policy: Policy{Mode: Builtin}, Ready: h.Epoch != "", Restricted: h.Epoch == "" || h.Restricted, Active: h.Active, Total: h.Total, LastMinute: h.LastMinute}
 	if s.Mode == Builtin {
 		st.Reason, st.RolledBackAt = s.Reason, s.RolledBackAt
 	} else if s.Epoch != "" {

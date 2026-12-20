@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Wei-Shaw/sub2api/internal/gatewaytrial"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/gin-gonic/gin"
 	"github.com/redis/go-redis/v9"
@@ -18,11 +19,17 @@ func TestGatewayTrialAdmin(t *testing.T) {
 	defer r.Close()
 	engine := gin.New()
 	group := engine.Group("/admin")
+	var traffic gatewaytrial.Traffic
+	require.True(t, traffic.Begin("POST", "/v1/responses"))
 	registerGatewayTrial(group, r, func(c *gin.Context) {
 		if c.GetHeader("grant") != "ok" {
 			c.AbortWithStatus(http.StatusForbidden)
 		}
-	})
+	}, &traffic)
+	w := httptest.NewRecorder()
+	engine.ServeHTTP(w, httptest.NewRequest("GET", "/admin/gateway-trial", nil))
+	require.Contains(t, w.Body.String(), `"builtin":{"active":1,"total":1,"last_minute":1}`)
+	traffic.Finish()
 	do := func(method, body, grant string) int {
 		w := httptest.NewRecorder()
 		req := httptest.NewRequest(method, "/admin/gateway-trial", strings.NewReader(body))

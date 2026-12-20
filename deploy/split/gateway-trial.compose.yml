@@ -13,7 +13,7 @@ services:
       - ${GATEWAY_ENV_FILE:?set the private gateway env file}
     environment:
       SUB2API_ROLE: gateway
-      GATEWAY_TRIAL_ALLOW_PUBLIC: "false"
+      GATEWAY_TRIAL_ALLOW_PUBLIC: "${GATEWAY_TRIAL_ALLOW_PUBLIC:-false}"
       SERVER_HOST: 127.0.0.1
       SERVER_PORT: "8095"
       SERVER_TRUSTED_PROXIES: 127.0.0.1/32

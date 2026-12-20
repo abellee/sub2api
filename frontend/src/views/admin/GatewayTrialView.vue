@@ -6,7 +6,7 @@
           <h1 class="text-2xl font-semibold text-gray-900 dark:text-white">{{ label('title') }}</h1>
           <p class="mt-2 text-sm text-gray-500">{{ label('description') }}</p>
         </div>
-        <button class="btn btn-secondary" :disabled="saving" @click="refresh">{{ label('refresh') }}</button>
+        <button class="btn btn-secondary" :disabled="saving" @click="refresh()">{{ label('refresh') }}</button>
       </header>
       <div v-if="error" role="alert" class="rounded-lg bg-red-50 p-4 text-red-700">{{ error }}</div>
       <section class="card space-y-5 p-6">
@@ -18,12 +18,43 @@
               {{ label('standalone') }} · {{ summary(status) }}
             </p>
           </div>
-          <button class="btn btn-danger" data-test="rollback" :disabled="saving" @click="apply({ mode: 'builtin' })">{{ label('rollback') }}</button>
+          <div class="flex flex-wrap gap-2">
+            <button v-if="status?.mode === 'builtin' && !status.restricted" class="btn btn-primary" data-test="switch-all"
+              :disabled="saving || !status.ready" @click="confirmPolicy({ mode: 'standalone' })">{{ label('switchAll') }}</button>
+            <button v-else-if="status?.mode === 'builtin'" class="btn btn-primary" data-test="trial"
+              :disabled="saving || !status.ready" @click="confirmPolicy({ mode: 'users', users: [2] })">{{ label('trial') }}</button>
+            <button v-else-if="status || error" class="btn btn-danger" data-test="rollback" :disabled="saving"
+              @click="apply({ mode: 'builtin' })">{{ label('rollback') }}</button>
+          </div>
         </div>
-        <div v-if="status" class="flex flex-wrap items-center gap-5 border-t border-gray-200 pt-4 text-sm dark:border-dark-700">
-          <span class="badge" :class="status.ready ? 'badge-success' : 'badge-gray'">{{ label(status.ready ? 'ready' : 'offline') }}</span>
-          <span>{{ label('active') }} <strong>{{ status.ready ? status.active : '—' }}</strong></span>
-          <span>{{ label('total') }} <strong>{{ status.ready ? status.total : '—' }}</strong></span>
+        <div v-if="status" class="space-y-4 border-t border-gray-200 pt-4 dark:border-dark-700">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="font-semibold">{{ label('traffic') }}</h2>
+            <span class="badge" :class="status.ready ? 'badge-success' : 'badge-gray'">{{ label(status.ready ? 'ready' : 'offline') }}</span>
+          </div>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <div v-for="row in traffic" :key="row.name" :data-test="'traffic-' + row.name"
+              class="rounded-xl p-4" :class="row.name === 'standalone' ? 'bg-primary-50 dark:bg-primary-900/20' : 'bg-gray-50 dark:bg-dark-900'">
+              <h3 class="font-medium">{{ label(row.name) }}</h3>
+              <dl class="mt-3 grid grid-cols-2 gap-3 text-sm tabular-nums">
+                <div v-for="metric in metrics" :key="metric">
+                  <dt class="text-gray-500 dark:text-gray-400">{{ label(metric) }}</dt>
+                  <dd class="mt-1 text-2xl font-semibold" :data-test="metric">{{ count(row.values?.[metric]) }}</dd>
+                </div>
+              </dl>
+              <p class="mt-3 text-xs text-gray-500 dark:text-gray-400">{{ label('total') }} {{ count(row.values?.total) }}</p>
+            </div>
+          </div>
+          <div>
+            <div class="flex items-center justify-between text-sm">
+              <span>{{ label('share') }}</span>
+              <strong class="tabular-nums" data-test="share">{{ share === null ? '—' : share.toLocaleString(undefined, { style: 'percent', maximumFractionDigits: 2 }) }}</strong>
+            </div>
+            <div v-if="share !== null" class="mt-2 h-2 overflow-hidden rounded-full bg-gray-200 dark:bg-dark-600" aria-hidden="true">
+              <div class="h-full rounded-full bg-primary-500" :style="{ width: share * 100 + '%' }" />
+            </div>
+            <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">{{ label('refreshHint') }}</p>
+          </div>
         </div>
         <div v-if="status?.mode === 'builtin' && status.reason" role="alert" class="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm dark:border-amber-800 dark:bg-amber-900/10">
           <div class="flex flex-wrap items-baseline justify-between gap-2">
@@ -61,10 +92,12 @@
       </section>
       <form v-if="status" class="card space-y-4 p-6" @submit.prevent="activate">
         <h2 class="font-semibold">{{ label('configure') }}</h2>
-        <p v-if="status.restricted" class="rounded-lg bg-primary-50 p-3 text-sm text-primary-800 dark:bg-primary-900/20 dark:text-primary-200">{{ label('restricted') }}</p>
+        <p v-if="status.ready && status.restricted" class="rounded-lg bg-primary-50 p-3 text-sm text-primary-800 dark:bg-primary-900/20 dark:text-primary-200">{{ label('restricted') }}</p>
         <div class="grid gap-3 sm:grid-cols-3">
-          <label v-for="item in modes" :key="item" class="flex cursor-pointer items-center gap-2 rounded-xl border p-4" :class="mode === item ? 'border-primary-500' : 'border-gray-200 dark:border-dark-600'">
-            <input v-model="mode" type="radio" name="mode" :value="item" />{{ label(item) }}
+          <label v-for="item in modes" :key="item" class="flex items-center gap-2 rounded-xl border p-4"
+            :class="[mode === item ? 'border-primary-500 bg-primary-50 dark:bg-primary-900/20' : 'border-gray-200 dark:border-dark-600',
+              locked(item) ? 'cursor-not-allowed opacity-50' : 'cursor-pointer']">
+            <input v-model="mode" type="radio" name="mode" :value="item" :disabled="locked(item)" />{{ label(item === 'standalone' ? 'all' : item) }}
           </label>
         </div>
         <label v-if="mode === 'users'" class="block text-sm">{{ label('ids') }}
@@ -73,8 +106,9 @@
         <label v-if="mode === 'canary'" class="block text-sm">{{ label('percent') }}
           <input v-model.number="percent" class="input mt-2" type="number" min="1" max="99" required />
         </label>
-        <p class="text-sm text-gray-500">{{ label('scope') }} {{ label('route') }}</p>
-        <button class="btn btn-primary" type="submit" :disabled="saving || !status.ready || !!error || !valid">{{ label('apply') }}</button>
+        <p v-if="mode === 'canary'" class="text-sm text-gray-500">{{ label('canaryHint') }}</p>
+        <p class="text-sm text-gray-500">{{ label('scope') }}</p>
+        <button class="btn btn-primary" type="submit" :disabled="saving || !valid">{{ label('apply') }}</button>
       </form>
       <TotpStepUpDialog :controller="stepUp" />
     </div>
@@ -103,11 +137,11 @@ type Failure = {
   at: number
   truncated?: boolean
 }
-type Status = Policy & {
+type Traffic = { active: number; total: number; last_minute?: number }
+type Status = Policy & Traffic & {
   ready: boolean
   restricted: boolean
-  active: number
-  total: number
+  builtin?: Traffic
   reason?: string
   rolled_back_at?: number
   failures?: Failure[]
@@ -118,6 +152,18 @@ const app = useAppStore()
 const stepUp = useStepUp()
 const label = (key: string) => t('admin.gatewayTrial.' + key)
 const status = ref<Status>()
+const metrics = ['active', 'last_minute'] as const
+const count = (value?: number) => value?.toLocaleString() ?? '—'
+const traffic = computed(() => [
+  { name: 'standalone', values: status.value?.ready ? status.value : undefined },
+  { name: 'builtin', values: status.value?.builtin }
+])
+const share = computed(() => {
+  const standalone = status.value?.ready ? status.value.last_minute : undefined
+  const builtin = status.value?.builtin?.last_minute
+  if (standalone == null || builtin == null || standalone + builtin === 0) return null
+  return standalone / (standalone + builtin)
+})
 const currentMode = computed(() => {
   const active = status.value?.mode
   if (!active) return '—'
@@ -130,24 +176,33 @@ const saving = ref(false)
 const ids = ref('2')
 const percent = ref(5)
 const mode = ref<Target>('users')
-const modes = computed<Target[]>(() => status.value?.restricted ? ['users'] : ['users', 'canary', 'standalone'])
+const modes: Target[] = ['users', 'canary', 'standalone']
+const locked = (item: Target) => !status.value?.ready || (status.value.restricted && item !== 'users')
 const users = computed(() => ids.value.split(/[,，]/).map(Number))
-const valid = computed(() => mode.value !== 'users' || (users.value.length <= 100 && users.value.every(id => Number.isSafeInteger(id) && id > 0)))
+const valid = computed(() => {
+  if (locked(mode.value)) return false
+  if (mode.value === 'canary') return Number.isInteger(percent.value) && percent.value >= 1 && percent.value <= 99
+  return mode.value !== 'users' || (users.value.length <= 100 && users.value.every(id => Number.isSafeInteger(id) && id > 0))
+})
 function summary(p: Policy) {
   const detail = p.mode === 'users' ? p.users?.join(', ') : p.mode === 'canary' ? p.percent + '%' : ''
-  return [label(p.mode), detail].join(' ').trim()
+  return [label(p.mode === 'standalone' ? 'all' : p.mode), detail].join(' ').trim()
 }
 let version = 0
 let timer: ReturnType<typeof setInterval>
-async function refresh() {
+async function refresh(syncPolicy = false) {
   if (saving.value) return
   const seq = ++version
   try {
     const { data } = await apiClient.get<Status>(path, { timeout: 4000 })
     if (seq !== version) return
-    if (data.restricted) {
+    if (data.ready && data.restricted) {
       mode.value = 'users'
       ids.value = '2'
+    } else if (data.mode !== 'builtin' && (!status.value || syncPolicy)) {
+      mode.value = data.mode
+      if (data.users) ids.value = data.users.join(', ')
+      if (data.percent) percent.value = data.percent
     }
     status.value = data
     error.value = ''
@@ -162,7 +217,10 @@ function activate() {
   const policy: Policy = { mode: mode.value }
   if (mode.value === 'users') policy.users = users.value
   if (mode.value === 'canary') policy.percent = percent.value
-  if (valid.value && window.confirm(label('confirm') + ' ' + summary(policy))) void apply(policy)
+  if (valid.value) confirmPolicy(policy)
+}
+function confirmPolicy(policy: Policy) {
+  if (window.confirm(label('confirm') + ' ' + summary(policy))) void apply(policy)
 }
 async function apply(policy: Policy) {
   saving.value = true
@@ -179,7 +237,7 @@ async function apply(policy: Policy) {
     }
   } finally {
     saving.value = false
-    await refresh()
+    await refresh(true)
   }
 }
 onMounted(() => {

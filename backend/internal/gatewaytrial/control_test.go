@@ -65,7 +65,7 @@ func TestEmergencyRollback(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "manual", manual.Reason)
 	require.Empty(t, manual.Failures)
-	require.EqualValues(t, 1, g.active.Load())
+	require.EqualValues(t, 1, g.traffic.Snapshot().Active)
 	close(finish)
 	<-done
 	require.NoError(t, Switch(ctx, g.Cache, p))
@@ -165,5 +165,40 @@ func TestStableCanaryAndScope(t *testing.T) {
 		g.Wrap(http.NotFoundHandler()).ServeHTTP(w, httptest.NewRequest("POST", path, nil))
 		require.Equal(t, 404, w.Code)
 	}
-	require.Zero(t, g.total.Load())
+	require.Zero(t, g.traffic.Snapshot().Total)
+}
+
+func TestTrafficMinuteAndActive(t *testing.T) {
+	var tr Traffic
+	for _, path := range []string{"/_gateway_decide", "/health", "/v1/responses", "/v1/images/generations", "/api/v1/admin/gateway-trial"} {
+		require.False(t, tr.Begin("GET", path))
+	}
+	require.True(t, tr.Begin("POST", "/v1/messages"))
+	require.True(t, tr.Begin("GET", "/v1/models"))
+	tr.Finish()
+	require.Equal(t, TrafficSnapshot{Active: 1, Total: 2, LastMinute: 2}, tr.Snapshot())
+	require.Equal(t, TrafficSnapshot{Active: 1, Total: 2}, tr.snapshotAt(time.Now().Unix()+60))
+	tr.Finish()
+	require.Zero(t, tr.Snapshot().Active)
+}
+
+func TestUnrestrictedRoutingAndCounters(t *testing.T) {
+	g, _ := testRuntime(t)
+	g.Restricted = false
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	defer func() { cancel(); <-done }()
+	g.Wrap(http.NotFoundHandler()).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/v1/models", nil))
+	go func() { defer close(done); g.Run(ctx, func(context.Context) *Failure { return nil }) }()
+	require.Eventually(t, func() bool {
+		s, e := Current(ctx, g.Cache)
+		return e == nil && s.Ready && !s.Restricted && s.Mode == Builtin && s.Active == 0 && s.Total == 1 && s.LastMinute != nil && *s.LastMinute == 1
+	}, time.Second, 10*time.Millisecond)
+	for _, p := range []Policy{{Mode: Users, Users: []int64{2}}, {Mode: Canary, Percent: 5}, {Mode: Canary, Percent: 99}, {Mode: Standalone}, {Mode: Builtin}} {
+		require.NoError(t, Switch(ctx, g.Cache, p))
+		require.Equal(t, p.Select(2), decision(g, "GET", "/v1/models", "Bearer fixture") == Standalone)
+		require.Empty(t, decision(g, "GET", "/v1/responses", "Bearer fixture"))
+		require.Empty(t, decision(g, "POST", "/v1/images/generations", "Bearer fixture"))
+	}
+	require.EqualValues(t, 1, g.traffic.Snapshot().Total)
 }

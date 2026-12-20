@@ -16,14 +16,14 @@ import (
 // A restarted process or a missed lease never inherits live traffic. A new
 // explicit Switch is required even after the probe succeeds again.
 type Runtime struct {
-	Cache         *redis.Client
-	Restricted    bool
-	Lookup        func(context.Context, http.Header) int64
-	epoch         atomic.Value
-	mu            sync.Mutex
-	failures      []Failure
-	active, total atomic.Int64
-	fault         chan rollback
+	Cache      *redis.Client
+	Restricted bool
+	Lookup     func(context.Context, http.Header) int64
+	epoch      atomic.Value
+	mu         sync.Mutex
+	failures   []Failure
+	traffic    Traffic
+	fault      chan rollback
 }
 
 func New(r *redis.Client, restricted bool, lookup func(context.Context, http.Header) int64) *Runtime {
@@ -106,8 +106,8 @@ func (g *Runtime) Run(ctx context.Context, probe func(context.Context) *Failure)
 				h.Epoch = uuid.NewString()
 			}
 			h.Restricted = g.Restricted
-			h.Active = g.active.Load()
-			h.Total = g.total.Load()
+			counts := g.traffic.Snapshot()
+			h.Active, h.Total, h.LastMinute = counts.Active, counts.Total, &counts.LastMinute
 			raw, _ := json.Marshal(h)
 			if g.Cache.Set(check, heartbeatKey, raw, heartbeatTTL).Err() == nil {
 				published = raw
@@ -173,13 +173,11 @@ func (g *Runtime) Wrap(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if !eligible(r.Method, r.URL.Path) {
+		if !g.traffic.Begin(r.Method, r.URL.Path) {
 			http.NotFound(w, r)
 			return
 		}
-		g.total.Add(1)
-		g.active.Add(1)
-		defer g.active.Add(-1)
+		defer g.traffic.Finish()
 		next.ServeHTTP(w, r)
 	})
 }

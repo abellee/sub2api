@@ -84,6 +84,13 @@ func SetupRouter(
 		return r
 	}
 
+	r.Use(func(c *gin.Context) {
+		if handlers.BuiltinTraffic.Begin(c.Request.Method, c.Request.URL.Path) {
+			defer handlers.BuiltinTraffic.Finish()
+		}
+		c.Next()
+	})
+
 	// Serve embedded frontend with settings injection if available
 	if web.HasEmbeddedFrontend() {
 		frontendServer, err := web.NewFrontendServer(settingService) //nolint:staticcheck // SA4023: the !embed stub always errors; embed builds can return nil

@@ -11,7 +11,7 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-func registerGatewayTrial(admin *gin.RouterGroup, cache *redis.Client, step middleware.StepUpAuthMiddleware) {
+func registerGatewayTrial(admin *gin.RouterGroup, cache *redis.Client, step middleware.StepUpAuthMiddleware, builtin *gatewaytrial.Traffic) {
 	const path = "/gateway-trial"
 	admin.GET(path, func(c *gin.Context) {
 		c.Header("Cache-Control", "no-store")
@@ -20,7 +20,10 @@ func registerGatewayTrial(admin *gin.RouterGroup, cache *redis.Client, step midd
 			response.Error(c, http.StatusServiceUnavailable, "Gateway status unavailable")
 			return
 		}
-		response.Success(c, st)
+		response.Success(c, struct {
+			gatewaytrial.Status
+			Builtin gatewaytrial.TrafficSnapshot `json:"builtin"`
+		}{st, builtin.Snapshot()})
 	})
 	admin.PUT(path, gin.HandlerFunc(step), func(c *gin.Context) {
 		var p gatewaytrial.Policy

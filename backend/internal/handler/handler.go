@@ -58,6 +58,7 @@ type AdminHandlers struct {
 // Handlers contains all HTTP handlers
 type Handlers struct {
 	Trial            *gatewaytrial.Runtime
+	BuiltinTraffic   gatewaytrial.Traffic
 	Quality          *QualityHandler
 	InflationMonitor *InflationMonitorHandler
 	MediaHub         *MediaHubController
