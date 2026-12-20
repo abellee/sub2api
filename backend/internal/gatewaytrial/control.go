@@ -20,6 +20,7 @@ const (
 	Builtin      = "builtin"
 	Users        = "users"
 	Canary       = "canary"
+	Wave         = "wave"
 	Standalone   = "standalone"
 )
 
@@ -33,20 +34,22 @@ type Policy struct {
 }
 type selection struct {
 	Policy
+	StartedAt    int64  `json:"started_at,omitempty"`
 	Epoch        string `json:"epoch"`
 	Reason       string `json:"reason,omitempty"`
 	RolledBackAt int64  `json:"rolled_back_at,omitempty"`
 }
 type Status struct {
 	Policy
-	Ready        bool      `json:"ready"`
-	Restricted   bool      `json:"restricted"`
-	Active       int64     `json:"active"`
-	Total        int64     `json:"total"`
-	LastMinute   *int64    `json:"last_minute,omitempty"`
-	Reason       string    `json:"reason,omitempty"`
-	RolledBackAt int64     `json:"rolled_back_at,omitempty"`
-	Failures     []Failure `json:"failures,omitempty"`
+	Wave         *WaveStatus `json:"wave,omitempty"`
+	Ready        bool        `json:"ready"`
+	Restricted   bool        `json:"restricted"`
+	Active       int64       `json:"active"`
+	Total        int64       `json:"total"`
+	LastMinute   *int64      `json:"last_minute,omitempty"`
+	Reason       string      `json:"reason,omitempty"`
+	RolledBackAt int64       `json:"rolled_back_at,omitempty"`
+	Failures     []Failure   `json:"failures,omitempty"`
 }
 
 // Failure contains the error returned by the gateway or billing, never a request body.
@@ -62,6 +65,7 @@ type Failure struct {
 }
 type heartbeat struct {
 	Epoch         string
+	SupportsWave  bool
 	Restricted    bool
 	Active, Total int64
 	LastMinute    *int64
@@ -70,7 +74,7 @@ type heartbeat struct {
 
 func (p Policy) valid() bool {
 	switch p.Mode {
-	case Builtin, Standalone:
+	case Builtin, Standalone, Wave:
 		return p.Percent == 0 && len(p.Users) == 0
 	case Users:
 		if len(p.Users) == 0 || len(p.Users) > 100 || p.Percent != 0 {
@@ -87,8 +91,11 @@ func (p Policy) valid() bool {
 	}
 	return false
 }
-func (p Policy) permits(restricted bool) bool {
-	return p.valid() && (!restricted || p.Mode == Builtin || p.Mode == Users && len(p.Users) == 1 && p.Users[0] == 2)
+func (p Policy) permits(h heartbeat) bool {
+	if p.Mode == Wave && !h.SupportsWave {
+		return false
+	}
+	return !h.Restricted || p.Mode == Builtin || p.Mode == Users && len(p.Users) == 1 && p.Users[0] == 2
 }
 func (p Policy) Select(id int64) bool {
 	if id <= 0 {
@@ -129,13 +136,49 @@ func decode(v []any, err error) (selection, heartbeat, error) {
 	}
 	return s, h, err
 }
+
+const waveMinutes = 5
+
+var waveSteps = []int{5, 10, 25, 50, 100}
+
+type WaveStatus struct {
+	Steps   []int `json:"steps"`
+	Minutes int   `json:"minutes"`
+	Step    int   `json:"step,omitempty"`
+	NextAt  int64 `json:"next_at,omitempty"`
+}
+
+// Both processes derive the step from the same start time. No timer can
+// reactivate a wave after rollback or a change of policy.
+func (s selection) waveAt(now int64) WaveStatus {
+	const interval = waveMinutes * 60 * 1000
+	step := 1 + min(int(max(now-s.StartedAt, 0)/interval), len(waveSteps)-1)
+	w := WaveStatus{Steps: waveSteps, Minutes: waveMinutes, Step: step}
+	if step < len(waveSteps) {
+		w.NextAt = s.StartedAt + int64(step)*interval
+	}
+	return w
+}
+
+func (s selection) live(h heartbeat) bool {
+	return s.Epoch != "" && s.Epoch == h.Epoch && s.valid() && s.permits(h) &&
+		(s.Mode != Wave || s.StartedAt > 0)
+}
+
 func status(s selection, h heartbeat) Status {
 	st := Status{Policy: Policy{Mode: Builtin}, Ready: h.Epoch != "", Restricted: h.Epoch == "" || h.Restricted, Active: h.Active, Total: h.Total, LastMinute: h.LastMinute}
+	if h.SupportsWave && !st.Restricted {
+		st.Wave = &WaveStatus{Steps: waveSteps, Minutes: waveMinutes}
+	}
 	if s.Mode == Builtin {
 		st.Reason, st.RolledBackAt = s.Reason, s.RolledBackAt
 	} else if s.Epoch != "" {
-		if st.Ready && s.Epoch == h.Epoch && s.permits(h.Restricted) {
+		if s.live(h) {
 			st.Policy = s.Policy
+			if s.Mode == Wave {
+				w := s.waveAt(time.Now().UnixMilli())
+				st.Wave, st.Percent = &w, w.Steps[w.Step-1]
+			}
 		} else {
 			st.Reason = h.Reason
 			if st.Reason == "" {
@@ -171,10 +214,13 @@ func Switch(ctx context.Context, r *redis.Client, p Policy) error {
 		if err != nil {
 			return err
 		}
-		if h.Epoch == "" || !p.permits(h.Restricted) {
+		if h.Epoch == "" || !p.permits(h) {
 			return ErrNotReady
 		}
 		s.Epoch = h.Epoch
+		if p.Mode == Wave {
+			s.StartedAt = time.Now().UnixMilli()
+		}
 	}
 	raw, _ := json.Marshal(s)
 	applied, err := switchPolicy.Run(ctx, r, []string{policyKey, failuresKey, heartbeatKey}, s.Epoch, raw).Int()
@@ -196,6 +242,13 @@ if ARGV[1] == '' then
 else
     local h = redis.call('GET', KEYS[3])
     if not h or cjson.decode(h).Epoch ~= ARGV[1] then return 0 end
+    if cjson.decode(ARGV[2]).mode == 'wave' then
+        local old = redis.call('GET', KEYS[1])
+        if old then
+            local s = cjson.decode(old)
+            if s.mode == 'wave' and s.epoch == ARGV[1] and (s.started_at or 0) > 0 then return 1 end
+        end
+    end
 end
 redis.call('SET', KEYS[1], ARGV[2])
 redis.call('DEL', KEYS[2])

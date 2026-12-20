@@ -48,7 +48,7 @@ func TestEmergencyRollback(t *testing.T) {
 	require.ErrorIs(t, Switch(ctx, g.Cache, p), ErrNotReady)
 	ready("one")
 	require.Empty(t, want())
-	for _, bad := range []Policy{{Mode: Standalone}, {Mode: Canary, Percent: 5}, {Mode: Users, Users: []int64{2, 99}}} {
+	for _, bad := range []Policy{{Mode: Standalone}, {Mode: Wave}, {Mode: Canary, Percent: 5}, {Mode: Users, Users: []int64{2, 99}}} {
 		require.ErrorIs(t, Switch(ctx, g.Cache, bad), ErrNotReady)
 	}
 	require.NoError(t, Switch(ctx, g.Cache, p))
@@ -144,6 +144,69 @@ func TestGatewayTrialHealthRollback(t *testing.T) {
 	require.Equal(t, Builtin, st.Mode)
 	require.Equal(t, b.reason, st.Reason)
 	require.Equal(t, b.failures, st.Failures)
+}
+
+func TestGatewayTrialWaveBoundaries(t *testing.T) {
+	s := selection{StartedAt: 123456789}
+	for i, percent := range []int{5, 10, 25, 50, 100} {
+		start := s.StartedAt + int64(i)*300000
+		w := s.waveAt(start)
+		require.Equal(t, i+1, w.Step)
+		require.Equal(t, percent, w.Steps[w.Step-1])
+		if percent < 100 {
+			require.Equal(t, start+300000, w.NextAt)
+			require.Equal(t, w, s.waveAt(w.NextAt-1))
+		} else {
+			require.Zero(t, w.NextAt)
+			require.Equal(t, w, s.waveAt(start+86400000))
+		}
+	}
+}
+
+func TestGatewayTrialWaveRouting(t *testing.T) {
+	g, m := testRuntime(t)
+	g.Restricted = false
+	ctx := t.Context()
+	g.epoch.Store("one")
+	p := Policy{Mode: Wave}
+	require.NoError(t, m.Set(heartbeatKey, `{"Epoch":"one"}`))
+	require.ErrorIs(t, Switch(ctx, g.Cache, p), ErrNotReady)
+	require.NoError(t, m.Set(heartbeatKey, `{"Epoch":"one","SupportsWave":true,"Restricted":true}`))
+	require.ErrorIs(t, Switch(ctx, g.Cache, p), ErrNotReady)
+	require.NoError(t, m.Set(heartbeatKey, `{"Epoch":"one","SupportsWave":true}`))
+	require.NoError(t, Switch(ctx, g.Cache, p))
+	s, _, err := read(ctx, g.Cache)
+	require.NoError(t, err)
+	require.Positive(t, s.StartedAt)
+	started := s.StartedAt
+	want := func() string { return decision(g, "GET", "/v1/models", "Bearer fixture") }
+	for i, percent := range []int{5, 10, 25, 50, 100} {
+		s.StartedAt = started - int64(i)*300000
+		raw, _ := json.Marshal(s)
+		require.NoError(t, m.Set(policyKey, string(raw)))
+		require.NoError(t, Switch(ctx, g.Cache, p))
+		st, err := Current(ctx, g.Cache)
+		require.NoError(t, err)
+		require.Equal(t, Wave, st.Mode)
+		require.Equal(t, percent, st.Percent)
+		require.Equal(t, i+1, st.Wave.Step)
+		require.Equal(t, Policy{Mode: Canary, Percent: percent}.Select(2), want() == Standalone)
+		require.Equal(t, percent == 100, decision(g, "GET", "/v1/models", "") == Standalone)
+		require.Empty(t, decision(g, "POST", "/v1/images/generations", "Bearer fixture"))
+	}
+	require.NoError(t, Switch(ctx, g.Cache, Policy{Mode: Builtin}))
+	require.Empty(t, want())
+	require.NoError(t, Switch(ctx, g.Cache, p))
+	st, err := Current(ctx, g.Cache)
+	require.NoError(t, err)
+	require.Equal(t, 1, st.Wave.Step)
+	require.NoError(t, m.Set(heartbeatKey, `{"Epoch":"two","SupportsWave":true}`))
+	g.epoch.Store("two")
+	st, err = Current(ctx, g.Cache)
+	require.NoError(t, err)
+	require.Equal(t, "expired", st.Reason)
+	require.Zero(t, st.Wave.Step)
+	require.Empty(t, want())
 }
 
 func TestStableCanaryAndScope(t *testing.T) {

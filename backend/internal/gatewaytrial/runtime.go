@@ -106,6 +106,7 @@ func (g *Runtime) Run(ctx context.Context, probe func(context.Context) *Failure)
 				h.Epoch = uuid.NewString()
 			}
 			h.Restricted = g.Restricted
+			h.SupportsWave = true
 			counts := g.traffic.Snapshot()
 			h.Active, h.Total, h.LastMinute = counts.Active, counts.Total, &counts.LastMinute
 			raw, _ := json.Marshal(h)
@@ -155,8 +156,15 @@ func (g *Runtime) Decide(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 180*time.Millisecond)
 	defer cancel()
 	s, h, err := read(ctx, g.Cache)
-	if err != nil || h.Epoch != epoch || s.Epoch != epoch || !s.permits(g.Restricted) {
+	if err != nil || h.Epoch != epoch || h.Restricted != g.Restricted || !s.live(h) {
 		return
+	}
+	if s.Mode == Wave {
+		w := s.waveAt(time.Now().UnixMilli())
+		s.Mode, s.Percent = Canary, w.Steps[w.Step-1]
+		if s.Percent == 100 {
+			s.Mode = Standalone
+		}
 	}
 	if s.Mode != Standalone && !s.Select(g.Lookup(ctx, r.Header)) {
 		return

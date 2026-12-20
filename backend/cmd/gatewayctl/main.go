@@ -24,7 +24,7 @@ func run(args []string) error {
 	var p gatewaytrial.Policy
 	switch {
 	case len(args) == 1 && args[0] == "status":
-	case len(args) == 2 && args[0] == "switch" && (args[1] == gatewaytrial.Builtin || args[1] == gatewaytrial.Standalone):
+	case len(args) == 2 && args[0] == "switch" && (args[1] == gatewaytrial.Builtin || args[1] == gatewaytrial.Standalone || args[1] == gatewaytrial.Wave):
 		p.Mode = args[1]
 	case len(args) == 3 && args[0] == "switch" && args[1] == gatewaytrial.Canary:
 		p.Mode = args[1]
@@ -39,7 +39,7 @@ func run(args []string) error {
 			p.Users = append(p.Users, id)
 		}
 	default:
-		return fmt.Errorf("usage: gatewayctl status | switch builtin | switch users 2 | switch canary PERCENT | switch standalone")
+		return fmt.Errorf("usage: gatewayctl status | switch builtin | switch users 2 | switch canary PERCENT | switch wave | switch standalone")
 	}
 	cfg, err := config.LoadForBootstrap()
 	if err != nil {

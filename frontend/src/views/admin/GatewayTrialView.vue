@@ -27,6 +27,21 @@
               @click="apply({ mode: 'builtin' })">{{ label('rollback') }}</button>
           </div>
         </div>
+        <div v-if="status?.mode === 'wave' && wave?.step" data-test="wave-progress" class="space-y-3 rounded-xl bg-primary-50 p-4 text-sm dark:bg-primary-900/20">
+          <div class="flex flex-wrap justify-between gap-2 font-semibold">
+            <span>{{ label('wave') }} · {{ wave.step }} / {{ wave.steps.length }}</span>
+            <span>{{ label('target') }} {{ status.percent }}%</span>
+          </div>
+          <ol class="flex gap-2 text-center tabular-nums">
+            <li v-for="(value, index) in wave.steps" :key="value" class="flex-1 rounded-lg py-2"
+              :aria-current="index + 1 === wave.step ? 'step' : undefined"
+              :class="index + 1 === wave.step ? 'bg-primary-600 font-semibold text-white' : index < wave.step ? 'bg-primary-100 dark:bg-primary-800' : 'bg-white text-gray-500 dark:bg-dark-800 dark:text-gray-400'">
+              {{ value }}%
+            </li>
+          </ol>
+          <p v-if="wave.next_at">{{ label('nextWave') }} <time>{{ formatTime(wave.next_at) }}</time> → {{ wave.steps[wave.step] }}%</p>
+          <p v-else>{{ label('waveComplete') }}</p>
+        </div>
         <div v-if="status" class="space-y-4 border-t border-gray-200 pt-4 dark:border-dark-700">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <h2 class="font-semibold">{{ label('traffic') }}</h2>
@@ -93,7 +108,7 @@
       <form v-if="status" class="card space-y-4 p-6" @submit.prevent="activate">
         <h2 class="font-semibold">{{ label('configure') }}</h2>
         <p v-if="status.ready && status.restricted" class="rounded-lg bg-primary-50 p-3 text-sm text-primary-800 dark:bg-primary-900/20 dark:text-primary-200">{{ label('restricted') }}</p>
-        <div class="grid gap-3 sm:grid-cols-3">
+        <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <label v-for="item in modes" :key="item" class="flex items-center gap-2 rounded-xl border p-4"
             :class="[mode === item ? 'border-primary-500 bg-primary-50 dark:bg-primary-900/20' : 'border-gray-200 dark:border-dark-600',
               locked(item) ? 'cursor-not-allowed opacity-50' : 'cursor-pointer']">
@@ -106,9 +121,10 @@
         <label v-if="mode === 'canary'" class="block text-sm">{{ label('percent') }}
           <input v-model.number="percent" class="input mt-2" type="number" min="1" max="99" required />
         </label>
-        <p v-if="mode === 'canary'" class="text-sm text-gray-500">{{ label('canaryHint') }}</p>
+        <p v-if="mode === 'wave' && wave" class="text-sm">{{ wavePlan }} {{ label('waveHint') }}</p>
+        <p v-if="mode === 'canary' || mode === 'wave'" class="text-sm text-gray-500">{{ label('canaryHint') }}</p>
         <p class="text-sm text-gray-500">{{ label('scope') }}</p>
-        <button class="btn btn-primary" type="submit" :disabled="saving || !valid">{{ label('apply') }}</button>
+        <button class="btn btn-primary" type="submit" :disabled="saving || !valid">{{ label(mode !== 'wave' ? 'apply' : status.mode === 'wave' ? 'waveActive' : 'startWave') }}</button>
       </form>
       <TotpStepUpDialog :controller="stepUp" />
     </div>
@@ -125,7 +141,7 @@ import AppLayout from '@/components/layout/AppLayout.vue'
 import { useAppStore } from '@/stores/app'
 import { extractApiErrorMessage } from '@/utils/apiError'
 
-type Target = 'users' | 'canary' | 'standalone'
+type Target = 'users' | 'canary' | 'wave' | 'standalone'
 type Policy = { mode: Target | 'builtin'; users?: number[]; percent?: number }
 type Failure = {
   request_id: string
@@ -142,6 +158,7 @@ type Status = Policy & Traffic & {
   ready: boolean
   restricted: boolean
   builtin?: Traffic
+  wave?: { steps: number[]; minutes: number; step?: number; next_at?: number }
   reason?: string
   rolled_back_at?: number
   failures?: Failure[]
@@ -152,6 +169,10 @@ const app = useAppStore()
 const stepUp = useStepUp()
 const label = (key: string) => t('admin.gatewayTrial.' + key)
 const status = ref<Status>()
+const wave = computed(() => status.value?.wave)
+const wavePlan = computed(() => wave.value ? t('admin.gatewayTrial.wavePlan', {
+  minutes: wave.value.minutes, steps: wave.value.steps.map(value => value + '%').join(' → ')
+}) : '')
 const metrics = ['active', 'last_minute'] as const
 const count = (value?: number) => value?.toLocaleString() ?? '—'
 const traffic = computed(() => [
@@ -167,6 +188,7 @@ const share = computed(() => {
 const currentMode = computed(() => {
   const active = status.value?.mode
   if (!active) return '—'
+  if (active === 'wave') return label(status.value?.percent === 100 ? 'standalone' : 'mixed')
   return label(active === 'users' || active === 'canary' ? 'mixed' : active)
 })
 const failures = computed(() => status.value?.failures?.slice().reverse() ?? [])
@@ -176,15 +198,17 @@ const saving = ref(false)
 const ids = ref('2')
 const percent = ref(5)
 const mode = ref<Target>('users')
-const modes: Target[] = ['users', 'canary', 'standalone']
-const locked = (item: Target) => !status.value?.ready || (status.value.restricted && item !== 'users')
+const modes: Target[] = ['users', 'canary', 'wave', 'standalone']
+const locked = (item: Target) => !status.value?.ready || (status.value.restricted && item !== 'users') || (item === 'wave' && !wave.value)
 const users = computed(() => ids.value.split(/[,，]/).map(Number))
 const valid = computed(() => {
   if (locked(mode.value)) return false
+  if (mode.value === 'wave') return status.value?.mode !== 'wave'
   if (mode.value === 'canary') return Number.isInteger(percent.value) && percent.value >= 1 && percent.value <= 99
   return mode.value !== 'users' || (users.value.length <= 100 && users.value.every(id => Number.isSafeInteger(id) && id > 0))
 })
 function summary(p: Policy) {
+  if (p.mode === 'wave') return wavePlan.value
   const detail = p.mode === 'users' ? p.users?.join(', ') : p.mode === 'canary' ? p.percent + '%' : ''
   return [label(p.mode === 'standalone' ? 'all' : p.mode), detail].join(' ').trim()
 }
@@ -202,7 +226,7 @@ async function refresh(syncPolicy = false) {
     } else if (data.mode !== 'builtin' && (!status.value || syncPolicy)) {
       mode.value = data.mode
       if (data.users) ids.value = data.users.join(', ')
-      if (data.percent) percent.value = data.percent
+      if (data.mode === 'canary' && data.percent) percent.value = data.percent
     }
     status.value = data
     error.value = ''
