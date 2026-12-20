@@ -1164,7 +1164,8 @@ func OpsErrorLoggerMiddleware(ops *service.OpsService) gin.HandlerFunc {
 			}
 		}
 		// Responses SSE 不携带 type，使用本地标记保留预检分类和自定义状态码。
-		if streamErr, ok := service.GetOpsStreamError(c); ok && parsed.StreamFailure && streamErr.ErrType == costGuardErrorType {
+		if streamErr, ok := service.GetOpsStreamError(c); ok && parsed.StreamFailure &&
+			(streamErr.ErrType == costGuardErrorType || c.GetString(opsUserBalanceErrorKey) != "") {
 			parsed.ErrorType = streamErr.ErrType
 			parsed.Code = streamErr.Code
 			parsed.StatusCode = streamErr.IntendedStatus
@@ -1210,8 +1211,9 @@ func OpsErrorLoggerMiddleware(ops *service.OpsService) gin.HandlerFunc {
 			}
 		}
 
-		if isOpsUserBalanceError(c, parsed.ErrorType, parsed.Code, parsed.Message) {
-			parsed.ErrorType = service.OpsUserBalanceErrorType
+		balanceType := opsBalanceErrorType(c, parsed.ErrorType, parsed.Code, parsed.Message)
+		if balanceType != "" {
+			parsed.ErrorType = balanceType
 		}
 		// Skip logging if a passthrough rule with skip_monitoring=true matched.
 		if shouldSkipFinalOpsFailure(c) {
@@ -1219,10 +1221,10 @@ func OpsErrorLoggerMiddleware(ops *service.OpsService) gin.HandlerFunc {
 		}
 
 		// Skip logging if the error should be filtered based on settings
-		if parsed.ErrorType != costGuardErrorType && parsed.ErrorType != service.OpsUserBalanceErrorType && shouldSkipOpsErrorLog(c.Request.Context(), ops, parsed.Message, string(body), c.Request.URL.Path) {
+		if parsed.ErrorType != costGuardErrorType && balanceType == "" && shouldSkipOpsErrorLog(c.Request.Context(), ops, parsed.Message, string(body), c.Request.URL.Path) {
 			return
 		}
-		if parsed.ErrorType != costGuardErrorType && parsed.ErrorType != service.OpsUserBalanceErrorType && shouldSkipOpsClientClosed(c, ops, status) {
+		if parsed.ErrorType != costGuardErrorType && balanceType == "" && shouldSkipOpsClientClosed(c, ops, status) {
 			return
 		}
 
@@ -1262,7 +1264,7 @@ func OpsErrorLoggerMiddleware(ops *service.OpsService) gin.HandlerFunc {
 		normalizedType := normalizeOpsErrorType(parsed.ErrorType, parsed.Code)
 
 		phase, isBusinessLimited, errorOwner, errorSource := classifyOpsErrorLog(c, normalizedType, parsed.Message, parsed.Code, status)
-		if normalizedType == service.OpsUserBalanceErrorType {
+		if balanceType != "" {
 			phase, isBusinessLimited, errorOwner, errorSource = "request", true, "client", "client_request"
 		}
 
@@ -1321,10 +1323,10 @@ func OpsErrorLoggerMiddleware(ops *service.OpsService) gin.HandlerFunc {
 			CreatedAt: time.Now(),
 		}
 		applyOpsLatencyFieldsFromContext(c, entry)
-		if normalizedType != service.OpsUserBalanceErrorType {
+		if balanceType == "" {
 			applyOpsUpstreamFieldsFromContext(c, entry)
 		}
-		if parsed.StreamFailure && normalizedType != costGuardErrorType && normalizedType != service.OpsUserBalanceErrorType {
+		if parsed.StreamFailure && normalizedType != costGuardErrorType && balanceType == "" {
 			if message := strings.TrimSpace(parsed.Message); message != "" {
 				entry.UpstreamErrorMessage = &message
 			}
@@ -1523,7 +1525,11 @@ func logOpsStreamErrorValue(c *gin.Context, ops *service.OpsService, wireStatus 
 	}
 
 	// 复用与 status>=400 分支相同的设置过滤（context canceled / 无可用账号等）。
-	userBalanceError := (streamErr.RequestScoped || !hasOpsUpstreamErrorContext(c)) && isOpsUserBalanceError(c, streamErr.ErrType, streamErr.Code, streamErr.Message)
+	var balanceType string
+	if streamErr.RequestScoped || !hasOpsUpstreamErrorContext(c) {
+		balanceType = opsBalanceErrorType(c, streamErr.ErrType, streamErr.Code, streamErr.Message)
+	}
+	userBalanceError := balanceType != ""
 	if streamErr.ErrType != costGuardErrorType && !userBalanceError && shouldSkipOpsErrorLog(c.Request.Context(), ops, streamErr.Message, streamErr.Message, c.Request.URL.Path) {
 		return
 	}
@@ -1535,7 +1541,7 @@ func logOpsStreamErrorValue(c *gin.Context, ops *service.OpsService, wireStatus 
 	}
 	normalizedType := normalizeOpsErrorType(streamErr.ErrType, streamErr.Code)
 	if userBalanceError {
-		normalizedType = service.OpsUserBalanceErrorType
+		normalizedType = balanceType
 	}
 	var phase, errorOwner, errorSource string
 	var isBusinessLimited bool

@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 
@@ -12,29 +13,39 @@ const opsUserBalanceErrorKey = "ops_local_user_balance_error"
 
 // Only locally rejected requests belong to the user's balance history. An
 // upstream account can return the same words/code and must still fail over.
-func isOpsUserBalanceError(c *gin.Context, errType, code, message string) bool {
+func opsBalanceErrorType(c *gin.Context, errType, code, message string) string {
 	if value, ok := c.Get(opsUserBalanceErrorKey); ok {
-		marked, _ := value.(bool)
+		marked, _ := value.(string)
 		return marked
 	}
 	if hasOpsUpstreamErrorContext(c) {
-		return false
+		return ""
 	}
 	if errType == service.OpsUserBalanceErrorType || strings.EqualFold(code, opsCodeInsufficientBalance) {
-		return true
+		return service.OpsUserBalanceErrorType
 	}
 	msg := strings.ToLower(message)
-	return strings.Contains(msg, opsErrInsufficientBalance) ||
+	if strings.Contains(msg, opsErrInsufficientBalance) ||
 		strings.Contains(msg, opsErrInsufficientAccountBalance) ||
-		strings.Contains(msg, "用户余额不足")
+		strings.Contains(msg, "用户余额不足") {
+		return service.OpsUserBalanceErrorType
+	}
+	return ""
 }
 
 // WebSocket checks occur after upgrade, so a close frame alone cannot record
 // the first local rejection. Mark it explicitly without changing the wire reply.
 func markOpsUserBalanceError(c *gin.Context, err error) {
-	balance := service.IsUserBalanceError(err)
-	c.Set(opsUserBalanceErrorKey, balance)
-	if balance && c.Writer.Status() == http.StatusSwitchingProtocols {
+	var kind string
+	switch {
+	case errors.Is(err, service.ErrInflightBalanceBusy):
+		// 预留冲突每次都要记录，不能触发余额不足的按充值周期去重。
+		kind = "billing_error"
+	case service.IsUserBalanceError(err):
+		kind = service.OpsUserBalanceErrorType
+	}
+	c.Set(opsUserBalanceErrorKey, kind)
+	if kind == service.OpsUserBalanceErrorType && c.Writer.Status() == http.StatusSwitchingProtocols {
 		status, code, message, _ := billingErrorDetails(err)
 		service.MarkOpsStreamErrorValue(c, service.OpsStreamError{
 			ErrType: code, Message: message, IntendedStatus: status, RequestScoped: true,

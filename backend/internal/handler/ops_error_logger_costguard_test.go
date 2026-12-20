@@ -28,7 +28,7 @@ func TestOpsCostGuardRejectionsRemainVisibleWithoutAffectingSLA(t *testing.T) {
 						path = "/v1/responses"
 					}
 					router.POST(path, func(c *gin.Context) {
-						c.Set(opsUserBalanceErrorKey, true)
+						markOpsUserBalanceError(c, service.ErrInsufficientBalance)
 						switch protocol {
 						case "openai":
 							(&OpenAIGatewayHandler{}).handleStreamingAwareError(c, status, costGuardErrorType, message, false)
@@ -88,7 +88,7 @@ func TestOpsUnpricedRejectionIsNotUserBalance(t *testing.T) {
 	router := gin.New()
 	router.Use(OpsErrorLoggerMiddleware(ops))
 	router.POST("/v1/messages", func(c *gin.Context) {
-		c.Set(opsUserBalanceErrorKey, false)
+		markOpsUserBalanceError(c, &service.CostGuardRejectedError{Unpriced: true})
 		(&GatewayHandler{}).handleStreamingAwareError(c, 403, costGuardErrorType, "Insufficient balance for the estimated request cost.", false)
 	})
 	router.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/v1/messages", nil))
