@@ -914,6 +914,7 @@ const adminNavItems = computed((): NavItem[] => {
         { path: '/admin/affiliates/transfers', label: t('nav.affiliateTransferRecords'), icon: CreditCardIcon },
       ],
     },
+    { path: '/admin/payment-service', label: t('nav.paymentService'), icon: CreditCardIcon },
     {
       path: '/admin/orders',
       label: t('nav.orderManagement'),

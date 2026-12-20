@@ -102,6 +102,8 @@ func RegisterPaymentRoutes(
 		adminGroup.GET("/dashboard", adminPaymentHandler.GetDashboard)
 
 		// Config
+		adminGroup.GET("/service", adminPaymentHandler.PaymentServiceConfig)
+		adminGroup.PUT("/service", adminPaymentHandler.PaymentServiceConfig)
 		adminGroup.GET("/config", adminPaymentHandler.GetConfig)
 		adminGroup.PUT("/config", adminPaymentHandler.UpdateConfig)
 

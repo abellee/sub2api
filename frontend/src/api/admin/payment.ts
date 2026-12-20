@@ -61,7 +61,41 @@ export interface RefundResult {
   subscription_days_deducted?: number
 }
 
+export interface PaymentServiceConfig {
+  pid: string
+  public_url: string
+  notify_url: string
+  ttl_minutes: number
+  alipay_enabled: boolean
+  alipay_mode: 'page' | 'precreate'
+  alipay_app_id: string
+  alipay_seller_id: string
+  alipay_aes: boolean
+  wxpay_enabled: boolean
+  wxpay_app_id: string
+  wxpay_mch_id: string
+  wxpay_cert_serial: string
+  wxpay_public_key_id: string
+}
+
+export type ServiceSecret = 'key' | 'alipay_private_key' | 'alipay_public_key' | 'alipay_aes_key'
+  | 'wxpay_private_key' | 'wxpay_public_key' | 'wxpay_api_v3_key'
+
+export interface PaymentServiceState {
+  ready: boolean
+  config: PaymentServiceConfig
+  configured: Partial<Record<ServiceSecret, boolean>>
+}
+
 export const adminPaymentAPI = {
+  getService() {
+    return apiClient.get<PaymentServiceState>('/admin/payment/service')
+  },
+
+  saveService(config: PaymentServiceConfig, secrets: Partial<Record<ServiceSecret, string>>) {
+    return apiClient.put<PaymentServiceState>('/admin/payment/service', { config, secrets })
+  },
+
   // ==================== Config ====================
 
   /** Get payment configuration (admin view) */

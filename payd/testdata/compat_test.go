@@ -16,7 +16,7 @@ func TestEasyPayClient(t *testing.T) {
 		t.Run(channel, func(t *testing.T) {
 			s, f := testService(t)
 			if channel == "alipay" {
-				s.channels[channel] = pageChannel(t)
+				s.channels[channel], _ = pageChannel(t)
 			}
 			var client *gateway.EasyPay
 			webhook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

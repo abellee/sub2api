@@ -3,11 +3,14 @@ package main
 import (
 	"crypto/hmac"
 	"crypto/md5"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -102,7 +105,7 @@ func (s *service) createAPI(w http.ResponseWriter, r *http.Request) {
 			fail(w, 400, "wrong return order")
 			return
 		}
-		q.Set("out_trade_no", o.number)
+		q.Del("resume_token")
 		dest.RawQuery = q.Encode()
 		o.returnURL = dest.String()
 	}
@@ -124,18 +127,48 @@ func (s *service) createAPI(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, data)
 }
 
-// Alipay appends its own out_trade_no. Keep it separate from the gateway's
-// order number and never treat a browser navigation as proof of payment.
 func (s *service) returnAlipay(w http.ResponseWriter, r *http.Request) {
-	var dest string
-	err := s.db.QueryRowContext(r.Context(), `SELECT return_url FROM payment_pages JOIN orders USING(trade)
- WHERE return_id=? AND expires+3600>=unixepoch()`, r.PathValue("id")).Scan(&dest)
-	if err != nil {
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	// Go also matches HEAD on a GET route. A link preview must not consume it.
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", "GET")
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	a, ok := s.channels["alipay"].(*aliChannel)
+	if !ok {
 		http.NotFound(w, r)
 		return
 	}
-	w.Header().Set("Referrer-Policy", "no-referrer")
-	http.Redirect(w, r, dest, http.StatusSeeOther)
+	payment, err := a.verifyReturn(r)
+	if err != nil {
+		http.Error(w, "invalid return", http.StatusBadRequest)
+		return
+	}
+	dest, err := s.consumeReturn(r.Context(), r.PathValue("id"), payment)
+	if errors.Is(err, sql.ErrNoRows) {
+		http.Error(w, "return link unavailable", http.StatusGone)
+		return
+	}
+	if err != nil {
+		http.Error(w, "return unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	// The saved URL may include a public resume token. Only the authenticated
+	// order lookup should be reachable with a copied result URL.
+	result, err := url.Parse(dest)
+	if err != nil {
+		http.Error(w, "invalid result page", http.StatusInternalServerError)
+		return
+	}
+	id, err := strconv.ParseInt(result.Query().Get("order_id"), 10, 64)
+	result.RawQuery = ""
+	if err == nil && id > 0 {
+		result.RawQuery = "order_id=" + strconv.FormatInt(id, 10)
+	} else {
+		result.Path = "/orders"
+	}
+	http.Redirect(w, r, result.String(), http.StatusSeeOther)
 }
 
 func (s *service) queryAPI(w http.ResponseWriter, r *http.Request) {

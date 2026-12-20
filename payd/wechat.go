@@ -21,31 +21,31 @@ type wxChannel struct {
 	handler       *notify.Handler
 }
 
-func newWechat(app string, httpClient *http.Client) (provider, error) {
-	merchant, serial, keyID := env("WXPAY_MCH_ID", ""), env("WXPAY_CERT_SERIAL", ""), env("WXPAY_PUBLIC_KEY_ID", "")
-	if merchant == "" || serial == "" || keyID == "" {
-		return nil, errors.New("missing WeChat merchant ID, certificate serial or public key ID")
+func newWechat(c settings, httpClient *http.Client) (provider, error) {
+	app, merchant, serial, keyID := c.Config.WxApp, c.Config.Merchant, c.Config.Serial, c.Config.KeyID
+	if app == "" || merchant == "" || serial == "" || keyID == "" {
+		return nil, errors.New("wxpay_ids")
 	}
-	key, err := secret("WXPAY_API_V3_KEY")
-	if err != nil || len(key) != 32 {
-		return nil, errors.New("PAYD_WXPAY_API_V3_KEY_FILE must contain a 32-byte key")
+	key := c.Secrets["wxpay_api_v3_key"]
+	if len(key) != 32 {
+		return nil, errors.New("wxpay_api_v3_key")
 	}
-	private, err := utils.LoadPrivateKeyWithPath(env("WXPAY_PRIVATE_KEY_FILE", ""))
+	private, err := utils.LoadPrivateKey(c.Secrets["wxpay_private_key"])
 	if err != nil {
-		return nil, errors.New("invalid WeChat merchant private key")
+		return nil, errors.New("wxpay_private_key")
 	}
-	public, err := utils.LoadPublicKeyWithPath(env("WXPAY_PUBLIC_KEY_FILE", ""))
+	public, err := utils.LoadPublicKey(c.Secrets["wxpay_public_key"])
 	if err != nil {
-		return nil, errors.New("invalid WeChat Pay public key")
+		return nil, errors.New("wxpay_public_key")
 	}
 	verifier := verifiers.NewSHA256WithRSAPubkeyVerifier(keyID, *public)
 	client, err := core.NewClient(context.Background(), option.WithMerchantCredential(merchant, serial, private), option.WithVerifier(verifier), option.WithHTTPClient(httpClient))
 	if err != nil {
-		return nil, err
+		return nil, errors.New("wxpay_ids")
 	}
 	handler, err := notify.NewRSANotifyHandler(key, verifier)
 	if err != nil {
-		return nil, err
+		return nil, errors.New("wxpay_ids")
 	}
 	return &wxChannel{app, merchant, native.NativeApiService{Client: client}, handler}, nil
 }

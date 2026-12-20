@@ -13,7 +13,7 @@ import (
 )
 
 // Single-instance service. Keep delivery independent from slower channel queries.
-func (s *service) work(ctx context.Context, job func(context.Context) error) {
+func work(ctx context.Context, job func(context.Context) error) {
 	for ctx.Err() == nil {
 		err := job(ctx)
 		if err == nil {

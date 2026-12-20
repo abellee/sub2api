@@ -1042,6 +1042,17 @@ const routes: RouteRecordRaw[] = [
 
   // ==================== Payment Admin Routes ====================
   {
+    path: '/admin/payment-service',
+    name: 'AdminPaymentService',
+    component: () => import('@/views/admin/orders/AdminPaymentServiceView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: true,
+      title: 'Payment Service',
+      titleKey: 'nav.paymentService'
+    }
+  },
+  {
     path: '/admin/orders/dashboard',
     name: 'AdminPaymentDashboard',
     component: () => import('@/views/admin/orders/AdminPaymentDashboardView.vue'),

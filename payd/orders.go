@@ -76,6 +76,7 @@ func openDB(path, pid string) (*sql.DB, error) {
  PRAGMA journal_mode=WAL;
  PRAGMA synchronous=FULL;
  CREATE TABLE IF NOT EXISTS merchant (id INTEGER PRIMARY KEY CHECK(id=1), pid TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY CHECK(id=1), encrypted BLOB NOT NULL);
  CREATE TABLE IF NOT EXISTS orders (
    number TEXT PRIMARY KEY, trade TEXT UNIQUE NOT NULL, channel TEXT NOT NULL,
    name TEXT NOT NULL, fen INTEGER NOT NULL CHECK(fen>0), qr TEXT NOT NULL DEFAULT '',
@@ -88,21 +89,28 @@ func openDB(path, pid string) (*sql.DB, error) {
  );
  CREATE INDEX IF NOT EXISTS check_due ON orders(next_check) WHERE next_check IS NOT NULL;
  CREATE INDEX IF NOT EXISTS notify_due ON orders(next_notify) WHERE next_notify IS NOT NULL;`)
-	if err == nil {
-		_, err = db.Exec(`INSERT OR IGNORE INTO merchant VALUES(1,?)`, pid)
-	}
-	if err == nil {
-		var existing string
-		err = db.QueryRow("SELECT pid FROM merchant WHERE id=1").Scan(&existing)
-		if err == nil && existing != pid {
-			err = errors.New("database belongs to another PAYD_PID")
-		}
+	if err == nil && pid != "" {
+		err = bindMerchant(db, pid)
 	}
 	if err != nil {
 		db.Close()
 		return nil, err
 	}
 	return db, nil
+}
+
+func bindMerchant(db *sql.DB, pid string) error {
+	if _, err := db.Exec("INSERT OR IGNORE INTO merchant VALUES(1,?)", pid); err != nil {
+		return err
+	}
+	var existing string
+	if err := db.QueryRow("SELECT pid FROM merchant WHERE id=1").Scan(&existing); err != nil {
+		return err
+	}
+	if existing != pid {
+		return errors.New("database belongs to another PAYD_PID")
+	}
+	return nil
 }
 
 func (s *service) lookup(ctx context.Context, number string) (order, error) {
@@ -150,6 +158,22 @@ func (s *service) create(ctx context.Context, o order) (order, error) {
 		_, err = s.db.ExecContext(ctx, "UPDATE orders SET qr=? WHERE trade=?", o.qr, o.trade)
 	}
 	return o, err
+}
+
+// Claim the page and read its destination in the same committed statement.
+// A browser may return before the asynchronous notification records txn.
+// The used: prefix is outside the token alphabet. Keep the checkout for order retries.
+func (s *service) consumeReturn(ctx context.Context, id string, payment *receipt) (string, error) {
+	if !token.MatchString(id) {
+		return "", sql.ErrNoRows
+	}
+	var dest string
+	err := s.db.QueryRowContext(ctx, `UPDATE payment_pages SET return_id='used:'||trade
+ WHERE return_id=? AND trade=? AND EXISTS (
+   SELECT 1 FROM orders WHERE orders.trade=payment_pages.trade AND channel='alipay'
+     AND fen=? AND (txn IS NULL OR txn=?) AND expires+300>unixepoch()
+ ) RETURNING return_url`, id, payment.trade, payment.fen, payment.transaction).Scan(&dest)
+	return dest, err
 }
 
 // Both callbacks and queries commit the same transition. A replay must match

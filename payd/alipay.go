@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"errors"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/smartwalle/alipay/v3"
@@ -17,29 +19,28 @@ type aliChannel struct {
 	client            *alipay.Client
 }
 
-func newAlipay(app string, httpClient *http.Client) (provider, error) {
-	mode := env("ALIPAY_MODE", "page")
+func newAlipay(c settings, httpClient *http.Client) (provider, error) {
+	app, seller, mode := c.Config.AliApp, c.Config.Seller, c.Config.Mode
+	if app == "" || seller == "" {
+		return nil, errors.New("alipay_ids")
+	}
 	if mode != "page" && mode != "precreate" {
-		return nil, errors.New("PAYD_ALIPAY_MODE must be page or precreate")
+		return nil, errors.New("alipay_mode")
 	}
-	seller := env("ALIPAY_SELLER_ID", "")
-	if seller == "" {
-		return nil, errors.New("PAYD_ALIPAY_SELLER_ID is required")
-	}
-	private, err := secret("ALIPAY_PRIVATE_KEY")
-	if err != nil {
-		return nil, err
-	}
-	public, err := secret("ALIPAY_PUBLIC_KEY")
-	if err != nil {
-		return nil, err
-	}
+	private, public := c.Secrets["alipay_private_key"], c.Secrets["alipay_public_key"]
 	client, err := alipay.New(app, private, true, alipay.WithHTTPClient(httpClient), alipay.WithTimeLocation(china))
 	if err != nil {
-		return nil, errors.New("invalid Alipay private key")
+		return nil, errors.New("alipay_private_key")
 	}
 	if client.LoadAliPayPublicKey(public) != nil {
-		return nil, errors.New("invalid Alipay public key")
+		return nil, errors.New("alipay_public_key")
+	}
+	if c.Config.AES {
+		key := c.Secrets["alipay_aes_key"]
+		raw, err := base64.StdEncoding.DecodeString(key)
+		if err != nil || len(raw) != 16 || client.SetEncryptKey(key) != nil {
+			return nil, errors.New("alipay_aes_key")
+		}
 	}
 	return &aliChannel{app, seller, mode, client}, nil
 }
@@ -92,6 +93,38 @@ func (a *aliChannel) verify(r *http.Request) (*receipt, error) {
 		return nil, errInvalid
 	}
 	return aliReceipt(n.TradeStatus, n.OutTradeNo, n.TradeNo, n.TotalAmount)
+}
+
+// The synchronous return is signed separately from the payment notification.
+// A valid return only authorizes navigation, never settlement.
+func (a *aliChannel) verifyReturn(r *http.Request) (*receipt, error) {
+	v, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil || v.Get("sign_type") != "RSA2" || v.Has("alipay_cert_sn") {
+		return nil, errInvalid
+	}
+	if v.Get("method") != "alipay.trade.page.pay.return" || v.Get("app_id") != a.app || v.Get("seller_id") != a.seller {
+		return nil, errInvalid
+	}
+	if v.Get("trade_no") == "" || v.Get("out_trade_no") == "" {
+		return nil, errInvalid
+	}
+	for _, values := range v {
+		if len(values) != 1 {
+			return nil, errInvalid
+		}
+	}
+	issued, err := time.ParseInLocation(time.DateTime, v.Get("timestamp"), china)
+	if err != nil || time.Since(issued).Abs() > 5*time.Minute {
+		return nil, errInvalid
+	}
+	if err = a.client.VerifySign(r.Context(), v); err != nil {
+		return nil, errInvalid
+	}
+	fen, err := parseFen(v.Get("total_amount"))
+	if err != nil {
+		return nil, err
+	}
+	return &receipt{trade: v.Get("out_trade_no"), transaction: v.Get("trade_no"), fen: fen}, nil
 }
 
 func aliReceipt(status alipay.TradeStatus, trade, transaction, amount string) (*receipt, error) {

@@ -35,6 +35,7 @@ describe('StudioSidebar', () => {
         wrappers.push(wrapper)
         await flushPromises()
         expect(wrapper.find('.sidebar-nav a[href="/admin/r2-buckets"]').exists()).toBe(isAdmin)
+        expect(wrapper.find('.sidebar-nav a[href="/admin/payment-service"]').exists()).toBe(isAdmin)
         expect(wrapper.findAll('.sidebar-nav a[href="/admin/quality"]')).toHaveLength(isAdmin ? 1 : 0)
         const profile = wrapper.get('.sidebar-nav a[href="/profile"]')
         expect(wrapper.findAll('.sidebar-nav a[href="/settings/mcp"]')).toHaveLength(1)

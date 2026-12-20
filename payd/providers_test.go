@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto"
 	"crypto/aes"
 	"crypto/cipher"
@@ -18,8 +19,11 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -55,6 +59,7 @@ func testKeys(t *testing.T, channel string) *rsa.PrivateKey {
 	return k
 }
 func TestAlipayPrecreate(t *testing.T) {
+	t.Setenv("PAYD_ALIPAY_AES_KEY_FILE", "")
 	t.Setenv("PAYD_ALIPAY_MODE", "precreate")
 	s, _ := testService(t)
 	k := testKeys(t, "ALIPAY")
@@ -80,7 +85,7 @@ func TestAlipayPrecreate(t *testing.T) {
 		check(t, err)
 		return response(fmt.Sprintf(`{"%s_response":%s,"sign":"%s"}`, strings.ReplaceAll(method, ".", "_"), body, signRSA(t, k, string(body)))), nil
 	})}
-	p, err := newAlipay("app", client)
+	p, err := newAlipay(channelSettings(t, "alipay"), client)
 	check(t, err)
 	s.channels["alipay"] = p
 	o, err := s.create(t.Context(), sample())
@@ -143,7 +148,7 @@ func TestWechat(t *testing.T) {
 		headers(resp.Header, body)
 		return resp, nil
 	})}
-	p, err := newWechat("app", client)
+	p, err := newWechat(channelSettings(t, "wxpay"), client)
 	check(t, err)
 	s.channels["wxpay"] = p
 	input := sample()
@@ -181,22 +186,24 @@ func TestWechat(t *testing.T) {
 	}
 }
 
-func pageChannel(t *testing.T) provider {
+func pageChannel(t *testing.T) (provider, *rsa.PrivateKey) {
 	t.Helper()
-	testKeys(t, "ALIPAY")
+	k := testKeys(t, "ALIPAY")
+	t.Setenv("PAYD_ALIPAY_AES_KEY_FILE", "")
 	t.Setenv("PAYD_ALIPAY_MODE", "")
 	t.Setenv("PAYD_ALIPAY_SELLER_ID", "seller")
-	p, err := newAlipay("app", &http.Client{Transport: transport(func(*http.Request) (*http.Response, error) {
+	p, err := newAlipay(channelSettings(t, "alipay"), &http.Client{Transport: transport(func(*http.Request) (*http.Response, error) {
 		t.Fatal("page creation must only sign the URL locally")
 		return nil, errInvalid
 	})})
 	check(t, err)
-	return p
+	return p, k
 }
 
 func TestAlipayPage(t *testing.T) {
 	s, _ := testService(t)
-	s.channels["alipay"] = pageChannel(t)
+	channel, key := pageChannel(t)
+	s.channels["alipay"] = channel
 	v := url.Values{"pid": {s.pid}, "sign_type": {"MD5"}, "type": {"alipay"}, "name": {"充值"}, "money": {"1.21"}, "notify_url": {s.notifyURL}, "out_trade_no": {"sub2_test"}}
 	send := func(dest string, want int) string {
 		t.Helper()
@@ -246,18 +253,186 @@ func TestAlipayPage(t *testing.T) {
 	s.db, err = openDB(s.database, s.pid)
 	check(t, err)
 	visit := func(path string) *httptest.ResponseRecorder { return call(s, httptest.NewRequest("GET", path, nil)) }
-	w := visit(back + "?out_trade_no=" + o.trade + "&trade_status=TRADE_SUCCESS&return_url=https://other.example.com")
-	if w.Code != 303 || w.Header().Get("Location") != dest {
+	signed := signedReturn(t, key, o.trade, nil)
+	if strings.Contains(o.returnURL, "opaque") {
+		t.Fatal("saved resume token")
+	}
+	if visit(back).Code != 400 || visit(back+signed+"&out_trade_no=other").Code != 400 {
+		t.Fatal("invalid return accepted")
+	}
+	if call(s, httptest.NewRequest("HEAD", back+signed, nil)).Code != 405 {
+		t.Fatal("HEAD allowed")
+	}
+	w := visit(back + signed)
+	if w.Code != 303 || w.Header().Get("Location") != "https://console.example.com/payment/result?order_id=42" || w.Header().Get("Cache-Control") != "no-store" || w.Header().Get("Referrer-Policy") != "no-referrer" {
 		t.Fatal(w.Code, w.Header())
 	}
 	after, err := s.lookup(t.Context(), o.number)
 	check(t, err)
-	if after.paid {
-		t.Fatal("browser return credited order")
+	if after.paid || after.payURL != page {
+		t.Fatal("browser return changed the payment or checkout")
 	}
-	_, err = s.db.Exec("UPDATE orders SET expires=0")
+	if visit(back+signed).Code != 410 {
+		t.Fatal("replay accepted")
+	}
+	check(t, s.db.Close())
+	s.db, err = openDB(s.database, s.pid)
 	check(t, err)
-	if visit(back).Code != 404 || visit(back+"unknown").Code != 404 {
-		t.Fatal("invalid return link accepted")
+	if visit(back+signed).Code != 410 {
+		t.Fatal("replay accepted after restart")
+	}
+	check(t, s.settle(t.Context(), "alipay", &receipt{o.trade, "txn", 121}))
+	after, err = s.lookup(t.Context(), o.number)
+	check(t, err)
+	if !after.paid {
+		t.Fatal("browser return prevented later settlement")
+	}
+}
+
+func channelSettings(t *testing.T, channel string) settings {
+	t.Helper()
+	t.Setenv("PAYD_PID", "1001")
+	t.Setenv("PAYD_PUBLIC_URL", "https://pay.example.com")
+	t.Setenv("PAYD_NOTIFY_URL", "https://console.example.com/api/v1/payment/webhook/easypay")
+	t.Setenv("PAYD_TTL", "30m")
+	t.Setenv("PAYD_ALIPAY_APP_ID", "")
+	t.Setenv("PAYD_WXPAY_APP_ID", "")
+	t.Setenv("PAYD_"+strings.ToUpper(channel)+"_APP_ID", "app")
+	path := filepath.Join(t.TempDir(), "key")
+	check(t, os.WriteFile(path, []byte(strings.Repeat("m", 32)), 0600))
+	t.Setenv("PAYD_KEY_FILE", path)
+	c, err := environmentSettings()
+	check(t, err)
+	return c
+}
+
+func signedReturn(t *testing.T, k *rsa.PrivateKey, trade string, override map[string]string) string {
+	t.Helper()
+	v := url.Values{"method": {"alipay.trade.page.pay.return"}, "app_id": {"app"}, "seller_id": {"seller"}, "out_trade_no": {trade}, "trade_no": {"txn"}, "total_amount": {"1.21"}, "timestamp": {time.Now().In(china).Format(time.DateTime)}}
+	for name, value := range override {
+		v.Set(name, value)
+	}
+	var pairs []string
+	for key, values := range v {
+		pairs = append(pairs, key+"="+values[0])
+	}
+	slices.Sort(pairs)
+	v.Set("sign", signRSA(t, k, strings.Join(pairs, "&")))
+	v.Set("sign_type", "RSA2")
+	return "?" + v.Encode()
+}
+
+func TestAlipayReturnOnce(t *testing.T) {
+	s, _ := testService(t)
+	a, k := pageChannel(t)
+	s.channels["alipay"] = a
+	in := sample()
+	in.returnURL = "https://console.example.com/payment/result"
+	o, err := s.create(t.Context(), in)
+	check(t, err)
+	path := "/return/alipay/" + o.returnID
+	visit := func(q string) *httptest.ResponseRecorder { return call(s, httptest.NewRequest("GET", path+q, nil)) }
+	valid := signedReturn(t, k, o.trade, nil)
+	if visit(strings.Replace(valid, "1.21", "1.22", 1)).Code != 400 {
+		t.Fatal("signature tampering")
+	}
+	for field, value := range map[string]string{"app_id": "other", "seller_id": "other", "method": "other", "timestamp": time.Now().Add(-6 * time.Minute).In(china).Format(time.DateTime)} {
+		if visit(signedReturn(t, k, o.trade, map[string]string{field: value})).Code != 400 {
+			t.Fatal(field)
+		}
+	}
+	for field, value := range map[string]string{"out_trade_no": "other", "total_amount": "1.23"} {
+		if visit(signedReturn(t, k, o.trade, map[string]string{field: value})).Code != 410 {
+			t.Fatal(field)
+		}
+	}
+	check(t, s.settle(t.Context(), o.channel, &receipt{o.trade, "txn", 121}))
+	if visit(signedReturn(t, k, o.trade, map[string]string{"trade_no": "other"})).Code != 410 {
+		t.Fatal("wrong transaction")
+	}
+	var wg sync.WaitGroup
+	var accepted atomic.Int32
+	for range 16 {
+		wg.Go(func() {
+			w := visit(valid)
+			switch w.Code {
+			case 303:
+				accepted.Add(1)
+				if w.Header().Get("Location") != "https://console.example.com/orders" {
+					t.Error("wrong fallback")
+				}
+			case 410:
+			default:
+				t.Error(w.Code)
+			}
+		})
+	}
+	wg.Wait()
+	if accepted.Load() != 1 {
+		t.Fatal(accepted.Load())
+	}
+	in.number = "expired"
+	o, err = s.create(t.Context(), in)
+	check(t, err)
+	path = "/return/alipay/" + o.returnID
+	_, err = s.db.Exec("UPDATE orders SET expires=unixepoch()-301 WHERE number='expired'")
+	check(t, err)
+	if visit(signedReturn(t, k, o.trade, nil)).Code != 410 {
+		t.Fatal("expired page accepted")
+	}
+}
+
+func TestAlipayAES(t *testing.T) {
+	_, k := pageChannel(t)
+	cfg := channelSettings(t, "alipay")
+	cfg.Config.AES = true
+	cfg.Secrets["alipay_aes_key"] = "bad"
+	if _, err := newAlipay(cfg, http.DefaultClient); err == nil {
+		t.Fatal("bad AES key accepted")
+	}
+	key := make([]byte, 16)
+	_, err := rand.Read(key)
+	check(t, err)
+	cfg.Secrets["alipay_aes_key"] = base64.StdEncoding.EncodeToString(key)
+	block, err := aes.NewCipher(key)
+	check(t, err)
+	iv := make([]byte, 16)
+	inspect := func(q url.Values) {
+		if q.Get("encrypt_type") != "AES" || q.Get("sign_type") != "RSA2" || q.Get("sign") == "" {
+			t.Fatal("missing encryption or signature")
+		}
+		b, err := base64.StdEncoding.DecodeString(q.Get("biz_content"))
+		check(t, err)
+		cipher.NewCBCDecrypter(block, iv).CryptBlocks(b, b)
+		var data map[string]any
+		check(t, json.Unmarshal(b[:len(b)-int(b[len(b)-1])], &data))
+		if data["out_trade_no"] != "test_trade" {
+			t.Fatal(data)
+		}
+	}
+	client := &http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
+		check(t, r.ParseForm())
+		inspect(r.Form)
+		body := []byte(`{"code":"10000","trade_status":"TRADE_SUCCESS","out_trade_no":"test_trade","trade_no":"txn","total_amount":"1.21"}`)
+		n := 16 - len(body)%16
+		body = append(body, bytes.Repeat([]byte{byte(n)}, n)...)
+		cipher.NewCBCEncrypter(block, iv).CryptBlocks(body, body)
+		raw := strconv.Quote(base64.StdEncoding.EncodeToString(body))
+		return response(fmt.Sprintf(`{"alipay_trade_query_response":%s,"sign":"%s"}`, raw, signRSA(t, k, raw))), nil
+	})}
+	a, err := newAlipay(cfg, client)
+	check(t, err)
+	o := sample()
+	o.trade = "test_trade"
+	o.expires = time.Now().Add(time.Hour).Unix()
+	page, err := a.create(t.Context(), o, cfg.Config.PublicURL)
+	check(t, err)
+	u, err := url.Parse(page.payURL)
+	check(t, err)
+	inspect(u.Query())
+	receipt, err := a.query(t.Context(), o.trade)
+	check(t, err)
+	if receipt == nil || receipt.fen != 121 || receipt.trade != o.trade {
+		t.Fatal(receipt)
 	}
 }

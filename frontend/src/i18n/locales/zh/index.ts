@@ -11,12 +11,14 @@ import admin from './admin'
 import misc from './misc'
 import pushNotifications from './pushNotifications'
 import publicTransit from './publicTransit'
+import paymentService from './paymentService'
 import mediaService from './mediaService'
 import mediaLibrary from './mediaLibrary'
 
 export default {
   ...usageTiers,
   ...inflationMonitor,
+  paymentService,
   ...mediaService,
   ...mediaLibrary,
   adminAccessKeys,
