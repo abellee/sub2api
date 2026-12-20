@@ -370,7 +370,7 @@ func Probe(ctx context.Context, in Input) (r Result) {
 		pattern = t.Pattern
 		messages = append(messages, message{"assistant", a}, message{"user", fmt.Sprintf("在原回答基础上再补充约一百个汉字，举第 %d 个例子。", i+1)})
 	}
-	if fpSamples == p.Rounds {
+	if p.Rounds > 1 && fpSamples == p.Rounds {
 		if _, ok := r.Data["fingerprint"]; !ok {
 			r.Data["fingerprint"] = 100
 		}

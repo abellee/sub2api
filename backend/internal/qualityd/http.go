@@ -98,6 +98,7 @@ func (s *Server) dispatch(r *http.Request) (any, error) {
 		if e != nil {
 			return nil, e
 		}
+		s.cfg.recommend(rows)
 		results, e := all[Result](s.db, "result", 500)
 		if e != nil {
 			return nil, e

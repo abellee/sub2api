@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { quality, date, same, type State, type Advice, type Point } from '@/api/admin/quality'
-import { effect, suggestions, fmt, standard, first, cache, success } from './analysis'
+import { effect, suggestions, fmt, standard, realGrade, first, cache, success } from './analysis'
 import { useAppStore } from '@/stores/app'
 const props = defineProps<{ state: State; name: (id: number) => string; day: string }>()
 const emit = defineEmits<{ refresh: []; history: [p: Point]; retest: [p: Point]; strategy: [p: Point] }>()
@@ -9,7 +9,7 @@ const app = useAppStore(),
   busy = ref(''),
   filter = ref(props.day ? 'all' : 'pending'),
   day = ref(props.day)
-const options = { pending: '待处理', accepted: '已采纳', ignored: '已忽略', effect: '效果追踪', all: '全部' }
+const options = { pending: '待处理', accepted: '已采纳', ignored: '已忽略', effect: '采纳后表现', all: '全部' }
 const actions = computed(() =>
   suggestions(props.state.Reports, props.state.Actions).filter((a) => !day.value || a.Day === day.value),
 )
@@ -17,22 +17,6 @@ function list(k: string) {
   return actions.value.filter((a) => k === 'all' || a.Status === (k === 'effect' ? 'accepted' : k))
 }
 const shown = computed(() => list(filter.value).map((a) => ({ a, ...effect(props.state.Reports, a) })))
-const expected: Record<string, string> = {
-  slow: '缩短首字等待',
-  cache: '提高缓存复用率',
-  keep: '减少末轮缓存丢失',
-  candy: '降低降智风险',
-  source: '分散上游风险',
-  fingerprint: '减少模型不一致',
-  inflation: '核对额外费用',
-  fail: '减少上游失败',
-  provider: '减少上游中断和限流',
-  idle: '提高优质账号利用率',
-  traffic: '减少低分账号承载量',
-  gap: '减少真实请求失败',
-  decline: '定位质量下降原因',
-  recovered: '恢复可用容量',
-}
 async function mark(a: Advice, status: string) {
   busy.value = a.ID
   try {
@@ -49,7 +33,7 @@ async function mark(a: Advice, status: string) {
 <template>
   <section class="card q-stack p-4 sm:p-6">
     <div class="q-between">
-      <h2>优化建议</h2>
+      <h2>历史日报建议</h2>
       <select class="input pr-9" aria-label="筛选建议日期" v-model="day">
         <option value="">所有已加载日期</option>
         <option v-for="d in state.Reports" :key="d.Day">{{ d.Day }}</option>
@@ -68,7 +52,7 @@ async function mark(a: Advice, status: string) {
       </button>
     </div>
     <p>
-      采纳只记录处理状态。调整策略需单独保存。效果追踪按同分组、账号、模型和接口，对比建议当日与采纳后最近一个有样本的完整日。
+      按当日数据判断，优先使用本组真实分，缺少真实分时参考主动均分。标记采纳只记录处理状态。可对比采纳前后的表现。
     </p>
     <article
       v-for="{ a, before, after, day: afterDay } in shown"
@@ -85,7 +69,7 @@ async function mark(a: Advice, status: string) {
       </div>
       <div>
         {{ a.Text }}
-        <p>预期效果 · {{ expected[a.Action] || '改善服务质量' }}</p>
+        <small v-if="!a.Recommendation">旧版日报记录</small>
       </div>
       <template v-if="filter === 'effect'"
         ><p v-if="!before || !after">缺少对比样本，请加载历史日报或等待下一份日报。</p>
@@ -94,7 +78,7 @@ async function mark(a: Advice, status: string) {
             <thead>
               <tr>
                 <th>日期</th>
-                <th>统一分</th>
+                <th>真实分 / 主动统一分</th>
                 <th>首字</th>
                 <th>读缓存</th>
                 <th>真实成功率</th>
@@ -105,7 +89,7 @@ async function mark(a: Advice, status: string) {
             <tbody>
               <tr v-for="(e, i) in [before, after]" :key="i">
                 <td>{{ i ? afterDay : a.Day }}</td>
-                <td>{{ fmt(standard(e)) }}</td>
+                <td>{{ fmt(realGrade(e)) }} / {{ fmt(standard(e)) }}</td>
                 <td>{{ fmt(first(e.Real), 's') }}</td>
                 <td>{{ fmt(cache(e.Real), '%') }}</td>
                 <td>{{ fmt(success(e.Real), '%') }}</td>

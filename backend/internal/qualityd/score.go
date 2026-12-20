@@ -101,12 +101,13 @@ type Live struct {
 	First, Tail                                                        float64
 }
 type Row struct {
-	PassiveOnly bool
-	Evidence    Evidence
-	Load        *Load
-	Shares      [3]float64
-	LoadScore   float64
-	Inactive    bool
+	Recommendation *Recommendation `json:",omitempty"`
+	PassiveOnly    bool
+	Evidence       Evidence
+	Load           *Load
+	Shares         [3]float64
+	LoadScore      float64
+	Inactive       bool
 	Target
 	Last          *Result
 	Real          Live
@@ -137,6 +138,7 @@ type Sample struct {
 	ActiveSamples                           int
 }
 type Batch struct {
+	Running    []Point // Probes still running on the gateway.
 	References []Live
 	Loads      map[int64]Load
 	Collected  int64 // 30-second observation cutoff and the end of the refresh window.
@@ -204,8 +206,21 @@ func (p Plan) Validate() error {
 	if p.Max < max(1, p.Min) || p.Max > 10080 || p.Factor < 2 || p.Factor > 10 || p.Streak < 1 || p.Recovery < 1 || p.Recovery > 10080 || p.Pass < 0 || p.High < p.Pass || p.High > 100 || p.Boost < 0 || p.Boost > 20 {
 		return errors.New("请检查间隔、高分条件和调度权重")
 	}
-	if p.Rounds < 2 || p.Rounds > 6 || p.Tokens < 256 || p.Tokens > 131072 || p.Delay < 0 || p.Delay > 300 || p.Hold < 0 || p.Hold > 600 || p.DailyLimit < 1 || p.Budget < 0 || slices.Min(p.Prices[:]) < 0 || p.Budget > 0 && (p.Prices[0] <= 0 || p.Prices[2] <= 0 || p.Prices[0] < p.Prices[1]) {
-		return errors.New("请检查轮次、输入长度、等待时间、调用上限及采购价")
+	switch {
+	case p.Rounds < 1:
+		return errors.New("对话轮次应为正整数")
+	case p.Tokens < 256 || p.Tokens > 131072:
+		return errors.New("前缀长度应为 256～131072 个 token")
+	case p.Delay < 0 || p.Delay > 300:
+		return errors.New("轮间等待应为 0～300 秒")
+	case p.Hold < 0 || p.Hold > 600:
+		return errors.New("末轮等待应为 0～600 秒")
+	case p.DailyLimit < 1:
+		return errors.New("每日调用上限至少为 1 次")
+	case p.Budget < 0 || slices.Min(p.Prices[:]) < 0:
+		return errors.New("预算和采购价不能为负数")
+	case p.Budget > 0 && (p.Prices[0] <= 0 || p.Prices[2] <= 0 || p.Prices[0] < p.Prices[1]):
+		return errors.New("设置预算时，输入和输出价须大于 0，缓存读取价不能高于输入价")
 	}
 	return nil
 }

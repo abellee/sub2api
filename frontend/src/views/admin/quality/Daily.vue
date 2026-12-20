@@ -67,7 +67,7 @@ const visible = computed(() =>
     (v) =>
       page.value !== '异常分析' ||
       v.issues.length ||
-      v.alerts.some((a) => !['idle', 'recovered'].includes(a.Action)),
+      v.alerts.some((a) => !['idle', 'recovered', 'use', 'observe'].includes(a.Action)),
   ),
 )
 const channels = computed({

@@ -176,14 +176,15 @@ func refresh(r *Row, p Plan, c Config) {
 }
 func (p Plan) reserve(prompt int) (int, float64) {
 	calls := p.Rounds
-	in := p.Rounds*(p.Tokens+256) + p.Rounds*(p.Rounds-1)*1100
-	out := p.Rounds * 2048
+	rounds := float64(p.Rounds)
+	in := rounds*float64(p.Tokens+256) + rounds*(rounds-1)*1100
+	out := rounds * 2048
 	if p.Candy != "off" {
 		calls++
-		in += prompt + 128
+		in += float64(prompt + 128)
 		out += 8192
 	}
-	return calls, (float64(in)*p.Prices[0] + float64(out)*p.Prices[2]) / 1e6
+	return calls, (in*p.Prices[0] + out*p.Prices[2]) / 1e6
 }
 func (s *Server) syncBatch(b Batch) (Update, error) {
 	u := Update{}
@@ -220,6 +221,12 @@ func (s *Server) syncBatch(b Batch) (Update, error) {
 	}
 	busy := map[int64]bool{}
 	for _, l := range leases {
+		if l.Until <= now+60 && slices.Contains(b.Running, l.Job.Point) {
+			l.Until = now + 3600
+			if e = put(tx, "lease", l.Job.IDKey(), now, l); e != nil {
+				return u, e
+			}
+		}
 		if l.Until > now {
 			busy[l.Job.Account] = true
 		}
@@ -233,7 +240,7 @@ func (s *Server) syncBatch(b Batch) (Update, error) {
 		key := t.IDKey()
 		r := rows[key]
 		r.Target = t
-		if r.Notice == "今日预算不足" || r.Notice == "不在当前调度池" || r.Notice == "负载较高，推迟检测" {
+		if r.Notice == "今日预算不足" || r.Notice == "今日剩余调用次数不足" || r.Notice == "不在当前调度池" || r.Notice == "负载较高，推迟检测" {
 			r.Notice = ""
 		}
 		if !p.PassiveOnly && r.Interval == 0 {
@@ -265,7 +272,9 @@ func (s *Server) syncBatch(b Batch) (Update, error) {
 			if e = fetch(tx, "spend", budgetKey, &v); e != nil {
 				return u, e
 			}
-			if v.Calls+calls > p.DailyLimit || p.Budget > 0 && v.Cost+cost > p.Budget {
+			if calls <= 0 || calls > p.DailyLimit-v.Calls {
+				r.Notice = "今日剩余调用次数不足"
+			} else if p.Budget > 0 && v.Cost+cost > p.Budget {
 				r.Notice = "今日预算不足"
 			} else {
 				v.Calls += calls

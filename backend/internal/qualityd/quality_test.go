@@ -176,10 +176,12 @@ func TestQualityConversation(t *testing.T) {
 	require.Empty(t, r.Turns)
 	calls = 0
 	in.Job.Plan.Candy = "ignore"
+	in.Job.Plan.Rounds = 10
+	require.NoError(t, in.Job.Plan.Validate())
 	r = Probe(context.Background(), in)
 	require.Empty(t, r.Error)
-	require.Equal(t, 4, calls)
-	require.Len(t, r.Turns, 3)
+	require.Equal(t, 11, calls)
+	require.Len(t, r.Turns, 10)
 	require.Equal(t, 80., r.Data["keep"])
 	require.Equal(t, 100., r.Data["fingerprint"])
 	require.Equal(t, 100., r.Data["success"])
@@ -187,6 +189,18 @@ func TestQualityConversation(t *testing.T) {
 	for _, v := range []string{in.Key, "some private text", "raw-fp", in.Prompt} {
 		require.NotContains(t, string(raw), v)
 	}
+	calls = 0
+	session = ""
+	in.Job.Plan.Rounds = 1
+	require.NoError(t, in.Job.Plan.Validate())
+	r = Probe(context.Background(), in)
+	require.Len(t, r.Turns, 1)
+	require.NotContains(t, r.Data, "cache")
+	require.NotContains(t, r.Data, "keep")
+	require.NotContains(t, r.Data, "fingerprint")
+	in.Job.Plan.Rounds = 0
+	require.ErrorContains(t, in.Job.Plan.Validate(), "对话轮次应为正整数")
+	in.Job.Plan.Rounds = 1
 	Client = &http.Client{Transport: transportFn(func(r *http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: 400, Body: io.NopCloser(strings.NewReader(`{"error":{"type":"invalid_request_error"}}`))}, nil
 	})}
@@ -311,10 +325,12 @@ func TestReportArchiveAndCosts(t *testing.T) {
 	p.Group = 2
 	p.Enabled = true
 	p.Model = "m"
+	p.Candy = "exclude"
 	p.Budget = 8
 	s.cfg.Plans = []Plan{p}
 	target := Target{Point: Point{2, 1, "m", "responses"}}
-	r := Result{Target: target, At: start.Unix(), Candy: "wrong", Calls: 1, Error: "test", Cost: 0.1}
+	require.NoError(t, put(s.db, "row", target.IDKey(), start.Unix(), Row{Target: target}))
+	r := Result{Target: target, At: start.Unix(), Candy: "wrong", Calls: 1, Error: "test", Cost: 0.1, Grade: Grade{Excluded: true, Reason: "candy"}}
 	require.NoError(t, put(s.db, "result", "a", r.At, r))
 	r.Account = 0
 	require.NoError(t, put(s.db, "result", "instant", r.At, r))
@@ -324,6 +340,8 @@ func TestReportArchiveAndCosts(t *testing.T) {
 	require.Equal(t, 1, report.Total.Errors)
 	require.Equal(t, 8., report.Budget)
 	require.Len(t, report.Advice, 1)
+	require.Equal(t, "pause", report.Advice[0].Action)
+	require.Contains(t, report.Advice[0].Text, "糖果测试未通过")
 	require.NoError(t, put(s.db, "daily", report.Day, start.Unix(), report))
 	for _, tc := range []struct {
 		date string

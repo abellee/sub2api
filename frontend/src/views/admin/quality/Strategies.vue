@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { probeEstimate } from './detection'
 import {
   copy,
   defaultMix,
@@ -28,6 +29,7 @@ const config = computed(() => props.config),
   current = computed(() => config.value.Plans[index.value]),
   scheme = computed(() => config.value.Schemes[editing.value] || config.value.Schemes[0])
 const mixFields = { Real: '真实体验', Active: '主动检测', Load: '实时负载' }
+const estimate = computed(() => current.value && !current.value.PassiveOnly ? probeEstimate(current.value) : undefined)
 const mixTotal = computed(() => Object.values(current.value?.Mix ?? {}).reduce((n, v) => n + Number(v), 0))
 const sum = computed(() =>
   Object.keys(metrics).reduce(
@@ -246,7 +248,13 @@ function removePlan() {
               <input class="input" type="number" step="0.1" min="0" v-model.number="current.Budget" />
             </label>
           </div>
-          <p>费用和次数按计划分别限制。预留本次全部轮次的估算费用，余额不足时暂停派发。</p>
+          <p v-if="estimate">
+            每个账号单次预留 {{ estimate.calls }} 次调用，轮间共等待 {{ estimate.wait }} 秒。
+            <template v-if="estimate.cost != null">预计预留 ${{ estimate.cost.toFixed(4) }}。</template>
+            <b class="bad" v-if="estimate.calls > current.DailyLimit">每日调用上限不足以完成一次检测。</b>
+            <b class="bad" v-if="current.Budget > 0 && estimate.cost != null && estimate.cost > current.Budget">每日预算不足以完成一次检测。</b>
+          </p>
+          <p v-else class="bad">对话轮次应为正整数。</p>
         </template>
       </template>
     </section>

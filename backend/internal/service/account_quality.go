@@ -211,6 +211,9 @@ func (b *QualityBridge) tick(ctx context.Context) error {
 	b.stopDisabled(c)
 	observed := time.Now().Unix() / 30 * 30
 	batch := q.Batch{Revision: c.Revision, Slots: cap(b.workers) - len(b.workers)}
+	for point := range b.probes {
+		batch.Running = append(batch.Running, point)
+	}
 	groups := map[int64][]Account{}
 	accounts := map[q.Point]*Account{}
 	capacities := map[int64]int{}

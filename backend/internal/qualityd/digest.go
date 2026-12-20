@@ -18,8 +18,9 @@ import (
 type Advice struct {
 	ID, Day, Text, Action, Status string
 	Point
-	Before, After *Grade
-	Changed       int64
+	Recommendation *Recommendation `json:",omitempty"`
+	Before, After  *Grade
+	Changed        int64
 }
 type Summary struct {
 	RealGrade Grade
@@ -125,14 +126,15 @@ func (s *Server) report(start time.Time) (Report, error) {
 	if e != nil {
 		return r, e
 	}
-	var prev Report
-	if e = fetch(s.db, "daily", start.AddDate(0, 0, -1).Format(time.DateOnly), &prev); e != nil {
+	rows, e := all[Row](s.db, "row", -1)
+	if e != nil {
 		return r, e
 	}
-	past := map[Point]Summary{}
-	for _, v := range prev.Entries {
-		past[v.Point] = v
+	current := map[Point]bool{}
+	for _, row := range rows {
+		current[row.Point] = !row.Inactive
 	}
+	groups := choices{}
 	std := Defaults().Schemes[0]
 	entries := map[Point]*Summary{}
 	get := func(p Point) *Summary {
@@ -172,79 +174,86 @@ func (s *Server) report(start time.Time) (Report, error) {
 	var realMean weighted
 	for _, a := range entries {
 		a.finish()
+		var metrics map[string]float64
 		// Daily scores compare the group's own requests with a common rubric across plans.
 		if b := daily[a.Point]; b != nil && b.same >= 5 {
 			var h history
 			h.bands[1] = *b
-			a.RealGrade = std.realGrade(h.summarize(end).Metrics)
+			metrics = h.summarize(end).Metrics
+			a.RealGrade = std.realGrade(metrics)
 			if a.RealGrade.Known {
 				realMean.add(a.RealGrade.Score, 1)
 			}
 		}
 		r.Entries = append(r.Entries, *a)
-		old := past[a.Point]
-		v := a.Real
-		m := v.Data()
-		suggest := func(action, text string) {
-			g := Grade{Score: a.Score, Known: a.Scored > 0}
-			if !g.Known {
-				g = a.RealGrade
-			}
-			r.Advice = append(r.Advice, Advice{ID: day + "/" + a.IDKey() + "/" + action, Day: day, Point: a.Point, Text: text, Action: action, Status: "pending", Before: &g})
+		p, ok := s.cfg.Find(a.Key())
+		if !current[a.Point] || !ok || !p.Enabled {
+			continue
 		}
-		if a.Wrong > 0 {
-			suggest("candy", fmt.Sprintf("糖果答错 %d 次，复核推理能力和排除策略。", a.Wrong))
+		// Compare the day's own traffic with the plan's rubric. Active results fill days without a real score.
+		g := s.cfg.Scheme(p.Scheme).realGrade(metrics)
+		source := "计划真实分"
+		provisional := a.Real.N+a.Real.Failures < d.Minimum
+		if !g.Known && !p.PassiveOnly && a.Scored > 0 {
+			g = Grade{Known: true, Score: a.Score}
+			source = "主动均分"
+			provisional = false
 		}
-		if a.Last != nil {
-			if fp, ok := a.Last.Data["fingerprint"]; ok && fp == 0 {
-				suggest("fingerprint", "模型字段或多轮指纹有差异，核实模型映射。")
-			}
-			if len(a.Last.Similar) > 0 {
-				suggest("source", fmt.Sprintf("与账号 %v 的指纹相似，核对上游独立性。", a.Last.Similar))
-			}
-			if a.Last.Data["inflation"] > 1.3 {
-				suggest("inflation", fmt.Sprintf("输出用量约为本地计数的 %.2f 倍，复查分词与计价。", a.Last.Data["inflation"]))
-			}
-			if a.Last.Data["keep"] < d.LowCache && a.Last.Data["success"] > 0 {
-				if _, ok := a.Last.Data["keep"]; ok {
-					suggest("keep", "末轮缓存保持率偏低，安排同号长间隔复测。")
-				}
-			}
+		if !p.PassiveOnly && a.Last != nil && a.Last.Excluded {
+			g.Excluded, g.Reason = true, a.Last.Reason
 		}
-		if v.Interrupted > 0 || v.Limited > 0 {
-			suggest("provider", fmt.Sprintf("上游中断 %d 次，限流 %d 次。检查并发和可用额度。", v.Interrupted, v.Limited))
+		warning := a.warning(d, p)
+		rec := groups.add(a.Point, g, p.Pass, provisional, warning)
+		if g.Known {
+			rec.Basis = fmt.Sprintf("%s %.1f 分，%s", source, g.Score, rec.Basis)
 		}
-		if v.N+v.Failures >= d.Minimum {
-			if a.Scored >= 3 && a.Score >= 90 && m["success"] < d.LowSuccess {
-				suggest("gap", fmt.Sprintf("主动均分 %.1f，真实成功率 %.1f%%，检查请求差异并降低新会话分流。", a.Score, m["success"]))
-			}
-			if v.N >= d.Minimum && (v.First > d.SlowMS || old.Real.N >= d.Minimum && v.First > old.Real.First*1.4) {
-				suggest("slow", fmt.Sprintf("首字约 %.1f 秒，超过 30 秒 %d 次。减少新会话分流。", v.First/1000, v.Slow))
-			}
-			if m["success"] < d.LowSuccess {
-				suggest("fail", fmt.Sprintf("记录到 %d 次上游错误，检查账号可用性。", v.Failures))
-			}
-			if v.N >= d.Minimum && v.Input > 0 && m["cache"] < d.LowCache {
-				suggest("cache", fmt.Sprintf("缓存读取占比 %.1f%%，复测前缀并检查会话保持。", m["cache"]))
-			}
+		if warning != "" && rec.Action != "backup" {
+			rec.Basis += " · " + warning
 		}
-		if a.Scored >= 3 && a.Score >= 90 && v.N < d.Minimum {
-			suggest("idle", "检测表现优秀但同组请求较少，查看跨组参考样本后再决定是否调整分流。")
+		r.Advice = append(r.Advice, Advice{ID: day + "/" + a.IDKey() + "/usage", Day: day, Point: a.Point, Action: rec.Action, Status: "pending", Before: &g, Recommendation: rec})
+	}
+	groups.rank()
+	for i := range r.Advice {
+		a := &r.Advice[i]
+		rec := a.Recommendation
+		a.Text = rec.Label
+		if rec.Priority > 0 {
+			a.Text += fmt.Sprintf(" · 同组顺位 %d", rec.Priority)
 		}
-		if old.Scored > 0 && a.Scored > 0 && old.Standard-a.Standard >= 10 {
-			suggest("decline", fmt.Sprintf("统一评分从 %.1f 降至 %.1f，复核首字和缓存变化。", old.Standard, a.Standard))
-		}
-		if old.Scored > 0 && a.Scored > 0 && a.Standard-old.Standard >= 10 {
-			suggest("recovered", "统一评分提升至少 10 分，检查是否可以恢复流量。")
-		}
-		if a.Scored > 0 && a.Score < 70 && v.N >= d.Minimum {
-			suggest("traffic", "评分低于 70 且仍在承接请求，复核分流比例。")
-		}
+		a.Text += " · " + rec.Basis
 	}
 	r.Total.RealGrade = Grade{Known: realMean.n > 0, Score: roundScore(realMean.mean())}
 	sort.Slice(r.Entries, func(i, j int) bool { return r.Entries[i].Standard > r.Entries[j].Standard })
-	sort.Slice(r.Advice, func(i, j int) bool { return r.Advice[i].ID < r.Advice[j].ID })
+	sort.Slice(r.Advice, func(i, j int) bool {
+		a, b := r.Advice[i], r.Advice[j]
+		if a.Key() != b.Key() {
+			return a.Key() < b.Key()
+		}
+		x, y := a.Recommendation.Priority, b.Recommendation.Priority
+		if x != y {
+			return x > 0 && (y == 0 || x < y)
+		}
+		return a.Account < b.Account
+	})
 	return r, nil
+}
+func (a Summary) warning(d Digest, p Plan) string {
+	v := a.Real
+	m := v.Data()
+	var warnings []string
+	if v.N+v.Failures >= d.Minimum && m["success"] < d.LowSuccess {
+		warnings = append(warnings, fmt.Sprintf("成功率 %.1f%%", m["success"]))
+	}
+	if v.N >= d.Minimum && v.First > d.SlowMS {
+		warnings = append(warnings, fmt.Sprintf("首字 %.1f 秒", v.First/1000))
+	}
+	if v.N >= d.Minimum && v.Input > 0 && m["cache"] < d.LowCache {
+		warnings = append(warnings, fmt.Sprintf("缓存读取 %.1f%%", m["cache"]))
+	}
+	if !p.PassiveOnly && a.Wrong > 0 && (p.Candy == "score" || p.Candy == "exclude") {
+		warnings = append(warnings, fmt.Sprintf("糖果答错 %d 次", a.Wrong))
+	}
+	return strings.Join(warnings, "、")
 }
 func postExternal(url, key string, body any) ([]byte, error) {
 	if checkURL(url) != nil {
@@ -276,7 +285,7 @@ func notify(r *Report, d Digest) {
 	if d.AI {
 		r.AI = "未生成，请检查 AI 配置"
 		if u := os.Getenv("QUALITY_AI_URL"); u != "" && d.AIModel != "" {
-			body := map[string]any{"model": d.AIModel, "messages": []message{{"system", "用中文简要总结以下账号质量数据，只根据已有数字提出建议。"}, {"user", string(b)}}}
+			body := map[string]any{"model": d.AIModel, "messages": []message{{"system", "用中文简述各分组、模型和接口下的账号质量、是否继续使用及使用顺序。仅引用已有数据和使用建议，保留样本不足的结论。不要建议修改请求内容、缓存或首字耗时，不要声称已改变调度。"}, {"user", string(b)}}}
 			if raw, e := postExternal(u, os.Getenv("QUALITY_AI_KEY"), body); e == nil {
 				if v := gjson.GetBytes(raw, "choices.0.message.content").String(); v != "" {
 					r.AI = v
@@ -293,7 +302,19 @@ func notify(r *Report, d Digest) {
 				continue
 			}
 			payload := any(data)
-			msg := fmt.Sprintf("%s 账号质量日报\n检测 %d 次，均分 %.1f，糖果答错 %d 次，建议 %d 条。", r.Day, r.Total.Runs, r.Total.Score, r.Total.Wrong, len(r.Advice))
+			msg := fmt.Sprintf("%s 账号质量日报\n主动检测 %d 次，糖果答错 %d 次。", r.Day, r.Total.Runs, r.Total.Wrong)
+			if r.Total.Scored > 0 {
+				msg += fmt.Sprintf(" 主动均分 %.1f。", r.Total.Score)
+			}
+			counts := map[string]int{}
+			for _, a := range r.Advice {
+				counts[a.Recommendation.Label]++
+			}
+			for _, label := range []string{"优先使用", "继续使用", "仅作备用", "建议暂停", "继续观察"} {
+				if counts[label] > 0 {
+					msg += fmt.Sprintf(" %s %d 项。", label, counts[label])
+				}
+			}
 			if r.Total.RealGrade.Known {
 				msg += fmt.Sprintf(" 真实均分 %.1f。", r.Total.RealGrade.Score)
 			}

@@ -44,7 +44,8 @@ defineProps<{ schemes: Scheme[] }>()
     </label>
     <label v-if="!plan.PassiveOnly">
       对话轮次
-      <input class="input" type="number" min="2" max="6" v-model.number="plan.Rounds" />
+      <input class="input" type="number" min="1" step="1" v-model.number="plan.Rounds" />
+      <small v-if="plan.Rounds === 1">单轮无法比较续轮缓存和多轮指纹。</small>
     </label>
     <label>
       {{ plan.PassiveOnly ? '对比输入长度' : '前缀长度' }}
@@ -55,7 +56,7 @@ defineProps<{ schemes: Scheme[] }>()
       </select>
     </label>
     <template v-if="!plan.PassiveOnly">
-      <label>
+      <label v-if="plan.Rounds > 1">
         轮间等待 · 秒
         <input class="input" type="number" min="0" max="300" v-model.number="plan.Delay" />
       </label>

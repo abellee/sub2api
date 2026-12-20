@@ -33,7 +33,8 @@ import Daily from './quality/Daily.vue'
 import Attribution from './quality/Attribution.vue'
 import RealtimeKline from './quality/RealtimeKline.vue'
 import DetectionProgress from './quality/DetectionProgress.vue'
-import { detection, planKey, timeOfDay } from './quality/detection'
+import { detection, planKey, probeEstimate, timeOfDay } from './quality/detection'
+import UsageLabel from './quality/UsageLabel.vue'
 import './quality/quality.css'
 const app = useAppStore(),
   state = ref<State>(),
@@ -53,10 +54,11 @@ const tabs = [
   ['调度策略', 'arrowsUpDown'],
   ['检测记录', 'clock'],
   ['质量日报', 'document'],
-  ['优化建议', 'lightbulb'],
+  ['使用建议', 'lightbulb'],
 ] as const
 const index = ref(0),
   adviceDay = ref(''),
+  showDailyAdvice = ref(false),
   overview = ref('账号排名'),
   loadingMore = ref(false),
   end = ref(false)
@@ -112,6 +114,7 @@ function strategy(p: Point) {
 }
 function viewAdvice(day: string) {
   adviceDay.value = day
+  showDailyAdvice.value = !!day
   tab.value = 7
 }
 const dirty = computed(() => JSON.stringify(draft.value) !== original.value)
@@ -185,17 +188,25 @@ function matches(p: Point & { Name: string }, { gid, model, protocol, search }: 
   return (!gid || gid === p.Group) && (!model || model === p.Model) && (!protocol || protocol === p.Protocol) &&
     (/^#\d+$/.test(q) ? p.Account === Number(q.slice(1)) : p.Name.toLowerCase().includes(q.toLowerCase()))
 }
-const observed = computed(() => (state.value?.Rows || []).filter((r) => !r.Inactive))
+const observed = computed(() => (state.value?.Rows || []).filter((r) =>
+  r.Account > 0 && !r.Inactive && plans.value.get(planKey(r))?.Enabled,
+))
 const rows = computed(() =>
   observed.value
     .filter((r) => matches(r, overviewFilters.value))
     .map((r) => {
       const plan = plans.value.get(planKey(r))
-      return { ...r, pass: plan?.Pass, status: detection(r, plan, state.value!.Synced, currentBucket.value) }
+      const status = detection(r, plan, state.value!.Synced, currentBucket.value)
+      const usage = status.phase === 'late' || status.phase === 'pending' ? undefined : r.Recommendation
+      return { ...r, pass: plan?.Pass, status, usage }
     })
     .sort((a, b) => Number(b.Known) - Number(a.Known) || b.Score - a.Score || a.Account - b.Account),
 )
 const trendKey = (r: Point) => JSON.stringify([r.Group, r.Account, r.Model, r.Protocol])
+const choices = computed(() => [...rows.value].sort((a, b) =>
+  a.Group - b.Group || a.Model.localeCompare(b.Model) || a.Protocol.localeCompare(b.Protocol) ||
+  (a.usage?.Priority || Infinity) - (b.usage?.Priority || Infinity),
+))
 const trendRow = computed(() => rows.value.find((r) => trendKey(r) === selectedTrendKey.value))
 watch(rows, (list) => {
   if (!trendRow.value) selectedTrendKey.value = list.length ? trendKey(list[0]) : ''
@@ -252,7 +263,7 @@ const summary = computed(() => {
       scored.length ? (scored.reduce((a, r) => a + r.Score, 0) / scored.length).toFixed(1) : '—',
       '有综合分 ' + accountCount(scored) + ' 个',
     ],
-    ['建议排除', 'exclamationTriangle', list.filter((r) => r.Excluded).length],
+    ['建议暂停', 'exclamationTriangle', list.filter((r) => r.usage?.Action === 'pause').length, '按账号、分组、模型和接口统计'],
     [
       '正在检测',
       'radar',
@@ -265,6 +276,10 @@ async function change(save: boolean) {
   saving.value = true
   try {
     const c = editable(draft.value)
+    if (c.Plans.some((p) => !p.PassiveOnly && !probeEstimate(p))) {
+      app.showError('对话轮次应为正整数')
+      return
+    }
     const trial = await quality.post<Row[]>('preview', c)
     preview.value = trial
     if (!save) return
@@ -330,7 +345,7 @@ function clearFilters() {
             <span class="badge badge-gray shrink-0">本地预览</span>
             <span>分组和账号来自生产，策略只在本地生效。手动检测会请求上游，确认导入会写入生产。</span>
           </template>
-          <span v-else>按分组、模型和接口比较账号质量，保留已有会话的缓存。</span>
+          <span v-else>按分组、模型和接口评估现有账号。使用建议不会自动更改调度。</span>
         </div>
         <div class="q-line">
           <small v-if="state?.Synced">最近同步 {{ date(state.Synced) }}</small>
@@ -355,8 +370,12 @@ function clearFilters() {
           </button>
         </nav>
         <div v-if="dirty" class="q-note warn">配置尚未保存。新账号检测使用已保存的方案。</div>
+        <div v-if="tab === 7" class="tabs w-fit">
+          <button class="tab" :class="{ 'tab-active': !showDailyAdvice }" @click="viewAdvice('')">实时建议</button>
+          <button class="tab" :class="{ 'tab-active': showDailyAdvice }" @click="showDailyAdvice = true">历史日报建议</button>
+        </div>
         <div
-          v-if="tab === 0 || tab === 5"
+          v-if="tab === 0 || tab === 5 || (tab === 7 && !showDailyAdvice)"
           class="grid grid-cols-2 gap-3 sm:grid-cols-[repeat(3,minmax(0,1fr))_minmax(0,1.2fr)_auto]"
         >
           <select class="input pr-9" v-model="filters.gid" aria-label="筛选分组">
@@ -460,6 +479,7 @@ function clearFilters() {
                 <thead>
                   <tr>
                     <th>账号 / 模型</th>
+                    <th>使用建议 / 同组顺位</th>
                     <th>检测状态</th>
                     <th>综合分</th>
                     <th>主动 / 真实</th>
@@ -475,6 +495,7 @@ function clearFilters() {
                       <b>{{ r.Name }} #{{ r.Account }}</b>
                       <small>{{ name(r.Group) }} · {{ r.Model }} · {{ r.Protocol }}</small>
                     </td>
+                    <td><UsageLabel :usage="r.usage" :status="r.status" /></td>
                     <td>
                       <b :class="{ good: r.status.phase === 'collecting', bad: r.status.phase === 'late' }">
                         {{ r.status.label }}
@@ -567,8 +588,46 @@ function clearFilters() {
               加载更早日报
             </button></Daily
           >
+          <section v-if="tab === 7 && !showDailyAdvice" class="card q-stack p-4 sm:p-6">
+            <h2>账号使用顺序</h2>
+            <p>同组、同模型、同接口内按综合分排序，同分并列。达标但近期异常的账号排在正常账号之后。样本不足或建议暂停的账号不排顺位。搜索不改变顺位。</p>
+            <div v-if="choices.length" class="table-container">
+              <table class="table whitespace-nowrap">
+                <thead>
+                  <tr>
+                    <th>分组 / 模型</th>
+                    <th>账号</th>
+                    <th>使用建议 / 同组顺位</th>
+                    <th>综合分</th>
+                    <th>本组首字 / 续轮缓存</th>
+                    <th>本组成功率与归因</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="r in choices" :key="trendKey(r)">
+                    <td>{{ name(r.Group) }}<small>{{ r.Model }} · {{ r.Protocol }}</small></td>
+                    <td>{{ r.Name }} #{{ r.Account }}</td>
+                    <td><UsageLabel :usage="r.usage" :status="r.status" /></td>
+                    <td><ScoreLabel :row="r" /></td>
+                    <td>
+                      {{ r.Real.First ? (r.Real.First / 1000).toFixed(2) + 's' : '—' }} /
+                      {{ r.Real.Input ? ((100 * r.Real.Read) / r.Real.Input).toFixed(1) + '%' : '—' }}
+                    </td>
+                    <td><Attribution :live="r.Real" /></td>
+                    <td>
+                      <button class="btn btn-secondary btn-sm" @click="selectedTrendKey = trendKey(r); tab = 0">
+                        查看趋势
+                      </button>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p v-else class="q-empty">暂无匹配的现有账号，请检查筛选条件和检测计划。</p>
+          </section>
           <AdviceList
-            v-if="tab === 7"
+            v-if="tab === 7 && showDailyAdvice"
             :state="fullState"
             :name="name"
             :day="adviceDay"

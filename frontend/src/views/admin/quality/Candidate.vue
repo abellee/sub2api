@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef } from 'vue'
 import { avg, fmt } from './analysis'
+import { probeEstimate } from './detection'
 import { quality, metrics, copy, type State, type Result } from '@/api/admin/quality'
 import accountsAPI from '@/api/admin/accounts'
 import { getDetectionModels } from '@/api/admin/iqDetection'
@@ -61,6 +62,11 @@ async function start() {
     return
   }
   const p = copy(plan.value)
+  const estimate = probeEstimate(p, list.length)
+  if (!estimate) {
+    app.showError('对话轮次应为正整数')
+    return
+  }
   p.Accounts = []
   p.High = Math.max(p.High, p.Pass)
   p.Enabled = false
@@ -69,11 +75,11 @@ async function start() {
     base = name.value
   if (
     !window.confirm(
-      '将直接调用 ' +
-        endpoint +
-        '，最多 ' +
-        list.length * (p.Rounds + Number(p.Candy !== 'off')) +
-        ' 次，可能产生费用。继续？',
+      '将直接调用 ' + endpoint + '，合计最多 ' + estimate.calls + ' 次。' +
+        '每个账号轮间共等待 ' + estimate.wait + ' 秒，另计上游响应时间。' +
+        (estimate.cost == null ? '采购价未填全，可能产生费用。' :
+          '按普通输入和最大输出估算共 $' + estimate.cost.toFixed(4) + '，以实际用量为准。') +
+        '继续？',
     )
   )
     return
@@ -142,7 +148,7 @@ function clear() {
         <button class="btn btn-secondary" :disabled="pending" @click="clear">清空本页密钥</button>
       </div>
       <p>
-        每行一个密钥，最多三个。密钥只用于本次检测和手动导入，离开页面后无法从记录恢复。请勿填写生产用户的调用密钥。
+        每行一个密钥，最多三个。独立检测的结果不参与现有账号排名和使用建议。密钥只用于本次检测和手动导入，离开页面后无法从记录恢复。请勿填写生产用户的调用密钥。
       </p>
       <div class="q-grid">
         <label>

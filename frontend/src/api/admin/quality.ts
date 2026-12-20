@@ -145,7 +145,14 @@ export interface Evidence {
   Metrics: Partial<Record<string, number>>
   Parts?: Record<string, number>
 }
+export interface Recommendation {
+  Action: 'use' | 'backup' | 'pause' | 'observe'
+  Label: string
+  Basis: string
+  Priority: number
+}
 export interface Row extends Point, Grade {
+  Recommendation?: Recommendation
   Evidence?: Evidence
   Load?: { Current: number; Capacity: number; Waiting: number } | null
   Shares?: number[]
@@ -171,6 +178,7 @@ export interface Row extends Point, Grade {
   Notice: string
 }
 export interface Advice extends Point {
+  Recommendation?: Recommendation
   ID: string
   Day: string
   Text: string

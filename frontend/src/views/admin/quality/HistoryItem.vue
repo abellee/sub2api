@@ -24,7 +24,7 @@ const owner: Record<string, string> = {
       输入 {{ item.Input }} · 缓存 {{ item.Read }} · 输出 {{ item.Output }} ·
       {{ item.Unpriced ? '费用不完整' : '估算 $' + item.Cost.toFixed(5) }}
     </p>
-    <p v-if="item.Similar?.length">与账号 {{ item.Similar.join('、') }} 指纹相似，请核对上游。</p>
+    <p v-if="item.Similar?.length">与账号 {{ item.Similar.join('、') }} 指纹相似。</p>
     <div class="q-line">
       <span class="badge badge-primary" v-for="(v, k) in item.Data" :key="k">
         {{ metrics[k] }} · {{ v.toFixed(2) }} · {{ item.Parts?.[k]?.toFixed(1) ?? '未计' }} 分

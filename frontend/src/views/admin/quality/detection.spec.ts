@@ -2,7 +2,8 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { quality, type Plan, type Row, type Sample, type State } from '@/api/admin/quality'
 import QualityView from '../QualityView.vue'
-import { detection } from './detection'
+import { detection, probeEstimate } from './detection'
+import PlanFields from './PlanFields.vue'
 
 vi.mock('@/api/client', () => ({ apiClient: {} }))
 vi.mock('@/api/admin/groups', () => ({ default: { getAll: async () => [] } }))
@@ -25,6 +26,51 @@ afterEach(() => {
 })
 
 describe('账号检测进度', () => {
+  it('即时检测和计划允许单轮、10 轮和长对话，分开计算糖果和末轮等待', () => {
+    const p = { ...plan, PassiveOnly: false, Rounds: 10, Tokens: 2048, Delay: 10, Hold: 120,
+      Candy: 'score', Prices: [8, 0.4, 40] }
+    const w = mount(PlanFields, { props: { modelValue: p, schemes: [] } })
+    const input = w.findAll('label').find((l) => l.text().includes('对话轮次'))!.get('input')
+    expect(input.attributes('max')).toBeUndefined()
+    expect(input.attributes('min')).toBe('1')
+    expect(probeEstimate(p)).toMatchObject({ calls: 11, wait: 200 })
+    expect(probeEstimate(p, 3)?.cost).toBeCloseTo(3 * ((23040 + 99000 + 32896) * 8 + 28672 * 40) / 1e6)
+    expect(probeEstimate({ ...p, Rounds: 1, Candy: 'off' })).toMatchObject({ calls: 1, wait: 0 })
+    expect(probeEstimate({ ...p, Rounds: 2 })?.wait).toBe(10)
+    expect(probeEstimate({ ...p, Rounds: 300 })?.calls).toBe(301)
+    for (const Rounds of [0, -3, 1.5]) expect(probeEstimate({ ...p, Rounds })).toBeUndefined()
+  })
+
+  it('实时建议只列现有账号，按使用顺序展示，筛选后保留顺位，同步延迟时隐藏建议', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    vi.setSystemTime((start + 60) * 1000)
+    const first = { ...row, Provisional: false, Recommendation: { Action: 'use', Label: '优先使用', Priority: 1, Basis: '已达标' } }
+    const state = {
+      Config: { Plans: [plan], Schemes: [], Digest: { Days: 7 } },
+      Synced: start + 60, Results: [], Reports: [], Actions: [], Running: {},
+      Rows: [first, { ...first, Account: 102, Score: 98, Recommendation: { Action: 'backup', Label: '仅作备用', Priority: 2, Basis: '限流' } },
+        { ...first, Account: 103, Inactive: true }, { ...first, Account: 0 }],
+    } as State
+    vi.spyOn(quality, 'read').mockResolvedValue(state)
+    vi.spyOn(quality, 'series').mockResolvedValue([])
+    const view = mount(QualityView, { global: { stubs: { Icon: true } } })
+    try {
+      await flushPromises()
+      expect(view.get('tbody').text()).toContain('优先使用')
+      await view.findAll('nav button').find((b) => b.text() === '使用建议')!.trigger('click')
+      expect(view.findAll('tbody tr')).toHaveLength(2)
+      expect(view.get('tbody tr').text()).toContain('#101')
+      await view.get('[aria-label="搜索账号"]').setValue('#102')
+      expect(view.get('tbody').text()).toContain('仅作备用')
+      expect(view.get('tbody').text()).toContain('第 2 位')
+      await vi.advanceTimersByTimeAsync(90000)
+      expect(view.get('tbody').text()).toContain('同步延迟，暂不推荐')
+      expect(view.get('tbody').text()).not.toContain('仅作备用')
+    } finally {
+      view.unmount()
+    }
+  })
+
   it('按每个计划的时长区分采集、汇总、间隔和连续轮次', () => {
     const at = start + 300
     expect(detection(row, plan, at, at).phase).toBe('closing')

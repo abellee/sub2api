@@ -110,7 +110,7 @@ describe('质量日报和建议', () => {
     })
     await w
       .findAll('button')
-      .find((b) => b.text().startsWith('效果追踪'))!
+      .find((b) => b.text().startsWith('采纳后表现'))!
       .trigger('click')
     expect(w.text()).toContain('2026-12-13')
     expect(w.text()).toContain('90.0%')
