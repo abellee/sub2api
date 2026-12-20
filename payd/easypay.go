@@ -41,6 +41,7 @@ func (s *service) routes() http.Handler {
 	mux.HandleFunc("POST /mapi.php", s.createAPI)
 	mux.HandleFunc("POST /api.php", s.queryAPI)
 	mux.HandleFunc("POST /notify/{channel}", s.notify)
+	mux.HandleFunc("GET /return/alipay/{id}", s.returnAlipay)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, 128<<10)
 		w.Header().Set("Cache-Control", "no-store")
@@ -89,6 +90,22 @@ func (s *service) createAPI(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "invalid order")
 		return
 	}
+	if a, ok := s.channels[o.channel].(*aliChannel); ok && a.mode == "page" {
+		// Use only the result page from the authenticated merchant request.
+		dest, parseErr := url.Parse(v.Get("return_url"))
+		if parseErr != nil || dest.Scheme != "https" || dest.Hostname() == "" || dest.User != nil || dest.Path != "/payment/result" || dest.Fragment != "" {
+			fail(w, 400, "invalid payment result URL")
+			return
+		}
+		q := dest.Query()
+		if q.Has("out_trade_no") && q.Get("out_trade_no") != o.number {
+			fail(w, 400, "wrong return order")
+			return
+		}
+		q.Set("out_trade_no", o.number)
+		dest.RawQuery = q.Encode()
+		o.returnURL = dest.String()
+	}
 	o, err = s.create(r.Context(), o)
 	if err == errConflict {
 		fail(w, 409, "order changed, paid or expired")
@@ -98,7 +115,27 @@ func (s *service) createAPI(w http.ResponseWriter, r *http.Request) {
 		fail(w, 503, "payment not ready, query this order")
 		return
 	}
-	respond(w, 200, map[string]any{"code": 1, "trade_no": o.trade, "qrcode": o.qr})
+	data := map[string]any{"code": 1, "trade_no": o.trade}
+	if o.payURL != "" {
+		data["payurl"] = o.payURL
+	} else {
+		data["qrcode"] = o.qr
+	}
+	respond(w, 200, data)
+}
+
+// Alipay appends its own out_trade_no. Keep it separate from the gateway's
+// order number and never treat a browser navigation as proof of payment.
+func (s *service) returnAlipay(w http.ResponseWriter, r *http.Request) {
+	var dest string
+	err := s.db.QueryRowContext(r.Context(), `SELECT return_url FROM payment_pages JOIN orders USING(trade)
+ WHERE return_id=? AND expires+3600>=unixepoch()`, r.PathValue("id")).Scan(&dest)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	http.Redirect(w, r, dest, http.StatusSeeOther)
 }
 
 func (s *service) queryAPI(w http.ResponseWriter, r *http.Request) {

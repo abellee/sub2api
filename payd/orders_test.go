@@ -21,9 +21,9 @@ type fakeChannel struct {
 	createErr error
 }
 
-func (f *fakeChannel) create(_ context.Context, o order, _ string) (string, error) {
+func (f *fakeChannel) create(_ context.Context, o order, _ string) (checkout, error) {
 	f.calls.Add(1)
-	return "qr:" + o.trade, f.createErr
+	return checkout{qr: "qr:" + o.trade}, f.createErr
 }
 func (f *fakeChannel) query(context.Context, string) (*receipt, error) { return f.result, nil }
 func (f *fakeChannel) verify(*http.Request) (*receipt, error)          { return f.result, nil }

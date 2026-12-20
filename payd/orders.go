@@ -23,9 +23,14 @@ type service struct {
 }
 
 type order struct {
-	number, trade, channel, name, qr string
-	fen, expires                     int64
-	paid                             bool
+	number, trade, channel, name, returnURL string
+	checkout
+	fen, expires int64
+	paid         bool
+}
+
+type checkout struct {
+	qr, payURL, returnID string
 }
 
 type receipt struct {
@@ -35,7 +40,7 @@ type receipt struct {
 
 // A nil receipt with no error means the provider has not reported a payment.
 type provider interface {
-	create(context.Context, order, string) (string, error)
+	create(context.Context, order, string) (checkout, error)
 	query(context.Context, string) (*receipt, error)
 	verify(*http.Request) (*receipt, error)
 }
@@ -78,6 +83,9 @@ func openDB(path, pid string) (*sql.DB, error) {
    txn TEXT, paid_at INTEGER, next_notify INTEGER, attempts INTEGER NOT NULL DEFAULT 0, delivered INTEGER,
    UNIQUE(channel,txn)
  );
+ CREATE TABLE IF NOT EXISTS payment_pages (
+   trade TEXT PRIMARY KEY, pay_url TEXT NOT NULL, return_id TEXT UNIQUE NOT NULL, return_url TEXT NOT NULL
+ );
  CREATE INDEX IF NOT EXISTS check_due ON orders(next_check) WHERE next_check IS NOT NULL;
  CREATE INDEX IF NOT EXISTS notify_due ON orders(next_notify) WHERE next_notify IS NOT NULL;`)
 	if err == nil {
@@ -99,7 +107,9 @@ func openDB(path, pid string) (*sql.DB, error) {
 
 func (s *service) lookup(ctx context.Context, number string) (order, error) {
 	var o order
-	err := s.db.QueryRowContext(ctx, `SELECT number,trade,channel,name,fen,qr,expires,paid_at IS NOT NULL FROM orders WHERE number=?`, number).Scan(&o.number, &o.trade, &o.channel, &o.name, &o.fen, &o.qr, &o.expires, &o.paid)
+	err := s.db.QueryRowContext(ctx, `SELECT number,trade,channel,name,fen,qr,expires,paid_at IS NOT NULL,
+ COALESCE(pay_url,''),COALESCE(return_url,'')
+ FROM orders LEFT JOIN payment_pages USING(trade) WHERE number=?`, number).Scan(&o.number, &o.trade, &o.channel, &o.name, &o.fen, &o.qr, &o.expires, &o.paid, &o.payURL, &o.returnURL)
 	return o, err
 }
 
@@ -121,16 +131,24 @@ func (s *service) create(ctx context.Context, o order) (order, error) {
 		if prev.channel != o.channel || prev.fen != o.fen || prev.name != o.name || prev.paid || prev.expires <= now.Unix() {
 			return o, errConflict
 		}
-		if prev.qr == "" {
+		if prev.payURL != "" && prev.returnURL != o.returnURL {
+			return o, errConflict
+		}
+		if prev.qr == "" && prev.payURL == "" {
 			return o, errUnavailable
 		}
 		return prev, nil
 	}
-	o.qr, err = s.channels[o.channel].create(ctx, o, s.publicURL+"/notify/"+o.channel)
-	if err != nil || o.qr == "" {
+	o.checkout, err = s.channels[o.channel].create(ctx, o, s.publicURL)
+	if err != nil || (o.qr == "" && o.payURL == "") {
 		return o, errUnavailable
 	}
-	_, err = s.db.ExecContext(context.WithoutCancel(ctx), "UPDATE orders SET qr=? WHERE trade=?", o.qr, o.trade)
+	ctx = context.WithoutCancel(ctx)
+	if o.payURL != "" {
+		_, err = s.db.ExecContext(ctx, `INSERT INTO payment_pages(trade,pay_url,return_id,return_url) VALUES(?,?,?,?)`, o.trade, o.payURL, o.returnID, o.returnURL)
+	} else {
+		_, err = s.db.ExecContext(ctx, "UPDATE orders SET qr=? WHERE trade=?", o.qr, o.trade)
+	}
 	return o, err
 }
 

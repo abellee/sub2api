@@ -50,16 +50,16 @@ func newWechat(app string, httpClient *http.Client) (provider, error) {
 	return &wxChannel{app, merchant, native.NativeApiService{Client: client}, handler}, nil
 }
 
-func (a *wxChannel) create(ctx context.Context, o order, callback string) (string, error) {
+func (a *wxChannel) create(ctx context.Context, o order, publicURL string) (checkout, error) {
 	expiry := time.Unix(o.expires, 0).In(china)
 	rsp, _, err := a.api.Prepay(ctx, native.PrepayRequest{
 		Appid: &a.app, Mchid: &a.merchant, Description: &o.name, OutTradeNo: &o.trade,
-		TimeExpire: &expiry, NotifyUrl: &callback, Amount: &native.Amount{Currency: core.String("CNY"), Total: &o.fen},
+		TimeExpire: &expiry, NotifyUrl: core.String(publicURL + "/notify/wxpay"), Amount: &native.Amount{Currency: core.String("CNY"), Total: &o.fen},
 	})
 	if err != nil || rsp == nil || rsp.CodeUrl == nil {
-		return "", errUnavailable
+		return checkout{}, errUnavailable
 	}
-	return *rsp.CodeUrl, nil
+	return checkout{qr: *rsp.CodeUrl}, nil
 }
 
 func (a *wxChannel) query(ctx context.Context, trade string) (*receipt, error) {

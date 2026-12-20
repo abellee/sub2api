@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"net/http"
 	"time"
@@ -12,11 +13,15 @@ import (
 var china = time.FixedZone("CST", 8*3600)
 
 type aliChannel struct {
-	app, seller string
-	client      *alipay.Client
+	app, seller, mode string
+	client            *alipay.Client
 }
 
 func newAlipay(app string, httpClient *http.Client) (provider, error) {
+	mode := env("ALIPAY_MODE", "page")
+	if mode != "page" && mode != "precreate" {
+		return nil, errors.New("PAYD_ALIPAY_MODE must be page or precreate")
+	}
 	seller := env("ALIPAY_SELLER_ID", "")
 	if seller == "" {
 		return nil, errors.New("PAYD_ALIPAY_SELLER_ID is required")
@@ -36,23 +41,30 @@ func newAlipay(app string, httpClient *http.Client) (provider, error) {
 	if client.LoadAliPayPublicKey(public) != nil {
 		return nil, errors.New("invalid Alipay public key")
 	}
-	return &aliChannel{app, seller, client}, nil
+	return &aliChannel{app, seller, mode, client}, nil
 }
 
-func (a *aliChannel) create(ctx context.Context, o order, callback string) (string, error) {
-	var req alipay.TradePreCreate
-	req.OutTradeNo = o.trade
-	req.Subject = o.name
-	req.SellerId = a.seller
-	req.TotalAmount = money(o.fen)
-	req.ProductCode = "FACE_TO_FACE_PAYMENT"
-	req.NotifyURL = callback
-	req.TimeExpire = time.Unix(o.expires, 0).In(china).Format(time.DateTime)
-	rsp, err := a.client.TradePreCreate(ctx, req)
-	if err != nil || rsp == nil || rsp.IsFailure() || rsp.OutTradeNo != o.trade {
-		return "", errUnavailable
+func (a *aliChannel) create(ctx context.Context, o order, publicURL string) (checkout, error) {
+	trade := alipay.Trade{
+		OutTradeNo: o.trade, Subject: o.name, SellerId: a.seller, TotalAmount: money(o.fen),
+		NotifyURL: publicURL + "/notify/alipay", TimeExpire: time.Unix(o.expires, 0).In(china).Format(time.DateTime),
 	}
-	return rsp.QRCode, nil
+	if a.mode == "page" {
+		trade.ProductCode = "FAST_INSTANT_TRADE_PAY"
+		returnID := rand.Text()
+		trade.ReturnURL = publicURL + "/return/alipay/" + returnID
+		page, err := a.client.TradePagePay(alipay.TradePagePay{Trade: trade})
+		if err != nil {
+			return checkout{}, errUnavailable
+		}
+		return checkout{payURL: page.String(), returnID: returnID}, nil
+	}
+	trade.ProductCode = "FACE_TO_FACE_PAYMENT"
+	rsp, err := a.client.TradePreCreate(ctx, alipay.TradePreCreate{Trade: trade})
+	if err != nil || rsp == nil || rsp.IsFailure() || rsp.OutTradeNo != o.trade {
+		return checkout{}, errUnavailable
+	}
+	return checkout{qr: rsp.QRCode}, nil
 }
 
 func (a *aliChannel) query(ctx context.Context, trade string) (*receipt, error) {

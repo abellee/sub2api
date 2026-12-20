@@ -54,7 +54,8 @@ func testKeys(t *testing.T, channel string) *rsa.PrivateKey {
 	}
 	return k
 }
-func TestAlipay(t *testing.T) {
+func TestAlipayPrecreate(t *testing.T) {
+	t.Setenv("PAYD_ALIPAY_MODE", "precreate")
 	s, _ := testService(t)
 	k := testKeys(t, "ALIPAY")
 	t.Setenv("PAYD_ALIPAY_SELLER_ID", "seller")
@@ -177,5 +178,86 @@ func TestWechat(t *testing.T) {
 	check(t, err)
 	if !got.paid {
 		t.Fatal(got)
+	}
+}
+
+func pageChannel(t *testing.T) provider {
+	t.Helper()
+	testKeys(t, "ALIPAY")
+	t.Setenv("PAYD_ALIPAY_MODE", "")
+	t.Setenv("PAYD_ALIPAY_SELLER_ID", "seller")
+	p, err := newAlipay("app", &http.Client{Transport: transport(func(*http.Request) (*http.Response, error) {
+		t.Fatal("page creation must only sign the URL locally")
+		return nil, errInvalid
+	})})
+	check(t, err)
+	return p
+}
+
+func TestAlipayPage(t *testing.T) {
+	s, _ := testService(t)
+	s.channels["alipay"] = pageChannel(t)
+	v := url.Values{"pid": {s.pid}, "sign_type": {"MD5"}, "type": {"alipay"}, "name": {"充值"}, "money": {"1.21"}, "notify_url": {s.notifyURL}, "out_trade_no": {"sub2_test"}}
+	send := func(dest string, want int) string {
+		t.Helper()
+		v.Set("return_url", dest)
+		v.Set("sign", sign(v, s.key))
+		w := call(s, post("/mapi.php", v))
+		if w.Code != want {
+			t.Fatal(w.Code, w.Body)
+		}
+		if want != 200 {
+			return ""
+		}
+		var data map[string]any
+		check(t, json.Unmarshal(w.Body.Bytes(), &data))
+		if _, ok := data["qrcode"]; ok {
+			t.Fatal("page checkout returned a QR code")
+		}
+		return data["payurl"].(string)
+	}
+	dest := "https://console.example.com/payment/result?order_id=42&out_trade_no=sub2_test&resume_token=opaque&status=success"
+	send("http://console.example.com/payment/result", 400)
+	send("https://console.example.com/payment/result?out_trade_no=other", 400)
+	send("https://console.example.com/elsewhere", 400)
+	page := send(dest, 200)
+	if send(dest, 200) != page {
+		t.Fatal("checkout link changed on retry")
+	}
+	send(dest+"&unexpected=1", 409)
+	u, err := url.Parse(page)
+	check(t, err)
+	q := u.Query()
+	if u.Scheme != "https" || u.Host != "openapi.alipay.com" || q.Get("method") != "alipay.trade.page.pay" || q.Get("sign") == "" || q.Get("sign_type") != "RSA2" || q.Get("notify_url") != s.publicURL+"/notify/alipay" || strings.Contains(page, "opaque") {
+		t.Fatal("invalid page request")
+	}
+	o, err := s.lookup(t.Context(), "sub2_test")
+	check(t, err)
+	var biz map[string]any
+	check(t, json.Unmarshal([]byte(q.Get("biz_content")), &biz))
+	if biz["product_code"] != "FAST_INSTANT_TRADE_PAY" || biz["out_trade_no"] != o.trade || biz["total_amount"] != "1.21" || biz["seller_id"] != "seller" || biz["time_expire"] != time.Unix(o.expires, 0).In(china).Format(time.DateTime) {
+		t.Fatal(biz)
+	}
+	back := q.Get("return_url")
+	if !strings.HasPrefix(back, s.publicURL+"/return/alipay/") {
+		t.Fatal(back)
+	}
+	check(t, s.db.Close())
+	s.db, err = openDB(s.database, s.pid)
+	check(t, err)
+	visit := func(path string) *httptest.ResponseRecorder { return call(s, httptest.NewRequest("GET", path, nil)) }
+	w := visit(back + "?out_trade_no=" + o.trade + "&trade_status=TRADE_SUCCESS&return_url=https://other.example.com")
+	if w.Code != 303 || w.Header().Get("Location") != dest {
+		t.Fatal(w.Code, w.Header())
+	}
+	after, err := s.lookup(t.Context(), o.number)
+	check(t, err)
+	if after.paid {
+		t.Fatal("browser return credited order")
+	}
+	_, err = s.db.Exec("UPDATE orders SET expires=0")
+	check(t, err)
+	if visit(back).Code != 404 || visit(back+"unknown").Code != 404 {
+		t.Fatal("invalid return link accepted")
 	}
 }
