@@ -138,7 +138,7 @@ func TestCreativeResume(t *testing.T) {
 		m.ExpectExec("UPDATE creative_mcp_jobs SET task_id").WithArgs(p.GrantID, a.Operation, "mtask_2", status, "").WillReturnResult(sqlmock.NewResult(1, 1))
 	}
 	persist("processing")
-	m.ExpectQuery("SELECT id,user_id,task_id").WithArgs(2, "mtask_2").WillReturnRows(sqlmock.NewRows([]string{"id", "user", "task", "file", "model", "url", "type", "size", "hash", "created", "deleted", "reason"}).AddRow("mf2", 2, "mtask_2", "f2", "paint", "https://example.test/file", "image/png", 100, "sha", time.Now(), nil, ""))
+	m.ExpectQuery("SELECT id,user_id,task_id").WithArgs(2, "mtask_2").WillReturnRows(sqlmock.NewRows([]string{"id", "user", "task", "file", "model", "url", "type", "size", "hash", "created", "deleted", "reason", "upstream_url"}).AddRow("mf2", 2, "mtask_2", "f2", "paint", "https://example.test/file", "image/png", 100, "sha", time.Now(), nil, "", "https://example.test/source"))
 	m.ExpectQuery("SELECT actual_cost").WithArgs(2, 4, "media_task_settle:mtask_2").WillReturnRows(sqlmock.NewRows([]string{"cost"}).AddRow(0.23))
 	persist("completed")
 	result, err := x.task(context.Background(), p, a)
@@ -148,6 +148,7 @@ func TestCreativeResume(t *testing.T) {
 	require.Equal(t, 0.23, *job.Actual)
 	require.Equal(t, "mf2", job.Outputs[0]["asset_id"])
 	require.Equal(t, "https://example.test/file", job.Outputs[0]["download_url"])
+	require.NotContains(t, job.Outputs[0], "upstream_url")
 	require.NotContains(t, job.Outputs[0], "b64_json")
 	require.NoError(t, m.ExpectationsWereMet())
 }
