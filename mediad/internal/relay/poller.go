@@ -423,7 +423,7 @@ func (t *Tracker) complete(task *Task, status string, usage *Usage, result map[s
 // 任何 2xx 均视为 sub2api 已确认(含 already_settled)。
 func (t *Tracker) deliver(task *Task) {
 	// Older completed jobs can be repaired without submitting generation again.
-	if task.Status == StatusSucceeded && task.Usage == nil {
+	if task.Status == StatusSucceeded && task.Usage == nil && !(task.ManualSettlement != nil && task.Schema != nil && usageUnit(task.Schema) == UnitSecond) {
 		if schema, ok := t.taskSchema(task); ok {
 			quantity, unit, err := extractTaskUsage(schema, task, t.store.responseMetadata(task))
 			if schema.Response.Usage.Quantity == "$result_files" && len(task.Files) > 0 {
@@ -437,6 +437,18 @@ func (t *Tracker) deliver(task *Task) {
 					return
 				}
 			}
+		}
+	}
+	video := task.hasRemoteVideo()
+	missingUsage := task.Usage == nil || task.Usage.Quantity <= 0
+	if video && (missingUsage || task.ManualSettlement != nil || task.RecoveryAt != nil || task.CallbackAttempts > 0 || task.CallbackState == CallbackDisabled || len(task.VideoArchives) > 0 || !t.CallbackSnapshot().Enabled) {
+		if !t.archiveVideos(task) {
+			return
+		}
+		if missingUsage {
+			task.CallbackState = CallbackExhausted
+			t.saveResult(task)
+			return
 		}
 	}
 	if task.Status == StatusSucceeded && len(task.Files) > 0 {
@@ -536,6 +548,17 @@ func (t *Tracker) deliver(task *Task) {
 		task.CallbackAttempts = attempt
 		task.LastCallbackError = lastErr
 		_ = t.store.Update(task)
+		// The first negative acknowledgement is the earliest indication of a
+		// billing failure. Preserve the video before waiting for the next retry.
+		if video && len(task.VideoArchives) == 0 {
+			if !t.archiveVideos(task) || t.prepareDownloadLinks(task) != nil {
+				return
+			}
+			payload, err = BuildCallbackPayload(task)
+			if err != nil {
+				return
+			}
+		}
 
 		if attempt == maxAttempts {
 			break
@@ -596,7 +619,11 @@ func (t *Tracker) deliverRaw(ctx context.Context, event string, payload []byte) 
 		return 0, nil, err
 	}
 	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	limit := int64(64 << 10)
+	if event == "video.archive" {
+		limit = 2 << 20
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, limit))
 	if err != nil {
 		return resp.StatusCode, nil, err
 	}
@@ -648,6 +675,15 @@ func BuildCallbackPayload(task *Task) ([]byte, error) {
 		}
 		message := firstNonEmpty(task.PrivateCause, task.ErrorMessage)
 		payload["error_message"] = message[:min(len(message), 4096)]
+	}
+	if task.Status == StatusSucceeded && len(task.VideoArchives) > 0 {
+		sources := map[string]string{}
+		for _, f := range task.Files {
+			if a := task.VideoArchives[f.ID]; a.URL != "" {
+				sources[f.ID] = a.Source
+			}
+		}
+		payload["video_sources"] = sources
 	}
 	if task.CompletedAt != nil {
 		payload["completed_at"] = task.CompletedAt.UTC().Format(time.RFC3339Nano)

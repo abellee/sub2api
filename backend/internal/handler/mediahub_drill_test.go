@@ -48,6 +48,13 @@ func mediaLinkFixture(t *testing.T) (*mediahub.ResultLinkStore, *sql.DB) {
 	if _, err = db.Exec(strings.ReplaceAll(strings.ReplaceAll(string(raw), " IF NOT EXISTS", ""), "TIMESTAMPTZ", "TIMESTAMP")); err != nil {
 		t.Fatal(err)
 	}
+	raw, err = migrations.FS.ReadFile("303_media_video_archive.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(strings.ReplaceAll(string(raw), "ADD COLUMN IF NOT EXISTS", "ADD COLUMN")); err != nil {
+		t.Fatal(err)
+	}
 	return mediahub.NewResultLinkStore(db), db
 }
 

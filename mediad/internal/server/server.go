@@ -91,6 +91,7 @@ func (s *Server) Run(ctx context.Context) error {
 	s.tracker.StartGameplayEvents()
 	s.tracker.ExpireRecovery()
 	s.tracker.ResumeAll()
+	s.tracker.RetryVideoArchives()
 	s.tracker.StartFileDeletionNotifications()
 	defer s.tracker.Stop()
 	errCh := make(chan error, 1)
@@ -114,6 +115,7 @@ func (s *Server) runMaintenance(ctx context.Context, errCh <-chan error) error {
 			changed = s.settings.Changed()
 			gc.Reset(time.Duration(s.settings.Active().GCMinutes) * time.Minute)
 		case <-expiry.C:
+			s.tracker.RetryVideoArchives()
 			relay.ExpireCreativeAssets(s.dataDir)
 			s.tracker.ExpireRecovery()
 			if n, err := s.store.GCFiles(s.settings.FileRetentionMinutes(), s.settings.Active().ResultDir); err != nil {

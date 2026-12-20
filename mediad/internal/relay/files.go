@@ -79,6 +79,11 @@ func (t *Tracker) prepareDownloadLinks(task *Task) error {
 		task.DownloadToken = hex.EncodeToString(token[:])
 	}
 	for i := range task.Files {
+		if a := task.VideoArchives[task.Files[i].ID]; a.URL != "" {
+			task.Files[i].Direct = true
+			task.Files[i].DownloadURL = a.URL
+			continue
+		}
 		task.Files[i].Direct = false
 		task.Files[i].DownloadURL = strings.TrimRight(t.downloadBaseURL(), "/") + "/downloads/" + task.ID + "/" + downloadFilename(task.Files[i]) + "?token=" + downloadToken(task, task.Files[i].ID)
 		if task.Files[i].Remote && t.runtimeSettings != nil {
@@ -158,6 +163,22 @@ type ResultStager struct {
 func (s *ResultStager) Stage(ctx context.Context, task *Task) ([]ResultFile, error) {
 	refs := []string{}
 	collectResultRefs(task.Result, "", &refs)
+	if len(refs) == 0 && s.store != nil && task.needsVideoCopy() {
+		// A provider may return the finished video under a different output key.
+		// Never scan the request or the entire response for reference footage.
+		var response map[string]any
+		if json.Unmarshal(s.store.responseMetadata(task), &response) == nil {
+			for _, key := range []string{"video.url", "video_url", "output.video_url", "data.video_url"} {
+				value, _ := ResolvePath(response, key)
+				if link, ok := value.(string); ok {
+					collectResultRefs(link, key, &refs)
+					if len(refs) > 0 {
+						break
+					}
+				}
+			}
+		}
+	}
 	if len(refs) == 0 {
 		if endpoint := videoContentURL(task); endpoint != "" {
 			refs = append(refs, endpoint)
@@ -346,7 +367,7 @@ func (h *RelayHandler) handleFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	task, ok := h.ownedTask(r)
-	if !ok || h.tracker.stager == nil || task.FilesAcknowledged {
+	if !ok || h.tracker.stager == nil || task.FilesAcknowledged || len(task.VideoArchives) > 0 && task.CallbackState != CallbackConfirmed {
 		http.NotFound(w, r)
 		return
 	}

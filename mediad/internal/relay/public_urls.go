@@ -18,6 +18,18 @@ func (h *RelayHandler) publicResult(task *Task, value any) any {
 		base = strings.TrimRight(h.tracker.downloadBaseURL(), "/")
 	}
 	for _, file := range task.Files {
+		if a, ok := task.VideoArchives[file.ID]; ok {
+			// Only the R2 copy can be published, regardless of the provider whitelist.
+			if task.CallbackState == CallbackConfirmed && a.URL != "" {
+				links[a.URL] = a.URL
+				links[a.Source] = a.URL
+				if upstream, err := url.Parse(a.Source); err == nil {
+					links[upstream.RequestURI()] = a.URL
+					links["//"+upstream.Host+upstream.RequestURI()] = a.URL
+				}
+			}
+			continue
+		}
 		public := formattedDownloadURL(file)
 		if public == "" {
 			continue

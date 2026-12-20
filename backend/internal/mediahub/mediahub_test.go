@@ -139,6 +139,35 @@ func TestSettleServerVerifiesAndDedups(t *testing.T) {
 	}
 }
 
+func TestSettleServerArchiveNeverCharges(t *testing.T) {
+	srv := NewSettleServer(func() string { return "test" }, sinkFunc(func(SettleRequest) error { t.Fatal("upload invoked billing"); return nil }), time.Hour)
+	var calls int
+	srv.VideoArchive = func(ctx context.Context, in VideoArchiveRequest) (any, error) {
+		calls++
+		if in.UserID != 2 || in.FileID != "f0000" || in.Size != 9 || in.Action != "begin" {
+			t.Fatal(in)
+		}
+		return map[string]string{"id": "ticket"}, nil
+	}
+	body := `{"event":"video.archive","action":"begin","task_id":"mtask_2","file_id":"f0000","size":9,"user_id":"2","content_type":"video/mp4"}`
+	for _, valid := range []bool{false, true} {
+		ts := fmt.Sprint(time.Now().Unix())
+		r := httptest.NewRequest("POST", "/settle", strings.NewReader(body))
+		r.Header.Set(HeaderTimestamp, ts)
+		if valid {
+			r.Header.Set(HeaderSignature, Sign("test", ts, "POST", "/settle", []byte(body)))
+		}
+		w := httptest.NewRecorder()
+		srv.ServeHTTP(w, r)
+		if valid && (w.Code != 200 || !strings.Contains(w.Body.String(), "ticket")) || !valid && w.Code != 401 {
+			t.Fatal(w.Code, w.Body.String())
+		}
+	}
+	if calls != 1 {
+		t.Fatal(calls)
+	}
+}
+
 func TestSettleServerManualSuccessAfterFailure(t *testing.T) {
 	var calls []SettleRequest
 	srv := NewSettleServer(func() string { return "test" }, sinkFunc(func(r SettleRequest) error { calls = append(calls, r); return nil }), time.Hour)

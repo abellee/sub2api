@@ -60,8 +60,19 @@ type ResultFile struct {
 	ContentType string `json:"content_type"`
 }
 
+// Archive requests use the callback signature and never run the billing sink.
+type VideoArchiveRequest struct {
+	Action      string `json:"action"`
+	UserID      int64  `json:"user_id,string"`
+	TaskID      string `json:"task_id"`
+	FileID      string `json:"file_id"`
+	Size        int64  `json:"size"`
+	ContentType string `json:"content_type"`
+}
+
 // SettleRequest 是结算请求:由同步 usage 头或异步回调触发。
 type SettleRequest struct {
+	VideoSources      map[string]string
 	Manual            bool
 	CreativeOperation string
 	ResponseStatus    int

@@ -3,6 +3,7 @@ package mediahub
 import (
 	"context"
 	"errors"
+	"strconv"
 	"time"
 )
 
@@ -36,10 +37,26 @@ func (s *ResultLinkStore) LibraryPage(ctx context.Context, userID int64, after, 
 	return out, next, nil
 }
 
-func (s *ResultLinkStore) MarkUserDeleted(ctx context.Context, userID int64, id string) error {
+func (s *ResultLinkStore) MarkUserDeleted(ctx context.Context, userID int64, record ResultLink) error {
 	if s == nil || s.db == nil {
 		return errors.New("media result database is not configured")
 	}
-	_, err := s.db.ExecContext(ctx, `UPDATE media_generation_files SET deleted_at=$3,delete_reason='user_deleted' WHERE user_id=$1 AND id=$2 AND deleted_at IS NULL`, userID, id, time.Now())
-	return err
+	const mark = `UPDATE media_generation_files SET deleted_at=$3,delete_reason='user_deleted' WHERE user_id=$1 AND id=$2 AND deleted_at IS NULL`
+	now := time.Now()
+	if record.UpstreamURL == "" {
+		_, err := s.db.ExecContext(ctx, mark, userID, record.ID, now)
+		return err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, mark, userID, record.ID, now); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE r2_uploads SET delete_at=$3 WHERE id=$1 AND owner_id=$2 AND finished_at IS NOT NULL AND delete_at IS NULL`, "media:"+record.TaskID+":"+record.FileID, "media:"+strconv.FormatInt(userID, 10), now); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

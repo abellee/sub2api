@@ -221,4 +221,41 @@ func TestR2PostgresDirectUpload(t *testing.T) {
 	require.NoError(t, err)
 	s.cleanUploads(ctx)
 	require.EqualValues(t, 103, deleted.Load())
+
+	// Media copies outlive the 24-hour accounting window, including private buckets.
+	task := "mtask_" + suffix
+	video, err := s.VideoArchive(ctx, "begin", 2, task, "f0000", 4, "video/mp4")
+	require.NoError(t, err)
+	require.Len(t, video.URLs, 1)
+	require.Contains(t, video.URLs[0], "/media/")
+	video, err = s.VideoArchive(ctx, "complete", 2, task, "f0000", 0, "")
+	require.NoError(t, err)
+	require.Contains(t, video.DownloadURL, "/video.mp4")
+	_, err = db.Exec("UPDATE r2_uploads SET finished_at=now()-interval '25 hours', expires_at=now()-interval '1 day' WHERE id=$1", "media:"+task+":f0000")
+	require.NoError(t, err)
+	s.cleanUploads(ctx)
+	restored, err := s.VideoArchive(ctx, "lookup", 2, task, "f0000", 0, "")
+	require.NoError(t, err)
+	require.Equal(t, video.DownloadURL, restored.DownloadURL)
+	_, err = db.Exec(`CREATE TABLE IF NOT EXISTS media_generation_files(user_id bigint,task_id text,file_id text,ready boolean,deleted_at timestamptz,download_url text)`)
+	require.NoError(t, err)
+	archiveMigration, err := os.ReadFile("../../migrations/303_media_video_archive.sql")
+	require.NoError(t, err)
+	_, err = db.Exec(string(archiveMigration))
+	require.NoError(t, err)
+	_, err = db.Exec(`INSERT INTO media_generation_files(user_id,task_id,file_id,ready,upstream_url,download_url) VALUES (2,$1,'f0000',true,'https://source.example/file','https://old.example/?X-Amz-Signature=expired')`, task)
+	require.NoError(t, err)
+	for k, v := range repo.data {
+		if strings.HasPrefix(k, R2AccountPrefix) {
+			var cred r2Credential
+			require.NoError(t, json.Unmarshal([]byte(v), &cred))
+			cred.Endpoint = ""
+			b, _ := json.Marshal(cred)
+			repo.data[k] = string(b)
+		}
+	}
+	s.refreshVideoLinks(ctx)
+	var renewed string
+	require.NoError(t, db.QueryRow("SELECT download_url FROM media_generation_files WHERE task_id=$1", task).Scan(&renewed))
+	require.Contains(t, renewed, "X-Amz-Expires=604800")
 }

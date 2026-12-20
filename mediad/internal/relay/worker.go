@@ -70,6 +70,10 @@ func (t *Tracker) run(id string) {
 		return
 	}
 	if task.Status == StatusFailed || task.Status == StatusSucceeded {
+		if task.CallbackState == CallbackExhausted && task.hasRemoteVideo() {
+			t.archiveVideos(task)
+			return
+		}
 		if task.CallbackState != CallbackConfirmed {
 			t.deliver(task)
 		}

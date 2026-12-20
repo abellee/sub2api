@@ -46,9 +46,10 @@ type R2UploadRequest struct {
 	Size        int64  `json:"size"`
 }
 type R2Ticket struct {
-	ID       string   `json:"id"`
-	PartSize int64    `json:"part_size"`
-	URLs     []string `json:"urls"`
+	DownloadURL string   `json:"download_url,omitempty"`
+	ID          string   `json:"id"`
+	PartSize    int64    `json:"part_size"`
+	URLs        []string `json:"urls"`
 }
 type r2Job struct {
 	id, owner, account, bucket, region, key, upload string
@@ -159,7 +160,9 @@ func (s *R2BucketService) BeginUpload(ctx context.Context, owner, id string, req
 		return nil, errR2Space
 	}
 	j := r2Job{id: id, owner: owner, size: req.Size, expires: time.Now().Add(30 * time.Minute)}
-	if removeAt != nil {
+	if strings.HasPrefix(owner, "media:") {
+		j.key = "media/" + uuid.NewString() + "/video" + path.Ext(req.Name)
+	} else if removeAt != nil {
 		j.key = "mcp/" + uuid.NewString()
 		j.expires = minTimeR2(*removeAt, time.Now().Add(5*time.Minute))
 	} else {
@@ -185,7 +188,7 @@ func (s *R2BucketService) BeginUpload(ctx context.Context, owner, id string, req
 		return nil, err
 	}
 	contentType := "application/octet-stream"
-	if removeAt != nil && req.ContentType != "" {
+	if (removeAt != nil || strings.HasPrefix(owner, "media:")) && req.ContentType != "" {
 		contentType = req.ContentType
 	}
 	init, err := client.CreateMultipartUpload(ctx, &s3.CreateMultipartUploadInput{Bucket: &j.bucket, Key: &j.key, ContentType: aws.String(contentType)})
@@ -282,10 +285,17 @@ func (s *R2BucketService) EndUpload(ctx context.Context, owner, id string, cance
 	if strings.HasPrefix(owner, "mcp:") {
 		return "", nil
 	}
+	return r2DownloadLink(ctx, client, endpoint, j, retention)
+}
+
+func r2DownloadLink(ctx context.Context, client *s3.Client, endpoint string, j r2Job, retention int) (string, error) {
 	if endpoint != "" {
 		return endpoint + (&url.URL{Path: "/" + j.key}).EscapedPath(), nil
 	}
 	ttl := time.Hour
+	if strings.HasPrefix(j.owner, "media:") {
+		ttl = 7 * 24 * time.Hour
+	}
 	if retention > 0 {
 		ttl = min(ttl, time.Duration(retention)*time.Minute)
 	}
@@ -336,7 +346,7 @@ func (s *R2BucketService) cleanUploads(ctx context.Context) {
 	defer cancel()
 	// Only discard the temporary accounting records of permanent uploads.
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM r2_uploads WHERE id IN (
- SELECT id FROM r2_uploads WHERE delete_at IS NULL AND finished_at < now()-interval '24 hours'
+ SELECT id FROM r2_uploads WHERE delete_at IS NULL AND owner_id NOT LIKE 'media:%' AND finished_at < now()-interval '24 hours'
  ORDER BY finished_at LIMIT 100 FOR UPDATE SKIP LOCKED)`); err != nil {
 		slog.Warn("R2 accounting cleanup failed")
 	}

@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -54,6 +55,7 @@ func NewMediaHubController(path string, defaults mediahub.Settings, oai *OpenAIG
 		h.relay.bindings = bindings
 		if len(links) > 0 {
 			h.relay.links = links[0]
+			h.relay.settle.ArchiveLinks = links[0]
 			h.relay.settle.SetFileDeletionSink(links[0])
 		}
 	}
@@ -70,6 +72,12 @@ func InitMediaHub(h *Handlers) error {
 	}
 	var err error
 	h.MediaHub, err = NewMediaHubController(path, DefaultMediaHubSettings(), h.OpenAIGateway, h.MediaLinks)
+	if err == nil && h.MediaHub.relay != nil && h.Admin != nil && h.Admin.R2Buckets != nil && h.Admin.R2Buckets.Service != nil {
+		r2 := h.Admin.R2Buckets.Service
+		h.MediaHub.relay.settle.VideoArchive = func(ctx context.Context, in mediahub.VideoArchiveRequest) (any, error) {
+			return r2.VideoArchive(ctx, in.Action, in.UserID, in.TaskID, in.FileID, in.Size, in.ContentType)
+		}
+	}
 	if err == nil && h.CreativeDB != nil && h.MCPOAuth != nil && h.APIKey != nil {
 		x := &Creative{db: h.CreativeDB, hub: h.MediaHub, oauth: h.MCPOAuth, keys: h.APIKey.apiKeyService}
 		if h.Admin != nil && h.Admin.R2Buckets != nil {
@@ -120,7 +128,16 @@ func (h *MediaHubController) RegisterAdmin(admin *gin.RouterGroup) {
 			response.Error(c, 503, "下载记录数据库不可用")
 			return
 		}
-		response.Success(c, gin.H{"records": records})
+		type adminRecord struct {
+			mediahub.ResultLink
+			Source string `json:"upstream_url,omitempty"`
+		}
+		out := make([]adminRecord, 0, len(records))
+		for _, record := range records {
+			out = append(out, adminRecord{record, record.UpstreamURL})
+		}
+		c.Header("Cache-Control", "no-store")
+		response.Success(c, gin.H{"records": out})
 	})
 	g.GET("/config", h.getConfig)
 	g.PUT("/config", h.putConfig)
@@ -279,6 +296,7 @@ func (h *MediaHubController) agent(c *gin.Context) {
 	}
 	settings := h.settings.Desired()
 	if path == "/tasks/issues" {
+		c.Header("Cache-Control", "no-store")
 		settings = h.settings.Active()
 	}
 	out, err := mediaManagementClient(settings).Request(c.Request.Context(), method, endpoint, body)

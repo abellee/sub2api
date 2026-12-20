@@ -17,6 +17,7 @@ var safeTaskID = regexp.MustCompile(`^mtask_[a-zA-Z0-9_-]+$`)
 var safeResultID = regexp.MustCompile(`^f[0-9]{4,8}$`)
 
 type ResultLink struct {
+	UpstreamURL  string     `json:"-"` // Returned only by the admin records endpoint.
 	ID           string     `json:"id"`
 	UserID       int64      `json:"user_id"`
 	TaskID       string     `json:"task_id"`
@@ -85,6 +86,12 @@ func (s *ResultLinkStore) Prepare(ctx context.Context, req SettleRequest, base s
 		if owner != req.UserID || keyID != req.APIKeyID || size != file.Size || checksum != file.SHA256 {
 			return fmt.Errorf("media result conflicts with existing owner or metadata")
 		}
+		// A failed first attempt may already have registered the original URL.
+		if upstream := req.VideoSources[file.ID]; upstream != "" {
+			if _, err = tx.ExecContext(ctx, `UPDATE media_generation_files SET upstream_url=$1,download_url=$2 WHERE task_id=$3 AND file_id=$4 AND deleted_at IS NULL`, upstream, link.String(), req.TaskID, file.ID); err != nil {
+				return err
+			}
+		}
 	}
 	return tx.Commit()
 }
@@ -100,7 +107,7 @@ func (s *ResultLinkStore) List(ctx context.Context, userID int64, taskID string)
 		return nil, errors.New("media result database is not configured")
 	}
 	// Download lists exclude deleted files; task lookups retain their deletion status.
-	query := `SELECT id,user_id,task_id,file_id,model,download_url,content_type,size_bytes,sha256,created_at,deleted_at,delete_reason FROM media_generation_files WHERE user_id=$1 AND ready=true AND ($2='' OR task_id=$2) AND (deleted_at IS NULL OR $2<>'') ORDER BY created_at DESC,id`
+	query := `SELECT id,user_id,task_id,file_id,model,download_url,content_type,size_bytes,sha256,created_at,deleted_at,delete_reason,upstream_url FROM media_generation_files WHERE user_id=$1 AND ready=true AND ($2='' OR task_id=$2) AND (deleted_at IS NULL OR $2<>'') ORDER BY created_at DESC,id`
 	if taskID == "" {
 		query += " LIMIT 200"
 	}
@@ -112,7 +119,7 @@ func (s *ResultLinkStore) List(ctx context.Context, userID int64, taskID string)
 	out := []ResultLink{}
 	for rows.Next() {
 		var v ResultLink
-		if err = rows.Scan(&v.ID, &v.UserID, &v.TaskID, &v.FileID, &v.Model, &v.DownloadURL, &v.ContentType, &v.SizeBytes, &v.SHA256, &v.CreatedAt, &v.DeletedAt, &v.DeleteReason); err != nil {
+		if err = rows.Scan(&v.ID, &v.UserID, &v.TaskID, &v.FileID, &v.Model, &v.DownloadURL, &v.ContentType, &v.SizeBytes, &v.SHA256, &v.CreatedAt, &v.DeletedAt, &v.DeleteReason, &v.UpstreamURL); err != nil {
 			return nil, err
 		}
 		v.applyDeletion()
@@ -125,7 +132,7 @@ func (s *ResultLinkStore) Get(ctx context.Context, userID int64, id string) (*Re
 		return nil, errors.New("media result database is not configured")
 	}
 	var v ResultLink
-	err := s.db.QueryRowContext(ctx, `SELECT id,user_id,task_id,file_id,model,download_url,content_type,size_bytes,sha256,created_at,deleted_at,delete_reason FROM media_generation_files WHERE user_id=$1 AND id=$2 AND ready=true`, userID, id).Scan(&v.ID, &v.UserID, &v.TaskID, &v.FileID, &v.Model, &v.DownloadURL, &v.ContentType, &v.SizeBytes, &v.SHA256, &v.CreatedAt, &v.DeletedAt, &v.DeleteReason)
+	err := s.db.QueryRowContext(ctx, `SELECT id,user_id,task_id,file_id,model,download_url,content_type,size_bytes,sha256,created_at,deleted_at,delete_reason,upstream_url FROM media_generation_files WHERE user_id=$1 AND id=$2 AND ready=true`, userID, id).Scan(&v.ID, &v.UserID, &v.TaskID, &v.FileID, &v.Model, &v.DownloadURL, &v.ContentType, &v.SizeBytes, &v.SHA256, &v.CreatedAt, &v.DeletedAt, &v.DeleteReason, &v.UpstreamURL)
 	v.applyDeletion()
 	return &v, err
 }

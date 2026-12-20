@@ -100,6 +100,7 @@ func (s *R2BucketService) runTimer(ctx context.Context, wake <-chan struct{}, ke
 }
 
 func (s *R2BucketService) refreshAccounts(ctx context.Context) {
+	s.refreshVideoLinks(ctx)
 	accounts, err := s.Accounts(ctx)
 	if err != nil {
 		slog.Warn("R2 account refresh failed")

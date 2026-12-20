@@ -134,7 +134,7 @@ func (h *ManagementHandler) handleSettleIssue(w http.ResponseWriter, r *http.Req
 			}
 			defer release()
 			task.Result = ExtractResult(schema, task.Response)
-			if len(task.Result) == 0 {
+			if len(task.Result) == 0 && usageUnit(schema) != UnitSecond {
 				result("file")
 				return
 			}
@@ -151,12 +151,16 @@ func (h *ManagementHandler) handleSettleIssue(w http.ResponseWriter, r *http.Req
 	if in.Seconds != nil {
 		task.Usage = &Usage{Unit: UnitSecond, Quantity: float64(*in.Seconds)}
 	}
+	missingSeconds := false
 	if task.Usage == nil || task.Usage.Quantity <= 0 {
 		if usageUnit(schema) == UnitSecond {
-			result("duration")
-			return
-		}
-		if schema.Response.Usage.Quantity != "$result_files" {
+			if !reopen {
+				result("duration")
+				return
+			}
+			// A late result must be saved now, even if the operator closes the dialog.
+			missingSeconds = true
+		} else if schema.Response.Usage.Quantity != "$result_files" {
 			result("usage")
 			return
 		}
@@ -183,6 +187,10 @@ func (h *ManagementHandler) handleSettleIssue(w http.ResponseWriter, r *http.Req
 	}
 	tr.logger.Printf("[mediad] manual settlement admin=%d task=%s seconds=%d rechecked=%t", in.AdminID, id, task.ManualSettlement.Seconds, reopen)
 	start = true
+	if missingSeconds {
+		result("duration")
+		return
+	}
 	result("started")
 }
 
@@ -192,6 +200,10 @@ func (tr *Tracker) filesAvailable(ctx context.Context, t *Task) bool {
 		return false
 	}
 	for _, f := range t.Files {
+		// The archive worker verifies the full copy before settlement.
+		if t.remoteVideo(f) {
+			continue
+		}
 		if !f.Remote {
 			info, err := os.Stat(filepath.Join(tr.stager.Root, t.ID, f.ID))
 			if err != nil || !info.Mode().IsRegular() || info.Size() == 0 || info.Size() != f.Size {

@@ -101,7 +101,7 @@
         <h2 class="text-lg font-medium">{{ t('mediaService.tabs.records') }}</h2>
         <p class="text-sm text-gray-500">{{ t('mediaService.recordsHint') }}</p>
         <form class="flex flex-wrap items-end gap-3" @submit.prevent="loadRecords"><label class="text-sm">{{ t('mediaService.userId') }}<MediaSettingInfo :title="t('mediaService.userId')" :content="t('mediaService.help.userId')" /><input v-model.number="recordUserID" type="number" min="1" required class="input mt-2 block" /></label><button class="btn btn-primary" :disabled="busy">{{ t('mediaService.queryRecords') }}</button></form>
-        <div class="overflow-auto"><table class="w-full text-left text-sm"><thead><tr class="border-b dark:border-dark-700"><th class="p-3">{{ t('mediaService.userId') }}</th><th>{{ t('mediaService.taskId') }}</th><th>{{ t('mediaService.fileInfo') }}</th><th>{{ t('mediaService.downloadLink') }}</th></tr></thead><tbody><tr v-for="record in records" :key="record.id" class="border-b dark:border-dark-700"><td class="p-3">{{ record.user_id }}</td><td class="font-mono text-xs">{{ record.task_id }}</td><td>{{ record.content_type }} · {{ record.size_bytes }} B</td><td><a :href="record.download_url" target="_blank" rel="noreferrer noopener" class="text-primary-500 underline">{{ t('mediaService.openDownload') }}</a></td></tr></tbody></table><p v-if="recordsLoaded && !records.length" class="p-4 text-sm text-gray-500">{{ t('mediaService.noRecords') }}</p></div>
+        <div class="overflow-auto"><table class="w-full text-left text-sm"><thead><tr class="border-b dark:border-dark-700"><th class="p-3">{{ t('mediaService.userId') }}</th><th>{{ t('mediaService.taskId') }}</th><th>{{ t('mediaService.fileInfo') }}</th><th>{{ t('mediaService.downloadLink') }}</th></tr></thead><tbody><tr v-for="record in records" :key="record.id" class="border-b dark:border-dark-700"><td class="p-3">{{ record.user_id }}</td><td class="font-mono text-xs">{{ record.task_id }}</td><td>{{ record.content_type }} · {{ record.size_bytes }} B</td><td class="py-2"><MediaVideoLinks v-if="record.upstream_url" :source="record.upstream_url" :r2="record.download_url" /><a v-else :href="record.download_url" target="_blank" rel="noreferrer noopener" class="text-primary-500 underline">{{ t('mediaService.openDownload') }}</a></td></tr></tbody></table><p v-if="recordsLoaded && !records.length" class="p-4 text-sm text-gray-500">{{ t('mediaService.noRecords') }}</p></div>
       </section>
       <section v-else class="card space-y-5 p-5">
         <div class="flex items-center justify-between"><h2 class="text-lg font-medium">{{ t('mediaService.tabs.tasks') }}</h2><button class="btn btn-secondary" :disabled="busy" @click="reloadTasks">{{ t('mediaService.refresh') }}</button></div><p class="text-sm text-gray-500">{{ t('mediaService.tasksHint') }}</p>
@@ -122,6 +122,7 @@ import CreativeMCPStats from '@/components/admin/CreativeMCPStats.vue'
 import MediaSettingInfo from '@/components/admin/MediaSettingInfo.vue'
 import MediaUpstreamLinks from '@/components/admin/MediaUpstreamLinks.vue'
 import MediaTaskIssues from '@/components/admin/MediaTaskIssues.vue'
+import MediaVideoLinks from '@/components/admin/MediaVideoLinks.vue'
 import { mediaServiceAPI as api, type Binding, type ConfigView, type Fields, type DownloadRecord } from '@/api/admin/mediaService'
 
 const { t } = useI18n()

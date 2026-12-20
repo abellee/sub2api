@@ -15,7 +15,7 @@ export interface Binding {
   estimate_kind: string
   enabled: boolean
 }
-export interface DownloadRecord { id: string; user_id: number; task_id: string; file_id: string; model: string; download_url: string; content_type: string; size_bytes: number; created_at: string }
+export interface DownloadRecord { id: string; user_id: number; task_id: string; file_id: string; model: string; download_url: string; upstream_url?: string; content_type: string; size_bytes: number; created_at: string }
 export interface UpstreamDomain { domain: string; count: number; whitelisted: boolean; last_seen_at?: string }
 export interface UpstreamLink { url: string; task_id: string; file_id: string; recorded_at: string }
 export interface UpstreamLinksPage { indexing?: boolean; incomplete?: boolean; domains: UpstreamDomain[]; links: UpstreamLink[]; domain: string; page: number; page_size: number; total: number }
@@ -32,6 +32,8 @@ export interface CreativeDailyStats {
 }
 const base = '/admin/media-service'
 export interface MediaIssue {
+  videos?: { upstream_url: string; r2_url?: string }[]
+  archive_error?: string
   task_id: string
   upstream_task_id: string
   user_id: string

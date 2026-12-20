@@ -98,6 +98,7 @@ func (s *MemoryStore) deleteResultFile(taskID, fileID, owner, root string) error
 	}
 	s.upstream.removeFile(taskID, fileID)
 	if index >= 0 {
+		delete(task.VideoArchives, fileID)
 		task.Files = slices.Delete(task.Files, index, index+1)
 	}
 	if !slices.Contains(task.DeletedFileIDs, fileID) {

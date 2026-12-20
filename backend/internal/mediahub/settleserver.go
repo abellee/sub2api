@@ -1,6 +1,7 @@
 package mediahub
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -30,37 +31,40 @@ func (NoopSink) Settle(SettleRequest) error { return nil }
 
 // settleEvent 是 mediad 终态回调的 body(契约见 mediad/README.md)。
 type settleEvent struct {
-	Manual            bool           `json:"manual"`
-	CreativeOperation string         `json:"creative_operation"`
-	ResponseStatus    int            `json:"response_status"`
-	InboundEndpoint   string         `json:"inbound_endpoint"`
-	UpstreamEndpoint  string         `json:"upstream_endpoint"`
-	Event             string         `json:"event"`
-	TaskID            string         `json:"task_id"`
-	ReservationID     string         `json:"reservation_id,omitempty"`
-	UpstreamTaskID    string         `json:"upstream_task_id"`
-	SchemaID          string         `json:"schema_id"`
-	Model             string         `json:"model"`
-	UserID            string         `json:"user_id"`
-	KeyID             string         `json:"key_id"`
-	GroupID           string         `json:"group_id"`
-	Status            string         `json:"status"`
-	Usage             *Usage         `json:"usage"`
-	Result            map[string]any `json:"result"`
-	ErrorMessage      string         `json:"error_message"`
-	CreatedAt         string         `json:"created_at"`
-	CompletedAt       string         `json:"completed_at"`
-	Files             []ResultFile   `json:"files"`
-	Parameters        map[string]any `json:"parameters"`
+	VideoSources      map[string]string `json:"video_sources"`
+	Manual            bool              `json:"manual"`
+	CreativeOperation string            `json:"creative_operation"`
+	ResponseStatus    int               `json:"response_status"`
+	InboundEndpoint   string            `json:"inbound_endpoint"`
+	UpstreamEndpoint  string            `json:"upstream_endpoint"`
+	Event             string            `json:"event"`
+	TaskID            string            `json:"task_id"`
+	ReservationID     string            `json:"reservation_id,omitempty"`
+	UpstreamTaskID    string            `json:"upstream_task_id"`
+	SchemaID          string            `json:"schema_id"`
+	Model             string            `json:"model"`
+	UserID            string            `json:"user_id"`
+	KeyID             string            `json:"key_id"`
+	GroupID           string            `json:"group_id"`
+	Status            string            `json:"status"`
+	Usage             *Usage            `json:"usage"`
+	Result            map[string]any    `json:"result"`
+	ErrorMessage      string            `json:"error_message"`
+	CreatedAt         string            `json:"created_at"`
+	CompletedAt       string            `json:"completed_at"`
+	Files             []ResultFile      `json:"files"`
+	Parameters        map[string]any    `json:"parameters"`
 }
 
 // SettleServer 处理 mediad 的终态回调:
 // 验签(HMAC,与注册的 callback_secret 一致)→ 幂等 → 交给 Sink 结算。
 type SettleServer struct {
-	secret    SettleCallbackSecretProvider
-	sink      SettlementSink
-	deletions FileDeletionSink
-	dedupTTL  time.Duration
+	ArchiveLinks *ResultLinkStore
+	VideoArchive func(context.Context, VideoArchiveRequest) (any, error)
+	secret       SettleCallbackSecretProvider
+	sink         SettlementSink
+	deletions    FileDeletionSink
+	dedupTTL     time.Duration
 
 	mu         sync.Mutex
 	seen       map[string]time.Time
@@ -123,6 +127,25 @@ func (s *SettleServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"received": true})
 		return
 	}
+	if ev.Event == "video.archive" {
+		var in VideoArchiveRequest
+		if json.Unmarshal(body, &in) != nil || !safeTaskID.MatchString(in.TaskID) || !safeResultID.MatchString(in.FileID) || in.UserID <= 0 {
+			writeJSON(w, 400, map[string]string{"error": "invalid archive request"})
+			return
+		}
+		if s.VideoArchive == nil {
+			writeJSON(w, 503, map[string]string{"error": "archive unavailable"})
+			return
+		}
+		out, err := s.VideoArchive(r.Context(), in)
+		if err != nil {
+			writeJSON(w, 503, map[string]string{"error": "archive unavailable"})
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, 200, out)
+		return
+	}
 	if ev.Event == "files.deleted" {
 		var deletion FileDeletionEvent
 		if err := json.Unmarshal(body, &deletion); err != nil {
@@ -164,6 +187,14 @@ func (s *SettleServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_, failed := s.seen[ev.TaskID+":failed"]
 	if succeeded || (failed && !(ev.Manual && ev.Status == "succeeded")) {
 		s.mu.Unlock()
+		// A lost acknowledgement can leave a ready record pointing at the provider.
+		// Update only its links, without running the billing sink again.
+		if succeeded && ev.Status == "succeeded" && len(ev.VideoSources) > 0 && s.ArchiveLinks != nil {
+			if err := s.ArchiveLinks.Prepare(r.Context(), SettleRequest{TaskID: ev.TaskID, Model: ev.Model, UserID: parseID(ev.UserID), APIKeyID: parseID(ev.KeyID), VideoSources: ev.VideoSources, Files: ev.Files}, ""); err != nil {
+				writeJSON(w, 500, map[string]string{"reason": "register"})
+				return
+			}
+		}
 		writeJSON(w, 200, map[string]any{"already_settled": true})
 		return
 	}
@@ -172,6 +203,7 @@ func (s *SettleServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer func() { s.mu.Lock(); delete(s.processing, ev.TaskID); s.mu.Unlock() }()
 
 	req := SettleRequest{
+		VideoSources:      ev.VideoSources,
 		Manual:            ev.Manual,
 		CreativeOperation: ev.CreativeOperation,
 		ResponseStatus:    ev.ResponseStatus,

@@ -3,6 +3,7 @@ package relay
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -15,7 +16,7 @@ import (
 	"strings"
 )
 
-// Stored in the protected media directory, never in public metadata or callbacks.
+// Request headers stay on the media server. Only admins can see archived sources.
 type remoteFile struct {
 	URL    string      `json:"url"`
 	Header http.Header `json:"header,omitempty"`
@@ -103,6 +104,8 @@ func (s *ResultStager) recordDownloadError(task *Task, resp *http.Response) {
 	}
 }
 
+var errRangeUnsupported = errors.New("upstream does not support partial downloads")
+
 func (s *ResultStager) saveRemote(ctx context.Context, task *Task, id, ref string) (ResultFile, error) {
 	u, err := url.Parse(ref)
 	if err != nil {
@@ -122,8 +125,40 @@ func (s *ResultStager) saveRemote(ctx context.Context, task *Task, id, ref strin
 			file.Header.Set(name, renderTaskTemplate(tmpl, task))
 		}
 	}
+	// A known exception needs the full result. Some video URLs can only be read once.
+	var meta ResultFile
+	if !task.needsVideoCopy() {
+		meta, err = s.probeRemote(ctx, task, id, ref, file)
+		if err == nil {
+			return s.saveRemoteMapping(task, meta, file, u.Hostname())
+		}
+		if task.Schema == nil || usageUnit(task.Schema) != UnitSecond {
+			return ResultFile{}, err
+		}
+	}
+	if task.VideoArchives == nil {
+		task.VideoArchives = map[string]videoArchive{}
+	}
+	task.VideoArchives[id] = videoArchive{Source: file.URL}
+	// A server rejecting HEAD and Range may still support a normal download.
+	if err != nil && err != errRangeUnsupported {
+		return ResultFile{}, err
+	}
+	if err := os.MkdirAll(filepath.Join(s.Root, task.ID), 0700); err != nil {
+		return ResultFile{}, err
+	}
+	meta = ResultFile{Remote: true, ID: id, Path: filepath.ToSlash(filepath.Join(task.ID, id))}
+	meta, err = s.cacheVideo(ctx, file, filepath.Join(s.Root, task.ID, id+".video"), meta)
+	if err != nil {
+		return ResultFile{}, err
+	}
+	return s.saveRemoteMapping(task, meta, file, u.Hostname())
+}
+
+func (s *ResultStager) probeRemote(ctx context.Context, task *Task, id, ref string, file remoteFile) (ResultFile, error) {
 	// Read headers first; only sniff a small prefix when HEAD cannot describe the file.
 	var resp *http.Response
+	var err error
 	ct := ""
 	size := int64(0)
 	// A late settlement needs a readable result, even when HEAD still reports success.
@@ -142,6 +177,10 @@ func (s *ResultStager) saveRemote(ctx context.Context, task *Task, id, ref strin
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
+			switch resp.StatusCode {
+			case http.StatusBadRequest, http.StatusMethodNotAllowed, http.StatusRequestedRangeNotSatisfiable, http.StatusNotImplemented:
+				return ResultFile{}, errRangeUnsupported
+			}
 			s.recordDownloadError(task, resp)
 			return ResultFile{}, fmt.Errorf("download status %d", resp.StatusCode)
 		}
@@ -165,6 +204,10 @@ func (s *ResultStager) saveRemote(ctx context.Context, task *Task, id, ref strin
 		return ResultFile{}, fmt.Errorf("video content endpoint returned a non-video response")
 	}
 	meta := ResultFile{Remote: true, ID: id, Path: filepath.ToSlash(filepath.Join(task.ID, id)), Size: size, ContentType: ct}
+	return meta, nil
+}
+func (s *ResultStager) saveRemoteMapping(task *Task, meta ResultFile, file remoteFile, host string) (ResultFile, error) {
+	id := meta.ID
 	dir := filepath.Join(s.Root, task.ID)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return ResultFile{}, err
@@ -174,7 +217,7 @@ func (s *ResultStager) saveRemote(ctx context.Context, task *Task, id, ref strin
 		return ResultFile{}, err
 	}
 	if s.store != nil && s.store.upstream != nil {
-		s.store.upstream.record(task.ID, id, u.Hostname())
+		s.store.upstream.record(task.ID, id, host)
 	}
 	if err := WriteState(filepath.Join(dir, id+".json"), meta); err != nil {
 		return ResultFile{}, err
@@ -183,15 +226,38 @@ func (s *ResultStager) saveRemote(ctx context.Context, task *Task, id, ref strin
 }
 
 func (h *RelayHandler) serveRemoteFile(w http.ResponseWriter, r *http.Request, task *Task, meta ResultFile, mapping io.Reader, public bool) {
-	file, err := readRemoteFile(mapping)
+	var file remoteFile
+	var err error
+	if a := task.VideoArchives[meta.ID]; a.URL != "" {
+		file.URL = a.URL
+		// A proxy download link issued before the failed callback may outlive
+		// the private bucket's original signature.
+		if a.needsRefresh(h.tracker.now()) {
+			ticket, lookupErr := h.tracker.videoTicket(r.Context(), task, meta, "lookup")
+			if lookupErr != nil || ticket.URL == "" {
+				writeError(w, 502, "file_unavailable", "archived video unavailable")
+				return
+			}
+			file.URL = ticket.URL
+		}
+	} else {
+		file, err = readRemoteFile(mapping)
+	}
 	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
 	s := h.tracker.resultStager()
-	resp, err := s.requestRemote(r.Context(), file, r.Method, r.Header)
-	if err == nil && r.Method == http.MethodHead && (resp.StatusCode == 405 || resp.StatusCode == 501) {
-		resp.Body.Close()
+	var resp *http.Response
+	// An R2 GET signature does not authorize HEAD.
+	signedHead := r.Method == http.MethodHead && strings.Contains(file.URL, "X-Amz-Signature=")
+	if !signedHead {
+		resp, err = s.requestRemote(r.Context(), file, r.Method, r.Header)
+	}
+	if signedHead || err == nil && r.Method == http.MethodHead && (resp.StatusCode == 405 || resp.StatusCode == 501) {
+		if resp != nil {
+			resp.Body.Close()
+		}
 		resp, err = s.requestRemote(r.Context(), file, http.MethodGet, http.Header{"Range": {"bytes=0-0"}})
 		if err == nil && resp.StatusCode == http.StatusPartialContent {
 			size := remoteSize(resp)

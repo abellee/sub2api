@@ -20,19 +20,21 @@ type manualSettlement struct {
 
 // Only return operational fields. Upstream errors and callback URLs can contain secrets.
 type taskIssue struct {
-	ID           string    `json:"task_id"`
-	UpstreamID   string    `json:"upstream_task_id"`
-	UserID       string    `json:"user_id"`
-	GroupID      string    `json:"group_id"`
-	Model        string    `json:"model"`
-	CreatedAt    time.Time `json:"created_at"`
-	Kind         string    `json:"kind"`
-	Reason       string    `json:"reason"`
-	HTTPStatus   int       `json:"http_status,omitempty"`
-	Attempts     int       `json:"attempts"`
-	NeedsSeconds bool      `json:"needs_seconds"`
-	Seconds      float64   `json:"seconds,omitempty"`
-	Busy         bool      `json:"busy"`
+	Videos       []videoArchive `json:"videos,omitempty"`
+	ArchiveError string         `json:"archive_error,omitempty"`
+	ID           string         `json:"task_id"`
+	UpstreamID   string         `json:"upstream_task_id"`
+	UserID       string         `json:"user_id"`
+	GroupID      string         `json:"group_id"`
+	Model        string         `json:"model"`
+	CreatedAt    time.Time      `json:"created_at"`
+	Kind         string         `json:"kind"`
+	Reason       string         `json:"reason"`
+	HTTPStatus   int            `json:"http_status,omitempty"`
+	Attempts     int            `json:"attempts"`
+	NeedsSeconds bool           `json:"needs_seconds"`
+	Seconds      float64        `json:"seconds,omitempty"`
+	Busy         bool           `json:"busy"`
 }
 
 func canRecheck(t *Task) bool {
@@ -63,6 +65,24 @@ func issueKind(t *Task) string {
 func (h *ManagementHandler) issue(t *Task) taskIssue {
 	v := taskIssue{ID: t.ID, UpstreamID: t.UpstreamTaskID, UserID: t.UserID, GroupID: t.GroupID, Model: t.Model, CreatedAt: t.CreatedAt, Kind: issueKind(t), Attempts: t.CallbackAttempts}
 	schema, ok := h.tracker.taskSchema(t)
+	v.ArchiveError = t.ArchiveError
+	if len(t.Files) == 0 {
+		for _, a := range t.VideoArchives {
+			v.Videos = append(v.Videos, a)
+		}
+	}
+	for _, f := range t.Files {
+		if !t.remoteVideo(f) {
+			continue
+		}
+		a := t.VideoArchives[f.ID]
+		if a.Source == "" && h.tracker.stager != nil {
+			if mapping, err := h.tracker.remoteMapping(t.ID, f.ID); err == nil {
+				a.Source = mapping.URL
+			}
+		}
+		v.Videos = append(v.Videos, a)
+	}
 	if t.Usage != nil && t.Usage.Unit == UnitSecond && t.Usage.Quantity > 0 {
 		v.Seconds = t.Usage.Quantity
 	}
@@ -144,6 +164,7 @@ func (h *ManagementHandler) issue(t *Task) taskIssue {
 }
 
 func (h *ManagementHandler) handleIssues(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	q := r.URL.Query()
 	filter := q.Get("kind")
 	search := strings.ToLower(strings.TrimSpace(q.Get("q")))

@@ -1,8 +1,10 @@
 package relay
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,13 +16,17 @@ import (
 )
 
 type manualFixture struct {
-	tr        *Tracker
-	mux       *http.ServeMux
-	schema    *Schema
-	base      string
-	callbacks chan *Task
-	response  atomic.Value
-	expired   atomic.Bool
+	tr           *Tracker
+	mux          *http.ServeMux
+	schema       *Schema
+	base         string
+	callbacks    chan *Task
+	response     atomic.Value
+	expired      atomic.Bool
+	failUpload   atomic.Bool
+	uploads      atomic.Int32
+	reads        atomic.Int32
+	failCallback atomic.Bool
 }
 
 func newManualFixture(t *testing.T) *manualFixture {
@@ -46,22 +52,64 @@ func newManualFixture(t *testing.T) *manualFixture {
 			}
 			fmt.Fprint(w, f.response.Load())
 		case "GET /file":
+			f.reads.Add(1)
 			if f.expired.Load() {
 				w.WriteHeader(410)
 				return
 			}
 			w.Header().Set("Content-Type", "video/mp4")
 			fmt.Fprint(w, "test clip")
+		case "PUT /upload":
+			body, _ := io.ReadAll(r.Body)
+			if string(body) != "test clip" || r.Header.Get("Authorization") != "" || r.ContentLength != 9 {
+				t.Error("wrong object or leaked credentials")
+			}
+			if f.failUpload.Load() {
+				w.WriteHeader(503)
+				return
+			}
+			f.uploads.Add(1)
 		case "POST /callback":
+			if r.Header.Get("X-Media-Event") == "video.archive" {
+				var in struct {
+					Action string
+					Size   int64
+				}
+				if json.NewDecoder(r.Body).Decode(&in) != nil || r.Header.Get("X-Media-Signature") == "" {
+					t.Error("missing archive signature")
+				}
+				switch in.Action {
+				case "begin":
+					if in.Size != 9 {
+						t.Error("wrong size")
+					}
+					fmt.Fprintf(w, `{"part_size":64,"urls":[%q]}`, f.base+"/upload")
+				case "complete":
+					fmt.Fprint(w, `{"download_url":"https://r2.example/video.mp4"}`)
+				case "lookup", "cancel":
+					fmt.Fprint(w, "{}")
+				default:
+					t.Error("unexpected archive request")
+				}
+				return
+			}
+			if f.failCallback.Swap(false) {
+				w.WriteHeader(500)
+				return
+			}
 			var event struct {
-				ID     string `json:"task_id"`
-				Manual bool
-				Status string
-				Usage  *Usage
-				Files  []ResultFile
+				ID      string `json:"task_id"`
+				Manual  bool
+				Status  string
+				Usage   *Usage
+				Files   []ResultFile
+				Sources map[string]string `json:"video_sources"`
 			}
 			if err := json.NewDecoder(r.Body).Decode(&event); err != nil || !event.Manual {
 				t.Error("bad callback", err)
+			}
+			if len(event.Files) > 0 && event.Files[0].Remote && (event.Sources["f0000"] != f.base+"/file" || event.Files[0].DownloadURL != "https://r2.example/video.mp4") {
+				t.Error("missing archive link in callback")
 			}
 			f.callbacks <- &Task{ID: event.ID, Status: event.Status, Usage: event.Usage, Files: event.Files}
 		default:
@@ -130,10 +178,19 @@ func TestManualLateVideoAfterFailedCallback(t *testing.T) {
 	f.settle(t, task.ID, "{}", "connection")
 	input := fmt.Sprintf(`{"base":%q,"credential":"provider-private","admin_id":2`, f.base)
 	for _, tc := range []struct{ body, want string }{
-		{`{"status":"failed"}`, "rejected"}, {`{"status":"processing"}`, "pending"}, {`{"id":"other","status":"completed"}`, "mismatch"}, {`{"id":"original","status":"completed","url":"/file"}`, "duration"},
+		{`{"status":"failed"}`, "rejected"}, {`{"status":"processing"}`, "pending"}, {`{"id":"other","status":"completed"}`, "mismatch"}, {`{"id":"original","status":"completed","video_url":"/file","input":{"video_url":"/reference"}}`, "duration"},
 	} {
 		f.response.Store(tc.body)
 		f.settle(t, task.ID, input+"}", tc.want)
+	}
+	awaitRecoveryWorkerExit(t, f.tr)
+	if f.uploads.Load() != 1 || f.reads.Load() != 1 {
+		t.Fatal("video was not archived before duration entry")
+	}
+	f.expired.Store(true)
+	raw := f.request(t, "issues?q=mtask_expired", "", 200)
+	if !strings.Contains(raw, "https://r2.example/video.mp4") || !strings.Contains(raw, f.base+"/file") {
+		t.Fatal(raw)
 	}
 	if len(f.callbacks) > 0 {
 		t.Fatal("unverified task reached callback")
@@ -153,6 +210,15 @@ func TestManualLateVideoAfterFailedCallback(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, _ := restarted.Get(task.ID)
+	if f.reads.Load() != 1 || f.uploads.Load() != 1 || got.VideoArchives["f0000"].URL != "https://r2.example/video.mp4" {
+		t.Fatal("archived result not reused")
+	}
+	h := NewRelayHandler(nil, f.tr.store, f.tr, "test", nil)
+	w := httptest.NewRecorder()
+	h.handleStandardResult(w, httptest.NewRequest("GET", "/", nil), got, "grok_video")
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "https://r2.example/video.mp4") || strings.Contains(w.Body.String(), f.base) {
+		t.Fatal(w.Body.String())
+	}
 	if got.CallbackState != CallbackConfirmed || got.ManualSettlement == nil || got.ManualSettlement.AdminID != 2 || got.ManualSettlement.Seconds != 13 || got.FilesAcknowledged || got.FilesDeletedAt != nil || issueKind(got) != "" || time.Until(got.queryExpires()) < 59*time.Minute {
 		t.Fatalf("invalid restored task %+v", got)
 	}
@@ -227,6 +293,155 @@ func TestManualIssuesAndMissingSeconds(t *testing.T) {
 		t.Fatal("late result removed", err)
 	}
 }
+func TestManualVideoArchivalRetry(t *testing.T) {
+	f := newManualFixture(t)
+	task := f.task("mtask_retry")
+	task.Status = StatusSucceeded
+	task.FilesAcknowledged = false
+	task.CallbackState = CallbackExhausted
+	task.CallbackAttempts = 10
+	task.Files = []ResultFile{{ID: "f0000", Remote: true, ContentType: "video/mp4"}}
+	dir := filepath.Join(f.tr.stager.Root, task.ID)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteState(filepath.Join(dir, "f0000.remote"), remoteFile{URL: f.base + "/file"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.tr.store.Create(task); err != nil {
+		t.Fatal(err)
+	}
+	f.failUpload.Store(true)
+	f.tr.RetryVideoArchives()
+	awaitRecoveryWorkerExit(t, f.tr)
+	saved, _ := f.tr.store.Get(task.ID)
+	if saved.ArchiveError != "r2Failed" || len(f.callbacks) > 0 {
+		t.Fatal("archive outage did not block delivery")
+	}
+	f.expired.Store(true)
+	f.failUpload.Store(false)
+	f.tr.now = func() time.Time { return time.Now().Add(6 * time.Minute) }
+	f.tr.RetryVideoArchives()
+	awaitRecoveryWorkerExit(t, f.tr)
+	saved, _ = f.tr.store.Get(task.ID)
+	if f.uploads.Load() != 1 || f.reads.Load() != 1 || saved.ArchiveError != "" || saved.VideoArchives["f0000"].URL == "" || len(f.callbacks) > 0 {
+		t.Fatal("retry must use the temporary file and never bill")
+	}
+	if _, err := os.Stat(f.tr.videoCachePath(task.ID, "f0000")); !os.IsNotExist(err) {
+		t.Fatal("temporary file retained")
+	}
+	h := NewRelayHandler(nil, f.tr.store, f.tr, "test", nil)
+	out := h.publicResult(saved, map[string]any{"url": saved.VideoArchives["f0000"].URL}).(map[string]any)
+	if out["url"] != "" {
+		t.Fatal("unpaid video exposed")
+	}
+	f.settle(t, task.ID, `{"seconds":13}`, "started")
+	awaitRecoveryWorkerExit(t, f.tr)
+	if len(f.callbacks) != 1 || f.uploads.Load() != 1 {
+		t.Fatal("incorrect charge or upload count")
+	}
+}
+
+func TestVideoArchivedOnFirstBillingFailure(t *testing.T) {
+	f := newManualFixture(t)
+	task := f.task("mtask_billing")
+	task.Status = StatusSucceeded
+	task.FilesAcknowledged = false
+	task.CallbackState = CallbackPending
+	task.Usage = &Usage{Unit: UnitSecond, Quantity: 12}
+	task.Files = []ResultFile{{ID: "f0000", Remote: true, ContentType: "video/mp4"}}
+	dir := filepath.Join(f.tr.stager.Root, task.ID)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteState(filepath.Join(dir, "f0000.remote"), remoteFile{URL: f.base + "/file"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.tr.store.Create(task); err != nil {
+		t.Fatal(err)
+	}
+	f.failCallback.Store(true)
+	f.tr.deliver(task)
+	if f.uploads.Load() != 1 || task.CallbackState != CallbackExhausted || len(f.callbacks) != 0 {
+		t.Fatal("unacknowledged video was not saved")
+	}
+	f.expired.Store(true)
+	f.settle(t, task.ID, "{}", "started")
+	awaitRecoveryWorkerExit(t, f.tr)
+	if f.uploads.Load() != 1 || len(f.callbacks) != 1 {
+		t.Fatal("archived result was not used")
+	}
+}
+
+func TestArchivedVideoProxyRenewsSignedLink(t *testing.T) {
+	f := newManualFixture(t)
+	var refreshed, downloads atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/renew":
+			refreshed.Add(1)
+			fmt.Fprintf(w, `{"download_url":"http://%s/file?X-Amz-Signature=fresh"}`, r.Host)
+		case "/file":
+			if r.Method != "GET" || r.Header.Get("Range") != "bytes=0-0" || r.URL.Query().Get("X-Amz-Signature") != "fresh" {
+				t.Error("did not use refreshed GET signature")
+			}
+			downloads.Add(1)
+			w.Header().Set("Content-Range", "bytes 0-0/9")
+			w.WriteHeader(206)
+			fmt.Fprint(w, "t")
+		default:
+			t.Error("unexpected request")
+		}
+	}))
+	defer server.Close()
+	if err := f.tr.SetCallback(CallbackConfig{Enabled: true, URL: server.URL + "/renew", Secret: "private"}); err != nil {
+		t.Fatal(err)
+	}
+	task := f.task("mtask_proxy")
+	task.Status, task.FilesAcknowledged = StatusSucceeded, false
+	task.VideoArchives = map[string]videoArchive{"f0000": {URL: "https://r2.example/?X-Amz-Signature=expired", Updated: time.Now().Add(-8 * 24 * time.Hour)}}
+	h := NewRelayHandler(nil, f.tr.store, f.tr, "test", nil)
+	w := httptest.NewRecorder()
+	h.serveRemoteFile(w, httptest.NewRequest("HEAD", "/", nil), task, ResultFile{ID: "f0000", Remote: true}, nil, true)
+	if w.Code != 200 || w.Header().Get("Content-Length") != "9" || refreshed.Load() != 1 || downloads.Load() != 1 {
+		t.Fatal("private video unavailable", w.Code, w.Header())
+	}
+}
+
+func TestVideoArchiveDownloadModes(t *testing.T) {
+	for _, code := range []int{401, 403, 416} {
+		t.Run(fmt.Sprint(code), func(t *testing.T) {
+			var full atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodHead {
+					w.WriteHeader(405)
+				} else if r.Header.Get("Range") != "" {
+					w.WriteHeader(code)
+				} else {
+					full.Add(1)
+					w.Header().Set("Content-Type", "video/mp4")
+					fmt.Fprint(w, "test clip")
+				}
+			}))
+			defer server.Close()
+			f := newManualFixture(t)
+			task := f.task("mtask_range")
+			task.Usage = &Usage{Unit: UnitSecond, Quantity: 3}
+			_, err := f.tr.stager.saveRemote(context.Background(), task, "f0000", server.URL)
+			if task.VideoArchives["f0000"].Source != server.URL {
+				t.Fatal("source not recorded")
+			}
+			if code == 416 {
+				if err != nil || full.Load() != 1 {
+					t.Fatal("missing complete download", err)
+				}
+			} else if err == nil || full.Load() != 0 {
+				t.Fatal("retried a rejected request")
+			}
+		})
+	}
+}
+
 func TestManualExpiredLinkDoesNotBill(t *testing.T) {
 	f := newManualFixture(t)
 	task := f.task("mtask_link")

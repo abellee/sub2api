@@ -165,6 +165,24 @@ describe('Media service administration', () => {
     expect(form.get('[role="alert"]').text()).toContain('issues.file')
     expect(wrapper.text()).not.toContain('issues.started')
   })
+  it('shows both video links on an exception and on the settled record', async () => {
+    const video = { upstream_url: 'https://provider.example/file', r2_url: 'https://r2.example/video.mp4' }
+    const row = { task_id: 'mtask_clip', user_id: '2', model: 'video', created_at: '2026-12-20T04:00:00Z', kind: 'settlement', reason: 'duration', needs_seconds: true, videos: [video] }
+    api.agent.mockResolvedValue({ tasks: [row], page: 1, total: 1, counts: { settlement: 1 }, page_size: 25 })
+    api.records.mockResolvedValue({ records: [{ id: 'one', user_id: 2, task_id: row.task_id, download_url: video.r2_url, upstream_url: video.upstream_url }] })
+    const wrapper = mountView()
+    const urls = () => wrapper.get('[data-testid="video-links"]').findAll('a').map(a => a.attributes('href'))
+    await flushPromises()
+    await wrapper.get('[data-testid="tab-issues"]').trigger('click')
+    await flushPromises()
+    expect(urls()).toEqual([video.upstream_url, video.r2_url])
+    await wrapper.get('[data-testid="tab-records"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('input').setValue(2)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(urls()).toEqual([video.upstream_url, video.r2_url])
+  })
   it('queries download records with an explicit user ID', async () => {
     const wrapper = mountView(); await flushPromises()
     await wrapper.get('[data-testid="tab-records"]').trigger('click'); await flushPromises()

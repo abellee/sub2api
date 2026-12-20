@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -10,12 +11,50 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/mediahub"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
 )
+
+func TestMediaArchiveLinksAdminOnly(t *testing.T) {
+	ctx := context.Background()
+	links, db := mediaLinkFixture(t)
+	_, err := db.Exec("INSERT INTO users(id) VALUES(2)")
+	require.NoError(t, err)
+	req := mediahub.SettleRequest{UserID: 2, APIKeyID: 2, TaskID: "mtask_late", Files: []mediahub.ResultFile{{ID: "f0000", Remote: true, ContentType: "video/mp4", DownloadURL: "https://media.example/before"}}}
+	require.NoError(t, links.Prepare(ctx, req, "https://media.example"))
+	req.VideoSources = map[string]string{"f0000": "https://up.example/video?original=true"}
+	req.Files[0].DownloadURL = "https://r2.example/video"
+	require.NoError(t, links.Prepare(ctx, req, "https://media.example"))
+	items, err := links.List(ctx, 2, req.TaskID)
+	require.NoError(t, err)
+	require.Empty(t, items)
+	require.NoError(t, links.MarkReady(ctx, 2, req.TaskID))
+	items, err = links.List(ctx, 2, req.TaskID)
+	require.NoError(t, err)
+	require.Len(t, items, 1)
+	raw, err := json.Marshal(items)
+	require.NoError(t, err)
+	require.NotContains(t, string(raw), "up.example")
+	require.Contains(t, string(raw), "r2.example")
+	router := gin.New()
+	h := MediaHubController{links: links}
+	h.RegisterAdmin(router.Group("/admin"))
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, httptest.NewRequest("GET", "/admin/media-service/records?user_id=2", nil))
+	require.Equal(t, 200, w.Code)
+	require.Equal(t, req.VideoSources["f0000"], gjson.Get(w.Body.String(), "data.records.0.upstream_url").String())
+	require.Equal(t, req.Files[0].DownloadURL, gjson.Get(w.Body.String(), "data.records.0.download_url").String())
+	_, err = db.Exec(`CREATE TABLE r2_uploads (id text PRIMARY KEY,owner_id text,delete_at timestamp,finished_at timestamp);INSERT INTO r2_uploads VALUES ('media:mtask_late:f0000','media:2',NULL,CURRENT_TIMESTAMP)`)
+	require.NoError(t, err)
+	require.NoError(t, links.MarkUserDeleted(ctx, 2, items[0]))
+	var count int
+	require.NoError(t, db.QueryRow("SELECT count(*) FROM r2_uploads WHERE delete_at IS NOT NULL").Scan(&count))
+	require.Equal(t, 1, count)
+}
 
 func TestMediaAdminManualSettlement(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

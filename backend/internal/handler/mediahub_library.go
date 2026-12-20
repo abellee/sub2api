@@ -205,7 +205,7 @@ func (h *MediaHubController) deleteLibrary(c *gin.Context) {
 		}
 		for i, state := range states {
 			id := records[i].ID
-			if !state.Deleted || h.links.MarkUserDeleted(c.Request.Context(), userID, id) != nil {
+			if !state.Deleted || h.links.MarkUserDeleted(c.Request.Context(), userID, records[i]) != nil {
 				failed = append(failed, id)
 				if state.Busy {
 					busy = append(busy, id)

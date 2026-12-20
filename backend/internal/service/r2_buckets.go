@@ -192,7 +192,7 @@ func (s *R2BucketService) Buckets(ctx context.Context, id string) ([]R2Bucket, e
 
 func (s *R2BucketService) Remove(ctx context.Context, id string) error {
 	var active bool
-	if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM r2_uploads WHERE account_id=$1 AND (finished_at IS NULL OR delete_at IS NOT NULL))`, id).Scan(&active); err != nil {
+	if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM r2_uploads WHERE account_id=$1 AND (finished_at IS NULL OR delete_at IS NOT NULL OR owner_id LIKE 'media:%'))`, id).Scan(&active); err != nil {
 		return err
 	}
 	if active {
