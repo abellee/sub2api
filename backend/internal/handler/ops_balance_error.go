@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 )
@@ -41,6 +42,8 @@ func markOpsUserBalanceError(c *gin.Context, err error) {
 	case errors.Is(err, service.ErrInflightBalanceBusy):
 		// 预留冲突每次都要记录，不能触发余额不足的按充值周期去重。
 		kind = "billing_error"
+	case errors.Is(err, service.ErrBillingServiceUnavailable):
+		middleware.RecordGatewayTrialCause(c, err)
 	case service.IsUserBalanceError(err):
 		kind = service.OpsUserBalanceErrorType
 	}

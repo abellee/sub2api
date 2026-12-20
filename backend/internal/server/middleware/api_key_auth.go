@@ -93,12 +93,14 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 			}
 			if errors.Is(err, service.ErrAPIKeyAuthOverloaded) {
 				MarkIngressRejected(c, IngressRejectAPIKeyAuthOverloaded)
+				RecordGatewayTrialCause(c, err)
 				AbortWithError(c, http.StatusServiceUnavailable, "API_KEY_AUTH_OVERLOADED", "API key authentication is temporarily unavailable")
 				return
 			}
 			if abortIfAPIKeyLookupClientGone(c, err) {
 				return
 			}
+			RecordGatewayTrialCause(c, err)
 			AbortWithError(c, 500, "INTERNAL_ERROR", "Failed to validate API key")
 			return
 		}
@@ -170,6 +172,7 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 		}
 		ctx, matchingErr := apiKeyService.WithAccountMatching(ctx, apiKey.User.ID, matchingGroupID)
 		if matchingErr != nil {
+			RecordGatewayTrialCause(c, matchingErr)
 			AbortWithError(c, http.StatusServiceUnavailable, "ACCOUNT_MATCHING_UNAVAILABLE", "Unable to load account matching rules")
 			return
 		}
@@ -257,6 +260,7 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 				if needsMaintenance {
 					refreshed, maintenanceErr := subscriptionService.EnsureWindowMaintenance(c.Request.Context(), subscription)
 					if maintenanceErr != nil {
+						RecordGatewayTrialCause(c, maintenanceErr)
 						AbortWithError(c, 500, "SUBSCRIPTION_MAINTENANCE_FAILED", "Failed to maintain subscription usage windows")
 						return
 					}
@@ -304,6 +308,15 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 		}
 
 		c.Next()
+	}
+}
+
+// GatewayTrialCause keeps internal diagnostics out of the public response.
+const GatewayTrialCause = "gateway_trial_cause"
+
+func RecordGatewayTrialCause(c *gin.Context, err error) {
+	if c != nil && err != nil && config.GatewayOnly() {
+		c.Set(GatewayTrialCause, err)
 	}
 }
 

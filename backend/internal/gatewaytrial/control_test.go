@@ -61,6 +61,10 @@ func TestEmergencyRollback(t *testing.T) {
 	<-started
 	require.NoError(t, Switch(ctx, g.Cache, Policy{Mode: Builtin}))
 	require.Empty(t, want())
+	manual, err := Current(ctx, g.Cache)
+	require.NoError(t, err)
+	require.Equal(t, "manual", manual.Reason)
+	require.Empty(t, manual.Failures)
 	require.EqualValues(t, 1, g.active.Load())
 	close(finish)
 	<-done
@@ -82,34 +86,66 @@ func TestTripAndRearm(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	done := make(chan struct{})
-	go func() { defer close(done); g.Run(ctx, func(context.Context) error { return nil }) }()
-	g.Trip("start")
+	go func() { defer close(done); g.Run(ctx, func(context.Context) *Failure { return nil }) }()
 	p := Policy{Mode: Users, Users: []int64{2}}
 	require.Eventually(t, func() bool {
 		return Switch(ctx, g.Cache, p) == nil && decision(g, "GET", "/v1/models", "Bearer fixture") == Standalone
 	}, time.Second, 10*time.Millisecond)
 	for range 8 {
-		g.Observe(503, true)
-		g.Observe(429, false)
+		g.Observe(&Failure{Status: 503})
+		g.Observe(nil)
 	}
 	require.Equal(t, Standalone, decision(g, "GET", "/v1/models", "Bearer fixture"))
-	for range 5 {
-		g.Observe(502, false)
+	for n := range 5 {
+		g.Observe(&Failure{RequestID: "req", Status: 502, Code: "bad_gateway", Raw: "local failure", At: int64(n + 1)})
 	}
 	require.Empty(t, decision(g, "GET", "/v1/models", "Bearer fixture"))
 	require.Eventually(t, func() bool {
 		st, e := Current(ctx, g.Cache)
-		return e == nil && st.Mode == Builtin && st.Reason == "local_errors"
+		return e == nil && st.Ready && st.Mode == Builtin && st.Reason == "local_errors" && len(st.Failures) == 5 && st.Failures[4].At == 5
 	}, time.Second, 10*time.Millisecond)
+	require.NoError(t, Switch(ctx, g.Cache, Policy{Mode: Builtin}))
+	auto, err := Current(ctx, g.Cache)
+	require.NoError(t, err)
+	require.Equal(t, "local_errors", auto.Reason)
+	require.NotZero(t, auto.RolledBackAt)
 	require.NoError(t, Switch(ctx, g.Cache, p))
-	g.Trip("billing_conflict")
+	active, err := Current(ctx, g.Cache)
+	require.NoError(t, err)
+	require.Empty(t, active.Reason)
+	require.Empty(t, active.Failures)
+	conflict := Failure{RequestID: "client:fixture", Code: "usage_billing_request_conflict", Raw: "fingerprint conflict"}
+	g.Trip("billing_conflict", conflict)
 	cancel()
 	<-done
 	st, err := Current(t.Context(), g.Cache)
 	require.NoError(t, err)
 	require.False(t, st.Ready)
+	require.Equal(t, "billing_conflict", st.Reason)
+	require.Equal(t, []Failure{conflict}, st.Failures)
 	require.Empty(t, decision(g, "GET", "/v1/models", "Bearer fixture"))
 }
+func TestGatewayTrialHealthRollback(t *testing.T) {
+	g, m := testRuntime(t)
+	ctx := t.Context()
+	ready, _ := json.Marshal(heartbeat{Epoch: "new", Restricted: true})
+	require.NoError(t, m.Set(heartbeatKey, string(ready)))
+	require.NoError(t, Switch(ctx, g.Cache, Policy{Mode: Users, Users: []int64{2}}))
+	b := rollback{epoch: "old", reason: "health_failed", at: 123, failures: []Failure{{Code: "database_ping", Raw: "connection refused"}}}
+	require.NoError(t, b.save(ctx, g.Cache))
+	active, err := Current(ctx, g.Cache)
+	require.NoError(t, err)
+	require.Equal(t, Users, active.Mode)
+	b.epoch = "new"
+	require.NoError(t, b.save(ctx, g.Cache))
+	require.NoError(t, m.Set(heartbeatKey, string(ready)))
+	st, err := Current(ctx, g.Cache)
+	require.NoError(t, err)
+	require.Equal(t, Builtin, st.Mode)
+	require.Equal(t, b.reason, st.Reason)
+	require.Equal(t, b.failures, st.Failures)
+}
+
 func TestStableCanaryAndScope(t *testing.T) {
 	p := Policy{Mode: Canary, Percent: 20}
 	var n int

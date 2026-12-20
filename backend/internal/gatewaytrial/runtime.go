@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -19,47 +20,63 @@ type Runtime struct {
 	Restricted    bool
 	Lookup        func(context.Context, http.Header) int64
 	epoch         atomic.Value
-	failures      atomic.Int64
+	mu            sync.Mutex
+	failures      []Failure
 	active, total atomic.Int64
-	fault         chan string
+	fault         chan rollback
 }
 
 func New(r *redis.Client, restricted bool, lookup func(context.Context, http.Header) int64) *Runtime {
-	return &Runtime{Cache: r, Restricted: restricted, Lookup: lookup, fault: make(chan string, 1)}
+	return &Runtime{Cache: r, Restricted: restricted, Lookup: lookup, fault: make(chan rollback, 1)}
 }
-func (g *Runtime) Trip(reason string) {
-	g.epoch.Store("")
-	select {
-	case g.fault <- reason:
-	default:
-	}
-}
-func (g *Runtime) Observe(code int, upstream bool) {
-	if upstream || code < 500 {
-		g.failures.Store(0)
+
+func (g *Runtime) Trip(reason string, failures ...Failure) {
+	epoch, _ := g.epoch.Swap("").(string)
+	if epoch == "" {
 		return
 	}
-	if g.failures.Add(1) >= 5 {
-		g.failures.Store(0)
-		g.Trip("local_errors")
+	g.fault <- rollback{epoch: epoch, reason: reason, at: time.Now().UnixMilli(), failures: failures}
+}
+
+// A nil observation breaks the sequence, including upstream errors and balance rejections.
+func (g *Runtime) Observe(failure *Failure) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if failure == nil {
+		g.failures = nil
+		return
+	}
+	g.failures = append(g.failures, *failure)
+	if len(g.failures) == 5 {
+		g.Trip("local_errors", g.failures...)
+		g.failures = nil
 	}
 }
 
 // Do not remove the heartbeat of a replacement instance that has already started.
 var withdraw = redis.NewScript(`if redis.call('GET',KEYS[1]) == ARGV[1] then return redis.call('DEL',KEYS[1]) end return 0`)
 
-func (g *Runtime) Run(ctx context.Context, probe func(context.Context) error) {
+func (g *Runtime) Run(ctx context.Context, probe func(context.Context) *Failure) {
 	var published []byte
+	var pending *rollback
 	defer func() {
 		g.epoch.Store("")
+		stop, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		select {
+		case b := <-g.fault:
+			pending = &b
+		default:
+		}
+		if pending != nil {
+			_ = pending.save(stop, g.Cache)
+		}
 		if len(published) == 0 {
 			return
 		}
-		stop, cancel := context.WithTimeout(context.Background(), time.Second)
-		defer cancel()
 		_ = withdraw.Run(stop, g.Cache, []string{heartbeatKey}, published).Err()
 	}()
-	ticker := time.NewTicker(2 * time.Second)
+	ticker := time.NewTimer(0)
 	defer ticker.Stop()
 	var h heartbeat
 	var last time.Time
@@ -67,13 +84,23 @@ func (g *Runtime) Run(ctx context.Context, probe func(context.Context) error) {
 		select {
 		case <-ctx.Done():
 			return
-		case reason := <-g.fault:
-			h = heartbeat{Reason: reason}
-			slog.Error("gateway trial switched to builtin", "reason", reason)
+		case b := <-g.fault:
+			pending = &b
+			h = heartbeat{}
+			slog.Error("gateway trial switched to builtin", "reason", b.reason)
 		case <-ticker.C:
 		}
+		ticker.Reset(2 * time.Second)
 		check, cancel := context.WithTimeout(ctx, time.Second)
-		if probe(check) == nil {
+		if pending != nil && pending.save(check, g.Cache) == nil {
+			pending = nil
+		}
+		if pending != nil {
+			cancel()
+			continue
+		}
+		failure := probe(check)
+		if failure == nil {
 			fresh := h.Epoch == "" || time.Since(last) >= heartbeatTTL
 			if fresh {
 				h.Epoch = uuid.NewString()
@@ -92,6 +119,9 @@ func (g *Runtime) Run(ctx context.Context, probe func(context.Context) error) {
 		}
 		cancel()
 		if time.Since(last) >= heartbeatTTL {
+			if failure != nil && ctx.Err() == nil {
+				g.Trip("health_failed", *failure)
+			}
 			g.epoch.Store("")
 			h.Epoch = ""
 		}

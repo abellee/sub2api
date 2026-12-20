@@ -79,25 +79,6 @@ func SetupRouter(
 	}
 
 	if config.GatewayOnly() {
-		r.Use(func(c *gin.Context) {
-			if c.Request.URL.Path == "/health" {
-				c.Next()
-				return
-			}
-			defer func() {
-				if panicValue := recover(); panicValue != nil {
-					handlers.Trial.Observe(500, false)
-					panic(panicValue)
-				}
-				if !c.Writer.Written() && c.Writer.Status() == 200 {
-					return
-				}
-				events, _ := c.Get(service.OpsUpstreamErrorsKey)
-				attempts, _ := events.([]*service.OpsUpstreamErrorEvent)
-				handlers.Trial.Observe(c.Writer.Status(), len(attempts) > 0 || c.GetInt(service.OpsUpstreamStatusCodeKey) > 0 || c.GetString(service.OpsUpstreamErrorMessageKey) != "")
-			}()
-			c.Next()
-		})
 		routes.RegisterCommonRoutes(r)
 		routes.RegisterGatewayRoutes(r, handlers, apiKeyAuth, apiKeyService, subscriptionService, opsService, settingService, compositeResolver, cfg)
 		return r

@@ -16,6 +16,7 @@ import (
 const (
 	policyKey    = "{gateway-trial}:policy:v1"
 	heartbeatKey = "{gateway-trial}:ready:v1"
+	failuresKey  = "{gateway-trial}:failures:v1"
 	Builtin      = "builtin"
 	Users        = "users"
 	Canary       = "canary"
@@ -32,15 +33,31 @@ type Policy struct {
 }
 type selection struct {
 	Policy
-	Epoch string `json:"epoch"`
+	Epoch        string `json:"epoch"`
+	Reason       string `json:"reason,omitempty"`
+	RolledBackAt int64  `json:"rolled_back_at,omitempty"`
 }
 type Status struct {
 	Policy
-	Ready      bool   `json:"ready"`
-	Restricted bool   `json:"restricted"`
-	Active     int64  `json:"active"`
-	Total      int64  `json:"total"`
-	Reason     string `json:"reason,omitempty"`
+	Ready        bool      `json:"ready"`
+	Restricted   bool      `json:"restricted"`
+	Active       int64     `json:"active"`
+	Total        int64     `json:"total"`
+	Reason       string    `json:"reason,omitempty"`
+	RolledBackAt int64     `json:"rolled_back_at,omitempty"`
+	Failures     []Failure `json:"failures,omitempty"`
+}
+
+// Failure contains the error returned by the gateway or billing, never a request body.
+type Failure struct {
+	RequestID       string `json:"request_id"`
+	ClientRequestID string `json:"client_request_id,omitempty"`
+	Status          int    `json:"status,omitempty"`
+	Code            string `json:"code,omitempty"`
+	Raw             string `json:"raw_error"`
+	Response        string `json:"response_body,omitempty"`
+	Truncated       bool   `json:"truncated,omitempty"`
+	At              int64  `json:"at"`
 }
 type heartbeat struct {
 	Epoch         string
@@ -92,9 +109,11 @@ func (p Policy) Select(id int64) bool {
 	return false
 }
 func read(ctx context.Context, r *redis.Client) (selection, heartbeat, error) {
+	return decode(r.MGet(ctx, policyKey, heartbeatKey).Result())
+}
+func decode(v []any, err error) (selection, heartbeat, error) {
 	var s selection
 	var h heartbeat
-	v, err := r.MGet(ctx, policyKey, heartbeatKey).Result()
 	if err != nil {
 		return s, h, err
 	}
@@ -110,7 +129,9 @@ func read(ctx context.Context, r *redis.Client) (selection, heartbeat, error) {
 }
 func status(s selection, h heartbeat) Status {
 	st := Status{Policy: Policy{Mode: Builtin}, Ready: h.Epoch != "", Restricted: h.Epoch == "" || h.Restricted, Active: h.Active, Total: h.Total}
-	if s.Epoch != "" {
+	if s.Mode == Builtin {
+		st.Reason, st.RolledBackAt = s.Reason, s.RolledBackAt
+	} else if s.Epoch != "" {
 		if st.Ready && s.Epoch == h.Epoch && s.permits(h.Restricted) {
 			st.Policy = s.Policy
 		} else {
@@ -123,26 +144,82 @@ func status(s selection, h heartbeat) Status {
 	return st
 }
 func Current(ctx context.Context, r *redis.Client) (Status, error) {
-	s, h, e := read(ctx, r)
-	return status(s, h), e
+	// Only the status endpoint needs the error bodies. Routing reads remain small.
+	v, err := r.MGet(ctx, policyKey, heartbeatKey, failuresKey).Result()
+	s, h, err := decode(v, err)
+	if err != nil {
+		return Status{}, err
+	}
+	st := status(s, h)
+	if raw, ok := v[2].(string); ok && st.Mode == Builtin && st.Reason != "" {
+		err = json.Unmarshal([]byte(raw), &st.Failures)
+	}
+	return st, err
 }
 func Switch(ctx context.Context, r *redis.Client, p Policy) error {
 	if !p.valid() {
 		return ErrPolicy
 	}
 	// Emergency rollback has no dependency on the candidate, its heartbeat or the current policy.
+	s := selection{Policy: p}
 	if p.Mode == Builtin {
-		return r.Del(ctx, policyKey).Err()
+		s.Reason, s.RolledBackAt = "manual", time.Now().UnixMilli()
+	} else {
+		_, h, err := read(ctx, r)
+		if err != nil {
+			return err
+		}
+		if h.Epoch == "" || !p.permits(h.Restricted) {
+			return ErrNotReady
+		}
+		s.Epoch = h.Epoch
 	}
-	_, h, err := read(ctx, r)
-	if err != nil {
-		return err
-	}
-	if h.Epoch == "" || !p.permits(h.Restricted) {
+	raw, _ := json.Marshal(s)
+	applied, err := switchPolicy.Run(ctx, r, []string{policyKey, failuresKey, heartbeatKey}, s.Epoch, raw).Int()
+	if err == nil && applied == 0 {
 		return ErrNotReady
 	}
-	raw, _ := json.Marshal(selection{Policy: p, Epoch: h.Epoch})
-	return r.Set(ctx, policyKey, raw, 0).Err()
+	return err
+}
+
+// Repeating an emergency rollback preserves the original diagnosis. Recheck
+// the lease atomically so that a concurrent trip cannot lose its diagnostics.
+var switchPolicy = redis.NewScript(`
+if ARGV[1] == '' then
+    local old = redis.call('GET', KEYS[1])
+    if old then
+        local ok, s = pcall(cjson.decode, old)
+        if ok and type(s) == 'table' and s.mode == 'builtin' then return 1 end
+    end
+else
+    local h = redis.call('GET', KEYS[3])
+    if not h or cjson.decode(h).Epoch ~= ARGV[1] then return 0 end
+end
+redis.call('SET', KEYS[1], ARGV[2])
+redis.call('DEL', KEYS[2])
+return 1`)
+
+// A late failure from an old process must never replace a newer switch.
+var saveRollback = redis.NewScript(`
+local raw = redis.call('GET', KEYS[1])
+if not raw or cjson.decode(raw).epoch ~= ARGV[1] then return 0 end
+redis.call('SET', KEYS[1], ARGV[2])
+redis.call('SET', KEYS[2], ARGV[3])
+local h = redis.call('GET', KEYS[3])
+if h and cjson.decode(h).Epoch == ARGV[1] then redis.call('DEL', KEYS[3]) end
+return 1`)
+
+type rollback struct {
+	epoch    string
+	reason   string
+	at       int64
+	failures []Failure
+}
+
+func (b rollback) save(ctx context.Context, r *redis.Client) error {
+	policy, _ := json.Marshal(selection{Policy: Policy{Mode: Builtin}, Reason: b.reason, RolledBackAt: b.at})
+	details, _ := json.Marshal(b.failures)
+	return saveRollback.Run(ctx, r, []string{policyKey, failuresKey, heartbeatKey}, b.epoch, policy, details).Err()
 }
 
 const heartbeatTTL = 6 * time.Second

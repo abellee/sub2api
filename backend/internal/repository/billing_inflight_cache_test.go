@@ -18,6 +18,12 @@ import (
 func newInflightTestEnv(t *testing.T, enabled bool, ttlSeconds int) (*miniredis.Miniredis, *billingCache, *service.BillingCacheService) {
 	t.Helper()
 	mr := miniredis.RunT(t)
+	cache, svc := newInflightTestClient(t, mr, enabled, ttlSeconds)
+	return mr, cache, svc
+}
+
+func newInflightTestClient(t *testing.T, mr *miniredis.Miniredis, enabled bool, ttlSeconds int) (*billingCache, *service.BillingCacheService) {
+	t.Helper()
 	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
 	t.Cleanup(func() { _ = rdb.Close() })
 	cache := &billingCache{rdb: rdb}
@@ -29,7 +35,7 @@ func newInflightTestEnv(t *testing.T, enabled bool, ttlSeconds int) (*miniredis.
 	}
 	svc := service.NewBillingCacheService(cache, nil, nil, nil, nil, nil, cfg, nil)
 	t.Cleanup(svc.Stop)
-	return mr, cache, svc
+	return cache, svc
 }
 
 func inflightCount(t *testing.T, cache *billingCache, userID int64) int64 {
@@ -376,11 +382,8 @@ func TestReserveFixedCharge_ConcurrentChargesAdmitOnlyWhatAPIKeyQuotaCovers(t *t
 }
 
 func TestInflightReservation_LowBalanceConcurrentAcrossGateways(t *testing.T) {
-	_, cache, svc := newInflightTestEnv(t, true, 60)
-	cfg := &config.Config{}
-	cfg.Billing.InflightReservation.Enabled = true
-	other := service.NewBillingCacheService(cache, nil, nil, nil, nil, nil, cfg, nil)
-	t.Cleanup(other.Stop)
+	mr, cache, svc := newInflightTestEnv(t, true, 60)
+	_, other := newInflightTestClient(t, mr, true, 60)
 	ctx := context.Background()
 	user := &service.User{ID: 2}
 	require.NoError(t, cache.SetUserBalance(ctx, user.ID, 0.99))
@@ -426,7 +429,9 @@ func TestInflightReservation_LowBalanceConcurrentAcrossGateways(t *testing.T) {
 }
 
 func TestInflightReservation_TextEstimateTolerance(t *testing.T) {
-	_, cache, svc := newInflightTestEnv(t, true, 60)
+	mr, cache, svc := newInflightTestEnv(t, true, 60)
+	// 切回内置网关后，独立网关尚未结算的费用仍须占用余额。
+	_, builtin := newInflightTestClient(t, mr, true, 60)
 	ctx := context.Background()
 	user := &service.User{ID: 2}
 	require.NoError(t, cache.SetUserBalance(ctx, user.ID, 0.5))
@@ -440,10 +445,19 @@ func TestInflightReservation_TextEstimateTolerance(t *testing.T) {
 	hold, err := svc.ReserveTokenInflight(ctx, user, 1.5)
 	require.NoError(t, err)
 	require.Equal(t, 1.5, hold.Amount())
-	defer hold.HandlerDone()
-	_, err = svc.ReserveTokenInflight(ctx, user, 0.01)
+	settle := hold.Acquire()
+	hold.HandlerDone()
+	_, err = builtin.ReserveTokenInflight(ctx, user, 0.01)
 	require.ErrorIs(t, err, service.ErrInflightBalanceBusy)
 	require.EqualValues(t, 1, inflightCount(t, cache, user.ID))
+	settle()
+	_, err = builtin.ReserveTokenInflight(ctx, user, 1.500001)
+	require.ErrorIs(t, err, service.ErrInsufficientBalance)
+	next, err := builtin.ReserveTokenInflight(ctx, user, 1.5)
+	require.NoError(t, err)
+	require.NotNil(t, next)
+	next.HandlerDone()
+	require.Zero(t, inflightCount(t, cache, user.ID))
 }
 
 func TestInflightReservation_AvailableBalanceBoundary(t *testing.T) {

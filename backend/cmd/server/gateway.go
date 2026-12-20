@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/server"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -41,7 +43,9 @@ func provideGatewayApplication(cfg *config.Config, client *ent.Client, db *sql.D
 		}
 		return k.UserID
 	})
-	lanes.OnConflict = func() { trial.Trip("billing_conflict") }
+	lanes.OnConflict = func(requestID string, err error) {
+		trial.Trip("billing_conflict", handler.NewGatewayFailure(requestID, "usage_billing_request_conflict", err.Error()))
+	}
 	h := &handler.Handlers{Trial: trial, Gateway: gateway, OpenAIGateway: openAI}
 	engine := server.ProvideRouter(cfg, h, nil, nil, nil, auth, nil, nil, keys, subscriptions, ops, settings, resolver, cache)
 	srv := server.ProvideHTTPServer(cfg, engine)
@@ -53,20 +57,31 @@ func provideGatewayApplication(cfg *config.Config, client *ent.Client, db *sql.D
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		trial.Run(ctx, func(check context.Context) error {
+		trial.Run(ctx, func(check context.Context) *gatewaytrial.Failure {
+			id := uuid.NewString()
 			req, err := http.NewRequestWithContext(check, http.MethodGet, "http://"+srv.Addr+"/health", nil)
 			if err != nil {
-				return err
+				failure := handler.NewGatewayFailure(id, "health_request", err.Error())
+				return &failure
 			}
+			req.Header.Set("X-Request-ID", id)
 			resp, err := healthClient.Do(req)
 			if err != nil {
-				return err
+				failure := handler.NewGatewayFailure(id, "health_request", err.Error())
+				return &failure
 			}
-			resp.Body.Close()
+			defer resp.Body.Close()
 			if resp.StatusCode != http.StatusOK {
-				return errors.New("gateway health check failed")
+				body, _ := io.ReadAll(io.LimitReader(resp.Body, service.OpsErrorLogQueueBodyMaxBytes+1))
+				failure := handler.NewGatewayFailure(id, "health_http", string(body))
+				failure.Status = resp.StatusCode
+				return &failure
 			}
-			return db.PingContext(check)
+			if err := db.PingContext(check); err != nil {
+				failure := handler.NewGatewayFailure("", "database_ping", err.Error())
+				return &failure
+			}
+			return nil
 		})
 	}()
 	return &Application{Server: srv, PromptAudit: prompts, PluginManager: plugins, CostGuard: guard, Cleanup: func() {

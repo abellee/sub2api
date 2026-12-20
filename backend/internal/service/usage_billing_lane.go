@@ -31,7 +31,7 @@ var errUsageBillingLaneBatchOutcomeMismatch = errors.New("usage billing batch ou
 // 通道只在本进程内合并同一用户的计费；结算的原子性与幂等性由底层仓储的事务提供。
 type UsageBillingLaneCombiner struct {
 	// Set once at startup by the standalone gateway. A normal idempotent retry is not a conflict.
-	OnConflict func()
+	OnConflict func(requestID string, err error)
 	repo       UsageBillingBatchRepository
 	maxBatch   int
 
@@ -89,10 +89,10 @@ func newUsageBillingLaneCombiner(repo UsageBillingBatchRepository, maxBatch int)
 // Apply 结算一条计费命令：进入该用户的通道并等待结果，结果与直接调用底层 Apply 一致。
 // 缺少 request_id 的命令与 Stop 之后的命令直接调用底层 Apply。
 func (c *UsageBillingLaneCombiner) Apply(ctx context.Context, cmd *UsageBillingCommand) (result *UsageBillingApplyResult, err error) {
-	if c.OnConflict != nil {
+	if c.OnConflict != nil && cmd != nil {
 		defer func() {
 			if errors.Is(err, ErrUsageBillingRequestConflict) {
-				c.OnConflict()
+				c.OnConflict(cmd.RequestID, err)
 			}
 		}()
 	}

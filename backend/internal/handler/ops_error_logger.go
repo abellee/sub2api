@@ -18,6 +18,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/Wei-Shaw/sub2api/internal/gatewaytrial"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ip"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/latencytrace"
@@ -506,6 +507,7 @@ func markOpsRoutingCapacityLimited(c *gin.Context) {
 }
 
 func markOpsRoutingCapacityLimitedIfNoAvailable(c *gin.Context, err error) {
+	middleware2.RecordGatewayTrialCause(c, err)
 	if !isOpsNoAvailableAccountError(err) {
 		return
 	}
@@ -1102,7 +1104,11 @@ func (state *opsCaptureWriterState) shouldCapture() bool {
 		return true
 	}
 	_, rejected := middleware2.GetIngressRejectReason(state.ctx)
-	return !rejected
+	if !rejected {
+		return true
+	}
+	_, hasCause := state.ctx.Get(middleware2.GatewayTrialCause)
+	return hasCause
 }
 
 // OpsErrorLoggerMiddleware records error responses (status >= 400) into ops_error_logs.
@@ -1111,6 +1117,11 @@ func (state *opsCaptureWriterState) shouldCapture() bool {
 // - It buffers response bodies only for status >= 400 or terminal SSE frames.
 // - Streaming errors after the response has started (SSE) may still need explicit logging.
 func OpsErrorLoggerMiddleware(ops *service.OpsService) gin.HandlerFunc {
+	return GatewayOpsErrorLogger(ops, nil)
+}
+
+// GatewayOpsErrorLogger shares the existing bounded response capture with the trial.
+func GatewayOpsErrorLogger(ops *service.OpsService, trial *gatewaytrial.Runtime) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		originalWriter := c.Writer
 		w := acquireOpsCaptureWriter(originalWriter)
@@ -1130,6 +1141,9 @@ func OpsErrorLoggerMiddleware(ops *service.OpsService) gin.HandlerFunc {
 			releaseOpsCaptureWriter(w)
 		}()
 		c.Writer = w
+		if trial != nil {
+			defer observeGatewayTrial(c, w, trial)
+		}
 		c.Next()
 		w.finalizeCapture()
 		// The private gateway owns this failure, including decisions to skip monitoring.

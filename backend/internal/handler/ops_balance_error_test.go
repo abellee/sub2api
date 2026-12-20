@@ -27,6 +27,29 @@ func TestLocalBalanceClassification(t *testing.T) {
 	require.False(t, service.IsUserBalanceError(errors.New("insufficient balance")))
 }
 
+func TestGatewayTrialBalanceRejection(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		err      error
+		excluded bool
+	}{
+		{"balance", &service.CostGuardRejectedError{StatusCode: 503, Message: "custom"}, true},
+		{"billing unavailable", service.ErrBillingServiceUnavailable, false},
+		{"unpriced", &service.CostGuardRejectedError{StatusCode: 503, Unpriced: true}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			markOpsUserBalanceError(c, tc.err)
+			status, _, _, _ := billingErrorDetails(tc.err)
+			require.Equal(t, http.StatusServiceUnavailable, status)
+			require.Equal(t, tc.excluded, excludeFromGatewayTrialFailures(c))
+		})
+	}
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	service.SetOpsUpstreamError(c, http.StatusServiceUnavailable, "upstream unavailable", "")
+	require.True(t, excludeFromGatewayTrialFailures(c))
+}
+
 func TestWebSocketBalanceRejectionHasExplicitLocalRecord(t *testing.T) {
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())
 	c.Writer.WriteHeader(101)
