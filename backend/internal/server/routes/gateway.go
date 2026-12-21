@@ -423,7 +423,11 @@ func RegisterGatewayRoutes(
 	gemini.Use(compositeGeminiTarget)
 	gemini.Use(requireGroupGoogle)
 	{
-		gemini.POST("/interactions", h.MediaHub.GeminiInteractions)
+		gemini.POST("/interactions", func(c *gin.Context) {
+			if !h.MediaHub.TryGeminiInteractions(c) {
+				h.Gateway.GeminiV1BetaInteractions(c)
+			}
+		})
 		gemini.GET("/models", h.Gateway.GeminiV1BetaListModels)
 		gemini.GET("/models/:model", h.Gateway.GeminiV1BetaGetModel)
 		// Gin treats ":" as a param marker, but Gemini uses "{model}:{action}" in the same segment.
@@ -863,6 +867,18 @@ func compositeGeminiTargetPlatformMiddleware(resolver *service.CompositeRouteRes
 		apiKey, ok := middleware.GetAPIKeyFromContext(c)
 		if ok && apiKey != nil && apiKey.Group != nil && apiKey.Group.Platform == service.PlatformComposite {
 			model := compositeGeminiModelFromParams(c)
+			if model == "" && c.Request != nil && (c.Request.Method == http.MethodPost || c.Request.Method == http.MethodPut || c.Request.Method == http.MethodPatch) {
+				body, err := pkghttputil.ReadRequestBodyWithPrealloc(c.Request)
+				if err != nil {
+					if middleware.RejectRequestBodyReadError(c, "middleware.composite_gemini_route", err) {
+						return
+					}
+					middleware.AbortWithRequestBodyReadFailure(c, "middleware.composite_gemini_route", err)
+					return
+				}
+				requestmodel.ResetRequestBody(c.Request, body)
+				model = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(requestmodel.FromBodyForRoute(c.FullPath(), c.GetHeader("Content-Type"), body)), "models/"))
+			}
 			if model != "" {
 				decision, err := resolver.Resolve(c.Request.Context(), apiKey.Group.ID, model, service.CompositeRouteEndpointGemini)
 				if err != nil {

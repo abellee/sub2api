@@ -623,6 +623,9 @@ func diffSettings(before *service.SystemSettings, after *service.SystemSettings,
 	if before.CostGuardEnabled != after.CostGuardEnabled {
 		changed = append(changed, service.SettingKeyCostGuardEnabled)
 	}
+	if before.BalanceReservationTimeoutMinutes != after.BalanceReservationTimeoutMinutes {
+		changed = append(changed, service.SettingKeyBalanceReservationTimeoutMinutes)
+	}
 	if before.CostGuardErrorStatusCode != after.CostGuardErrorStatusCode {
 		changed = append(changed, service.SettingKeyCostGuardErrorStatusCode)
 	}

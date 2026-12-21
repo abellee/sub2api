@@ -226,6 +226,10 @@ func finishAnthropicCompatStreamFailure(c *gin.Context, writerSizeBeforeStream i
 	}
 	var sseErr *sseStreamErrorEventError
 	if errors.As(failure.err, &sseErr) {
+		if result != nil && result.Usage.hasObservedTokens() {
+			usageCopy := result.Usage
+			sseErr.ObservedUsage = &usageCopy
+		}
 		if c.Writer.Size() != writerSizeBeforeStream {
 			writeFailure()
 		}
@@ -328,4 +332,28 @@ func publicAnthropicCompatStreamFailure(c *gin.Context, failure *anthropicCompat
 	}
 	public.message = message
 	return &public
+}
+
+func writePreOutputResponsesFailedSSE(c *gin.Context, statusCode int, code, message string) {
+	MarkOpsStreamError(c, code, message, statusCode)
+	evt := apicompat.ResponsesStreamEvent{
+		Type:           "response.failed",
+		SequenceNumber: 0,
+		Response: &apicompat.ResponsesResponse{
+			ID:        "resp_" + strings.ReplaceAll(uuid.NewString(), "-", ""),
+			Object:    "response",
+			CreatedAt: time.Now().Unix(),
+			Status:    "failed",
+			Output:    []apicompat.ResponsesOutput{},
+			Error:     &apicompat.ResponsesError{Code: code, Message: message},
+		},
+	}
+	payload, err := json.Marshal(evt)
+	if err != nil {
+		return
+	}
+	if _, err := fmt.Fprintf(c.Writer, "event: response.failed\ndata: %s\n\n", payload); err != nil {
+		return
+	}
+	c.Writer.Flush()
 }

@@ -428,6 +428,7 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 			if trimmedPayload != "[DONE]" {
 				observeGameplayChatOutput(c, payload)
 				observer.ObserveOpenAI([]byte(payload), strings.TrimSpace(gjson.Get(payload, "type").String()))
+				MarkOpenAIUpstreamSafetyEvent(c, http.StatusOK, []byte(payload), requestID)
 				usageOnlyChunk := isOpenAIChatUsageOnlyStreamChunk(payload)
 				if u := extractCCStreamUsage(payload); u != nil {
 					usage = *u
@@ -671,6 +672,8 @@ func (s *OpenAIGatewayService) bufferRawChatCompletions(
 			return nil, retry
 		}
 	}
+
+	MarkOpenAIUpstreamSafetyEvent(c, resp.StatusCode, respBody, requestID)
 
 	var usage OpenAIUsage
 	if parsedUsage, ok := extractOpenAIUsageFromJSONBytes(respBody); ok {

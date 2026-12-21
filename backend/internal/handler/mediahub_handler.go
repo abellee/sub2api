@@ -253,6 +253,10 @@ func (h *MediaHubRelayHandler) Relay(c *gin.Context) {
 			}
 		} else if strings.HasPrefix(c.GetString(mediaProtocolKey), "gemini") {
 			model = c.GetString(mediaModelKey)
+			if decision := h.oai.checkSecurityAudit(c, requestLogger(c, "handler.gemini_media"), apiKey, subject, service.ContentModerationProtocolGemini, model, metadata); decision != nil && !decision.AllowNextStage {
+				googleSecurityAuditError(c, decision)
+				return
+			}
 		} else if c.GetString(mediaProtocolKey) != "grok_video" {
 			if strings.HasSuffix(c.GetString(mediaProtocolKey), "_async") && gjson.GetBytes(metadata, "stream").Bool() {
 				mediaStandardError(c, 400, "async image requests do not support stream=true")

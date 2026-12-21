@@ -485,6 +485,7 @@ func setOpsSelectedAccount(c *gin.Context, accountID int64, platform ...string) 
 	service.ClearOpsUpstreamModel(c)
 	service.ClearOpsUpstreamEndpoint(c)
 	service.ClearActualOpenAIUpstreamEndpoint(c)
+	service.SetOpsLocalErrorType(c, "", "")
 	c.Set(opsAccountIDKey, accountID)
 	if c.Request != nil {
 		latencytrace.From(c.Request.Context()).SelectAccount(accountID)
@@ -1184,12 +1185,18 @@ func GatewayOpsErrorLogger(ops *service.OpsService, trial *gatewaytrial.Runtime)
 			parsed.Code = streamErr.Code
 			parsed.StatusCode = streamErr.IntendedStatus
 		}
-		// Google 错误体没有 type，先补齐本地类型，避免自定义预检文案被文本过滤。
-		if errType, code := service.OpsLocalErrorType(c); errType != "" && !parsed.StreamFailure &&
-			(parsed.ErrorType == "" || parsed.ErrorType == "api_error") {
-			parsed.ErrorType = errType
-			if code != "" {
-				parsed.Code = code
+		// Google 格式错误体没有 type 字段，或请求级客户端失败携带非标准类型：按网关回写时登记的错误类型补齐。
+		if errType, code := service.OpsLocalErrorType(c); errType != "" {
+			if service.IsOpsRequestScopedError(c) && (parsed.StreamFailure || !isKnownOpsErrorType(parsed.ErrorType) || parsed.ErrorType == "api_error") {
+				parsed.ErrorType = errType
+				if code != "" && parsed.Code == "" {
+					parsed.Code = code
+				}
+			} else if !parsed.StreamFailure && (parsed.ErrorType == "" || parsed.ErrorType == "api_error") {
+				parsed.ErrorType = errType
+				if code != "" {
+					parsed.Code = code
+				}
 			}
 		}
 		// A previous attempt may already have committed 200 before the final
@@ -1206,6 +1213,9 @@ func GatewayOpsErrorLogger(ops *service.OpsService, trial *gatewaytrial.Runtime)
 		if status < 400 {
 			if parsed.StreamFailure {
 				status = inferStreamFailureStatus(c, parsed)
+				if service.IsOpsRequestScopedError(c) && status >= http.StatusInternalServerError {
+					status = http.StatusBadRequest
+				}
 				failoverResultStatus = status
 			} else {
 				failoverResultStatus = status

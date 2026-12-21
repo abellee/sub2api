@@ -451,7 +451,10 @@ func TestResolve_WithChannelOverride_ImageTierLabels(t *testing.T) {
 	require.InDelta(t, 0.04, r.GetRequestTierPrice(resolved, "1K"), 1e-12)
 	require.InDelta(t, 0.08, r.GetRequestTierPrice(resolved, "2K"), 1e-12)
 	require.InDelta(t, 0.16, r.GetRequestTierPrice(resolved, "4K"), 1e-12)
-	require.InDelta(t, 0.0, r.GetRequestTierPrice(resolved, "8K"), 1e-12) // not found
+	require.InDelta(t, 0.16, r.GetRequestTierPrice(resolved, "8K"), 1e-12) // inherit configured 4K price
+	require.Zero(t, r.GetRequestTierPrice(resolved, "unknown"))
+	resolved.RequestTiers = append(resolved.RequestTiers, PricingInterval{TierLabel: "8K", PerRequestPrice: testPtrFloat64(0.35)})
+	require.InDelta(t, 0.35, r.GetRequestTierPrice(resolved, "8K"), 1e-12)
 }
 
 // ---------------------------------------------------------------------------

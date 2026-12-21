@@ -224,6 +224,7 @@ func (s *SettingService) InitializeDefaultSettings(ctx context.Context) error {
 		SettingKeyAccountErrorFailoverEnabled:            "false",
 		SettingKeyAccountErrorFailoverTimeoutSeconds:     "60",
 		SettingKeyAccountErrorFailoverTimeoutSwitchLimit: strconv.Itoa(defaultAccountFailoverTimeoutSwitchLimit),
+		SettingKeyBalanceReservationTimeoutMinutes:       strconv.Itoa(DefaultBalanceReservationTimeoutMinutes),
 		SettingKeyCostGuardEnabled:                       "false",
 		SettingKeyCostGuardErrorStatusCode:               strconv.Itoa(DefaultCostGuardErrorStatusCode),
 		SettingKeyCostGuardErrorMessage:                  DefaultCostGuardErrorMessage,
@@ -859,6 +860,7 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 	result.AccountErrorFailoverEnabled = settings[SettingKeyAccountErrorFailoverEnabled] == "true"
 	result.AccountErrorFailoverTimeoutSeconds = parseAccountFailoverTimeout(settings[SettingKeyAccountErrorFailoverTimeoutSeconds])
 	result.AccountFailoverTimeoutSwitchLimit = parseAccountFailoverTimeoutSwitchLimit(settings[SettingKeyAccountErrorFailoverTimeoutSwitchLimit])
+	result.BalanceReservationTimeoutMinutes = parseBalanceReservationTimeout(settings[SettingKeyBalanceReservationTimeoutMinutes])
 	result.CostGuardEnabled = settings[SettingKeyCostGuardEnabled] == "true"
 	costGuardStatus, _ := strconv.Atoi(settings[SettingKeyCostGuardErrorStatusCode])
 	costGuardResponse := normalizedCostGuardErrorResponse(costGuardStatus, settings[SettingKeyCostGuardErrorMessage])

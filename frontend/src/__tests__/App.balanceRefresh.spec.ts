@@ -102,6 +102,7 @@ describe('App navigation user refresh', () => {
     const wrapper = mount(App, {
       global: {
         stubs: {
+          MailCaptchaDialog: true,
           NavigationProgress: true,
           PersistentRemoteWidgets: true,
           Toast: true,

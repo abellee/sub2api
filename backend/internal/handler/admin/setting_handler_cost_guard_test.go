@@ -3,6 +3,7 @@ package admin
 import (
 	"context"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -89,4 +90,22 @@ func TestSettingsCostGuardErrorResponseSaveOmissionAndValidation(t *testing.T) {
 	require.Equal(t, service.DefaultCostGuardErrorMessage, repo.values[service.SettingKeyCostGuardErrorMessage])
 	// Errors already returned keep their original response even after a setting save.
 	require.Equal(t, "预估费用超出可用余额", rejection.Message)
+}
+
+func TestBalanceReservationTimeoutSetting(t *testing.T) {
+	h, repo := newStepUpSwitchTestHandler(t, map[string]string{})
+	save := func(body map[string]any, want int) string {
+		rec := doUpdateSettings(t, h, body, nil)
+		require.Equal(t, want, rec.Code, rec.Body.String())
+		return rec.Body.String()
+	}
+	require.Contains(t, save(map[string]any{"site_name": "default"}, 200), "\"balance_reservation_timeout_minutes\":30")
+	for _, minutes := range []int{1, 1440, 45} {
+		require.Contains(t, save(map[string]any{"balance_reservation_timeout_minutes": minutes}, 200), "\"balance_reservation_timeout_minutes\":"+strconv.Itoa(minutes))
+	}
+	save(map[string]any{"site_name": "preserve"}, 200)
+	for _, invalid := range []any{0, -1, 1441, 1.25} {
+		save(map[string]any{"balance_reservation_timeout_minutes": invalid}, 400)
+	}
+	require.Equal(t, "45", repo.values[service.SettingKeyBalanceReservationTimeoutMinutes])
 }

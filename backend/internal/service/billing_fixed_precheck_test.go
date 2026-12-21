@@ -111,7 +111,7 @@ func TestInflightReservation_AsyncSurvivesHandlerAndReleasesAfterRestart(t *test
 	require.Equal(t, id, res.KeepForAsync())
 	res.HandlerDone()
 	require.Equal(t, 1, cache.count())
-	require.Greater(t, time.Until(cache.exp[id]), 23*time.Hour)
+	require.WithinDuration(t, res.deadline, cache.exp[id], time.Second)
 	_, err = svc.ReserveInflight(ctx, user, nil, nil, 8)
 	require.ErrorIs(t, err, ErrInsufficientBalance)
 	restarted := NewBillingCacheService(cache, nil, nil, nil, nil, nil, cfg, nil)

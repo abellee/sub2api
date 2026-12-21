@@ -26,6 +26,7 @@ type UpdateSettingsRequest struct {
 	AccountErrorFailoverTimeoutSeconds *int    `json:"account_error_failover_timeout_seconds" binding:"omitempty,gte=1,lte=3600"`
 	AccountFailoverTimeoutSwitchLimit  *int    `json:"account_error_failover_timeout_switch_limit" binding:"omitempty,gte=0"`
 	CostGuardEnabled                   *bool   `json:"cost_guard_enabled"`
+	BalanceReservationTimeoutMinutes   *int    `json:"balance_reservation_timeout_minutes" binding:"omitempty,gte=1,lte=1440"`
 	CostGuardErrorStatusCode           *int    `json:"cost_guard_error_status_code" binding:"omitempty,gte=400,lte=599"`
 	CostGuardErrorMessage              *string `json:"cost_guard_error_message" binding:"omitempty,max=2000"`
 	// 注册设置
@@ -526,7 +527,13 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		return
 	}
 
-	// 两个安全开关的请求字段为指针：省略字段=保持现值，避免旧客户端/脚本
+	// totp_enabled 是值类型。省略时持久化层会跳过该键，审计也应使用原值，
+	// 避免将未提交的零值误报为关闭 TOTP。
+	if _, keep := omitted[service.SettingKeyTotpEnabled]; keep {
+		req.TotpEnabled = previousSettings.TotpEnabled
+	}
+
+	// 其余安全开关的请求字段为指针：省略字段=保持现值，避免旧客户端/脚本
 	// 用不含新字段的全量 payload 保存设置时把安全开关静默重置。
 	sessionBindingEnabled := previousSettings.SessionBindingEnabled
 	if req.SessionBindingEnabled != nil {
@@ -2080,6 +2087,12 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 			}
 			return previousSettings.CostGuardEnabled
 		}(),
+		BalanceReservationTimeoutMinutes: func() int {
+			if req.BalanceReservationTimeoutMinutes != nil {
+				return *req.BalanceReservationTimeoutMinutes
+			}
+			return previousSettings.BalanceReservationTimeoutMinutes
+		}(),
 		CostGuardErrorStatusCode: func() int {
 			if req.CostGuardErrorStatusCode != nil {
 				return *req.CostGuardErrorStatusCode
@@ -2533,6 +2546,7 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		AccountErrorFailoverTimeoutSeconds: updatedSettings.AccountErrorFailoverTimeoutSeconds,
 		AccountFailoverTimeoutSwitchLimit:  updatedSettings.AccountFailoverTimeoutSwitchLimit,
 		CostGuardEnabled:                   updatedSettings.CostGuardEnabled,
+		BalanceReservationTimeoutMinutes:   updatedSettings.BalanceReservationTimeoutMinutes,
 		CostGuardErrorStatusCode:           updatedSettings.CostGuardErrorStatusCode,
 		CostGuardErrorMessage:              updatedSettings.CostGuardErrorMessage,
 		CyberSessionBlockEnabled:           updatedSettings.CyberSessionBlockEnabled,

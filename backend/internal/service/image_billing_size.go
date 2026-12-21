@@ -36,14 +36,16 @@ func ClassifyImageBillingTier(size string) (string, bool) {
 		return ImageBillingSize1K, true
 	case "2k":
 		return ImageBillingSize2K, true
-	case "8k":
-		return ImageBillingSize8K, true
 	case "4k":
 		return ImageBillingSize4K, true
+	case "8k":
+		return ImageBillingSize8K, true
 	case "2048x2048", "2048x1152":
 		return ImageBillingSize2K, true
 	case "3840x2160", "2160x3840":
 		return ImageBillingSize4K, true
+	case "7680x4320", "4320x7680", "8192x8192":
+		return ImageBillingSize8K, true
 	}
 
 	width, height, ok := parseImageBillingDimensions(trimmed)

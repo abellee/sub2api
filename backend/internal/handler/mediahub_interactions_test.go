@@ -53,7 +53,7 @@ func TestMediaGeminiInteractions_UsesMediaRelayAndPreservesParameters(t *testing
 		c.Set(string(middleware.ContextKeyAPIKey), &service.APIKey{ID: 1045, UserID: 2, GroupID: &gid, Group: &service.Group{Platform: service.PlatformGemini, AllowImageGeneration: true}})
 		c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 2})
 	})
-	router.POST("/v1beta/interactions", controller.GeminiInteractions)
+	router.POST("/v1beta/interactions", func(c *gin.Context) { require.True(t, controller.TryGeminiInteractions(c)) })
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/v1beta/interactions", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")

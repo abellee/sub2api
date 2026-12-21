@@ -236,6 +236,7 @@ func TestAdminServiceSimpleModeNormalizesAllUnsupportedCreateFieldsDirectly(t *t
 	require.Same(t, repo.created, created)
 	require.Equal(t, CreateGroupInput{
 		Name: "simple", Description: "allowed", Platform: PlatformAnthropic,
+		GroupType: "chat", GroupBillingUnit: "usage",
 		RateMultiplier: 1, SubscriptionType: SubscriptionTypeStandard,
 	}, *input)
 	require.Equal(t, 1.0, created.RateMultiplier)

@@ -33,6 +33,7 @@ type SystemSettings struct {
 	AccountErrorFailoverTimeoutSeconds  int                      `json:"account_error_failover_timeout_seconds"`
 	AccountFailoverTimeoutSwitchLimit   int                      `json:"account_error_failover_timeout_switch_limit"`
 	CostGuardEnabled                    bool                     `json:"cost_guard_enabled"`
+	BalanceReservationTimeoutMinutes    int                      `json:"balance_reservation_timeout_minutes"`
 	CostGuardErrorStatusCode            int                      `json:"cost_guard_error_status_code"`
 	CostGuardErrorMessage               string                   `json:"cost_guard_error_message"`
 	RegistrationEnabled                 bool                     `json:"registration_enabled"`

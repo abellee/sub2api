@@ -16,6 +16,7 @@ type SystemSettings struct {
 	AccountErrorFailoverTimeoutSeconds  int
 	AccountFailoverTimeoutSwitchLimit   int
 	CostGuardEnabled                    bool
+	BalanceReservationTimeoutMinutes    int
 	CostGuardErrorStatusCode            int
 	CostGuardErrorMessage               string
 	RegistrationEnabled                 bool

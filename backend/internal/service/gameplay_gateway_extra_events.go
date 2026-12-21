@@ -159,9 +159,9 @@ func (s *OpenAIGatewayService) ForwardGrokVoice(ctx context.Context, c *gin.Cont
 	observeGameplayOpenAIForwardResult(c, account, start, result, err)
 	return result, err
 }
-func (s *GatewayService) ForwardSystemOne(ctx context.Context, c *gin.Context, account *Account, body []byte) (*SystemOneForwardResult, error) {
+func (s *GatewayService) ForwardSystemOne(ctx context.Context, c *gin.Context, account *Account, body []byte, requestedModel string) (*SystemOneForwardResult, error) {
 	start := time.Now()
-	result, err := s.forwardSystemOneWithGameplayObservation(ctx, c, account, body)
+	result, err := s.forwardSystemOneWithGameplayObservation(ctx, c, account, body, requestedModel)
 	var forward *ForwardResult
 	if result != nil {
 		forward = &result.ForwardResult

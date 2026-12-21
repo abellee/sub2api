@@ -52,7 +52,7 @@ func TestProvideCleanup_WithMinimalDependencies_NoPanic(t *testing.T) {
 	opsSystemLogSinkSvc := service.NewOpsSystemLogSink(nil)
 
 	t.Setenv("QUALITYD_URL", "")
-	cleanup := provideCleanup(
+	lifecycle := provideAppLifecycle(
 		&service.R2BucketService{},                 // r2Buckets
 		&service.ThreeNetworkOptimizationService{}, // threeNetworkOptimization
 		nil, // inflationMonitor
@@ -116,6 +116,9 @@ func TestProvideCleanup_WithMinimalDependencies_NoPanic(t *testing.T) {
 	)
 
 	require.NotPanics(t, func() {
+		lifecycle.StopBackground()
+		cleanup := provideCleanupFromLifecycle(lifecycle)
 		cleanup()
+		cleanup() // idempotent across drain + final cleanup
 	})
 }

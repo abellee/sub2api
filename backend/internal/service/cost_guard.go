@@ -16,11 +16,13 @@ import (
 )
 
 const (
-	SettingKeyCostGuardEnabled         = "cost_guard_enabled"
-	SettingKeyCostGuardErrorStatusCode = "cost_guard_error_status_code"
-	SettingKeyCostGuardErrorMessage    = "cost_guard_error_message"
-	DefaultCostGuardErrorStatusCode    = http.StatusForbidden
-	DefaultCostGuardErrorMessage       = "Insufficient balance for the estimated request cost."
+	SettingKeyBalanceReservationTimeoutMinutes = "balance_reservation_timeout_minutes"
+	DefaultBalanceReservationTimeoutMinutes    = 30
+	SettingKeyCostGuardEnabled                 = "cost_guard_enabled"
+	SettingKeyCostGuardErrorStatusCode         = "cost_guard_error_status_code"
+	SettingKeyCostGuardErrorMessage            = "cost_guard_error_message"
+	DefaultCostGuardErrorStatusCode            = http.StatusForbidden
+	DefaultCostGuardErrorMessage               = "Insufficient balance for the estimated request cost."
 )
 
 type costGuardErrorResponse struct {
@@ -128,10 +130,11 @@ func (s *CostGuardService) refresh(ctx context.Context) {
 	// Serialize with setting saves so an old background read cannot undo a save.
 	s.settings.costGuardMu.Lock()
 	defer s.settings.costGuardMu.Unlock()
-	values, err := s.settings.settingRepo.GetMultiple(ctx, []string{SettingKeyCostGuardEnabled, SettingKeyCostGuardErrorStatusCode, SettingKeyCostGuardErrorMessage})
+	values, err := s.settings.settingRepo.GetMultiple(ctx, []string{SettingKeyBalanceReservationTimeoutMinutes, SettingKeyCostGuardEnabled, SettingKeyCostGuardErrorStatusCode, SettingKeyCostGuardErrorMessage})
 	if err == nil {
 		status, _ := strconv.Atoi(values[SettingKeyCostGuardErrorStatusCode])
 		s.settings.costGuardErrorResponse.Store(normalizedCostGuardErrorResponse(status, values[SettingKeyCostGuardErrorMessage]))
+		s.settings.balanceReservationTimeoutMinutes.Store(int64(parseBalanceReservationTimeout(values[SettingKeyBalanceReservationTimeoutMinutes])))
 		s.settings.costGuardEnabled.Store(values[SettingKeyCostGuardEnabled] == "true")
 	}
 }
@@ -263,4 +266,22 @@ func (c *CostGuardCheck) EnforcementDisabled() bool {
 	}
 	c.enforce = c.enforce && CostGuardEnabled()
 	return !c.enforce
+}
+
+func parseBalanceReservationTimeout(value string) int {
+	minutes, _ := strconv.Atoi(value)
+	if minutes < 1 || minutes > 1440 {
+		return DefaultBalanceReservationTimeoutMinutes
+	}
+	return minutes
+}
+
+// Snapshot the limit on admission so a settings refresh never changes an existing hold.
+func balanceReservationTimeout() time.Duration {
+	if guard := costGuardDefault.Load(); guard != nil && guard.settings != nil {
+		if minutes := guard.settings.balanceReservationTimeoutMinutes.Load(); minutes > 0 {
+			return time.Duration(minutes) * time.Minute
+		}
+	}
+	return DefaultBalanceReservationTimeoutMinutes * time.Minute
 }

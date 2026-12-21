@@ -63,7 +63,7 @@ const (
 //     实际扣减之后归还（任务被丢弃时由提交方立即归还）。
 //   - handler 返回时调用 HandlerDone：停止续期并归还 handler 引用。
 //
-// 因此预留会一直保持到「handler 结束 且 所有计费任务已完成扣减」，
+// 在系统设置的最长预占时间内，预留保持到「handler 结束 且 所有计费任务已完成扣减」，
 // 从而消除「handler 已返回、异步计费尚未落地」窗口内的透支。handler 结束后
 // 不再续期，所以最长持有时间受 TTL 约束（计费任务卡死时预留自动过期）。
 // 所有方法对 nil 接收者安全。
@@ -74,6 +74,7 @@ type InflightReservation struct {
 	requestID string
 	amount    float64
 	ttl       time.Duration
+	deadline  time.Time
 	// scopes 是同一金额在订阅 / API Key 维度登记的预留（与余额维度共用 requestID），不续期。
 	scopeCache InflightScopeReservationCache
 	scopes     []string
@@ -126,7 +127,7 @@ func (r *InflightReservation) HandlerDone() {
 }
 
 // KeepForAsync hands ownership to the signed media completion callback.
-// shortcut: a lost callback releases the hold after 24 hours; longer jobs need renewal.
+// A lost callback can hold the balance only until the original request deadline.
 func (r *InflightReservation) KeepForAsync() string {
 	if r == nil || r.cache == nil {
 		return ""
@@ -134,10 +135,11 @@ func (r *InflightReservation) KeepForAsync() string {
 	r.asyncOnce.Do(func() {
 		r.Acquire()
 		r.stopRenewal()
-		if renewer, ok := r.cache.(InflightBalanceReservationRenewer); ok {
+		remaining := time.Until(r.deadline)
+		if renewer, ok := r.cache.(InflightBalanceReservationRenewer); ok && r.stopRenew != nil && remaining > 0 {
 			ctx, cancel := context.WithTimeout(context.Background(), inflightReservationRenewTimeout)
 			defer cancel()
-			if _, err := renewer.RenewInflightBalance(ctx, r.userID, r.requestID, 24*time.Hour); err != nil {
+			if _, err := renewer.RenewInflightBalance(ctx, r.userID, r.requestID, remaining); err != nil {
 				logger.LegacyPrintf("service.billing_cache", "Warning: async reservation extension failed for user %d: %v", r.userID, err)
 			}
 		}
@@ -213,14 +215,18 @@ func (r *InflightReservation) startRenewal(renewer InflightBalanceReservationRen
 			case <-r.stopRenew:
 				return
 			case <-ticker.C:
+				remaining := time.Until(r.deadline)
+				if remaining <= 0 {
+					return
+				}
 				ctx, cancel := context.WithTimeout(context.Background(), inflightReservationRenewTimeout)
-				alive, err := renewer.RenewInflightBalance(ctx, r.userID, r.requestID, r.ttl)
+				alive, err := renewer.RenewInflightBalance(ctx, r.userID, r.requestID, min(r.ttl, remaining))
 				cancel()
 				if err != nil {
 					logger.LegacyPrintf("service.billing_cache", "Warning: inflight reservation renew failed for user %d: %v", r.userID, err)
 					continue
 				}
-				if !alive {
+				if !alive || remaining <= r.ttl {
 					return
 				}
 			}
@@ -400,9 +406,11 @@ func (s *BillingCacheService) reserveInflight(ctx context.Context, user *User, g
 	if cfg.TTLSeconds > 0 {
 		ttl = time.Duration(cfg.TTLSeconds) * time.Second
 	}
+	limit := balanceReservationTimeout()
+	deadline := time.Now().Add(limit)
 	requestID := uuid.NewString()
 	reserveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), inflightReservationReserveTimeout)
-	allowed, inflight, err := rc.ReserveInflightBalance(reserveCtx, user.ID, requestID, estimate, balance, ttl)
+	allowed, inflight, err := rc.ReserveInflightBalance(reserveCtx, user.ID, requestID, estimate, balance, min(ttl, limit))
 	cancel()
 	if err != nil {
 		logger.LegacyPrintf("service.billing_cache", "Warning: inflight reservation failed for user %d (fail-open): %v", user.ID, err)
@@ -416,9 +424,9 @@ func (s *BillingCacheService) reserveInflight(ctx context.Context, user *User, g
 		return nil, CostGuardRejection()
 	}
 
-	r := &InflightReservation{cache: rc, userID: user.ID, requestID: requestID, amount: estimate, ttl: ttl}
+	r := &InflightReservation{cache: rc, userID: user.ID, requestID: requestID, amount: estimate, ttl: ttl, deadline: deadline}
 	r.refs.Store(1)
-	if renewer, ok := s.cache.(InflightBalanceReservationRenewer); opts.renew && ok && renewer != nil {
+	if renewer, ok := s.cache.(InflightBalanceReservationRenewer); opts.renew && ttl < limit && ok && renewer != nil {
 		r.startRenewal(renewer)
 	}
 	return r, nil

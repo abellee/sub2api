@@ -485,3 +485,84 @@ func TestInflightReservation_AvailableBalanceBoundary(t *testing.T) {
 	_, err = svc.ReserveTokenInflight(ctx, user, .01)
 	require.ErrorIs(t, err, service.ErrInsufficientBalance)
 }
+
+// Both gateways share Redis. Expired media holds must not block a new request,
+// even if the old task settles after the new reservation has been created.
+func TestBalanceReservationTimeoutAcrossGateways(t *testing.T) {
+	mr, cache, main := newInflightTestEnv(t, true, 900)
+	_, gateway := newInflightTestClient(t, mr, true, 900)
+	ctx := context.Background()
+	user := &service.User{ID: 2}
+	require.NoError(t, cache.SetUserBalance(ctx, user.ID, 9.79947055))
+	res, err := main.ReserveInflight(ctx, user, nil, nil, 8.8)
+	require.NoError(t, err)
+	id := res.KeepForAsync()
+	res.HandlerDone()
+	z, h := billingInflightKeys(user.ID)
+	for _, key := range []string{z, h} {
+		require.InDelta(t, (30 * time.Minute).Seconds(), mr.TTL(key).Seconds(), 1)
+	}
+	_, err = gateway.ReserveTokenInflight(ctx, user, 0.01)
+	require.ErrorIs(t, err, service.ErrInflightBalanceBusy)
+	mr.FastForward(30 * time.Minute)
+	require.False(t, mr.Exists(z))
+	require.False(t, mr.Exists(h))
+	require.NoError(t, cache.SetUserBalance(ctx, user.ID, 9.79947055))
+	next, err := gateway.ReserveTokenInflight(ctx, user, 0.01)
+	require.NoError(t, err)
+	require.NotNil(t, next)
+	defer next.HandlerDone()
+	require.NoError(t, main.ReleaseAsyncInflight(ctx, user.ID, id))
+	require.EqualValues(t, 1, inflightCount(t, cache, user.ID))
+}
+
+type reservationTimeoutRepo struct{ service.SettingRepository }
+
+func (reservationTimeoutRepo) GetMultiple(_ context.Context, keys []string) (map[string]string, error) {
+	for _, k := range keys {
+		if k == service.SettingKeyBalanceReservationTimeoutMinutes {
+			return map[string]string{k: "1"}, nil
+		}
+	}
+	return nil, nil
+}
+
+func TestConfiguredReservationLimitCapsStreamsAndAsync(t *testing.T) {
+	ctx := context.Background()
+	guard := service.NewCostGuardService(service.NewSettingService(reservationTimeoutRepo{}, nil))
+	require.NoError(t, guard.Start(ctx))
+	t.Cleanup(guard.Stop)
+	mr, cache, svc := newInflightTestEnv(t, true, 900)
+	user := &service.User{ID: 2}
+	require.NoError(t, cache.SetUserBalance(ctx, user.ID, 10))
+	live, err := svc.ReserveTokenInflight(ctx, user, 1)
+	require.NoError(t, err)
+	defer live.HandlerDone()
+	media, err := svc.ReserveInflight(ctx, user, nil, nil, 8.5)
+	require.NoError(t, err)
+	require.NotEmpty(t, media.KeepForAsync())
+	media.HandlerDone()
+	require.EqualValues(t, 2, inflightCount(t, cache, user.ID))
+	mr.FastForward(59 * time.Second)
+	require.EqualValues(t, 2, inflightCount(t, cache, user.ID))
+	mr.FastForward(time.Second)
+	require.Zero(t, inflightCount(t, cache, user.ID))
+}
+
+func TestReservationTimeoutOnlyReleasesExpiredMember(t *testing.T) {
+	_, cache, _ := newInflightTestEnv(t, true, 900)
+	ctx := context.Background()
+	for id, amount := range map[string]float64{"long": 2, "short": 7.5} {
+		allowed, _, err := cache.ReserveInflightBalance(ctx, 2, id, amount, 10, 30*time.Minute)
+		require.NoError(t, err)
+		require.True(t, allowed)
+	}
+	z, h := billingInflightKeys(2)
+	require.NoError(t, cache.rdb.ZAdd(ctx, z, redis.Z{Score: float64(time.Now().UnixMilli() - 1), Member: "short"}).Err())
+	allowed, previous, err := cache.ReserveInflightBalance(ctx, 2, "next", 8, 10, time.Minute)
+	require.NoError(t, err)
+	require.True(t, allowed)
+	require.Equal(t, 2.0, previous)
+	require.Equal(t, map[string]string{"long": "2", "next": "8"}, cache.rdb.HGetAll(ctx, h).Val())
+	require.EqualValues(t, 2, inflightCount(t, cache, 2))
+}

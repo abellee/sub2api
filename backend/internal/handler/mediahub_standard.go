@@ -150,20 +150,20 @@ func (h *MediaHubController) TryStandardGemini(c *gin.Context) bool {
 	return true
 }
 
-// GeminiInteractions keeps generation and files in mediad; account selection
+// TryGeminiInteractions keeps generation and files in mediad; account selection
 // and settlement use the existing main-site media bridge.
-func (h *MediaHubController) GeminiInteractions(c *gin.Context) {
+func (h *MediaHubController) TryGeminiInteractions(c *gin.Context) bool {
 	if !h.standardEnabled(c) {
-		googlePlatformError(c, http.StatusNotFound, "Media relay is not enabled for this group")
-		return
+		return false
 	}
 	key, _ := middleware.GetAPIKeyFromContext(c)
 	if key.Group == nil || key.Group.Platform != service.PlatformGemini {
 		googleError(c, http.StatusBadRequest, "Interactions requires a Gemini media group")
-		return
+		return true
 	}
 	c.Set(mediaProtocolKey, "gemini_interactions")
 	h.relay.Relay(c)
+	return true
 }
 
 func mediaStandardError(c *gin.Context, status int, message string, taskID ...string) {

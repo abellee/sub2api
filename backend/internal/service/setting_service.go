@@ -123,27 +123,30 @@ type SettingService struct {
 	accountErrorFailoverTimeout   time.Duration
 	failoverTimeoutSwitchLimit    int
 	accountErrorFailoverExpiresAt time.Time
-	costGuardEnabled              atomic.Bool
-	costGuardErrorResponse        atomic.Pointer[costGuardErrorResponse]
-	costGuardMu                   sync.Mutex
-	scopedAdminKeyRepo            ScopedAdminKeyRepository
-	settingRepo                   SettingRepository
-	defaultSubGroupReader         DefaultSubscriptionGroupReader
-	proxyRepo                     ProxyRepository // for resolving websearch provider proxy URLs
-	cfg                           *config.Config
-	onUpdate                      func() // Callback when settings are updated (for cache invalidation)
-	version                       string // Application version
-	webSearchManagerBuilder       WebSearchManagerBuilder
-	antigravityUAVersionCache     atomic.Value // *cachedAntigravityUserAgentVersion
-	antigravityUAVersionSF        singleflight.Group
-	openAICodexUACache            atomic.Value // *cachedOpenAICodexUserAgent
-	openAICodexUASF               singleflight.Group
-	openAICodexVersionCache       atomic.Value // *cachedOpenAICodexClientVersion
-	openAICodexVersionSF          singleflight.Group
-	claudeCodeVersionCache        atomic.Value // *cachedClaudeCodeClientVersion
-	claudeCodeVersionSF           singleflight.Group
-	codexRestrictionPolicyCache   atomic.Value // *cachedCodexRestrictionPolicy
-	codexRestrictionPolicySF      singleflight.Group
+
+	balanceReservationTimeoutMinutes atomic.Int64
+
+	costGuardEnabled            atomic.Bool
+	costGuardErrorResponse      atomic.Pointer[costGuardErrorResponse]
+	costGuardMu                 sync.Mutex
+	scopedAdminKeyRepo          ScopedAdminKeyRepository
+	settingRepo                 SettingRepository
+	defaultSubGroupReader       DefaultSubscriptionGroupReader
+	proxyRepo                   ProxyRepository // for resolving websearch provider proxy URLs
+	cfg                         *config.Config
+	onUpdate                    func() // Callback when settings are updated (for cache invalidation)
+	version                     string // Application version
+	webSearchManagerBuilder     WebSearchManagerBuilder
+	antigravityUAVersionCache   atomic.Value // *cachedAntigravityUserAgentVersion
+	antigravityUAVersionSF      singleflight.Group
+	openAICodexUACache          atomic.Value // *cachedOpenAICodexUserAgent
+	openAICodexUASF             singleflight.Group
+	openAICodexVersionCache     atomic.Value // *cachedOpenAICodexClientVersion
+	openAICodexVersionSF        singleflight.Group
+	claudeCodeVersionCache      atomic.Value // *cachedClaudeCodeClientVersion
+	claudeCodeVersionSF         singleflight.Group
+	codexRestrictionPolicyCache atomic.Value // *cachedCodexRestrictionPolicy
+	codexRestrictionPolicySF    singleflight.Group
 
 	cyberSessionBlockRuntimeMu    sync.Mutex
 	cyberSessionBlockRuntimeCache atomic.Value // *cachedCyberSessionBlockRuntime

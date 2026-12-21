@@ -687,6 +687,7 @@ export interface SystemSettings {
   account_error_failover_timeout_seconds: number;
   account_error_failover_timeout_switch_limit: number;
   cost_guard_enabled: boolean;
+  balance_reservation_timeout_minutes: number;
   cost_guard_error_status_code: number;
   cost_guard_error_message: string;
 
@@ -1022,6 +1023,7 @@ export interface UpdateSettingsRequest {
   account_error_failover_timeout_seconds?: number;
   account_error_failover_timeout_switch_limit?: number;
   cost_guard_enabled?: boolean;
+  balance_reservation_timeout_minutes?: number;
   cost_guard_error_status_code?: number;
   cost_guard_error_message?: string;
 
@@ -1603,7 +1605,7 @@ export async function updateBetaPolicySettings(
 // --- Web Search Emulation Config ---
 
 export interface WebSearchProviderConfig {
-  type: "brave" | "tavily" | "exa";
+  type: "brave" | "tavily" | "exa" | "searchapi";
   api_key: string;
   api_key_configured: boolean;
   quota_limit: number | null;

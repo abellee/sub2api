@@ -4,6 +4,7 @@ import (
 	"context"
 	"math"
 	"testing"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/stretchr/testify/require"
@@ -143,4 +144,16 @@ func TestCostGuardCustomIntervalsAreNotMultipliedTwice(t *testing.T) {
 	got := costGuardLongContextPricing(billing, resolved, interval, nil, 400000)
 	require.Equal(t, 6e-6, got.InputPricePerToken)
 	require.Equal(t, 20e-6, got.OutputPricePerToken)
+}
+
+func TestReservationTimeoutSettingRefresh(t *testing.T) {
+	settings := withCostGuard(t, false)
+	require.Equal(t, 30*time.Minute, balanceReservationTimeout())
+	for _, value := range []string{"", "0", "-1", "not an integer", "1441"} {
+		require.Equal(t, 30, parseBalanceReservationTimeout(value))
+	}
+	for _, minutes := range []int{1, 45, 1440} {
+		settings.balanceReservationTimeoutMinutes.Store(int64(minutes))
+		require.Equal(t, time.Duration(minutes)*time.Minute, balanceReservationTimeout())
+	}
 }

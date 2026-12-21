@@ -13,6 +13,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
@@ -594,4 +595,25 @@ func BenchmarkInflightTokenHold(b *testing.B) {
 			}
 		})
 	}
+}
+
+func TestInflightReservation_StreamCannotRenewPastDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		cache := newMemInflightCache(10)
+		allowed, _, err := cache.ReserveInflightBalance(context.Background(), 2, "stream", 9, 10, time.Minute)
+		require.NoError(t, err)
+		require.True(t, allowed)
+		r := &InflightReservation{userID: 2, requestID: "stream", ttl: time.Minute, deadline: time.Now().Add(90 * time.Second)}
+		r.startRenewal(cache)
+		defer r.stopRenewal()
+		time.Sleep(89 * time.Second)
+		synctest.Wait()
+		require.Equal(t, 1, cache.count())
+		require.Equal(t, r.deadline, cache.exp["stream"])
+		time.Sleep(time.Second)
+		require.Zero(t, cache.count())
+		time.Sleep(11 * time.Second)
+		synctest.Wait()
+		require.Equal(t, int32(2), cache.renews.Load())
+	})
 }
