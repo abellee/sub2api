@@ -82,7 +82,7 @@ func TestQualityReusePostgres(t *testing.T) {
 	}
 	db, err := sql.Open("postgres", dsn)
 	require.NoError(t, err)
-	defer db.Close()
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
 	db.SetMaxOpenConns(1)
 	_, err = db.Exec(`
 CREATE TEMP TABLE ops_error_logs (
