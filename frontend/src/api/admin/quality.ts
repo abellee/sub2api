@@ -1,5 +1,5 @@
 import { apiClient } from '../client'
-export const metrics: Record<string, string> = {
+export const probeMetrics: Record<string, string> = {
   first: '首字中位 · ms',
   tail: '首字长尾 · ms',
   cache: '历史上下文复用率 · %',
@@ -9,6 +9,16 @@ export const metrics: Record<string, string> = {
   candy: '糖果测试 · %',
   fingerprint: '指纹一致 · %',
   inflation: 'Token 膨胀 · 倍',
+  minReuse: '最低历史复用率 · %',
+  firstSpread: '有效首字波动 · ms',
+  visibleSpread: '可见首字波动 · ms',
+  cacheSpread: '续轮缓存率波动 · 百分点',
+  reuseSpread: '历史复用率波动 · 百分点',
+  speedSpread: '输出速度波动 · t/s',
+}
+export const metrics: Record<string, string> = {
+  ...probeMetrics,
+  reuse: '本组平均历史复用率 · %',
 }
 export interface Scheme {
   Name: string
@@ -272,7 +282,9 @@ export const quality = {
   },
 }
 export function normalized(s: Scheme) {
-  const keys = Object.keys(metrics).filter((k) => !s.Disabled.includes(k))
+  const enabled = Object.keys(metrics).filter((k) => !s.Disabled.includes(k))
+  const positive = enabled.filter((k) => s.Weights[k] > 0)
+  const keys = positive.length ? positive : enabled
   const sum = keys.reduce((a, k) => a + s.Weights[k], 0)
   let left = 10000
   for (const [i, k] of keys.entries()) {

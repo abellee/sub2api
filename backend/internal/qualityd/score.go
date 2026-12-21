@@ -3,13 +3,23 @@ package qualityd
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"strings"
 	"time"
 )
 
-var Metrics = []string{"first", "tail", "cache", "keep", "success", "speed", "candy", "fingerprint", "inflation"}
+var legacyMetrics = []string{"first", "tail", "cache", "keep", "success", "speed", "candy", "fingerprint", "inflation"}
+var probeMetrics = slices.Concat(legacyMetrics, []string{"minReuse", "firstSpread", "visibleSpread", "cacheSpread", "reuseSpread", "speedSpread"})
+var Metrics = slices.Concat(probeMetrics, []string{"reuse"})
+
+// Lower spread is better. Percentage differences are measured in percentage points.
+var stabilityBounds = map[string][2]float64{
+	"firstSpread": {0, 10000}, "visibleSpread": {0, 10000},
+	"cacheSpread": {0, 30}, "reuseSpread": {0, 30}, "speedSpread": {0, 50},
+	"minReuse": {95, 20}, "reuse": {95, 20},
+}
 
 type Scheme struct {
 	Name           string
@@ -181,19 +191,62 @@ func (c Config) Scheme(name string) Scheme {
 func DefaultPlan() Plan {
 	return Plan{Mix: defaultMix(), Protocol: "responses", Scheme: "综合均衡", Candy: "off", Min: 30, Max: 240, Streak: 3, Factor: 2, Recovery: 30, Rounds: 3, Tokens: 8192, Delay: 10, Hold: 120, WindowMinutes: 5, Pass: 70, High: 90, Boost: 4, DailyLimit: 300, Adaptive: true}
 }
-func Defaults() Config {
+func legacyDefaults() Config {
 	c := Config{Digest: Digest{Enabled: true, Hour: 8, Days: 180, Minimum: 10, SlowMS: 15000, LowCache: 70, LowSuccess: 95}}
 	names := []string{"综合均衡", "首字优先", "缓存优先", "稳定优先", "质量优先", "新账号筛选"}
 	weights := [][9]float64{{20, 10, 15, 10, 20, 5, 10, 5, 5}, {40, 20, 10, 5, 15, 5, 0, 0, 5}, {10, 5, 30, 25, 15, 5, 5, 0, 5}, {15, 15, 10, 10, 35, 5, 5, 0, 5}, {10, 5, 10, 5, 15, 5, 25, 15, 10}, {15, 10, 10, 10, 15, 5, 15, 10, 10}}
 	for i, n := range names {
 		s := Scheme{Name: n, Weights: map[string]float64{}, Gates: map[string]float64{}, Bounds: map[string][2]float64{"first": {2000, 60000}, "tail": {5000, 90000}, "cache": {95, 20}, "keep": {95, 20}, "success": {100, 70}, "speed": {80, 5}, "candy": {100, 0}, "fingerprint": {100, 0}, "inflation": {1, 2}}}
-		for j, k := range Metrics {
+		for j, k := range legacyMetrics {
 			s.Weights[k] = weights[i][j]
 		}
 		c.Schemes = append(c.Schemes, s)
 	}
 	return c
 }
+func Defaults() Config {
+	c := legacyDefaults()
+	for _, s := range c.Schemes {
+		for k, w := range s.Weights {
+			s.Weights[k] = w * .8
+		}
+		for k, bounds := range stabilityBounds {
+			s.Bounds[k] = bounds
+			s.Weights[k] = 3
+		}
+		s.Weights["reuse"] = 2 // Real traffic only. Probes already measure reuse via cache.
+	}
+	return c
+}
+
+// Upgrade unchanged presets only. Existing custom schemes retain their weights and gates.
+func (c *Config) upgradeSchemes() {
+	old, current := legacyDefaults(), Defaults()
+	for i := range c.Schemes {
+		s := &c.Schemes[i]
+		preset := old.Scheme(s.Name)
+		if preset.Name != "" && len(s.Disabled) == 0 && maps.Equal(s.Weights, preset.Weights) && maps.Equal(s.Bounds, preset.Bounds) {
+			hasGate := false
+			for _, value := range s.Gates {
+				hasGate = hasGate || value != 0
+			}
+			if !hasGate {
+				*s = current.Scheme(s.Name)
+				continue
+			}
+		}
+		if s.Weights == nil {
+			s.Weights = map[string]float64{}
+		}
+		for k, bounds := range stabilityBounds {
+			if _, ok := s.Bounds[k]; !ok {
+				s.Bounds[k] = bounds
+				s.Weights[k] = 0
+			}
+		}
+	}
+}
+
 func (p Plan) Validate() error {
 	if m := p.Mix; !p.PassiveOnly && m != nil && (m.Real < 0 || m.Active < 0 || m.Load < 0 || m.Real > 100 || m.Active > 100 || m.Load >= 100 || m.Real+m.Active+m.Load != 100) {
 		return errors.New("真实、主动和负载权重合计应为 100%，负载不能单独评分")
@@ -245,7 +298,7 @@ func (c Config) Validate() error {
 		for _, k := range Metrics {
 			b := s.Bounds[k]
 			w := s.Weights[k]
-			lower := k == "first" || k == "tail" || k == "inflation"
+			lower := k == "first" || k == "tail" || k == "inflation" || strings.HasSuffix(k, "Spread")
 			if b[0] == b[1] || lower != (b[0] < b[1]) || w < 0 || s.Gates[k] < 0 || s.Gates[k] > 100 {
 				return errors.New("请检查评分区间、权重或淘汰线")
 			}
@@ -274,11 +327,12 @@ func (c Config) Validate() error {
 	return nil
 }
 func (s Scheme) Grade(p Plan, data map[string]float64) Grade {
-	return s.grade(p, data, Metrics)
+	return s.grade(p, data, probeMetrics)
 }
 
 // Real traffic cannot measure probe-only checks such as fingerprint consistency.
-var realMetrics = []string{"first", "tail", "cache", "success", "speed"}
+var realMetrics = []string{"first", "tail", "cache", "success", "speed", "reuse", "minReuse",
+	"firstSpread", "cacheSpread", "reuseSpread", "speedSpread"}
 
 func (s Scheme) realGrade(data map[string]float64) Grade {
 	return s.grade(Plan{}, data, realMetrics)
@@ -340,6 +394,7 @@ func (v Live) Data() map[string]float64 {
 	if v.Input > 0 {
 		m["cache"] = 100 * float64(v.Read) / float64(v.Input)
 	}
+	v.addStability(m)
 	return m
 }
 func Advance(p Plan, row Row, r Result) (interval, hits int) {

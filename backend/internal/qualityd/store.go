@@ -51,10 +51,15 @@ func Open(ctx context.Context, path, token, origin string) (*Server, error) {
 		db.Close()
 		return nil, e
 	}
-	s := &Server{db: db, Token: token, Origin: origin, cfg: Defaults(), slots: make(chan struct{}, 3), runs: map[string]bool{}, ctx: ctx}
+	s := &Server{db: db, Token: token, Origin: origin, slots: make(chan struct{}, 3), runs: map[string]bool{}, ctx: ctx}
 	if e = fetch(db, "config", "current", &s.cfg); e != nil {
 		db.Close()
 		return nil, e
+	}
+	if s.cfg.Schemes == nil {
+		s.cfg = Defaults()
+	} else {
+		s.cfg.upgradeSchemes()
 	}
 	s.cfg.fillMix()
 	return s, nil

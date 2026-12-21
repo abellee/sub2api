@@ -57,6 +57,13 @@ describe('账号质量', () => {
     expect(rows[1].text()).toContain('99.99%')
     expect(rows[2].text()).toContain('未返回缓存量')
   })
+  it('按比例调整时不为零权重项分配舍入差额', () => {
+    const weights = Object.fromEntries(Object.keys(metrics).map((k) => [k, 0]))
+    Object.assign(weights, { cache: 1, speed: 1, firstSpread: 1 })
+    normalized({ Name: '自定义', Disabled: [], Weights: weights, Gates: {}, Bounds: {} })
+    expect(weights.firstSpread).toBe(33.34)
+    expect(weights.reuse).toBe(0)
+  })
   it('按启用项等比调整权重', () => {
     const s: Scheme = {
       Name: 'unit',
@@ -67,6 +74,8 @@ describe('账号质量', () => {
     }
     normalized(s)
     expect(s.Weights.speed).toBe(20)
-    expect(s.Weights.cache).toBe(12.5)
+    expect(s.Weights.cache).toBe(6.67)
+    expect(s.Weights.reuseSpread).toBe(6.67)
+    expect(Object.keys(metrics).reduce((sum, k) => sum + (k === 'speed' ? 0 : s.Weights[k]), 0)).toBeCloseTo(100)
   })
 })

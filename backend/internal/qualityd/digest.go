@@ -187,6 +187,7 @@ func (s *Server) report(start time.Time) (Report, error) {
 		if b := daily[a.Point]; b != nil && b.same >= 5 {
 			var h history
 			h.bands[1] = *b
+			h.exact.Real = a.Real
 			metrics = h.summarize(end).Metrics
 			a.RealGrade = std.realGrade(metrics)
 			if a.RealGrade.Known {

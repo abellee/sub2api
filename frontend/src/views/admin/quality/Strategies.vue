@@ -365,7 +365,10 @@ function removePlan() {
         整轮无有效样本时暂不评分。停用项不参与评分或淘汰，糖果测试按分组设置执行。
       </p>
       <p>
-        主动检测按历史上下文复用率计分。真实分使用同一项权重，按续轮读缓存量占本轮输入的比例计分，另计首字中位、首字长尾、请求成功率和输出速度。单项最低分只对实测值生效。
+        波动越小得分越高。首字和速度波动至少测 2 轮，缓存和历史复用率波动至少测 3 轮。波动取最高值减最低值，百分比之间的差值用百分点表示。单项最低分只对实测值生效。
+      </p>
+      <p>
+        主动检测和真实流量分别按适用项的权重折算为 100 分，再按计划合并。真实流量的波动、平均和最低历史复用率只看本组同模型同接口。
       </p>
       <div class="table-container">
         <table class="table whitespace-nowrap">
@@ -381,7 +384,13 @@ function removePlan() {
           </thead>
           <tbody>
             <tr v-for="(label, k) in metrics" :key="k">
-              <td>{{ label }}</td>
+              <td>
+                {{ k === 'cache' ? '缓存表现 · %' : label }}
+                <small v-if="k === 'cache'">主动看平均历史复用率，真实看续轮缓存率</small>
+                <small v-else-if="k === 'reuse'">仅真实流量</small>
+                <small v-else-if="['visibleSpread', 'keep', 'candy', 'fingerprint', 'inflation'].includes(k)">仅主动检测</small>
+                <small v-if="k.endsWith('Spread')">越小越好</small>
+              </td>
               <td>
                 <input
                   class="q-check"
@@ -397,12 +406,14 @@ function removePlan() {
                   type="number"
                   min="0"
                   max="100"
+                  step="any"
+                  :aria-label="label + '权重'"
                   v-model.number="scheme.Weights[k]"
                   :disabled="scheme.Disabled.includes(k)"
                 />
               </td>
-              <td><input class="input" type="number" v-model.number="scheme.Bounds[k][0]" /></td>
-              <td><input class="input" type="number" v-model.number="scheme.Bounds[k][1]" /></td>
+              <td><input class="input" type="number" step="any" v-model.number="scheme.Bounds[k][0]" /></td>
+              <td><input class="input" type="number" step="any" v-model.number="scheme.Bounds[k][1]" /></td>
               <td>
                 <input class="input" type="number" min="0" max="100" v-model.number="scheme.Gates[k]" />
               </td>

@@ -41,13 +41,13 @@ func TestQualityRules(t *testing.T) {
 	data := map[string]float64{"candy": 0, "first": 1000}
 	p.Candy = "ignore"
 	g := s.Grade(p, data)
-	require.Equal(t, 22.2, g.Score)
+	require.Equal(t, 17.8, g.Score)
 	require.False(t, g.Excluded)
 	require.NotContains(t, g.Parts, "candy")
 	require.Contains(t, g.Parts, "cache")
 	require.Zero(t, g.Parts["cache"])
 	p.Candy = "score"
-	require.Equal(t, 20., s.Grade(p, data).Score)
+	require.Equal(t, 16.3, s.Grade(p, data).Score)
 	p.Candy = "exclude"
 	s.Disabled = []string{"candy"}
 	rowWithCandy := Row{Last: &Result{Data: data}, Evidence: Evidence{Effective: 100, Metrics: map[string]float64{"first": 100}}}
@@ -186,6 +186,9 @@ func TestQualityConversation(t *testing.T) {
 	require.Equal(t, 9, r.ReuseSamples)
 	require.Equal(t, 80., *r.MinReuse)
 	require.Equal(t, 80., r.Data["cache"])
+	require.Equal(t, 80., r.Data["minReuse"])
+	require.Equal(t, 0., r.Data["reuseSpread"])
+	require.Equal(t, 0., r.Data["cacheSpread"])
 	require.Equal(t, 100., r.Data["fingerprint"])
 	require.Equal(t, 100., r.Data["success"])
 	raw, _ := json.Marshal(r)
@@ -201,6 +204,8 @@ func TestQualityConversation(t *testing.T) {
 	require.NotContains(t, r.Data, "cache")
 	require.NotContains(t, r.Data, "keep")
 	require.NotContains(t, r.Data, "fingerprint")
+	require.NotContains(t, r.Data, "firstSpread")
+	require.NotContains(t, r.Data, "minReuse")
 	in.Job.Plan.Rounds = 0
 	require.ErrorContains(t, in.Job.Plan.Validate(), "对话轮次应为正整数")
 	in.Job.Plan.Rounds = 1
@@ -252,6 +257,10 @@ func TestQualityVariation(t *testing.T) {
 	}}
 	r.measureVariation(5)
 	v := r.Variation
+	require.Equal(t, map[string]float64{
+		"cache": 100, "minReuse": 100, "firstSpread": 600, "visibleSpread": 580,
+		"cacheSpread": 10, "reuseSpread": 0, "speedSpread": 25,
+	}, r.Data)
 	require.Equal(t, SampleRange{N: 4, Min: 200, Max: 800, MinRound: 3, MaxRound: 2}, v.First)
 	require.Equal(t, SampleRange{N: 3, Min: 320, Max: 900, MinRound: 3, MaxRound: 2}, v.Visible)
 	require.Equal(t, SampleRange{N: 3, Min: 40, Max: 65, MinRound: 2, MaxRound: 1}, v.Speed)

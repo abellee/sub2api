@@ -199,6 +199,9 @@ func (h *history) summarize(end int64, windows ...int) Evidence {
 			e.Metrics[k] = v.mean()
 		}
 	}
+	// Ranges and history reuse describe this group only. Cross-group extremes
+	// are not comparable to the displayed measurements.
+	h.exact.Real.addStability(e.Metrics)
 	e.Confidence = min(1., e.Effective/20)
 	if e.Comparable == 0 && e.Followups == 0 && e.Metrics["success"] > 0 {
 		e.Confidence *= .5

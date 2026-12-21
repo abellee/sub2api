@@ -3,7 +3,7 @@ import { computed, ref, shallowRef } from 'vue'
 import { avg, fmt } from './analysis'
 import { variationMetrics, isCache, spread, type Limits } from './variation'
 import { probeEstimate } from './detection'
-import { quality, metrics, copy, type State, type Result } from '@/api/admin/quality'
+import { quality, probeMetrics, copy, type State, type Result } from '@/api/admin/quality'
 import accountsAPI from '@/api/admin/accounts'
 import { getDetectionModels } from '@/api/admin/iqDetection'
 import { useAppStore } from '@/stores/app'
@@ -78,6 +78,7 @@ function failedCheck(r: Result, job: CandidateJob) {
     if (value - limit > 1e-9)
       return label + '波动 ' + fmt(value, ' ' + unit, digits) + ' 超过上限 ' + limit + ' ' + unit
   }
+  if (r.Excluded && probeMetrics[r.Reason]) return probeMetrics[r.Reason].split(' · ')[0] + '未通过'
   if (!r.Known || r.Excluded || r.Score < job.pass) return '未通过或结果不完整'
   return ''
 }
@@ -241,7 +242,7 @@ function clear() {
         <div>
           <b>接入前筛选 · 选填</b>
           <p>波动取最高值减最低值。首字和速度至少测 2 轮，缓存跳过首轮，至少测 3 轮。历史复用率用本轮读缓存量除以上轮输入量。</p>
-          <small>例如复用率从 98% 降到 90%，波动为 8 个百分点。留空仅展示，填写后该项须样本完整且达标才能导入。</small>
+          <small>例如复用率从 98% 降到 90%，波动为 8 个百分点。波动按评分方案计分。填写上限后，该项还须样本完整且达标才能导入。</small>
         </div>
         <div class="q-grid">
           <label>
@@ -294,26 +295,21 @@ function clear() {
                 <tr>
                   <th>指标</th>
                   <th>新账号</th>
+                  <th>单项得分</th>
                   <th>参考账号最近一次均值</th>
                 </tr>
               </thead>
               <tbody>
-                <tr>
-                  <td>最低历史复用率 · %</td>
-                  <td>{{ fmt(item.MinReuse, '', 2) }}</td>
-                  <td>{{ fmt(avg(peers(item).map((r) => r.Last?.MinReuse)), '', 2) }}</td>
-                </tr>
-                <tr v-for="m in variationMetrics" :key="m.key">
-                  <td>{{ m.label }}波动 · {{ m.unit }}</td>
-                  <td>{{ fmt(spread(item.Variation?.[m.key]), '', m.digits) }}
-                    <small v-if="item.Variation">{{ item.Variation[m.key].N }} 次有效测量</small>
-                  </td>
-                  <td>{{ fmt(avg(peers(item).map((r) => spread(r.Last?.Variation?.[m.key]))), '', m.digits) }}</td>
-                </tr>
-                <tr v-for="(label, k) in metrics" :key="k">
+                <tr v-for="(label, k) in probeMetrics" :key="k">
                   <td>{{ label }}</td>
-                  <td>{{ fmt(item.Data?.[k]) }}</td>
-                  <td>{{ fmt(avg(peers(item).map((r) => r.Last?.Data?.[k]))) }}</td>
+                  <td>{{ fmt(item.Data?.[k], '', 2) }}</td>
+                  <td>
+                    <span v-if="item.Known && item.Parts?.[k] != null" :class="{ bad: item.Reason === k }">
+                      {{ item.Data?.[k] == null ? '无数据，按 ' : '' }}{{ fmt(item.Parts[k], ' 分') }}
+                    </span>
+                    <span v-else>—</span>
+                  </td>
+                  <td>{{ fmt(avg(peers(item).map((r) => r.Last?.Data?.[k])), '', 2) }}</td>
                 </tr>
               </tbody>
             </table>

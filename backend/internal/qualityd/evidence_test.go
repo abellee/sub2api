@@ -204,5 +204,5 @@ func TestPassiveReportUsesGroupOnly(t *testing.T) {
 	require.Equal(t, 0, report.Total.Scored)
 	require.Zero(t, report.Unlimited)
 	require.True(t, report.Total.RealGrade.Known)
-	require.Equal(t, 9.5, report.Total.RealGrade.Score)
+	require.Equal(t, 7.3, report.Total.RealGrade.Score)
 }

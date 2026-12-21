@@ -1,7 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { reactive } from 'vue'
 import { describe, expect, it, vi } from 'vitest'
-import { defaultMix, editable, type Row, type Config, type State } from '@/api/admin/quality'
+import { defaultMix, editable, metrics, type Row, type Config, type State } from '@/api/admin/quality'
 import Strategies from './Strategies.vue'
 import TrafficComparison from './TrafficComparison.vue'
 import { compareRanks } from './analysis'
@@ -122,6 +122,27 @@ describe('真实流量评分', () => {
     const w = mount(TrafficComparison, { props: { rows: [first], name: String } })
     expect(w.get('details').text()).toContain('续轮缓存率 · 无数据，按 0.0 分')
     expect(w.get('details').text()).toContain('首字中位 · 100.0 分')
+  })
+  it('评分方案可调整五项波动及复用率，标出计分来源', async () => {
+    const scheme = {
+      Name: '测试方案',
+      Weights: Object.fromEntries(Object.keys(metrics).map((k) => [k, k === 'first' ? 100 : 0])),
+      Bounds: Object.fromEntries(Object.keys(metrics).map((k) => [k, [0, 100]])),
+    }
+    const config = reactive(editable({ Plans: [], Schemes: [scheme], Digest: {} } as unknown as Config))
+    const w = mount(Strategies, {
+      props: { config, state: { Defaults: config } as State, groups: [], section: 'score', index: 0 },
+    })
+    for (const k of ['firstSpread', 'visibleSpread', 'cacheSpread', 'reuseSpread', 'speedSpread', 'reuse', 'minReuse']) {
+      const field = w.get('input[aria-label="' + metrics[k] + '权重"]')
+      await field.setValue('2')
+      expect(config.Schemes[0].Weights[k]).toBe(2)
+    }
+    await w.get('input[aria-label="首字中位 · ms权重"]').setValue('86')
+    expect(w.text()).toContain('合计 100.00%')
+    expect(w.text()).toContain('仅真实流量')
+    expect(w.text()).toContain('仅主动检测')
+    expect(w.text()).toContain('越小越好')
   })
   it('旧计划保留主动检测，关闭后保留设置和评估开关，隐藏轮次费用', async () => {
     const config = reactive(

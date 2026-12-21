@@ -27,7 +27,8 @@ async function prepare(variation?: Variation, rounds = 3, minimum?: number, samp
     Config: { Plans: [], Schemes: [] },
     Rows: [],
     Results: [{
-      ID: 'job', Known: true, Score: 95, Cost: 0, Data: { cache: 94.5 },
+      ID: 'job', Known: true, Score: 95, Cost: 0,
+      Data: { cache: 94.5, reuseSpread: 9 }, Parts: { reuseSpread: 70 },
       Turns: Array.from({ length: rounds }, () => ({})), MinReuse: minimum,
       ReuseSamples: samples, Variation: variation,
     }],
@@ -76,6 +77,10 @@ describe('波动上限', () => {
     const result = w.get('article')
     expect(result.text()).toContain(expected)
     expect(result.get('details').text()).toContain('520 ms（第 3 轮）')
+    const comparison = result.findAll('table').at(-1)!
+    expect(comparison.text()).toContain('70.0 分')
+    expect(comparison.text()).not.toContain('本组平均历史复用率')
+    expect(comparison.findAll('tr').filter((r) => r.text().includes('历史复用率波动'))).toHaveLength(1)
     if (expected !== '加入账号管理') expect(result.text()).not.toContain('加入账号管理')
   })
   it('仅两轮时不能筛选缓存波动，提交前提示', async () => {

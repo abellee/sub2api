@@ -37,6 +37,33 @@ func (v *Variation) merge(other *Variation) {
 	v.Speed.merge(other.Speed)
 }
 
+func (s SampleRange) spread(data map[string]float64, key string) {
+	if s.N >= 2 {
+		data[key] = s.Max - s.Min
+	}
+}
+
+func (v *Variation) addMetrics(data map[string]float64) {
+	if v == nil {
+		return
+	}
+	v.First.spread(data, "firstSpread")
+	v.Visible.spread(data, "visibleSpread")
+	v.Cache.spread(data, "cacheSpread")
+	v.Reuse.spread(data, "reuseSpread")
+	v.Speed.spread(data, "speedSpread")
+	if v.Reuse.N > 0 {
+		data["minReuse"] = v.Reuse.Min
+	}
+}
+
+func (v Live) addStability(data map[string]float64) {
+	if v.ReuseSamples > 0 {
+		data["reuse"] = v.ReuseSum / float64(v.ReuseSamples)
+	}
+	v.Variation.addMetrics(data)
+}
+
 func (r *Result) measureVariation(rounds int) {
 	if len(r.Turns) == 0 {
 		return
@@ -76,6 +103,7 @@ func (r *Result) measureVariation(rounds int) {
 			r.Data["keep"] = rate
 		}
 	}
+	v.addMetrics(r.Data)
 	if v.Reuse.N > 0 {
 		r.MinReuse = &v.Reuse.Min
 		r.ReuseSamples = v.Reuse.N
