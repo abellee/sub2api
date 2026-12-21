@@ -88,6 +88,10 @@ describe('StudioSparkChart', () => {
     const tooltip = document.querySelector('.studio-spark-tooltip')
     expect(tooltip?.textContent).toContain('channelMonitorV2.matrix.scoreLine')
     expect(tooltip?.textContent).toContain('channelMonitorV2.metrics.successRateValue')
+    expect(tooltip?.textContent).not.toContain('channelMonitorV2.metrics.overallCacheRate')
+    await wrapper.setProps({ showOverallCache: true })
+    await hits[0].trigger('pointerenter')
+    expect(tooltip?.textContent).toContain('channelMonitorV2.metrics.overallCacheRate 40.0%')
     wrapper.unmount()
   })
 

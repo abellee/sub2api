@@ -1384,7 +1384,7 @@ func (a *metricAccumulator) metric(minutes float64, admin bool) service.ChannelM
 		m.SuccessRate = float64(a.success) / float64(requests)
 	}
 	if denom > 0 {
-		m.CacheRate = float64(a.cacheRead) / float64(denom)
+		m.CacheRate = new(float64(a.cacheRead) / float64(denom))
 	}
 	if admin {
 		affected, attempts := a.upstreamAffected, a.upstreamAttempts

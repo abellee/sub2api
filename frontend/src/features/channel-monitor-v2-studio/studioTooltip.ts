@@ -5,7 +5,7 @@ import {
   formatMonitorTokensPerSecond,
   healthModeScore,
 } from '@/features/channel-monitor-v2/monitorFormat'
-import { formatStudioSplitCacheRate, formatStudioErrorRate, formatStudioSuccessRate, formatStudioTtft } from './studioFormat'
+import { formatStudioCacheRate, formatStudioSplitCacheRate, formatStudioErrorRate, formatStudioSuccessRate, formatStudioTtft } from './studioFormat'
 
 type Translate = (key: string, params?: Record<string, unknown>) => string
 
@@ -75,7 +75,7 @@ export function emptyTooltipLines(start: string, bucketSeconds: number, t: Trans
 export function bucketTooltipLines(
   bucket: { bucket_start: string; metrics: MonitorMetric; health: MonitorHealth },
   t: Translate,
-  options: { bucketSeconds: number; showThroughput: boolean; locale?: string },
+  options: { bucketSeconds: number; showThroughput: boolean; showOverallCache?: boolean; locale?: string },
 ): string[] {
   const metrics = bucket.metrics
   const lines = [
@@ -90,8 +90,11 @@ export function bucketTooltipLines(
   lines.push(
     `${t('channelMonitorV2.metrics.streamCacheRate')} ${formatStudioSplitCacheRate(metrics.stream_cache_rate)}`,
     `${t('channelMonitorV2.metrics.syncCacheRate')} ${formatStudioSplitCacheRate(metrics.sync_cache_rate)}`,
-    t('channelMonitorV2.metrics.errorRateValue', { value: formatStudioErrorRate(metrics, bucket.health) }),
   )
+  if (options.showOverallCache) {
+    lines.push(`${t('channelMonitorV2.metrics.overallCacheRate')} ${formatStudioCacheRate(metrics, bucket.health)}`)
+  }
+  lines.push(t('channelMonitorV2.metrics.errorRateValue', { value: formatStudioErrorRate(metrics, bucket.health) }))
   if (options.showThroughput) {
     lines.push(t('channelMonitorV2.metrics.rpmValue', { value: formatMonitorThroughput(metrics.rpm) }))
   }

@@ -53,7 +53,8 @@ export type StudioGroupCard = {
   ttftLabel: string
   ttft: string
   cacheLabel: string
-  cacheRate: string
+  cacheRate?: string
+  activeCacheEligible?: boolean
   statusHeading: string
   statusLabel: string
   title: string
@@ -141,7 +142,8 @@ export function useStudioGroupCards(options: {
         ttftLabel: t('channelMonitorV2.metrics.ttft'),
         ttft: formatStudioTtft(row.metrics, row.health),
         cacheLabel: t('channelMonitorV2.metrics.cacheRate'),
-        cacheRate: formatStudioCacheRate(row.metrics, row.health),
+        cacheRate: isAdmin.value ? formatStudioCacheRate(row.metrics, row.health) : undefined,
+        activeCacheEligible: row.active_cache_eligible,
         statusHeading: t('channelMonitorV2.studio.status.label'),
         statusLabel: t(`channelMonitorV2.studio.status.${state}`),
         title: insufficient
@@ -155,7 +157,7 @@ export function useStudioGroupCards(options: {
         state,
         successState: studioSuccessTone(row.metrics, row.health, thresholds),
         ttftState: studioTtftTone(row.metrics, thresholds, row.health),
-        cacheState: studioCacheTone(row.metrics, row.health, thresholds),
+        cacheState: isAdmin.value ? studioCacheTone(row.metrics, row.health, thresholds) : 'unknown',
         accent: studioAccentFromState(state),
         buckets: row.buckets ?? [],
         metrics: row.metrics,

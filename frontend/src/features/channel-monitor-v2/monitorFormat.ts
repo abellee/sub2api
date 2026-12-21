@@ -56,7 +56,8 @@ export function formatMonitorTokensPerSecond(tpm: number | null | undefined): st
 }
 
 
-export function formatMonitorPercent(value: number, locale = monitorIntlLocale()): string {
+export function formatMonitorPercent(value: number | undefined, locale = monitorIntlLocale()): string {
+  if (value == null) return '-'
   return `${new Intl.NumberFormat(locale, {
     minimumFractionDigits: value < 0.01 ? 2 : 1,
     maximumFractionDigits: value < 0.01 ? 2 : 1,

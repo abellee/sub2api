@@ -95,6 +95,7 @@ const props = withDefaults(
     buckets: StudioBucketPoint[]
     coverage: MonitorCoverage | null
     showThroughput?: boolean
+    showOverallCache?: boolean
     thresholds?: StudioThresholds | null
     rowIndex?: number
   }>(),
@@ -195,6 +196,7 @@ function faceLines(face: { key: string; empty: boolean; bucket?: StudioBucketPoi
     ? bucketTooltipLines(face.bucket, t, {
         bucketSeconds: bucketSeconds.value,
         showThroughput: props.showThroughput,
+        showOverallCache: props.showOverallCache,
         locale: locale.value,
       })
     : emptyTooltipLines(face.key, bucketSeconds.value, t, locale.value)

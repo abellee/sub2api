@@ -152,6 +152,10 @@ describe('StudioStatusFaces', () => {
     expect(tooltip?.textContent).toContain('channelMonitorV2.metrics.ttftValue')
     expect(tooltip?.textContent).toContain('channelMonitorV2.metrics.syncCacheRate')
     expect(tooltip?.textContent).toContain('channelMonitorV2.metrics.streamCacheRate')
+    expect(tooltip?.textContent).not.toContain('channelMonitorV2.metrics.overallCacheRate')
+    await wrapper.setProps({ showOverallCache: true })
+    await wrapper.find('button.studio-face').trigger('mouseenter')
+    expect(tooltip?.textContent).toContain('channelMonitorV2.metrics.overallCacheRate 40.0%')
     wrapper.unmount()
   })
 

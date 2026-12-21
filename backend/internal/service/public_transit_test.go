@@ -304,7 +304,7 @@ func TestAdjustPublicTransitPassiveResultsCoversExportedFields(t *testing.T) {
 		TotalLatencyMs: 700000, LatencySamples: 50, TotalTTFTMs: 525000, TTFTSamples: 50,
 	}}, PublicTransitPassiveWindow{Period: "last_24h"})
 	metric := ChannelMonitorV2Metric{
-		RequestCount: 50, SuccessRequests: 40, ErrorRequests: 10, SuccessRate: 0.8, CacheRate: 0.5,
+		RequestCount: 50, SuccessRequests: 40, ErrorRequests: 10, SuccessRate: 0.8, CacheRate: new(0.5),
 		TTFT:     ChannelMonitorV2Latency{AvgMs: publicTransitPtr(10500.0), P50Ms: publicTransitPtr(int64(5000)), SampleCount: 50},
 		Duration: ChannelMonitorV2Latency{AvgMs: publicTransitPtr(14000.0), P50Ms: publicTransitPtr(int64(9000)), SampleCount: 50},
 	}
@@ -386,7 +386,7 @@ func TestAdjustPublicTransitPassiveResultsCoversExportedFields(t *testing.T) {
 	require.Equal(t, int64(50)-passive.Window.SuccessCount, passive.Window.ErrorCount)
 	require.Equal(t, *passive.Groups[0].Metrics, passive.Matrix.Items[0].Metrics)
 	require.Equal(t, *passive.Groups[0].Buckets[0].Metrics, passive.Matrix.Items[0].Buckets[0].Metrics)
-	require.Equal(t, 0.5, passive.Matrix.Items[0].Metrics.CacheRate)
+	require.Equal(t, 0.5, *passive.Matrix.Items[0].Metrics.CacheRate)
 	require.Equal(t, 10500.0, *snapshot.Metrics.TTFT.AvgMs)
 	require.Equal(t, 14000.0, *snapshot.Metrics.Duration.AvgMs)
 	require.Equal(t, 0.8, snapshot.Metrics.SuccessRate)

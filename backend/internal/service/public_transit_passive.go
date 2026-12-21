@@ -511,7 +511,7 @@ func augmentPublicTransitPassiveDisclosure(dst *PublicTransitPassiveDisclosure, 
 					SuccessRate:  bucket.Metrics.SuccessRate,
 					AvgLatencyMs: publicLatencyInt(bucket.Metrics.Duration.AvgMs),
 					AvgTTFTMs:    publicLatencyInt(bucket.Metrics.TTFT.AvgMs),
-					CacheHitRate: bucket.Metrics.CacheRate,
+					CacheHitRate: bucket.Metrics.cacheRateOrZero(),
 					Metrics:      publicTransitPtr(publicTransitMetric(bucket.Metrics)),
 					Health:       publicTransitPtr(bucket.Health),
 				})

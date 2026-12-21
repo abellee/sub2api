@@ -454,7 +454,7 @@ func TestRedactChannelMonitorV2MetricZerosVolume(t *testing.T) {
 	// rates survive a manual zeroing of volume fields used by the UI contract.
 	m := service.ChannelMonitorV2Metric{
 		RequestCount: 100, ErrorRequests: 10, SuccessRequests: 90,
-		TokenCount: 1000, RPM: 5, TPM: 50, ErrorRate: 0.1, SuccessRate: 0.9, CacheRate: 0.4,
+		TokenCount: 1000, RPM: 5, TPM: 50, ErrorRate: 0.1, SuccessRate: 0.9,
 	}
 	// Mimic redact: zero volume only
 	m.RequestCount, m.ErrorRequests, m.SuccessRequests, m.TokenCount = 0, 0, 0, 0
@@ -499,6 +499,18 @@ func TestChannelMonitorV2CatalogFilterClearsMultiSelectDimensions(t *testing.T) 
 	// Group seeding without multi-select uses full config allow-list.
 	require.Equal(t, []int64{3, 4}, configuredChannelMonitorV2GroupIDs(catalog, cfg))
 	require.Equal(t, []int64{3}, configuredChannelMonitorV2GroupIDs(filter, cfg))
+}
+
+func TestChannelMonitorV2OverallCacheRateWeightsAllInputTokens(t *testing.T) {
+	acc := newMetricAccumulator()
+	require.Nil(t, acc.metric(1, true).CacheRate)
+	acc.addFact(channelMonitorV2Fact{Input: 90, CacheCreation: 10, SyncCacheTotal: 100})
+	require.Equal(t, 0.0, *acc.metric(1, true).CacheRate)
+	acc.addFact(channelMonitorV2Fact{Input: 90, CacheRead: 810, StreamCacheRead: 810, StreamCacheTotal: 900})
+	metric := acc.metric(1, true)
+	require.Equal(t, 0.81, *metric.CacheRate)
+	require.Equal(t, 0.9, *metric.StreamCacheRate)
+	require.Equal(t, 0.0, *metric.SyncCacheRate)
 }
 
 func TestChannelMonitorV2SplitCacheRatesWeightTokens(t *testing.T) {

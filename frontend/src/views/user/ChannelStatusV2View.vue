@@ -841,7 +841,7 @@ function exactTps(tpm: number | null | undefined) {
     tokensPerSecondFromTpm(tpm),
   )
 }
-function formatPercent(value: number) {
+function formatPercent(value: number | undefined) {
   return formatMonitorPercent(value)
 }
 function formatMs(value: number | null) {

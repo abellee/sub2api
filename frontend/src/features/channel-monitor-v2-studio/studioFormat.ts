@@ -329,6 +329,7 @@ export const STUDIO_ACTIVE_GROUP_LIMIT = 4
 const STUDIO_ACTIVE_RECENT_SLOTS = 2
 
 export type StudioActivitySource = {
+  activeCacheEligible?: boolean
   metrics?: MonitorMetric | null
   health?: MonitorHealth | null
   buckets?: Array<{ metrics?: MonitorMetric | null; health?: MonitorHealth | null }> | null
@@ -382,7 +383,7 @@ export function pickStudioActiveGroups<T extends StudioActivitySource>(
       score: studioGroupActivityScore(card),
       state: studioActiveGroupState(card),
     }))
-    .filter((item) => item.score > 0 && (item.card.metrics?.cache_rate ?? 0) >= 0.7)
+    .filter((item) => item.score > 0 && (item.card.activeCacheEligible ?? (item.card.metrics?.cache_rate ?? 0) >= 0.7))
     .sort(
       (a, b) =>
         studioStatusSortRank(a.state) - studioStatusSortRank(b.state) ||
@@ -686,9 +687,9 @@ export function formatStudioCacheRate(
   metrics?: MonitorMetric | null,
   health?: MonitorHealth | null,
 ): string {
-  if (!metrics || studioSampleInsufficient(health)) return '-'
+  if (metrics?.cache_rate == null || studioSampleInsufficient(health)) return '-'
   if ((metrics.cache_rate_denominator || 0) > 0 || studioMetricsHaveActivity(metrics, health)) {
-    return formatMonitorPercent(metrics.cache_rate || 0)
+    return formatMonitorPercent(metrics.cache_rate)
   }
   return '-'
 }

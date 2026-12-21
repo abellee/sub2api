@@ -46,7 +46,8 @@ export interface MonitorMetric {
   success_rate?: number
   sync_cache_rate?: number | null
   stream_cache_rate?: number | null
-  cache_rate: number
+  /** Combined input token ratio, only available to admins in channel status. */
+  cache_rate?: number
   cache_rate_numerator: number
   cache_rate_denominator: number
   ttft: LatencyMetric
@@ -175,6 +176,7 @@ export interface MonitorCandle {
 }
 
 export interface MonitorMatrixRow {
+  active_cache_eligible?: boolean
   platform: string
   group_id?: number
   group_name?: string

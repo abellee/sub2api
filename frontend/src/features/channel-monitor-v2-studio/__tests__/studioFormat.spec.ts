@@ -333,6 +333,9 @@ describe('studioFormat', () => {
     expect(pickStudioActiveGroups(cards, 2).map((card) => card.key)).toEqual(['boundary', 'above'])
     expect(pickStudioActiveGroups(cards).map((card) => card.key)).toEqual(['boundary', 'above'])
     expect(pickStudioActiveGroups(cards.slice(0, 4))).toEqual([])
+    const redacted = { ...live, metrics: metric({ cache_rate: undefined }), activeCacheEligible: true }
+    expect(pickStudioActiveGroups([redacted])).toEqual([redacted])
+    expect(pickStudioActiveGroups([{ ...redacted, activeCacheEligible: false }])).toEqual([])
   })
 
   it('picks the currently busiest groups for the active section', () => {

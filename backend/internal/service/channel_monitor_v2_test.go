@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"testing"
 	"time"
@@ -163,6 +164,50 @@ func TestChannelMonitorV2MatrixForwardsGroupingAndAdminScope(t *testing.T) {
 	require.ErrorIs(t, err, ErrChannelMonitorV2InvalidGroupBy)
 }
 
+func TestChannelMonitorV2OverallCacheRateAdminOnly(t *testing.T) {
+	for _, admin := range []bool{true, false} {
+		metric := ChannelMonitorV2Metric{CacheRate: new(0.7), StreamCacheRate: new(0.9), SyncCacheRate: new(0.1)}
+		health := ChannelMonitorV2Health{Score: new(88.0), CacheScore: new(70.0)}
+		point := ChannelMonitorV2TrendPoint{Metrics: metric, Health: health}
+		repo := &channelMonitorV2RepoStub{
+			config: ChannelMonitorV2Config{Enabled: true},
+			matrix: &ChannelMonitorV2Matrix{Items: []ChannelMonitorV2MatrixRow{
+				{Metrics: metric, Health: health, Buckets: []ChannelMonitorV2TrendPoint{point}},
+				{Metrics: ChannelMonitorV2Metric{CacheRate: new(0.0)}},
+			}},
+			snap: &ChannelMonitorV2Snapshot{Metrics: metric, Health: health, Trend: []ChannelMonitorV2TrendPoint{point}},
+		}
+		svc := NewChannelMonitorV2Service(repo)
+		svc.SetRuntimeReader(channelMonitorV2RuntimeStub{})
+		matrix, err := svc.Matrix(context.Background(), ChannelMonitorV2Filter{}, ChannelMonitorV2GroupByPlatformGroup, admin)
+		require.NoError(t, err)
+		snap, err := svc.Snapshot(context.Background(), ChannelMonitorV2Filter{}, admin)
+		require.NoError(t, err)
+		for _, result := range []any{matrix, snap} {
+			data, err := json.Marshal(result)
+			require.NoError(t, err)
+			body := string(data)
+			require.Contains(t, body, `"stream_cache_rate":0.9`)
+			require.Contains(t, body, `"sync_cache_rate":0.1`)
+			require.Contains(t, body, `"score":88`)
+			if admin {
+				require.Contains(t, body, `"cache_rate":0.7`)
+				require.Contains(t, body, `"cache_score":70`)
+			} else {
+				require.NotContains(t, body, `"cache_rate":`)
+				require.NotContains(t, body, `"cache_score":`)
+			}
+		}
+		if admin {
+			require.Equal(t, 0.0, *matrix.Items[1].Metrics.CacheRate)
+			require.Equal(t, 0.7, *matrix.Items[0].Buckets[0].Metrics.CacheRate)
+		} else {
+			require.True(t, matrix.Items[0].ActiveCacheEligible)
+			require.False(t, matrix.Items[1].ActiveCacheEligible)
+		}
+	}
+}
+
 func TestChannelMonitorV2ConfigValidation(t *testing.T) {
 	cfg := ChannelMonitorV2Config{
 		Platforms: []ChannelMonitorV2PlatformConfig{
@@ -225,7 +270,7 @@ func TestChannelMonitorV2HealthBlendsErrorTTFTAndCache(t *testing.T) {
 	metrics := ChannelMonitorV2Metric{
 		RequestCount:         100,
 		ErrorRate:            0.03,
-		CacheRate:            0.50,
+		CacheRate:            new(0.50),
 		CacheRateDenominator: 100,
 		TTFT:                 ChannelMonitorV2Latency{SampleCount: 100, P50Ms: &p50, P95Ms: &p95},
 	}
@@ -242,7 +287,7 @@ func TestChannelMonitorV2HealthBlendsErrorTTFTAndCache(t *testing.T) {
 	// Perfect signals → 100
 	p50OK := int64(1000)
 	metrics.ErrorRate = 0
-	metrics.CacheRate = 1
+	metrics.CacheRate = new(1.0)
 	metrics.TTFT.P50Ms = &p50OK
 	health = ChannelMonitorV2HealthForWithThresholds(metrics, thresholds)
 	require.Equal(t, "healthy", health.Overall)
@@ -334,7 +379,7 @@ func TestChannelMonitorV2HealthLeavesMissingTTFTUnknown(t *testing.T) {
 	health := ChannelMonitorV2HealthFor(ChannelMonitorV2Metric{
 		RequestCount:         200,
 		ErrorRate:            0,
-		CacheRate:            0,
+		CacheRate:            new(0.0),
 		CacheRateDenominator: 200,
 		TTFT:                 ChannelMonitorV2Latency{SampleCount: 0},
 	})
@@ -349,7 +394,7 @@ func TestChannelMonitorV2DefaultHealthThresholdsAreTolerant(t *testing.T) {
 	health := ChannelMonitorV2HealthFor(ChannelMonitorV2Metric{
 		RequestCount:         100,
 		ErrorRate:            0.03,
-		CacheRate:            0,
+		CacheRate:            new(0.0),
 		CacheRateDenominator: 100,
 		TTFT:                 ChannelMonitorV2Latency{SampleCount: 100, P50Ms: &p50},
 	})
@@ -554,7 +599,7 @@ func TestRedactChannelMonitorV2MetricKeepsRates(t *testing.T) {
 		SuccessRequests: 90, ErrorRequests: 10, RequestCount: 100,
 		InputTokens: 1, OutputTokens: 2, CacheCreationTokens: 3, CacheReadTokens: 4,
 		TokenCount: 10, RPM: 12, TPM: 34, ErrorRate: 0.1, SuccessRate: 0.9,
-		CacheRate: 0.5, CacheRateNumerator: 4, CacheRateDenominator: 8,
+		CacheRate: new(0.5), CacheRateNumerator: 4, CacheRateDenominator: 8,
 		SyncCacheRate: &syncRate, StreamCacheRate: &streamRate,
 		TTFT: ChannelMonitorV2Latency{SampleCount: 50, P50Ms: &p50},
 	}
@@ -564,6 +609,7 @@ func TestRedactChannelMonitorV2MetricKeepsRates(t *testing.T) {
 	require.Zero(t, m.RequestCount)
 	require.Zero(t, m.ErrorRequests)
 	require.Zero(t, m.TokenCount)
+	require.Nil(t, m.CacheRate)
 	require.Zero(t, m.CacheRateNumerator)
 	require.Zero(t, m.TTFT.SampleCount)
 	require.Nil(t, m.UpstreamAffectedRequests)
@@ -585,7 +631,7 @@ func TestChannelMonitorV2HealthTTFTAtTargetIsHealthy(t *testing.T) {
 	p50 := int64(2500)
 	m := ChannelMonitorV2Metric{
 		RequestCount: 100, ErrorRate: 0,
-		CacheRate: 1, CacheRateDenominator: 100,
+		CacheRate: new(1.0), CacheRateDenominator: 100,
 		TTFT: ChannelMonitorV2Latency{SampleCount: 100, P50Ms: &p50},
 	}
 	h := ChannelMonitorV2HealthFor(m)

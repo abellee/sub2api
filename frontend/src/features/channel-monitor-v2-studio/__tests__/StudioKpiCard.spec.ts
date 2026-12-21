@@ -39,6 +39,8 @@ describe('StudioKpiCard', () => {
   it('opens the client distribution for the chosen cache mode', async () => {
     const cacheMetrics = { sync_cache_rate: .25, stream_cache_rate: .75 } as import('@/api/channelMonitorV2').MonitorMetric
     const wrapper = mount(StudioKpiCard, { props: { ...base, cacheMetrics, showCacheClients: true } })
+    expect(wrapper.findAll('dt').at(-1)?.text()).toBe('channelMonitorV2.metrics.overallCacheRate')
+    expect(wrapper.findAll('dd').at(-1)?.text()).toBe('12.3%')
     const buttons = wrapper.findAll('button[aria-label]')
     expect(buttons).toHaveLength(2)
     await buttons[0].trigger('click')
@@ -46,7 +48,7 @@ describe('StudioKpiCard', () => {
   })
   it('shows independent cache rates, including zero and missing samples', async () => {
     const cacheMetrics = { sync_cache_rate: 0, stream_cache_rate: 0.875 } as import('@/api/channelMonitorV2').MonitorMetric
-    const wrapper = mount(StudioKpiCard, { props: { ...base, cacheMetrics } })
+    const wrapper = mount(StudioKpiCard, { props: { ...base, cacheMetrics, cacheRate: undefined } })
     const labels = wrapper.findAll('.studio-kpi-metric-label').map(node => node.text())
     expect(labels.slice(-2)).toEqual(['channelMonitorV2.metrics.streamCacheRate', 'channelMonitorV2.metrics.syncCacheRate'])
     expect(wrapper.findAll('dd').map(node => node.text())).toEqual(['98.2%', '400ms', '87.5%', '0.00%'])

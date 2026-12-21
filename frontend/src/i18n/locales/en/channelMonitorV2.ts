@@ -69,6 +69,7 @@ export default {
       ttftP50: 'First token P50',
       durationP50: 'Duration P50',
       syncCacheRate: 'Sync cache rate',
+      overallCacheRate: 'Overall cache rate',
       streamCacheRate: 'Stream cache rate',
       cacheRate: 'Cache rate',
       cacheDetail: 'Read cache share',

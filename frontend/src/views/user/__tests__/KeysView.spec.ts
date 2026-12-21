@@ -397,7 +397,7 @@ describe('user KeysView column settings', () => {
 
   it('shows only values and opens the matching group inside the selected card', async () => {
     channelCards.value = [
-      { groupId: 27, key: 'openai:27', label: 'Same name', successLabel: 'Success', successRate: '99%', ttftLabel: 'TTFT', ttft: '0.8s', cacheLabel: 'Cache', cacheRate: '80%' },
+      { groupId: 27, key: 'openai:27', label: 'Same name', successLabel: 'Success', successRate: '99%', ttftLabel: 'TTFT', ttft: '0.8s', cacheLabel: 'Cache' },
       { groupId: 32, key: 'openai:32', label: 'Same name', successLabel: 'Success', successRate: '88%', ttftLabel: 'TTFT', ttft: '1.2s', cacheLabel: 'Cache', cacheRate: '70%' },
     ] as StudioGroupCard[]
     listKeys.mockResolvedValue({
@@ -407,6 +407,8 @@ describe('user KeysView column settings', () => {
     const wrapper = await mountView()
     const buttons = wrapper.findAll('.key-channel-status')
     expect(buttons).toHaveLength(3)
+    expect(buttons[1].attributes('title')).toBe('Success\nTTFT')
+    expect(buttons[1].findAll('strong').map(el => el.text())).toEqual(['99%', '0.8s'])
     expect(buttons[0].text()).toContain('88%')
     expect(buttons[0].text()).not.toMatch(/Success|TTFT|Cache/)
     expect(buttons[0].attributes('title')).toBe('Success\nTTFT\nCache')

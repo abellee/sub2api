@@ -399,7 +399,7 @@ function latencyPrivacy(metric: LatencyMetric) {
   return formatLatencyPrivacy(metric.p50_ms, metric.p90_ms, metric.avg_ms, metric.p95_ms)
 }
 
-function formatPercent(value: number) {
+function formatPercent(value: number | undefined) {
   return formatMonitorPercent(value)
 }
 

@@ -104,13 +104,20 @@ type ChannelMonitorV2Metric struct {
 	TPM                      float64                 `json:"tpm"`
 	ErrorRate                float64                 `json:"error_rate"`
 	SuccessRate              float64                 `json:"success_rate"`
-	CacheRate                float64                 `json:"cache_rate"`
+	CacheRate                *float64                `json:"cache_rate,omitempty"`
 	CacheRateNumerator       int64                   `json:"cache_rate_numerator"`
 	CacheRateDenominator     int64                   `json:"cache_rate_denominator"`
 	TTFT                     ChannelMonitorV2Latency `json:"ttft"`
 	Duration                 ChannelMonitorV2Latency `json:"duration"`
 	UpstreamAffectedRequests *int64                  `json:"upstream_affected_requests,omitempty"`
 	UpstreamAttemptCount     *int64                  `json:"upstream_attempt_count,omitempty"`
+}
+
+func (m ChannelMonitorV2Metric) cacheRateOrZero() float64 {
+	if m.CacheRate == nil {
+		return 0
+	}
+	return *m.CacheRate
 }
 
 type ChannelMonitorV2CacheClient struct {
@@ -271,13 +278,14 @@ type ChannelMonitorV2ModelRow struct {
 }
 
 type ChannelMonitorV2MatrixRow struct {
-	Platform  string                       `json:"platform"`
-	GroupID   *int64                       `json:"group_id,omitempty"`
-	GroupName string                       `json:"group_name,omitempty"`
-	Model     string                       `json:"model,omitempty"`
-	Metrics   ChannelMonitorV2Metric       `json:"metrics"`
-	Health    ChannelMonitorV2Health       `json:"health"`
-	Buckets   []ChannelMonitorV2TrendPoint `json:"buckets"`
+	ActiveCacheEligible bool                         `json:"active_cache_eligible,omitempty"`
+	Platform            string                       `json:"platform"`
+	GroupID             *int64                       `json:"group_id,omitempty"`
+	GroupName           string                       `json:"group_name,omitempty"`
+	Model               string                       `json:"model,omitempty"`
+	Metrics             ChannelMonitorV2Metric       `json:"metrics"`
+	Health              ChannelMonitorV2Health       `json:"health"`
+	Buckets             []ChannelMonitorV2TrendPoint `json:"buckets"`
 }
 
 type ChannelMonitorV2Matrix struct {
@@ -553,7 +561,7 @@ func (s *ChannelMonitorV2Service) Models(ctx context.Context, filter ChannelMoni
 	if !admin && list != nil {
 		hideTP := s.hideThroughputForViewer(ctx, admin)
 		for i := range list.Items {
-			redactChannelMonitorV2Metric(&list.Items[i].Metrics, hideTP)
+			redactChannelMonitorV2Stats(&list.Items[i].Metrics, &list.Items[i].Health, hideTP)
 		}
 	}
 	return list, nil
@@ -584,9 +592,14 @@ func (s *ChannelMonitorV2Service) Matrix(ctx context.Context, filter ChannelMoni
 	if !admin && matrix != nil {
 		hideTP := s.hideThroughputForViewer(ctx, admin)
 		for i := range matrix.Items {
-			redactChannelMonitorV2Metric(&matrix.Items[i].Metrics, hideTP)
-			for j := range matrix.Items[i].Buckets {
-				redactChannelMonitorV2Metric(&matrix.Items[i].Buckets[j].Metrics, hideTP)
+			row := &matrix.Items[i]
+			if groupBy == ChannelMonitorV2GroupByPlatformGroup {
+				row.ActiveCacheEligible = row.Metrics.cacheRateOrZero() >= 0.7
+			}
+			redactChannelMonitorV2Stats(&row.Metrics, &row.Health, hideTP)
+			for j := range row.Buckets {
+				bucket := &row.Buckets[j]
+				redactChannelMonitorV2Stats(&bucket.Metrics, &bucket.Health, hideTP)
 			}
 		}
 	}
@@ -659,9 +672,9 @@ func redactChannelMonitorV2Snapshot(snap *ChannelMonitorV2Snapshot, hideThroughp
 	if snap == nil {
 		return
 	}
-	redactChannelMonitorV2Metric(&snap.Metrics, hideThroughput)
+	redactChannelMonitorV2Stats(&snap.Metrics, &snap.Health, hideThroughput)
 	for i := range snap.Trend {
-		redactChannelMonitorV2Metric(&snap.Trend[i].Metrics, hideThroughput)
+		redactChannelMonitorV2Stats(&snap.Trend[i].Metrics, &snap.Trend[i].Health, hideThroughput)
 	}
 	// Public snapshot only needs display thresholds + refresh cadence, not
 	// operational allow-lists (group_ids, model inventories, ignored categories).
@@ -682,8 +695,13 @@ func redactChannelMonitorV2PublicConfig(cfg *ChannelMonitorV2Config) {
 	}
 }
 
-// redactChannelMonitorV2Metric zeros absolute volume counters while keeping rates
-// (error_rate, success_rate, cache_rate) and latency percentiles.
+// The cache score can equal the combined cache rate in percent. Keep the overall health score.
+func redactChannelMonitorV2Stats(m *ChannelMonitorV2Metric, health *ChannelMonitorV2Health, hideThroughput bool) {
+	redactChannelMonitorV2Metric(m, hideThroughput)
+	health.CacheScore = nil
+}
+
+// Keep success, error and split cache rates, and latency percentiles.
 // When hideThroughput is true, also zeros RPM/TPM so users cannot reverse-estimate
 // fleet scale from rate × window length.
 func redactChannelMonitorV2Metric(m *ChannelMonitorV2Metric, hideThroughput bool) {
@@ -698,6 +716,7 @@ func redactChannelMonitorV2Metric(m *ChannelMonitorV2Metric, hideThroughput bool
 	m.CacheCreationTokens = 0
 	m.CacheReadTokens = 0
 	m.TokenCount = 0
+	m.CacheRate = nil
 	m.CacheRateNumerator = 0
 	m.CacheRateDenominator = 0
 	// Latency sample_count is also a volume signal.
@@ -1049,14 +1068,15 @@ func ChannelMonitorV2HealthForWithThresholds(metrics ChannelMonitorV2Metric, thr
 	}
 	// Cache: need a meaningful denominator; higher rate is better.
 	if metrics.CacheRateDenominator >= result.MinimumSample {
-		s := cacheRateScore(metrics.CacheRate)
+		rate := metrics.cacheRateOrZero()
+		s := cacheRateScore(rate)
 		if thresholds.WarningCacheRate <= 0 && thresholds.CriticalCacheRate <= 0 {
 			// A zero/zero cache threshold means "do not penalize cache misses".
 			s = 100
 		}
 		result.CacheScore = &s
 		// Invert for healthBand (lower is worse): use (1 - rate) against warning/critical floors.
-		result.Cache = cacheRateBand(metrics.CacheRate, thresholds.WarningCacheRate, thresholds.CriticalCacheRate)
+		result.Cache = cacheRateBand(rate, thresholds.WarningCacheRate, thresholds.CriticalCacheRate)
 		parts = append(parts, scored{score: s, weight: thresholds.CacheWeight, band: result.Cache})
 	}
 

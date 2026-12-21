@@ -2,14 +2,14 @@
   <button
     type="button"
     class="key-channel-status"
-    :title="`${card.successLabel}\n${card.ttftLabel}\n${card.cacheLabel}`"
+    :title="[card.successLabel, card.ttftLabel, card.cacheRate != null && card.cacheLabel].filter(Boolean).join('\n')"
     :aria-label="`${t('channelMonitorV2.title')} · ${card.label}`"
     aria-haspopup="dialog"
     @click="$emit('open')"
   >
     <strong :class="metricTextClass(card.successState)">{{ card.successRate }}</strong>
     <strong :class="metricTextClass(card.ttftState)">{{ card.ttft }}</strong>
-    <strong :class="metricTextClass(card.cacheState)">{{ card.cacheRate }}</strong>
+    <strong v-if="card.cacheRate != null" :class="metricTextClass(card.cacheState)">{{ card.cacheRate }}</strong>
   </button>
 </template>
 

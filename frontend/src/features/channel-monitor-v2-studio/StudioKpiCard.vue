@@ -44,7 +44,7 @@
       </div>
     </div>
 
-    <dl class="studio-kpi-metrics grid w-full">
+    <dl class="studio-kpi-metrics grid w-full" :class="{ 'studio-kpi-metrics--overall': cacheMetrics && cacheRate != null }">
       <div>
         <dt class="studio-kpi-metric-label text-[10px] font-semibold text-gray-400">{{ successLabel }}</dt>
         <dd
@@ -58,7 +58,7 @@
           {{ ttft }}
         </dd>
       </div>
-      <div v-if="cacheMetrics" class="space-y-1.5">
+      <div v-if="cacheMetrics" :class="cacheRate == null ? 'space-y-1.5' : 'contents'">
         <div v-for="mode in cacheModes" :key="mode.key">
           <dt class="studio-kpi-metric-label text-[10px] font-semibold text-gray-400">{{ mode.label }}</dt>
           <dd class="mt-0.5 text-[13px] font-semibold tabular-nums leading-tight" :class="metricTextClass(splitCacheTone(mode.key, mode.rate, cacheThresholds))">
@@ -73,8 +73,8 @@
           </dd>
         </div>
       </div>
-      <div v-else>
-        <dt class="studio-kpi-metric-label text-[10px] font-semibold text-gray-400">{{ cacheLabel }}</dt>
+      <div v-if="cacheRate != null">
+        <dt class="studio-kpi-metric-label text-[10px] font-semibold text-gray-400">{{ cacheMetrics ? t('channelMonitorV2.metrics.overallCacheRate') : cacheLabel }}</dt>
         <dd class="mt-0.5 text-[13px] font-semibold tabular-nums leading-tight" :class="cacheClass">
           {{ cacheRate }}
         </dd>
@@ -87,6 +87,7 @@
       :buckets="buckets"
       :coverage="coverage"
       :show-throughput="showThroughput"
+      :show-overall-cache="cacheRate != null"
       :label="label"
       :accent="accent"
     />
@@ -114,7 +115,7 @@ const props = withDefaults(
     ttftLabel: string
     ttft: string
     cacheLabel: string
-    cacheRate: string
+    cacheRate?: string
     cacheMetrics?: MonitorMetric
     cacheThresholds?: StudioThresholds | null
     showCacheClients?: boolean
@@ -321,6 +322,17 @@ const statusClass = computed(() => {
 .studio-kpi-metrics > div {
   min-width: 0;
   text-align: center;
+}
+.studio-kpi-metrics--overall {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  row-gap: 0.375rem;
+}
+.studio-kpi-metrics--overall > div:nth-child(-n+2) {
+  grid-column: span 3;
+}
+.studio-kpi-metrics--overall > .contents > div,
+.studio-kpi-metrics--overall > div:last-child {
+  grid-column: span 2;
 }
 .dark .studio-kpi-metric-label {
   color: rgb(255 255 255);

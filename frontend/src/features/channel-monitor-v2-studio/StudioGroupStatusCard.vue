@@ -37,6 +37,7 @@
       :buckets="card.buckets"
       :coverage="faceCoverage"
       :show-throughput="showThroughput"
+      :show-overall-cache="card.cacheRate != null"
       :thresholds="healthThresholds"
       :row-index="rowIndex"
     />

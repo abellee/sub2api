@@ -123,6 +123,7 @@ const props = withDefaults(
     buckets?: StudioBucketPoint[]
     coverage?: MonitorCoverage | null
     showThroughput?: boolean
+    showOverallCache?: boolean
     label?: string
     accent?: StudioAccent
   }>(),
@@ -205,6 +206,7 @@ function dotLines(dot: { start: string; bucket?: StudioBucketPoint }) {
     ? bucketTooltipLines(dot.bucket, t, {
         bucketSeconds: bucketSeconds.value,
         showThroughput: props.showThroughput,
+        showOverallCache: props.showOverallCache,
         locale: locale.value,
       })
     : emptyTooltipLines(dot.start, bucketSeconds.value, t, locale.value)
