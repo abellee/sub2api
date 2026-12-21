@@ -16,16 +16,27 @@ const app = useAppStore(),
   url = ref(''),
   keys = shallowRef(''),
   name = ref(''),
+  minimum = ref<number | ''>(''),
   pending = ref(false),
   concurrency = ref(1),
   priority = ref(1),
   rate = ref(1)
 const secrets = new Map<string, string>()
-const jobs = ref<{ id: string; url: string; group: number; pass: number; busy: boolean; added?: number }[]>(
-  [],
-)
+interface CandidateJob {
+  id: string
+  url: string
+  group: number
+  pass: number
+  minimum: number | ''
+  busy: boolean
+  added?: number
+}
+const jobs = ref<CandidateJob[]>([])
 const results = computed(() =>
-  jobs.value.map((j) => ({ job: j, item: props.state.Results.find((r) => r.ID === j.id) })),
+  jobs.value.map((job) => {
+    const item = props.state.Results.find((r) => r.ID === job.id)
+    return { job, item, failure: item && failedCheck(item, job) }
+  }),
 )
 function peers(item: Result) {
   return props.state.Rows.filter(
@@ -47,10 +58,15 @@ function saveReport(item: Result) {
   a.click()
   URL.revokeObjectURL(url)
 }
-function passed(r: Result, p: number) {
-  return (
-    r.Known && !r.Excluded && !r.Error && r.Score >= p && !!r.Turns?.length && r.Turns.every((t) => !t.Error)
-  )
+function failedCheck(r: Result, job: CandidateJob) {
+  if (!r.Turns?.length || r.Error || r.Turns.some((t) => t.Error)) return '检测未完成'
+  if (job.minimum !== '') {
+    if (r.MinReuse == null || r.ReuseSamples !== r.Turns.length - 1)
+      return '历史复用样本不全，无法确认每轮达标'
+    if (r.MinReuse < job.minimum) return '最低历史复用率低于 ' + job.minimum + '%'
+  }
+  if (!r.Known || r.Excluded || r.Score < job.pass) return '未通过或结果不完整'
+  return ''
 }
 function usePlan(i: number) {
   plan.value = { ...copy(props.state.Config.Plans[i]), PassiveOnly: false }
@@ -65,6 +81,11 @@ async function start() {
   const estimate = probeEstimate(p, list.length)
   if (!estimate) {
     app.showError('对话轮次应为正整数')
+    return
+  }
+  const floor = minimum.value
+  if (floor !== '' && (p.Rounds < 2 || floor < 0 || floor > 100)) {
+    app.showError('筛选历史复用率需要至少 2 轮，最低值应为 0～100%')
     return
   }
   p.Accounts = []
@@ -95,7 +116,7 @@ async function start() {
         Job: { Name: list.length === 1 ? base : base + '-' + (i + 1), Plan: p },
       })
       secrets.set(id, key)
-      jobs.value.unshift({ id, url: endpoint, group: p.Group, pass: p.Pass, busy: false })
+      jobs.value.unshift({ id, url: endpoint, group: p.Group, pass: p.Pass, minimum: floor, busy: false })
       keys.value = list.slice(i + 1).join('\n')
     }
   } catch (e) {
@@ -105,8 +126,8 @@ async function start() {
     emit('refresh')
   }
 }
-async function add(j: (typeof jobs.value)[number], r: Result) {
-  if (!j.group || !secrets.has(j.id) || !passed(r, j.pass)) return
+async function add(j: CandidateJob, r: Result) {
+  if (!j.group || !secrets.has(j.id) || failedCheck(r, j)) return
   if (
     !window.confirm(
       '将 ' + r.Name + ' 导入生产账号管理，分组 #' + j.group + '，仅映射 ' + r.Model + '。确认写入？',
@@ -193,6 +214,17 @@ function clear() {
         />
       </label>
       <PlanFields v-model="plan" :schemes="state.Config.Schemes" />
+      <div class="q-note q-grid">
+        <label>
+          每轮最低历史复用率 · %
+          <input v-model.number="minimum" class="input" type="number" min="0" max="100" step="any" placeholder="选填，例如 90" />
+        </label>
+        <div>
+          <b>接入前筛选</b>
+          <p>首轮建立上下文，后续每轮用读缓存量除以上轮输入量。留空只展示结果。填写后，每个续轮都要有数据并达标才能导入。</p>
+          <small>建议至少 3 轮，分别观察连续请求和等待后的复用情况。沿用上方轮次，不增加请求。</small>
+        </div>
+      </div>
       <div class="q-between">
         <p>自动核对模型、多轮响应特征与指纹摘要。上游未返回指纹时标记未知。</p>
         <button class="btn btn-primary" :disabled="pending" @click="start">
@@ -216,7 +248,7 @@ function clear() {
           <input class="input" type="number" min="0" step="0.01" v-model.number="rate" />
         </label>
       </div>
-      <article class="card min-w-0 p-4" v-for="{ item, job } in results" :key="job.id">
+      <article class="card min-w-0 p-4" v-for="{ item, job, failure } in results" :key="job.id">
         <template v-if="item">
           <HistoryItem :item="item" :group="job.url" />
           <div class="q-between">
@@ -234,6 +266,11 @@ function clear() {
                 </tr>
               </thead>
               <tbody>
+                <tr>
+                  <td>最低历史复用率 · %</td>
+                  <td>{{ fmt(item.MinReuse, '', 2) }}</td>
+                  <td>{{ fmt(avg(peers(item).map((r) => r.Last?.MinReuse)), '', 2) }}</td>
+                </tr>
                 <tr v-for="(label, k) in metrics" :key="k">
                   <td>{{ label }}</td>
                   <td>{{ fmt(item.Data?.[k]) }}</td>
@@ -253,8 +290,9 @@ function clear() {
             }}。相同指纹不能证明上游同源。
           </p>
           <div class="q-line">
+            <span v-if="job.minimum !== ''">每轮历史复用率要求 ≥ {{ job.minimum }}%</span>
             <strong v-if="job.added" class="good">已导入 #{{ job.added }}</strong>
-            <template v-else-if="passed(item, job.pass)">
+            <template v-else-if="!failure">
               <b class="good">通过</b>
               <select class="input pr-9" v-model="job.group">
                 <option :value="0">选择导入分组</option>
@@ -264,7 +302,7 @@ function clear() {
                 加入账号管理
               </button>
             </template>
-            <b v-else class="bad">未通过或结果不完整</b>
+            <b v-else class="bad">{{ failure }}</b>
           </div>
         </template>
         <p v-else>{{ state.Running[job.id] === false ? '结果保存失败' : '检测中，等待各轮返回…' }}</p>

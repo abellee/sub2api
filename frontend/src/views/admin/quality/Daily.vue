@@ -14,6 +14,7 @@ import {
   anomalies,
   percent,
 } from './analysis'
+import ReuseLabel from './ReuseLabel.vue'
 import Attribution from './Attribution.vue'
 import Rankings from './Rankings.vue'
 import Trend from './Trend.vue'
@@ -355,7 +356,9 @@ function open(d: string) {
                 <td v-else>{{ tags.join(' · ') || '无明显变化' }}</td>
                 <td>
                   {{ fmt(first(e.Real), 's') }} / {{ fmt(cache(e.Real), '%')
-                  }}<small v-if="old"
+                  }}
+                  <ReuseLabel :live="e.Real" />
+                  <small v-if="old"
                     >前日 {{ fmt(first(old.Real), 's') }} / {{ fmt(cache(old.Real), '%') }}</small
                   >
                 </td>

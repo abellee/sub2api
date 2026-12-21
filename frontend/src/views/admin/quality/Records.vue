@@ -20,7 +20,7 @@ const cost = computed(() => props.items.reduce((n, r) => n + r.Cost, 0))
     <p>这里展示最近 500 条主动检测记录，图表显示筛选后的最近 30 次。真实流量的检测进度和评分请看「质量概览」。</p>
     <div v-if="series.length" class="q-grid">
       <Trend
-        v-for="(label, k) in { first: '首字中位', cache: '缓存复用率', score: '综合评分' }"
+        v-for="(label, k) in { first: '首字中位', cache: '历史上下文复用率', score: '综合评分' }"
         :key="k"
         :label="label"
         :labels="series.map((r) => date(r.At))"

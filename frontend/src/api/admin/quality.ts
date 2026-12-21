@@ -2,7 +2,7 @@ import { apiClient } from '../client'
 export const metrics: Record<string, string> = {
   first: '首字中位 · ms',
   tail: '首字长尾 · ms',
-  cache: '缓存复用率 · %',
+  cache: '历史上下文复用率 · %',
   keep: '末轮保持率 · %',
   success: '请求成功率 · %',
   speed: '输出速度 · t/s',
@@ -86,6 +86,8 @@ export interface Grade {
   Parts: Record<string, number>
 }
 export interface Result extends Point, Grade {
+  ReuseSamples?: number
+  MinReuse?: number
   ID: string
   Name: string
   At: number
@@ -103,6 +105,7 @@ export interface Result extends Point, Grade {
   Unpriced: boolean
   Similar: number[]
   Turns: {
+    Reuse?: number
     First: number
     Visible: number
     Input: number
@@ -117,6 +120,8 @@ export interface Result extends Point, Grade {
   }[]
 }
 export interface Live {
+  ReuseSamples?: number
+  ReuseSum?: number
   N: number
   Failures: number
   Client: number

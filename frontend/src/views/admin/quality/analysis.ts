@@ -10,6 +10,8 @@ import {
 export const percent = (a: number, b: number) => (b ? (100 * a) / b : undefined)
 export const success = (v: Live) => percent(v.N, v.N + v.Failures)
 export const cache = (v: Live) => percent(v.Read, v.Input)
+export const reuse = (v?: Live) =>
+  v?.ReuseSamples && v.ReuseSum != null ? v.ReuseSum / v.ReuseSamples : undefined
 export const first = (v: Live) => (v.N ? v.First / 1000 : undefined)
 export const fmt = (n?: number, unit = '', digits = 1) => (n == null ? '—' : n.toFixed(digits) + unit)
 export const delta = (n?: number, b?: number, unit = '') =>
@@ -146,6 +148,7 @@ export const dimensions = {
   first: '首字耗时',
   tail: '首字长尾',
   cache: '续轮缓存',
+  reuse: '本组历史上下文复用率',
   success: '成功率',
   speed: '输出速度',
   load: '负载分',
@@ -176,9 +179,9 @@ export function compareRanks(rows: ComparisonRow[], dimension: Dimension = 'scor
     const score = ranked((r) => (r.Known ? r.Score : undefined))
     const active = ranked((r) => (r.ActiveKnown && !r.PassiveOnly ? r.Active : undefined))
     const real = ranked((r) => (r.RealKnown ? r.RealScore : undefined))
-    const rankings = { score, active, real }
+    const rankings = { score, active, real, reuse: ranked((r) => reuse(r.Real)) }
     const rank =
-      dimension === 'score' || dimension === 'active' || dimension === 'real'
+      dimension === 'score' || dimension === 'active' || dimension === 'real' || dimension === 'reuse'
         ? rankings[dimension]
         : dimension === 'load'
           ? ranked((r) => (r.Load && r.Known && !r.PassiveOnly ? r.LoadScore : undefined))

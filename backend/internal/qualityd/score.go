@@ -61,12 +61,15 @@ type Job struct {
 	Recovering bool
 }
 type Turn struct {
+	Reuse                                                                *float64 `json:",omitempty"`
 	First, Visible, Duration, Input, Read, Output, Reasoning, TextTokens int
 	Actual, Fingerprint, Pattern, Error, Owner                           string
 	Rate                                                                 float64
 	HasUsage                                                             bool
 }
 type Result struct {
+	ReuseSamples int      `json:",omitempty"`
+	MinReuse     *float64 `json:",omitempty"`
 	Target
 	ID                         string
 	At                         int64
@@ -88,7 +91,9 @@ type Grade struct {
 	Parts           map[string]float64
 }
 type Live struct {
-	Source               int // 0 exact, 1 other group, 2 other protocol, 3 stability only
+	ReuseSamples         int
+	ReuseSum             float64 // Sum of per-followup percentages, independent of input growth.
+	Source               int     // 0 exact, 1 other group, 2 other protocol, 3 stability only
 	Limited, Interrupted int
 	Speed                float64
 	SpeedN, Followups    int

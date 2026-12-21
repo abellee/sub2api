@@ -32,23 +32,31 @@ const qualityUsage = `WITH events AS (
  FROM events LEFT JOIN LATERAL jsonb_array_elements(NULLIF(f->'attempts','null'::jsonb)) a ON true
  WHERE a->>'result'<>'success' OR a IS NULL OR status_code=499
 ), recent AS (
- SELECT u.account_id, u.created_at, u.api_key_id, u.request_id, u.first_token_ms AS ttft,
+ SELECT u.account_id, u.created_at, u.id, u.request_id, u.api_key_id, u.group_id, u.model, u.inbound_endpoint, u.session_id,
+ u.first_token_ms AS ttft,
  floor(extract(epoch from u.created_at)/30)::bigint*30 AS bucket, ` + qualityScope + ` AS src,
  input_tokens+cache_read_tokens+cache_creation_tokens AS tokens,cache_read_tokens AS hit,
  CASE WHEN duration_ms>first_token_ms AND output_tokens>=16 THEN 1000.0*(output_tokens-1)/(duration_ms-first_token_ms) END AS speed,
- lower(coalesce(reasoning_effort,'')) effort,
- nullif(session_id,'') IS NOT NULL AND lag(u.created_at) OVER (
-  PARTITION BY account_id,api_key_id,group_id,model,inbound_endpoint,session_id ORDER BY created_at,id
- ) >= u.created_at-interval '30 minutes' AS followup
- FROM usage_logs u WHERE account_id=ANY($5::bigint[]) AND stream
+ lower(coalesce(reasoning_effort,'')) effort
+ FROM usage_logs u
+ WHERE account_id=ANY($5::bigint[]) AND stream
  AND inbound_endpoint IN ('/v1/responses','/v1/chat/completions') AND created_at>=to_timestamp($4)-interval '40 minutes'
  AND created_at<to_timestamp($4) AND coalesce(image_count,0)=0 AND coalesce(video_count,0)=0 AND output_tokens>0 AND first_token_ms>0
+), rejected AS (
+ SELECT DISTINCT u.id AS rejected_id
+ FROM blocked b JOIN recent u ON b.api_key_id=u.api_key_id
+ AND (u.request_id=b.rid OR u.request_id=b.rid||':account:'||u.account_id::text)
+ AND (b.aid='' OR b.aid=u.account_id::text)
+), paired AS (
+ SELECT recent.*, rejected_id IS NULL AS valid, nullif(session_id,'') IS NOT NULL AND lag(created_at) OVER conversation >= created_at-interval '30 minutes' AS followup,
+ lag(CASE WHEN rejected_id IS NULL THEN tokens END) OVER conversation AS previous_tokens
+ FROM recent LEFT JOIN rejected ON rejected_id=id
+ WINDOW conversation AS (PARTITION BY account_id,api_key_id,group_id,model,inbound_endpoint,session_id ORDER BY created_at,id)
 ), measured AS (
- SELECT *, (tokens BETWEEN $6::int/2 AND $6::int*2 AND (lower($7::text)='' OR effort=lower($7::text))) compatible
- FROM recent u WHERE created_at>=to_timestamp($4)-interval '10 minutes'
- AND NOT EXISTS (SELECT 1 FROM blocked WHERE blocked.api_key_id=u.api_key_id
-   AND (u.request_id=rid OR u.request_id=rid||':account:'||u.account_id::text)
-   AND (aid='' OR aid=u.account_id::text))
+ SELECT *, (tokens BETWEEN $6::int/2 AND $6::int*2 AND (lower($7::text)='' OR effort=lower($7::text))) compatible,
+ CASE WHEN followup AND previous_tokens BETWEEN 1 AND tokens AND hit BETWEEN 0 AND tokens
+   THEN 100::float8*least(hit,previous_tokens)/previous_tokens END AS reuse
+ FROM paired WHERE valid AND created_at>=to_timestamp($4)-interval '10 minutes'
 )
 SELECT account_id,bucket,src,count(*),count(*) FILTER(WHERE ttft>30000),
  coalesce(sum(tokens) FILTER(WHERE followup),0),coalesce(sum(hit) FILTER(WHERE followup),0),count(*) FILTER(WHERE followup),
@@ -59,7 +67,8 @@ SELECT account_id,bucket,src,count(*),count(*) FILTER(WHERE ttft>30000),
  coalesce(percentile_disc(.95) WITHIN GROUP(ORDER BY ttft) FILTER(WHERE compatible AND hit=0),0),
  count(*) FILTER(WHERE compatible AND hit>0),
  coalesce(percentile_disc(.5) WITHIN GROUP(ORDER BY ttft) FILTER(WHERE compatible AND hit>0),0),
- coalesce(percentile_disc(.95) WITHIN GROUP(ORDER BY ttft) FILTER(WHERE compatible AND hit>0),0)
+ coalesce(percentile_disc(.95) WITHIN GROUP(ORDER BY ttft) FILTER(WHERE compatible AND hit>0),0),
+ count(reuse),coalesce(sum(reuse),0)
 FROM measured GROUP BY account_id,bucket,src`
 
 func (b *QualityBridge) observe(ctx context.Context, p q.Plan, end int64, ids []int64) ([]q.Live, error) {
@@ -127,11 +136,12 @@ func (b *QualityBridge) observe(ctx context.Context, p q.Plan, end int64, ids []
 	defer good.Close()
 	for good.Next() {
 		var v q.Live
-		if err = good.Scan(&v.Account, &v.Bucket, &v.Source, &v.N, &v.Slow, &v.Input, &v.Read, &v.Followups, &v.First, &v.Tail, &v.SpeedN, &v.Speed, &v.Cold.N, &v.Cold.First, &v.Cold.Tail, &v.Warm.N, &v.Warm.First, &v.Warm.Tail); err != nil {
+		if err = good.Scan(&v.Account, &v.Bucket, &v.Source, &v.N, &v.Slow, &v.Input, &v.Read, &v.Followups, &v.First, &v.Tail, &v.SpeedN, &v.Speed, &v.Cold.N, &v.Cold.First, &v.Cold.Tail, &v.Warm.N, &v.Warm.First, &v.Warm.Tail, &v.ReuseSamples, &v.ReuseSum); err != nil {
 			return nil, err
 		}
 		t := get(v.Account, v.Bucket, v.Source)
 		t.N, t.Slow, t.Input, t.Read, t.Followups = v.N, v.Slow, v.Input, v.Read, v.Followups
+		t.ReuseSamples, t.ReuseSum = v.ReuseSamples, v.ReuseSum
 		t.First, t.Tail, t.SpeedN, t.Speed, t.Cold, t.Warm = v.First, v.Tail, v.SpeedN, v.Speed, v.Cold, v.Warm
 	}
 	out := make([]q.Live, 0, len(stats))

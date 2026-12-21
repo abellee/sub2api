@@ -183,6 +183,9 @@ func TestQualityConversation(t *testing.T) {
 	require.Equal(t, 11, calls)
 	require.Len(t, r.Turns, 10)
 	require.Equal(t, 80., r.Data["keep"])
+	require.Equal(t, 9, r.ReuseSamples)
+	require.Equal(t, 80., *r.MinReuse)
+	require.Equal(t, 80., r.Data["cache"])
 	require.Equal(t, 100., r.Data["fingerprint"])
 	require.Equal(t, 100., r.Data["success"])
 	raw, _ := json.Marshal(r)
@@ -209,6 +212,36 @@ func TestQualityConversation(t *testing.T) {
 	require.Equal(t, "client", r.Owner)
 	require.NotContains(t, r.Data, "success")
 }
+func TestQualityReuse(t *testing.T) {
+	r := Result{Data: map[string]float64{}, Turns: []Turn{
+		{Input: 23938}, {Input: 29017, Read: 23936}, // Growing context, nearly full reuse.
+		{Input: 30000, Read: 29500}, {Input: 31000, Read: -1},
+		{Input: 1000, Read: 1000}, {Input: 2000, Read: 2001},
+		{Input: 3000, Read: 0}, {Error: "timeout"},
+	}}
+	r.measureReuse(8)
+	require.Equal(t, 3, r.ReuseSamples)
+	require.InDelta(t, 99.9916, *r.Turns[1].Reuse, .0001)
+	require.Equal(t, 100., *r.Turns[2].Reuse)
+	for _, i := range []int{0, 3, 4, 5, 7} {
+		require.Nil(t, r.Turns[i].Reuse)
+	}
+	require.Zero(t, *r.MinReuse)
+	require.InDelta(t, 66.6639, r.Data["cache"], .0001)
+	require.NotContains(t, r.Data, "keep")
+	raw, err := json.Marshal(r)
+	require.NoError(t, err)
+	require.Contains(t, string(raw), `"MinReuse":0`)
+	require.Contains(t, string(raw), `"Reuse":0`)
+
+	var h history
+	h.add(Live{Bucket: 30, ReuseSum: 150, ReuseSamples: 2}, 120)
+	h.add(Live{Bucket: 60, ReuseSum: 90, ReuseSamples: 1}, 120)
+	h.add(Live{Bucket: 90, ReuseSum: 50, ReuseSamples: 1, Source: 1}, 120)
+	require.Equal(t, 3, h.exact.Real.ReuseSamples)
+	require.Equal(t, 240., h.exact.Real.ReuseSum)
+}
+
 func TestQualityWorkAndReport(t *testing.T) {
 	s, e := Open(context.Background(), ":memory:", "test-token", "")
 	require.NoError(t, e)

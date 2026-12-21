@@ -257,6 +257,32 @@ func (r *Result) charge(t Turn, p Plan) {
 	}
 	r.Cost += (float64(max(0, t.Input-max(0, t.Read)))*p.Prices[0] + float64(max(0, t.Read))*p.Prices[1] + float64(t.Output)*p.Prices[2]) / 1e6
 }
+
+// Measure the share of the previous prompt that could be reused. A cached
+// continuation can exceed that prompt. A shortened input is not comparable.
+func (r *Result) measureReuse(rounds int) {
+	var sum float64
+	for i := 1; i < len(r.Turns); i++ {
+		prev, t := r.Turns[i-1], &r.Turns[i]
+		if prev.Error != "" || t.Error != "" || prev.Input <= 0 || t.Input < prev.Input || t.Read < 0 || t.Read > t.Input {
+			continue
+		}
+		rate := 100 * float64(min(t.Read, prev.Input)) / float64(prev.Input)
+		t.Reuse = &rate
+		if r.MinReuse == nil || rate < *r.MinReuse {
+			r.MinReuse = t.Reuse
+		}
+		r.ReuseSamples++
+		sum += rate
+		if i == rounds-1 {
+			r.Data["keep"] = rate
+		}
+	}
+	if r.ReuseSamples > 0 {
+		r.Data["cache"] = sum / float64(r.ReuseSamples)
+	}
+}
+
 func Probe(ctx context.Context, in Input) (r Result) {
 	j := in.Job
 	p := j.Plan
@@ -301,8 +327,7 @@ func Probe(ctx context.Context, in Input) (r Result) {
 	messages := []message{{"user", prefix + "\n请用约一百个汉字概述降雨的过程。"}}
 	var first []int
 	var speed, inflate float64
-	var ns, ni, readN, success int
-	var readSum float64
+	var ns, ni, success int
 	var fp, pattern string
 	fpSamples := 0
 	for i := 0; i < p.Rounds; i++ {
@@ -337,17 +362,6 @@ func Probe(ctx context.Context, in Input) (r Result) {
 		if t.Output > t.Reasoning && t.TextTokens > 0 {
 			inflate += float64(t.Output-t.Reasoning) / float64(t.TextTokens)
 			ni++
-		}
-		if i > 0 && t.Read >= 0 {
-			prev := r.Turns[i-1]
-			if prev.Input > 0 {
-				readN++
-				rate := min(100., 100*float64(t.Read)/float64(prev.Input))
-				readSum += rate
-				if i == p.Rounds-1 {
-					r.Data["keep"] = rate
-				}
-			}
 		}
 		expected := in.Upstream
 		if expected == "" {
@@ -389,9 +403,7 @@ func Probe(ctx context.Context, in Input) (r Result) {
 		r.Data["first"] = float64(first[(len(first)-1)/2]+first[len(first)/2]) / 2
 		r.Data["tail"] = float64(first[len(first)-1])
 	}
-	if readN > 0 {
-		r.Data["cache"] = readSum / float64(readN)
-	}
+	r.measureReuse(p.Rounds)
 	if ns > 0 {
 		r.Data["speed"] = speed / float64(ns)
 	}

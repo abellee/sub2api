@@ -37,8 +37,25 @@ describe('账号质量', () => {
       Parts: { first: 100, cache: 0, speed: 0 },
     } as Result
     const w = mount(HistoryItem, { props: { item, group: '测试分组' } })
-    expect(w.text()).toContain('缓存复用率 · 无数据，按 0.0 分')
+    expect(w.text()).toContain('历史上下文复用率 · 无数据，按 0.0 分')
     expect(w.text()).toContain('输出速度 · t/s · 0.00 · 0.0 分')
+  })
+  it('本轮输入增长时并列显示缓存率与历史复用率', () => {
+    const item = {
+      Data: { cache: 99.9916 }, MinReuse: 99.9916, ReuseSamples: 1, Cost: 0,
+      Turns: [
+        { Input: 23938, Read: 23165 },
+        { Input: 29017, Read: 23936, Reuse: 99.9916 },
+        { Input: 31000, Read: -1 },
+      ],
+    } as Result
+    const w = mount(HistoryItem, { props: { item, group: '测试分组' } })
+    expect(w.get('summary').text()).toContain('最低 99.99% · 有效 1/2 轮')
+    const rows = w.findAll('tbody tr')
+    expect(rows[0].text()).toContain('首轮')
+    expect(rows[1].text()).toContain('82.49%')
+    expect(rows[1].text()).toContain('99.99%')
+    expect(rows[2].text()).toContain('未返回缓存量')
   })
   it('按启用项等比调整权重', () => {
     const s: Scheme = {

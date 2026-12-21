@@ -2,10 +2,13 @@ package service
 
 import (
 	"context"
-	q "github.com/Wei-Shaw/sub2api/internal/qualityd"
-	"github.com/stretchr/testify/require"
+	"database/sql"
+	"os"
 	"testing"
 	"time"
+
+	q "github.com/Wei-Shaw/sub2api/internal/qualityd"
+	"github.com/stretchr/testify/require"
 )
 
 func TestQualityScope(t *testing.T) {
@@ -70,4 +73,48 @@ func TestQualityPassiveCancelsRunningProbes(t *testing.T) {
 	b.stopDisabled(c)
 	require.ErrorIs(t, ctx.Err(), context.Canceled)
 	require.Empty(t, b.probes)
+}
+
+func TestQualityReusePostgres(t *testing.T) {
+	dsn := os.Getenv("TEST_POSTGRES_DSN")
+	if dsn == "" {
+		t.Skip("set TEST_POSTGRES_DSN to a disposable PostgreSQL database")
+	}
+	db, err := sql.Open("postgres", dsn)
+	require.NoError(t, err)
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	_, err = db.Exec(`
+CREATE TEMP TABLE ops_error_logs (
+  api_key_id bigint, client_request_id text, status_code int, upstream_errors jsonb, account_id bigint,
+  created_at timestamptz, stream boolean DEFAULT true, inbound_endpoint text DEFAULT '/v1/responses',
+  model text DEFAULT 'm', group_id bigint DEFAULT 1, error_owner text, error_phase text, error_type text,
+  upstream_status_code int, is_business_limited boolean
+);
+CREATE TEMP TABLE usage_logs (
+  id serial, request_id text, api_key_id bigint DEFAULT 2, account_id bigint DEFAULT 1, group_id bigint DEFAULT 1,
+  created_at timestamptz DEFAULT to_timestamp(9999), stream boolean DEFAULT true, model text DEFAULT 'm',
+  inbound_endpoint text DEFAULT '/v1/responses', first_token_ms int DEFAULT 10, output_tokens int DEFAULT 20,
+  input_tokens int, cache_read_tokens int, cache_creation_tokens int DEFAULT 0, duration_ms int DEFAULT 100,
+  session_id text, reasoning_effort text, image_count int, video_count int
+);
+INSERT INTO ops_error_logs (api_key_id,client_request_id,status_code,account_id,created_at)
+ VALUES (2,'bad',499,1,to_timestamp(9999));
+INSERT INTO usage_logs (session_id,request_id,input_tokens,cache_read_tokens,created_at)
+ VALUES ('ok','start',23938,0,to_timestamp(9000)), ('old','start2',200,0,to_timestamp(8000));
+INSERT INTO usage_logs (session_id,request_id,input_tokens,cache_read_tokens) VALUES
+ ('ok','next',5081,23936), ('ok','shrink',100,0), ('ok','zero',150,0), ('ok','cap',5,200),
+ ('old','late',200,0), ('','a',300,0), ('','b',310,0),
+ ('blocked','client:bad:account:1',100,0), ('blocked','after',200,0);
+INSERT INTO usage_logs (session_id,api_key_id,input_tokens,cache_read_tokens) VALUES ('ok',3,300,0);
+`)
+	require.NoError(t, err)
+	b := QualityBridge{db: db}
+	rows, err := b.observe(context.Background(), q.Plan{Group: 1, Model: "m", Protocol: "responses", Tokens: 8192}, 10000, []int64{1})
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	require.Equal(t, 9, rows[0].N)
+	require.Equal(t, 5, rows[0].Followups)
+	require.Equal(t, 3, rows[0].ReuseSamples)
+	require.InDelta(t, 199.9916, rows[0].ReuseSum, .0001)
 }

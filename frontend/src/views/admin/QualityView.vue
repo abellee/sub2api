@@ -34,6 +34,7 @@ import Attribution from './quality/Attribution.vue'
 import RealtimeKline from './quality/RealtimeKline.vue'
 import DetectionProgress from './quality/DetectionProgress.vue'
 import { detection, planKey, probeEstimate, timeOfDay } from './quality/detection'
+import ReuseLabel from './quality/ReuseLabel.vue'
 import UsageLabel from './quality/UsageLabel.vue'
 import './quality/quality.css'
 const app = useAppStore(),
@@ -530,6 +531,7 @@ function clearFilters() {
                     <td>
                       {{ r.Real.N ? (r.Real.First / 1000).toFixed(2) + 's' : '—' }} /
                       {{ r.Real.Input ? ((100 * r.Real.Read) / r.Real.Input).toFixed(1) + '%' : '—' }}
+                      <ReuseLabel :live="r.Real" />
                     </td>
                     <td><Attribution :live="r.Real" /></td>
                     <td>
@@ -613,6 +615,7 @@ function clearFilters() {
                     <td>
                       {{ r.Real.First ? (r.Real.First / 1000).toFixed(2) + 's' : '—' }} /
                       {{ r.Real.Input ? ((100 * r.Real.Read) / r.Real.Input).toFixed(1) + '%' : '—' }}
+                      <ReuseLabel :live="r.Real" />
                     </td>
                     <td><Attribution :live="r.Real" /></td>
                     <td>

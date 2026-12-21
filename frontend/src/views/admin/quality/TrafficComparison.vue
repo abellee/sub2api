@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { date, metrics } from '@/api/admin/quality'
 import { compareRanks, confidence, dimensions, fmt, type ComparisonRow, type Dimension } from './analysis'
+import ReuseLabel from './ReuseLabel.vue'
 import ScoreLabel from './ScoreLabel.vue'
 const props = defineProps<{ rows: ComparisonRow[]; name: (id: number) => string }>()
 const dimension = ref<Dimension>('score')
@@ -67,6 +68,7 @@ const sources = ['同组同接口', '跨组同接口', '跨接口', '其他模�
                 {{ fmt(r.Evidence?.Metrics?.first, ' ms', 0) }} /
                 {{ fmt(r.Evidence?.Metrics?.tail, ' ms', 0) }} /
                 {{ fmt(r.Evidence?.Metrics?.cache, '%') }}
+                <ReuseLabel :live="r.Real" />
               </td>
               <td>
                 {{ fmt(r.Evidence?.Metrics?.success, '%') }} / {{ fmt(r.Evidence?.Metrics?.speed, ' t/s') }}
@@ -99,7 +101,7 @@ const sources = ['同组同接口', '跨组同接口', '跨接口', '其他模�
                   </p>
                   <div v-if="r.RealKnown && r.Evidence.Parts" class="q-line">
                     <span v-for="(part, key) in r.Evidence.Parts" :key="key" class="badge badge-primary">
-                      {{ metrics[key].split(' · ')[0] }} · {{ r.Evidence.Metrics[key] == null ? '无数据，按 ' : '' }}{{ part.toFixed(1) }} 分
+                      {{ key === 'cache' ? '续轮缓存率' : metrics[key].split(' · ')[0] }} · {{ r.Evidence.Metrics[key] == null ? '无数据，按 ' : '' }}{{ part.toFixed(1) }} 分
                     </span>
                   </div>
                   <p v-if="r.Known && r.Shares">
@@ -116,6 +118,7 @@ const sources = ['同组同接口', '跨组同接口', '跨接口', '其他模�
     <p>
       各窗口为累计次数，不相加。首字比较输入长度在设定值一半到两倍之间、推理强度匹配的请求，分开统计命中和未命中缓存的情况。缓存只统计
       30 分钟内可确认的同会话续轮。首轮没有续轮缓存数据时，缓存项按 0 分计算。其他模型仅补充成功率。
+      本组历史复用率按每次读缓存量除以上轮输入量估算，最高 100%，输入缩短时跳过。只用于对比，不参与真实分。
     </p>
   </div>
 </template>

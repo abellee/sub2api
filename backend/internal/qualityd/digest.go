@@ -46,6 +46,8 @@ func (a *Summary) add(v Live) {
 	t.Speed += v.Speed * float64(v.SpeedN)
 	t.SpeedN += v.SpeedN
 	t.Followups += v.Followups
+	t.ReuseSamples += v.ReuseSamples
+	t.ReuseSum += v.ReuseSum
 	t.Limited += v.Limited
 	t.Interrupted += v.Interrupted
 	t.N += v.N
