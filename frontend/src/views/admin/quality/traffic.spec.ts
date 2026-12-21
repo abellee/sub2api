@@ -98,6 +98,22 @@ describe('真实流量评分', () => {
     const w = mount(TrafficComparison, { props: { rows, name: String } })
     expect(w.text()).toContain('本组历史复用 95.00% · 2 次')
   })
+  it('波动小的排在前面，样本不足和旧数据不排名', async () => {
+    function entry(id: number, n: number, max: number) {
+      const range = { N: n, Min: 60, Max: max }
+      const Variation = { First: range, Cache: range, Reuse: range, Speed: range, Visible: range }
+      return { ...row, Account: id, Real: { ...row.Real, Variation } }
+    }
+    const rows = [row, entry(2, 2, 95), entry(3, 4, 60), entry(4, 1, 60)]
+    for (const k of ['First', 'Cache', 'Reuse', 'Speed'] as const)
+      expect(compareRanks(rows, k).map((v) => [v.r.Account, v.rank])).toEqual([
+        [3, 1], [2, 2], [1, undefined], [4, undefined],
+      ])
+    const w = mount(TrafficComparison, { props: { rows, name: String } })
+    await w.get('select').setValue('Cache')
+    expect(w.get('tbody tr').text()).toContain('续轮缓存率 0.00 百分点')
+    expect(w.text()).toContain('样本不足')
+  })
   it('首轮缺少缓存时显示零分，并保留缺少实测值的标记', () => {
     const first = {
       ...row,

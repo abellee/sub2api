@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { metrics, date, score, verdict, type Result } from '@/api/admin/quality'
+import VariationDetails from './VariationDetails.vue'
+import { spread } from './variation'
 import { fmt, percent } from './analysis'
 defineProps<{ item: Result; group: string }>()
 const owner: Record<string, string> = {
@@ -23,6 +25,10 @@ const owner: Record<string, string> = {
         <template v-else-if="item.Turns.length === 1"> · 仅首轮</template>
         <template v-else-if="item.Data.cache == null"> · 无可比续轮</template>
       </span>
+      <span v-if="item.Variation">
+        · 首字波动 {{ fmt(spread(item.Variation.First), ' ms', 0) }}
+        · 历史复用波动 {{ fmt(spread(item.Variation.Reuse), ' 个百分点', 2) }}
+      </span>
       <span v-if="item.Error" class="bad"
         > · {{ item.Owner ? owner[item.Owner] + ' · ' : '' }}{{ item.Error }}</span
       >
@@ -43,6 +49,10 @@ const owner: Record<string, string> = {
         </span>
       </template>
     </div>
+    <div v-if="item.Variation" class="q-note">
+      <h3>本次检测波动</h3>
+      <VariationDetails :values="item.Variation" />
+    </div>
     <p v-if="item.Turns?.length">
       本轮缓存率用本轮输入作分母。历史上下文复用率用上轮输入作分母，最高 100%，只对有效续轮取平均。首轮、缺少读缓存量、输入缩短或请求失败时不计。
     </p>
@@ -55,6 +65,7 @@ const owner: Record<string, string> = {
             <th>输入 / 读缓存 / 输出</th>
             <th>本轮缓存率</th>
             <th>历史复用率</th>
+            <th>输出速度 · t/s</th>
             <th>模型</th>
             <th>指纹摘要 / 响应特征</th>
             <th>结果</th>
@@ -74,6 +85,7 @@ const owner: Record<string, string> = {
               <template v-else-if="t.Input > 0 && t.Input < item.Turns[i - 1].Input">输入缩短</template>
               <template v-else>—</template>
             </td>
+            <td>{{ fmt(t.Rate > 0 && !t.Error ? t.Rate : undefined) }}</td>
             <td>{{ t.Actual || '—' }}</td>
             <td>
               {{ t.Fingerprint || '未提供' }}

@@ -219,7 +219,7 @@ func TestQualityReuse(t *testing.T) {
 		{Input: 1000, Read: 1000}, {Input: 2000, Read: 2001},
 		{Input: 3000, Read: 0}, {Error: "timeout"},
 	}}
-	r.measureReuse(8)
+	r.measureVariation(8)
 	require.Equal(t, 3, r.ReuseSamples)
 	require.InDelta(t, 99.9916, *r.Turns[1].Reuse, .0001)
 	require.Equal(t, 100., *r.Turns[2].Reuse)
@@ -240,6 +240,31 @@ func TestQualityReuse(t *testing.T) {
 	h.add(Live{Bucket: 90, ReuseSum: 50, ReuseSamples: 1, Source: 1}, 120)
 	require.Equal(t, 3, h.exact.Real.ReuseSamples)
 	require.Equal(t, 240., h.exact.Real.ReuseSum)
+}
+
+func TestQualityVariation(t *testing.T) {
+	r := Result{Data: map[string]float64{}, Turns: []Turn{
+		{First: 400, Visible: 500, Rate: 65, Input: 900, Read: 0},
+		{First: 800, Visible: 900, Rate: 40, Input: 1000, Read: 900},
+		{First: 200, Visible: 320, Rate: 50, Input: 1250, Read: 1000},
+		{First: 300, Input: 1400, Read: -1},
+		{First: 9900, Visible: 9999, Rate: 1, Input: 1500, Read: 0, Error: "timeout"},
+	}}
+	r.measureVariation(5)
+	v := r.Variation
+	require.Equal(t, SampleRange{N: 4, Min: 200, Max: 800, MinRound: 3, MaxRound: 2}, v.First)
+	require.Equal(t, SampleRange{N: 3, Min: 320, Max: 900, MinRound: 3, MaxRound: 2}, v.Visible)
+	require.Equal(t, SampleRange{N: 3, Min: 40, Max: 65, MinRound: 2, MaxRound: 1}, v.Speed)
+	require.Equal(t, SampleRange{N: 2, Min: 80, Max: 90, MinRound: 3, MaxRound: 2}, v.Cache)
+	require.Equal(t, SampleRange{N: 2, Min: 100, Max: 100, MinRound: 2, MaxRound: 2}, v.Reuse)
+	require.NotContains(t, r.Data, "keep")
+
+	var h history
+	h.add(Live{Bucket: 30, Variation: &Variation{First: SampleRange{N: 1, Min: 400, Max: 400}}}, 120)
+	h.add(Live{Bucket: 60, Variation: &Variation{First: SampleRange{N: 2, Min: 30, Max: 90}}}, 120)
+	h.add(Live{Bucket: 90, Source: 1, Variation: &Variation{First: SampleRange{N: 1, Min: 5, Max: 5}}}, 120)
+	h.add(Live{Bucket: 90}, 120)
+	require.Equal(t, SampleRange{N: 3, Min: 30, Max: 400}, h.exact.Real.Variation.First)
 }
 
 func TestQualityWorkAndReport(t *testing.T) {

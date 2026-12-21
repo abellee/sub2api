@@ -43,6 +43,12 @@ type Report struct {
 
 func (a *Summary) add(v Live) {
 	t := &a.Real
+	if v.Variation != nil {
+		if t.Variation == nil {
+			t.Variation = &Variation{}
+		}
+		t.Variation.merge(v.Variation)
+	}
 	t.Speed += v.Speed * float64(v.SpeedN)
 	t.SpeedN += v.SpeedN
 	t.Followups += v.Followups

@@ -1,14 +1,43 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import Candidate from './Candidate.vue'
-import { quality, type State } from '@/api/admin/quality'
+import { quality, type State, type Variation } from '@/api/admin/quality'
 
 vi.mock('@/api/client', () => ({ apiClient: {} }))
 vi.mock('@/api/admin/accounts', () => ({ default: {} }))
 vi.mock('@/api/admin/iqDetection', () => ({}))
-vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showError: vi.fn() }) }))
+const showError = vi.hoisted(() => vi.fn())
+vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showError }) }))
 
 afterEach(() => { vi.restoreAllMocks() })
+
+const sample: Variation = {
+  First: { N: 3, Min: 120, Max: 520, MinRound: 2, MaxRound: 3 },
+  Visible: { N: 3, Min: 150, Max: 600 },
+  Speed: { N: 3, Min: 35, Max: 55 },
+  Reuse: { N: 2, Min: 90, Max: 99 },
+  Cache: { N: 2, Min: 80, Max: 93 },
+}
+
+async function prepare(variation?: Variation, rounds = 3, minimum?: number, samples = 0) {
+  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  const post = vi.spyOn(quality, 'post').mockResolvedValue('job')
+  const state = {
+    Plan: { Rounds: rounds, Protocol: 'responses', Candy: 'off', Pass: 70, High: 90, Model: 'm', Prices: [0, 0, 0] },
+    Config: { Plans: [], Schemes: [] },
+    Rows: [],
+    Results: [{
+      ID: 'job', Known: true, Score: 95, Cost: 0, Data: { cache: 94.5 },
+      Turns: Array.from({ length: rounds }, () => ({})), MinReuse: minimum,
+      ReuseSamples: samples, Variation: variation,
+    }],
+  } as unknown as State
+  const w = mount(Candidate, { props: { state, groups: [] } })
+  await w.get('input[placeholder="供应商 / 线路"]').setValue('test')
+  await w.get('input[type=url]').setValue('https://example.invalid')
+  await w.get('textarea').setValue('fixture')
+  return { w, post }
+}
 
 describe('即时检测历史复用筛选', () => {
   it.each([
@@ -17,21 +46,7 @@ describe('即时检测历史复用筛选', () => {
     ['90', 99, 1, '历史复用样本不全'],
     ['', undefined, 0, '加入账号管理'],
   ] as const)('要求 %s，最低 %s，有效 %s 轮', async (floor, minimum, samples, expected) => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
-    const post = vi.spyOn(quality, 'post').mockResolvedValue('job')
-    const state = {
-      Plan: { Rounds: 3, Protocol: 'responses', Candy: 'off', Pass: 70, High: 90, Model: 'm', Prices: [0, 0, 0] },
-      Config: { Plans: [], Schemes: [] },
-      Rows: [],
-      Results: [{
-        ID: 'job', Known: true, Score: 95, Cost: 0, Data: { cache: 94.5 },
-        Turns: [{}, {}, {}], MinReuse: minimum, ReuseSamples: samples,
-      }],
-    } as unknown as State
-    const w = mount(Candidate, { props: { state, groups: [] } })
-    await w.get('input[placeholder="供应商 / 线路"]').setValue('test')
-    await w.get('input[type=url]').setValue('https://example.invalid')
-    await w.get('textarea').setValue('fixture')
+    const { w, post } = await prepare(undefined, 3, minimum, samples)
     const input = w.get('input[placeholder="选填，例如 90"]')
     await input.setValue(floor)
     await w.get('button.btn-primary').trigger('click')
@@ -40,5 +55,42 @@ describe('即时检测历史复用筛选', () => {
     await input.setValue('100')
     expect(w.get('article').text()).toContain(expected)
     if (expected !== '加入账号管理') expect(w.text()).not.toContain('加入账号管理')
+  })
+})
+
+describe('波动上限', () => {
+  it.each([
+    ['有效首字', '400', '加入账号管理'],
+    ['可见首字', '449', '可见首字波动 450 ms 超过上限'],
+    ['历史复用率', '8', '历史复用率波动 9.00 百分点 超过上限'],
+    ['续轮缓存率', '0', '续轮缓存率波动 13.00 百分点 超过上限'],
+    ['输出速度', '10', '输出速度波动 20.0 t/s 超过上限'],
+  ])('比较%s波动，保存提交时的上限', async (label, limit, expected) => {
+    const { w, post } = await prepare(sample)
+    const field = w.get('input[aria-label="' + label + '波动上限"]')
+    await field.setValue(limit)
+    await w.get('button.btn-primary').trigger('click')
+    await flushPromises()
+    await field.setValue('')
+    expect(post).toHaveBeenCalledTimes(1)
+    const result = w.get('article')
+    expect(result.text()).toContain(expected)
+    expect(result.get('details').text()).toContain('520 ms（第 3 轮）')
+    if (expected !== '加入账号管理') expect(result.text()).not.toContain('加入账号管理')
+  })
+  it('仅两轮时不能筛选缓存波动，提交前提示', async () => {
+    const { w, post } = await prepare(sample, 2)
+    await w.get('input[aria-label="历史复用率波动上限"]').setValue('5')
+    await w.get('button.btn-primary').trigger('click')
+    expect(post).not.toHaveBeenCalled()
+    expect(showError).toHaveBeenCalledWith(expect.stringContaining('至少 3 轮'))
+  })
+  it('读数不足时不按零波动放行', async () => {
+    const { w } = await prepare({ ...sample, Cache: { N: 1, Min: 90, Max: 90 } })
+    await w.get('input[aria-label="续轮缓存率波动上限"]').setValue('8')
+    await w.get('button.btn-primary').trigger('click')
+    await flushPromises()
+    expect(w.get('article').text()).toContain('续轮缓存率波动样本不全')
+    expect(w.text()).not.toContain('加入账号管理')
   })
 })

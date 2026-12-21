@@ -68,8 +68,9 @@ type Turn struct {
 	HasUsage                                                             bool
 }
 type Result struct {
-	ReuseSamples int      `json:",omitempty"`
-	MinReuse     *float64 `json:",omitempty"`
+	Variation    *Variation `json:",omitempty"`
+	ReuseSamples int        `json:",omitempty"`
+	MinReuse     *float64   `json:",omitempty"`
 	Target
 	ID                         string
 	At                         int64
@@ -91,6 +92,7 @@ type Grade struct {
 	Parts           map[string]float64
 }
 type Live struct {
+	Variation            *Variation `json:",omitempty"`
 	ReuseSamples         int
 	ReuseSum             float64 // Sum of per-followup percentages, independent of input growth.
 	Source               int     // 0 exact, 1 other group, 2 other protocol, 3 stability only

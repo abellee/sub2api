@@ -85,7 +85,17 @@ export interface Grade {
   Reason: string
   Parts: Record<string, number>
 }
+export interface SampleRange {
+  N: number
+  Min: number
+  Max: number
+  MinRound?: number
+  MaxRound?: number
+}
+export type VariationKey = 'First' | 'Visible' | 'Cache' | 'Reuse' | 'Speed'
+export type Variation = Record<VariationKey, SampleRange>
 export interface Result extends Point, Grade {
+  Variation?: Variation
   ReuseSamples?: number
   MinReuse?: number
   ID: string
@@ -120,6 +130,7 @@ export interface Result extends Point, Grade {
   }[]
 }
 export interface Live {
+  Variation?: Variation
   ReuseSamples?: number
   ReuseSum?: number
   N: number

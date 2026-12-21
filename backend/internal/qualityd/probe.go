@@ -258,31 +258,6 @@ func (r *Result) charge(t Turn, p Plan) {
 	r.Cost += (float64(max(0, t.Input-max(0, t.Read)))*p.Prices[0] + float64(max(0, t.Read))*p.Prices[1] + float64(t.Output)*p.Prices[2]) / 1e6
 }
 
-// Measure the share of the previous prompt that could be reused. A cached
-// continuation can exceed that prompt. A shortened input is not comparable.
-func (r *Result) measureReuse(rounds int) {
-	var sum float64
-	for i := 1; i < len(r.Turns); i++ {
-		prev, t := r.Turns[i-1], &r.Turns[i]
-		if prev.Error != "" || t.Error != "" || prev.Input <= 0 || t.Input < prev.Input || t.Read < 0 || t.Read > t.Input {
-			continue
-		}
-		rate := 100 * float64(min(t.Read, prev.Input)) / float64(prev.Input)
-		t.Reuse = &rate
-		if r.MinReuse == nil || rate < *r.MinReuse {
-			r.MinReuse = t.Reuse
-		}
-		r.ReuseSamples++
-		sum += rate
-		if i == rounds-1 {
-			r.Data["keep"] = rate
-		}
-	}
-	if r.ReuseSamples > 0 {
-		r.Data["cache"] = sum / float64(r.ReuseSamples)
-	}
-}
-
 func Probe(ctx context.Context, in Input) (r Result) {
 	j := in.Job
 	p := j.Plan
@@ -403,7 +378,7 @@ func Probe(ctx context.Context, in Input) (r Result) {
 		r.Data["first"] = float64(first[(len(first)-1)/2]+first[len(first)/2]) / 2
 		r.Data["tail"] = float64(first[len(first)-1])
 	}
-	r.measureReuse(p.Rounds)
+	r.measureVariation(p.Rounds)
 	if ns > 0 {
 		r.Data["speed"] = speed / float64(ns)
 	}

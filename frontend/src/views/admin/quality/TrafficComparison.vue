@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { date, metrics } from '@/api/admin/quality'
-import { compareRanks, confidence, dimensions, fmt, type ComparisonRow, type Dimension } from './analysis'
+import { compareRanks, confidence, dimensions, variationDimensions, fmt, type ComparisonRow, type Dimension } from './analysis'
 import ReuseLabel from './ReuseLabel.vue'
 import ScoreLabel from './ScoreLabel.vue'
 const props = defineProps<{ rows: ComparisonRow[]; name: (id: number) => string }>()
 const dimension = ref<Dimension>('score')
+const focus = computed(() => dimension.value in variationDimensions
+  ? dimension.value as keyof typeof variationDimensions
+  : undefined)
 const list = computed(() => compareRanks(props.rows, dimension.value))
 const sources = ['同组同接口', '跨组同接口', '跨接口', '其他模型']
 </script>
@@ -18,7 +21,7 @@ const sources = ['同组同接口', '跨组同接口', '跨接口', '其他模�
           <option v-for="(label, key) in dimensions" :key="key" :value="key">{{ label }}</option>
         </select>
       </div>
-      <small>同组、同模型、同接口内比较。样本少也参与排名，缺少该项数据的账号排在最后。</small>
+      <small>同组、同模型、同接口内比较。样本少也参与排名，缺少该项数据的账号排在最后。波动从小到大排列，至少需要两次有效测量。</small>
     </div>
     <div v-if="list.length" class="table-container">
       <table class="table whitespace-nowrap">
@@ -68,7 +71,7 @@ const sources = ['同组同接口', '跨组同接口', '跨接口', '其他模�
                 {{ fmt(r.Evidence?.Metrics?.first, ' ms', 0) }} /
                 {{ fmt(r.Evidence?.Metrics?.tail, ' ms', 0) }} /
                 {{ fmt(r.Evidence?.Metrics?.cache, '%') }}
-                <ReuseLabel :live="r.Real" />
+                <ReuseLabel :live="r.Real" :focus="focus" />
               </td>
               <td>
                 {{ fmt(r.Evidence?.Metrics?.success, '%') }} / {{ fmt(r.Evidence?.Metrics?.speed, ' t/s') }}

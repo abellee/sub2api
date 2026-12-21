@@ -107,6 +107,8 @@ INSERT INTO usage_logs (session_id,request_id,input_tokens,cache_read_tokens) VA
  ('old','late',200,0), ('','a',300,0), ('','b',310,0),
  ('blocked','client:bad:account:1',100,0), ('blocked','after',200,0);
 INSERT INTO usage_logs (session_id,api_key_id,input_tokens,cache_read_tokens) VALUES ('ok',3,300,0);
+UPDATE usage_logs SET first_token_ms=80 WHERE request_id='cap';
+UPDATE usage_logs SET first_token_ms=96 WHERE request_id='client:bad:account:1';
 `)
 	require.NoError(t, err)
 	b := QualityBridge{db: db}
@@ -117,4 +119,14 @@ INSERT INTO usage_logs (session_id,api_key_id,input_tokens,cache_read_tokens) VA
 	require.Equal(t, 5, rows[0].Followups)
 	require.Equal(t, 3, rows[0].ReuseSamples)
 	require.InDelta(t, 199.9916, rows[0].ReuseSum, .0001)
+	v := rows[0].Variation
+	require.NotNil(t, v)
+	require.Equal(t, q.SampleRange{N: 9, Min: 10, Max: 80}, v.First)
+	require.Equal(t, q.SampleRange{N: 3, Min: 0, Max: 100}, v.Reuse)
+	require.Equal(t, 5, v.Cache.N)
+	require.Zero(t, v.Cache.Min)
+	require.InDelta(t, 100.*200/205, v.Cache.Max, .0001)
+	require.Equal(t, 9, v.Speed.N)
+	require.InDelta(t, 19000./90, v.Speed.Min, .0001)
+	require.Equal(t, 950., v.Speed.Max)
 }

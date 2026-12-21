@@ -7,6 +7,8 @@ import {
   type Advice,
   type Point,
 } from '@/api/admin/quality'
+import { spread } from './variation'
+
 export const percent = (a: number, b: number) => (b ? (100 * a) / b : undefined)
 export const success = (v: Live) => percent(v.N, v.N + v.Failures)
 export const cache = (v: Live) => percent(v.Read, v.Input)
@@ -141,6 +143,12 @@ export function scoreColor(score: number, pass?: number) {
   if (pass == null) return 'text-slate-500 dark:text-slate-400'
   return score >= pass ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'
 }
+export const variationDimensions = {
+  First: '本组首字波动',
+  Cache: '本组续轮缓存率波动',
+  Reuse: '本组历史复用率波动',
+  Speed: '本组输出速度波动',
+}
 export const dimensions = {
   score: '综合分',
   real: '真实分',
@@ -152,6 +160,7 @@ export const dimensions = {
   success: '成功率',
   speed: '输出速度',
   load: '负载分',
+  ...variationDimensions,
 }
 export type Dimension = keyof typeof dimensions
 export function compareRanks(rows: ComparisonRow[], dimension: Dimension = 'score') {
@@ -179,13 +188,27 @@ export function compareRanks(rows: ComparisonRow[], dimension: Dimension = 'scor
     const score = ranked((r) => (r.Known ? r.Score : undefined))
     const active = ranked((r) => (r.ActiveKnown && !r.PassiveOnly ? r.Active : undefined))
     const real = ranked((r) => (r.RealKnown ? r.RealScore : undefined))
-    const rankings = { score, active, real, reuse: ranked((r) => reuse(r.Real)) }
-    const rank =
-      dimension === 'score' || dimension === 'active' || dimension === 'real' || dimension === 'reuse'
-        ? rankings[dimension]
-        : dimension === 'load'
-          ? ranked((r) => (r.Load && r.Known && !r.PassiveOnly ? r.LoadScore : undefined))
-          : ranked((r) => r.Evidence?.Metrics?.[dimension], dimension === 'first' || dimension === 'tail')
+    const rankings = { score, active, real }
+    function rankBy(key: Dimension) {
+      switch (key) {
+        case 'score':
+        case 'active':
+        case 'real':
+          return rankings[key]
+        case 'reuse':
+          return ranked((r) => reuse(r.Real))
+        case 'load':
+          return ranked((r) => (r.Load && r.Known && !r.PassiveOnly ? r.LoadScore : undefined))
+        case 'First':
+        case 'Cache':
+        case 'Reuse':
+        case 'Speed':
+          return ranked((r) => spread(r.Real?.Variation?.[key]), true)
+        default:
+          return ranked((r) => r.Evidence?.Metrics?.[key], key === 'first' || key === 'tail')
+      }
+    }
+    const rank = rankBy(dimension)
     return group
       .map((r) => ({ r, score: score(r), active: active(r), real: real(r), rank: rank(r) }))
       .sort(

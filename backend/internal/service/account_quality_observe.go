@@ -54,6 +54,7 @@ const qualityUsage = `WITH events AS (
  WINDOW conversation AS (PARTITION BY account_id,api_key_id,group_id,model,inbound_endpoint,session_id ORDER BY created_at,id)
 ), measured AS (
  SELECT *, (tokens BETWEEN $6::int/2 AND $6::int*2 AND (lower($7::text)='' OR effort=lower($7::text))) compatible,
+ CASE WHEN followup AND tokens>0 AND hit BETWEEN 0 AND tokens THEN 100::float8*hit/tokens END AS cache_rate,
  CASE WHEN followup AND previous_tokens BETWEEN 1 AND tokens AND hit BETWEEN 0 AND tokens
    THEN 100::float8*least(hit,previous_tokens)/previous_tokens END AS reuse
  FROM paired WHERE valid AND created_at>=to_timestamp($4)-interval '10 minutes'
@@ -68,7 +69,10 @@ SELECT account_id,bucket,src,count(*),count(*) FILTER(WHERE ttft>30000),
  count(*) FILTER(WHERE compatible AND hit>0),
  coalesce(percentile_disc(.5) WITHIN GROUP(ORDER BY ttft) FILTER(WHERE compatible AND hit>0),0),
  coalesce(percentile_disc(.95) WITHIN GROUP(ORDER BY ttft) FILTER(WHERE compatible AND hit>0),0),
- count(reuse),coalesce(sum(reuse),0)
+ count(reuse),coalesce(sum(reuse),0),
+ min(ttft),max(ttft),coalesce(min(speed),0),coalesce(max(speed),0),
+ count(cache_rate),coalesce(min(cache_rate),0),coalesce(max(cache_rate),0),
+ coalesce(min(reuse),0),coalesce(max(reuse),0)
 FROM measured GROUP BY account_id,bucket,src`
 
 func (b *QualityBridge) observe(ctx context.Context, p q.Plan, end int64, ids []int64) ([]q.Live, error) {
@@ -136,10 +140,19 @@ func (b *QualityBridge) observe(ctx context.Context, p q.Plan, end int64, ids []
 	defer good.Close()
 	for good.Next() {
 		var v q.Live
-		if err = good.Scan(&v.Account, &v.Bucket, &v.Source, &v.N, &v.Slow, &v.Input, &v.Read, &v.Followups, &v.First, &v.Tail, &v.SpeedN, &v.Speed, &v.Cold.N, &v.Cold.First, &v.Cold.Tail, &v.Warm.N, &v.Warm.First, &v.Warm.Tail, &v.ReuseSamples, &v.ReuseSum); err != nil {
+		var span q.Variation
+		if err = good.Scan(&v.Account, &v.Bucket, &v.Source, &v.N, &v.Slow, &v.Input, &v.Read, &v.Followups,
+			&v.First, &v.Tail, &v.SpeedN, &v.Speed, &v.Cold.N, &v.Cold.First, &v.Cold.Tail,
+			&v.Warm.N, &v.Warm.First, &v.Warm.Tail, &v.ReuseSamples, &v.ReuseSum,
+			&span.First.Min, &span.First.Max, &span.Speed.Min, &span.Speed.Max,
+			&span.Cache.N, &span.Cache.Min, &span.Cache.Max, &span.Reuse.Min, &span.Reuse.Max); err != nil {
 			return nil, err
 		}
 		t := get(v.Account, v.Bucket, v.Source)
+		if v.Source == 0 {
+			span.First.N, span.Speed.N, span.Reuse.N = v.N, v.SpeedN, v.ReuseSamples
+			t.Variation = &span
+		}
 		t.N, t.Slow, t.Input, t.Read, t.Followups = v.N, v.Slow, v.Input, v.Read, v.Followups
 		t.ReuseSamples, t.ReuseSum = v.ReuseSamples, v.ReuseSum
 		t.First, t.Tail, t.SpeedN, t.Speed, t.Cold, t.Warm = v.First, v.Tail, v.SpeedN, v.Speed, v.Cold, v.Warm

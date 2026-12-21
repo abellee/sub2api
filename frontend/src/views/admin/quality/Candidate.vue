@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef } from 'vue'
 import { avg, fmt } from './analysis'
+import { variationMetrics, isCache, spread, type Limits } from './variation'
 import { probeEstimate } from './detection'
 import { quality, metrics, copy, type State, type Result } from '@/api/admin/quality'
 import accountsAPI from '@/api/admin/accounts'
@@ -17,6 +18,7 @@ const app = useAppStore(),
   keys = shallowRef(''),
   name = ref(''),
   minimum = ref<number | ''>(''),
+  limits = ref<Limits>({}),
   pending = ref(false),
   concurrency = ref(1),
   priority = ref(1),
@@ -28,6 +30,7 @@ interface CandidateJob {
   group: number
   pass: number
   minimum: number | ''
+  limits: Limits
   busy: boolean
   added?: number
 }
@@ -65,6 +68,16 @@ function failedCheck(r: Result, job: CandidateJob) {
       return '历史复用样本不全，无法确认每轮达标'
     if (r.MinReuse < job.minimum) return '最低历史复用率低于 ' + job.minimum + '%'
   }
+  for (const { key, label, unit, digits } of variationMetrics) {
+    const limit = job.limits[key]
+    if (limit == null || limit === '') continue
+    const range = r.Variation?.[key]
+    const value = spread(range)
+    if (value == null || range?.N !== r.Turns.length - Number(isCache(key)))
+      return label + '波动样本不全，无法确认达标'
+    if (value - limit > 1e-9)
+      return label + '波动 ' + fmt(value, ' ' + unit, digits) + ' 超过上限 ' + limit + ' ' + unit
+  }
   if (!r.Known || r.Excluded || r.Score < job.pass) return '未通过或结果不完整'
   return ''
 }
@@ -87,6 +100,16 @@ async function start() {
   if (floor !== '' && (p.Rounds < 2 || floor < 0 || floor > 100)) {
     app.showError('筛选历史复用率需要至少 2 轮，最低值应为 0～100%')
     return
+  }
+  const caps = { ...limits.value }
+  for (const { key, label } of variationMetrics) {
+    const cap = caps[key]
+    if (cap == null || cap === '') continue
+    const rounds = isCache(key) ? 3 : 2
+    if (p.Rounds < rounds || !Number.isFinite(cap) || cap < 0 || (isCache(key) && cap > 100)) {
+      app.showError(label + '波动需要至少 ' + rounds + ' 轮，上限' + (isCache(key) ? '应为 0～100 个百分点' : '不能为负数'))
+      return
+    }
   }
   p.Accounts = []
   p.High = Math.max(p.High, p.Pass)
@@ -116,7 +139,7 @@ async function start() {
         Job: { Name: list.length === 1 ? base : base + '-' + (i + 1), Plan: p },
       })
       secrets.set(id, key)
-      jobs.value.unshift({ id, url: endpoint, group: p.Group, pass: p.Pass, minimum: floor, busy: false })
+      jobs.value.unshift({ id, url: endpoint, group: p.Group, pass: p.Pass, minimum: floor, limits: caps, busy: false })
       keys.value = list.slice(i + 1).join('\n')
     }
   } catch (e) {
@@ -214,15 +237,24 @@ function clear() {
         />
       </label>
       <PlanFields v-model="plan" :schemes="state.Config.Schemes" />
-      <div class="q-note q-grid">
-        <label>
-          每轮最低历史复用率 · %
-          <input v-model.number="minimum" class="input" type="number" min="0" max="100" step="any" placeholder="选填，例如 90" />
-        </label>
+      <div class="q-note q-stack">
         <div>
-          <b>接入前筛选</b>
-          <p>首轮建立上下文，后续每轮用读缓存量除以上轮输入量。留空只展示结果。填写后，每个续轮都要有数据并达标才能导入。</p>
-          <small>建议至少 3 轮，分别观察连续请求和等待后的复用情况。沿用上方轮次，不增加请求。</small>
+          <b>接入前筛选 · 选填</b>
+          <p>波动取最高值减最低值。首字和速度至少测 2 轮，缓存跳过首轮，至少测 3 轮。历史复用率用本轮读缓存量除以上轮输入量。</p>
+          <small>例如复用率从 98% 降到 90%，波动为 8 个百分点。留空仅展示，填写后该项须样本完整且达标才能导入。</small>
+        </div>
+        <div class="q-grid">
+          <label>
+            每轮最低历史复用率 · %
+            <input v-model.number="minimum" class="input" type="number" min="0" max="100" step="any" placeholder="选填，例如 90" />
+          </label>
+          <label v-for="m in variationMetrics" :key="m.key">
+            {{ m.label }}波动上限 · {{ m.unit }}
+            <input
+              v-model.number="limits[m.key]" class="input" type="number" min="0" step="any"
+              :max="isCache(m.key) ? 100 : undefined" :aria-label="m.label + '波动上限'" placeholder="不限"
+            />
+          </label>
         </div>
       </div>
       <div class="q-between">
@@ -271,6 +303,13 @@ function clear() {
                   <td>{{ fmt(item.MinReuse, '', 2) }}</td>
                   <td>{{ fmt(avg(peers(item).map((r) => r.Last?.MinReuse)), '', 2) }}</td>
                 </tr>
+                <tr v-for="m in variationMetrics" :key="m.key">
+                  <td>{{ m.label }}波动 · {{ m.unit }}</td>
+                  <td>{{ fmt(spread(item.Variation?.[m.key]), '', m.digits) }}
+                    <small v-if="item.Variation">{{ item.Variation[m.key].N }} 次有效测量</small>
+                  </td>
+                  <td>{{ fmt(avg(peers(item).map((r) => spread(r.Last?.Variation?.[m.key]))), '', m.digits) }}</td>
+                </tr>
                 <tr v-for="(label, k) in metrics" :key="k">
                   <td>{{ label }}</td>
                   <td>{{ fmt(item.Data?.[k]) }}</td>
@@ -291,6 +330,11 @@ function clear() {
           </p>
           <div class="q-line">
             <span v-if="job.minimum !== ''">每轮历史复用率要求 ≥ {{ job.minimum }}%</span>
+            <template v-for="m in variationMetrics" :key="m.key">
+              <span v-if="job.limits[m.key] != null && job.limits[m.key] !== ''">
+                {{ m.label }}波动 ≤ {{ job.limits[m.key] }} {{ m.unit }}
+              </span>
+            </template>
             <strong v-if="job.added" class="good">已导入 #{{ job.added }}</strong>
             <template v-else-if="!failure">
               <b class="good">通过</b>
