@@ -105,11 +105,11 @@ func TestRepeatedProbesThenGapWithoutRouting(t *testing.T) {
 	var row Row
 	require.NoError(t, fetch(s.db, "row", point.IDKey(), &row))
 	require.Equal(t, 2, row.ActiveSamples)
-	require.Equal(t, 11.9, row.Reference.Score)
+	require.Equal(t, 11.6, row.Reference.Score)
 	require.Equal(t, start+420, row.Next)
 	samples, err := pointItems[Sample](s.db, "sample", point, start, start+300)
 	require.NoError(t, err)
 	require.Len(t, samples, 3)
-	require.Equal(t, 17.8, samples[1].Score)
-	require.Equal(t, 11.9, samples[2].Score)
+	require.Equal(t, 17.4, samples[1].Score)
+	require.Equal(t, 11.6, samples[2].Score)
 }

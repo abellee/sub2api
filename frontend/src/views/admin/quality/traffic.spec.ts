@@ -107,7 +107,10 @@ describe('真实流量评分', () => {
     const rows = [row, entry(2, 2, 95), entry(3, 4, 60), entry(4, 1, 60)]
     for (const k of ['First', 'Cache', 'Reuse', 'Speed'] as const)
       expect(compareRanks(rows, k).map((v) => [v.r.Account, v.rank])).toEqual([
-        [3, 1], [2, 2], [1, undefined], [4, undefined],
+        [3, 1],
+        [2, 2],
+        [1, undefined],
+        [4, undefined],
       ])
     const w = mount(TrafficComparison, { props: { rows, name: String } })
     await w.get('select').setValue('Cache')
@@ -133,14 +136,22 @@ describe('真实流量评分', () => {
     const w = mount(Strategies, {
       props: { config, state: { Defaults: config } as State, groups: [], section: 'score', index: 0 },
     })
-    for (const k of ['firstSpread', 'visibleSpread', 'cacheSpread', 'reuseSpread', 'speedSpread', 'reuse', 'minReuse']) {
+    for (const k of [
+      'firstSpread',
+      'visibleSpread',
+      'cacheSpread',
+      'reuseSpread',
+      'speedSpread',
+      'reuse',
+      'minReuse',
+    ]) {
       const field = w.get('input[aria-label="' + metrics[k] + '权重"]')
       await field.setValue('2')
       expect(config.Schemes[0].Weights[k]).toBe(2)
     }
     await w.get('input[aria-label="首字中位 · ms权重"]').setValue('86')
     expect(w.text()).toContain('合计 100.00%')
-    expect(w.text()).toContain('仅真实流量')
+    expect(w.text()).toContain('读缓存量占上轮输入的比例')
     expect(w.text()).toContain('仅主动检测')
     expect(w.text()).toContain('越小越好')
   })

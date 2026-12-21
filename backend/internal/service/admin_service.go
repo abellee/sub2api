@@ -444,6 +444,7 @@ type UpdateGroupInput struct {
 }
 
 type CreateAccountInput struct {
+	atomicGroups       bool   // Commit the new account and its group membership together.
 	ProxyMode          string // 受限写入在验权后选择代理。
 	Name               string
 	Notes              *string

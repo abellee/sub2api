@@ -41,13 +41,13 @@ func TestQualityRules(t *testing.T) {
 	data := map[string]float64{"candy": 0, "first": 1000}
 	p.Candy = "ignore"
 	g := s.Grade(p, data)
-	require.Equal(t, 17.8, g.Score)
+	require.Equal(t, 17.4, g.Score)
 	require.False(t, g.Excluded)
 	require.NotContains(t, g.Parts, "candy")
 	require.Contains(t, g.Parts, "cache")
 	require.Zero(t, g.Parts["cache"])
 	p.Candy = "score"
-	require.Equal(t, 16.3, s.Grade(p, data).Score)
+	require.Equal(t, 16., s.Grade(p, data).Score)
 	p.Candy = "exclude"
 	s.Disabled = []string{"candy"}
 	rowWithCandy := Row{Last: &Result{Data: data}, Evidence: Evidence{Effective: 100, Metrics: map[string]float64{"first": 100}}}
@@ -232,7 +232,7 @@ func TestQualityReuse(t *testing.T) {
 		require.Nil(t, r.Turns[i].Reuse)
 	}
 	require.Zero(t, *r.MinReuse)
-	require.InDelta(t, 66.6639, r.Data["cache"], .0001)
+	require.InDelta(t, 66.6639, r.Data["reuse"], .0001)
 	require.NotContains(t, r.Data, "keep")
 	raw, err := json.Marshal(r)
 	require.NoError(t, err)
@@ -258,7 +258,7 @@ func TestQualityVariation(t *testing.T) {
 	r.measureVariation(5)
 	v := r.Variation
 	require.Equal(t, map[string]float64{
-		"cache": 100, "minReuse": 100, "firstSpread": 600, "visibleSpread": 580,
+		"cache": 100. * 1900 / 2250, "reuse": 100, "minReuse": 100, "firstSpread": 600, "visibleSpread": 580,
 		"cacheSpread": 10, "reuseSpread": 0, "speedSpread": 25,
 	}, r.Data)
 	require.Equal(t, SampleRange{N: 4, Min: 200, Max: 800, MinRound: 3, MaxRound: 2}, v.First)
@@ -311,8 +311,7 @@ func TestQualityWorkAndReport(t *testing.T) {
 	require.Error(t, e)
 	u, e = s.syncBatch(batch)
 	require.NoError(t, e)
-	require.Len(t, u.Ranks, 1)
-	require.True(t, u.Ranks[0].Excluded)
+	require.Empty(t, u.Ranks) // No completed window, even after a failed candy test.
 	var row Row
 	require.NoError(t, fetch(s.db, "row", point.IDKey(), &row))
 	require.Equal(t, 10, row.Real.N)
@@ -343,7 +342,7 @@ func TestQualityWorkAndReport(t *testing.T) {
 	require.NoError(t, e)
 	u, e = s.syncBatch(batch)
 	require.NoError(t, e)
-	require.True(t, u.Ranks[0].Excluded)
+	require.Empty(t, u.Ranks)
 	require.NoError(t, fetch(s.db, "row", point.IDKey(), &row))
 	row.Next = now
 	require.NoError(t, put(s.db, "row", point.IDKey(), now, row))
@@ -360,7 +359,7 @@ func TestQualityWorkAndReport(t *testing.T) {
 	require.NoError(t, e)
 	u, e = s.syncBatch(batch)
 	require.NoError(t, e)
-	require.False(t, u.Ranks[0].Excluded)
+	require.Empty(t, u.Ranks)
 	w := httptest.NewRecorder()
 	s.ServeHTTP(w, httptest.NewRequest("GET", Prefix+"state", nil))
 	require.Equal(t, 403, w.Code)

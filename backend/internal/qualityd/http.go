@@ -68,7 +68,29 @@ func (s *Server) dispatch(r *http.Request) (any, error) {
 	decode := func(v any) error { return json.NewDecoder(r.Body).Decode(v) }
 	switch r.Method + " " + r.URL.Path {
 	case "GET /internal/config":
-		return s.cfg, nil
+		pending, err := all[PendingEnrollment](s.db, "joining", -1)
+		return struct {
+			Config
+			Pending []PendingEnrollment
+		}{s.cfg, pending}, err
+	case "POST /internal/admit":
+		var a Admission
+		if err := decode(&a); err != nil {
+			return nil, err
+		}
+		return s.startAdmission(a)
+	case "POST /internal/check":
+		var result Result
+		if err := decode(&result); err != nil {
+			return nil, err
+		}
+		return s.checkAdmission(result)
+	case "POST /internal/join":
+		var a Enrollment
+		if err := decode(&a); err != nil {
+			return nil, err
+		}
+		return true, s.enrolled(a)
 	case "POST /internal/sync":
 		var b Batch
 		if e := decode(&b); e != nil {
@@ -102,6 +124,11 @@ func (s *Server) dispatch(r *http.Request) (any, error) {
 		results, e := all[Result](s.db, "result", 500)
 		if e != nil {
 			return nil, e
+		}
+		for i, r := range results {
+			if r.Admission == "checking" && now-r.At > 3600 {
+				results[i].AdmissionNote = "未收到检测结果，请核对后再试"
+			}
 		}
 		days, e := all[Report](s.db, "daily", min(31, s.cfg.Digest.Days))
 		if e != nil {
@@ -185,7 +212,7 @@ func (s *Server) dispatch(r *http.Request) (any, error) {
 			return nil, e
 		}
 		p0, _ := s.cfg.Find(p.Key())
-		if p0.PassiveOnly {
+		if p0.PassiveOnly || v.ObserveOnly {
 			return nil, errors.New("该计划仅根据真实流量评分，已关闭主动检测")
 		}
 		if v.Account == 0 || v.Inactive || v.Running || !p0.Enabled {
@@ -225,7 +252,7 @@ func (s *Server) dispatch(r *http.Request) (any, error) {
 			return nil, e
 		}
 		scheme := s.cfg.Scheme(p.Scheme)
-		if scheme.Name == "" || checkURL(in.URL) != nil || strings.TrimSpace(in.Key) == "" || len(in.Prompt) > 32768 {
+		if scheme.Name == "" || CheckURL(in.URL) != nil || strings.TrimSpace(in.Key) == "" || len(in.Prompt) > 32768 {
 			return nil, errors.New("请检查接口地址、密钥、题目及评分方案")
 		}
 		if p.Candy != "off" && (in.Prompt == "" || in.Answer == "") {

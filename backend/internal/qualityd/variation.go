@@ -70,7 +70,7 @@ func (r *Result) measureVariation(rounds int) {
 	}
 	v := &Variation{}
 	r.Variation = v
-	var sum float64
+	var sum, hits, inputs float64
 	for i := range r.Turns {
 		t := &r.Turns[i]
 		if t.Error != "" {
@@ -90,6 +90,8 @@ func (r *Result) measureVariation(rounds int) {
 		if i == 0 || t.Input <= 0 || t.Read < 0 || t.Read > t.Input {
 			continue
 		}
+		hits += float64(t.Read)
+		inputs += float64(t.Input)
 		v.Cache.add(100*float64(t.Read)/float64(t.Input), round)
 		prev := r.Turns[i-1]
 		if prev.Error != "" || prev.Input <= 0 || t.Input < prev.Input {
@@ -103,10 +105,13 @@ func (r *Result) measureVariation(rounds int) {
 			r.Data["keep"] = rate
 		}
 	}
+	if inputs > 0 {
+		r.Data["cache"] = 100 * hits / inputs
+	}
 	v.addMetrics(r.Data)
 	if v.Reuse.N > 0 {
 		r.MinReuse = &v.Reuse.Min
 		r.ReuseSamples = v.Reuse.N
-		r.Data["cache"] = sum / float64(v.Reuse.N)
+		r.Data["reuse"] = sum / float64(v.Reuse.N)
 	}
 }

@@ -15,8 +15,18 @@ const start = 1_800_000_000
 const point = { Group: 2, Model: 'test', Protocol: 'responses' }
 const plan = { ...point, Enabled: true, WindowMinutes: 5, PassiveOnly: true, Pass: 70 } as Plan
 const row = {
-  ...point, Account: 101, Name: '测试', WindowStart: start, PassiveOnly: true, Running: false,
-  Real: { N: 2, Failures: 1 }, RealScore: 80, RealKnown: true, Known: true, Score: 80, Provisional: true,
+  ...point,
+  Account: 101,
+  Name: '测试',
+  WindowStart: start,
+  PassiveOnly: true,
+  Running: false,
+  Real: { N: 2, Failures: 1 },
+  RealScore: 80,
+  RealKnown: true,
+  Known: true,
+  Score: 80,
+  Provisional: true,
   Evidence: { AsOf: start + 60, SameModel: 3.75, Effective: 3.75 },
 } as Row
 
@@ -27,14 +37,25 @@ afterEach(() => {
 
 describe('账号检测进度', () => {
   it('即时检测和计划允许单轮、10 轮和长对话，分开计算糖果和末轮等待', () => {
-    const p = { ...plan, PassiveOnly: false, Rounds: 10, Tokens: 2048, Delay: 10, Hold: 120,
-      Candy: 'score', Prices: [8, 0.4, 40] }
+    const p = {
+      ...plan,
+      PassiveOnly: false,
+      Rounds: 10,
+      Tokens: 2048,
+      Delay: 10,
+      Hold: 120,
+      Candy: 'score',
+      Prices: [8, 0.4, 40],
+    }
     const w = mount(PlanFields, { props: { modelValue: p, schemes: [] } })
-    const input = w.findAll('label').find((l) => l.text().includes('对话轮次'))!.get('input')
+    const input = w
+      .findAll('label')
+      .find((l) => l.text().includes('对话轮次'))!
+      .get('input')
     expect(input.attributes('max')).toBeUndefined()
     expect(input.attributes('min')).toBe('1')
     expect(probeEstimate(p)).toMatchObject({ calls: 11, wait: 200 })
-    expect(probeEstimate(p, 3)?.cost).toBeCloseTo(3 * ((23040 + 99000 + 32896) * 8 + 28672 * 40) / 1e6)
+    expect(probeEstimate(p, 3)?.cost).toBeCloseTo((3 * ((23040 + 99000 + 32896) * 8 + 28672 * 40)) / 1e6)
     expect(probeEstimate({ ...p, Rounds: 1, Candy: 'off' })).toMatchObject({ calls: 1, wait: 0 })
     expect(probeEstimate({ ...p, Rounds: 2 })?.wait).toBe(10)
     expect(probeEstimate({ ...p, Rounds: 300 })?.calls).toBe(301)
@@ -44,12 +65,29 @@ describe('账号检测进度', () => {
   it('实时建议只列现有账号，按使用顺序展示，筛选后保留顺位，同步延迟时隐藏建议', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
     vi.setSystemTime((start + 60) * 1000)
-    const first = { ...row, Provisional: false, Recommendation: { Action: 'use', Label: '优先使用', Priority: 1, Basis: '已达标' } }
+    const first = {
+      ...row,
+      Provisional: false,
+      Recommendation: { Action: 'use', Label: '优先使用', Priority: 1, Basis: '已达标' },
+    }
     const state = {
       Config: { Plans: [plan], Schemes: [], Digest: { Days: 7 } },
-      Synced: start + 60, Results: [], Reports: [], Actions: [], Running: {},
-      Rows: [first, { ...first, Account: 102, Score: 98, Recommendation: { Action: 'backup', Label: '仅作备用', Priority: 2, Basis: '限流' } },
-        { ...first, Account: 103, Inactive: true }, { ...first, Account: 0 }],
+      Synced: start + 60,
+      Results: [],
+      Reports: [],
+      Actions: [],
+      Running: {},
+      Rows: [
+        first,
+        {
+          ...first,
+          Account: 102,
+          Score: 98,
+          Recommendation: { Action: 'backup', Label: '仅作备用', Priority: 2, Basis: '限流' },
+        },
+        { ...first, Account: 103, Inactive: true },
+        { ...first, Account: 0 },
+      ],
     } as State
     vi.spyOn(quality, 'read').mockResolvedValue(state)
     vi.spyOn(quality, 'series').mockResolvedValue([])
@@ -57,7 +95,10 @@ describe('账号检测进度', () => {
     try {
       await flushPromises()
       expect(view.get('tbody').text()).toContain('优先使用')
-      await view.findAll('nav button').find((b) => b.text() === '使用建议')!.trigger('click')
+      await view
+        .findAll('nav button')
+        .find((b) => b.text() === '使用建议')!
+        .trigger('click')
       expect(view.findAll('tbody tr')).toHaveLength(2)
       expect(view.get('tbody tr').text()).toContain('#101')
       await view.get('[aria-label="搜索账号"]').setValue('#102')
@@ -78,10 +119,17 @@ describe('账号检测进度', () => {
     const next = { ...row, WindowStart: at + 60, Reference: { Known: false }, Evidence: { AsOf: at } } as Row
     expect(detection(next, plan, at, at)).toMatchObject({ phase: 'waiting', previous: true })
     expect(detection({ ...next, WindowStart: at }, plan, at, at)).toMatchObject({
-      phase: 'collecting', previous: true,
+      phase: 'collecting',
+      previous: true,
     })
-    expect(detection({ ...next, RealKnown: false, Evidence: { ...row.Evidence!, AsOf: at + 60, Effective: 0 } },
-      plan, at + 60, at + 60).previous).toBe(false)
+    expect(
+      detection(
+        { ...next, RealKnown: false, Evidence: { ...row.Evidence!, AsOf: at + 60, Effective: 0 } },
+        plan,
+        at + 60,
+        at + 60,
+      ).previous,
+    ).toBe(false)
   })
 
   it('主动对话和真实采集分别显示，停止同步后不再误报运行', () => {
@@ -96,7 +144,10 @@ describe('账号检测进度', () => {
   it('查看单个账号的记录后回到概览，原有筛选和观察范围保持不变', async () => {
     const state = {
       Config: { Plans: [plan], Schemes: [], Digest: { Days: 7 } },
-      Synced: start, Reports: [], Results: [], Running: {},
+      Synced: start,
+      Reports: [],
+      Results: [],
+      Running: {},
       Rows: [row, { ...row, Account: 102, Score: 0 }, { ...row, Account: 103, Inactive: true }],
     } as State
     vi.spyOn(quality, 'read').mockResolvedValue(state)
@@ -107,17 +158,25 @@ describe('账号检测进度', () => {
       const count = () => view.get('.stat-value').text()
       expect(count()).toBe('2')
       expect(view.findAll('.stat-value')[1].text()).toBe('40.0')
-      const selector = view.get('[aria-label="单个账号趋势"]')
-      await selector.setValue(selector.findAll('option')[1].element.value)
-      expect(count()).toBe('2')
+      expect(view.text()).not.toContain('平均总耗时')
       await view.get('tbody button').trigger('click')
+      expect(view.text()).toContain('平均总耗时')
+      expect(view.text()).toContain('报错率')
+      expect(count()).toBe('2')
+      await view
+        .findAll('tbody button')
+        .find((b) => b.text() === '检测记录')!
+        .trigger('click')
       expect(view.get<HTMLInputElement>('[aria-label="搜索账号"]').element.value).toBe('#101')
       await view.get('nav button').trigger('click')
       expect(count()).toBe('2')
       await view.get('[aria-label="搜索账号"]').setValue('#102')
       expect(count()).toBe('1')
       expect(view.text()).toContain('已筛选，共 2 个')
-      await view.findAll('button').find((b) => b.text() === '清空筛选')!.trigger('click')
+      await view
+        .findAll('button')
+        .find((b) => b.text() === '清空筛选')!
+        .trigger('click')
       expect(count()).toBe('2')
     } finally {
       view.unmount()
@@ -129,17 +188,27 @@ describe('账号检测进度', () => {
     vi.setSystemTime((start + 60) * 1000)
     const state = {
       Config: { Plans: [plan, { ...plan, Group: 3 }], Schemes: [], Digest: { Days: 7 } },
-      Synced: start + 60, Reports: [], Results: [], Running: { failed: false },
+      Synced: start + 60,
+      Reports: [],
+      Results: [],
+      Running: { failed: false },
       Rows: [row, { ...row, Group: 3 }],
     } as State
     const read = vi.spyOn(quality, 'read').mockResolvedValue(state)
-    const series = vi.spyOn(quality, 'series').mockResolvedValue([
-      { At: start + 60, Real: 80, RealKnown: true, Known: false } as Sample,
-    ])
+    const series = vi
+      .spyOn(quality, 'series')
+      .mockResolvedValue([{ At: start + 60, Real: 80, RealKnown: true, Known: false } as Sample])
     const view = mount(QualityView, { global: { stubs: { Icon: true } } })
     try {
       await flushPromises()
       expect(view.findAll('.stat-value').at(-1)?.text()).toBe('1')
+      expect(series).not.toHaveBeenCalled()
+      expect(view.get('[aria-label="筛选分组"]').element).toHaveProperty('value', '2')
+      await view.get('[aria-label="筛选分组"]').setValue('3')
+      expect(view.findAll('tbody tr')).toHaveLength(1)
+      await view.get('tbody button').trigger('click')
+      await flushPromises()
+      expect(series).toHaveBeenCalledWith(expect.objectContaining({ Group: 3 }))
       expect(view.get('tbody').text()).toContain('真实流量采集中')
       expect(view.text()).toContain('本轮剩余 04:00')
       expect(view.text()).toContain('本组有效请求 3 次')
@@ -154,7 +223,7 @@ describe('账号检测进度', () => {
 
       const at = start + 300
       vi.setSystemTime(at * 1000)
-      read.mockResolvedValue({ ...state, Synced: at, Rows: [{ ...row, WindowStart: at + 60 }] })
+      read.mockResolvedValue({ ...state, Synced: at, Rows: [{ ...row, Group: 3, WindowStart: at + 60 }] })
       series.mockRejectedValueOnce(new Error('offline'))
       await vi.advanceTimersByTimeAsync(1000)
       await view.get('header button').trigger('click')

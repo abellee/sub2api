@@ -35,16 +35,13 @@ func (s *Server) observeWindow(tx storage, r *Row, p Plan, traffic []Live, end, 
 		r.WindowStart, r.Reference = end, nil
 		stop = end + duration
 	}
-	if !p.PassiveOnly && p.Candy == "exclude" && r.Last != nil && r.Last.Candy == "wrong" {
-		r.Reference = &Grade{Excluded: true, Reason: "candy"}
-	}
 	if end < r.WindowStart {
 		return nil
 	}
 	cutoff := min(end, stop)
 	var h history
 	for _, v := range traffic {
-		if v.Bucket >= r.WindowStart {
+		if v.Source == 0 && v.Bucket >= r.WindowStart {
 			h.add(v, cutoff, p.WindowMinutes)
 		}
 	}
@@ -61,6 +58,13 @@ func (s *Server) observeWindow(tx storage, r *Row, p Plan, traffic []Live, end, 
 		r.ActiveMetrics = map[string]float64{}
 		counts := map[string]int{}
 		for _, sample := range samples {
+			// Before duration was recorded, "cache" held history reuse instead.
+			if _, measured := sample["duration"]; !measured {
+				if v, old := sample["cache"]; old {
+					sample["reuse"] = v
+					delete(sample, "cache")
+				}
+			}
 			for metric, value := range sample {
 				r.ActiveMetrics[metric] += value
 				counts[metric]++
@@ -83,6 +87,9 @@ func (s *Server) observeWindow(tx storage, r *Row, p Plan, traffic []Live, end, 
 			r.Interval, r.Hits = Advance(p, *r, Result{Grade: grade})
 		} else {
 			r.Interval = p.Min
+		}
+		if r.Trial != nil && !p.PassiveOnly {
+			r.Interval = 0
 		}
 		r.WindowStart = stop + int64(r.Interval)*60
 		if !p.PassiveOnly {

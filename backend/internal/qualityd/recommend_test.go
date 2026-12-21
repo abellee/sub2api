@@ -88,7 +88,7 @@ func TestPassiveReportRecommendsCurrentAccountsOnly(t *testing.T) {
 		point := Point{Group: 2, Model: p.Model, Protocol: p.Protocol, Account: i}
 		row := Row{Target: Target{Point: point}, Inactive: i == 4}
 		require.NoError(t, put(s.db, "row", point.IDKey(), start.Unix(), row))
-		v := Live{Point: point, N: 20, Classified: true, Cold: Timing{20, 500, 700}, Input: 1000, Read: 950, Speed: 90, SpeedN: 20, First: 500, Tail: 700}
+		v := Live{Point: point, N: 20, Classified: true, Cold: Timing{20, 500, 700}, Input: 1000, Read: 950, Speed: 90, SpeedN: 20, First: 500, Tail: 700, Duration: 2500, DurationN: 20}
 		if i == 2 {
 			v.Read = 650
 		}

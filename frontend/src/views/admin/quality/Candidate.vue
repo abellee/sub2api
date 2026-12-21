@@ -64,8 +64,7 @@ function saveReport(item: Result) {
 function failedCheck(r: Result, job: CandidateJob) {
   if (!r.Turns?.length || r.Error || r.Turns.some((t) => t.Error)) return '检测未完成'
   if (job.minimum !== '') {
-    if (r.MinReuse == null || r.ReuseSamples !== r.Turns.length - 1)
-      return '历史复用样本不全，无法确认每轮达标'
+    if (r.MinReuse == null || r.ReuseSamples !== r.Turns.length - 1) return '历史复用样本不全，无法确认每轮达标'
     if (r.MinReuse < job.minimum) return '最低历史复用率低于 ' + job.minimum + '%'
   }
   for (const { key, label, unit, digits } of variationMetrics) {
@@ -108,7 +107,9 @@ async function start() {
     if (cap == null || cap === '') continue
     const rounds = isCache(key) ? 3 : 2
     if (p.Rounds < rounds || !Number.isFinite(cap) || cap < 0 || (isCache(key) && cap > 100)) {
-      app.showError(label + '波动需要至少 ' + rounds + ' 轮，上限' + (isCache(key) ? '应为 0～100 个百分点' : '不能为负数'))
+      app.showError(
+        label + '波动需要至少 ' + rounds + ' 轮，上限' + (isCache(key) ? '应为 0～100 个百分点' : '不能为负数'),
+      )
       return
     }
   }
@@ -120,10 +121,17 @@ async function start() {
     base = name.value
   if (
     !window.confirm(
-      '将直接调用 ' + endpoint + '，合计最多 ' + estimate.calls + ' 次。' +
-        '每个账号轮间共等待 ' + estimate.wait + ' 秒，另计上游响应时间。' +
-        (estimate.cost == null ? '采购价未填全，可能产生费用。' :
-          '按普通输入和最大输出估算共 $' + estimate.cost.toFixed(4) + '，以实际用量为准。') +
+      '将直接调用 ' +
+        endpoint +
+        '，合计最多 ' +
+        estimate.calls +
+        ' 次。' +
+        '每个账号轮间共等待 ' +
+        estimate.wait +
+        ' 秒，另计上游响应时间。' +
+        (estimate.cost == null
+          ? '采购价未填全，可能产生费用。'
+          : '按普通输入和最大输出估算共 $' + estimate.cost.toFixed(4) + '，以实际用量为准。') +
         '继续？',
     )
   )
@@ -140,7 +148,15 @@ async function start() {
         Job: { Name: list.length === 1 ? base : base + '-' + (i + 1), Plan: p },
       })
       secrets.set(id, key)
-      jobs.value.unshift({ id, url: endpoint, group: p.Group, pass: p.Pass, minimum: floor, limits: caps, busy: false })
+      jobs.value.unshift({
+        id,
+        url: endpoint,
+        group: p.Group,
+        pass: p.Pass,
+        minimum: floor,
+        limits: caps,
+        busy: false,
+      })
       keys.value = list.slice(i + 1).join('\n')
     }
   } catch (e) {
@@ -189,7 +205,7 @@ function clear() {
   <div class="q-stack">
     <section class="card q-stack p-4 sm:p-6">
       <div class="q-between">
-        <h2>新账号检测 · 单个或批量</h2>
+        <h2>独立检测 · 单个或批量</h2>
         <button class="btn btn-secondary" :disabled="pending" @click="clear">清空本页密钥</button>
       </div>
       <p>
@@ -241,19 +257,39 @@ function clear() {
       <div class="q-note q-stack">
         <div>
           <b>接入前筛选 · 选填</b>
-          <p>波动取最高值减最低值。首字和速度至少测 2 轮，缓存跳过首轮，至少测 3 轮。历史复用率用本轮读缓存量除以上轮输入量。</p>
-          <small>例如复用率从 98% 降到 90%，波动为 8 个百分点。波动按评分方案计分。填写上限后，该项还须样本完整且达标才能导入。</small>
+          <p>
+            波动取最高值减最低值。首字和速度至少测 2 轮，缓存跳过首轮，至少测 3
+            轮。历史复用率用本轮读缓存量除以上轮输入量。
+          </p>
+          <small
+            >例如复用率从 98% 降到 90%，波动为 8
+            个百分点。波动按评分方案计分。填写上限后，该项还须样本完整且达标才能导入。</small
+          >
         </div>
         <div class="q-grid">
           <label>
             每轮最低历史复用率 · %
-            <input v-model.number="minimum" class="input" type="number" min="0" max="100" step="any" placeholder="选填，例如 90" />
+            <input
+              v-model.number="minimum"
+              class="input"
+              type="number"
+              min="0"
+              max="100"
+              step="any"
+              placeholder="选填，例如 90"
+            />
           </label>
           <label v-for="m in variationMetrics" :key="m.key">
             {{ m.label }}波动上限 · {{ m.unit }}
             <input
-              v-model.number="limits[m.key]" class="input" type="number" min="0" step="any"
-              :max="isCache(m.key) ? 100 : undefined" :aria-label="m.label + '波动上限'" placeholder="不限"
+              v-model.number="limits[m.key]"
+              class="input"
+              type="number"
+              min="0"
+              step="any"
+              :max="isCache(m.key) ? 100 : undefined"
+              :aria-label="m.label + '波动上限'"
+              placeholder="不限"
             />
           </label>
         </div>
@@ -284,46 +320,49 @@ function clear() {
       <article class="card min-w-0 p-4" v-for="{ item, job, failure } in results" :key="job.id">
         <template v-if="item">
           <HistoryItem :item="item" :group="job.url" />
-          <div class="q-between">
-            <h3>分组对比 · {{ peers(item).length }} 个参考账号</h3>
-            <button class="btn btn-secondary" @click="saveReport(item)">保存检测报告</button>
-          </div>
-          <p v-if="!peers(item).length">同组同模型、同接口暂无有效检测样本。</p>
-          <div class="table-container">
-            <table class="table whitespace-nowrap">
-              <thead>
-                <tr>
-                  <th>指标</th>
-                  <th>新账号</th>
-                  <th>单项得分</th>
-                  <th>参考账号最近一次均值</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="(label, k) in probeMetrics" :key="k">
-                  <td>{{ label }}</td>
-                  <td>{{ fmt(item.Data?.[k], '', 2) }}</td>
-                  <td>
-                    <span v-if="item.Known && item.Parts?.[k] != null" :class="{ bad: item.Reason === k }">
-                      {{ item.Data?.[k] == null ? '无数据，按 ' : '' }}{{ fmt(item.Parts[k], ' 分') }}
-                    </span>
-                    <span v-else>—</span>
-                  </td>
-                  <td>{{ fmt(avg(peers(item).map((r) => r.Last?.Data?.[k])), '', 2) }}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <p>
-            指纹检测 ·
-            {{
-              item.Data?.fingerprint == null
-                ? '证据不足'
-                : item.Data.fingerprint === 0
-                  ? '模型或响应特征不同'
-                  : '多轮一致'
-            }}。相同指纹不能证明上游同源。
-          </p>
+          <details>
+            <summary>查看同组对比与报告</summary>
+            <div class="q-between">
+              <h3>分组对比 · {{ peers(item).length }} 个参考账号</h3>
+              <button class="btn btn-secondary" @click="saveReport(item)">保存检测报告</button>
+            </div>
+            <p v-if="!peers(item).length">同组同模型、同接口暂无有效检测样本。</p>
+            <div class="table-container">
+              <table class="table whitespace-nowrap">
+                <thead>
+                  <tr>
+                    <th>指标</th>
+                    <th>新账号</th>
+                    <th>单项得分</th>
+                    <th>参考账号最近一次均值</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="(label, k) in probeMetrics" :key="k">
+                    <td>{{ label }}</td>
+                    <td>{{ fmt(item.Data?.[k], '', 2) }}</td>
+                    <td>
+                      <span v-if="item.Known && item.Parts?.[k] != null" :class="{ bad: item.Reason === k }">
+                        {{ item.Data?.[k] == null ? '无数据，按 ' : '' }}{{ fmt(item.Parts[k], ' 分') }}
+                      </span>
+                      <span v-else>—</span>
+                    </td>
+                    <td>{{ fmt(avg(peers(item).map((r) => r.Last?.Data?.[k])), '', 2) }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p>
+              指纹检测 ·
+              {{
+                item.Data?.fingerprint == null
+                  ? '证据不足'
+                  : item.Data.fingerprint === 0
+                    ? '模型或响应特征不同'
+                    : '多轮一致'
+              }}。相同指纹不能证明上游同源。
+            </p>
+          </details>
           <div class="q-line">
             <span v-if="job.minimum !== ''">每轮历史复用率要求 ≥ {{ job.minimum }}%</span>
             <template v-for="m in variationMetrics" :key="m.key">

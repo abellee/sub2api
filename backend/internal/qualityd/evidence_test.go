@@ -132,6 +132,7 @@ func TestPassiveSwitchAndReconciliation(t *testing.T) {
 	c.Plans[0].PassiveOnly = true
 	require.NoError(t, s.save(c))
 	b.Revision = 2
+	b.Live = []Live{{Point: point, Bucket: end - 270, N: 8, DurationN: 8, Duration: 1200}}
 	seed()
 	for range 2 {
 		u, err = s.syncBatch(b)
@@ -146,8 +147,9 @@ func TestPassiveSwitchAndReconciliation(t *testing.T) {
 	require.False(t, row.ActiveKnown)
 	require.Nil(t, row.Last)
 	require.Zero(t, row.Next)
-	require.Equal(t, 12, row.Evidence.Sources[1])
-	require.Zero(t, row.Real.N)
+	require.Zero(t, row.Evidence.Sources[1])
+	require.Equal(t, 8, row.Real.N)
+	require.Equal(t, 1200., row.Evidence.Metrics["duration"])
 	require.Equal(t, [3]float64{100, 0, 0}, row.Shares)
 	raw, _ := json.Marshal(point)
 	_, err = s.dispatch(httptest.NewRequest("POST", Prefix+"retest", bytes.NewReader(raw)))
@@ -155,7 +157,7 @@ func TestPassiveSwitchAndReconciliation(t *testing.T) {
 	spent, err := all[spend](s.db, "spend", -1)
 	require.NoError(t, err)
 	require.Empty(t, spent)
-	b.References = nil
+	b.Live = nil
 	_, err = s.syncBatch(b)
 	require.NoError(t, err)
 	require.False(t, get().Known)

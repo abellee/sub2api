@@ -1,15 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { probeEstimate } from './detection'
-import {
-  copy,
-  defaultMix,
-  metrics,
-  normalized,
-  type Config,
-  type State,
-  type Plan,
-} from '@/api/admin/quality'
+import { copy, defaultMix, metrics, normalized, type Config, type State, type Plan } from '@/api/admin/quality'
 import accountsAPI from '@/api/admin/accounts'
 import { useAppStore } from '@/stores/app'
 const props = defineProps<{
@@ -29,7 +21,9 @@ const config = computed(() => props.config),
   current = computed(() => config.value.Plans[index.value]),
   scheme = computed(() => config.value.Schemes[editing.value] || config.value.Schemes[0])
 const mixFields = { Real: '真实体验', Active: '主动检测', Load: '实时负载' }
-const estimate = computed(() => current.value && !current.value.PassiveOnly ? probeEstimate(current.value) : undefined)
+const estimate = computed(() =>
+  current.value && !current.value.PassiveOnly ? probeEstimate(current.value) : undefined,
+)
 const mixTotal = computed(() => Object.values(current.value?.Mix ?? {}).reduce((n, v) => n + Number(v), 0))
 const sum = computed(() =>
   Object.keys(metrics).reduce(
@@ -41,6 +35,7 @@ function add() {
   for (const id of selected.value) {
     const p: Plan = copy(current.value || props.state.Plan)
     p.Group = id
+    if (!current.value) p.Candy = 'score'
     p.Mix ??= defaultMix()
     p.Accounts = []
     p.Enabled = false
@@ -73,16 +68,15 @@ const active = computed({
     current.value.PassiveOnly = !value
   },
 })
-async function load(id: number, passive: boolean) {
+async function load(id: number) {
   try {
     const rows = []
     for (let i = 1; ; i++) {
       const page = await accountsAPI.list(i, 100, {
         group: String(id),
         lite: 'true',
-        type: passive ? undefined : 'apikey',
       })
-      rows.push(...page.items.filter((v) => passive || !v.proxy_id).map(({ id, name, schedulable }) => ({ id, name, schedulable })))
+      rows.push(...page.items.map(({ id, name, schedulable }) => ({ id, name, schedulable })))
       if (page.pages <= i || !page.items.length) break
     }
     accounts.value[id] = rows
@@ -106,8 +100,8 @@ function removePlan() {
         </button>
       </div>
       <p>
-        可为同组配置多个模型或接口。新增计划沿用当前参数，默认关闭。主动检测仅支持可调度、直连的 OpenAI 兼容
-        API Key。
+        可为同组配置多个模型或接口。新增计划沿用当前参数，默认关闭。主动检测支持直连的 OpenAI 兼容 API
+        Key。其他可调度账号只按本组真实流量评分。
       </p>
       <details>
         <summary>选择分组 · {{ selected.length }} 个已选</summary>
@@ -122,8 +116,8 @@ function removePlan() {
         <div class="q-line">
           <select class="input pr-9" v-model="index" aria-label="当前计划">
             <option v-for="(p, i) in config.Plans" :value="i" :key="i">
-              {{ groups.find((g) => g.id === p.Group)?.name || '#' + p.Group }} /
-              {{ p.Model || '未设置模型' }} · {{ p.Protocol }} {{ p.Enabled ? '' : '(停用)' }}
+              {{ groups.find((g) => g.id === p.Group)?.name || '#' + p.Group }} / {{ p.Model || '未设置模型' }} ·
+              {{ p.Protocol }} {{ p.Enabled ? '' : '(停用)' }}
             </option>
           </select>
           <button class="btn btn-danger btn-sm" @click="removePlan">删除计划</button>
@@ -146,19 +140,23 @@ function removePlan() {
         </div>
         <details
           :key="current.Group + '/' + active"
-          @toggle="($event.target as HTMLDetailsElement).open && load(current.Group, !active)"
+          @toggle="($event.target as HTMLDetailsElement).open && load(current.Group)"
         >
           <summary>
             账号范围 ·
-            {{
-              current.Accounts?.length ? '已指定 ' + current.Accounts.length + ' 个' : '全组符合条件的账号'
-            }}
+            {{ current.Accounts?.length ? '已指定 ' + current.Accounts.length + ' 个' : '全组符合条件的账号' }}
           </summary>
           <p>只观察可调度且支持当前模型的账号。账号恢复可用后会自动加入观察。</p>
           <button class="btn btn-secondary" @click="current.Accounts = []">恢复全组</button>
           <div class="q-options">
             <label v-for="a in accounts[current.Group]" :key="a.id">
-              <input class="q-check" type="checkbox" v-model="current.Accounts" :value="a.id" />
+              <input
+                class="q-check"
+                type="checkbox"
+                v-model="current.Accounts"
+                :value="a.id"
+                :disabled="!a.schedulable && !current.Accounts.includes(a.id)"
+              />
               #{{ a.id }} {{ a.name }}
               <small v-if="!a.schedulable">已关闭调度</small>
             </label>
@@ -189,14 +187,15 @@ function removePlan() {
             </label>
           </div>
           <p>
-            三项合计
-            100%，负载不能单独评分。真实样本不足时降低真实分占比。各项内缺少数据的评分指标按 0 分计算。
+            三项合计 100%，负载不能单独评分。真实样本不足时降低真实分占比。各项内缺少数据的评分指标按 0 分计算。
           </p>
         </template>
         <h3>{{ active ? '检测项目与轮次' : '真实请求的比较条件' }}</h3>
         <PlanFields :model-value="current" :schemes="config.Schemes" />
         <div class="q-grid">
-          <label>轮次间隔 · 分钟<input class="input" type="number" min="0" max="10080" v-model.number="current.Min" /></label>
+          <label
+            >轮次间隔 · 分钟<input class="input" type="number" min="0" max="10080" v-model.number="current.Min"
+          /></label>
           <label>
             持续检测时长
             <select class="input pr-9" v-model.number="current.WindowMinutes">
@@ -207,13 +206,14 @@ function removePlan() {
             </select>
           </label>
         </div>
-        <p>每轮持续采集，结束后等待设定的间隔再开始下一轮。间隔为 0 时连续检测。实时分约每 30 秒更新一次。开启调度后，上一轮的汇总分用于下一轮选号。</p>
+        <p>
+          每轮持续采集，结束后等待设定的间隔再开始下一轮。间隔为 0 时连续检测。实时分约每 30
+          秒更新一次。开启调度后，上一轮的汇总分用于下一轮选号。
+        </p>
         <template v-if="active">
           <div class="q-between">
             <h3>主动复测频率</h3>
-            <label
-              ><input class="q-check" type="checkbox" v-model="current.Adaptive" />连续高分自动延长间隔</label
-            >
+            <label><input class="q-check" type="checkbox" v-model="current.Adaptive" />连续高分自动延长间隔</label>
           </div>
           <div class="q-grid">
             <label
@@ -233,10 +233,30 @@ function removePlan() {
             /></label>
           </div>
           <p>
-            每次主动对话结束后，轮内下次同步可再次检测。实际次数受对话时长、并发和预算限制。间隔大于 0 且开启自适应时，
-            真实流量充足且表现优秀可延长间隔。近期样本不足或出现异常时恢复基础间隔。并发达到
-            90% 或有排队时推迟 1 分钟再检查，排除后按复检间隔执行。
+            每次主动对话结束后，轮内下次同步可再次检测。实际次数受对话时长、并发和预算限制。间隔大于 0
+            且开启自适应时， 真实流量充足且表现优秀可延长间隔。近期样本不足或出现异常时恢复基础间隔。并发达到 90%
+            或有排队时推迟 1 分钟再检查，糖果答错后按复检间隔执行。
           </p>
+          <h3>新账号重点监测</h3>
+          <div class="q-grid">
+            <label
+              >复测间隔 · 分钟<input
+                class="input"
+                type="number"
+                min="1"
+                max="1440"
+                v-model.number="current.TrialMinutes"
+            /></label>
+            <label
+              >连续通过几次转正<input
+                class="input"
+                type="number"
+                min="1"
+                max="100"
+                v-model.number="current.TrialPasses"
+            /></label>
+          </div>
+          <p>自动入组后按此间隔复测全部十项。未通过会重新计数，转正后按常规计划检测。入组和复测共用每日预算。</p>
           <h3>检测预算</h3>
           <div class="q-grid">
             <label>
@@ -252,23 +272,36 @@ function removePlan() {
             每个账号单次预留 {{ estimate.calls }} 次调用，轮间共等待 {{ estimate.wait }} 秒。
             <template v-if="estimate.cost != null">预计预留 ${{ estimate.cost.toFixed(4) }}。</template>
             <b class="bad" v-if="estimate.calls > current.DailyLimit">每日调用上限不足以完成一次检测。</b>
-            <b class="bad" v-if="current.Budget > 0 && estimate.cost != null && estimate.cost > current.Budget">每日预算不足以完成一次检测。</b>
+            <b class="bad" v-if="current.Budget > 0 && estimate.cost != null && estimate.cost > current.Budget"
+              >每日预算不足以完成一次检测。</b
+            >
           </p>
           <p v-else class="bad">对话轮次应为正整数。</p>
         </template>
       </template>
     </section>
     <section class="card q-stack p-4 sm:p-6" v-if="section === 'schedule'">
-      <div class="q-between"><h2>调度策略</h2></div>
+      <div class="q-between">
+        <h2>调度策略</h2>
+        <label
+          ><input
+            class="q-check"
+            type="checkbox"
+            :checked="!config.PauseRouting"
+            @change="config.PauseRouting = !($event.target as HTMLInputElement).checked"
+          />允许质量分参与调度</label
+        >
+      </div>
       <p>
-        未开启调度的计划只观察。开启后按质量加权，优先保留已有会话。开启主动检测且糖果策略选择排除时，明确答错的账号直接跳过。
+        总开关和计划开关都开启时，质量分只调整原有调度分。50 分不调整，0 分和 100
+        分分别减去和加上加权强度的一半。低分或答错都不会移除候选账号。
       </p>
       <label v-if="current" class="max-w-xl">
         选择分组计划
         <select class="input pr-9" v-model="index" aria-label="调度分组计划">
           <option v-for="(p, i) in config.Plans" :value="i" :key="i">
-            {{ groups.find((g) => g.id === p.Group)?.name || '#' + p.Group }} /
-            {{ p.Model || '未设置模型' }} · {{ p.Protocol }}
+            {{ groups.find((g) => g.id === p.Group)?.name || '#' + p.Group }} / {{ p.Model || '未设置模型' }} ·
+            {{ p.Protocol }}
           </option>
         </select>
       </label>
@@ -276,17 +309,14 @@ function removePlan() {
         <div class="q-line">
           <label
             ><input class="q-check" type="checkbox" v-model="current.Route" :disabled="!current.Enabled" />
-            参与账号调度</label
+            本计划参与调度</label
           >
           <label
-            ><input class="q-check" type="checkbox" v-model="current.ExcludeLow" />
-            排除低于合格线的账号</label
+            ><input class="q-check" type="checkbox" v-model="current.ExcludeLow" /> 低于合格线时标记提醒</label
           >
         </div>
         <p v-if="!current.Enabled" class="q-note">
-          此计划未启用定时检测。<button class="btn btn-secondary" @click="emit('detect')">
-            前往检测策略
-          </button>
+          此计划未启用定时检测。<button class="btn btn-secondary" @click="emit('detect')">前往检测策略</button>
         </p>
         <div class="q-grid">
           <label
@@ -297,12 +327,7 @@ function removePlan() {
             >合格线<input class="input" type="number" min="0" max="100" v-model.number="current.Pass"
           /></label>
           <label
-            >调度加权强度 · 0–20<input
-              class="input"
-              type="number"
-              min="0"
-              max="20"
-              v-model.number="current.Boost"
+            >调度加权强度 · 0–20<input class="input" type="number" min="0" max="20" v-model.number="current.Boost"
           /></label>
         </div>
       </template>
@@ -313,24 +338,8 @@ function removePlan() {
       <p>
         在检测策略中按计划设置综合评分占比。按同一账号的流式请求统计，客户端取消、平台限制和原因不明均不扣分。仅开启参与调度后，综合分才会影响选路。
       </p>
-      <div class="q-stats">
-        <article
-          class="card min-w-0 p-4"
-          v-for="(v, k) in {
-            同组同模型同接口: '100%',
-            同模型同接口跨组: '90%',
-            同模型跨接口: '75%',
-            其他模型仅参考稳定性: '30%',
-          }"
-          :key="k"
-        >
-          <small>{{ k }}</small
-          ><strong>{{ v }}</strong>
-        </article>
-      </div>
       <p>
-        只统计本轮的请求。超过 30 分钟和 6 小时的样本分别按 35% 和 10%
-        折算，每次请求只计一次。其他模型不能单独触发排除。
+        只统计当前分组、账号、模型和接口的请求。关闭账号调度后，下次同步会移出评估队列并停止进行中的检测。重新启用后按计划恢复。
       </p>
     </section>
     <section class="card q-stack p-4 sm:p-6" v-if="section === 'score'">
@@ -362,13 +371,15 @@ function removePlan() {
       </div>
       <p>
         缺少数据的指标保留权重，按 0 分计算。例如首字占 40%、缓存占 60%，首轮首字满分、缓存暂无数据时得 40 分。
-        整轮无有效样本时暂不评分。停用项不参与评分或淘汰，糖果测试按分组设置执行。
+        整轮无有效样本时暂不评分。停用项不参与评分或提醒，糖果测试按分组设置执行。
       </p>
       <p>
-        波动越小得分越高。首字和速度波动至少测 2 轮，缓存和历史复用率波动至少测 3 轮。波动取最高值减最低值，百分比之间的差值用百分点表示。单项最低分只对实测值生效。
+        波动越小得分越高。首字和速度波动至少测 2 轮，缓存和历史复用率波动至少测 3
+        轮。波动取最高值减最低值，百分比之间的差值用百分点表示。单项最低分只对实测值生效。
       </p>
       <p>
-        主动检测和真实流量分别按适用项的权重折算为 100 分，再按计划合并。真实流量的波动、平均和最低历史复用率只看本组同模型同接口。
+        主动检测和真实流量分别按适用项的权重折算为 100
+        分，再按计划合并。真实流量的波动、平均和最低历史复用率只看本组同模型同接口。
       </p>
       <div class="table-container">
         <table class="table whitespace-nowrap">
@@ -385,10 +396,13 @@ function removePlan() {
           <tbody>
             <tr v-for="(label, k) in metrics" :key="k">
               <td>
-                {{ k === 'cache' ? '缓存表现 · %' : label }}
-                <small v-if="k === 'cache'">主动看平均历史复用率，真实看续轮缓存率</small>
-                <small v-else-if="k === 'reuse'">仅真实流量</small>
-                <small v-else-if="['visibleSpread', 'keep', 'candy', 'fingerprint', 'inflation'].includes(k)">仅主动检测</small>
+                {{ label }}
+                <small v-if="k === 'cache'">读缓存量占本轮输入的比例</small>
+                <small v-else-if="k === 'reuse'">读缓存量占上轮输入的比例，最高 100%</small>
+                <small v-else-if="k === 'success'">报错率 = 100% − 成功率</small>
+                <small v-else-if="['visibleSpread', 'keep', 'candy', 'fingerprint', 'inflation'].includes(k)"
+                  >仅主动检测</small
+                >
                 <small v-if="k.endsWith('Spread')">越小越好</small>
               </td>
               <td>

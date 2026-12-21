@@ -29,11 +29,12 @@ type Server struct {
 	ctx           context.Context
 }
 type lease struct {
-	Job   Job
-	Until int64
-	Day   string
-	Calls int
-	Cost  float64
+	Scheme Scheme
+	Job    Job
+	Until  int64
+	Day    string
+	Calls  int
+	Cost   float64
 }
 type spend struct {
 	Calls int
@@ -142,8 +143,12 @@ func (s *Server) save(c Config) error {
 			continue
 		}
 		old, _ := s.cfg.Find(p.Key())
-		if !reflect.DeepEqual(old, p) || !reflect.DeepEqual(s.cfg.Scheme(old.Scheme), c.Scheme(p.Scheme)) {
+		if !sameEvaluation(old, p) || !reflect.DeepEqual(s.cfg.Scheme(old.Scheme), c.Scheme(p.Scheme)) {
 			r.Hits = 0
+			if r.Trial != nil {
+				r.Trial.Passes = 0
+				r.Trial.Note = ""
+			}
 			r.Interval = p.Min
 			r.WindowStart, r.Next, r.Reference = 0, now, nil
 		}
@@ -161,9 +166,14 @@ func (s *Server) save(c Config) error {
 	return e
 }
 func refresh(r *Row, p Plan, c Config) {
+	p.PassiveOnly = p.PassiveOnly || r.ObserveOnly
+	if r.Trial != nil && !p.PassiveOnly {
+		p = p.fullCheck()
+	}
 	r.PassiveOnly = p.PassiveOnly
 	if p.PassiveOnly {
 		r.Last = nil
+		r.ActiveMetrics, r.ActiveSamples = nil, 0
 		r.Next = 0
 		r.Hits = 0
 		r.Interval = 0
@@ -177,7 +187,7 @@ func refresh(r *Row, p Plan, c Config) {
 		last = r.Last
 	}
 	mixGrades(r, p, c.Scheme(p.Scheme), last)
-	r.Routed = p.Enabled && p.Route && !r.Inactive
+	r.Routed = !c.PauseRouting && p.Enabled && p.Route && p.Boost > 0 && !r.Inactive
 }
 func (p Plan) reserve(prompt int) (int, float64) {
 	calls := p.Rounds
@@ -202,7 +212,6 @@ func (s *Server) syncBatch(b Batch) (Update, error) {
 	}
 	defer tx.Rollback()
 	now := time.Now().Unix()
-	day := Day(now)
 
 	end := b.Collected
 	if end <= 0 {
@@ -236,6 +245,10 @@ func (s *Server) syncBatch(b Batch) (Update, error) {
 			busy[l.Job.Account] = true
 		}
 	}
+	passive := make(map[Point]bool, len(b.ObserveOnly))
+	for _, point := range b.ObserveOnly {
+		passive[point] = true
+	}
 	sort.SliceStable(b.Targets, func(i, j int) bool { return rows[b.Targets[i].IDKey()].Next < rows[b.Targets[j].IDKey()].Next })
 	for _, t := range b.Targets {
 		p, ok := s.cfg.Find(t.Key())
@@ -245,6 +258,11 @@ func (s *Server) syncBatch(b Batch) (Update, error) {
 		key := t.IDKey()
 		r := rows[key]
 		r.Target = t
+		r.ObserveOnly = passive[t.Point]
+		p.PassiveOnly = p.PassiveOnly || r.ObserveOnly
+		if r.PassiveOnly != p.PassiveOnly {
+			r.WindowStart = 0
+		}
 		if r.Notice == "今日预算不足" || r.Notice == "今日剩余调用次数不足" || r.Notice == "不在当前调度池" || r.Notice == "负载较高，推迟检测" {
 			r.Notice = ""
 		}
@@ -271,24 +289,17 @@ func (s *Server) syncBatch(b Batch) (Update, error) {
 			r.Next = now + 60
 			r.Notice = "负载较高，推迟检测"
 		} else if !p.PassiveOnly && !busy[t.Account] && r.Next <= now && len(u.Jobs) < min(4, b.Slots) {
-			calls, cost := p.reserve(32768)
-			var v spend
-			budgetKey := day + "/" + p.Key()
-			if e = fetch(tx, "spend", budgetKey, &v); e != nil {
-				return u, e
+			if r.Trial != nil {
+				p = p.fullCheck()
 			}
-			if calls <= 0 || calls > p.DailyLimit-v.Calls {
-				r.Notice = "今日剩余调用次数不足"
-			} else if p.Budget > 0 && v.Cost+cost > p.Budget {
-				r.Notice = "今日预算不足"
-			} else {
-				v.Calls += calls
-				v.Cost += cost
-				j := Job{Target: t, ID: uuid.NewString(), Plan: p, Revision: b.Revision, Recovering: r.Last != nil && r.Last.Candy == "wrong" && p.Candy == "exclude"}
-				if e = put(tx, "spend", budgetKey, now, v); e != nil {
-					return u, e
-				}
-				if e = put(tx, "lease", key, now, lease{j, now + 3600, day, calls, cost}); e != nil {
+			j := Job{Target: t, ID: uuid.NewString(), Plan: p, Revision: b.Revision, Recovering: r.Last != nil && r.Last.Candy == "wrong" && p.Candy == "exclude"}
+			reservation, note, err := s.reserveJob(tx, j, now)
+			if err != nil {
+				return u, err
+			}
+			r.Notice = note
+			if note == "" {
+				if e = put(tx, "lease", key, now, reservation); e != nil {
 					return u, e
 				}
 				busy[t.Account] = true
@@ -296,8 +307,8 @@ func (s *Server) syncBatch(b Batch) (Update, error) {
 				r.Running = true
 			}
 		}
-		if ref := r.Reference; r.Routed && ref != nil && (ref.Known || ref.Excluded) {
-			u.Ranks = append(u.Ranks, Rank{r.Point, ref.Score, p.Boost, ref.Excluded, now + 180})
+		if ref := r.Reference; r.Routed && ref != nil && ref.Known {
+			u.Ranks = append(u.Ranks, Rank{r.Point, ref.Score, p.Boost, false, now + 180})
 		}
 		delete(rows, key)
 		if e = put(tx, "row", key, now, r); e != nil {
@@ -352,12 +363,14 @@ func (s *Server) finish(r Result) (Result, error) {
 		return r, e
 	}
 	r.Grade = s.cfg.Scheme(p.Scheme).Grade(p, r.Data)
-	if l.Job.Revision == s.cfg.Revision && row.Account != 0 {
+	current, ok := s.cfg.Find(row.Key())
+	if row.Trial != nil {
+		current = current.fullCheck()
+	}
+	unchanged := l.Job.Revision == s.cfg.Revision || (sameEvaluation(current, p) && reflect.DeepEqual(l.Scheme, s.cfg.Scheme(p.Scheme)))
+	if ok && unchanged && !row.Inactive && !row.PassiveOnly {
 		row.Running = false
 		row.Notice = ""
-		if row.Inactive {
-			row.Notice = "不在当前调度池"
-		}
 		row.Next = r.At
 		if l.Job.Recovering && (r.Error != "" || r.Candy != "pass" || len(r.Turns) != p.Rounds) {
 			row.Next = r.At + int64(p.Recovery*60)
@@ -371,11 +384,12 @@ func (s *Server) finish(r Result) (Result, error) {
 			}
 			if r.Candy == "wrong" && p.Candy == "exclude" {
 				row.Next = r.At + int64(p.Recovery*60)
-			} else if l.Job.Recovering {
-				row.Reference = &r.Grade
 			}
 		} else {
 			row.Notice = r.Error
+		}
+		if row.Trial != nil {
+			row.advanceTrial(p, r)
 		}
 		row.Next = max(row.Next, row.WindowStart)
 		if e = put(tx, "row", key, r.At, row); e != nil {
@@ -385,16 +399,7 @@ func (s *Server) finish(r Result) (Result, error) {
 	if _, e = tx.Exec("DELETE FROM items WHERE kind='lease' AND k=?", key); e != nil {
 		return r, e
 	}
-	var v spend
-	k := l.Day + "/" + p.Key()
-	if e = fetch(tx, "spend", k, &v); e != nil {
-		return r, e
-	}
-	v.Calls += r.Calls - l.Calls
-	if !r.Unpriced || r.Calls == 0 {
-		v.Cost = max(0., v.Cost+r.Cost-l.Cost)
-	}
-	if e = put(tx, "spend", k, r.At, v); e != nil {
+	if e = l.settle(tx, r); e != nil {
 		return r, e
 	}
 	if e = put(tx, "result", r.ID, r.At, r); e != nil {

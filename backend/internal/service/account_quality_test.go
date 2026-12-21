@@ -21,15 +21,15 @@ func TestQualityScope(t *testing.T) {
 	g.quality.Store(&snap)
 	_, ok := g.qualityRank(ctx, req, 9)
 	require.True(t, ok)
-	original := map[int64]struct{}{1: {}}
-	copyIDs := g.qualityExclusions(ctx, &group, "m", original)
-	require.Len(t, copyIDs, 2)
-	require.Len(t, original, 1)
-	require.Empty(t, g.qualityExclusions(ctx, &group, "m2", nil))
+	req.RequestedModel = "m2"
+	_, ok = g.qualityRank(ctx, req, 9)
+	require.False(t, ok)
+	req.RequestedModel = "m"
 	_, ok = g.qualityRank(WithQualityProtocol(ctx, "chat"), req, 9)
 	require.False(t, ok)
 	snap[p] = q.Rank{Point: p, Until: 1, Excluded: true}
-	require.Empty(t, g.qualityExclusions(ctx, &group, "m", nil))
+	_, ok = g.qualityRank(ctx, req, 9)
+	require.False(t, ok)
 }
 func TestQualityPrefersStrongAccount(t *testing.T) {
 	s := openAIResetTestScheduler(0)
@@ -48,6 +48,17 @@ func TestQualityPrefersStrongAccount(t *testing.T) {
 	require.Greater(t, rated[2], rated[1])
 	base := openAIPlanScores(s.buildOpenAIAccountLoadPlan(context.Background(), req, accounts, nil))
 	require.Equal(t, base[2], base[1])
+	require.InDelta(t, base[1]-1.4, rated[1], 1e-8)
+	require.InDelta(t, base[2]+1.8, rated[2], 1e-8)
+	// An old snapshot may still contain an exclusion flag. Even a zero score keeps the account.
+	for point, rank := range scores {
+		rank.Score = 0
+		rank.Excluded = true
+		scores[point] = rank
+	}
+	rated = openAIPlanScores(s.buildOpenAIAccountLoadPlan(ctx, req, accounts, nil))
+	require.Len(t, rated, 2)
+	require.InDelta(t, base[1]-2, rated[1], 1e-8)
 }
 func TestQualityAttempts(t *testing.T) {
 	stats := map[int64]*q.Live{1: {}, 2: {}, 3: {}}
@@ -73,6 +84,21 @@ func TestQualityPassiveCancelsRunningProbes(t *testing.T) {
 	b.stopDisabled(c)
 	require.ErrorIs(t, ctx.Err(), context.Canceled)
 	require.Empty(t, b.probes)
+}
+
+func TestQualityPoolCancellation(t *testing.T) {
+	p := q.Point{Group: 1, Account: 9, Model: "m", Protocol: "responses"}
+	other := p
+	other.Group = 2
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ctx2, cancel2 := context.WithCancel(context.Background())
+	defer cancel2()
+	b := QualityBridge{probes: map[q.Point]qualityWorker{p: {ctx, cancel}, other: {ctx2, cancel2}}}
+	b.stopMissing(map[q.Point]*Account{other: {ID: 9}})
+	require.ErrorIs(t, ctx.Err(), context.Canceled)
+	require.NoError(t, ctx2.Err())
+	require.Len(t, b.probes, 1)
 }
 
 func TestQualityReusePostgres(t *testing.T) {
@@ -107,6 +133,7 @@ INSERT INTO usage_logs (session_id,request_id,input_tokens,cache_read_tokens) VA
  ('old','late',200,0), ('','a',300,0), ('','b',310,0),
  ('blocked','client:bad:account:1',100,0), ('blocked','after',200,0);
 INSERT INTO usage_logs (session_id,api_key_id,input_tokens,cache_read_tokens) VALUES ('ok',3,300,0);
+INSERT INTO usage_logs (group_id,request_id,input_tokens,cache_read_tokens,duration_ms) VALUES (2,'unrelated',100,1,50000);
 UPDATE usage_logs SET first_token_ms=80 WHERE request_id='cap';
 UPDATE usage_logs SET first_token_ms=96 WHERE request_id='client:bad:account:1';
 `)
@@ -116,6 +143,8 @@ UPDATE usage_logs SET first_token_ms=96 WHERE request_id='client:bad:account:1';
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 	require.Equal(t, 9, rows[0].N)
+	require.Equal(t, 9, rows[0].DurationN)
+	require.Equal(t, 100., rows[0].Duration)
 	require.Equal(t, 5, rows[0].Followups)
 	require.Equal(t, 3, rows[0].ReuseSamples)
 	require.InDelta(t, 199.9916, rows[0].ReuseSum, .0001)

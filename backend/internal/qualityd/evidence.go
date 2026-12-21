@@ -7,6 +7,12 @@ type Mix struct{ Real, Active, Load int }
 func defaultMix() *Mix { return &Mix{60, 30, 10} }
 func (c *Config) fillMix() {
 	for i := range c.Plans {
+		if c.Plans[i].TrialPasses == 0 {
+			c.Plans[i].TrialPasses = 3
+		}
+		if c.Plans[i].TrialMinutes == 0 {
+			c.Plans[i].TrialMinutes = 5
+		}
 		if c.Plans[i].Mix == nil {
 			c.Plans[i].Mix = defaultMix()
 		}
@@ -201,6 +207,9 @@ func (h *history) summarize(end int64, windows ...int) Evidence {
 	}
 	// Ranges and history reuse describe this group only. Cross-group extremes
 	// are not comparable to the displayed measurements.
+	if h.exact.Real.DurationN > 0 {
+		e.Metrics["duration"] = h.exact.Real.Duration
+	}
 	h.exact.Real.addStability(e.Metrics)
 	e.Confidence = min(1., e.Effective/20)
 	if e.Comparable == 0 && e.Followups == 0 && e.Metrics["success"] > 0 {

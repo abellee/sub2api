@@ -11,8 +11,8 @@ import (
 )
 
 var legacyMetrics = []string{"first", "tail", "cache", "keep", "success", "speed", "candy", "fingerprint", "inflation"}
-var probeMetrics = slices.Concat(legacyMetrics, []string{"minReuse", "firstSpread", "visibleSpread", "cacheSpread", "reuseSpread", "speedSpread"})
-var Metrics = slices.Concat(probeMetrics, []string{"reuse"})
+var probeMetrics = slices.Concat(legacyMetrics, []string{"duration", "reuse", "minReuse", "firstSpread", "visibleSpread", "cacheSpread", "reuseSpread", "speedSpread"})
+var Metrics = probeMetrics
 
 // Lower spread is better. Percentage differences are measured in percentage points.
 var stabilityBounds = map[string][2]float64{
@@ -28,6 +28,7 @@ type Scheme struct {
 	Disabled       []string
 }
 type Plan struct {
+	TrialPasses, TrialMinutes                                       int
 	PassiveOnly                                                     bool
 	Mix                                                             *Mix // nil on plans saved before three-source scoring
 	Group                                                           int64
@@ -50,10 +51,11 @@ type Digest struct {
 	SlowMS, LowCache, LowSuccess float64
 }
 type Config struct {
-	Revision int64
-	Plans    []Plan
-	Schemes  []Scheme
-	Digest   Digest
+	PauseRouting bool
+	Revision     int64
+	Plans        []Plan
+	Schemes      []Scheme
+	Digest       Digest
 }
 type Point struct {
 	Group, Account  int64
@@ -78,9 +80,10 @@ type Turn struct {
 	HasUsage                                                             bool
 }
 type Result struct {
-	Variation    *Variation `json:",omitempty"`
-	ReuseSamples int        `json:",omitempty"`
-	MinReuse     *float64   `json:",omitempty"`
+	Admission, AdmissionNote string     `json:",omitempty"`
+	Variation                *Variation `json:",omitempty"`
+	ReuseSamples             int        `json:",omitempty"`
+	MinReuse                 *float64   `json:",omitempty"`
 	Target
 	ID                         string
 	At                         int64
@@ -102,6 +105,8 @@ type Grade struct {
 	Parts           map[string]float64
 }
 type Live struct {
+	Duration             float64
+	DurationN            int
 	Variation            *Variation `json:",omitempty"`
 	ReuseSamples         int
 	ReuseSum             float64 // Sum of per-followup percentages, independent of input growth.
@@ -118,6 +123,8 @@ type Live struct {
 	First, Tail                                                        float64
 }
 type Row struct {
+	ObserveOnly    bool            `json:",omitempty"`
+	Trial          *Trial          `json:",omitempty"`
 	Recommendation *Recommendation `json:",omitempty"`
 	PassiveOnly    bool
 	Evidence       Evidence
@@ -155,14 +162,15 @@ type Sample struct {
 	ActiveSamples                           int
 }
 type Batch struct {
-	Running    []Point // Probes still running on the gateway.
-	References []Live
-	Loads      map[int64]Load
-	Collected  int64 // 30-second observation cutoff and the end of the refresh window.
-	Targets    []Target
-	Live       []Live
-	Revision   int64
-	Slots      int
+	ObserveOnly []Point
+	Running     []Point // Probes still running on the gateway.
+	References  []Live
+	Loads       map[int64]Load
+	Collected   int64 // 30-second observation cutoff and the end of the refresh window.
+	Targets     []Target
+	Live        []Live
+	Revision    int64
+	Slots       int
 }
 type Update struct {
 	Jobs  []Job
@@ -189,7 +197,7 @@ func (c Config) Scheme(name string) Scheme {
 	return Scheme{}
 }
 func DefaultPlan() Plan {
-	return Plan{Mix: defaultMix(), Protocol: "responses", Scheme: "综合均衡", Candy: "off", Min: 30, Max: 240, Streak: 3, Factor: 2, Recovery: 30, Rounds: 3, Tokens: 8192, Delay: 10, Hold: 120, WindowMinutes: 5, Pass: 70, High: 90, Boost: 4, DailyLimit: 300, Adaptive: true}
+	return Plan{TrialPasses: 3, TrialMinutes: 5, Mix: defaultMix(), Protocol: "responses", Scheme: "综合均衡", Candy: "off", Min: 30, Max: 240, Streak: 3, Factor: 2, Recovery: 30, Rounds: 3, Tokens: 8192, Delay: 10, Hold: 120, WindowMinutes: 5, Pass: 70, High: 90, Boost: 4, DailyLimit: 300, Adaptive: true}
 }
 func legacyDefaults() Config {
 	c := Config{Digest: Digest{Enabled: true, Hour: 8, Days: 180, Minimum: 10, SlowMS: 15000, LowCache: 70, LowSuccess: 95}}
@@ -204,7 +212,7 @@ func legacyDefaults() Config {
 	}
 	return c
 }
-func Defaults() Config {
+func stabilityDefaults() Config {
 	c := legacyDefaults()
 	for _, s := range c.Schemes {
 		for k, w := range s.Weights {
@@ -214,17 +222,32 @@ func Defaults() Config {
 			s.Bounds[k] = bounds
 			s.Weights[k] = 3
 		}
-		s.Weights["reuse"] = 2 // Real traffic only. Probes already measure reuse via cache.
+		s.Weights["reuse"] = 2
+	}
+	return c
+}
+
+var durationBounds = [2]float64{10000, 120000}
+
+func Defaults() Config {
+	c := stabilityDefaults()
+	for _, s := range c.Schemes {
+		s.Bounds["duration"] = durationBounds
+		s.Weights["duration"] = s.Weights["tail"] / 2
+		s.Weights["tail"] /= 2
 	}
 	return c
 }
 
 // Upgrade unchanged presets only. Existing custom schemes retain their weights and gates.
 func (c *Config) upgradeSchemes() {
-	old, current := legacyDefaults(), Defaults()
+	old, previous, current := legacyDefaults(), stabilityDefaults(), Defaults()
 	for i := range c.Schemes {
 		s := &c.Schemes[i]
 		preset := old.Scheme(s.Name)
+		if v := previous.Scheme(s.Name); v.Name != "" && maps.Equal(s.Weights, v.Weights) && maps.Equal(s.Bounds, v.Bounds) {
+			preset = v
+		}
 		if preset.Name != "" && len(s.Disabled) == 0 && maps.Equal(s.Weights, preset.Weights) && maps.Equal(s.Bounds, preset.Bounds) {
 			hasGate := false
 			for _, value := range s.Gates {
@@ -237,6 +260,10 @@ func (c *Config) upgradeSchemes() {
 		}
 		if s.Weights == nil {
 			s.Weights = map[string]float64{}
+		}
+		if _, ok := s.Bounds["duration"]; !ok {
+			s.Bounds["duration"] = durationBounds
+			s.Weights["duration"] = 0
 		}
 		for k, bounds := range stabilityBounds {
 			if _, ok := s.Bounds[k]; !ok {
@@ -262,6 +289,9 @@ func (p Plan) Validate() error {
 			return errors.New("请检查合格线、输入长度和调度权重")
 		}
 		return nil
+	}
+	if p.TrialPasses < 0 || p.TrialPasses > 100 || p.TrialMinutes < 0 || p.TrialMinutes > 1440 {
+		return errors.New("转正次数应为 1～100，重点监测间隔应为 1～1440 分钟")
 	}
 	if p.Max < max(1, p.Min) || p.Max > 10080 || p.Factor < 2 || p.Factor > 10 || p.Streak < 1 || p.Recovery < 1 || p.Recovery > 10080 || p.Pass < 0 || p.High < p.Pass || p.High > 100 || p.Boost < 0 || p.Boost > 20 {
 		return errors.New("请检查间隔、高分条件和调度权重")
@@ -298,9 +328,9 @@ func (c Config) Validate() error {
 		for _, k := range Metrics {
 			b := s.Bounds[k]
 			w := s.Weights[k]
-			lower := k == "first" || k == "tail" || k == "inflation" || strings.HasSuffix(k, "Spread")
+			lower := k == "duration" || k == "first" || k == "tail" || k == "inflation" || strings.HasSuffix(k, "Spread")
 			if b[0] == b[1] || lower != (b[0] < b[1]) || w < 0 || s.Gates[k] < 0 || s.Gates[k] > 100 {
-				return errors.New("请检查评分区间、权重或淘汰线")
+				return errors.New("请检查评分区间、权重或单项最低分")
 			}
 			if !slices.Contains(s.Disabled, k) {
 				sum += w
@@ -331,7 +361,7 @@ func (s Scheme) Grade(p Plan, data map[string]float64) Grade {
 }
 
 // Real traffic cannot measure probe-only checks such as fingerprint consistency.
-var realMetrics = []string{"first", "tail", "cache", "success", "speed", "reuse", "minReuse",
+var realMetrics = []string{"duration", "first", "tail", "cache", "success", "speed", "reuse", "minReuse",
 	"firstSpread", "cacheSpread", "reuseSpread", "speedSpread"}
 
 func (s Scheme) realGrade(data map[string]float64) Grade {
@@ -383,6 +413,9 @@ func (v Live) Data() map[string]float64 {
 	m := map[string]float64{}
 	if v.N+v.Failures > 0 {
 		m["success"] = 100 * float64(v.N) / float64(v.N+v.Failures)
+	}
+	if v.DurationN > 0 {
+		m["duration"] = v.Duration
 	}
 	if v.SpeedN > 0 {
 		m["speed"] = v.Speed

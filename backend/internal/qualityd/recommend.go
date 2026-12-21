@@ -12,7 +12,7 @@ type Recommendation struct {
 }
 
 var gateNames = map[string]string{
-	"first": "首字耗时", "tail": "首字长尾", "cache": "缓存复用率", "keep": "末轮保持率",
+	"duration": "总耗时", "first": "首字耗时", "tail": "首字长尾", "cache": "续轮缓存率", "keep": "末轮保持率",
 	"reuse": "本组历史复用率", "minReuse": "最低历史复用率",
 	"firstSpread": "有效首字波动", "visibleSpread": "可见首字波动", "cacheSpread": "续轮缓存率波动",
 	"reuseSpread": "历史复用率波动", "speedSpread": "输出速度波动",
@@ -22,7 +22,7 @@ var gateNames = map[string]string{
 func assess(g Grade, pass float64, provisional bool, warning string) Recommendation {
 	switch {
 	case g.Excluded:
-		reason := "触发排除条件"
+		reason := "未达到单项要求"
 		if g.Reason == "low" {
 			reason = fmt.Sprintf("低于合格线 %.1f 分", pass)
 		} else if name := gateNames[g.Reason]; name != "" {

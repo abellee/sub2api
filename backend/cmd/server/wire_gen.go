@@ -360,7 +360,7 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 	inflationMonitorService := service.NewInflationMonitorService(db, accountTestService)
 	inflationMonitorHandler := handler.NewInflationMonitorHandler(inflationMonitorService)
 	qualityBridge := service.StartQualityBridge(db, accountRepository, iqDetectService, openAIGatewayService, redisClient)
-	qualityHandler := handler.NewQualityHandler(qualityBridge)
+	qualityHandler := handler.NewQualityHandler(qualityBridge, adminService)
 	handlers := handler.ProvideHandlers(db, authHandler, userHandler, mcpoAuthHandler, apiKeyHandler, usageHandler, redeemHandler, subscriptionHandler, announcementHandler, channelMonitorUserHandler, iqDetectPublicHandler, channelMonitorV2Handler, adminHandlers, gatewayHandler, openAIGatewayHandler, handlerSettingHandler, totpHandler, passkeyHandler, handlerPaymentHandler, paymentWebhookHandler, availableChannelHandler, modelPlazaHandler, asyncImageHandler, batchImageHandler, publicTransitHandler, idempotencyCoordinator, idempotencyCleanupService, openAIQuotaAutoResetService, inflationMonitorHandler, qualityHandler)
 	jwtAuthMiddleware := middleware.NewJWTAuthMiddleware(authService, userService, settingService, auditLogService)
 	optionalJWTAuthMiddleware := middleware.NewOptionalJWTAuthMiddleware(authService, userService, settingService, auditLogService)

@@ -49,6 +49,8 @@ func (a *Summary) add(v Live) {
 		}
 		t.Variation.merge(v.Variation)
 	}
+	t.Duration += v.Duration * float64(v.DurationN)
+	t.DurationN += v.DurationN
 	t.Speed += v.Speed * float64(v.SpeedN)
 	t.SpeedN += v.SpeedN
 	t.Followups += v.Followups
@@ -69,6 +71,9 @@ func (a *Summary) add(v Live) {
 	t.Tail += v.Tail * float64(v.N)
 }
 func (a *Summary) finish() {
+	if a.Real.DurationN > 0 {
+		a.Real.Duration /= float64(a.Real.DurationN)
+	}
 	if a.Real.SpeedN > 0 {
 		a.Real.Speed /= float64(a.Real.SpeedN)
 	}
@@ -265,7 +270,7 @@ func (a Summary) warning(d Digest, p Plan) string {
 	return strings.Join(warnings, "、")
 }
 func postExternal(url, key string, body any) ([]byte, error) {
-	if checkURL(url) != nil {
+	if CheckURL(url) != nil {
 		return nil, errors.New("地址无效")
 	}
 	b, _ := json.Marshal(body)

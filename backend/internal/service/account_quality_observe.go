@@ -33,13 +33,13 @@ const qualityUsage = `WITH events AS (
  WHERE a->>'result'<>'success' OR a IS NULL OR status_code=499
 ), recent AS (
  SELECT u.account_id, u.created_at, u.id, u.request_id, u.api_key_id, u.group_id, u.model, u.inbound_endpoint, u.session_id,
- u.first_token_ms AS ttft,
+ u.first_token_ms AS ttft, u.duration_ms AS elapsed_ms,
  floor(extract(epoch from u.created_at)/30)::bigint*30 AS bucket, ` + qualityScope + ` AS src,
  input_tokens+cache_read_tokens+cache_creation_tokens AS tokens,cache_read_tokens AS hit,
  CASE WHEN duration_ms>first_token_ms AND output_tokens>=16 THEN 1000.0*(output_tokens-1)/(duration_ms-first_token_ms) END AS speed,
  lower(coalesce(reasoning_effort,'')) effort
  FROM usage_logs u
- WHERE account_id=ANY($5::bigint[]) AND stream
+ WHERE account_id=ANY($5::bigint[]) AND stream AND model=$1 AND group_id=$3 AND inbound_endpoint=$2
  AND inbound_endpoint IN ('/v1/responses','/v1/chat/completions') AND created_at>=to_timestamp($4)-interval '40 minutes'
  AND created_at<to_timestamp($4) AND coalesce(image_count,0)=0 AND coalesce(video_count,0)=0 AND output_tokens>0 AND first_token_ms>0
 ), rejected AS (
@@ -72,7 +72,8 @@ SELECT account_id,bucket,src,count(*),count(*) FILTER(WHERE ttft>30000),
  count(reuse),coalesce(sum(reuse),0),
  min(ttft),max(ttft),coalesce(min(speed),0),coalesce(max(speed),0),
  count(cache_rate),coalesce(min(cache_rate),0),coalesce(max(cache_rate),0),
- coalesce(min(reuse),0),coalesce(max(reuse),0)
+ coalesce(min(reuse),0),coalesce(max(reuse),0),
+ count(*) FILTER(WHERE elapsed_ms>0),coalesce(avg(elapsed_ms) FILTER(WHERE elapsed_ms>0),0)
 FROM measured GROUP BY account_id,bucket,src`
 
 func (b *QualityBridge) observe(ctx context.Context, p q.Plan, end int64, ids []int64) ([]q.Live, error) {
@@ -145,7 +146,7 @@ func (b *QualityBridge) observe(ctx context.Context, p q.Plan, end int64, ids []
 			&v.First, &v.Tail, &v.SpeedN, &v.Speed, &v.Cold.N, &v.Cold.First, &v.Cold.Tail,
 			&v.Warm.N, &v.Warm.First, &v.Warm.Tail, &v.ReuseSamples, &v.ReuseSum,
 			&span.First.Min, &span.First.Max, &span.Speed.Min, &span.Speed.Max,
-			&span.Cache.N, &span.Cache.Min, &span.Cache.Max, &span.Reuse.Min, &span.Reuse.Max); err != nil {
+			&span.Cache.N, &span.Cache.Min, &span.Cache.Max, &span.Reuse.Min, &span.Reuse.Max, &v.DurationN, &v.Duration); err != nil {
 			return nil, err
 		}
 		t := get(v.Account, v.Bucket, v.Source)
@@ -154,6 +155,7 @@ func (b *QualityBridge) observe(ctx context.Context, p q.Plan, end int64, ids []
 			t.Variation = &span
 		}
 		t.N, t.Slow, t.Input, t.Read, t.Followups = v.N, v.Slow, v.Input, v.Read, v.Followups
+		t.DurationN, t.Duration = v.DurationN, v.Duration
 		t.ReuseSamples, t.ReuseSum = v.ReuseSamples, v.ReuseSum
 		t.First, t.Tail, t.SpeedN, t.Speed, t.Cold, t.Warm = v.First, v.Tail, v.SpeedN, v.Speed, v.Cold, v.Warm
 	}

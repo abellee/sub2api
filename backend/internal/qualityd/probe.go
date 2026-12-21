@@ -32,7 +32,7 @@ type Input struct {
 
 var codec = sync.OnceValues(func() (tokenizer.Codec, error) { return tokenizer.Get(tokenizer.O200kBase) })
 
-func checkURL(raw string) error {
+func CheckURL(raw string) error {
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		return errors.New("请使用不含密钥、查询参数的 HTTPS 地址")
@@ -263,7 +263,7 @@ func Probe(ctx context.Context, in Input) (r Result) {
 	p := j.Plan
 	r = Result{Target: j.Target, ID: j.ID, Revision: j.Revision, Scheme: p.Scheme, Data: map[string]float64{}, Candy: "off"}
 	defer func() { r.At = time.Now().Unix() }()
-	if checkURL(in.URL) != nil || strings.TrimSpace(in.Key) == "" {
+	if CheckURL(in.URL) != nil || strings.TrimSpace(in.Key) == "" {
 		r.Error = "地址或密钥无效"
 		return
 	}
@@ -302,7 +302,7 @@ func Probe(ctx context.Context, in Input) (r Result) {
 	messages := []message{{"user", prefix + "\n请用约一百个汉字概述降雨的过程。"}}
 	var first []int
 	var speed, inflate float64
-	var ns, ni, success int
+	var ns, ni, success, duration int
 	var fp, pattern string
 	fpSamples := 0
 	for i := 0; i < p.Rounds; i++ {
@@ -327,6 +327,7 @@ func Probe(ctx context.Context, in Input) (r Result) {
 			break
 		}
 		success++
+		duration += t.Duration
 		if t.First > 0 {
 			first = append(first, t.First)
 		}
@@ -364,6 +365,9 @@ func Probe(ctx context.Context, in Input) (r Result) {
 			r.Data["fingerprint"] = 100
 		}
 	}
+	if success > 0 && duration > 0 {
+		r.Data["duration"] = float64(duration) / float64(success)
+	}
 	attempts := success
 	for _, t := range r.Turns {
 		if t.Owner == "provider" {
@@ -390,7 +394,7 @@ func Probe(ctx context.Context, in Input) (r Result) {
 func Matches(r Result, rows []Row) []int64 {
 	var ids []int64
 	for _, v := range rows {
-		if v.Account == r.Account || v.Last == nil || v.Model != r.Model {
+		if v.Account == r.Account || v.Last == nil || v.Key() != r.Key() {
 			continue
 		}
 		for _, t := range r.Turns {

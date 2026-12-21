@@ -35,7 +35,7 @@ defineProps<{ schemes: Scheme[] }>()
         <option value="off">不检测</option>
         <option value="ignore">答错忽略，继续检测</option>
         <option value="score">答错计分，继续检测</option>
-        <option value="exclude">答错排除，跳过后续</option>
+        <option value="exclude">答错标记未通过，结束本次检测</option>
       </select>
     </label>
     <label>

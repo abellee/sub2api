@@ -1,12 +1,4 @@
-import {
-  same,
-  type Live,
-  type Summary,
-  type Row,
-  type Report,
-  type Advice,
-  type Point,
-} from '@/api/admin/quality'
+import { same, type Live, type Summary, type Row, type Report, type Advice, type Point } from '@/api/admin/quality'
 import { spread } from './variation'
 
 export const percent = (a: number, b: number) => (b ? (100 * a) / b : undefined)
@@ -155,6 +147,7 @@ export const dimensions = {
   active: '主动分',
   first: '首字耗时',
   tail: '首字长尾',
+  duration: '平均总耗时',
   cache: '续轮缓存',
   reuse: '本组历史上下文复用率',
   success: '成功率',
@@ -205,16 +198,13 @@ export function compareRanks(rows: ComparisonRow[], dimension: Dimension = 'scor
         case 'Speed':
           return ranked((r) => spread(r.Real?.Variation?.[key]), true)
         default:
-          return ranked((r) => r.Evidence?.Metrics?.[key], key === 'first' || key === 'tail')
+          return ranked((r) => r.Evidence?.Metrics?.[key], key === 'first' || key === 'tail' || key === 'duration')
       }
     }
     const rank = rankBy(dimension)
     return group
       .map((r) => ({ r, score: score(r), active: active(r), real: real(r), rank: rank(r) }))
-      .sort(
-        (a, b) =>
-          (a.rank ?? Infinity) - (b.rank ?? Infinity) || (a.score ?? Infinity) - (b.score ?? Infinity),
-      )
+      .sort((a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity) || (a.score ?? Infinity) - (b.score ?? Infinity))
   })
 }
 export function confidence(row: Row) {

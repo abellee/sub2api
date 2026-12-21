@@ -40,32 +40,6 @@ func (g *OpenAIGatewayService) qualityRank(ctx context.Context, req OpenAIAccoun
 	return rank, ok && rank.Until > time.Now().Unix()
 }
 
-// Merge without mutating retry state owned by the caller. This covers legacy and previous-response selection.
-func (g *OpenAIGatewayService) qualityExclusions(ctx context.Context, group *int64, model string, excluded map[int64]struct{}) map[int64]struct{} {
-	scores := g.quality.Load()
-	if group == nil || scores == nil {
-		return excluded
-	}
-	protocol, _ := ctx.Value(qualityProtocolKey{}).(string)
-	if protocol == "" {
-		return excluded
-	}
-	now := time.Now().Unix()
-	copied := false
-	for k, v := range *scores {
-		if k.Group == *group && k.Model == model && k.Protocol == protocol && v.Excluded && v.Until > now {
-			if !copied {
-				excluded = cloneExcludedAccountIDs(excluded)
-				if excluded == nil {
-					excluded = map[int64]struct{}{}
-				}
-				copied = true
-			}
-			excluded[k.Account] = struct{}{}
-		}
-	}
-	return excluded
-}
 func countQualityAttempts(attempts []AccountFailoverAttempt, status int, owner, phase, kind string, limited bool, get func(int64) *q.Live) {
 	for i, a := range attempts {
 		v := get(a.AccountID)
@@ -95,6 +69,9 @@ type qualityWorker struct {
 	cancel context.CancelFunc
 }
 type QualityBridge struct {
+	ctx        context.Context
+	admissions chan struct{}
+	checking   sync.Map                  // One in-flight admission per group and upstream credential.
 	probes     map[q.Point]qualityWorker // owned by the bridge ticker
 	url, token string
 	db         *sql.DB
@@ -112,7 +89,7 @@ var qualityHTTP = &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*h
 
 func StartQualityBridge(db *sql.DB, repo AccountRepository, iq *IQDetectService, gateway *OpenAIGatewayService, cache *redis.Client) *QualityBridge {
 	ctx, cancel := context.WithCancel(context.Background())
-	b := &QualityBridge{url: strings.TrimRight(os.Getenv("QUALITYD_URL"), "/"), token: os.Getenv("QUALITYD_TOKEN"), db: db, repo: repo, iq: iq, gateway: gateway, cache: cache, cancel: cancel, done: make(chan struct{}), workers: make(chan struct{}, 4)}
+	b := &QualityBridge{ctx: ctx, admissions: make(chan struct{}, 3), url: strings.TrimRight(os.Getenv("QUALITYD_URL"), "/"), token: os.Getenv("QUALITYD_TOKEN"), db: db, repo: repo, iq: iq, gateway: gateway, cache: cache, cancel: cancel, done: make(chan struct{}), workers: make(chan struct{}, 4)}
 	if b.url == "" || len(b.token) < 32 {
 		close(b.done)
 		return b
@@ -162,7 +139,11 @@ func (b *QualityBridge) call(ctx context.Context, path string, in, out any) erro
 	}
 	defer res.Body.Close()
 	if res.StatusCode != 200 {
-		return errors.New("qualityd request rejected")
+		var detail struct{ Message string }
+		if json.NewDecoder(res.Body).Decode(&detail) == nil && detail.Message != "" {
+			return errors.New(detail.Message)
+		}
+		return errors.New("质量服务未接受请求")
 	}
 	var v struct{ Data json.RawMessage }
 	if e = json.NewDecoder(res.Body).Decode(&v); e != nil {
@@ -204,10 +185,31 @@ func (g *OpenAIGatewayService) installQualityRanks(list []q.Rank) {
 const qualityCacheKey = "account-quality:v1:ranks"
 
 func (b *QualityBridge) tick(ctx context.Context) error {
-	var c q.Config
-	if e := b.call(ctx, "config", nil, &c); e != nil {
+	var snapshot struct {
+		q.Config
+		Pending []q.PendingEnrollment
+	}
+	if e := b.call(ctx, "config", nil, &snapshot); e != nil {
 		return e
 	}
+	for _, pending := range snapshot.Pending {
+		// Only confirm an existing commit. Never repeat a probe or create call on recovery.
+		if time.Since(time.Unix(pending.At, 0)) < time.Minute {
+			continue
+		}
+		matches, err := b.repo.FindByExtraField(ctx, admissionField, pending.ID)
+		if err != nil {
+			continue
+		}
+		a := q.Enrollment{ID: pending.ID}
+		if len(matches) == 1 {
+			a.Account = matches[0].ID
+		}
+		if err = b.call(ctx, "join", a, nil); err != nil {
+			return err
+		}
+	}
+	c := snapshot.Config
 	b.stopDisabled(c)
 	observed := time.Now().Unix() / 30 * 30
 	batch := q.Batch{Revision: c.Revision, Slots: cap(b.workers) - len(b.workers)}
@@ -218,6 +220,7 @@ func (b *QualityBridge) tick(ctx context.Context) error {
 	accounts := map[q.Point]*Account{}
 	capacities := map[int64]int{}
 	batch.Collected = observed
+	selectedByPlan := make(map[string][]int64)
 	for _, p := range c.Plans {
 		if !p.Enabled {
 			continue
@@ -234,18 +237,26 @@ func (b *QualityBridge) tick(ctx context.Context) error {
 		var selected []int64
 		for i := range pool {
 			a := &pool[i]
-			if (len(p.Accounts) > 0 && !slices.Contains(p.Accounts, a.ID)) || !a.IsSchedulable() || !a.IsOpenAICompatible() || !a.IsModelSupported(p.Model) || !p.PassiveOnly && (a.Type != AccountTypeAPIKey || a.GetOpenAIProtocolAPIKey() == "" || a.GetOpenAIBaseURL() == "" || a.ProxyID != nil) {
+			if (len(p.Accounts) > 0 && !slices.Contains(p.Accounts, a.ID)) || !a.IsSchedulable() || !a.IsOpenAICompatible() || !a.IsModelSupported(p.Model) {
 				continue
 			}
 			point := q.Point{Group: p.Group, Account: a.ID, Model: p.Model, Protocol: p.Protocol}
-			accounts[point] = a
+			if !p.PassiveOnly && (a.Type != AccountTypeAPIKey || a.GetOpenAIProtocolAPIKey() == "" || a.GetOpenAIBaseURL() == "" || a.ProxyID != nil) {
+				batch.ObserveOnly = append(batch.ObserveOnly, point)
+			} else if !p.PassiveOnly {
+				accounts[point] = a
+			}
 			selected = append(selected, a.ID)
 			if a.Concurrency > 0 {
 				capacities[a.ID] = a.Concurrency
 			}
 			batch.Targets = append(batch.Targets, q.Target{Point: point, Name: a.Name})
 		}
-		if len(selected) > 0 {
+		selectedByPlan[p.Key()] = selected
+	}
+	b.stopMissing(accounts)
+	for _, p := range c.Plans {
+		if selected := selectedByPlan[p.Key()]; len(selected) > 0 {
 			stats, e := b.observe(ctx, p, observed, selected)
 			if e != nil {
 				return e
@@ -253,8 +264,6 @@ func (b *QualityBridge) tick(ctx context.Context) error {
 			for _, v := range stats {
 				if v.Source == 0 {
 					batch.Live = append(batch.Live, v)
-				} else {
-					batch.References = append(batch.References, v)
 				}
 			}
 		}
@@ -309,6 +318,15 @@ func (b *QualityBridge) tick(ctx context.Context) error {
 		}()
 	}
 	return nil
+}
+
+func (b *QualityBridge) stopMissing(pool map[q.Point]*Account) {
+	for point, worker := range b.probes {
+		if pool[point] == nil {
+			worker.cancel()
+			delete(b.probes, point)
+		}
+	}
 }
 
 func (b *QualityBridge) stopDisabled(c q.Config) {

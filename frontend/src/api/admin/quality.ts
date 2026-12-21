@@ -2,10 +2,12 @@ import { apiClient } from '../client'
 export const probeMetrics: Record<string, string> = {
   first: '首字中位 · ms',
   tail: '首字长尾 · ms',
-  cache: '历史上下文复用率 · %',
-  keep: '末轮保持率 · %',
+  duration: '平均总耗时 · ms',
+  cache: '续轮缓存率 · %',
+  reuse: '历史缓存沿用率 · %',
+  keep: '缓存持久性 · %',
   success: '请求成功率 · %',
-  speed: '输出速度 · t/s',
+  speed: '输出速度 · TPS',
   candy: '糖果测试 · %',
   fingerprint: '指纹一致 · %',
   inflation: 'Token 膨胀 · 倍',
@@ -16,9 +18,13 @@ export const probeMetrics: Record<string, string> = {
   reuseSpread: '历史复用率波动 · 百分点',
   speedSpread: '输出速度波动 · t/s',
 }
-export const metrics: Record<string, string> = {
-  ...probeMetrics,
-  reuse: '本组平均历史复用率 · %',
+export const metrics = probeMetrics
+export const admissionLabels = {
+  checking: '检测中',
+  joining: '正在入组',
+  joined: '已入组',
+  rejected: '未通过',
+  failed: '写入失败',
 }
 export interface Scheme {
   Name: string
@@ -34,6 +40,8 @@ export interface Mix {
 }
 export const defaultMix = (): Mix => ({ Real: 60, Active: 30, Load: 10 })
 export interface Plan {
+  TrialMinutes: number
+  TrialPasses: number
   PassiveOnly?: boolean
   Mix?: Mix
   Group: number
@@ -65,6 +73,7 @@ export interface Plan {
   Budget: number
 }
 export interface Config {
+  PauseRouting?: boolean
   Revision: number
   Plans: Plan[]
   Schemes: Scheme[]
@@ -105,6 +114,8 @@ export interface SampleRange {
 export type VariationKey = 'First' | 'Visible' | 'Cache' | 'Reuse' | 'Speed'
 export type Variation = Record<VariationKey, SampleRange>
 export interface Result extends Point, Grade {
+  Admission?: keyof typeof admissionLabels
+  AdmissionNote?: string
   Variation?: Variation
   ReuseSamples?: number
   MinReuse?: number
@@ -127,6 +138,7 @@ export interface Result extends Point, Grade {
   Turns: {
     Reuse?: number
     First: number
+    Duration: number
     Visible: number
     Input: number
     Read: number
@@ -178,6 +190,8 @@ export interface Recommendation {
   Priority: number
 }
 export interface Row extends Point, Grade {
+  Trial?: { Passes: number; Since: number; Note: string }
+  ActiveMetrics?: Record<string, number>
   Recommendation?: Recommendation
   Evidence?: Evidence
   Load?: { Current: number; Capacity: number; Waiting: number } | null
@@ -273,9 +287,16 @@ export const quality = {
     return (await apiClient.put<Config>('/admin/quality/config', c)).data
   },
   async series(point: Point) {
-    return (await apiClient.get<Sample[]>('/admin/quality/series', { params: {
-      group: point.Group, account: point.Account, model: point.Model, protocol: point.Protocol,
-    } })).data
+    return (
+      await apiClient.get<Sample[]>('/admin/quality/series', {
+        params: {
+          group: point.Group,
+          account: point.Account,
+          model: point.Model,
+          protocol: point.Protocol,
+        },
+      })
+    ).data
   },
   async post<T>(action: string, value: unknown) {
     return (await apiClient.post<T>('/admin/quality/' + action, value)).data
@@ -324,6 +345,8 @@ export function editable(c: Config) {
     p.Accounts ??= []
     p.Mix ??= defaultMix()
     p.PassiveOnly ??= false
+    p.TrialPasses ||= 3
+    p.TrialMinutes ||= 5
     p.Min ??= 30
     p.WindowMinutes ??= 5
   }
