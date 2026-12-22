@@ -88,6 +88,10 @@ func (s *Server) observeWindow(tx storage, r *Row, p Plan, traffic []Live, end, 
 		} else {
 			r.Interval = p.Min
 		}
+		// Only cap the routing reference, never the displayed score.
+		if grade.Excluded || r.Evidence.Alert {
+			grade.Score = min(50., grade.Score)
+		}
 		if r.Trial != nil && !p.PassiveOnly {
 			r.Interval = 0
 		}

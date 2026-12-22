@@ -1,4 +1,12 @@
-import { same, type Live, type Summary, type Row, type Report, type Advice, type Point } from '@/api/admin/quality'
+import {
+  same,
+  type Live,
+  type Summary,
+  type Row,
+  type Report,
+  type Advice,
+  type Point,
+} from '@/api/admin/quality'
 import { spread } from './variation'
 
 export const percent = (a: number, b: number) => (b ? (100 * a) / b : undefined)
@@ -60,7 +68,7 @@ export function grouped(entries: (Summary | Row)[]) {
       }
       g.wrong += e.Wrong
     } else {
-      if (e.Known) g.scores.push(e.Score)
+      if (e.Known && !e.Provisional) g.scores.push(e.Score)
       if (e.Last?.Candy === 'wrong') g.wrong++
     }
     const v = e.Real
@@ -178,7 +186,7 @@ export function compareRanks(rows: ComparisonRow[], dimension: Dimension = 'scor
         return v == null ? undefined : ranks.get(v)
       }
     }
-    const score = ranked((r) => (r.Known ? r.Score : undefined))
+    const score = ranked((r) => (r.Known && !r.Provisional ? r.Score : undefined))
     const active = ranked((r) => (r.ActiveKnown && !r.PassiveOnly ? r.Active : undefined))
     const real = ranked((r) => (r.RealKnown ? r.RealScore : undefined))
     const rankings = { score, active, real }
@@ -198,13 +206,19 @@ export function compareRanks(rows: ComparisonRow[], dimension: Dimension = 'scor
         case 'Speed':
           return ranked((r) => spread(r.Real?.Variation?.[key]), true)
         default:
-          return ranked((r) => r.Evidence?.Metrics?.[key], key === 'first' || key === 'tail' || key === 'duration')
+          return ranked(
+            (r) => r.Evidence?.Metrics?.[key],
+            key === 'first' || key === 'tail' || key === 'duration',
+          )
       }
     }
     const rank = rankBy(dimension)
     return group
       .map((r) => ({ r, score: score(r), active: active(r), real: real(r), rank: rank(r) }))
-      .sort((a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity) || (a.score ?? Infinity) - (b.score ?? Infinity))
+      .sort(
+        (a, b) =>
+          (a.rank ?? Infinity) - (b.rank ?? Infinity) || (a.score ?? Infinity) - (b.score ?? Infinity),
+      )
   })
 }
 export function confidence(row: Row) {

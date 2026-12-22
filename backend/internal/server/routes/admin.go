@@ -116,6 +116,7 @@ func RegisterAdminRoutes(
 		if h.Quality != nil {
 			quality := admin.Group("/quality")
 			quality.GET("/state", h.Quality.Proxy)
+			quality.GET("/diagnosis", h.Quality.Diagnose)
 			quality.POST("/admit", h.Quality.Admit)
 			quality.GET("/series", h.Quality.Proxy)
 			quality.PUT("/config", h.Quality.Proxy)

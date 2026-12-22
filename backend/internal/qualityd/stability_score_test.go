@@ -32,7 +32,8 @@ func TestStabilityScoring(t *testing.T) {
 	s.Gates["reuseSpread"] = 80
 	data := map[string]float64{"speedSpread": 0}
 	g := s.Grade(p, data)
-	require.Equal(t, 40., g.Score)
+	require.Equal(t, 100., g.Score)
+	require.Equal(t, .4, g.Coverage)
 	require.False(t, g.Excluded)
 	data["reuseSpread"] = 15
 	g = s.Grade(p, data)

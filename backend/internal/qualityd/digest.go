@@ -23,7 +23,8 @@ type Advice struct {
 	Changed        int64
 }
 type Summary struct {
-	RealGrade Grade
+	activeCoverage weighted
+	RealGrade      Grade
 	Point
 	Runs, Calls, Input, Read, Output, Unknown, Wrong int
 	CandyCalls, Errors                               int
@@ -106,6 +107,7 @@ func (a *Summary) addResult(v Result, std Scheme) {
 		a.Wrong++
 	}
 	if v.Known {
+		a.activeCoverage.add(v.Coverage, 1)
 		a.Score += v.Score
 		a.Standard += std.Grade(Plan{Candy: "score"}, v.Data).Score
 		a.Scored++
@@ -148,6 +150,7 @@ func (s *Server) report(start time.Time) (Report, error) {
 		current[row.Point] = !row.Inactive
 	}
 	groups := choices{}
+	sources := map[Point]string{}
 	std := Defaults().Schemes[0]
 	entries := map[Point]*Summary{}
 	get := func(p Point) *Summary {
@@ -209,7 +212,7 @@ func (s *Server) report(start time.Time) (Report, error) {
 		source := "计划真实分"
 		provisional := a.Real.N+a.Real.Failures < d.Minimum
 		if !g.Known && !p.PassiveOnly && a.Scored > 0 {
-			g = Grade{Known: true, Score: a.Score}
+			g = Grade{Known: true, Score: a.Score, Coverage: a.activeCoverage.mean()}
 			source = "主动均分"
 			provisional = false
 		}
@@ -217,19 +220,21 @@ func (s *Server) report(start time.Time) (Report, error) {
 			g.Excluded, g.Reason = true, a.Last.Reason
 		}
 		warning := a.warning(d, p)
-		rec := groups.add(a.Point, g, p.Pass, provisional, warning)
-		if g.Known {
-			rec.Basis = fmt.Sprintf("%s %.1f 分，%s", source, g.Score, rec.Basis)
-		}
+		rec := groups.add(a.Point, g, provisional || g.Coverage < .5, warning)
+		sources[a.Point] = source
 		if warning != "" && rec.Action != "backup" {
 			rec.Basis += " · " + warning
 		}
-		r.Advice = append(r.Advice, Advice{ID: day + "/" + a.IDKey() + "/usage", Day: day, Point: a.Point, Action: rec.Action, Status: "pending", Before: &g, Recommendation: rec})
+		r.Advice = append(r.Advice, Advice{ID: day + "/" + a.IDKey() + "/usage", Day: day, Point: a.Point, Status: "pending", Before: &g, Recommendation: rec})
 	}
 	groups.rank()
 	for i := range r.Advice {
 		a := &r.Advice[i]
 		rec := a.Recommendation
+		if a.Before.Known {
+			rec.Basis = fmt.Sprintf("%s %.1f 分，%s", sources[a.Point], a.Before.Score, rec.Basis)
+		}
+		a.Action = rec.Action
 		a.Text = rec.Label
 		if rec.Priority > 0 {
 			a.Text += fmt.Sprintf(" · 同组顺位 %d", rec.Priority)

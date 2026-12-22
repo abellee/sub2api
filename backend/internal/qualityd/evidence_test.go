@@ -32,7 +32,7 @@ func TestTrafficWindowsAndConfidence(t *testing.T) {
 	require.Equal(t, 3000., e.Metrics["first"])
 	require.Equal(t, 50., e.Metrics["cache"])
 	require.Equal(t, 35., e.Metrics["speed"])
-	require.True(t, e.Alert)
+	require.False(t, e.Alert) // One failure in five is not enough to flag the account.
 	require.Less(t, e.Effective, 15.)
 	require.Equal(t, 4, h.exact.Real.N)
 	h.add(Live{Bucket: end - 300, N: 20}, end)
@@ -206,5 +206,46 @@ func TestPassiveReportUsesGroupOnly(t *testing.T) {
 	require.Equal(t, 0, report.Total.Scored)
 	require.Zero(t, report.Unlimited)
 	require.True(t, report.Total.RealGrade.Known)
-	require.Equal(t, 7.3, report.Total.RealGrade.Score)
+	require.Equal(t, 33.3, report.Total.RealGrade.Score)
+}
+
+func TestSparseTrafficAndConfirmedFailures(t *testing.T) {
+	p := DefaultPlan()
+	p.PassiveOnly = true
+	s := Defaults().Schemes[0]
+	for _, tc := range []struct {
+		ok, fail              int
+		provisional, excluded bool
+	}{
+		{20, 0, true, false}, {4, 1, true, false}, {0, 2, true, false}, {3, 2, false, true}, {0, 5, false, true},
+	} {
+		var h history
+		h.add(Live{Bucket: 300, N: tc.ok, Failures: tc.fail}, 330, 5)
+		r := Row{Evidence: h.summarize(330, 5)}
+		mixGrades(&r, p, s, nil)
+		require.True(t, r.Known)
+		require.Equal(t, tc.provisional, r.Provisional)
+		require.Equal(t, tc.excluded, r.Excluded)
+		require.Equal(t, tc.excluded, r.Evidence.Alert)
+		if tc.fail == 0 {
+			require.Equal(t, 100., r.Score)
+			require.Less(t, r.Reliability, .5)
+			require.Equal(t, "observe", assess(r.Grade, r.Provisional, "").Action)
+		}
+	}
+}
+
+func TestPartialActiveDataCannotPromoteSparseTraffic(t *testing.T) {
+	p := DefaultPlan()
+	s := Defaults().Schemes[0]
+	r := Row{Evidence: Evidence{SameModel: 1, Confidence: .05, Metrics: map[string]float64{"success": 100, "first": 100, "duration": 200, "tail": 200}}}
+	mixGrades(&r, p, s, &Result{Data: map[string]float64{"success": 100}})
+	require.True(t, r.Provisional)
+	require.Equal(t, 100., r.Score)
+	p.Mix = &Mix{Real: 100}
+	r.Evidence = Evidence{}
+	mixGrades(&r, p, s, &Result{Data: map[string]float64{"success": 100}})
+	require.False(t, r.Known)
+	require.Zero(t, r.Reliability)
+	require.Zero(t, r.Coverage)
 }

@@ -114,7 +114,6 @@ async function start() {
     }
   }
   p.Accounts = []
-  p.High = Math.max(p.High, p.Pass)
   p.Enabled = false
   p.Route = false
   const endpoint = url.value,

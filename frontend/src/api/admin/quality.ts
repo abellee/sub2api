@@ -98,6 +98,8 @@ export interface Point {
   Protocol: string
 }
 export interface Grade {
+  Coverage?: number
+  Reliability?: number
   Score: number
   Known: boolean
   Excluded: boolean
@@ -279,7 +281,61 @@ export interface Sample extends Point {
   Excluded: boolean
   ActiveSamples: number
 }
+export interface DiagnosisOptions {
+  minutes: number
+  cache: number
+  first: number
+  error: number
+}
+export interface Contributor {
+  ID: number
+  Samples: number
+  Weight: number
+  Value: number
+  Without: number | null
+  Matched: number
+  Worse: number
+  Gap: number
+}
+export interface DiagnosisMetric {
+  Value: number | null
+  Samples: number
+  Weight: number
+  Breach: boolean
+  Conclusion: string
+  Accounts: Contributor[] | null
+  Users: Contributor[] | null
+}
+export interface GroupDiagnosis {
+  End: number
+  Cache: DiagnosisMetric
+  First: DiagnosisMetric
+  Error: DiagnosisMetric
+  Success: number
+  Provider: number
+  Client: number
+  Platform: number
+  Unknown: number
+  Canceled: number
+  Recovered: number
+  Followups: number
+  Switched: number
+  NoSession: number
+  FollowCache: number | null
+  ColdFirst: number | null
+  WarmFirst: number | null
+  ColdSamples: number
+  WarmSamples: number
+}
 export const quality = {
+  async diagnose(group: number, options: DiagnosisOptions, signal: AbortSignal) {
+    return (
+      await apiClient.get<GroupDiagnosis>('/admin/quality/diagnosis', {
+        params: { group, ...options },
+        signal,
+      })
+    ).data
+  },
   async read() {
     return (await apiClient.get<State>('/admin/quality/state')).data
   },

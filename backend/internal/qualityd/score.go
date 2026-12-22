@@ -99,6 +99,8 @@ type Result struct {
 	Grade
 }
 type Grade struct {
+	Coverage        float64 // Fraction of enabled metric weight that was measured.
+	Reliability     float64 // Confidence used by completed-window routing.
 	Score           float64
 	Known, Excluded bool
 	Reason          string
@@ -293,7 +295,7 @@ func (p Plan) Validate() error {
 	if p.TrialPasses < 0 || p.TrialPasses > 100 || p.TrialMinutes < 0 || p.TrialMinutes > 1440 {
 		return errors.New("转正次数应为 1～100，重点监测间隔应为 1～1440 分钟")
 	}
-	if p.Max < max(1, p.Min) || p.Max > 10080 || p.Factor < 2 || p.Factor > 10 || p.Streak < 1 || p.Recovery < 1 || p.Recovery > 10080 || p.Pass < 0 || p.High < p.Pass || p.High > 100 || p.Boost < 0 || p.Boost > 20 {
+	if p.Max < max(1, p.Min) || p.Max > 10080 || p.Factor < 2 || p.Factor > 10 || p.Streak < 1 || p.Recovery < 1 || p.Recovery > 10080 || p.Pass < 0 || p.Pass > 100 || p.High < 0 || p.High > 100 || p.Boost < 0 || p.Boost > 20 {
 		return errors.New("请检查间隔、高分条件和调度权重")
 	}
 	switch {
@@ -373,8 +375,7 @@ func (s Scheme) grade(p Plan, data map[string]float64, metrics []string) Grade {
 	if len(data) == 0 {
 		return g
 	}
-	sum := 0.
-	observed := false
+	sum, measured := 0., 0.
 	if v, ok := data["candy"]; ok && p.Candy == "exclude" && v == 0 {
 		g.Excluded = true
 		g.Reason = "candy"
@@ -387,13 +388,9 @@ func (s Scheme) grade(p Plan, data map[string]float64, metrics []string) Grade {
 		sum += weight
 		v, ok := data[k]
 		if !ok {
-			// Retain the weight, but only apply a gate to an actual measurement.
-			if weight > 0 {
-				g.Parts[k] = 0
-			}
 			continue
 		}
-		observed = true
+		measured += weight
 		b := s.Bounds[k]
 		score := min(100., max(0., 100*(v-b[1])/(b[0]-b[1])))
 		g.Parts[k] = score
@@ -403,8 +400,10 @@ func (s Scheme) grade(p Plan, data map[string]float64, metrics []string) Grade {
 		}
 		g.Score += score * weight
 	}
-	if observed && sum > 0 {
-		g.Score = roundScore(g.Score / sum)
+	if measured > 0 {
+		g.Coverage = measured / sum
+		g.Reliability = g.Coverage
+		g.Score = roundScore(g.Score / measured)
 		g.Known = true
 	}
 	return g
@@ -434,7 +433,7 @@ func Advance(p Plan, row Row, r Result) (interval, hits int) {
 	if r.Excluded || r.Candy == "wrong" && p.Candy == "exclude" {
 		return p.Recovery, 0
 	}
-	if !p.Adaptive || !r.Known || r.Error != "" || r.Excluded || r.Score < p.Pass {
+	if !p.Adaptive || !r.Known || r.Error != "" || row.Provisional {
 		return p.Min, 0
 	}
 	interval = min(p.Max, max(row.Interval, p.Min))
@@ -443,10 +442,10 @@ func Advance(p Plan, row Row, r Result) (interval, hits int) {
 	}
 	// With observations available, require corroboration before reducing probe frequency.
 	if row.Evidence.AsOf > 0 {
-		if row.Evidence.Recent < 5 || !row.RealKnown || row.RealScore < p.Pass {
+		if row.Evidence.Recent < 5 || !row.RealKnown {
 			return p.Min, 0
 		}
-		if row.Evidence.Recent >= 20 && row.RealScore >= p.High && r.Score >= p.Pass {
+		if row.Evidence.Recent >= 20 && row.RealScore >= p.High && r.Score >= p.High {
 			return min(interval*p.Factor, p.Max), 0
 		}
 	}
@@ -455,7 +454,7 @@ func Advance(p Plan, row Row, r Result) (interval, hits int) {
 		if hits >= p.Streak {
 			return min(interval*p.Factor, p.Max), 0
 		}
-	} else if r.Score < (p.Pass+p.High)/2 {
+	} else if r.Score < p.High {
 		return max(p.Min, interval/2), 0
 	}
 	return

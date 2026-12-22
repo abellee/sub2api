@@ -157,3 +157,28 @@ func TestQualitySwitchAndObserveOnly(t *testing.T) {
 	require.NoError(t, fetch(s.db, "row", pt.IDKey(), &row))
 	require.True(t, row.Inactive)
 }
+
+func TestTrialUsesFullChecksAndConfirmedTrafficFaults(t *testing.T) {
+	p := DefaultPlan().fullCheck()
+	p.TrialPasses = 3
+	sample := completeSample(Job{Plan: p})
+	sample.Grade = Defaults().Schemes[0].Grade(p, sample.Data)
+	row := Row{Trial: &Trial{}, RealKnown: true, RealScore: 30, Evidence: Evidence{SameModel: 6}}
+	row.advanceTrial(p, sample)
+	require.Equal(t, 1, row.Trial.Passes)
+	row.Evidence.Alert = true
+	row.advanceTrial(p, sample)
+	require.Zero(t, row.Trial.Passes)
+	row.Evidence.Alert = false
+	row.Evidence.Fault = true
+	row.advanceTrial(p, sample)
+	require.Zero(t, row.Trial.Passes)
+	row.Evidence.Fault = false
+	row.Excluded = true // A previous probe must not count against the next clean run.
+	row.advanceTrial(p, sample)
+	require.Equal(t, 1, row.Trial.Passes)
+	delete(sample.Data, "fingerprint")
+	row.advanceTrial(p, sample)
+	require.Zero(t, row.Trial.Passes)
+	require.Contains(t, row.Trial.Note, "缺少数据")
+}

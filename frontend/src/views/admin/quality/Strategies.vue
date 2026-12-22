@@ -1,7 +1,15 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { probeEstimate } from './detection'
-import { copy, defaultMix, metrics, normalized, type Config, type State, type Plan } from '@/api/admin/quality'
+import {
+  copy,
+  defaultMix,
+  metrics,
+  normalized,
+  type Config,
+  type State,
+  type Plan,
+} from '@/api/admin/quality'
 import accountsAPI from '@/api/admin/accounts'
 import { useAppStore } from '@/stores/app'
 const props = defineProps<{
@@ -116,8 +124,8 @@ function removePlan() {
         <div class="q-line">
           <select class="input pr-9" v-model="index" aria-label="当前计划">
             <option v-for="(p, i) in config.Plans" :value="i" :key="i">
-              {{ groups.find((g) => g.id === p.Group)?.name || '#' + p.Group }} / {{ p.Model || '未设置模型' }} ·
-              {{ p.Protocol }} {{ p.Enabled ? '' : '(停用)' }}
+              {{ groups.find((g) => g.id === p.Group)?.name || '#' + p.Group }} /
+              {{ p.Model || '未设置模型' }} · {{ p.Protocol }} {{ p.Enabled ? '' : '(停用)' }}
             </option>
           </select>
           <button class="btn btn-danger btn-sm" @click="removePlan">删除计划</button>
@@ -144,7 +152,9 @@ function removePlan() {
         >
           <summary>
             账号范围 ·
-            {{ current.Accounts?.length ? '已指定 ' + current.Accounts.length + ' 个' : '全组符合条件的账号' }}
+            {{
+              current.Accounts?.length ? '已指定 ' + current.Accounts.length + ' 个' : '全组符合条件的账号'
+            }}
           </summary>
           <p>只观察可调度且支持当前模型的账号。账号恢复可用后会自动加入观察。</p>
           <button class="btn btn-secondary" @click="current.Accounts = []">恢复全组</button>
@@ -187,14 +197,19 @@ function removePlan() {
             </label>
           </div>
           <p>
-            三项合计 100%，负载不能单独评分。真实样本不足时降低真实分占比。各项内缺少数据的评分指标按 0 分计算。
+            三项合计 100%，负载不能单独评分。真实样本不足时降低真实分占比。各来源只按有读数的指标折算评分。
           </p>
         </template>
         <h3>{{ active ? '检测项目与轮次' : '真实请求的比较条件' }}</h3>
         <PlanFields :model-value="current" :schemes="config.Schemes" />
         <div class="q-grid">
           <label
-            >轮次间隔 · 分钟<input class="input" type="number" min="0" max="10080" v-model.number="current.Min"
+            >轮次间隔 · 分钟<input
+              class="input"
+              type="number"
+              min="0"
+              max="10080"
+              v-model.number="current.Min"
           /></label>
           <label>
             持续检测时长
@@ -213,7 +228,9 @@ function removePlan() {
         <template v-if="active">
           <div class="q-between">
             <h3>主动复测频率</h3>
-            <label><input class="q-check" type="checkbox" v-model="current.Adaptive" />连续高分自动延长间隔</label>
+            <label
+              ><input class="q-check" type="checkbox" v-model="current.Adaptive" />连续高分自动延长间隔</label
+            >
           </div>
           <div class="q-grid">
             <label
@@ -234,8 +251,8 @@ function removePlan() {
           </div>
           <p>
             每次主动对话结束后，轮内下次同步可再次检测。实际次数受对话时长、并发和预算限制。间隔大于 0
-            且开启自适应时， 真实流量充足且表现优秀可延长间隔。近期样本不足或出现异常时恢复基础间隔。并发达到 90%
-            或有排队时推迟 1 分钟再检查，糖果答错后按复检间隔执行。
+            且开启自适应时， 真实流量充足且表现优秀可延长间隔。近期样本不足或出现异常时恢复基础间隔。并发达到
+            90% 或有排队时推迟 1 分钟再检查，糖果答错后按复检间隔执行。
           </p>
           <h3>新账号重点监测</h3>
           <div class="q-grid">
@@ -256,7 +273,9 @@ function removePlan() {
                 v-model.number="current.TrialPasses"
             /></label>
           </div>
-          <p>自动入组后按此间隔复测全部十项。未通过会重新计数，转正后按常规计划检测。入组和复测共用每日预算。</p>
+          <p>
+            自动入组后按此间隔复测全部十项。未通过会重新计数，转正后按常规计划检测。入组和复测共用每日预算。
+          </p>
           <h3>检测预算</h3>
           <div class="q-grid">
             <label>
@@ -272,7 +291,9 @@ function removePlan() {
             每个账号单次预留 {{ estimate.calls }} 次调用，轮间共等待 {{ estimate.wait }} 秒。
             <template v-if="estimate.cost != null">预计预留 ${{ estimate.cost.toFixed(4) }}。</template>
             <b class="bad" v-if="estimate.calls > current.DailyLimit">每日调用上限不足以完成一次检测。</b>
-            <b class="bad" v-if="current.Budget > 0 && estimate.cost != null && estimate.cost > current.Budget"
+            <b
+              class="bad"
+              v-if="current.Budget > 0 && estimate.cost != null && estimate.cost > current.Budget"
               >每日预算不足以完成一次检测。</b
             >
           </p>
@@ -293,14 +314,15 @@ function removePlan() {
         >
       </div>
       <p>
-        总开关和计划开关都开启时，质量分只调整原有调度分。50 分不调整，0 分和 100
-        分分别减去和加上加权强度的一半。低分或答错都不会移除候选账号。
+        总开关和计划开关都开启时，质量分只调整原有调度分。按可信度缩小调整幅度，50
+        分不调整，最大加减幅度为强度的一半。观察中不加减分，明确异常不加分。质量分不会移除候选账号。
       </p>
       <label v-if="current" class="max-w-xl">
         选择分组计划
         <select class="input pr-9" v-model="index" aria-label="调度分组计划">
           <option v-for="(p, i) in config.Plans" :value="i" :key="i">
-            {{ groups.find((g) => g.id === p.Group)?.name || '#' + p.Group }} / {{ p.Model || '未设置模型' }} ·
+            {{ groups.find((g) => g.id === p.Group)?.name || '#' + p.Group }} /
+            {{ p.Model || '未设置模型' }} ·
             {{ p.Protocol }}
           </option>
         </select>
@@ -311,23 +333,25 @@ function removePlan() {
             ><input class="q-check" type="checkbox" v-model="current.Route" :disabled="!current.Enabled" />
             本计划参与调度</label
           >
-          <label
-            ><input class="q-check" type="checkbox" v-model="current.ExcludeLow" /> 低于合格线时标记提醒</label
-          >
         </div>
         <p v-if="!current.Enabled" class="q-note">
-          此计划未启用定时检测。<button class="btn btn-secondary" @click="emit('detect')">前往检测策略</button>
+          此计划未启用定时检测。<button class="btn btn-secondary" @click="emit('detect')">
+            前往检测策略
+          </button>
         </p>
         <div class="q-grid">
           <label
             >评分方案<select class="input pr-9" v-model="current.Scheme">
               <option v-for="s in config.Schemes" :key="s.Name">{{ s.Name }}</option>
             </select></label
-          ><label
-            >合格线<input class="input" type="number" min="0" max="100" v-model.number="current.Pass"
-          /></label>
+          >
           <label
-            >调度加权强度 · 0–20<input class="input" type="number" min="0" max="20" v-model.number="current.Boost"
+            >调度加权强度 · 0–20<input
+              class="input"
+              type="number"
+              min="0"
+              max="20"
+              v-model.number="current.Boost"
           /></label>
         </div>
       </template>
@@ -370,8 +394,8 @@ function removePlan() {
         ><button class="btn btn-secondary" @click="normalized(scheme)">按比例调整至 100%</button>
       </div>
       <p>
-        缺少数据的指标保留权重，按 0 分计算。例如首字占 40%、缓存占 60%，首轮首字满分、缓存暂无数据时得 40 分。
-        整轮无有效样本时暂不评分。停用项不参与评分或提醒，糖果测试按分组设置执行。
+        缺少数据的指标不计分。例如首字占 40%、缓存占 60%，只测到首字且满分时，评分为 100，覆盖率为
+        40%，继续观察。 整轮无有效样本时暂不评分。停用项不参与评分或提醒，糖果测试按分组设置执行。
       </p>
       <p>
         波动越小得分越高。首字和速度波动至少测 2 轮，缓存和历史复用率波动至少测 3

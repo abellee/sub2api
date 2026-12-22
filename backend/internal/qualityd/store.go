@@ -129,7 +129,7 @@ func (s *Server) save(c Config) error {
 	if e != nil {
 		return e
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	rows, e := all[Row](tx, "row", -1)
 	if e != nil {
 		return e
@@ -210,7 +210,7 @@ func (s *Server) syncBatch(b Batch) (Update, error) {
 	if e != nil {
 		return u, e
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	now := time.Now().Unix()
 
 	end := b.Collected
@@ -307,8 +307,8 @@ func (s *Server) syncBatch(b Batch) (Update, error) {
 				r.Running = true
 			}
 		}
-		if ref := r.Reference; r.Routed && ref != nil && ref.Known {
-			u.Ranks = append(u.Ranks, Rank{r.Point, ref.Score, p.Boost, false, now + 180})
+		if ref := r.Reference; r.Routed && ref != nil && ref.Known && ref.Reliability > 0 {
+			u.Ranks = append(u.Ranks, Rank{r.Point, ref.Score, p.Boost * ref.Reliability, false, now + 180})
 		}
 		delete(rows, key)
 		if e = put(tx, "row", key, now, r); e != nil {
@@ -343,7 +343,7 @@ func (s *Server) finish(r Result) (Result, error) {
 	if e != nil {
 		return r, e
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	var l lease
 	key := r.IDKey()
 	if e = fetch(tx, "lease", key, &l); e != nil {

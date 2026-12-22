@@ -38,8 +38,8 @@ type Evidence struct {
 	Windows, Sources                         [4]int
 	Minutes, Followups, Comparable           int
 	Effective, Recent, SameModel, Confidence float64
-	Limited, Interrupted                     int
-	Alert                                    bool
+	Limited, Interrupted, Failures           int
+	Alert, Fault                             bool
 	Metrics, Parts                           map[string]float64
 }
 
@@ -102,7 +102,7 @@ func (b *evidenceBand) add(v Live, age float64) {
 }
 func (b evidenceBand) alert() bool {
 	total := b.ok + b.fail
-	return b.limited >= 2 || b.interrupted >= 2 || total >= 5 && (b.fail*5 >= total || b.ok >= 3 && b.slow*3 >= b.ok)
+	return b.limited >= 2 || b.interrupted >= 2 || total >= 5 && (b.fail >= 2 && b.fail*5 >= total || b.ok >= 3 && b.slow*3 >= b.ok)
 }
 
 type history struct {
@@ -166,6 +166,7 @@ func (h *history) summarize(end int64, windows ...int) Evidence {
 			e.Minutes = periods[i]
 		}
 		e.SameModel += b.same
+		e.Failures += b.fail
 		for j, n := range b.sources {
 			e.Sources[j] += n
 		}
@@ -244,7 +245,7 @@ func mixGrades(r *Row, p Plan, s Scheme, last *Result) {
 	r.Active, r.ActiveKnown = active.Score, active.Known
 	r.RealScore, r.RealKnown = live.Score, live.Known
 	r.Grade = active
-	r.Score = 0
+	r.Score, r.Coverage, r.Reliability = 0, 0, 0
 	r.Known = false
 	r.Provisional = false
 	r.Shares = [3]float64{}
@@ -254,15 +255,21 @@ func mixGrades(r *Row, p Plan, s Scheme, last *Result) {
 		r.Excluded = false
 		r.Reason = ""
 	}
-	if m.Real > 0 && e.SameModel >= 20 && live.Excluded && !r.Excluded {
-		r.Excluded = true
-		r.Reason = live.Reason
+	// Repeated upstream failures can prevent other measurements entirely.
+	success, measured := e.Metrics["success"]
+	repeated := measured && e.SameModel >= 5 && e.Failures >= 2 && success <= 80
+	r.Evidence.Fault = repeated || e.SameModel >= 20 && live.Excluded
+	if m.Real > 0 && r.Evidence.Fault && !r.Excluded {
+		r.Excluded, r.Reason = true, live.Reason
+		if repeated {
+			r.Reason = "success"
+		}
 	}
 	if active.Known {
-		r.Shares[1] = float64(m.Active)
+		r.Shares[1] = float64(m.Active) * active.Coverage
 	}
 	if live.Known {
-		r.Shares[0] = float64(m.Real) * e.Confidence
+		r.Shares[0] = float64(m.Real) * e.Confidence * live.Coverage
 	}
 	if l := r.Load; l != nil && l.Capacity > 0 {
 		used := min(1., float64(l.Current)/float64(l.Capacity))
@@ -276,12 +283,22 @@ func mixGrades(r *Row, p Plan, s Scheme, last *Result) {
 	total := r.Shares[0] + r.Shares[1] + r.Shares[2]
 	r.Score = roundScore((r.RealScore*r.Shares[0] + r.Active*r.Shares[1] + r.LoadScore*r.Shares[2]) / total)
 	r.Known = true
-	r.Provisional = r.Shares[1] == 0 && e.SameModel < 5
+	// Weight confidence independently of load. Missing sources cannot inflate a score's certainty.
+	weight := r.Shares[0] + r.Shares[1]
+	// Count each applicable metric's weight once, before sample confidence.
+	available := 0
+	if live.Known {
+		available += m.Real
+	}
+	if active.Known {
+		available += m.Active
+	}
+	r.Coverage = (live.Coverage*float64(m.Real) + active.Coverage*float64(m.Active)) / float64(available)
+	r.Reliability = min(1., weight/float64(m.Real+m.Active))
+	activeReady := r.Shares[1] > 0 && active.Coverage >= .5
+	realReady := r.Shares[0] > 0 && live.Coverage >= .5 && e.SameModel >= 5
+	r.Provisional = !activeReady && !realReady && !(m.Real > 0 && r.Evidence.Fault)
 	for i := range r.Shares {
 		r.Shares[i] = roundScore(100 * r.Shares[i] / total)
-	}
-	if !r.Excluded && p.ExcludeLow && r.Score < p.Pass && (active.Known && m.Active > 0 || e.SameModel >= 20) {
-		r.Excluded = true
-		r.Reason = "low"
 	}
 }

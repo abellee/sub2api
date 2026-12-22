@@ -14,6 +14,7 @@ func TestCompletedWindowControlsFollowingWindow(t *testing.T) {
 	p := DefaultPlan()
 	p.Enabled, p.Route, p.PassiveOnly, p.Group, p.Model, p.Min = true, true, true, 2, "test", 0
 	s.cfg.Plans = []Plan{p}
+	s.cfg.Schemes[0].Weights = map[string]float64{"success": 100}
 	point := Point{2, 10, "test", "responses"}
 	start := time.Now().Unix()/30*30 - 600
 	b := Batch{Targets: []Target{{point, "unit"}}}
@@ -30,13 +31,13 @@ func TestCompletedWindowControlsFollowingWindow(t *testing.T) {
 	b.Live = append(b.Live, Live{Point: point, Bucket: start + 150, Failures: 5})
 	first := syncAt(300)
 	require.Len(t, first, 1)
-	require.Equal(t, 7.3, first[0].Score)
+	require.Equal(t, 33.3, first[0].Score)
 	b.Live = append(b.Live, Live{Point: point, Bucket: start + 300, N: 20})
 	require.Equal(t, first[0].Score, syncAt(330)[0].Score)
 	var row Row
 	require.NoError(t, fetch(s.db, "row", point.IDKey(), &row))
-	require.Equal(t, 21.9, row.Score)
-	require.Equal(t, 21.9, syncAt(600)[0].Score)
+	require.Equal(t, 100., row.Score)
+	require.Equal(t, 100., syncAt(600)[0].Score)
 }
 
 func TestSmallSampleVisibleWithoutChangingRouting(t *testing.T) {
@@ -46,6 +47,7 @@ func TestSmallSampleVisibleWithoutChangingRouting(t *testing.T) {
 	p := DefaultPlan()
 	p.Enabled, p.Route, p.PassiveOnly, p.Group, p.Model, p.Min = true, true, true, 2, "test", 0
 	s.cfg.Plans = []Plan{p}
+	s.cfg.Schemes[0].Weights = map[string]float64{"success": 100}
 	point := Point{2, 10, "test", "responses"}
 	start := time.Now().Unix()/30*30 - 600
 	b := Batch{Collected: start, Targets: []Target{{point, "unit"}}}
@@ -74,7 +76,8 @@ func TestSmallSampleVisibleWithoutChangingRouting(t *testing.T) {
 	u, err = s.syncBatch(b)
 	require.NoError(t, err)
 	require.Len(t, u.Ranks, 1)
-	require.Equal(t, 21.9, u.Ranks[0].Score)
+	require.Equal(t, 100., u.Ranks[0].Score)
+	require.InDelta(t, p.Boost*0.125, u.Ranks[0].Boost, .00001)
 }
 
 func TestRepeatedProbesThenGapWithoutRouting(t *testing.T) {
@@ -84,6 +87,7 @@ func TestRepeatedProbesThenGapWithoutRouting(t *testing.T) {
 	p := DefaultPlan()
 	p.Enabled, p.Group, p.Model, p.Min = true, 2, "test", 2
 	s.cfg.Plans = []Plan{p}
+	s.cfg.Schemes[0].Weights = map[string]float64{"success": 100}
 	point := Point{2, 10, "test", "responses"}
 	target := Target{point, "unit"}
 	start := time.Now().Unix()/30*30 - 300
@@ -105,11 +109,11 @@ func TestRepeatedProbesThenGapWithoutRouting(t *testing.T) {
 	var row Row
 	require.NoError(t, fetch(s.db, "row", point.IDKey(), &row))
 	require.Equal(t, 2, row.ActiveSamples)
-	require.Equal(t, 11.6, row.Reference.Score)
+	require.Equal(t, 66.7, row.Reference.Score)
 	require.Equal(t, start+420, row.Next)
 	samples, err := pointItems[Sample](s.db, "sample", point, start, start+300)
 	require.NoError(t, err)
 	require.Len(t, samples, 3)
-	require.Equal(t, 17.4, samples[1].Score)
-	require.Equal(t, 11.6, samples[2].Score)
+	require.Equal(t, 100., samples[1].Score)
+	require.Equal(t, 66.7, samples[2].Score)
 }

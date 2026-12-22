@@ -63,7 +63,7 @@ func (r Result) failedCheck(p Plan) string {
 func (row *Row) advanceTrial(p Plan, r Result) {
 	t := row.Trial
 	t.Note = r.failedCheck(p)
-	if t.Note == "" && (row.Evidence.Alert || row.RealKnown && row.Evidence.SameModel >= 5 && (row.RealScore < p.Pass || row.Excluded)) {
+	if t.Note == "" && (row.Evidence.Alert || row.Evidence.Fault) {
 		t.Note = "本组真实请求表现未达标"
 	}
 	if t.Note != "" {
@@ -145,7 +145,7 @@ func (s *Server) startAdmission(a Admission) (Job, error) {
 	if err != nil {
 		return Job{}, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	l, note, err := s.reserveJob(tx, j, now)
 	if err != nil {
 		return Job{}, err
@@ -168,7 +168,7 @@ func (s *Server) checkAdmission(r Result) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	var l lease
 	if err = fetch(tx, "admission", r.ID, &l); err != nil {
 		return false, err
@@ -212,7 +212,7 @@ func (s *Server) enrolled(a Enrollment) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	var r Result
 	if err = fetch(tx, "result", a.ID, &r); err != nil {
 		return err

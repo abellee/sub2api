@@ -12,7 +12,7 @@ import (
 func TestAccountRecommendations(t *testing.T) {
 	s, err := Open(context.Background(), ":memory:", "test", "")
 	require.NoError(t, err)
-	defer s.Close()
+	t.Cleanup(func() { require.NoError(t, s.Close()) })
 	p := DefaultPlan()
 	p.Group, p.Enabled, p.Model = 2, true, "test"
 	other := p
@@ -51,10 +51,10 @@ func TestAccountRecommendations(t *testing.T) {
 		2: {Action: "use", Label: "优先使用", Priority: 1},
 		3: {Action: "use", Label: "继续使用", Priority: 3},
 		4: {Action: "backup", Label: "仅作备用", Priority: 4},
-		5: {Action: "pause", Label: "建议暂停"},
+		5: {Action: "backup", Label: "仅作备用", Priority: 5},
 		6: {Action: "observe", Label: "继续观察"},
 		7: {Action: "pause", Label: "建议暂停"},
-		9: {Action: "use", Label: "优先使用", Priority: 1},
+		9: {Action: "use", Label: "继续使用", Priority: 1},
 	}
 	state, ok := data.(map[string]any)
 	require.True(t, ok)
@@ -79,7 +79,7 @@ func TestAccountRecommendations(t *testing.T) {
 func TestPassiveReportRecommendsCurrentAccountsOnly(t *testing.T) {
 	s, err := Open(context.Background(), ":memory:", "test", "")
 	require.NoError(t, err)
-	defer s.Close()
+	t.Cleanup(func() { require.NoError(t, s.Close()) })
 	p := DefaultPlan()
 	p.Group, p.Enabled, p.Model, p.PassiveOnly = 2, true, "test", true
 	s.cfg.Plans = []Plan{p}
@@ -110,7 +110,7 @@ func TestPassiveReportRecommendsCurrentAccountsOnly(t *testing.T) {
 func TestLongProbeKeepsItsReservation(t *testing.T) {
 	s, err := Open(context.Background(), ":memory:", "test", "")
 	require.NoError(t, err)
-	defer s.Close()
+	t.Cleanup(func() { require.NoError(t, s.Close()) })
 	p := DefaultPlan()
 	p.Group, p.Enabled, p.Model, p.Rounds = 2, true, "test", 120
 	require.NoError(t, p.Validate())

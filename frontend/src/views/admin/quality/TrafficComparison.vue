@@ -29,7 +29,7 @@ const list = computed(() => compareRanks(props.rows, dimension.value))
         </select>
       </div>
       <small
-        >同组、同模型、同接口内比较。样本少也参与排名，缺少该项数据的账号排在最后。波动从小到大排列，至少需要两次有效测量。</small
+        >同组、同模型、同接口内比较。观察中的账号不计综合名次，缺少该项数据的账号排在最后。波动从小到大排列，至少需要两次有效测量。</small
       >
     </div>
     <div v-if="list.length" class="table-container">
@@ -77,15 +77,20 @@ const list = computed(() => compareRanks(props.rows, dimension.value))
                 }}<small>{{ r.PassiveOnly ? '仅真实流量' : '混合评分' }}</small>
               </td>
               <td>
-                {{ fmt(r.Evidence?.Metrics?.first, ' ms', 0) }} / {{ fmt(r.Evidence?.Metrics?.tail, ' ms', 0) }} /
+                {{ fmt(r.Evidence?.Metrics?.first, ' ms', 0) }} /
+                {{ fmt(r.Evidence?.Metrics?.tail, ' ms', 0) }} /
                 {{ fmt(r.Evidence?.Metrics?.duration, ' ms', 0) }} /
                 {{ fmt(r.Evidence?.Metrics?.cache, '%') }}
                 <ReuseLabel :live="r.Real" :focus="focus" />
               </td>
-              <td>{{ fmt(r.Evidence?.Metrics?.success, '%') }} / {{ fmt(r.Evidence?.Metrics?.speed, ' t/s') }}</td>
+              <td>
+                {{ fmt(r.Evidence?.Metrics?.success, '%') }} / {{ fmt(r.Evidence?.Metrics?.speed, ' t/s') }}
+              </td>
               <td>
                 {{
-                  r.Load ? fmt(!r.PassiveOnly && r.Known ? r.LoadScore : undefined) + ' / ' + r.Load.Waiting : '—'
+                  r.Load
+                    ? fmt(!r.PassiveOnly && r.Known ? r.LoadScore : undefined) + ' / ' + r.Load.Waiting
+                    : '—'
                 }}<small v-if="r.Load">并发 {{ r.Load.Current }} / {{ r.Load.Capacity }}</small>
               </td>
             </tr>
@@ -97,14 +102,14 @@ const list = computed(() => compareRanks(props.rows, dimension.value))
                     {{ r.Evidence.Windows.join(' / ') }} 次
                   </summary>
                   <p>
-                    取样范围 {{ r.Evidence.Minutes }} 分钟 · 首字可比 {{ r.Evidence.Comparable }} 次 · 确认续轮
-                    {{ r.Evidence.Followups }} 次 · 近 5 分钟限流 {{ r.Evidence.Limited }} 次、中断
+                    取样范围 {{ r.Evidence.Minutes }} 分钟 · 首字可比 {{ r.Evidence.Comparable }} 次 ·
+                    确认续轮 {{ r.Evidence.Followups }} 次 · 近 5 分钟限流 {{ r.Evidence.Limited }} 次、中断
                     {{ r.Evidence.Interrupted }} 次
                   </p>
                   <div v-if="r.RealKnown && r.Evidence.Parts" class="q-line">
                     <span v-for="(part, key) in r.Evidence.Parts" :key="key" class="badge badge-primary">
                       {{ key === 'cache' ? '续轮缓存率' : metrics[key].split(' · ')[0] }} ·
-                      {{ r.Evidence.Metrics[key] == null ? '无数据，按 ' : '' }}{{ part.toFixed(1) }} 分
+                      {{ r.Evidence.Metrics[key] == null ? '无数据，未计分' : part.toFixed(1) + ' 分' }}
                     </span>
                   </div>
                   <p v-if="r.Known && r.Shares">
@@ -120,7 +125,7 @@ const list = computed(() => compareRanks(props.rows, dimension.value))
     <p v-else class="q-empty">暂无可比较的账号</p>
     <p>
       各窗口为累计次数，不相加。首字比较输入长度在设定值一半到两倍之间、推理强度匹配的请求，分开统计命中和未命中缓存的情况。缓存只统计
-      30 分钟内可确认的同会话续轮。首轮没有续轮缓存数据时，缓存项按 0 分计算。
+      30 分钟内可确认的同会话续轮。没有续轮时，缓存项不参与评分。
       本组历史复用率按每次读缓存量除以上轮输入量估算，最高
       100%，输入缩短时跳过。本组平均和最低历史复用率、首字波动、两项缓存波动和输出速度波动均可计入真实分。
     </p>

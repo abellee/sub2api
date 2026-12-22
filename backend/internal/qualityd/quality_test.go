@@ -41,13 +41,12 @@ func TestQualityRules(t *testing.T) {
 	data := map[string]float64{"candy": 0, "first": 1000}
 	p.Candy = "ignore"
 	g := s.Grade(p, data)
-	require.Equal(t, 17.4, g.Score)
+	require.Equal(t, 100., g.Score)
 	require.False(t, g.Excluded)
 	require.NotContains(t, g.Parts, "candy")
-	require.Contains(t, g.Parts, "cache")
-	require.Zero(t, g.Parts["cache"])
+	require.NotContains(t, g.Parts, "cache")
 	p.Candy = "score"
-	require.Equal(t, 16., s.Grade(p, data).Score)
+	require.Equal(t, 66.7, s.Grade(p, data).Score)
 	p.Candy = "exclude"
 	s.Disabled = []string{"candy"}
 	rowWithCandy := Row{Last: &Result{Data: data}, Evidence: Evidence{Effective: 100, Metrics: map[string]float64{"first": 100}}}
@@ -71,7 +70,7 @@ func TestQualityRules(t *testing.T) {
 	require.Zero(t, single.Score)
 }
 
-func TestMissingMetricsKeepTheirWeight(t *testing.T) {
+func TestMissingMetricsDoNotCountAsZero(t *testing.T) {
 	p := DefaultPlan()
 	s := Defaults().Schemes[0]
 	s.Weights = map[string]float64{"first": 40, "cache": 60}
@@ -79,13 +78,21 @@ func TestMissingMetricsKeepTheirWeight(t *testing.T) {
 	first := map[string]float64{"first": 200}
 	g := s.Grade(p, first)
 	require.True(t, g.Known)
-	require.Equal(t, 40., g.Score)
-	require.Equal(t, map[string]float64{"first": 100, "cache": 0}, g.Parts)
+	require.Equal(t, 100., g.Score)
+	require.Equal(t, .4, g.Coverage)
+	require.Equal(t, map[string]float64{"first": 100}, g.Parts)
 	require.NotContains(t, first, "cache")
 	require.False(t, g.Excluded)
 	require.False(t, s.Grade(p, nil).Known)
 	require.True(t, s.Grade(p, map[string]float64{"first": 200, "cache": 0}).Excluded)
-	require.Equal(t, 60., s.Grade(p, map[string]float64{"cache": 100}).Score)
+	onlyCache := s.Grade(p, map[string]float64{"cache": 100})
+	require.Equal(t, 100., onlyCache.Score)
+	require.Equal(t, .6, onlyCache.Coverage)
+	zero := s.Grade(p, map[string]float64{"cache": 0})
+	require.True(t, zero.Known)
+	require.Zero(t, zero.Score)
+	require.Contains(t, zero.Parts, "cache")
+	require.False(t, s.Grade(p, map[string]float64{"speed": 10}).Known)
 	s.Disabled = []string{"cache"}
 	g = s.Grade(p, first)
 	require.Equal(t, 100., g.Score)
@@ -102,11 +109,11 @@ func TestRealFirstTurnAndFollowup(t *testing.T) {
 	r := Row{Evidence: h.summarize(330)}
 	mixGrades(&r, p, s, nil)
 	require.True(t, r.Provisional)
-	require.Equal(t, 40., r.Score)
+	require.Equal(t, 100., r.Score)
+	require.InDelta(t, .4, r.Coverage, .0001)
 	require.Equal(t, r.RealScore, r.Score)
 	require.NotContains(t, r.Evidence.Metrics, "cache")
-	require.Contains(t, r.Evidence.Parts, "cache")
-	require.Zero(t, r.Evidence.Parts["cache"])
+	require.NotContains(t, r.Evidence.Parts, "cache")
 	require.NotContains(t, r.Evidence.Parts, "keep")
 	h.add(Live{Bucket: 330, N: 1, Classified: true, Input: 1000, Read: 950, Followups: 1}, 360)
 	r.Evidence = h.summarize(360)

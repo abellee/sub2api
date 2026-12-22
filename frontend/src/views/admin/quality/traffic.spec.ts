@@ -49,7 +49,7 @@ describe('真实流量评分', () => {
     expect(w.text()).toContain('比主动排名低 1 位')
     expect(w.text()).toContain('0.0%')
   })
-  it('合格线只标色，综合排名包含零分，按维度重排时保留综合名次和无数据账号', async () => {
+  it('综合排名包含实测零分，排除观察中和无数据账号', async () => {
     const rows = [
       {
         ...row,
@@ -76,17 +76,17 @@ describe('真实流量评分', () => {
         Evidence: undefined,
       },
     ]
-    expect(compareRanks(rows).map((v) => v.rank)).toEqual([1, 2, undefined])
+    expect(compareRanks(rows).map((v) => v.rank)).toEqual([1, undefined, undefined])
     expect(compareRanks(rows, 'first').map((v) => v.r.Account)).toEqual([2, 1, 3])
     const w = mount(TrafficComparison, { props: { rows, name: String } })
     const scores = w.findAll('strong')
-    expect(scores[0].classes()).toContain('text-emerald-600')
-    expect(scores[1].classes()).toContain('text-red-600')
-    expect(scores[1].text()).toContain('0.0')
+    expect(scores[0].text()).toContain('0.0')
+    expect(scores[0].text()).toContain('偏弱')
+    expect(scores[1].text()).toContain('观察中')
     expect(w.text()).toContain('暂无评分')
     expect(w.text()).toContain('样本较少')
     await w.get('select').setValue('first')
-    expect(w.get('tbody tr').text()).toContain('综合排名 #2')
+    expect(w.get('tbody tr').text()).toContain('综合排名 #1')
   })
   it('按本组历史复用率排序，零命中排在未知之前', () => {
     const rows = [
@@ -117,13 +117,13 @@ describe('真实流量评分', () => {
     expect(w.get('tbody tr').text()).toContain('续轮缓存率 0.00 百分点')
     expect(w.text()).toContain('样本不足')
   })
-  it('首轮缺少缓存时显示零分，并保留缺少实测值的标记', () => {
+  it('旧记录缺少缓存读数时提示未计分', () => {
     const first = {
       ...row,
       Evidence: { ...row.Evidence!, Metrics: { first: 300 }, Parts: { first: 100, cache: 0 } },
     }
     const w = mount(TrafficComparison, { props: { rows: [first], name: String } })
-    expect(w.get('details').text()).toContain('续轮缓存率 · 无数据，按 0.0 分')
+    expect(w.get('details').text()).toContain('续轮缓存率 · 无数据，未计分')
     expect(w.get('details').text()).toContain('首字中位 · 100.0 分')
   })
   it('评分方案可调整五项波动及复用率，标出计分来源', async () => {

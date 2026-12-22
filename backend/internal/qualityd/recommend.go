@@ -19,24 +19,26 @@ var gateNames = map[string]string{
 	"success": "成功率", "speed": "输出速度", "candy": "糖果测试", "fingerprint": "指纹一致性", "inflation": "用量膨胀",
 }
 
-func assess(g Grade, pass float64, provisional bool, warning string) Recommendation {
+func assess(g Grade, provisional bool, warning string) Recommendation {
 	switch {
-	case g.Excluded:
+	case g.Excluded && g.Reason != "low":
 		reason := "未达到单项要求"
-		if g.Reason == "low" {
-			reason = fmt.Sprintf("低于合格线 %.1f 分", pass)
-		} else if name := gateNames[g.Reason]; name != "" {
+		if name := gateNames[g.Reason]; name != "" {
 			reason = name + "未通过"
 		}
 		return Recommendation{Action: "pause", Label: "建议暂停", Basis: reason}
 	case !g.Known || provisional:
-		return Recommendation{Action: "observe", Label: "继续观察", Basis: "有效样本不足"}
-	case g.Score < pass:
-		return Recommendation{Action: "pause", Label: "建议暂停", Basis: fmt.Sprintf("低于合格线 %.1f 分", pass)}
+		reason := "有效样本不足"
+		if g.Known && g.Coverage < .5 {
+			reason = "有读数的指标权重不足一半"
+		}
+		return Recommendation{Action: "observe", Label: "继续观察", Basis: reason}
 	case warning != "":
 		return Recommendation{Action: "backup", Label: "仅作备用", Basis: warning}
+	case g.Score < 50:
+		return Recommendation{Action: "backup", Label: "仅作备用", Basis: "实测表现偏弱，检查低分项"}
 	default:
-		return Recommendation{Action: "use", Label: "继续使用", Basis: fmt.Sprintf("达到合格线 %.1f 分", pass)}
+		return Recommendation{Action: "use", Label: "继续使用", Basis: "暂未发现明显异常"}
 	}
 }
 
@@ -46,8 +48,8 @@ type choice struct {
 }
 type choices map[string][]choice
 
-func (groups choices) add(point Point, grade Grade, pass float64, provisional bool, warning string) *Recommendation {
-	v := assess(grade, pass, provisional, warning)
+func (groups choices) add(point Point, grade Grade, provisional bool, warning string) *Recommendation {
+	v := assess(grade, provisional, warning)
 	if v.Action == "use" || v.Action == "backup" {
 		key := point.Key()
 		groups[key] = append(groups[key], choice{grade.Score, &v})
@@ -57,6 +59,17 @@ func (groups choices) add(point Point, grade Grade, pass float64, provisional bo
 
 func (groups choices) rank() {
 	for _, group := range groups {
+		sort.Slice(group, func(i, j int) bool { return group[i].score > group[j].score })
+		n := len(group)
+		if n >= 3 {
+			median := (group[n/2].score + group[(n-1)/2].score) / 2
+			for _, v := range group {
+				if v.result.Action == "use" && median-v.score >= 15 {
+					v.result.Action, v.result.Label = "backup", "仅作备用"
+					v.result.Basis = fmt.Sprintf("比同组中位分 %.1f 低 %.1f 分", median, median-v.score)
+				}
+			}
+		}
 		sort.Slice(group, func(i, j int) bool {
 			if group[i].result.Action != group[j].result.Action {
 				return group[i].result.Action == "use"
@@ -69,7 +82,7 @@ func (groups choices) rank() {
 				priority = i + 1
 			}
 			v.result.Priority = priority
-			if priority == 1 && v.result.Action == "use" {
+			if priority == 1 && v.result.Action == "use" && n > 1 {
 				v.result.Label = "优先使用"
 			}
 		}
@@ -91,18 +104,7 @@ func (c Config) recommend(rows []Row) {
 				warning = fmt.Sprintf("近 5 分钟限流 %d 次、中断 %d 次", r.Evidence.Limited, r.Evidence.Interrupted)
 			}
 		}
-		r.Recommendation = groups.add(r.Point, r.Grade, p.Pass, r.Provisional, warning)
-		if r.Recommendation.Action == "pause" && (!r.Excluded || r.Reason == "low") && r.Shares[0] > 0 {
-			// A missing measurement can cost points without indicating a slow or failed request.
-			for _, key := range realMetrics {
-				_, scored := r.Evidence.Parts[key]
-				_, measured := r.Evidence.Metrics[key]
-				if scored && !measured {
-					r.Recommendation.Basis += " · " + gateNames[key] + "缺数据，按 0 分计"
-					break
-				}
-			}
-		}
+		r.Recommendation = groups.add(r.Point, r.Grade, r.Provisional, warning)
 	}
 	groups.rank()
 }

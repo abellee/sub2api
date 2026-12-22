@@ -1,13 +1,15 @@
 package handler
 
 import (
+	"errors"
+	"io"
+	"net/http"
+	"path"
+
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/Wei-Shaw/sub2api/internal/qualityd"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
-	"io"
-	"net/http"
-	"path"
 )
 
 type QualityHandler struct {
@@ -48,4 +50,23 @@ func (h *QualityHandler) Proxy(c *gin.Context) {
 	c.Header("Content-Type", "application/json")
 	c.Status(res.StatusCode)
 	_, _ = io.Copy(c.Writer, res.Body)
+}
+
+func (h *QualityHandler) Diagnose(c *gin.Context) {
+	var in service.DiagnosisRequest
+	if err := c.ShouldBindQuery(&in); err != nil || c.Query("cache") == "" || c.Query("error") == "" {
+		response.BadRequest(c, "请选择分组并检查排查范围和阈值")
+		return
+	}
+	report, err := h.bridge.DiagnoseGroup(c.Request.Context(), in)
+	if errors.Is(err, service.ErrDiagnosisTooLarge) {
+		response.BadRequest(c, err.Error())
+		return
+	}
+	if err != nil {
+		response.Error(c, http.StatusInternalServerError, "排查失败，请缩短时间范围后重试")
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	response.Success(c, report)
 }

@@ -26,6 +26,7 @@ import AdviceList from './quality/AdviceList.vue'
 import Rankings from './quality/Rankings.vue'
 import TrafficComparison from './quality/TrafficComparison.vue'
 import ScoreLabel from './quality/ScoreLabel.vue'
+import GroupDiagnosis from './quality/GroupDiagnosis.vue'
 import Admission from './quality/Admission.vue'
 import QualityDetails from './quality/QualityDetails.vue'
 import { type Report } from '@/api/admin/quality'
@@ -64,6 +65,7 @@ const index = ref(0),
   independent = ref(false),
   loadingMore = ref(false),
   end = ref(false)
+const diagnosing = computed(() => tab.value === 0 && overview.value === '分组排查')
 const emptyFilters = () => ({ gid: 0, model: '', protocol: '', search: '' })
 const overviewFilters = ref(emptyFilters())
 const recordFilters = ref(emptyFilters())
@@ -193,7 +195,10 @@ const groupOptions = computed(() => {
   }
   return [...options.values()]
 })
-function matches(p: Point & { Name: string }, { gid, model, protocol, search }: ReturnType<typeof emptyFilters>) {
+function matches(
+  p: Point & { Name: string },
+  { gid, model, protocol, search }: ReturnType<typeof emptyFilters>,
+) {
   const q = search.trim()
   return (
     (!gid || gid === p.Group) &&
@@ -203,7 +208,9 @@ function matches(p: Point & { Name: string }, { gid, model, protocol, search }: 
   )
 }
 const observed = computed(() =>
-  (state.value?.Rows || []).filter((r) => r.Account > 0 && !r.Inactive && plans.value.get(planKey(r))?.Enabled),
+  (state.value?.Rows || []).filter(
+    (r) => r.Account > 0 && !r.Inactive && plans.value.get(planKey(r))?.Enabled,
+  ),
 )
 const rows = computed(() =>
   observed.value
@@ -212,7 +219,7 @@ const rows = computed(() =>
       const plan = plans.value.get(planKey(r))
       const status = detection(r, plan, state.value!.Synced, currentBucket.value)
       const usage = status.phase === 'late' || status.phase === 'pending' ? undefined : r.Recommendation
-      return { ...r, pass: plan?.Pass, status, usage }
+      return { ...r, status, usage }
     })
     .sort((a, b) => Number(b.Known) - Number(a.Known) || b.Score - a.Score || a.Account - b.Account),
 )
@@ -288,10 +295,18 @@ function byAccount(list: typeof rows.value) {
   }
   return [...groups.values()]
     .map((items) => {
-      const representative = items.filter((r) => r.Known).at(-1) ?? items[0]
+      const representative =
+        items.find((r) => r.usage?.Action === 'pause') ??
+        items.filter((r) => r.Known && !r.Provisional).at(-1) ??
+        items.at(-1)!
       return { r: representative, items, trial: items.find((r) => r.Trial) }
     })
-    .sort((a, b) => Number(b.r.Known) - Number(a.r.Known) || b.r.Score - a.r.Score)
+    .sort(
+      (a, b) =>
+        Number(!!(b.r.Known && !b.r.Provisional)) - Number(!!(a.r.Known && !a.r.Provisional)) ||
+        Number(b.r.Known) - Number(a.r.Known) ||
+        b.r.Score - a.r.Score,
+    )
 }
 const accounts = computed(() => byAccount(displayed.value))
 const history = computed(() => state.value?.Results.filter((r) => matches(r, recordFilters.value)) || [])
@@ -305,26 +320,29 @@ const summary = computed(() => {
   const list = rows.value
   const scored = byAccount(list)
     .map(({ r }) => r)
-    .filter((v) => v.Known)
+    .filter((v) => v.Known && !v.Provisional)
   const total = accountCount(
     observed.value.filter((r) => !overviewFilters.value.gid || r.Group === overviewFilters.value.gid),
   )
   const count = accountCount(list)
   const enabled = state.value?.Config.Plans?.filter((p) => p.Enabled) ?? []
   const specified = enabled.length === 1 ? enabled[0].Accounts?.length : 0
-  const scope = count < total ? '已筛选，共 ' + total + ' 个' : specified ? '计划指定 ' + specified + ' 个' : ''
+  const scope =
+    count < total ? '已筛选，共 ' + total + ' 个' : specified ? '计划指定 ' + specified + ' 个' : ''
   return [
     [
       '观察账号',
       'users',
       count,
-      [scope, '有真实分 ' + accountCount(list.filter((r) => r.RealKnown)) + ' 个'].filter(Boolean).join(' · '),
+      [scope, '有真实分 ' + accountCount(list.filter((r) => r.RealKnown)) + ' 个']
+        .filter(Boolean)
+        .join(' · '),
     ],
     [
       '综合均分',
       'chart',
       scored.length ? (scored.reduce((a, r) => a + r.Score, 0) / scored.length).toFixed(1) : '—',
-      '有综合分 ' + accountCount(scored) + ' 个',
+      '有效评分 ' + accountCount(scored) + ' 个',
     ],
     [
       '建议暂停',
@@ -332,7 +350,11 @@ const summary = computed(() => {
       accountCount(list.filter((r) => r.usage?.Action === 'pause')),
       '仅提醒，不停用账号',
     ],
-    ['正在检测', 'radar', accountCount(list.filter((r) => r.status.phase === 'collecting' || r.status.probing))],
+    [
+      '正在检测',
+      'radar',
+      accountCount(list.filter((r) => r.status.phase === 'collecting' || r.status.probing)),
+    ],
   ] as const
 })
 async function change(save: boolean) {
@@ -441,7 +463,9 @@ function clearFilters() {
         </nav>
         <div v-if="dirty" class="q-note warn">配置尚未保存。新账号检测使用已保存的方案。</div>
         <div v-if="tab === 7" class="tabs w-fit">
-          <button class="tab" :class="{ 'tab-active': !showDailyAdvice }" @click="viewAdvice('')">实时建议</button>
+          <button class="tab" :class="{ 'tab-active': !showDailyAdvice }" @click="viewAdvice('')">
+            实时建议
+          </button>
           <button class="tab" :class="{ 'tab-active': showDailyAdvice }" @click="showDailyAdvice = true">
             历史日报建议
           </button>
@@ -454,31 +478,33 @@ function clearFilters() {
             <option v-if="tab === 5 || !filters.gid" :value="0">所有分组</option>
             <option v-for="g in groupOptions" :key="g.id" :value="g.id">{{ g.name }}</option>
           </select>
-          <select class="input pr-9" v-model="filters.model" aria-label="筛选模型">
-            <option value="">所有模型</option>
-            <option v-for="m in models" :key="m">{{ m }}</option>
-          </select>
-          <select class="input pr-9" v-model="filters.protocol" aria-label="筛选接口">
-            <option value="">所有接口</option>
-            <option value="chat">Chat Completions</option>
-            <option value="responses">Responses</option>
-          </select>
-          <div class="relative">
-            <Icon
-              name="search"
-              size="sm"
-              class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
-            /><input
-              class="input pl-9"
-              v-model="filters.search"
-              aria-label="搜索账号"
-              placeholder="账号名或 #编号"
-            />
-          </div>
-          <button class="btn btn-secondary" @click="clearFilters">清空筛选</button>
+          <template v-if="!diagnosing">
+            <select class="input pr-9" v-model="filters.model" aria-label="筛选模型">
+              <option value="">所有模型</option>
+              <option v-for="m in models" :key="m">{{ m }}</option>
+            </select>
+            <select class="input pr-9" v-model="filters.protocol" aria-label="筛选接口">
+              <option value="">所有接口</option>
+              <option value="chat">Chat Completions</option>
+              <option value="responses">Responses</option>
+            </select>
+            <div class="relative">
+              <Icon
+                name="search"
+                size="sm"
+                class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
+              /><input
+                class="input pl-9"
+                v-model="filters.search"
+                aria-label="搜索账号"
+                placeholder="账号名或 #编号"
+              />
+            </div>
+            <button class="btn btn-secondary" @click="clearFilters">清空筛选</button>
+          </template>
         </div>
         <template v-if="tab === 0">
-          <div class="q-stats">
+          <div v-if="!diagnosing" class="q-stats">
             <article
               class="stat-card min-w-0 items-center gap-3 p-3 sm:p-5"
               v-for="[label, icon, n, note] in summary"
@@ -505,7 +531,15 @@ function clearFilters() {
                 <button
                   class="tab"
                   :class="{ 'tab-active': overview === v }"
-                  v-for="v in ['账号排名', '重点监测', '异常账号', '降智账号', '排名对比', '分组排名']"
+                  v-for="v in [
+                    '账号排名',
+                    '分组排查',
+                    '重点监测',
+                    '异常账号',
+                    '降智账号',
+                    '排名对比',
+                    '分组排名',
+                  ]"
                   :key="v"
                   @click="overview = v"
                   :aria-pressed="overview === v"
@@ -513,12 +547,21 @@ function clearFilters() {
                   {{ v }}
                 </button>
               </div>
-              <button class="btn btn-primary" @click="tab = 2"><Icon name="cog" size="sm" />配置检测计划</button>
+              <button class="btn btn-primary" @click="tab = 2">
+                <Icon name="cog" size="sm" />配置检测计划
+              </button>
             </div>
-            <small v-if="accounts.some((a) => a.items.length > 1)"
-              >同一账号有多个计划时，显示最低的有效分。展开详情可切换计划。</small
+            <small v-if="!diagnosing && accounts.some((a) => a.items.length > 1)"
+              >同一账号有多个计划时，先显示异常，再显示最低的有效分。展开详情可切换计划。</small
             >
-            <TrafficComparison v-if="overview === '排名对比'" :rows="rows" :name="name" />
+            <GroupDiagnosis
+              v-if="diagnosing"
+              :key="filters.gid"
+              :group="filters.gid"
+              :local="!!state.Local"
+              :name="name(filters.gid)"
+            />
+            <TrafficComparison v-else-if="overview === '排名对比'" :rows="rows" :name="name" />
             <Rankings v-else-if="overview === '分组排名'" :rows="observed" :name="name" />
             <div v-else-if="accounts.length" class="table-container">
               <table class="table">
@@ -557,7 +600,9 @@ function clearFilters() {
                       </td>
                       <td>
                         <span v-if="trial" class="badge badge-primary"
-                          >重点监测 {{ trial.Trial?.Passes }}/{{ plans.get(planKey(trial))?.TrialPasses }}</span
+                          >重点监测 {{ trial.Trial?.Passes }}/{{
+                            plans.get(planKey(trial))?.TrialPasses
+                          }}</span
                         >
                         <span v-else>正式账号</span>
                         <small v-if="trial?.Trial?.Note">{{ trial.Trial.Note }}</small>
@@ -610,7 +655,11 @@ function clearFilters() {
                           <QualityDetails :row="trendRow" :group="name(trendRow.Group)" />
                           <div v-if="trendError" class="q-between q-note warn" role="alert">
                             {{ trendSeries.length ? '趋势更新失败，保留上次结果。' : '趋势读取失败。' }}
-                            <button class="btn btn-secondary btn-sm" :disabled="trendLoading" @click="loadTrend">
+                            <button
+                              class="btn btn-secondary btn-sm"
+                              :disabled="trendLoading"
+                              @click="loadTrend"
+                            >
                               重试
                             </button>
                           </div>
@@ -620,7 +669,6 @@ function clearFilters() {
                             :synced="state.Synced"
                             :title="trendTitle"
                             :passive-only="trendRow.PassiveOnly"
-                            :pass="trendRow.pass"
                           />
                         </div>
                       </td>
@@ -633,7 +681,9 @@ function clearFilters() {
               v-else
               title="暂无匹配的质量数据"
               :description="
-                state.Local ? '本地未接入生产调度，可先配置方案或检测新账号。' : '启用分组计划后等待网关同步。'
+                state.Local
+                  ? '本地未接入生产调度，可先配置方案或检测新账号。'
+                  : '启用分组计划后等待网关同步。'
               "
             />
           </section>
@@ -683,7 +733,7 @@ function clearFilters() {
           <section v-if="tab === 7 && !showDailyAdvice" class="card q-stack p-4 sm:p-6">
             <h2>账号使用顺序</h2>
             <p>
-              同组、同模型、同接口内按综合分排序，同分并列。达标但近期异常的账号排在正常账号之后。样本不足或建议暂停的账号不排顺位。搜索不改变顺位。
+              同组、同模型、同接口内比较。近期异常或明显落后于同组的账号排在正常账号之后。观察中和建议暂停的账号不排顺位。
             </p>
             <div v-if="choices.length" class="table-container">
               <table class="table whitespace-nowrap">
@@ -744,7 +794,8 @@ function clearFilters() {
           <div v-for="(r, i) in [...preview].sort((a, b) => b.Score - a.Score)" :key="i" class="q-between">
             <span>{{ i + 1 }} · {{ name(r.Group) }} / {{ r.Name }} · {{ r.Model }} · {{ r.Protocol }}</span>
             <span>
-              {{ score(state.Rows.find((o) => same(o, r))) }} → {{ score(r) }} {{ r.Excluded ? '未达标' : '' }}
+              {{ score(state.Rows.find((o) => same(o, r))) }} → {{ score(r) }}
+              {{ r.Excluded ? '未达标' : '' }}
             </span>
           </div>
         </section>

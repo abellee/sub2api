@@ -1,17 +1,29 @@
 <script setup lang="ts">
-import { scoreColor, type ComparisonRow } from './analysis'
-defineProps<{ row: ComparisonRow }>()
+import { computed } from 'vue'
+import type { Row } from '@/api/admin/quality'
+const props = defineProps<{ row: Row }>()
+const status = computed(() => {
+  const r = props.row
+  if (r.Excluded || r.Recommendation?.Action === 'pause') return '异常'
+  if (r.Provisional || r.Recommendation?.Action === 'observe') return '观察中'
+  if (r.Recommendation?.Action === 'backup' || r.Evidence?.Alert || r.Score < 50) return '偏弱'
+  return r.Score >= 90 && (r.Reliability ?? 0) >= 0.6 ? '优秀' : '正常'
+})
 </script>
 <template>
   <strong
     v-if="row.Known"
-    :class="row.Excluded ? 'bad' : scoreColor(row.Score, row.pass)"
-    :title="row.pass == null ? undefined : '合格线 ' + row.pass + ' 分'"
+    :class="
+      status === '异常'
+        ? 'bad'
+        : status === '观察中'
+          ? 'text-slate-500'
+          : status === '偏弱'
+            ? 'text-amber-600'
+            : 'good'
+    "
   >
-    {{ row.Score.toFixed(1)
-    }}<span v-if="row.pass != null" class="ml-1 text-xs font-normal">{{
-      row.Provisional ? '暂估' : !row.Excluded && row.Score >= row.pass ? '达标' : '未达标'
-    }}</span>
+    {{ row.Score.toFixed(1) }}<span class="ml-1 text-xs font-normal">{{ status }}</span>
   </strong>
-  <small v-else>暂无评分</small>
+  <small v-else>{{ row.Excluded ? '异常' : '暂无评分' }}</small>
 </template>

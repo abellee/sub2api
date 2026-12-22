@@ -14,7 +14,11 @@ function reading(key: string, value?: number) {
     <div class="q-line">
       <b>{{ row.Routed ? '参与评分' : '仅观察' }}</b>
       <span v-if="row.Routed">上轮调度参考分 {{ score(row.Reference) }}</span>
-      <span v-if="row.RealKnown">{{ confidence(row) }}</span>
+      <span v-if="row.RealKnown">真实样本 · {{ confidence(row) }}</span>
+      <span v-if="row.Known && row.Coverage != null">指标覆盖 {{ fmt(row.Coverage * 100, '%') }}</span>
+      <span v-if="row.Known && row.Reliability != null"
+        >综合可信度 {{ fmt(row.Reliability * 100, '%') }}</span
+      >
       <span v-if="row.Shares && row.Known"
         >真实 {{ row.Shares[0] }}% · 主动 {{ row.Shares[1] }}% · 负载 {{ row.Shares[2] }}%</span
       >
@@ -54,7 +58,7 @@ function reading(key: string, value?: number) {
     </div>
     <small
       >—
-      表示没有数据或未计分。报错率只计算上游失败，缓存持久性取末轮等待后的历史沿用率。缺少读数时，已计权的项目按零分计算。</small
+      表示没有数据或未计分。报错率只计算上游失败，缓存持久性取末轮等待后的历史沿用率。没有读数的指标不计分，实测为零会正常计分。覆盖率按已测指标权重计算，可信度还考虑样本量和来源占比。</small
     >
     <VariationDetails v-if="row.Real.Variation" :values="row.Real.Variation" />
     <HistoryItem v-if="row.Last" :item="row.Last" :group="group" />

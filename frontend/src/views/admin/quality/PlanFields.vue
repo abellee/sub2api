@@ -38,8 +38,8 @@ defineProps<{ schemes: Scheme[] }>()
         <option value="exclude">答错标记未通过，结束本次检测</option>
       </select>
     </label>
-    <label>
-      合格线
+    <label v-if="!plan.PassiveOnly">
+      准入和复测最低分
       <input class="input" type="number" min="0" max="100" v-model.number="plan.Pass" />
     </label>
     <label v-if="!plan.PassiveOnly">
