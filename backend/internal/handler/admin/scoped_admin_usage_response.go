@@ -52,6 +52,7 @@ func scopedAdminUsageLogResponse(record *service.UsageLog) gin.H {
 		"native_compaction_v2":         usage.NativeCompactionV2,
 		"duration_ms":                  usage.DurationMs,
 		"first_token_ms":               usage.FirstTokenMs,
+		"requested_image_count":        usage.RequestedImageCount,
 		"image_count":                  usage.ImageCount,
 		"image_size":                   usage.ImageSize,
 		"image_input_size":             usage.ImageInputSize,

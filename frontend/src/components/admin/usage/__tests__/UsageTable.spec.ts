@@ -186,6 +186,17 @@ describe('admin UsageTable tooltip', () => {
     wrapper.unmount()
   })
 
+  it('shows the requested image count when no image was returned', () => {
+    const wrapper = mount(UsageTable, {
+      props: {
+        data: [{ ...baseImageRow, request_id: 'zero-output', image_count: 0, requested_image_count: 1, billing_mode: 'image' }],
+        loading: false, columns: [{ key: 'tokens', label: 'Tokens' }],
+      },
+      global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } },
+    })
+    expect(wrapper.get('[data-request-id="zero-output"]').text()).toMatch(/0 images.*Requested 1/)
+    wrapper.unmount()
+  })
   it.each([
     [100, 100, 800, '800 (80.00%)'],
     [2, 0, 1, '1 (33.33%)'],
