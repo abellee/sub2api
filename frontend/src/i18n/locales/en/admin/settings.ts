@@ -1373,7 +1373,7 @@ export default {
     // Error Passthrough Rules
     errorPassthrough: {
       title: 'Error Passthrough Rules',
-      description: 'Configure how upstream errors are returned to clients',
+      description: 'Configure responses for upstream errors and Composite account selection failures',
       createRule: 'Create Rule',
       editRule: 'Edit Rule',
       deleteRule: 'Delete Rule',
@@ -1419,7 +1419,7 @@ export default {
         errorCodesHint: 'Separate multiple codes with commas',
         keywords: 'Keywords',
         keywordsPlaceholder: 'One keyword per line\ncontext limit\nmodel not supported',
-        keywordsHint: 'One keyword per line, case-insensitive',
+        keywordsHint: 'One keyword per line, case-insensitive. Use composite_no_available_accounts to limit this rule to 503 responses when a Composite group has no selectable account.',
         regexPatterns: 'Regular expressions',
         regexPatternsPlaceholder: 'One expression per line; use the domain or email examples below',
         regexPatternsHint: 'Up to 20 patterns, 2048 bytes each. Uses Go regex syntax; (?i) ignores case. Matches the first 8KB of error content. Generic examples also match official domains and emails; adjust as needed.',

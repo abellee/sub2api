@@ -111,7 +111,7 @@ func TestAccountInflationDirectTimeoutAndRedaction(t *testing.T) {
 
 func TestAccountInflationSavedAccountTimeout(t *testing.T) {
 	account := &Account{ID: 2, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Credentials: map[string]any{"access_token": "test-token"}}
-	upstream := &queuedHTTPUpstream{responses: []*http.Response{newJSONResponse(200, "data: {\"type\":\"response.completed\"}\n\n")}}
+	upstream := &queuedHTTPUpstream{responses: []*http.Response{newJSONResponse(200, successfulResponsesProbeSSE)}}
 	svc := &AccountTestService{accountRepo: &openAIAccountTestRepo{mockAccountRepoForGemini: mockAccountRepoForGemini{accountsByID: map[int64]*Account{2: account}}}, httpUpstream: upstream}
 	c, _ := newTestContext()
 	require.NoError(t, svc.TestAccountConnection(c, 2, "test-model", "prompt", "text", AccountTestOptions{MeasureTokens: true, TokenizerEncoding: "o200k_base", TimeoutSeconds: 9}))

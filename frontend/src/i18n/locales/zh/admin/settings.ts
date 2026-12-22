@@ -1367,7 +1367,7 @@ export default {
     // Error Passthrough Rules
     errorPassthrough: {
       title: '错误透传规则',
-      description: '配置上游错误如何返回给客户端',
+      description: '配置上游错误和混合分组无可用账号时的返回内容',
       createRule: '创建规则',
       editRule: '编辑规则',
       deleteRule: '删除规则',
@@ -1413,7 +1413,7 @@ export default {
         errorCodesHint: '多个错误码用逗号分隔',
         keywords: '关键词',
         keywordsPlaceholder: '每行一个关键词\ncontext limit\nmodel not supported',
-        keywordsHint: '每行一个关键词，不区分大小写',
+        keywordsHint: '每行一个关键词，不区分大小写。填写 composite_no_available_accounts 可让此规则仅匹配混合分组选不到账号的 503。',
         regexPatterns: '正则表达式',
         regexPatternsPlaceholder: '每行一个表达式；可使用下方域名或邮箱示例',
         regexPatternsHint: '每行一条，最多 20 条，每条最多 2048 字节。使用 Go 正则语法，(?i) 表示忽略大小写；检查错误正文前 8KB。通用示例也会匹配官方域名、邮箱，请按需要调整。',
