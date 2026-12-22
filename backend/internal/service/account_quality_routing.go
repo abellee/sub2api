@@ -10,23 +10,18 @@ import (
 )
 
 // Read the same minute rollups and error exclusions as the channel status page.
-// Plans in the same group share the source data but decide independently.
+// Shared thresholds are counted once for the entire group.
 func (b *QualityBridge) routingWindows(ctx context.Context, c q.Config, observed int64) map[string]q.RoutingWindow {
-	if c.PauseRouting {
-		return nil
-	}
-	plans := make(map[int64][]q.Plan)
+	policies := map[int64]map[string]*q.RoutingPolicy{}
 	var groups []int64
 	var longest int
-	for _, p := range c.Plans {
-		if !p.ConditionalRouting() {
-			continue
+	for key, scope := range c.RoutingScopes() {
+		if policies[scope.Group] == nil {
+			groups = append(groups, scope.Group)
+			policies[scope.Group] = map[string]*q.RoutingPolicy{}
 		}
-		if len(plans[p.Group]) == 0 {
-			groups = append(groups, p.Group)
-		}
-		plans[p.Group] = append(plans[p.Group], p)
-		longest = max(longest, p.Routing.Minutes)
+		policies[scope.Group][key] = scope.Policy
+		longest = max(longest, scope.Policy.Minutes)
 	}
 	if len(groups) == 0 {
 		return nil
@@ -53,8 +48,8 @@ func (b *QualityBridge) routingWindows(ctx context.Context, c q.Config, observed
 				series[point.BucketStart.Unix()] = channelRoutingMetrics(point)
 			}
 		}
-		for _, p := range plans[*row.GroupID] {
-			out[p.Key()] = p.Routing.Count(through, series)
+		for key, policy := range policies[*row.GroupID] {
+			out[key] = policy.Count(through, series)
 		}
 	}
 	return out

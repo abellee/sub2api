@@ -1,9 +1,16 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { date, type Plan, type RoutingPolicy, type RoutingRule, type State } from '@/api/admin/quality'
+import {
+  date,
+  defaultRoutingPolicy,
+  type Plan,
+  type RoutingPolicy,
+  type RoutingRule,
+  type State,
+} from '@/api/admin/quality'
 import { planKey } from './detection'
 
-const props = defineProps<{ plan: Plan; state: State; paused?: boolean }>()
+const props = defineProps<{ plan: Plan; state: State; paused?: boolean; shared?: boolean }>()
 const policy = defineModel<RoutingPolicy>()
 interface Measure {
   name: string
@@ -37,17 +44,29 @@ function rule(metric: string): RoutingRule {
   return { Metric: metric, Threshold: measures[metric].initial }
 }
 function toggle() {
-  if (!policy.value) {
-    policy.value = {
-      Enabled: true,
-      Minutes: 5,
-      Passes: 3,
-      Failures: 2,
-      Fixed: false,
-      Consecutive: false,
-      Rules: [rule('cache'), rule('first')],
-    }
-  } else policy.value.Enabled = !policy.value.Enabled
+  if (!policy.value) policy.value = { ...defaultRoutingPolicy(), Enabled: true }
+  else policy.value.Enabled = !policy.value.Enabled
+}
+const match = computed({
+  get: () => policy.value?.Match || 'priority',
+  set: (value: NonNullable<RoutingPolicy['Match']>) => {
+    policy.value!.Match = value
+  },
+})
+const onPass = computed({
+  get: () => !!policy.value?.InterveneOnPass,
+  set: (value: boolean) => {
+    policy.value!.InterveneOnPass = value
+  },
+})
+function requireAll() {
+  match.value = 'all'
+  onPass.value = false
+}
+function anyImmediate() {
+  match.value = 'any'
+  onPass.value = true
+  policy.value!.Passes = 1
 }
 const next = computed(() =>
   Object.keys(measures).find((k) => !policy.value?.Rules.some((r) => r.Metric === k)),
@@ -62,9 +81,15 @@ function move(i: number, offset: number) {
 const saved = computed(() => props.state.Config?.Plans?.find((p) => planKey(p) === planKey(props.plan)))
 const decision = computed(() => {
   const { Group, Protocol, Model } = props.plan
-  return props.state.Routing?.[Group + '/' + Protocol + '/' + Model]
+  return props.state.Routing?.[props.shared ? 'group/' + Group : Group + '/' + Protocol + '/' + Model]
 })
-const unchanged = computed(() => JSON.stringify(saved.value?.Routing) === JSON.stringify(policy.value))
+const unchanged = computed(() => {
+  const group = props.state.Config?.GroupRouting?.[props.plan.Group]
+  return (
+    !!group === !!props.shared &&
+    JSON.stringify(group ?? saved.value?.Routing) === JSON.stringify(policy.value)
+  )
+})
 const status = computed(() => {
   if (props.state.Local) return '本地预览不参与调度'
   if (props.paused || !props.plan.Route || !props.plan.Enabled || !props.plan.Boost) return '调度加权未开启'
@@ -82,8 +107,10 @@ const status = computed(() => {
   const metric = policy.value?.Rules[d.Priority - 1]?.Metric
   const action = d.Intervene ? '允许介入' : '不介入'
   if (d.Reason === 'unavailable') return '渠道状态未启用、不可用或数据已过期，暂不介入'
-  if (d.Reason === 'empty') return '暂无有效读数，暂不介入'
+  if (d.Reason === 'empty') return '数据不足，暂不介入'
   if (d.Reason === 'pending') return action + ' · 次数未达要求，维持原状态'
+  if (match.value === 'all') return action + (d.Reason === 'pass' ? ' · 全部同时达标' : ' · 有指标未达标')
+  if (match.value === 'any') return action + (d.Reason === 'pass' ? ' · 至少一项达标' : ' · 全部未达标')
   return metric ? action + ' · ' + measures[metric].name + (d.Reason === 'pass' ? '达标' : '未达标') : action
 })
 const invalid = computed(() => {
@@ -119,11 +146,35 @@ const invalid = computed(() => {
       <b v-if="policy?.Enabled" role="status">{{ status }}</b>
     </div>
     <p v-if="!policy?.Enabled">
-      关闭时沿用原有调度加权。开启后，分组表现达标就停止加权，未达标时才允许质量分参与调度。
+      关闭时，{{ shared ? '本组参与调度的计划' : '本计划' }}按原有方式加权，不判断渠道阈值。
     </p>
     <template v-else>
+      <div class="grid gap-3 sm:grid-cols-2">
+        <label
+          >指标判断<select class="input" v-model="match" aria-label="指标判断">
+            <option value="priority">按优先级</option>
+            <option value="all">同一分钟全部达标</option>
+            <option value="any">同一分钟任一达标</option>
+          </select></label
+        >
+        <label
+          >达到规定次数后<select class="input" v-model="onPass" aria-label="达标后">
+            <option :value="false">达标不介入，未达标允许介入</option>
+            <option :value="true">达标允许介入，未达标不介入</option>
+          </select></label
+        >
+      </div>
+      <div class="q-line">
+        <button class="btn btn-secondary btn-sm" type="button" @click="requireAll">全部达标才不介入</button>
+        <button class="btn btn-secondary btn-sm" type="button" @click="anyImmediate">任一达标即介入</button>
+      </div>
       <p>
-        使用该分组在渠道状态中的全部模型和接口。以渠道状态的更新时间为准，每个完整分钟算一次，按优先级从上往下判断，第一项达到次数要求的指标决定结果。
+        按本组全部模型和接口统计，每个完整分钟判断一次。
+        <template v-if="match === 'priority'">从上往下，第一个达到次数要求的指标决定结果。</template>
+        <template v-else-if="match === 'all'"
+          >所有指标同时达标才算达标一次。有一项未达标就算未达标一次。</template
+        >
+        <template v-else>有一项达标就算达标一次。所有指标都未达标才算未达标一次。</template>
       </p>
       <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
         <label
@@ -148,19 +199,21 @@ const invalid = computed(() => {
           </select></label
         >
         <label
-          >达标几次停止介入<input
+          >达标几次{{ onPass ? '允许介入' : '停止介入'
+          }}<input
             class="input"
             type="number"
-            aria-label="停止介入次数"
+            :aria-label="onPass ? '允许介入次数' : '停止介入次数'"
             min="1"
             :max="policy.Minutes"
             v-model.number="policy.Passes"
         /></label>
         <label
-          >未达标几次允许介入<input
+          >未达标几次{{ onPass ? '停止介入' : '允许介入'
+          }}<input
             class="input"
             type="number"
-            aria-label="允许介入次数"
+            :aria-label="onPass ? '停止介入次数' : '允许介入次数'"
             min="1"
             :max="policy.Minutes"
             v-model.number="policy.Failures"
@@ -170,16 +223,16 @@ const invalid = computed(() => {
         >{{ policy.Fixed ? '按北京时间分段，每段重新计数。' : '统计最近一个窗口。'
         }}{{
           policy.Consecutive
-            ? '只算最近连续的分钟，缺数据会中断连续计数。'
-            : '缺少数据不计次数。两种次数都满足时优先停止介入。'
-        }}次数不足时维持原状态，首次判断或整个窗口无读数时不介入。</small
+            ? '只算最近连续的分钟，无法判断时中断连续计数。'
+            : '无法判断时不计次数。两种次数都满足时以达标为准。'
+        }}次数不足时维持原状态，尚无结论或整个窗口无法判断时不介入。</small
       >
       <p v-if="invalid" class="q-note warn" role="alert">{{ invalid }}</p>
       <div v-for="(r, i) in policy.Rules" :key="r.Metric" class="flex flex-wrap items-center gap-2">
-        <b class="w-16">优先 {{ i + 1 }}</b>
+        <b class="w-16">{{ match === 'priority' ? '优先' : '指标' }} {{ i + 1 }}</b>
         <select
           class="input min-w-36 flex-1"
-          :aria-label="'优先级 ' + (i + 1) + ' 指标'"
+          :aria-label="match === 'priority' ? '优先级 ' + (i + 1) + ' 指标' : '指标 ' + (i + 1)"
           :value="r.Metric"
           @change="policy.Rules[i] = rule(($event.target as HTMLSelectElement).value)"
         >
@@ -204,17 +257,19 @@ const invalid = computed(() => {
         />
         <span class="w-10">{{ measures[r.Metric].unit }}</span>
         <div class="q-line">
-          <button class="btn btn-secondary" type="button" :disabled="i === 0" @click="move(i, -1)">
-            上移
-          </button>
-          <button
-            class="btn btn-secondary"
-            type="button"
-            :disabled="i === policy.Rules.length - 1"
-            @click="move(i, 1)"
-          >
-            下移
-          </button>
+          <template v-if="match === 'priority'">
+            <button class="btn btn-secondary" type="button" :disabled="i === 0" @click="move(i, -1)">
+              上移
+            </button>
+            <button
+              class="btn btn-secondary"
+              type="button"
+              :disabled="i === policy.Rules.length - 1"
+              @click="move(i, 1)"
+            >
+              下移
+            </button>
+          </template>
           <button
             class="btn btn-secondary"
             type="button"
@@ -232,6 +287,10 @@ const invalid = computed(() => {
       <details v-if="decision?.Counts && decision.Counts.length && unchanged">
         <summary>查看判断详情</summary>
         <p>{{ date(decision.Start) }} 至 {{ date(decision.End) }}（北京时间）</p>
+        <p v-if="decision.Combined">
+          组合结果 · 达标 {{ decision.Combined.Passes }} / {{ policy.Passes }} 次，未达标
+          {{ decision.Combined.Failures }} / {{ policy.Failures }} 次。下表单项次数仅供参考。
+        </p>
         <div class="table-container">
           <table class="table whitespace-nowrap">
             <thead>
@@ -257,8 +316,12 @@ const invalid = computed(() => {
                   }}
                 </td>
                 <td>{{ date(c.At) }}</td>
-                <td>{{ c.Passes }} / {{ policy.Passes }}</td>
-                <td>{{ c.Failures }} / {{ policy.Failures }}</td>
+                <td>
+                  {{ c.Passes }}<template v-if="!decision.Combined"> / {{ policy.Passes }}</template>
+                </td>
+                <td>
+                  {{ c.Failures }}<template v-if="!decision.Combined"> / {{ policy.Failures }}</template>
+                </td>
               </tr>
             </tbody>
           </table>

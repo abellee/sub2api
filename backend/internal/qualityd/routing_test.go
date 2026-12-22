@@ -63,6 +63,7 @@ func TestRoutingRulePriorityAndWindow(t *testing.T) {
 
 func TestRoutingValidation(t *testing.T) {
 	for _, change := range []func(*RoutingPolicy){
+		func(p *RoutingPolicy) { p.Match = "unknown" },
 		func(p *RoutingPolicy) { p.Minutes = 0 },
 		func(p *RoutingPolicy) { p.Minutes = 1441 },
 		func(p *RoutingPolicy) { p.Passes = 6 },
@@ -176,4 +177,121 @@ func TestRoutingGatesOnlyPublishedRanks(t *testing.T) {
 	require.NoError(t, s.save(cfg))
 	b.Revision = s.cfg.Revision
 	require.Empty(t, run().Ranks)
+}
+
+func TestRoutingCombinedMinutes(t *testing.T) {
+	const end = 1800000000
+	p := testRoutingPolicy()
+	p.Match = "all"
+	p.Passes = 2
+	series := map[int64]map[string]float64{
+		end - 60:  {"cache": 70, "first": 5},
+		end - 120: {"cache": 85, "first": 8},
+		end - 180: {"cache": 60, "first": 3},
+		end - 240: {"cache": 72},
+		end - 300: {"first": 4},
+	}
+	decide := func() RoutingDecision { return p.decide(p.Count(end, series), RoutingDecision{}, end) }
+	d := decide()
+	require.Equal(t, 3, d.Counts[0].Passes)
+	require.Equal(t, 3, d.Counts[1].Passes)
+	require.Equal(t, 1, d.Combined.Passes)
+	require.Equal(t, 2, d.Combined.Failures)
+	require.Equal(t, "fail", d.Reason)
+	require.True(t, d.Intervene)
+	require.Zero(t, d.Priority)
+	series[end-240]["first"] = 4
+	d = decide()
+	require.Equal(t, 2, d.Combined.Passes)
+	require.Equal(t, "pass", d.Reason)
+	require.False(t, d.Intervene)
+	p.InterveneOnPass = true
+	require.True(t, decide().Intervene)
+	p.Consecutive = true
+	require.Equal(t, 1, decide().Combined.Passes)
+	require.Equal(t, "pending", decide().Reason)
+	series[end-120] = map[string]float64{"first": 4}
+	series[end-180]["cache"] = 71
+	require.Equal(t, 1, decide().Combined.Passes)
+	series[end-120]["cache"] = 71
+	require.Equal(t, 4, decide().Combined.Passes)
+	require.True(t, decide().Intervene)
+}
+
+func TestRoutingAnyImmediateAndUnknown(t *testing.T) {
+	const end = 1800000000
+	p := testRoutingPolicy()
+	p.Match, p.Passes, p.InterveneOnPass = "any", 1, true
+	series := map[int64]map[string]float64{end - 60: {"first": 8}, end - 120: {"cache": 60}}
+	decide := func() RoutingDecision { return p.decide(p.Count(end, series), RoutingDecision{}, end) }
+	require.Equal(t, "empty", decide().Reason)
+	require.Zero(t, decide().Combined.Failures)
+	series[end-60]["cache"] = 65
+	series[end-120]["first"] = 6
+	require.Equal(t, "fail", decide().Reason)
+	require.False(t, decide().Intervene)
+	series[end-180] = map[string]float64{"cache": 80}
+	d := decide()
+	require.Equal(t, 1, d.Combined.Passes)
+	require.Equal(t, 2, d.Combined.Failures)
+	require.True(t, d.Intervene)
+	p.InterveneOnPass = false
+	require.False(t, decide().Intervene)
+	p.Match = "priority"
+	require.False(t, decide().Intervene)
+	p.InterveneOnPass = true
+	require.True(t, decide().Intervene)
+	p.Match = "all"
+	require.Equal(t, "unavailable", p.decide(RoutingWindow{End: end, Counts: d.Counts}, d, end).Reason)
+}
+
+func TestRoutingGroupOverridesAndRetention(t *testing.T) {
+	const end = 1800000000
+	a := DefaultPlan()
+	a.Group, a.Model, a.Route, a.Enabled, a.PassiveOnly = 2, "a", true, true, true
+	a.Routing = testRoutingPolicy()
+	b := a
+	b.Model, b.Routing = "b", nil
+	c := a
+	c.Group = 3
+	cfg := Defaults()
+	cfg.Plans = []Plan{a, b, c}
+	all, anyPolicy := testRoutingPolicy(), testRoutingPolicy()
+	all.Match = "all"
+	anyPolicy.Match, anyPolicy.InterveneOnPass, anyPolicy.Passes = "any", true, 1
+	cfg.GroupRouting = map[int64]*RoutingPolicy{2: all, 3: anyPolicy}
+	require.NoError(t, cfg.Validate())
+	require.Len(t, cfg.RoutingScopes(), 2)
+	series := map[int64]map[string]float64{end - 60: {"first": 9}, end - 120: {"cache": 60}}
+	batch := Batch{Routing: map[string]RoutingWindow{"group/2": all.Count(end, series), "group/3": anyPolicy.Count(end, series)}}
+	decisions := cfg.routingDecisions(batch, end, nil)
+	require.True(t, cfg.routes(a, decisions))
+	require.True(t, cfg.routes(b, decisions))
+	require.False(t, cfg.routes(c, decisions))
+	off := b
+	off.Route = false
+	require.False(t, cfg.routes(off, decisions))
+	changed := cfg
+	changed.GroupRouting = map[int64]*RoutingPolicy{2: testRoutingPolicy(), 3: anyPolicy}
+	retained := changed.retainRouting(cfg, decisions)
+	require.Len(t, retained, 1)
+	require.Contains(t, retained, "group/3")
+	require.False(t, changed.routes(b, retained))
+	changed.GroupRouting[2].Enabled = false
+	require.True(t, changed.routes(a, nil))
+	delete(changed.GroupRouting, 2)
+	require.Contains(t, changed.RoutingScopes(), a.Key())
+	require.False(t, changed.routes(a, nil))
+	require.True(t, changed.routes(b, nil))
+	changed.PauseRouting = true
+	require.Empty(t, changed.RoutingScopes())
+	require.False(t, changed.routes(b, decisions))
+	changed.GroupRouting[4] = all
+	require.Error(t, changed.Validate())
+	delete(changed.GroupRouting, 4)
+	changed.GroupRouting[2] = nil
+	require.Error(t, changed.Validate())
+	changed.GroupRouting[2] = testRoutingPolicy()
+	changed.GroupRouting[2].Match = "invalid"
+	require.Error(t, changed.Validate())
 }

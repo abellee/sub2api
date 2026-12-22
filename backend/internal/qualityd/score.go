@@ -52,6 +52,7 @@ type Digest struct {
 	SlowMS, LowCache, LowSuccess float64
 }
 type Config struct {
+	GroupRouting map[int64]*RoutingPolicy `json:",omitempty"`
 	PauseRouting bool
 	Revision     int64
 	Plans        []Plan
@@ -347,14 +348,24 @@ func (c Config) Validate() error {
 			return fmt.Errorf("%s 启用项权重合计应为 100", s.Name)
 		}
 	}
+	groups := map[int64]bool{}
 	keys := map[string]bool{}
 	for _, p := range c.Plans {
 		if p.Group == 0 || keys[p.Key()] || !seen[p.Scheme] {
 			return errors.New("请检查分组、重复计划或评分方案")
 		}
 		keys[p.Key()] = true
+		groups[p.Group] = true
 		if err := p.Validate(); err != nil {
 			return err
+		}
+	}
+	for id, policy := range c.GroupRouting {
+		if id <= 0 || policy == nil || !groups[id] {
+			return errors.New("分组调度策略需要对应的分组计划")
+		}
+		if err := policy.validate(); err != nil {
+			return fmt.Errorf("分组 #%d 的调度策略无效，%w", id, err)
 		}
 	}
 	d := c.Digest

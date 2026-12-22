@@ -92,4 +92,76 @@ describe('按渠道状态控制质量加权', () => {
     expect(w.find('details').exists()).toBe(false)
     w.unmount()
   })
+  it('同组计划可以共用条件，其他组独立，取消共用恢复原设置', async () => {
+    const { w, config, toggle } = setup()
+    config.Plans.push({ ...config.Plans[0], Model: 'b' })
+    await toggle.setValue(true)
+    const sharing = () => w.get('[aria-label="本组共用策略"]')
+    const cache = () => w.get('[aria-label="综合缓存率阈值"]')
+    const shortcut = (s: string) =>
+      w
+        .findAll('button')
+        .find((b) => b.text() === s)!
+        .trigger('click')
+    expect(w.get('[aria-label="调度分组"]').findAll('option')).toHaveLength(2)
+    expect(w.get('[aria-label="调度分组计划"]').findAll('option')).toHaveLength(2)
+    await cache().setValue('76')
+    await sharing().setValue(true)
+    await shortcut('全部达标才不介入')
+    await cache().setValue('83')
+    expect(config.GroupRouting?.[2]).toMatchObject({ Match: 'all', InterveneOnPass: false, Passes: 3 })
+    expect(config.Plans[0].Routing?.Rules[0].Threshold).toBe(76)
+    expect(w.text()).not.toContain('上移')
+    await w.setProps({ index: 2 })
+    expect((cache().element as HTMLInputElement).value).toBe('83')
+    await w.get('[aria-label="调度分组"]').setValue('3')
+    expect(w.emitted('update:index')?.at(-1)).toEqual([1])
+    await w.setProps({ index: 1 })
+    expect(w.find('[aria-label="指标判断"]').exists()).toBe(false)
+    await sharing().setValue(true)
+    await toggle.setValue(true)
+    await shortcut('任一达标即介入')
+    expect(config.GroupRouting?.[3]).toMatchObject({ Match: 'any', InterveneOnPass: true, Passes: 1 })
+    await w.get('[aria-label="允许介入次数"]').setValue('4')
+    expect(config.GroupRouting?.[3].Passes).toBe(4)
+    expect(config.GroupRouting?.[2].Passes).toBe(3)
+    await w.setProps({ index: 0 })
+    await sharing().setValue(false)
+    expect((cache().element as HTMLInputElement).value).toBe('76')
+    expect(config.GroupRouting?.[2]).toBeUndefined()
+    expect(config.GroupRouting?.[3].Match).toBe('any')
+    expect(config.Plans[2].Routing).toBeUndefined()
+    w.unmount()
+  })
+  it('按组显示组合结论，详情区分组合次数和单项次数', async () => {
+    const { w, config, state, toggle } = setup()
+    await toggle.setValue(true)
+    await w.get('[aria-label="本组共用策略"]').setValue(true)
+    await w.get('[aria-label="指标判断"]').setValue('all')
+    state.Config = JSON.parse(JSON.stringify(config))
+    const end = state.Synced
+    state.Routing = {
+      'group/2': {
+        Start: end - 300,
+        End: end,
+        Priority: 0,
+        Intervene: true,
+        Reason: 'fail',
+        Combined: { At: end - 60, Last: 0, Passes: 1, Failures: 2 },
+        Counts: [
+          { At: end - 60, Last: 75, Passes: 3, Failures: 1 },
+          { At: end - 60, Last: 8, Passes: 3, Failures: 1 },
+        ],
+      },
+    }
+    await w.vm.$nextTick()
+    expect(w.get('[role=status]').text()).toContain('允许介入 · 有指标未达标')
+    expect(w.get('details').element.open).toBe(false)
+    expect(w.get('details').text()).toContain('达标 1 / 3 次，未达标 2 / 2 次')
+    await w.get('[aria-label="达标后"]').setValue('true')
+    expect(config.GroupRouting?.[2].InterveneOnPass).toBe(true)
+    expect(w.get('[role=status]').text()).toContain('保存后')
+    expect(w.find('details').exists()).toBe(false)
+    w.unmount()
+  })
 })

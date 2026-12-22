@@ -4,14 +4,17 @@ import (
 	"errors"
 	"math"
 	"reflect"
+	"strconv"
 )
 
 // Channel aggregation runs every one or five minutes. Allow one extra minute to finish.
 const ChannelMaxLag = 6 * 60
 
-// Rules are ordered by priority. Each measurement represents one complete
-// minute for the whole channel group, independent of the scoring window.
+// Each measurement represents one complete minute for the whole channel group.
+// Match combines the readings within that minute or prioritizes individual rules.
 type RoutingPolicy struct {
+	Match                     string // Empty or priority keeps the original ordered rules.
+	InterveneOnPass           bool
 	Enabled                   bool
 	Minutes, Passes, Failures int
 	Consecutive               bool
@@ -33,12 +36,13 @@ type RoutingCount struct {
 type RoutingWindow struct {
 	Start, End int64
 	Counts     []RoutingCount
+	Combined   *RoutingCount `json:",omitempty"`
 }
 
 type RoutingDecision struct {
 	RoutingWindow
 	Intervene bool
-	Priority  int // 1-based. Zero means there was no decisive rule.
+	Priority  int // 1-based. Zero for a combined result or a pending decision.
 	Reason    string
 }
 
@@ -64,6 +68,11 @@ func (p *RoutingPolicy) validate() error {
 	if p == nil || !p.Enabled {
 		return nil
 	}
+	switch p.Match {
+	case "", "priority", "all", "any":
+	default:
+		return errors.New("请选择按优先级、全部达标或任一达标")
+	}
 	if p.Minutes < 1 || p.Minutes > 1440 || p.Passes < 1 || p.Failures < 1 || max(p.Passes, p.Failures) > p.Minutes {
 		return errors.New("调度判断窗口为 1～1440 分钟，达标和不达标次数均须在 1 到窗口分钟数之间")
 	}
@@ -85,9 +94,72 @@ func (p *RoutingPolicy) validate() error {
 }
 
 func (p Plan) RoutingEnabled() bool { return p.Enabled && p.Route && p.Boost > 0 }
-func (p Plan) ConditionalRouting() bool {
-	return p.RoutingEnabled() && p.Routing != nil && p.Routing.Enabled
+
+// A shared group policy replaces only the thresholds. Account scoring,
+// plan participation and boost remain local to the model and protocol.
+func (c Config) routingPolicy(p Plan) (string, *RoutingPolicy) {
+	if shared := c.GroupRouting[p.Group]; shared != nil {
+		return "group/" + strconv.FormatInt(p.Group, 10), shared
+	}
+	return p.Key(), p.Routing
 }
+
+type RoutingScope struct {
+	Group  int64
+	Policy *RoutingPolicy
+}
+
+func (c Config) RoutingScopes() map[string]RoutingScope {
+	out := map[string]RoutingScope{}
+	if c.PauseRouting {
+		return nil
+	}
+	for _, p := range c.Plans {
+		if !p.RoutingEnabled() {
+			continue
+		}
+		key, policy := c.routingPolicy(p)
+		if policy != nil && policy.Enabled {
+			out[key] = RoutingScope{p.Group, policy}
+		}
+	}
+	return out
+}
+
+// Scan backwards. A gap or a change of outcome ends a consecutive run.
+// The most recent actual reading is still useful in the detail view.
+type routingTally struct {
+	count   *RoutingCount
+	stopped bool
+}
+
+func (t *routingTally) add(at int64, value float64, known, pass, consecutive bool) {
+	c := t.count
+	if !known {
+		if consecutive {
+			t.stopped = true
+		}
+		return
+	}
+	if c.Last == nil {
+		c.Last = new(value)
+		c.At = at
+	}
+	if t.stopped {
+		return
+	}
+	if consecutive && (pass && c.Failures > 0 || !pass && c.Passes > 0) {
+		t.stopped = true
+		return
+	}
+	if pass {
+		c.Passes++
+	} else {
+		c.Failures++
+	}
+}
+
+func (p RoutingPolicy) combined() bool { return p.Match == "all" || p.Match == "any" }
 
 // Recount from the minute series on each refresh. Duplicate syncs never add
 // votes, and a late correction replaces a prior reading for the same minute.
@@ -100,35 +172,45 @@ func (p RoutingPolicy) Count(end int64, minutes map[int64]map[string]float64) Ro
 		start = (end-1+offset)/span*span - offset
 	}
 	result := RoutingWindow{Start: start, End: end, Counts: make([]RoutingCount, len(p.Rules))}
+	tallies := make([]routingTally, len(p.Rules))
+	lower := make([]bool, len(p.Rules))
 	for i, r := range p.Rules {
-		c := &result.Counts[i]
-		lower, _, _ := metricRange(r.Metric)
-		interrupted := false
-		for at := end - 60; at >= start; at -= 60 {
-			v, ok := minutes[at][r.Metric]
-			if !ok {
-				interrupted = p.Consecutive
-				continue
+		tallies[i].count = &result.Counts[i]
+		lower[i], _, _ = metricRange(r.Metric)
+	}
+	var joint routingTally
+	if p.combined() {
+		result.Combined = &RoutingCount{}
+		joint.count = result.Combined
+	}
+	for at := end - 60; at >= start; at -= 60 {
+		passed, failed := 0, 0
+		for i, r := range p.Rules {
+			value, ok := minutes[at][r.Metric]
+			pass := value >= *r.Threshold
+			if lower[i] {
+				pass = value <= *r.Threshold
 			}
-			if c.Last == nil {
-				c.Last = &v
-				c.At = at
+			tallies[i].add(at, value, ok, pass, p.Consecutive)
+			if ok {
+				if pass {
+					passed++
+				} else {
+					failed++
+				}
 			}
-			if interrupted {
-				break
+		}
+		if result.Combined != nil {
+			// Unknown metrics cannot complete an AND or disprove an OR.
+			pass, fail := passed == len(p.Rules), failed > 0
+			if p.Match == "any" {
+				pass, fail = passed > 0, failed == len(p.Rules)
 			}
-			pass := v >= *r.Threshold
-			if lower {
-				pass = v <= *r.Threshold
-			}
-			if p.Consecutive && (pass && c.Failures > 0 || !pass && c.Passes > 0) {
-				break
-			}
+			var value float64
 			if pass {
-				c.Passes++
-			} else {
-				c.Failures++
+				value = 1
 			}
+			joint.add(at, value, pass || fail, pass, p.Consecutive)
 		}
 	}
 	return result
@@ -136,18 +218,25 @@ func (p RoutingPolicy) Count(end int64, minutes map[int64]map[string]float64) Ro
 
 func (p RoutingPolicy) decide(w RoutingWindow, previous RoutingDecision, end int64) RoutingDecision {
 	d := RoutingDecision{Reason: "unavailable"}
-	if w.End == 0 || w.End > end || end-w.End > ChannelMaxLag || len(w.Counts) != len(p.Rules) {
+	if w.End == 0 || w.End > end || end-w.End > ChannelMaxLag || len(w.Counts) != len(p.Rules) || p.combined() != (w.Combined != nil) {
 		return d
 	}
 	d.RoutingWindow = w
 	d.Reason = "empty"
-	for i, c := range w.Counts {
-		if c.Passes >= p.Passes {
-			d.Priority, d.Reason = i+1, "pass"
-			return d
-		}
-		if c.Failures >= p.Failures {
-			d.Priority, d.Reason, d.Intervene = i+1, "fail", true
+	counts := w.Counts
+	if w.Combined != nil {
+		counts = []RoutingCount{*w.Combined}
+	}
+	for i, c := range counts {
+		if c.Passes >= p.Passes || c.Failures >= p.Failures {
+			if w.Combined == nil {
+				d.Priority = i + 1
+			}
+			if c.Passes >= p.Passes {
+				d.Reason, d.Intervene = "pass", p.InterveneOnPass
+			} else {
+				d.Reason, d.Intervene = "fail", !p.InterveneOnPass
+			}
 			return d
 		}
 		if c.Last != nil {
@@ -162,34 +251,27 @@ func (p RoutingPolicy) decide(w RoutingWindow, previous RoutingDecision, end int
 
 func (c Config) routingDecisions(b Batch, end int64, previous RoutingDecisions) RoutingDecisions {
 	decisions := RoutingDecisions{}
-	if c.PauseRouting {
-		return decisions
-	}
-	for _, p := range c.Plans {
-		if p.ConditionalRouting() {
-			key := p.Key()
-			decisions[key] = p.Routing.decide(b.Routing[key], previous[key], end)
-		}
+	for key, scope := range c.RoutingScopes() {
+		decisions[key] = scope.Policy.decide(b.Routing[key], previous[key], end)
 	}
 	return decisions
 }
 
 func (c Config) retainRouting(old Config, prev RoutingDecisions) RoutingDecisions {
 	next := RoutingDecisions{}
-	if c.PauseRouting {
-		return next
-	}
-	for _, p := range c.Plans {
-		prior, ok := old.Find(p.Key())
-		if ok && p.ConditionalRouting() && prior.ConditionalRouting() && reflect.DeepEqual(p.Routing, prior.Routing) {
-			if d, exists := prev[p.Key()]; exists {
-				next[p.Key()] = d
-			}
+	prior := old.RoutingScopes()
+	for key, scope := range c.RoutingScopes() {
+		if d, exists := prev[key]; exists && reflect.DeepEqual(scope.Policy, prior[key].Policy) {
+			next[key] = d
 		}
 	}
 	return next
 }
 
 func (c Config) routes(p Plan, d RoutingDecisions) bool {
-	return !c.PauseRouting && p.RoutingEnabled() && (p.Routing == nil || !p.Routing.Enabled || d[p.Key()].Intervene)
+	if c.PauseRouting || !p.RoutingEnabled() {
+		return false
+	}
+	key, policy := c.routingPolicy(p)
+	return policy == nil || !policy.Enabled || d[key].Intervene
 }

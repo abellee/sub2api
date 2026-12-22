@@ -44,6 +44,8 @@ export interface RoutingRule {
   Threshold: number
 }
 export interface RoutingPolicy {
+  Match?: '' | 'priority' | 'all' | 'any'
+  InterveneOnPass?: boolean
   Enabled: boolean
   Minutes: number
   Passes: number
@@ -52,10 +54,29 @@ export interface RoutingPolicy {
   Fixed: boolean
   Rules: RoutingRule[]
 }
+export const defaultRoutingPolicy = (): RoutingPolicy => ({
+  Enabled: false,
+  Minutes: 5,
+  Passes: 3,
+  Failures: 2,
+  Fixed: false,
+  Consecutive: false,
+  Rules: [
+    { Metric: 'cache', Threshold: 70 },
+    { Metric: 'first', Threshold: 5 },
+  ],
+})
+export interface RoutingCount {
+  Passes: number
+  Failures: number
+  Last: number | null
+  At: number
+}
 export interface RoutingDecision {
   Start: number
   End: number
-  Counts: { Passes: number; Failures: number; Last: number | null; At: number }[] | null
+  Counts: RoutingCount[] | null
+  Combined?: RoutingCount
   Intervene: boolean
   Priority: number
   Reason: 'pass' | 'fail' | 'pending' | 'empty' | 'unavailable'
@@ -96,6 +117,7 @@ export interface Plan {
 }
 export interface Config {
   PauseRouting?: boolean
+  GroupRouting?: Record<number, RoutingPolicy>
   Revision: number
   Plans: Plan[]
   Schemes: Scheme[]

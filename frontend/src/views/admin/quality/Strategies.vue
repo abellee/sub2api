@@ -5,6 +5,7 @@ import RoutingThresholds from './RoutingThresholds.vue'
 import {
   copy,
   defaultMix,
+  defaultRoutingPolicy,
   metrics,
   normalized,
   type Config,
@@ -29,6 +30,35 @@ const app = useAppStore(),
 const config = computed(() => props.config),
   current = computed(() => config.value.Plans[index.value]),
   scheme = computed(() => config.value.Schemes[editing.value] || config.value.Schemes[0])
+const groupIds = computed(() => [...new Set(config.value.Plans.map((p) => p.Group))])
+const scheduleGroup = computed({
+  get: () => current.value.Group,
+  set: (id: number) => {
+    index.value = config.value.Plans.findIndex((p) => p.Group === id)
+  },
+})
+const groupPlans = computed(() =>
+  config.value.Plans.map((p, i) => ({ p, i })).filter(({ p }) => p.Group === scheduleGroup.value),
+)
+const shared = computed({
+  get: () => !!config.value.GroupRouting?.[scheduleGroup.value],
+  set: (on: boolean) => {
+    const id = scheduleGroup.value
+    if (on) {
+      config.value.GroupRouting ??= {}
+      config.value.GroupRouting[id] = current.value.Routing
+        ? copy(current.value.Routing)
+        : defaultRoutingPolicy()
+    } else delete config.value.GroupRouting?.[id]
+  },
+})
+const routing = computed({
+  get: () => config.value.GroupRouting?.[scheduleGroup.value] ?? current.value.Routing,
+  set: (policy) => {
+    if (shared.value && policy) config.value.GroupRouting![scheduleGroup.value] = policy
+    else current.value.Routing = policy
+  },
+})
 const mixFields = { Real: '真实体验', Active: '主动检测', Load: '实时负载' }
 const estimate = computed(() =>
   current.value && !current.value.PassiveOnly ? probeEstimate(current.value) : undefined,
@@ -95,7 +125,9 @@ async function load(id: number) {
 }
 import PlanFields from './PlanFields.vue'
 function removePlan() {
-  config.value.Plans.splice(index.value, 1)
+  const [removed] = config.value.Plans.splice(index.value, 1)
+  if (!config.value.Plans.some((p) => p.Group === removed.Group))
+    delete config.value.GroupRouting?.[removed.Group]
   index.value = 0
 }
 </script>
@@ -318,17 +350,25 @@ function removePlan() {
         总开关和计划开关都开启时，质量分只调整原有调度分。按可信度缩小调整幅度，50
         分不调整，最大加减幅度为强度的一半。观察中不加减分，明确异常不加分。质量分不会移除候选账号。
       </p>
-      <label v-if="current" class="max-w-xl">
-        选择分组计划
-        <select class="input pr-9" v-model="index" aria-label="调度分组计划">
-          <option v-for="(p, i) in config.Plans" :value="i" :key="i">
-            {{ groups.find((g) => g.id === p.Group)?.name || '#' + p.Group }} /
-            {{ p.Model || '未设置模型' }} ·
-            {{ p.Protocol }}
-          </option>
-        </select>
-      </label>
       <template v-if="current">
+        <div class="q-grid">
+          <label
+            >分组
+            <select class="input pr-9" v-model="scheduleGroup" aria-label="调度分组">
+              <option v-for="id in groupIds" :value="id" :key="id">
+                {{ groups.find((g) => g.id === id)?.name || '#' + id }}
+              </option>
+            </select>
+          </label>
+          <label
+            >分组计划
+            <select class="input pr-9" v-model="index" aria-label="调度分组计划">
+              <option v-for="{ p, i } in groupPlans" :value="i" :key="i">
+                {{ p.Model || '未设置模型' }} · {{ p.Protocol }}
+              </option>
+            </select>
+          </label>
+        </div>
         <div class="q-line">
           <label
             ><input class="q-check" type="checkbox" v-model="current.Route" :disabled="!current.Enabled" />
@@ -336,7 +376,7 @@ function removePlan() {
           >
         </div>
         <p v-if="!current.Enabled" class="q-note">
-          此计划未启用定时检测。<button class="btn btn-secondary" @click="emit('detect')">
+          此计划未启用质量评估。<button class="btn btn-secondary" @click="emit('detect')">
             前往检测策略
           </button>
         </p>
@@ -355,7 +395,24 @@ function removePlan() {
               v-model.number="current.Boost"
           /></label>
         </div>
-        <RoutingThresholds v-model="current.Routing" :plan="current" :state="state" :paused="config.PauseRouting" />
+        <div class="q-stack">
+          <label
+            ><input class="q-check" type="checkbox" v-model="shared" aria-label="本组共用策略" /> 本组
+            {{ groupPlans.length }} 个计划共用介入条件</label
+          >
+          <small>{{
+            shared
+              ? '只影响本组参与调度的计划。取消共用后恢复各计划原有条件。'
+              : '当前只设置所选计划。勾选后，以当前条件创建本组策略。'
+          }}</small>
+        </div>
+        <RoutingThresholds
+          v-model="routing"
+          :shared="shared"
+          :plan="current"
+          :state="state"
+          :paused="config.PauseRouting"
+        />
       </template>
       <div v-else class="q-empty">
         <button class="btn btn-secondary" @click="emit('detect')">前往检测策略添加分组计划</button>

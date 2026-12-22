@@ -74,6 +74,16 @@ func TestQualityRoutingUsesChannelGroupMinutes(t *testing.T) {
 	require.Equal(t, 1, w[other.Key()].Counts[0].Failures)
 	require.Equal(t, 1, w[secondGroup.Key()].Counts[0].Failures)
 	require.Nil(t, w[secondGroup.Key()].Counts[1].Last)
+	shared := *p.Routing
+	shared.Match = "all"
+	cfg.GroupRouting = map[int64]*q.RoutingPolicy{2: &shared}
+	w = b.routingWindows(context.Background(), cfg, end.Unix())
+	require.Len(t, w, 2)
+	require.Equal(t, 2, w["group/2"].Combined.Passes)
+	require.NotContains(t, w, p.Key())
+	require.NotContains(t, w, other.Key())
+	require.Nil(t, w[secondGroup.Key()].Combined)
+	require.Equal(t, 1, w[secondGroup.Key()].Counts[0].Failures)
 	repo.config.Enabled = false
 	require.Nil(t, b.routingWindows(context.Background(), cfg, end.Unix()))
 }
