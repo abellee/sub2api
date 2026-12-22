@@ -553,6 +553,20 @@ func (_c *UsageLogCreate) SetNillableIPAddress(v *string) *UsageLogCreate {
 	return _c
 }
 
+// SetRequestedImageCount sets the "requested_image_count" field.
+func (_c *UsageLogCreate) SetRequestedImageCount(v int) *UsageLogCreate {
+	_c.mutation.SetRequestedImageCount(v)
+	return _c
+}
+
+// SetNillableRequestedImageCount sets the "requested_image_count" field if the given value is not nil.
+func (_c *UsageLogCreate) SetNillableRequestedImageCount(v *int) *UsageLogCreate {
+	if v != nil {
+		_c.SetRequestedImageCount(*v)
+	}
+	return _c
+}
+
 // SetImageCount sets the "image_count" field.
 func (_c *UsageLogCreate) SetImageCount(v int) *UsageLogCreate {
 	_c.mutation.SetImageCount(v)
@@ -839,6 +853,10 @@ func (_c *UsageLogCreate) defaults() {
 		v := usagelog.DefaultStream
 		_c.mutation.SetStream(v)
 	}
+	if _, ok := _c.mutation.RequestedImageCount(); !ok {
+		v := usagelog.DefaultRequestedImageCount
+		_c.mutation.SetRequestedImageCount(v)
+	}
 	if _, ok := _c.mutation.ImageCount(); !ok {
 		v := usagelog.DefaultImageCount
 		_c.mutation.SetImageCount(v)
@@ -983,6 +1001,9 @@ func (_c *UsageLogCreate) check() error {
 		if err := usagelog.IPAddressValidator(v); err != nil {
 			return &ValidationError{Name: "ip_address", err: fmt.Errorf(`ent: validator failed for field "UsageLog.ip_address": %w`, err)}
 		}
+	}
+	if _, ok := _c.mutation.RequestedImageCount(); !ok {
+		return &ValidationError{Name: "requested_image_count", err: errors.New(`ent: missing required field "UsageLog.requested_image_count"`)}
 	}
 	if _, ok := _c.mutation.ImageCount(); !ok {
 		return &ValidationError{Name: "image_count", err: errors.New(`ent: missing required field "UsageLog.image_count"`)}
@@ -1200,6 +1221,10 @@ func (_c *UsageLogCreate) createSpec() (*UsageLog, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.IPAddress(); ok {
 		_spec.SetField(usagelog.FieldIPAddress, field.TypeString, value)
 		_node.IPAddress = &value
+	}
+	if value, ok := _c.mutation.RequestedImageCount(); ok {
+		_spec.SetField(usagelog.FieldRequestedImageCount, field.TypeInt, value)
+		_node.RequestedImageCount = value
 	}
 	if value, ok := _c.mutation.ImageCount(); ok {
 		_spec.SetField(usagelog.FieldImageCount, field.TypeInt, value)
@@ -2099,6 +2124,24 @@ func (u *UsageLogUpsert) UpdateIPAddress() *UsageLogUpsert {
 // ClearIPAddress clears the value of the "ip_address" field.
 func (u *UsageLogUpsert) ClearIPAddress() *UsageLogUpsert {
 	u.SetNull(usagelog.FieldIPAddress)
+	return u
+}
+
+// SetRequestedImageCount sets the "requested_image_count" field.
+func (u *UsageLogUpsert) SetRequestedImageCount(v int) *UsageLogUpsert {
+	u.Set(usagelog.FieldRequestedImageCount, v)
+	return u
+}
+
+// UpdateRequestedImageCount sets the "requested_image_count" field to the value that was provided on create.
+func (u *UsageLogUpsert) UpdateRequestedImageCount() *UsageLogUpsert {
+	u.SetExcluded(usagelog.FieldRequestedImageCount)
+	return u
+}
+
+// AddRequestedImageCount adds v to the "requested_image_count" field.
+func (u *UsageLogUpsert) AddRequestedImageCount(v int) *UsageLogUpsert {
+	u.Add(usagelog.FieldRequestedImageCount, v)
 	return u
 }
 
@@ -3164,6 +3207,27 @@ func (u *UsageLogUpsertOne) UpdateIPAddress() *UsageLogUpsertOne {
 func (u *UsageLogUpsertOne) ClearIPAddress() *UsageLogUpsertOne {
 	return u.Update(func(s *UsageLogUpsert) {
 		s.ClearIPAddress()
+	})
+}
+
+// SetRequestedImageCount sets the "requested_image_count" field.
+func (u *UsageLogUpsertOne) SetRequestedImageCount(v int) *UsageLogUpsertOne {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.SetRequestedImageCount(v)
+	})
+}
+
+// AddRequestedImageCount adds v to the "requested_image_count" field.
+func (u *UsageLogUpsertOne) AddRequestedImageCount(v int) *UsageLogUpsertOne {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.AddRequestedImageCount(v)
+	})
+}
+
+// UpdateRequestedImageCount sets the "requested_image_count" field to the value that was provided on create.
+func (u *UsageLogUpsertOne) UpdateRequestedImageCount() *UsageLogUpsertOne {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.UpdateRequestedImageCount()
 	})
 }
 
@@ -4425,6 +4489,27 @@ func (u *UsageLogUpsertBulk) UpdateIPAddress() *UsageLogUpsertBulk {
 func (u *UsageLogUpsertBulk) ClearIPAddress() *UsageLogUpsertBulk {
 	return u.Update(func(s *UsageLogUpsert) {
 		s.ClearIPAddress()
+	})
+}
+
+// SetRequestedImageCount sets the "requested_image_count" field.
+func (u *UsageLogUpsertBulk) SetRequestedImageCount(v int) *UsageLogUpsertBulk {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.SetRequestedImageCount(v)
+	})
+}
+
+// AddRequestedImageCount adds v to the "requested_image_count" field.
+func (u *UsageLogUpsertBulk) AddRequestedImageCount(v int) *UsageLogUpsertBulk {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.AddRequestedImageCount(v)
+	})
+}
+
+// UpdateRequestedImageCount sets the "requested_image_count" field to the value that was provided on create.
+func (u *UsageLogUpsertBulk) UpdateRequestedImageCount() *UsageLogUpsertBulk {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.UpdateRequestedImageCount()
 	})
 }
 

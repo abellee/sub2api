@@ -289,6 +289,25 @@ export default {
         requestTypeWs: 'WS'
       },
       // Error Details Modal
+      imageOverdelivery: {
+        title: 'Extra images returned',
+        all: 'All accounts',
+        summary: '{requests} requests · {excess} extra images',
+        cost: 'Estimated extra cost',
+        hint: 'Estimated from account cost and the share of extra images. Unavailable for token billing or mixed costs.',
+        time: 'Time',
+        account: 'Upstream account',
+        user: 'User / Group',
+        model: 'Model',
+        requested: 'Requested',
+        returned: 'Returned',
+        billed: 'Billed',
+        excess: 'Extra',
+        requestId: 'Task or request ID',
+        empty: 'No extra images in this time range',
+        failed: 'Could not load results',
+        retry: 'Retry',
+      },
       errorDetails: {
         upstreamErrors: 'Upstream Errors',
         requestErrors: 'Request Errors',

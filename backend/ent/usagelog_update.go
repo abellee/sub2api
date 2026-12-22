@@ -848,6 +848,27 @@ func (_u *UsageLogUpdate) ClearIPAddress() *UsageLogUpdate {
 	return _u
 }
 
+// SetRequestedImageCount sets the "requested_image_count" field.
+func (_u *UsageLogUpdate) SetRequestedImageCount(v int) *UsageLogUpdate {
+	_u.mutation.ResetRequestedImageCount()
+	_u.mutation.SetRequestedImageCount(v)
+	return _u
+}
+
+// SetNillableRequestedImageCount sets the "requested_image_count" field if the given value is not nil.
+func (_u *UsageLogUpdate) SetNillableRequestedImageCount(v *int) *UsageLogUpdate {
+	if v != nil {
+		_u.SetRequestedImageCount(*v)
+	}
+	return _u
+}
+
+// AddRequestedImageCount adds value to the "requested_image_count" field.
+func (_u *UsageLogUpdate) AddRequestedImageCount(v int) *UsageLogUpdate {
+	_u.mutation.AddRequestedImageCount(v)
+	return _u
+}
+
 // SetImageCount sets the "image_count" field.
 func (_u *UsageLogUpdate) SetImageCount(v int) *UsageLogUpdate {
 	_u.mutation.ResetImageCount()
@@ -1446,6 +1467,12 @@ func (_u *UsageLogUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if _u.mutation.IPAddressCleared() {
 		_spec.ClearField(usagelog.FieldIPAddress, field.TypeString)
+	}
+	if value, ok := _u.mutation.RequestedImageCount(); ok {
+		_spec.SetField(usagelog.FieldRequestedImageCount, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedRequestedImageCount(); ok {
+		_spec.AddField(usagelog.FieldRequestedImageCount, field.TypeInt, value)
 	}
 	if value, ok := _u.mutation.ImageCount(); ok {
 		_spec.SetField(usagelog.FieldImageCount, field.TypeInt, value)
@@ -2488,6 +2515,27 @@ func (_u *UsageLogUpdateOne) ClearIPAddress() *UsageLogUpdateOne {
 	return _u
 }
 
+// SetRequestedImageCount sets the "requested_image_count" field.
+func (_u *UsageLogUpdateOne) SetRequestedImageCount(v int) *UsageLogUpdateOne {
+	_u.mutation.ResetRequestedImageCount()
+	_u.mutation.SetRequestedImageCount(v)
+	return _u
+}
+
+// SetNillableRequestedImageCount sets the "requested_image_count" field if the given value is not nil.
+func (_u *UsageLogUpdateOne) SetNillableRequestedImageCount(v *int) *UsageLogUpdateOne {
+	if v != nil {
+		_u.SetRequestedImageCount(*v)
+	}
+	return _u
+}
+
+// AddRequestedImageCount adds value to the "requested_image_count" field.
+func (_u *UsageLogUpdateOne) AddRequestedImageCount(v int) *UsageLogUpdateOne {
+	_u.mutation.AddRequestedImageCount(v)
+	return _u
+}
+
 // SetImageCount sets the "image_count" field.
 func (_u *UsageLogUpdateOne) SetImageCount(v int) *UsageLogUpdateOne {
 	_u.mutation.ResetImageCount()
@@ -3116,6 +3164,12 @@ func (_u *UsageLogUpdateOne) sqlSave(ctx context.Context) (_node *UsageLog, err 
 	}
 	if _u.mutation.IPAddressCleared() {
 		_spec.ClearField(usagelog.FieldIPAddress, field.TypeString)
+	}
+	if value, ok := _u.mutation.RequestedImageCount(); ok {
+		_spec.SetField(usagelog.FieldRequestedImageCount, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedRequestedImageCount(); ok {
+		_spec.AddField(usagelog.FieldRequestedImageCount, field.TypeInt, value)
 	}
 	if value, ok := _u.mutation.ImageCount(); ok {
 		_spec.SetField(usagelog.FieldImageCount, field.TypeInt, value)

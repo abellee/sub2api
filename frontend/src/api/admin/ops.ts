@@ -1146,6 +1146,35 @@ export async function listRequestErrors(params: OpsErrorListQueryParams): Promis
   return data
 }
 
+export interface ImageOverdeliveryList {
+  accounts: Array<{
+    account_id: number
+    name: string
+    requests: number
+    excess: number
+    estimated_cost: number | null
+  }>
+  items: Array<{
+    id: number
+    created_at: string
+    user_id: number
+    group_id: number | null
+    account_id: number
+    request_id: string
+    model: string
+    requested: number
+    returned: number
+    billed: number | null
+    excess: number
+    estimated_cost: number | null
+  }>
+}
+
+export async function listImageOverdeliveries(params: OpsErrorListQueryParams): Promise<ImageOverdeliveryList> {
+  const { data } = await apiClient.get<ImageOverdeliveryList>('/admin/ops/image-overdeliveries', { params })
+  return data
+}
+
 export async function listUpstreamErrors(params: OpsErrorListQueryParams): Promise<OpsErrorLogsResponse> {
   const { data } = await apiClient.get<OpsErrorLogsResponse>('/admin/ops/upstream-errors', { params })
   return data
@@ -1339,6 +1368,7 @@ export const opsAPI = {
 
   // New split endpoints
   listRequestErrors,
+  listImageOverdeliveries,
   listUpstreamErrors,
   getRequestErrorDetail,
   getUpstreamErrorDetail,

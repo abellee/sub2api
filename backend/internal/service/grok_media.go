@@ -790,6 +790,10 @@ func (s *OpenAIGatewayService) forwardGrokMediaWithGameplayObservation(
 	}
 	writeGrokMediaResponse(c, resp, respBody, s.responseHeaderFilter)
 	usage := grokMediaUsageFromResponse(endpoint, requestInfo, respBody)
+	requested := 0
+	if usage.ImageCount > 0 {
+		requested = requestInfo.N
+	}
 	resultModel := requestModel
 	resultBillingModel := requestModel
 	if endpoint == GrokMediaEndpointVideoStatus {
@@ -813,6 +817,7 @@ func (s *OpenAIGatewayService) forwardGrokMediaWithGameplayObservation(
 		Duration:             time.Since(startTime),
 		ImageEndpoint:        usage.ImageCount > 0,
 		ImageCount:           usage.ImageCount,
+		RequestedImageCount:  requested,
 		ImageSize:            usage.ImageSize,
 		ImageInputSize:       usage.ImageInputSize,
 		ImageOutputSizes:     usage.ImageOutputSizes,

@@ -196,6 +196,13 @@ func (h *RelayHandler) handleCreate(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
+	if params["n"] == nil {
+		if generation, ok := params["generationConfig"].(map[string]any); ok && generation["candidateCount"] != nil {
+			task.Parameters["n"] = generation["candidateCount"]
+		} else if generation, ok := params["generation_config"].(map[string]any); ok && generation["candidate_count"] != nil {
+			task.Parameters["n"] = generation["candidate_count"]
+		}
+	}
 	if generation, ok := params["generationConfig"].(map[string]any); ok {
 		if image, ok := generation["imageConfig"].(map[string]any); ok {
 			task.Parameters["size"] = image["imageSize"]

@@ -47,18 +47,11 @@ const colors = computed(() => ({
 
 const totalRequestErrors = computed(() => sumNumbers(props.points.map((p) => p.error_count_sla ?? 0)))
 
-const totalUpstreamErrors = computed(() =>
-  sumNumbers(
-    props.points.map((p) => (p.upstream_error_count_excl_429_529 ?? 0) + (p.upstream_429_count ?? 0) + (p.upstream_529_count ?? 0))
-  )
-)
-
 const totalDisplayed = computed(() =>
   sumNumbers(props.points.map((p) => (p.error_count_sla ?? 0) + (p.upstream_error_count_excl_429_529 ?? 0) + (p.business_limited_count ?? 0)))
 )
 
 const hasRequestErrors = computed(() => totalRequestErrors.value > 0)
-const hasUpstreamErrors = computed(() => totalUpstreamErrors.value > 0)
 
 const chartData = computed(() => {
   if (!props.points.length || totalDisplayed.value <= 0) return null
@@ -179,7 +172,6 @@ const options = computed(() => {
         <button
           type="button"
           class="inline-flex items-center rounded-lg border border-gray-200 bg-white px-2 py-1 text-[11px] font-semibold text-gray-600 hover:bg-gray-50 disabled:opacity-50 dark:border-dark-700 dark:bg-dark-900 dark:text-gray-300 dark:hover:bg-dark-800"
-          :disabled="!hasUpstreamErrors"
           @click="emit('openUpstreamErrors')"
         >
           {{ t('admin.ops.errorDetails.upstreamErrors') }}

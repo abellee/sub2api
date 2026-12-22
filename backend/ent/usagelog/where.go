@@ -255,6 +255,11 @@ func IPAddress(v string) predicate.UsageLog {
 	return predicate.UsageLog(sql.FieldEQ(FieldIPAddress, v))
 }
 
+// RequestedImageCount applies equality check predicate on the "requested_image_count" field. It's identical to RequestedImageCountEQ.
+func RequestedImageCount(v int) predicate.UsageLog {
+	return predicate.UsageLog(sql.FieldEQ(FieldRequestedImageCount, v))
+}
+
 // ImageCount applies equality check predicate on the "image_count" field. It's identical to ImageCountEQ.
 func ImageCount(v int) predicate.UsageLog {
 	return predicate.UsageLog(sql.FieldEQ(FieldImageCount, v))
@@ -2123,6 +2128,46 @@ func IPAddressEqualFold(v string) predicate.UsageLog {
 // IPAddressContainsFold applies the ContainsFold predicate on the "ip_address" field.
 func IPAddressContainsFold(v string) predicate.UsageLog {
 	return predicate.UsageLog(sql.FieldContainsFold(FieldIPAddress, v))
+}
+
+// RequestedImageCountEQ applies the EQ predicate on the "requested_image_count" field.
+func RequestedImageCountEQ(v int) predicate.UsageLog {
+	return predicate.UsageLog(sql.FieldEQ(FieldRequestedImageCount, v))
+}
+
+// RequestedImageCountNEQ applies the NEQ predicate on the "requested_image_count" field.
+func RequestedImageCountNEQ(v int) predicate.UsageLog {
+	return predicate.UsageLog(sql.FieldNEQ(FieldRequestedImageCount, v))
+}
+
+// RequestedImageCountIn applies the In predicate on the "requested_image_count" field.
+func RequestedImageCountIn(vs ...int) predicate.UsageLog {
+	return predicate.UsageLog(sql.FieldIn(FieldRequestedImageCount, vs...))
+}
+
+// RequestedImageCountNotIn applies the NotIn predicate on the "requested_image_count" field.
+func RequestedImageCountNotIn(vs ...int) predicate.UsageLog {
+	return predicate.UsageLog(sql.FieldNotIn(FieldRequestedImageCount, vs...))
+}
+
+// RequestedImageCountGT applies the GT predicate on the "requested_image_count" field.
+func RequestedImageCountGT(v int) predicate.UsageLog {
+	return predicate.UsageLog(sql.FieldGT(FieldRequestedImageCount, v))
+}
+
+// RequestedImageCountGTE applies the GTE predicate on the "requested_image_count" field.
+func RequestedImageCountGTE(v int) predicate.UsageLog {
+	return predicate.UsageLog(sql.FieldGTE(FieldRequestedImageCount, v))
+}
+
+// RequestedImageCountLT applies the LT predicate on the "requested_image_count" field.
+func RequestedImageCountLT(v int) predicate.UsageLog {
+	return predicate.UsageLog(sql.FieldLT(FieldRequestedImageCount, v))
+}
+
+// RequestedImageCountLTE applies the LTE predicate on the "requested_image_count" field.
+func RequestedImageCountLTE(v int) predicate.UsageLog {
+	return predicate.UsageLog(sql.FieldLTE(FieldRequestedImageCount, v))
 }
 
 // ImageCountEQ applies the EQ predicate on the "image_count" field.

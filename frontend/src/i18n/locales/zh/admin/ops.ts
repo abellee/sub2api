@@ -289,6 +289,25 @@ export default {
         requestTypeWs: 'WS'
       },
       // Error Details Modal
+      imageOverdelivery: {
+        title: '生图超量返回',
+        all: '全部账号',
+        summary: '{requests} 笔 · 多返回 {excess} 张',
+        cost: '预估额外成本',
+        hint: '按账号统计成本和超量比例估算，非上游账单。按 Token 计费或无法拆分时不估算。',
+        time: '时间',
+        account: '上游账号',
+        user: '用户 / 分组',
+        model: '模型',
+        requested: '请求',
+        returned: '返回',
+        billed: '计费',
+        excess: '超量',
+        requestId: '任务或请求 ID',
+        empty: '所选时间内没有超量返回',
+        failed: '加载失败，请重试',
+        retry: '重试',
+      },
       errorDetails: {
         upstreamErrors: '上游错误',
         requestErrors: '请求错误',

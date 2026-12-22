@@ -270,6 +270,7 @@ func (s *BatchImageSettlementService) recordUsageLog(ctx context.Context, job *B
 		RequestedModel:        job.Model,
 		InboundEndpoint:       &inboundEndpoint,
 		UpstreamEndpoint:      &upstreamEndpoint,
+		RequestedImageCount:   job.ItemCount,
 		ImageCount:            job.SuccessCount,
 		ImageOutputCost:       actualCost,
 		TotalCost:             actualCost,

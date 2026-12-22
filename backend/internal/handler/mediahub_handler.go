@@ -286,6 +286,7 @@ func (h *MediaHubRelayHandler) Relay(c *gin.Context) {
 
 	protocol := strings.TrimSuffix(c.GetString(mediaProtocolKey), "_async")
 	imageSize := mediaImageSize(protocol, metadata)
+	estimate := mediaInflightEstimate(binding, model, metadata, imageSize)
 
 	// 冻结:媒体生成为完成后计费,按绑定声明的估算口径在途预留,
 	// 防止并发击穿与弃单白嫖(查询/轮询不冻结,不拦截用户取回已付费结果)。
@@ -293,7 +294,7 @@ func (h *MediaHubRelayHandler) Relay(c *gin.Context) {
 	if h.oai != nil {
 		subscription, _ := middleware2.GetSubscriptionFromContext(c)
 		inflightDone, inflightErr := reserveInflightBalance(c, h.oai.billingCacheService, h.oai.gatewayService,
-			apiKey, subscription, mediaInflightEstimate(binding, model, metadata, imageSize))
+			apiKey, subscription, estimate)
 		if inflightErr != nil {
 			status, code, message, _ := billingErrorDetails(inflightErr)
 			c.JSON(status, gin.H{"error": gin.H{"type": code, "message": message}})
@@ -410,6 +411,13 @@ func (h *MediaHubRelayHandler) Relay(c *gin.Context) {
 			Status:           "succeeded",
 			Duration:         time.Since(started),
 			Ctx:              c.Request.Context(),
+		}
+		if resp.Usage.Unit == mediahub.UnitImage {
+			n := estimate.Units
+			if estimate.Kind != service.InflightEstimateImage {
+				n = service.RequestedImageCount(metadata)
+			}
+			req.Parameters = map[string]any{"n": n}
 		}
 		if err := h.billingSink.Settle(req); err != nil {
 			// 构建结算任务失败(而非计费本身):记录以便对账兜底。
@@ -564,13 +572,7 @@ func mediaInflightEstimate(binding mediahub.Binding, model string, body []byte, 
 			BodyBytes: len(body), MaxTokens: 1,
 		}
 	default:
-		units := int(gjson.GetBytes(body, "n").Int())
-		if units <= 0 {
-			units = int(gjson.GetBytes(body, "generationConfig.candidateCount").Int())
-		}
-		if units <= 0 {
-			units = 1
-		}
+		units := service.RequestedImageCount(body)
 		return service.InflightEstimateRequest{Model: model, Kind: service.InflightEstimateImage, Units: units, ImageSize: size}
 	}
 }
@@ -734,6 +736,9 @@ func mediaHubUsageResult(req mediahub.SettleRequest) (*service.OpenAIForwardResu
 		}
 		result.ImageEndpoint = true
 		result.ImageCount = int(q)
+		// Async callbacks carry JSON numbers, multipart requests can carry strings.
+		requested, _ := strconv.Atoi(fmt.Sprint(req.Parameters["n"]))
+		result.RequestedImageCount = max(1, requested)
 		result.ImageSize = "1K"
 		if size, ok := req.Parameters["size"].(string); ok && size != "" {
 			result.ImageSize = size

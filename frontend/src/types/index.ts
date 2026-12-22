@@ -1968,6 +1968,7 @@ export interface UsageLog {
 
   // 图片生成字段
   image_count: number
+  requested_image_count?: number
   image_size: string | null
   image_input_size: string | null
   image_output_size: string | null

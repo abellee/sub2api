@@ -46000,6 +46000,8 @@ type UsageLogMutation struct {
 	addfirst_token_ms            *int
 	user_agent                   *string
 	ip_address                   *string
+	requested_image_count        *int
+	addrequested_image_count     *int
 	image_count                  *int
 	addimage_count               *int
 	image_size                   *string
@@ -48256,6 +48258,62 @@ func (m *UsageLogMutation) ResetIPAddress() {
 	delete(m.clearedFields, usagelog.FieldIPAddress)
 }
 
+// SetRequestedImageCount sets the "requested_image_count" field.
+func (m *UsageLogMutation) SetRequestedImageCount(i int) {
+	m.requested_image_count = &i
+	m.addrequested_image_count = nil
+}
+
+// RequestedImageCount returns the value of the "requested_image_count" field in the mutation.
+func (m *UsageLogMutation) RequestedImageCount() (r int, exists bool) {
+	v := m.requested_image_count
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRequestedImageCount returns the old "requested_image_count" field's value of the UsageLog entity.
+// If the UsageLog object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *UsageLogMutation) OldRequestedImageCount(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRequestedImageCount is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRequestedImageCount requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRequestedImageCount: %w", err)
+	}
+	return oldValue.RequestedImageCount, nil
+}
+
+// AddRequestedImageCount adds i to the "requested_image_count" field.
+func (m *UsageLogMutation) AddRequestedImageCount(i int) {
+	if m.addrequested_image_count != nil {
+		*m.addrequested_image_count += i
+	} else {
+		m.addrequested_image_count = &i
+	}
+}
+
+// AddedRequestedImageCount returns the value that was added to the "requested_image_count" field in this mutation.
+func (m *UsageLogMutation) AddedRequestedImageCount() (r int, exists bool) {
+	v := m.addrequested_image_count
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetRequestedImageCount resets all changes to the "requested_image_count" field.
+func (m *UsageLogMutation) ResetRequestedImageCount() {
+	m.requested_image_count = nil
+	m.addrequested_image_count = nil
+}
+
 // SetImageCount sets the "image_count" field.
 func (m *UsageLogMutation) SetImageCount(i int) {
 	m.image_count = &i
@@ -48973,7 +49031,7 @@ func (m *UsageLogMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *UsageLogMutation) Fields() []string {
-	fields := make([]string, 0, 52)
+	fields := make([]string, 0, 53)
 	if m.user != nil {
 		fields = append(fields, usagelog.FieldUserID)
 	}
@@ -49096,6 +49154,9 @@ func (m *UsageLogMutation) Fields() []string {
 	}
 	if m.ip_address != nil {
 		fields = append(fields, usagelog.FieldIPAddress)
+	}
+	if m.requested_image_count != nil {
+		fields = append(fields, usagelog.FieldRequestedImageCount)
 	}
 	if m.image_count != nil {
 		fields = append(fields, usagelog.FieldImageCount)
@@ -49220,6 +49281,8 @@ func (m *UsageLogMutation) Field(name string) (ent.Value, bool) {
 		return m.UserAgent()
 	case usagelog.FieldIPAddress:
 		return m.IPAddress()
+	case usagelog.FieldRequestedImageCount:
+		return m.RequestedImageCount()
 	case usagelog.FieldImageCount:
 		return m.ImageCount()
 	case usagelog.FieldImageSize:
@@ -49333,6 +49396,8 @@ func (m *UsageLogMutation) OldField(ctx context.Context, name string) (ent.Value
 		return m.OldUserAgent(ctx)
 	case usagelog.FieldIPAddress:
 		return m.OldIPAddress(ctx)
+	case usagelog.FieldRequestedImageCount:
+		return m.OldRequestedImageCount(ctx)
 	case usagelog.FieldImageCount:
 		return m.OldImageCount(ctx)
 	case usagelog.FieldImageSize:
@@ -49651,6 +49716,13 @@ func (m *UsageLogMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetIPAddress(v)
 		return nil
+	case usagelog.FieldRequestedImageCount:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRequestedImageCount(v)
+		return nil
 	case usagelog.FieldImageCount:
 		v, ok := value.(int)
 		if !ok {
@@ -49802,6 +49874,9 @@ func (m *UsageLogMutation) AddedFields() []string {
 	if m.addfirst_token_ms != nil {
 		fields = append(fields, usagelog.FieldFirstTokenMs)
 	}
+	if m.addrequested_image_count != nil {
+		fields = append(fields, usagelog.FieldRequestedImageCount)
+	}
 	if m.addimage_count != nil {
 		fields = append(fields, usagelog.FieldImageCount)
 	}
@@ -49863,6 +49938,8 @@ func (m *UsageLogMutation) AddedField(name string) (ent.Value, bool) {
 		return m.AddedDurationMs()
 	case usagelog.FieldFirstTokenMs:
 		return m.AddedFirstTokenMs()
+	case usagelog.FieldRequestedImageCount:
+		return m.AddedRequestedImageCount()
 	case usagelog.FieldImageCount:
 		return m.AddedImageCount()
 	case usagelog.FieldVideoCount:
@@ -50031,6 +50108,13 @@ func (m *UsageLogMutation) AddField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.AddFirstTokenMs(v)
+		return nil
+	case usagelog.FieldRequestedImageCount:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddRequestedImageCount(v)
 		return nil
 	case usagelog.FieldImageCount:
 		v, ok := value.(int)
@@ -50343,6 +50427,9 @@ func (m *UsageLogMutation) ResetField(name string) error {
 		return nil
 	case usagelog.FieldIPAddress:
 		m.ResetIPAddress()
+		return nil
+	case usagelog.FieldRequestedImageCount:
+		m.ResetRequestedImageCount()
 		return nil
 	case usagelog.FieldImageCount:
 		m.ResetImageCount()

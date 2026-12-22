@@ -1,6 +1,34 @@
 package service
 
-// resolveBillableImageCount 决定一次图片请求按几张计费。
+import "github.com/tidwall/gjson"
+
+// RequestedImageCount reads output units, never the number of reference images.
+func RequestedImageCount(body []byte) int {
+	for _, path := range []string{"n", "generationConfig.candidateCount", "generation_config.candidate_count"} {
+		if n := gjson.GetBytes(body, path).Int(); n > 0 {
+			return int(n)
+		}
+	}
+	return 1
+}
+
+func requestedImagesForOutput(body []byte, returned int) int {
+	if returned == 0 {
+		return 0
+	}
+	return RequestedImageCount(body)
+}
+
+// Only the customer charge is capped. TotalCost, account quota and account
+// statistics still cover every output. Apply before adding any search fee.
+func capImageCharge(cost *CostBreakdown, requested, returned int) *CostBreakdown {
+	if requested > 0 && returned > requested && cost != nil && cost.BillingMode != string(BillingModeToken) {
+		cost.ActualCost = cost.ActualCost / float64(returned) * float64(requested)
+	}
+	return cost
+}
+
+// resolveBillableImageCount 读取返回张数，无法解析时沿用各端点的兜底规则。
 //
 // 官方多图响应没有 n 字段，只以响应体 data/output 中实际返回的图片为准。
 // 解析不到张数时：

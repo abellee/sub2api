@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Select from '@/components/common/Select.vue'
+import OpsImageOverdeliveries from './OpsImageOverdeliveries.vue'
 import OpsErrorLogTable from './OpsErrorLogTable.vue'
 import { opsAPI, type OpsErrorLog } from '@/api/admin/ops'
 import { buildOpsErrorTimeParams } from '../utils/opsErrorParams'
@@ -27,6 +28,7 @@ const emit = defineEmits<{
 const { t } = useI18n()
 
 
+const showExtraImages = ref(false)
 const loading = ref(false)
 const rows = ref<OpsErrorLog[]>([])
 const total = ref(0)
@@ -169,6 +171,7 @@ watch(
   (open) => {
     if (!open) return
     if (props.resumeState) return
+    showExtraImages.value = false
     page.value = 1
     pageSize.value = 10
     resetFilters()
@@ -218,8 +221,17 @@ watch(
 <template>
   <BaseDialog :show="show" :title="modalTitle" width="full" @close="close">
     <div class="flex h-full min-h-0 flex-col">
+      <div v-if="errorType === 'upstream'" class="mb-4 flex gap-2 text-sm">
+        <button v-for="extra in [false, true]" :key="String(extra)" type="button" :aria-pressed="showExtraImages === extra"
+          class="rounded-lg px-3 py-2 font-medium text-gray-600 hover:bg-gray-100 aria-pressed:bg-primary-50 aria-pressed:text-primary-700 dark:text-gray-300 dark:hover:bg-dark-700 dark:aria-pressed:bg-primary-900/40 dark:aria-pressed:text-primary-300"
+          @click="showExtraImages = extra">
+          {{ extra ? t('admin.ops.imageOverdelivery.title') : t('admin.ops.errorDetails.upstreamErrors') }}
+        </button>
+      </div>
+      <OpsImageOverdeliveries v-if="showExtraImages && errorType === 'upstream'" :time-range="timeRange" :custom-start-time="customStartTime"
+        :custom-end-time="customEndTime" :platform="platform" :group-id="groupId" />
       <!-- Filters -->
-      <div class="mb-4 flex-shrink-0 border-b border-gray-200 pb-4 dark:border-dark-700">
+      <div v-else class="mb-4 flex-shrink-0 border-b border-gray-200 pb-4 dark:border-dark-700">
         <div class="grid grid-cols-2 gap-2 md:grid-cols-8">
           <div class="col-span-2 compact-select">
             <div class="relative group">
@@ -269,7 +281,7 @@ watch(
       </div>
 
       <!-- Body -->
-      <div class="flex min-h-0 flex-1 flex-col">
+      <div v-if="!showExtraImages" class="flex min-h-0 flex-1 flex-col">
         <div class="mb-2 flex-shrink-0 text-xs text-gray-500 dark:text-gray-400">
           {{ t('admin.ops.errorDetails.total') }} {{ total }}
         </div>

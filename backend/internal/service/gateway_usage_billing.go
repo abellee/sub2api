@@ -1253,7 +1253,8 @@ func (s *GatewayService) calculateRecordUsageBaseCost(
 				return cost
 			}
 		}
-		return s.calculateImageCost(ctx, result, apiKey, billingModel, imageMultiplier)
+		cost := s.calculateImageCost(ctx, result, apiKey, billingModel, imageMultiplier)
+		return capImageCharge(cost, result.RequestedImageCount, result.ImageCount)
 	}
 
 	// Voice audio (TTS / STT / realtime) when present on the forward result.
@@ -1658,6 +1659,7 @@ func (s *GatewayService) buildRecordUsageLog(
 		Stream:                   result.Stream,
 		DurationMs:               &durationMs,
 		FirstTokenMs:             result.FirstTokenMs,
+		RequestedImageCount:      result.RequestedImageCount,
 		ImageCount:               result.ImageCount,
 		ImageSize:                optionalTrimmedStringPtr(result.ImageSize),
 		ImageInputSize:           optionalTrimmedStringPtr(result.ImageInputSize),

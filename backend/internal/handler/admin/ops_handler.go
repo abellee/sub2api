@@ -439,18 +439,24 @@ func (h *OpsHandler) ResolveRequestError(c *gin.Context) {
 	h.UpdateErrorResolution(c)
 }
 
-// ListUpstreamErrors lists independent upstream errors.
-// GET /api/v1/admin/ops/upstream-errors
-func (h *OpsHandler) ListUpstreamErrors(c *gin.Context) {
+func (h *OpsHandler) ListImageOverdeliveries(c *gin.Context) {
 	if h.opsService == nil {
 		response.Error(c, http.StatusServiceUnavailable, "Ops service not available")
 		return
 	}
-	if err := h.opsService.RequireMonitoringEnabled(c.Request.Context()); err != nil {
+	filter := parseUpstreamFilter(c)
+	if filter == nil {
+		return
+	}
+	result, err := h.opsService.ListImageOverdeliveries(c.Request.Context(), filter)
+	if err != nil {
 		response.ErrorFrom(c, err)
 		return
 	}
+	response.Success(c, result)
+}
 
+func parseUpstreamFilter(c *gin.Context) *service.OpsErrorLogFilter {
 	page, pageSize := response.ParsePagination(c)
 	if pageSize > 500 {
 		pageSize = 500
@@ -458,7 +464,7 @@ func (h *OpsHandler) ListUpstreamErrors(c *gin.Context) {
 	startTime, endTime, err := parseOpsTimeRange(c, "1h")
 	if err != nil {
 		response.BadRequest(c, err.Error())
-		return
+		return nil
 	}
 
 	filter := &service.OpsErrorLogFilter{Page: page, PageSize: pageSize}
@@ -469,14 +475,6 @@ func (h *OpsHandler) ListUpstreamErrors(c *gin.Context) {
 		filter.EndTime = &endTime
 	}
 
-	filter.View = parseOpsViewParam(c)
-	filter.ErrorPhasesAny = []string{"upstream", "account_auth"}
-	// Provider-health list includes recovered inference and credential rows.
-	filter.IncludeRecoveredUpstream = true
-	filter.Owner = "provider"
-	filter.Source = strings.TrimSpace(c.Query("error_source"))
-	filter.Query = strings.TrimSpace(c.Query("q"))
-
 	if platform := strings.TrimSpace(c.Query("platform")); platform != "" {
 		filter.Platform = platform
 	}
@@ -484,7 +482,7 @@ func (h *OpsHandler) ListUpstreamErrors(c *gin.Context) {
 		id, err := strconv.ParseInt(v, 10, 64)
 		if err != nil || id <= 0 {
 			response.BadRequest(c, "Invalid group_id")
-			return
+			return nil
 		}
 		filter.GroupID = &id
 	}
@@ -492,10 +490,36 @@ func (h *OpsHandler) ListUpstreamErrors(c *gin.Context) {
 		id, err := strconv.ParseInt(v, 10, 64)
 		if err != nil || id <= 0 {
 			response.BadRequest(c, "Invalid account_id")
-			return
+			return nil
 		}
 		filter.AccountID = &id
 	}
+
+	return filter
+}
+
+// ListUpstreamErrors lists independent upstream errors.
+func (h *OpsHandler) ListUpstreamErrors(c *gin.Context) {
+	if h.opsService == nil {
+		response.Error(c, http.StatusServiceUnavailable, "Ops service not available")
+		return
+	}
+	if err := h.opsService.RequireMonitoringEnabled(c.Request.Context()); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+
+	filter := parseUpstreamFilter(c)
+	if filter == nil {
+		return
+	}
+	filter.View = parseOpsViewParam(c)
+	filter.ErrorPhasesAny = []string{"upstream", "account_auth"}
+	// Provider-health list includes recovered inference and credential rows.
+	filter.IncludeRecoveredUpstream = true
+	filter.Owner = "provider"
+	filter.Source = strings.TrimSpace(c.Query("error_source"))
+	filter.Query = strings.TrimSpace(c.Query("q"))
 
 	if v := strings.TrimSpace(c.Query("resolved")); v != "" {
 		switch strings.ToLower(v) {

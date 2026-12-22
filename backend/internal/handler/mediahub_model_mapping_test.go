@@ -122,9 +122,28 @@ func TestMediaRelaySyncUsesSelectedAccount(t *testing.T) {
 	c, _ := gin.CreateTestContext(w)
 	c.Set(string(middleware.ContextKeyAPIKey), &service.APIKey{ID: 7, GroupID: &gid})
 	c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 2})
-	c.Request = httptest.NewRequest(http.MethodPost, "/media/image", strings.NewReader(`{"model":"draw"}`))
+	c.Request = httptest.NewRequest(http.MethodPost, "/media/image", strings.NewReader(`{"model":"draw","n":3}`))
 	c.Request.Header.Set(mediahub.HeaderAccountID, "344")
 	h.Relay(c)
 	require.Equal(t, 200, w.Code)
 	require.Equal(t, int64(1159), settled.AccountID)
+	result, err := mediaHubUsageResult(settled)
+	require.NoError(t, err)
+	require.Equal(t, 3, result.RequestedImageCount)
+	require.Equal(t, 1, result.ImageCount)
+}
+
+func TestMediaImageSettlementCounts(t *testing.T) {
+	for _, tc := range []struct {
+		n    any
+		want int
+	}{{nil, 1}, {float64(2), 2}, {"3", 3}} {
+		result, err := mediaHubUsageResult(mediahub.SettleRequest{Usage: &mediahub.Usage{Unit: mediahub.UnitImage, Quantity: 4}, Parameters: map[string]any{"n": tc.n}})
+		require.NoError(t, err)
+		require.Equal(t, tc.want, result.RequestedImageCount)
+		require.Equal(t, 4, result.ImageCount)
+	}
+	result, err := mediaHubUsageResult(mediahub.SettleRequest{Usage: &mediahub.Usage{Unit: mediahub.UnitToken, Quantity: 100}, Parameters: map[string]any{"n": 2}})
+	require.NoError(t, err)
+	require.Zero(t, result.RequestedImageCount)
 }

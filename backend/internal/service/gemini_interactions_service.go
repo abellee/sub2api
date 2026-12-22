@@ -390,6 +390,7 @@ func (s *GeminiMessagesCompatService) ForwardInteractions(
 		FirstTokenMs:                  firstTokenMs,
 		ClientDisconnect:              clientDisconnect,
 		ImageEndpoint:                 imageCount > 0,
+		RequestedImageCount:           requestedImagesForOutput(body, imageCount),
 		ImageCount:                    imageCount,
 		ImageSize:                     imageSize,
 		ImageInputSize:                imageInputSize,

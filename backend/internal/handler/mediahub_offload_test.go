@@ -90,7 +90,15 @@ func TestMediaOffloadWithRealAgent(t *testing.T) {
 		if req.AccountID != 1159 {
 			t.Errorf("callback account = %d", req.AccountID)
 		}
-		bills.Add(1)
+		// The async request asks for one image, the two sync requests ask for two.
+		want := 2
+		if bills.Add(1) == 1 {
+			want = 1
+		}
+		result, err := mediaHubUsageResult(req)
+		if err != nil || result.RequestedImageCount != want || result.ImageCount != 2 {
+			t.Errorf("expected %d requested and two returned: result=%+v err=%v", want, result, err)
+		}
 		return nil
 	})}
 	h.settle = mediahub.NewSettleServer(func() string { return "fixture-callback" }, &mediaHubSettleChain{h: h}, time.Hour)
@@ -103,13 +111,13 @@ func TestMediaOffloadWithRealAgent(t *testing.T) {
 		mainRequests.Add(1)
 		gid := int64(3)
 		c.Set(string(middleware.ContextKeyAPIKey), &service.APIKey{ID: 7, GroupID: &gid})
-		c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 42})
+		c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 2})
 		controller.TryStandardImage(c, false)
 	})
 	router.GET("/v1/images/tasks/:task_id", func(c *gin.Context) {
 		gid := int64(3)
 		c.Set(string(middleware.ContextKeyAPIKey), &service.APIKey{ID: 7, GroupID: &gid})
-		c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 42})
+		c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 2})
 		controller.TryStandardImageTask(c)
 	})
 	main := httptest.NewServer(router)
@@ -123,14 +131,14 @@ func TestMediaOffloadWithRealAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A saved deletion is delivered by the real media process on startup, without billing again.
-	expired := mediahub.SettleRequest{TaskID: "mtask_expiryfixture", UserID: 42, APIKeyID: 7, Status: "succeeded", Files: []mediahub.ResultFile{{ID: "f0000", Size: 5, SHA256: strings.Repeat("a", 64), ContentType: "image/png", DownloadURL: mediaURL + "/downloads/mtask_expiryfixture/f0000"}}}
+	expired := mediahub.SettleRequest{TaskID: "mtask_expiryfixture", UserID: 2, APIKeyID: 7, Status: "succeeded", Files: []mediahub.ResultFile{{ID: "f0000", Size: 5, SHA256: strings.Repeat("a", 64), ContentType: "image/png", DownloadURL: mediaURL + "/downloads/mtask_expiryfixture/f0000"}}}
 	if err := links.Prepare(context.Background(), expired, mediaURL); err != nil {
 		t.Fatal(err)
 	}
-	if err := links.MarkReady(context.Background(), 42, expired.TaskID); err != nil {
+	if err := links.MarkReady(context.Background(), 2, expired.TaskID); err != nil {
 		t.Fatal(err)
 	}
-	deletion := mediahub.FileDeletionEvent{Event: "files.deleted", EventID: "mfd_integration", TaskID: expired.TaskID, UserID: "42", KeyID: "7", FileIDs: []string{"f0000"}, DeletedAt: time.Now().UTC(), Reason: "retention_expired"}
+	deletion := mediahub.FileDeletionEvent{Event: "files.deleted", EventID: "mfd_integration", TaskID: expired.TaskID, UserID: "2", KeyID: "7", FileIDs: []string{"f0000"}, DeletedAt: time.Now().UTC(), Reason: "retention_expired"}
 	notice, _ := json.Marshal(map[string]any{"event": deletion, "ready": true})
 	outbox := filepath.Join(dir, "tasks", "file-deletions")
 	if err := os.MkdirAll(outbox, 0700); err != nil {
@@ -165,7 +173,7 @@ func TestMediaOffloadWithRealAgent(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	for {
-		records, err := links.List(context.Background(), 42, expired.TaskID)
+		records, err := links.List(context.Background(), 2, expired.TaskID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -180,7 +188,7 @@ func TestMediaOffloadWithRealAgent(t *testing.T) {
 	if bills.Load() != 0 {
 		t.Fatal("deletion notification invoked billing")
 	}
-	response, err := http.Post(main.URL+"/v1/images/generations?async=true", "application/json", strings.NewReader(`{"model":"gpt-image-2.6","prompt":"fixture","n":2}`))
+	response, err := http.Post(main.URL+"/v1/images/generations?async=true", "application/json", strings.NewReader(`{"model":"gpt-image-2.6","prompt":"fixture","n":1}`))
 	if err != nil {
 		t.Fatal(err)
 	}

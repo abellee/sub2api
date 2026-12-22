@@ -72,6 +72,8 @@ const messages: Record<string, string> = {
   'usage.userBilled': 'User billed',
   'usage.accountBilled': 'Account billed',
   'usage.imageUnit': ' images',
+  'usage.requestedImages': 'Requested {count}',
+  'usage.requestedImagesUnknown': 'Requested count unavailable',
   'usage.imageCount': 'Image count',
   'usage.imageBillingSize': 'Billing size',
   'usage.imageInputSize': 'Input size',
@@ -168,6 +170,22 @@ const baseImageRow = {
 }
 
 describe('admin UsageTable tooltip', () => {
+  it('keeps output count above the requested count and leaves legacy counts unknown', () => {
+    const wrapper = mount(UsageTable, {
+      props: {
+        data: [{ ...baseImageRow, requested_image_count: 1 }, { ...baseImageRow, request_id: 'legacy' },
+          { ...baseImageRow, request_id: 'text', billing_mode: 'token', image_count: 0 }],
+        loading: false, columns: [{ key: 'tokens', label: 'Tokens' }],
+      },
+      global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } },
+    })
+    const [image, legacy, text] = wrapper.findAll('[data-request-id]')
+    expect(image.text()).toMatch(/2 images.*Requested 1/)
+    expect(legacy.text()).toContain('Requested count unavailable')
+    expect(text.text()).not.toContain('Requested')
+    wrapper.unmount()
+  })
+
   it.each([
     [100, 100, 800, '800 (80.00%)'],
     [2, 0, 1, '1 (33.33%)'],

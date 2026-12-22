@@ -9,7 +9,7 @@ import (
 func TestMediaReservationSurvivesPersistenceDuplicateAndCallback(t *testing.T) {
 	fx := newFixture(t)
 	submit := func(id, account string) *httptest.ResponseRecorder {
-		r := signedRequest(t, "POST", "/relay/mj-proxy-v1/x", []byte(`{"prompt":"a"}`), map[string]string{
+		r := signedRequest(t, "POST", "/relay/mj-proxy-v1/x", []byte(`{"prompt":"a","generationConfig":{"candidateCount":3}}`), map[string]string{
 			HeaderUpstreamURL: fx.upstreamURL, HeaderIdempotencyKey: "same", HeaderUserID: "2", HeaderReservationID: id, HeaderAccountID: account,
 		})
 		w := httptest.NewRecorder()
@@ -49,6 +49,9 @@ func TestMediaReservationSurvivesPersistenceDuplicateAndCallback(t *testing.T) {
 	var callback map[string]any
 	if err := json.Unmarshal(payload, &callback); err != nil {
 		t.Fatal(err)
+	}
+	if params, ok := callback["parameters"].(map[string]any); !ok || params["n"] != float64(3) {
+		t.Fatal("callback lost requested image count")
 	}
 	if callback["account_id"] != float64(1159) || callback["legacy_account_fingerprint"] != nil {
 		t.Fatal("duplicate or restart changed the upstream account")

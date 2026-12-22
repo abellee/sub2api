@@ -152,6 +152,8 @@ func (UsageLog) Fields() []ent.Field {
 			Nillable(),
 
 		// 图片生成字段（仅 gemini-3-pro-image 等图片模型使用）
+		field.Int("requested_image_count").
+			Default(0),
 		field.Int("image_count").
 			Default(0),
 		field.String("image_size").
