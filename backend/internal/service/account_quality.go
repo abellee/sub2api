@@ -69,6 +69,7 @@ type qualityWorker struct {
 	cancel context.CancelFunc
 }
 type QualityBridge struct {
+	monitor    *ChannelMonitorV2Service
 	ctx        context.Context
 	admissions chan struct{}
 	checking   sync.Map                  // One in-flight admission per group and upstream credential.
@@ -87,9 +88,9 @@ type QualityBridge struct {
 
 var qualityHTTP = &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
-func StartQualityBridge(db *sql.DB, repo AccountRepository, iq *IQDetectService, gateway *OpenAIGatewayService, cache *redis.Client) *QualityBridge {
+func StartQualityBridge(db *sql.DB, repo AccountRepository, iq *IQDetectService, gateway *OpenAIGatewayService, cache *redis.Client, monitor *ChannelMonitorV2Service) *QualityBridge {
 	ctx, cancel := context.WithCancel(context.Background())
-	b := &QualityBridge{ctx: ctx, admissions: make(chan struct{}, 3), url: strings.TrimRight(os.Getenv("QUALITYD_URL"), "/"), token: os.Getenv("QUALITYD_TOKEN"), db: db, repo: repo, iq: iq, gateway: gateway, cache: cache, cancel: cancel, done: make(chan struct{}), workers: make(chan struct{}, 4)}
+	b := &QualityBridge{ctx: ctx, monitor: monitor, admissions: make(chan struct{}, 3), url: strings.TrimRight(os.Getenv("QUALITYD_URL"), "/"), token: os.Getenv("QUALITYD_TOKEN"), db: db, repo: repo, iq: iq, gateway: gateway, cache: cache, cancel: cancel, done: make(chan struct{}), workers: make(chan struct{}, 4)}
 	if b.url == "" || len(b.token) < 32 {
 		close(b.done)
 		return b
@@ -282,6 +283,7 @@ func (b *QualityBridge) tick(ctx context.Context) error {
 			}
 		}
 	}
+	batch.Routing = b.routingWindows(ctx, c, observed)
 	var update q.Update
 	if e := b.call(ctx, "sync", batch, &update); e != nil {
 		return e

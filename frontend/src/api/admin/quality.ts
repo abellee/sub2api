@@ -39,7 +39,29 @@ export interface Mix {
   Load: number
 }
 export const defaultMix = (): Mix => ({ Real: 60, Active: 30, Load: 10 })
+export interface RoutingRule {
+  Metric: string
+  Threshold: number
+}
+export interface RoutingPolicy {
+  Enabled: boolean
+  Minutes: number
+  Passes: number
+  Failures: number
+  Consecutive: boolean
+  Fixed: boolean
+  Rules: RoutingRule[]
+}
+export interface RoutingDecision {
+  Start: number
+  End: number
+  Counts: { Passes: number; Failures: number; Last: number | null; At: number }[] | null
+  Intervene: boolean
+  Priority: number
+  Reason: 'pass' | 'fail' | 'pending' | 'empty' | 'unavailable'
+}
 export interface Plan {
+  Routing?: RoutingPolicy
   TrialMinutes: number
   TrialPasses: number
   PassiveOnly?: boolean
@@ -259,6 +281,7 @@ export interface Report {
   Total: Summary
 }
 export interface State {
+  Routing?: Record<string, RoutingDecision>
   Config: Config
   Defaults: Config
   Plan: Plan

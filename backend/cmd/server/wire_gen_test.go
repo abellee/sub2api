@@ -56,7 +56,7 @@ func TestProvideCleanup_WithMinimalDependencies_NoPanic(t *testing.T) {
 		&service.R2BucketService{},                 // r2Buckets
 		&service.ThreeNetworkOptimizationService{}, // threeNetworkOptimization
 		nil, // inflationMonitor
-		service.StartQualityBridge(nil, nil, nil, nil, nil), // qualityBridge
+		service.StartQualityBridge(nil, nil, nil, nil, nil, nil), // qualityBridge
 		nil, // entClient
 		nil, // redis
 		&service.OpsMetricsCollector{},

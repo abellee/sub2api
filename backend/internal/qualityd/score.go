@@ -28,6 +28,7 @@ type Scheme struct {
 	Disabled       []string
 }
 type Plan struct {
+	Routing                                                         *RoutingPolicy `json:",omitempty"`
 	TrialPasses, TrialMinutes                                       int
 	PassiveOnly                                                     bool
 	Mix                                                             *Mix // nil on plans saved before three-source scoring
@@ -164,6 +165,7 @@ type Sample struct {
 	ActiveSamples                           int
 }
 type Batch struct {
+	Routing     map[string]RoutingWindow `json:",omitempty"`
 	ObserveOnly []Point
 	Running     []Point // Probes still running on the gateway.
 	References  []Live
@@ -277,6 +279,9 @@ func (c *Config) upgradeSchemes() {
 }
 
 func (p Plan) Validate() error {
+	if err := p.Routing.validate(); err != nil {
+		return err
+	}
 	if m := p.Mix; !p.PassiveOnly && m != nil && (m.Real < 0 || m.Active < 0 || m.Load < 0 || m.Real > 100 || m.Active > 100 || m.Load >= 100 || m.Real+m.Active+m.Load != 100) {
 		return errors.New("真实、主动和负载权重合计应为 100%，负载不能单独评分")
 	}
@@ -288,7 +293,7 @@ func (p Plan) Validate() error {
 	}
 	if p.PassiveOnly {
 		if p.Pass < 0 || p.Pass > 100 || p.Boost < 0 || p.Boost > 20 || p.Tokens < 256 || p.Tokens > 131072 {
-			return errors.New("请检查合格线、输入长度和调度权重")
+			return errors.New("请检查最低分、输入长度和调度权重")
 		}
 		return nil
 	}

@@ -12,7 +12,7 @@ function reading(key: string, value?: number) {
 <template>
   <div class="q-stack">
     <div class="q-line">
-      <b>{{ row.Routed ? '参与评分' : '仅观察' }}</b>
+      <b>{{ row.Routed ? '允许质量加权' : '未介入调度' }}</b>
       <span v-if="row.Routed">上轮调度参考分 {{ score(row.Reference) }}</span>
       <span v-if="row.RealKnown">真实样本 · {{ confidence(row) }}</span>
       <span v-if="row.Known && row.Coverage != null">指标覆盖 {{ fmt(row.Coverage * 100, '%') }}</span>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { probeEstimate } from './detection'
+import RoutingThresholds from './RoutingThresholds.vue'
 import {
   copy,
   defaultMix,
@@ -354,6 +355,7 @@ function removePlan() {
               v-model.number="current.Boost"
           /></label>
         </div>
+        <RoutingThresholds v-model="current.Routing" :plan="current" :state="state" :paused="config.PauseRouting" />
       </template>
       <div v-else class="q-empty">
         <button class="btn btn-secondary" @click="emit('detect')">前往检测策略添加分组计划</button>

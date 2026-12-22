@@ -160,7 +160,7 @@ func (s *Server) dispatch(r *http.Request) (any, error) {
 				}
 			}
 		}
-		return map[string]any{"Config": s.cfg, "Defaults": Defaults(), "Plan": DefaultPlan(), "Rows": rows, "Results": results, "Reports": days, "Actions": actions, "Synced": s.synced, "Local": s.Origin != "", "Running": maps.Clone(s.runs)}, nil
+		return map[string]any{"Config": s.cfg, "Routing": s.routing, "Defaults": Defaults(), "Plan": DefaultPlan(), "Rows": rows, "Results": results, "Reports": days, "Actions": actions, "Synced": s.synced, "Local": s.Origin != "", "Running": maps.Clone(s.runs)}, nil
 	case "GET " + Prefix + "series":
 		group, err := strconv.ParseInt(r.URL.Query().Get("group"), 10, 64)
 		if err != nil || group <= 0 {
@@ -194,10 +194,12 @@ func (s *Server) dispatch(r *http.Request) (any, error) {
 		if e != nil {
 			return nil, e
 		}
+		routing := c.retainRouting(s.cfg, s.routing)
 		preview := []Row{}
 		for _, row := range rows {
 			if p, ok := c.Find(row.Key()); ok && (len(p.Accounts) == 0 || slices.Contains(p.Accounts, row.Account)) {
 				refresh(&row, p, c)
+				row.Routed = c.routes(p, routing) && !row.Inactive
 				preview = append(preview, row)
 			}
 		}

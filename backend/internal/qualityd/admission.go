@@ -262,6 +262,7 @@ func (s *Server) enrolled(a Enrollment) error {
 func sameEvaluation(a, b Plan) bool {
 	a.Accounts, b.Accounts = nil, nil
 	a.Route, b.Route = false, false
+	a.Routing, b.Routing = nil, nil
 	a.Boost, b.Boost = 0, 0
 	return reflect.DeepEqual(a, b)
 }

@@ -435,7 +435,7 @@ function clearFilters() {
             >按分组查看账号质量。{{
               state?.Config.PauseRouting || !state?.Config.Plans?.some((p) => p.Enabled && p.Route && p.Boost)
                 ? '质量评分未参与调度'
-                : '已开启质量加权，仅调整调度分'
+                : '质量加权已启用，按调度策略生效'
             }}</span
           >
         </div>

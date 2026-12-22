@@ -22,6 +22,7 @@ type Server struct {
 	mu            sync.Mutex
 	db            *sql.DB
 	cfg           Config
+	routing       RoutingDecisions
 	Token, Origin string
 	slots         chan struct{}
 	synced        int64
@@ -63,6 +64,10 @@ func Open(ctx context.Context, path, token, origin string) (*Server, error) {
 		s.cfg.upgradeSchemes()
 	}
 	s.cfg.fillMix()
+	if e = fetch(db, "routing", "current", &s.routing); e != nil {
+		_ = db.Close()
+		return nil, e
+	}
 	return s, nil
 }
 func (s *Server) Close() error { return s.db.Close() }
@@ -124,6 +129,7 @@ func (s *Server) save(c Config) error {
 		return err
 	}
 	c.Revision++
+	routing := c.retainRouting(s.cfg, s.routing)
 	now := time.Now().Unix()
 	tx, e := s.db.Begin()
 	if e != nil {
@@ -153,15 +159,20 @@ func (s *Server) save(c Config) error {
 			r.WindowStart, r.Next, r.Reference = 0, now, nil
 		}
 		refresh(&r, p, c)
+		r.Routed = c.routes(p, routing) && !r.Inactive
 		if e = put(tx, "row", r.IDKey(), now, r); e != nil {
 			return e
 		}
+	}
+	if e = put(tx, "routing", "current", now, routing); e != nil {
+		return e
 	}
 	if e = put(tx, "config", "current", now, c); e != nil {
 		return e
 	}
 	if e = tx.Commit(); e == nil {
 		s.cfg = c
+		s.routing = routing
 	}
 	return e
 }
@@ -187,7 +198,6 @@ func refresh(r *Row, p Plan, c Config) {
 		last = r.Last
 	}
 	mixGrades(r, p, c.Scheme(p.Scheme), last)
-	r.Routed = !c.PauseRouting && p.Enabled && p.Route && p.Boost > 0 && !r.Inactive
 }
 func (p Plan) reserve(prompt int) (int, float64) {
 	calls := p.Rounds
@@ -217,6 +227,7 @@ func (s *Server) syncBatch(b Batch) (Update, error) {
 	if end <= 0 {
 		end = now / 30 * 30
 	}
+	routing := s.cfg.routingDecisions(b, end, s.routing)
 	observations, e := s.collect(tx, b, end)
 	if e != nil {
 		return u, e
@@ -307,6 +318,7 @@ func (s *Server) syncBatch(b Batch) (Update, error) {
 				r.Running = true
 			}
 		}
+		r.Routed = s.cfg.routes(p, routing)
 		if ref := r.Reference; r.Routed && ref != nil && ref.Known && ref.Reliability > 0 {
 			u.Ranks = append(u.Ranks, Rank{r.Point, ref.Score, p.Boost * ref.Reliability, false, now + 180})
 		}
@@ -333,7 +345,13 @@ func (s *Server) syncBatch(b Batch) (Update, error) {
 			}
 		}
 	}
+	if len(routing) > 0 || len(s.routing) > 0 {
+		if e = put(tx, "routing", "current", now, routing); e != nil {
+			return u, e
+		}
+	}
 	if e = tx.Commit(); e == nil {
+		s.routing = routing
 		s.synced = now
 	}
 	return u, e
