@@ -34,6 +34,7 @@ const (
 	HeaderUserID         = "X-Sub2API-User-Id"
 	HeaderKeyID          = "X-Sub2API-Key-Id"
 	HeaderGroupID        = "X-Sub2API-Group-Id"
+	HeaderAccountID      = "X-Sub2API-Account-Id"
 	HeaderUsage          = "X-Media-Usage"
 	HeaderUsageError     = "X-Media-Usage-Error"
 )
@@ -118,6 +119,14 @@ func (h *RelayHandler) handleCreate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "missing_required_headers", "upstream and identity headers are required")
 		return
 	}
+	var accountID int64
+	if raw := r.Header.Get(HeaderAccountID); raw != "" {
+		accountID, err = strconv.ParseInt(raw, 10, 64)
+		if err != nil || accountID <= 0 {
+			writeError(w, 400, "invalid_account_id", "invalid upstream account ID")
+			return
+		}
+	}
 	id := newTaskID(h.now())
 	var assembled *UpstreamRequest
 	var ref *payloadRef
@@ -172,6 +181,7 @@ func (h *RelayHandler) handleCreate(w http.ResponseWriter, r *http.Request) {
 		task.CreativeOperation = r.Header.Get("X-Media-Creative-Operation")
 	}
 	task.InboundEndpoint = endpointPath(firstNonEmpty(r.Header.Get("X-Media-Inbound-Endpoint"), in.ClientPath))
+	task.AccountID = accountID
 	task.ReservationID = r.Header.Get(HeaderReservationID)
 	task.UpstreamEndpoint = endpointPath(assembled.URL)
 	task.Parameters = map[string]any{}

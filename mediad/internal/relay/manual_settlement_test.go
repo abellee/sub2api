@@ -162,6 +162,7 @@ func (f *manualFixture) settle(t *testing.T, id, body, want string) {
 func TestManualLateVideoAfterFailedCallback(t *testing.T) {
 	f := newManualFixture(t)
 	task := f.task("mtask_expired")
+	task.AccountID = 1159
 	task.Status = StatusRecoveryRequired
 	task.ErrorMessage = "poll_timeout"
 	task.Parameters = map[string]any{"duration": 5}
@@ -177,7 +178,9 @@ func TestManualLateVideoAfterFailedCallback(t *testing.T) {
 	if err := store.Update(task); err != nil {
 		t.Fatal(err)
 	}
-	f.settle(t, task.ID, "{}", "connection")
+	if raw := f.request(t, task.ID+"/settle", "{}", 200); !strings.Contains(raw, `"account_id":1159`) || !strings.Contains(raw, `"outcome":"connection"`) {
+		t.Fatal(raw)
+	}
 	input := fmt.Sprintf(`{"base":%q,"credential":"provider-private","admin_id":2`, f.base)
 	for _, tc := range []struct{ body, want string }{
 		{`{"status":"failed"}`, "rejected"}, {`{"status":"processing"}`, "pending"}, {`{"id":"other","status":"completed"}`, "mismatch"}, {`{"id":"original","status":"completed","video_url":"/file","input":{"video_url":"/reference"}}`, "duration"},
@@ -221,7 +224,7 @@ func TestManualLateVideoAfterFailedCallback(t *testing.T) {
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "https://r2.example/video.mp4") || strings.Contains(w.Body.String(), f.base) {
 		t.Fatal(w.Body.String())
 	}
-	if got.CallbackState != CallbackConfirmed || got.ManualSettlement == nil || got.ManualSettlement.AdminID != 2 || got.ManualSettlement.Seconds != 13 || got.FilesAcknowledged || got.FilesDeletedAt != nil || issueKind(got) != "" || time.Until(got.queryExpires()) < 59*time.Minute {
+	if got.AccountID != 1159 || got.CallbackState != CallbackConfirmed || got.ManualSettlement == nil || got.ManualSettlement.AdminID != 2 || got.ManualSettlement.Seconds != 13 || got.FilesAcknowledged || got.FilesDeletedAt != nil || issueKind(got) != "" || time.Until(got.queryExpires()) < 59*time.Minute {
 		t.Fatalf("invalid restored task %+v", got)
 	}
 }

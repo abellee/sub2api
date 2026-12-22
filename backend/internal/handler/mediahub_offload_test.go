@@ -86,7 +86,13 @@ func TestMediaOffloadWithRealAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 	var bills atomic.Int32
-	h := &MediaHubRelayHandler{links: links, bindings: bindings, cfg: MediaHubConfig{MediadBaseURL: mediaURL, RelaySecret: "fixture-relay", ForwardTimeout: 5 * time.Second}, client: &http.Client{}, accountResolver: mediaTestResolver(upstream.URL, "fixture-upstream"), billingSink: mediaResultSinkFunc(func(mediahub.SettleRequest) error { bills.Add(1); return nil })}
+	h := &MediaHubRelayHandler{links: links, bindings: bindings, cfg: MediaHubConfig{MediadBaseURL: mediaURL, RelaySecret: "fixture-relay", ForwardTimeout: 5 * time.Second}, client: &http.Client{}, accountResolver: mediaTestResolver(upstream.URL, "fixture-upstream"), billingSink: mediaResultSinkFunc(func(req mediahub.SettleRequest) error {
+		if req.AccountID != 1159 {
+			t.Errorf("callback account = %d", req.AccountID)
+		}
+		bills.Add(1)
+		return nil
+	})}
 	h.settle = mediahub.NewSettleServer(func() string { return "fixture-callback" }, &mediaHubSettleChain{h: h}, time.Hour)
 	h.settle.SetFileDeletionSink(links)
 	controller := &MediaHubController{bindings: bindings, relay: h}

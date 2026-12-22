@@ -46,6 +46,8 @@ type settleEvent struct {
 	UserID            string            `json:"user_id"`
 	KeyID             string            `json:"key_id"`
 	GroupID           string            `json:"group_id"`
+	AccountID         int64             `json:"account_id"`
+	LegacyAccountHash string            `json:"legacy_account_fingerprint"`
 	Status            string            `json:"status"`
 	Usage             *Usage            `json:"usage"`
 	Result            map[string]any    `json:"result"`
@@ -214,6 +216,8 @@ func (s *SettleServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		UserID:            parseID(ev.UserID),
 		APIKeyID:          parseID(ev.KeyID),
 		GroupID:           parseID(ev.GroupID),
+		AccountID:         ev.AccountID,
+		LegacyAccountHash: ev.LegacyAccountHash,
 		Model:             ev.Model,
 		InboundEndpoint:   ev.InboundEndpoint,
 		UpstreamEndpoint:  ev.UpstreamEndpoint,

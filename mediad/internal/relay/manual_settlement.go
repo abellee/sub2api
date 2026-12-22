@@ -93,7 +93,7 @@ func (h *ManagementHandler) handleSettleIssue(w http.ResponseWriter, r *http.Req
 			restored := task.Credential == "" || task.UpstreamURL == ""
 			if restored {
 				if in.Base == "" || in.Credential == "" {
-					writeJSON(w, 200, map[string]string{"outcome": "connection", "group_id": task.GroupID, "model": task.Model})
+					writeJSON(w, 200, map[string]any{"outcome": "connection", "account_id": task.AccountID})
 					return
 				}
 				task.UpstreamURL, task.Credential = in.Base, in.Credential

@@ -93,7 +93,7 @@ func TestSettleServerVerifiesAndDedups(t *testing.T) {
 	})
 	srv := NewSettleServer(func() string { return "cb-secret" }, sink, time.Minute)
 
-	callbackBody := []byte(`{"event":"task.completed","task_id":"mtask_1","inbound_endpoint":"/v1/images/edits/async","upstream_endpoint":"/provider/v1/images/edits","user_id":"42","key_id":"7","group_id":"3","model":"mj-v8.2","status":"succeeded","created_at":"2026-11-08T10:00:00.125Z","completed_at":"2026-11-08T10:00:12.875Z","usage":{"quantity":4,"unit":"image"}}`)
+	callbackBody := []byte(`{"event":"task.completed","task_id":"mtask_1","account_id":1159,"inbound_endpoint":"/v1/images/edits/async","upstream_endpoint":"/provider/v1/images/edits","user_id":"42","key_id":"7","group_id":"3","model":"mj-v8.2","status":"succeeded","created_at":"2026-11-08T10:00:00.125Z","completed_at":"2026-11-08T10:00:12.875Z","usage":{"quantity":4,"unit":"image"}}`)
 	callbackBody = []byte(strings.Replace(string(callbackBody), `"task_id":"mtask_1"`, `"task_id":"mtask_1","reservation_id":"reservation-2"`, 1))
 	post := func(sig string) *httptest.ResponseRecorder {
 		ts := fmt.Sprintf("%d", time.Now().Unix())
@@ -110,7 +110,7 @@ func TestSettleServerVerifiesAndDedups(t *testing.T) {
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"settled":true`) {
 		t.Fatalf("first callback = %d %s", rec.Code, rec.Body.String())
 	}
-	if len(settled) != 1 || settled[0].RequestID != "media_task_settle:mtask_1" || settled[0].UserID != 42 {
+	if len(settled) != 1 || settled[0].RequestID != "media_task_settle:mtask_1" || settled[0].UserID != 42 || settled[0].AccountID != 1159 {
 		t.Fatalf("settled = %+v", settled)
 	}
 	if settled[0].InboundEndpoint != "/v1/images/edits/async" || settled[0].UpstreamEndpoint != "/provider/v1/images/edits" {

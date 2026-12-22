@@ -3,6 +3,7 @@ package relay
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -667,6 +668,12 @@ func BuildCallbackPayload(task *Task) ([]byte, error) {
 		"result":            result,
 		"error_message":     task.ErrorMessage,
 		"created_at":        task.CreatedAt.UTC().Format(time.RFC3339Nano),
+	}
+	if task.AccountID > 0 {
+		payload["account_id"] = task.AccountID
+	} else if task.Status == StatusSucceeded && task.Credential != "" {
+		// Older tasks have no ID. Match their original account without sending the key.
+		payload["legacy_account_fingerprint"] = fmt.Sprintf("%x", sha256.Sum256([]byte(task.ID+"\x00"+task.UpstreamURL+"\x00"+task.Credential)))
 	}
 	if task.Status == StatusFailed && task.CreativeOperation != "" {
 		payload["creative_operation"] = task.CreativeOperation

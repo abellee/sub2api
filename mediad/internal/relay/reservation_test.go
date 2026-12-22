@@ -8,19 +8,19 @@ import (
 
 func TestMediaReservationSurvivesPersistenceDuplicateAndCallback(t *testing.T) {
 	fx := newFixture(t)
-	submit := func(id string) *httptest.ResponseRecorder {
+	submit := func(id, account string) *httptest.ResponseRecorder {
 		r := signedRequest(t, "POST", "/relay/mj-proxy-v1/x", []byte(`{"prompt":"a"}`), map[string]string{
-			HeaderUpstreamURL: fx.upstreamURL, HeaderIdempotencyKey: "same", HeaderUserID: "2", HeaderReservationID: id,
+			HeaderUpstreamURL: fx.upstreamURL, HeaderIdempotencyKey: "same", HeaderUserID: "2", HeaderReservationID: id, HeaderAccountID: account,
 		})
 		w := httptest.NewRecorder()
 		fx.mux.ServeHTTP(w, r)
 		return w
 	}
-	first := submit("original-hold")
+	first := submit("original-hold", "1159")
 	if first.Code != 202 || first.Header().Get(HeaderReservationID) != "original-hold" {
 		t.Fatal(first.Code, first.Body.String())
 	}
-	duplicate := submit("retry-hold")
+	duplicate := submit("retry-hold", "344")
 	if duplicate.Code != 202 || duplicate.Header().Get(HeaderReservationID) != "original-hold" {
 		t.Fatal("duplicate changed the original hold")
 	}
@@ -50,11 +50,29 @@ func TestMediaReservationSurvivesPersistenceDuplicateAndCallback(t *testing.T) {
 	if err := json.Unmarshal(payload, &callback); err != nil {
 		t.Fatal(err)
 	}
+	if callback["account_id"] != float64(1159) || callback["legacy_account_fingerprint"] != nil {
+		t.Fatal("duplicate or restart changed the upstream account")
+	}
 	if callback["reservation_id"] != "original-hold" {
 		t.Fatal("callback lost saved hold")
 	}
 	public, ok := fx.handler.store.PublicTask(accepted.TaskID)
-	if !ok || public.ReservationID != "" {
+	if !ok || public.AccountID != 0 || public.ReservationID != "" {
 		t.Fatal("internal hold leaked to public task")
+	}
+}
+
+func TestLegacyMediaCallbackUsesPrivateAccountFingerprint(t *testing.T) {
+	task := &Task{ID: "mtask_legacy", Status: StatusSucceeded, UpstreamURL: "https://provider.example", Credential: "fixture-key"}
+	b, err := BuildCallbackPayload(task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var event map[string]any
+	if err := json.Unmarshal(b, &event); err != nil {
+		t.Fatal(err)
+	}
+	if event["legacy_account_fingerprint"] != "7f4747a7e099d3e8cb76200c300a5db7eca58de23067438bb3e995404c36f337" || event["credential"] != nil || event["account_id"] != nil {
+		t.Fatal("legacy callback did not identify the original account privately")
 	}
 }

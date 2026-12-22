@@ -50,6 +50,7 @@ type Task struct {
 	UserID            string           `json:"user_id"`
 	KeyID             string           `json:"key_id"`
 	GroupID           string           `json:"group_id,omitempty"`
+	AccountID         int64            `json:"account_id,omitempty"`
 	UpstreamURL       string           `json:"upstream_url"`
 	Credential        string           `json:"credential,omitempty"` // 仅内存/按配置持久化;永不写日志
 	Status            string           `json:"status"`               // processing|succeeded|failed|interrupted

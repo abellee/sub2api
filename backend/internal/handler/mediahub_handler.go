@@ -79,7 +79,8 @@ type MediaHubRelayHandler struct {
 	links    *mediahub.ResultLinkStore
 	client   *http.Client
 	// Select by the requested model before resolving the upstream variant.
-	accountResolver func(context.Context, int64, string) *service.Account
+	accountResolver   func(context.Context, int64, string) *service.Account
+	settlementAccount func(context.Context, int64, int64, string, string) (*service.Account, error)
 	// billingSink 是结算落点;生产为 mediaHubBillingSink,测试可替换。
 	billingSink mediahub.SettlementSink
 }
@@ -152,6 +153,7 @@ func newMediaHubRelay(oai *OpenAIGatewayHandler, cfg MediaHubConfig) (*MediaHubR
 		client:   &http.Client{Timeout: 0}, // 超时由请求 context 控制
 	}
 	h.accountResolver = h.resolveAccount
+	h.settlementAccount = oai.gatewayService.MediaSettlementAccount
 	h.billingSink = &mediaHubBillingSink{h: h}
 	h.settle = mediahub.NewSettleServer(
 		func() string { return cfg.CallbackSecret },
@@ -306,8 +308,8 @@ func (h *MediaHubRelayHandler) Relay(c *gin.Context) {
 	if routeSize == "8K" && c.Request.Context().Value(creativeAttemptKey{}) != nil {
 		selection = service.WithRequiredImageVariant(selection, routeSize)
 	}
-	upstreamURL, credential, upstreamModel := h.resolveUpstream(selection, gid, model, routeSize)
-	if upstreamURL == "" || credential == "" {
+	accountID, upstreamURL, credential, upstreamModel := h.resolveUpstream(selection, gid, model, routeSize)
+	if accountID <= 0 || upstreamURL == "" || credential == "" {
 		if attempt, _ := c.Request.Context().Value(creativeAttemptKey{}).(*creativeAttempt); attempt != nil {
 			attempt.unavailable = true
 		}
@@ -333,6 +335,7 @@ func (h *MediaHubRelayHandler) Relay(c *gin.Context) {
 		MediadBaseURL:   h.cfg.MediadBaseURL,
 		RelaySecret:     h.cfg.RelaySecret,
 		SchemaID:        binding.SchemaID,
+		AccountID:       accountID,
 		UpstreamURL:     upstreamURL,
 		Credential:      credential,
 		ClientPath:      clientPath,
@@ -398,6 +401,7 @@ func (h *MediaHubRelayHandler) Relay(c *gin.Context) {
 			InboundEndpoint:  c.Request.URL.EscapedPath(),
 			UpstreamEndpoint: resp.Header.Get("X-Media-Upstream-Endpoint"),
 			RequestID:        fmt.Sprintf("media_sync_%d_%d", apiKey.ID, time.Now().UnixNano()),
+			AccountID:        accountID,
 			APIKeyID:         apiKey.ID,
 			UserID:           subject.UserID,
 			GroupID:          gid,
@@ -636,16 +640,12 @@ func (h *MediaHubRelayHandler) resolveAccount(ctx context.Context, groupID int64
 	return account
 }
 
-func (h *MediaHubRelayHandler) resolveUpstream(ctx context.Context, groupID int64, model, imageSize string) (string, string, string) {
+func (h *MediaHubRelayHandler) resolveUpstream(ctx context.Context, groupID int64, model, imageSize string) (int64, string, string, string) {
 	account := h.accountResolver(ctx, groupID, model)
 	if account == nil {
-		return "", "", ""
+		return 0, "", "", ""
 	}
-	baseURL := account.GetBaseURL()
-	if account.Platform == service.PlatformGrok {
-		baseURL = strings.TrimSuffix(strings.TrimRight(account.GetGrokMediaBaseURL(), "/"), "/v1")
-	}
-	return baseURL, account.GetCredential("api_key"), account.GetMappedImageModel(model, imageSize)
+	return account.ID, account.MediaRelayBaseURL(), account.GetCredential("api_key"), account.GetMappedImageModel(model, imageSize)
 }
 
 func (h *MediaHubRelayHandler) selectAccount(ctx context.Context, groupID *int64, model string) (*service.Account, error) {
@@ -694,13 +694,9 @@ func (s *mediaHubBillingSink) Settle(req mediahub.SettleRequest) error {
 	if apiKey.User == nil || apiKey.User.ID != req.UserID || req.Manual && (apiKey.GroupID == nil || *apiKey.GroupID != req.GroupID) {
 		return &mediahub.SettlementFailure{Reason: "owner", Err: errors.New("mediahub: task owner or group does not match API key")}
 	}
-	var gid *int64
-	if apiKey.GroupID != nil {
-		gid = apiKey.GroupID
-	}
-	account, err := s.h.selectAccount(billingCtx, gid, req.Model)
-	if err != nil || account == nil {
-		return &mediahub.SettlementFailure{Reason: "connection", Err: fmt.Errorf("mediahub: select account for model %s: %w", req.Model, err)}
+	account, err := s.h.settlementAccount(billingCtx, req.AccountID, req.GroupID, req.TaskID, req.LegacyAccountHash)
+	if err != nil {
+		return &mediahub.SettlementFailure{Reason: "connection", Err: fmt.Errorf("mediahub: load original account for task %s: %w", req.TaskID, err)}
 	}
 
 	endpoint := "/v1/images/generations"

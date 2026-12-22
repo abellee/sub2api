@@ -51,9 +51,10 @@ type ForwardInput struct {
 	// RequestedModel 保留本站模型名，用于任务记录与计费。
 	RequestedModel string
 	// Identity 是受信身份头。
-	UserID  int64
-	KeyID   int64
-	GroupID int64
+	UserID    int64
+	KeyID     int64
+	GroupID   int64
+	AccountID int64
 	// IdempotencyKey 防止换号重试重复创建付费任务。
 	IdempotencyKey     string
 	ReservationID      string
@@ -99,6 +100,9 @@ func Forward(ctx context.Context, client *http.Client, in ForwardInput) (*Forwar
 	req.Header.Set(HeaderCredential, in.Credential)
 	req.Header.Set(HeaderUserID, strconv.FormatInt(in.UserID, 10))
 	req.Header.Set(HeaderKeyID, strconv.FormatInt(in.KeyID, 10))
+	if in.AccountID > 0 {
+		req.Header.Set(HeaderAccountID, strconv.FormatInt(in.AccountID, 10))
+	}
 	if in.CreativeReferences != nil {
 		refs, err := json.Marshal(in.CreativeReferences)
 		if err != nil {

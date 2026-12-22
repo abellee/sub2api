@@ -329,9 +329,8 @@ func (h *MediaHubController) settleIssue(c *gin.Context) {
 	for attempt := 0; attempt < 2; attempt++ {
 		raw, err := client.Request(ctx, http.MethodPost, "/management/tasks/"+id+"/settle", body)
 		var out struct {
-			Outcome string `json:"outcome"`
-			Group   string `json:"group_id"`
-			Model   string `json:"model"`
+			Outcome   string `json:"outcome"`
+			AccountID int64  `json:"account_id"`
 		}
 		if err != nil || json.Unmarshal(raw, &out) != nil || out.Outcome == "" {
 			response.Error(c, 502, "无法确认处理结果，请刷新任务状态")
@@ -341,11 +340,14 @@ func (h *MediaHubController) settleIssue(c *gin.Context) {
 			response.Success(c, gin.H{"outcome": out.Outcome})
 			return
 		}
-		group, err := strconv.ParseInt(out.Group, 10, 64)
-		if err != nil || group <= 0 || attempt != 0 {
+		if out.AccountID <= 0 || attempt != 0 {
 			break
 		}
-		base, credential, _ := h.relay.resolveUpstream(ctx, group, out.Model, "")
+		account, err := h.relay.settlementAccount(ctx, out.AccountID, 0, id, "")
+		if err != nil {
+			break
+		}
+		base, credential := account.MediaRelayBaseURL(), account.GetCredential("api_key")
 		if base == "" || credential == "" {
 			break
 		}

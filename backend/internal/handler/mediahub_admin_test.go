@@ -75,7 +75,7 @@ func TestMediaAdminManualSettlement(t *testing.T) {
 				t.Errorf("untrusted input: %s", b)
 			}
 			if !data.Get("base").Exists() {
-				io.WriteString(w, `{"outcome":"connection","group_id":"2","model":"video"}`)
+				io.WriteString(w, `{"outcome":"connection","account_id":1159}`)
 				return
 			}
 			if data.Get("base").String() != "https://provider.example" || data.Get("credential").String() != "provider-private" {
@@ -98,10 +98,10 @@ func TestMediaAdminManualSettlement(t *testing.T) {
 	defaults.StorePath = filepath.Join(root, "bindings.json")
 	h, err := NewMediaHubController(filepath.Join(root, "settings.json"), defaults, &OpenAIGatewayHandler{})
 	require.NoError(t, err)
-	h.relay.accountResolver = func(_ context.Context, group int64, model string) *service.Account {
-		require.Equal(t, int64(2), group)
-		require.Equal(t, "video", model)
-		return &service.Account{Type: service.AccountTypeAPIKey, Credentials: map[string]any{"base_url": "https://provider.example", "api_key": "provider-private"}}
+	h.relay.settlementAccount = func(_ context.Context, accountID, group int64, taskID, fingerprint string) (*service.Account, error) {
+		require.Equal(t, int64(1159), accountID)
+		require.Equal(t, "mtask_late", taskID)
+		return mediaTestAccount("https://provider.example", "provider-private"), nil
 	}
 	router := gin.New()
 	h.RegisterAdmin(router.Group("/admin", func(c *gin.Context) {
@@ -125,7 +125,7 @@ func TestMediaAdminManualSettlement(t *testing.T) {
 	request("POST", path, "{}", "", 401)
 	request("POST", "agent/"+path, "{}", "admin", 404)
 	request("GET", "agent/tasks/issues?kind=timeout&q=video&page=1&base=browser", "", "admin", 200)
-	raw := request("POST", path, `{"admin_id":9,"base":"browser","credential":"browser","seconds":13}`, "admin", 200)
+	raw := request("POST", path, `{"admin_id":9,"account_id":344,"base":"browser","credential":"browser","seconds":13}`, "admin", 200)
 	require.Equal(t, "started", gjson.Get(raw, "data.outcome").String())
 }
 

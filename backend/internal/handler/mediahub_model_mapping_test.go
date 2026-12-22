@@ -24,6 +24,7 @@ func TestMediaRelaySendsMappedModelAndRetainsBillingModel(t *testing.T) {
 	media := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, err := io.ReadAll(r.Body)
 		require.NoError(t, err)
+		require.Equal(t, "1159", r.Header.Get(mediahub.HeaderAccountID))
 		require.Equal(t, mapped, r.Header.Get(mediahub.HeaderModel))
 		require.Equal(t, requested, r.Header.Get(mediahub.HeaderRequestedModel))
 		require.Equal(t, body, string(raw))
@@ -73,13 +74,13 @@ func TestMediaImageModelRouting(t *testing.T) {
 		account.Platform = tc.platform
 		body := []byte(tc.body)
 		size := mediaModelSize(mediahub.Binding{EstimateKind: tc.kind}, tc.protocol, body, mediaImageSize(tc.protocol, body))
-		_, _, got := relay.resolveUpstream(context.Background(), 97, base, size)
+		_, _, _, got := relay.resolveUpstream(context.Background(), 97, base, size)
 		require.Equal(t, tc.want, got, tc.body)
 	}
 }
 
 func mediaTestAccount(baseURL, key string) *service.Account {
-	return &service.Account{Type: service.AccountTypeAPIKey, Credentials: map[string]any{"base_url": baseURL, "api_key": key}}
+	return &service.Account{ID: 1159, Type: service.AccountTypeAPIKey, Credentials: map[string]any{"base_url": baseURL, "api_key": key}}
 }
 
 func mediaTestResolver(baseURL, key string) func(context.Context, int64, string) *service.Account {
@@ -98,4 +99,32 @@ func geminiSizeResolver(t *testing.T) func(context.Context, int64, string) *serv
 		require.Equal(t, base, model)
 		return account
 	}
+}
+
+func TestMediaRelaySyncUsesSelectedAccount(t *testing.T) {
+	media := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get(mediahub.HeaderAccountID) != "1159" {
+			t.Error("client overrode original account")
+		}
+		w.Header().Set(mediahub.HeaderUsage, `{"quantity":1,"unit":"image"}`)
+		_, _ = io.WriteString(w, `{"data":[]}`)
+	}))
+	defer media.Close()
+	bindings, err := mediahub.NewBindingStore(filepath.Join(t.TempDir(), "bindings.json"))
+	require.NoError(t, err)
+	gid := int64(98)
+	require.NoError(t, bindings.Put(mediahub.Binding{GroupID: gid, SchemaID: "image", Enabled: true}))
+	var settled mediahub.SettleRequest
+	h := &MediaHubRelayHandler{bindings: bindings, client: media.Client(), cfg: MediaHubConfig{MediadBaseURL: media.URL, ForwardTimeout: time.Second},
+		accountResolver: mediaTestResolver("https://provider.example", "fixture"),
+		billingSink:     mediaResultSinkFunc(func(req mediahub.SettleRequest) error { settled = req; return nil })}
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Set(string(middleware.ContextKeyAPIKey), &service.APIKey{ID: 7, GroupID: &gid})
+	c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 2})
+	c.Request = httptest.NewRequest(http.MethodPost, "/media/image", strings.NewReader(`{"model":"draw"}`))
+	c.Request.Header.Set(mediahub.HeaderAccountID, "344")
+	h.Relay(c)
+	require.Equal(t, 200, w.Code)
+	require.Equal(t, int64(1159), settled.AccountID)
 }

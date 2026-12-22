@@ -27,6 +27,7 @@ const (
 	HeaderUserID         = "X-Sub2API-User-Id"
 	HeaderKeyID          = "X-Sub2API-Key-Id"
 	HeaderGroupID        = "X-Sub2API-Group-Id"
+	HeaderAccountID      = "X-Sub2API-Account-Id"
 	HeaderUsage          = "X-Media-Usage"
 	HeaderUsageError     = "X-Media-Usage-Error"
 	HeaderEvent          = "X-Media-Event"
@@ -85,9 +86,11 @@ type SettleRequest struct {
 	// RequestID 用作幂等键(usage 记录 request_id),形如 media_task_settle:{task_id}。
 	RequestID string
 	// APIKeyID/UserID/GroupID 标识归属。
-	APIKeyID int64
-	UserID   int64
-	GroupID  int64
+	APIKeyID          int64
+	UserID            int64
+	GroupID           int64
+	AccountID         int64
+	LegacyAccountHash string
 	// Model 是改写后的上游模型名(计费按此查价)。
 	Model string
 	// Usage 为 nil 表示失败/不计费(仅用于触发冻结释放)。
