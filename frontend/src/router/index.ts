@@ -314,6 +314,12 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/domains',
+    name: 'Domains',
+    component: () => import('@/views/user/DomainsView.vue'),
+    meta: { requiresAuth: true, title: 'Domain service', titleKey: 'domains.title' }
+  },
+  {
     path: '/points-shop',
     name: 'PointsShop',
     component: () => import('@/views/user/PointsShopView.vue'),
@@ -1042,6 +1048,12 @@ const routes: RouteRecordRaw[] = [
 
   // ==================== Payment Admin Routes ====================
   {
+    path: '/admin/domains',
+    name: 'AdminDomains',
+    component: () => import('@/views/admin/DomainsAdminView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: true, title: 'Domain management', titleKey: 'domains.adminTitle' }
+  },
+  {
     path: '/admin/payment-service',
     name: 'AdminPaymentService',
     component: () => import('@/views/admin/orders/AdminPaymentServiceView.vue'),
@@ -1279,6 +1291,15 @@ router.beforeEach(async (to, _from, next) => {
     // User is authenticated but not admin, redirect to user dashboard
     next('/dashboard')
     return
+  }
+
+  if (to.name === 'Domains' && !authStore.isAdmin) {
+    const { domains } = await import('@/api/domains')
+    const access = await domains.access().catch(() => null)
+    if (!access?.visible) {
+      next('/dashboard')
+      return
+    }
   }
 
   if (requiresAdmin && authStore.isAdmin) {

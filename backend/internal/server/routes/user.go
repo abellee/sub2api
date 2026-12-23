@@ -29,6 +29,13 @@ func RegisterUserRoutes(
 	// 用户管理面变更类操作入审计（含 TOTP 启用/禁用、step-up 验证、密码修改等安全事件）
 	authenticated.Use(gin.HandlerFunc(auditLog))
 	{
+		if h.Domains != nil {
+			domains := authenticated.Group("/domains")
+			domains.GET("/access", h.Domains.Access)
+			domains.GET("/search", panelRateLimiter.Heavy(), h.Domains.Search)
+			domains.GET("/applications", h.Domains.Mine)
+			domains.POST("/applications", panelRateLimiter.Heavy(), h.Domains.Apply)
+		}
 		if h.MediaHub != nil {
 			h.MediaHub.RegisterUser(authenticated)
 		}

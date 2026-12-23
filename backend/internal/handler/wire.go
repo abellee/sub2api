@@ -218,6 +218,7 @@ func ProvideAdminSettingHandler(settingService *service.SettingService, emailSer
 // ProvideHandlers creates the Handlers struct
 func ProvideHandlers(
 	mediaDB *sql.DB,
+	domainSecrets service.SecretEncryptor,
 	authHandler *AuthHandler,
 	userHandler *UserHandler,
 	mcpOAuthHandler *MCPOAuthHandler,
@@ -253,6 +254,7 @@ func ProvideHandlers(
 		Quality:          qualityHandler,
 		MediaLinks:       mediahub.NewResultLinkStore(mediaDB),
 		CreativeDB:       mediaDB,
+		Domains:          &DomainHandler{Service: service.NewDomainService(mediaDB, domainSecrets, userHandler.userService)},
 		Auth:             authHandler,
 		User:             userHandler,
 		MCPOAuth:         mcpOAuthHandler,

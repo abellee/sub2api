@@ -8,6 +8,7 @@ export const USER_MENU_ITEMS = [
   { path: '/monitor', labelKey: 'nav.channelStatus' },
   { path: '/subscriptions', labelKey: 'nav.mySubscriptions' },
   { path: '/purchase', labelKey: 'nav.buySubscription' },
+  { path: '/domains', labelKey: 'domains.title' },
   { path: '/orders', labelKey: 'nav.myOrders' },
   { path: '/lottery', labelKey: 'nav.lottery' },
   { path: '/tasks', labelKey: 'nav.tasks' },

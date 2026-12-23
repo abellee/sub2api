@@ -27,6 +27,7 @@ export interface AdminUsageStatsResponse {
 }
 
 export interface SimpleUser {
+  username?: string
   id: number
   email: string
   deleted: boolean

@@ -270,6 +270,7 @@ import { useMenuStatus } from '@/composables/useMenuStatus'
 import { useTheme } from '@/composables/useTheme'
 import PaymentChannelLogos from '@/components/payment/PaymentChannelLogos.vue'
 import UserNavSections from './UserNavSections.vue'
+import { useDomainVisibility } from '@/composables/useDomainVisibility'
 import { useUserMenuStore } from '@/stores/userMenu'
 import { groupUserMenu, isMcpMenuPreview } from '@/utils/userMenu'
 
@@ -321,6 +322,7 @@ const onboardingStore = useOnboardingStore()
 const adminSettingsStore = useAdminSettingsStore()
 const remoteWidgetsStore = useRemoteWidgetsStore()
 const userMenuStore = useUserMenuStore()
+const domainVisible = useDomainVisibility(authStore)
 const sidebarCollapsed = computed(() => appStore.sidebarCollapsed)
 const mobileOpen = computed(() => appStore.mobileOpen)
 const isAdmin = computed(() => authStore.isAdmin)
@@ -878,6 +880,7 @@ function buildSelfNavItems(withDashboard: boolean): NavItem[] {
       featureFlag: () => taskMenuVisible.value,
       badge: taskBadge.value
     },
+    { path: '/domains', label: t('domains.title'), icon: GlobeIcon, featureFlag: () => domainVisible.value },
     { path: '/points-shop', label: t('nav.pointsShop'), icon: PriceTagIcon, hideInSimpleMode: true },
     { path: '/item-center', label: t('nav.itemCenter'), icon: GiftIcon, hideInSimpleMode: true },
     { path: '/affiliate', label: t('nav.affiliate'), icon: UsersIcon, hideInSimpleMode: true, featureFlag: flagAffiliate },
@@ -1013,6 +1016,7 @@ const adminNavItems = computed((): NavItem[] => {
         { path: '/admin/affiliates/transfers', label: t('nav.affiliateTransferRecords'), icon: CreditCardIcon },
       ],
     },
+    { path: '/admin/domains', label: t('domains.adminTitle'), icon: GlobeIcon },
     { path: '/admin/payment-service', label: t('nav.paymentService'), icon: CreditCardIcon },
     {
       path: '/admin/orders',
@@ -1037,6 +1041,7 @@ const adminNavItems = computed((): NavItem[] => {
   if (authStore.isSimpleMode) {
     const filtered = visible.filter(item => !item.hideInSimpleMode)
     if (flagChannelMonitor()) filtered.push(monitor)
+    filtered.push({ path: '/domains', label: t('domains.title'), icon: GlobeIcon })
     filtered.push({ path: '/keys', label: t('nav.apiKeys'), icon: KeyIcon })
     filtered.push(...applyFeatureFlags(channelNavItems()))
     if (flagMCP() && !userMenuStore.config.hidden_items?.includes('/settings/mcp')) {

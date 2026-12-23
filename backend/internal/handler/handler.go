@@ -57,6 +57,7 @@ type AdminHandlers struct {
 
 // Handlers contains all HTTP handlers
 type Handlers struct {
+	Domains          *DomainHandler
 	Trial            *gatewaytrial.Runtime
 	BuiltinTraffic   gatewaytrial.Traffic
 	Quality          *QualityHandler

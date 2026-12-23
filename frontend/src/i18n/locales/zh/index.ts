@@ -1,3 +1,4 @@
+import domains from './domains'
 import inflationMonitor from './inflationMonitor'
 import usageTiers from './usageTiers'
 import adminAccessKeys from './adminAccessKeys'
@@ -16,6 +17,7 @@ import mediaService from './mediaService'
 import mediaLibrary from './mediaLibrary'
 
 export default {
+  domains,
   ...usageTiers,
   ...inflationMonitor,
   paymentService,

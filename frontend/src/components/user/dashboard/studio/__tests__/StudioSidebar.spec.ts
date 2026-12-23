@@ -7,10 +7,12 @@ const versionMocks = vi.hoisted(() => ({ isAdmin: false, fetchVersion: vi.fn(), 
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key === 'nav.teamUnavailable' ? '团队管理暂未开放' : key }) }))
 vi.mock('vue-router', () => ({ useRoute: () => ({ path: '/dashboard' }), useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('pinia', async (importOriginal) => ({ ...await importOriginal<typeof import('pinia')>(), storeToRefs: (store: unknown) => store }))
+const domainAccess = vi.hoisted(() => vi.fn())
+vi.mock('@/api/domains', () => ({ domains: { access: domainAccess } }))
 vi.mock('@/stores/payment', () => ({ usePaymentStore: () => ({ methodLimits: {}, fetchMethodLimits: vi.fn().mockResolvedValue(undefined) }) }))
 vi.mock('@/stores', () => ({
   useAppStore: () => ({ siteName: 'TokenFree', siteVersion: '0.2.19', currentVersion: '0.2.19', buildType: 'release', hasUpdate: false, versionLoading: false, fetchVersion: versionMocks.fetchVersion, publicSettingsLoaded: true, sidebarCollapsed: false, sidebarScrollTop: 0, cachedPublicSettings: { mcp_enabled: false }, setMobileOpen: vi.fn(), showInfo: versionMocks.showInfo }),
-  useAuthStore: () => ({ isAdmin: versionMocks.isAdmin }),
+  useAuthStore: () => ({ isAdmin: versionMocks.isAdmin, user: { id: 2 } }),
   useAdminSettingsStore: () => ({ fetch: vi.fn(), customMenuItems: [] }), useOnboardingStore: () => ({ isCurrentStep: () => false }),
   useRemoteWidgetsStore: () => ({ sideVisible: ref(false), sideHasIcon: ref(false) })
 }))
@@ -22,10 +24,21 @@ vi.mock('@/api/payment', () => ({ paymentAPI: { getLimits: vi.fn().mockResolvedV
 vi.mock('../StudioAccountMenu.vue', () => ({ default: { props: ['expanded'], template: '<button class="account-stub" @click="$emit(\'holdOpen\', true)" />' } }))
 vi.mock('@/composables/useClipboard', () => ({ useClipboard: () => ({ copied: ref(false), copyToClipboard: vi.fn() }) }))
 vi.mock('@/api/admin/system', () => ({ performUpdate: vi.fn(), restartService: vi.fn(), getRollbackVersions: versionMocks.versions, rollback: versionMocks.rollback }))
-beforeEach(() => { versionMocks.isAdmin = false; vi.clearAllMocks() })
+beforeEach(() => { versionMocks.isAdmin = false; vi.clearAllMocks(); domainAccess.mockResolvedValue({ visible: false }) })
 const wrappers: ReturnType<typeof mount>[] = []
 afterEach(() => { wrappers.forEach(wrapper => wrapper.unmount()); wrappers.length = 0; vi.useRealTimers() })
 describe('StudioSidebar', () => {
+  it.each([['management', AppSidebar], ['studio', StudioSidebar]] as const)(
+    'shows only the user domain link for an allowed account in the %s sidebar',
+    async (_, component) => {
+      domainAccess.mockResolvedValue({ visible: true })
+      const wrapper = mount(component, { global: { stubs: { RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } } })
+      wrappers.push(wrapper)
+      await flushPromises()
+      expect(wrapper.find('a[href="/domains"]').exists()).toBe(true)
+      expect(wrapper.find('a[href="/admin/domains"]').exists()).toBe(false)
+    }
+  )
   it.each([['management', AppSidebar], ['studio', StudioSidebar]] as const)(
     'checks admin-only links and the team management entry in the %s sidebar',
     async (_, component) => {
@@ -36,6 +49,8 @@ describe('StudioSidebar', () => {
         await flushPromises()
         expect(wrapper.find('.sidebar-nav a[href="/admin/r2-buckets"]').exists()).toBe(isAdmin)
         expect(wrapper.find('.sidebar-nav a[href="/admin/payment-service"]').exists()).toBe(isAdmin)
+        expect(wrapper.find('.sidebar-nav a[href="/admin/domains"]').exists()).toBe(isAdmin)
+        expect(wrapper.find('.sidebar-nav a[href="/domains"]').exists()).toBe(isAdmin)
         expect(wrapper.findAll('.sidebar-nav a[href="/admin/quality"]')).toHaveLength(isAdmin ? 1 : 0)
         const profile = wrapper.get('.sidebar-nav a[href="/profile"]')
         expect(wrapper.findAll('.sidebar-nav a[href="/settings/mcp"]')).toHaveLength(1)

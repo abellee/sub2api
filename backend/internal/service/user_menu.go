@@ -29,7 +29,7 @@ var userMenuCustomPathPattern = regexp.MustCompile(`^/custom/[a-zA-Z0-9_-]{1,128
 var userMenuBuiltinPaths = map[string]bool{
 	"/dashboard": true, "/keys": true, "/usage": true,
 	"/available-channels": true, "/monitor": true, "/subscriptions": true,
-	"/purchase": true, "/orders": true, "/lottery": true, "/tasks": true,
+	"/purchase": true, "/orders": true, "/domains": true, "/lottery": true, "/tasks": true,
 	"/affiliate": true, "/profile": true, "/model-plaza": true, "/redeem": true,
 	"/docs/creative": true, "/media-library": true, "/settings/mcp": true,
 	"/points-shop": true, "/item-center": true,

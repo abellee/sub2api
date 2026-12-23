@@ -247,6 +247,7 @@ import { resolveSiteBillingMode } from '@/utils/siteBillingMode'
 import { useMenuStatus } from '@/composables/useMenuStatus'
 import PaymentChannelLogos from '@/components/payment/PaymentChannelLogos.vue'
 import UserNavSections from '@/components/layout/UserNavSections.vue'
+import { useDomainVisibility } from '@/composables/useDomainVisibility'
 import { useUserMenuStore } from '@/stores/userMenu'
 import { groupUserMenu, isMcpMenuPreview } from '@/utils/userMenu'
 
@@ -298,6 +299,7 @@ const onboardingStore = useOnboardingStore()
 const adminSettingsStore = useAdminSettingsStore()
 const remoteWidgetsStore = useRemoteWidgetsStore()
 const userMenuStore = useUserMenuStore()
+const domainVisible = useDomainVisibility(authStore)
 const expanded = true
 const sidebarCollapsed = false
 const mobileOpen = computed(() => appStore.mobileOpen)
@@ -784,6 +786,7 @@ function buildSelfNavItems(withDashboard: boolean): NavItem[] {
       featureFlag: () => taskMenuVisible.value,
       badge: taskBadge.value
     },
+    { path: '/domains', label: t('domains.title'), icon: GlobeIcon, featureFlag: () => domainVisible.value },
     { path: '/points-shop', label: t('nav.pointsShop'), icon: PriceTagIcon, hideInSimpleMode: true },
     { path: '/item-center', label: t('nav.itemCenter'), icon: GiftIcon, hideInSimpleMode: true },
     { path: '/affiliate', label: t('nav.affiliate'), icon: UsersIcon, hideInSimpleMode: true, featureFlag: flagAffiliate },
@@ -914,6 +917,7 @@ const adminNavItems = computed((): NavItem[] => {
         { path: '/admin/affiliates/transfers', label: t('nav.affiliateTransferRecords'), icon: CreditCardIcon },
       ],
     },
+    { path: '/admin/domains', label: t('domains.adminTitle'), icon: GlobeIcon },
     { path: '/admin/payment-service', label: t('nav.paymentService'), icon: CreditCardIcon },
     {
       path: '/admin/orders',
@@ -937,6 +941,7 @@ const adminNavItems = computed((): NavItem[] => {
   // 简单模式下，在系统设置前插入 API密钥
   if (authStore.isSimpleMode) {
     const filtered = visible.filter(item => !item.hideInSimpleMode)
+    filtered.push({ path: '/domains', label: t('domains.title'), icon: GlobeIcon })
     filtered.push({ path: '/keys', label: t('nav.apiKeys'), icon: KeyIcon })
     if (flagMCP() && !userMenuStore.config.hidden_items?.includes('/settings/mcp')) {
       filtered.push({ path: '/settings/mcp', label: t('mcp.title'), icon: MCPIcon })

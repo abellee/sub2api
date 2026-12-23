@@ -42,6 +42,13 @@ func RegisterAdminRoutes(
 		if len(trialCache) > 0 && trialCache[0] != nil {
 			registerGatewayTrial(admin, trialCache[0], stepUpAuth, &h.BuiltinTraffic)
 		}
+		if h.Domains != nil {
+			domains := admin.Group("/domains")
+			domains.GET("/settings", h.Domains.Settings)
+			domains.PUT("/settings", h.Domains.SaveSettings)
+			domains.GET("/applications", h.Domains.List)
+			domains.POST("/applications/:id/review", h.Domains.Review)
+		}
 		if h.MediaHub != nil {
 			h.MediaHub.RegisterAdmin(admin)
 		}

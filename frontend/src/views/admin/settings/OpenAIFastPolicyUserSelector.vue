@@ -39,7 +39,7 @@
         type="text"
         autocomplete="off"
         class="input input-sm w-full pl-9"
-        :placeholder="t('admin.settings.openaiFastPolicy.userSearchPlaceholder')"
+        :placeholder="accountsOnly ? t('domains.findUser') : t('admin.settings.openaiFastPolicy.userSearchPlaceholder')"
         @input="debounceSearch"
         @focus="showDropdown = true"
       />
@@ -67,7 +67,7 @@
           @click="selectUser(user)"
         >
           <span class="min-w-0 truncate font-medium text-gray-900 dark:text-white">
-            {{ user.email }}
+            {{ userLabel(user) }}
             <span v-if="user.deleted" class="ml-1 text-xs font-normal text-gray-400">
               {{ t("admin.settings.openaiFastPolicy.userDeleted") }}
             </span>
@@ -88,6 +88,7 @@ import Icon from "@/components/icons/Icon.vue";
 
 const props = defineProps<{
   modelValue: number[];
+  accountsOnly?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -115,8 +116,12 @@ const availableResults = computed(() => {
     .sort((a, b) => Number(a.deleted) - Number(b.deleted));
 });
 
+function userLabel(user: SimpleUser): string {
+  return props.accountsOnly && user.username ? user.username + " · " + user.email : user.email;
+}
+
 function selectedUserLabel(userId: number): string {
-  return selectedUsers.value[userId]?.email ||
+  return selectedUsers.value[userId] ? userLabel(selectedUsers.value[userId]) :
     t("admin.settings.openaiFastPolicy.userIdFallback", { id: userId });
 }
 
@@ -139,10 +144,14 @@ function debounceSearch(): void {
   }
 
   const sequence = searchSequence;
+  searchResults.value = [];
+  searchLoading.value = true;
   searchTimer = setTimeout(async () => {
-    searchLoading.value = true;
     try {
-      const results = await adminAPI.usage.searchUsers(query);
+      const results = props.accountsOnly
+        ? (await adminAPI.users.list(1, 30, { search: query, role: "user", include_subscriptions: false }))
+            .items.map(({ id, username, email }) => ({ id, username, email, deleted: false }))
+        : await adminAPI.usage.searchUsers(query);
       if (sequence === searchSequence) {
         searchResults.value = results;
       }
@@ -186,6 +195,7 @@ async function hydrateSelectedUsers(userIds: number[]): Promise<void> {
         return {
           id: user.id,
           email: user.email,
+          username: user.username,
           deleted: Boolean(user.deleted_at),
         } satisfies SimpleUser;
       } catch {
