@@ -109,7 +109,7 @@ const ticks = computed(() => {
             <span
               v-for="at in ticks"
               :key="at"
-              class="absolute -translate-x-1/2"
+                class="absolute -translate-x-1/2 whitespace-nowrap"
               :style="{ left: x(at) + '%' }"
               >{{ timeOfDay(at) }}</span
             >

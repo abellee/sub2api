@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { probeEstimate } from './detection'
 import RoutingThresholds from './RoutingThresholds.vue'
 import {
+  activeOnly,
   copy,
   defaultMix,
   defaultRoutingPolicy,
@@ -483,7 +484,7 @@ function removePlan() {
                 <small v-if="k === 'cache'">读缓存量占本轮输入的比例</small>
                 <small v-else-if="k === 'reuse'">读缓存量占上轮输入的比例，最高 100%</small>
                 <small v-else-if="k === 'success'">报错率 = 100% − 成功率</small>
-                <small v-else-if="['visibleSpread', 'keep', 'candy', 'fingerprint', 'inflation'].includes(k)"
+                <small v-else-if="activeOnly.has(k)"
                   >仅主动检测</small
                 >
                 <small v-if="k.endsWith('Spread')">越小越好</small>

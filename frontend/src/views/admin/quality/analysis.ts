@@ -129,7 +129,7 @@ export function anomalies(e: Summary) {
   if (e.Wrong) items.push('糖果答错 ' + e.Wrong + ' 次')
   if (e.Errors) items.push('检测错误 ' + e.Errors + ' 次')
   else if (e.Last?.Error) items.push(e.Last.Error)
-  if (e.Last?.Data?.fingerprint === 0) items.push('指纹或模型变化')
+  if (e.Last?.Data?.fingerprint === 0) items.push('模型与指纹综合核验未通过')
   if (e.Last?.Similar?.length) items.push('指纹相似 #' + e.Last.Similar.join('、#'))
   if (e.Last && e.Last.Data?.inflation > 1.3) items.push('Token 膨胀 ' + fmt(e.Last.Data.inflation, ' 倍', 2))
   if (e.Real.Slow) items.push('首字超 30 秒 ' + e.Real.Slow + ' 次')

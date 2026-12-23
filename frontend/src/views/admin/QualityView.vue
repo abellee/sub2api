@@ -234,6 +234,11 @@ const choices = computed(() =>
   ),
 )
 const trendRow = computed(() => rows.value.find((r) => trendKey(r) === selectedTrendKey.value))
+const trendScheme = computed(() => {
+  const name = trendRow.value && plans.value.get(planKey(trendRow.value))?.Scheme
+  return state.value?.Config.Schemes.find((s) => s.Name === name)
+})
+const recentProbe = computed(() => state.value?.Results.find((r) => trendKey(r) === selectedTrendKey.value))
 watch(rows, () => {
   if (!trendRow.value) selectedTrendKey.value = ''
 })
@@ -563,15 +568,15 @@ function clearFilters() {
             />
             <TrafficComparison v-else-if="overview === '排名对比'" :rows="rows" :name="name" />
             <Rankings v-else-if="overview === '分组排名'" :rows="observed" :name="name" />
-            <div v-else-if="accounts.length" class="table-container">
-              <table class="table">
+            <div v-else-if="accounts.length" class="table-container q-accounts">
+              <table class="table table-fixed">
                 <thead>
                   <tr>
                     <th>账号</th>
                     <th>综合分</th>
                     <th>建议</th>
                     <th>监测</th>
-                    <th>操作</th>
+                    <th class="w-24">操作</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -622,7 +627,7 @@ function clearFilters() {
                         </button>
                       </td>
                     </tr>
-                    <tr v-if="trendRow && items.some((v) => trendKey(v) === selectedTrendKey)">
+                    <tr v-if="trendRow && items.some((v) => trendKey(v) === selectedTrendKey)" class="q-expanded">
                       <td colspan="5">
                         <div class="q-stack whitespace-normal py-3">
                           <div class="q-between">
@@ -652,7 +657,14 @@ function clearFilters() {
                             </div>
                           </div>
                           <DetectionProgress :row="trendRow" :status="trendRow.status" />
-                          <QualityDetails :row="trendRow" :group="name(trendRow.Group)" />
+                          <QualityDetails
+                            :key="selectedTrendKey"
+                            :row="trendRow"
+                            :group="name(trendRow.Group)"
+                            :scheme="trendScheme"
+                            :recent="recentProbe"
+                            :synced="state.Synced"
+                          />
                           <div v-if="trendError" class="q-between q-note warn" role="alert">
                             {{ trendSeries.length ? '趋势更新失败，保留上次结果。' : '趋势读取失败。' }}
                             <button

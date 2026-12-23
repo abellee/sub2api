@@ -1,13 +1,52 @@
 <script setup lang="ts">
-import { date, metrics, score, type Row } from '@/api/admin/quality'
+import { computed, ref, watch } from 'vue'
+import {
+  date,
+  quality,
+  score,
+  type Measurements,
+  type Result,
+  type Row,
+  type Scheme,
+} from '@/api/admin/quality'
 import { fmt, confidence } from './analysis'
 import HistoryItem from './HistoryItem.vue'
 import Attribution from './Attribution.vue'
 import VariationDetails from './VariationDetails.vue'
-defineProps<{ row: Row; group: string }>()
-function reading(key: string, value?: number) {
-  return value == null ? '—' : fmt(key === 'success' ? 100 - value : value, '', 2)
-}
+import ConsistencyChecks from './ConsistencyChecks.vue'
+import MetricReadings from './MetricReadings.vue'
+
+const props = defineProps<{ row: Row; group: string; synced: number; scheme?: Scheme; recent?: Result }>()
+const ranges = [
+  [0, '评分窗口'],
+  [30, '近 30 分钟'],
+  [60, '近 1 小时'],
+  [1440, '近 24 小时'],
+] as const
+const minutes = ref(0)
+const report = ref<Measurements>()
+const retry = ref(0)
+const failed = ref(false)
+watch([minutes, () => props.synced, retry], async ([range], [previous], onCleanup) => {
+  if (range !== previous) report.value = undefined
+  failed.value = false
+  if (!range) return
+  const controller = new AbortController()
+  onCleanup(() => controller.abort())
+  try {
+    const data = await quality.measurements(props.row, range, controller.signal)
+    if (!controller.signal.aborted) report.value = data
+  } catch {
+    if (!controller.signal.aborted) failed.value = true
+  }
+})
+const live = computed(() => report.value?.Real ?? props.row.Real)
+const samples = computed(() => report.value?.ActiveSamples ?? props.row.ActiveSamples)
+const last = computed(() => {
+  if (report.value) return report.value.Last
+  const { recent, row } = props
+  return recent && (!row.Last || recent.At > row.Last.At) ? recent : row.Last
+})
 </script>
 <template>
   <div class="q-stack">
@@ -29,38 +68,98 @@ function reading(key: string, value?: number) {
       <span v-if="!row.PassiveOnly && row.Next">下次检测 {{ date(row.Next) }}</span>
     </div>
     <p v-if="row.Trial">从 {{ date(row.Trial.Since) }} 开始重点监测。{{ row.Trial.Note }}</p>
-    <Attribution :live="row.Real" />
-    <div class="table-container">
-      <table class="table whitespace-nowrap">
-        <thead>
-          <tr>
-            <th>指标</th>
-            <th>真实请求</th>
-            <th>真实分 {{ row.RealKnown ? fmt(row.RealScore) : '—' }}</th>
-            <template v-if="!row.PassiveOnly"
-              ><th>主动检测</th>
-              <th>主动分 {{ row.ActiveKnown ? fmt(row.Active) : '—' }}</th></template
-            >
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="(label, k) in metrics" :key="k" :class="{ bad: row.Reason === k }">
-            <td>{{ k === 'success' ? '报错率 · %' : label }}</td>
-            <td>{{ reading(k, row.Evidence?.Metrics?.[k]) }}</td>
-            <td>{{ fmt(row.Evidence?.Parts?.[k]) }}</td>
-            <template v-if="!row.PassiveOnly">
-              <td>{{ reading(k, row.ActiveMetrics?.[k]) }}</td>
-              <td>{{ fmt(row.Parts?.[k]) }}</td>
-            </template>
-          </tr>
-        </tbody>
-      </table>
+    <div class="q-between">
+      <h3>指标详情</h3>
+      <div class="tabs flex-wrap" role="group" aria-label="统计范围">
+        <button
+          v-for="[n, label] in ranges"
+          :key="n"
+          class="tab"
+          :class="{ 'tab-active': n === minutes }"
+          :aria-pressed="n === minutes"
+          @click="minutes = n"
+        >
+          {{ label }}
+        </button>
+      </div>
     </div>
-    <small
-      >—
-      表示没有数据或未计分。报错率只计算上游失败，缓存持久性取末轮等待后的历史沿用率。没有读数的指标不计分，实测为零会正常计分。覆盖率按已测指标权重计算，可信度还考虑样本量和来源占比。</small
-    >
-    <VariationDetails v-if="row.Real.Variation" :values="row.Real.Variation" />
-    <HistoryItem v-if="row.Last" :item="row.Last" :group="group" />
+    <div v-if="failed" class="q-note warn q-between" role="alert">
+      历史统计读取失败。{{ report ? '保留上次结果。' : '' }}
+      <button class="btn btn-secondary btn-sm" @click="retry++">重试</button>
+    </div>
+    <template v-if="!minutes || report">
+      <small v-if="report"
+        >{{ date(report.From) }} 至 {{ date(report.Until) }} ·
+        历史统计只供查看，不改变评分和调度。上方进度和下方趋势仍按原时间范围显示。</small
+      >
+      <div class="q-between">
+        <h3>
+          真实请求 · {{ live.N + live.Failures }} 次<span v-if="!report && row.RealKnown">
+            · {{ fmt(row.RealScore) }} 分</span
+          >
+        </h3>
+        <div>成功率 <Attribution class="inline-block align-top" :live="live" /></div>
+      </div>
+      <p v-if="!live.N && !live.Failures" class="q-note">
+        这段时间没有有效请求，可以切换统计范围查看其他时段。
+      </p>
+      <MetricReadings
+        v-else
+        :live="live"
+        :values="report ? report.Metrics : row.Evidence?.Metrics"
+        :parts="row.Evidence?.Parts"
+        :history="!!report"
+        :scheme="scheme"
+        :counted="row.RealKnown && (!row.Shares || row.Shares[0] > 0)"
+        :reason="report ? undefined : row.Reason"
+      />
+      <small v-if="live.N">
+        首字中位和长尾按各 30 秒内的中位数和 P95 加权汇总。<template v-if="!report"
+          >其中
+          {{
+            row.Evidence?.Comparable ?? 0
+          }}
+          次请求符合输入长度和推理强度要求，只有可比值用于首字评分。</template
+        >
+        报错率只算上游失败，缓存只统计续轮。
+      </small>
+      <details v-if="live.Variation">
+        <summary>查看真实请求波动范围</summary>
+        <VariationDetails :values="live.Variation" live />
+      </details>
+      <template v-if="report ? samples > 0 : !row.PassiveOnly">
+        <h3>
+          主动检测 · {{ samples }} 次有效样本<span v-if="!report && row.ActiveKnown">
+            · {{ fmt(row.Active) }} 分</span
+          >
+        </h3>
+        <small v-if="samples">每项取有读数的检测均值。综合核验同时检查模型、响应特征和系统指纹。</small>
+        <MetricReadings
+          v-if="samples"
+          :values="report ? report.ActiveMetrics : row.ActiveMetrics"
+          :parts="row.Parts"
+          :scheme="scheme"
+          :history="!!report"
+          :reason="report ? undefined : row.Reason"
+          :counted="row.ActiveKnown && (!row.Shares || row.Shares[1] > 0)"
+        />
+        <small v-else>评分窗口内暂无主动样本。</small>
+      </template>
+      <div class="q-stack">
+        <h3>多轮一致性</h3>
+        <small v-if="row.PassiveOnly"
+          >当前仅统计真实请求。模型、响应特征和系统指纹需通过主动检测进行多轮比较。</small
+        >
+        <template v-if="last">
+          <small>{{ report ? '所选范围内最近一次' : '最近一次' }}主动检测 · {{ date(last.At) }}</small>
+          <ConsistencyChecks :item="last" />
+          <HistoryItem :key="last.ID" :item="last" :group="group" checks-shown />
+        </template>
+        <small v-else-if="report || !row.PassiveOnly"
+          >{{ report ? '所选范围内' : '' }}暂无主动检测记录。</small
+        >
+      </div>
+    </template>
+    <p v-else-if="!failed" role="status">正在读取历史统计…</p>
   </div>
 </template>

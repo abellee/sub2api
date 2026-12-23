@@ -94,3 +94,82 @@
 .quality-page .q-chart span.missing {
   @apply border-l border-dashed border-gray-200 bg-transparent dark:border-dark-700 dark:bg-transparent;
 }
+
+/* The chart scrolls inside its own viewport. Details never size the account columns. */
+.quality-page .q-accounts {
+  container-type: inline-size;
+  overflow-wrap: anywhere;
+}
+.quality-page .q-expanded > td > div {
+  contain: inline-size;
+}
+.quality-page .q-expanded :is(.q-line, .tabs, .tab, .q-between, .q-stack) {
+  min-width: 0;
+  max-width: 100%;
+}
+.quality-page .q-expanded .tabs {
+  @apply flex flex-wrap;
+}
+.quality-page .q-expanded .tab {
+  @apply px-3 py-2 text-xs;
+}
+.quality-page .q-readings {
+  @apply grid gap-x-6 gap-y-1;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+}
+.quality-page .q-readings > div {
+  @apply flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-b border-gray-100 py-2 dark:border-dark-700;
+}
+.quality-page .q-readings dd {
+  @apply ml-auto text-right;
+}
+.quality-page .q-record {
+  @apply min-w-0 whitespace-normal;
+  overflow-wrap: anywhere;
+}
+.quality-page .q-record .badge {
+  @apply max-w-full whitespace-normal;
+}
+.quality-page .q-turns,
+.quality-page .q-turns tbody {
+  @apply block w-full;
+}
+.quality-page .q-turns thead {
+  @apply sr-only;
+}
+.quality-page .q-turns tbody tr {
+  @apply mt-2 grid gap-3 rounded-xl border border-gray-200 p-3 dark:border-dark-700;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+}
+.quality-page .q-turns tbody td {
+  @apply min-w-0 border-0 p-0;
+}
+@container (max-width: 42rem) {
+  .quality-page .q-expanded .tabs {
+    @apply grid w-full grid-cols-2;
+  }
+  .q-accounts > table,
+  .q-accounts > table > tbody,
+  .q-accounts > table > tbody > .q-expanded {
+    display: block;
+  }
+  .q-accounts > table > thead {
+    @apply sr-only;
+  }
+  .q-accounts > table > tbody > tr:not(.q-expanded) {
+    @apply grid items-center gap-2 border-b border-gray-200 p-3 dark:border-dark-700;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .q-accounts > table > tbody > tr > td {
+    @apply block min-w-0 border-0 p-0;
+  }
+  .q-accounts > table > tbody > tr > td:nth-child(5) {
+    grid-area: 1 / 2;
+  }
+  .q-accounts > table > tbody > tr > td:nth-child(4) {
+    grid-column: 1 / -1;
+  }
+  .q-accounts > table > tbody > .q-expanded > td {
+    @apply px-3;
+  }
+}

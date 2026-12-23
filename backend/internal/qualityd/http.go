@@ -161,7 +161,7 @@ func (s *Server) dispatch(r *http.Request) (any, error) {
 			}
 		}
 		return map[string]any{"Config": s.cfg, "Routing": s.routing, "Defaults": Defaults(), "Plan": DefaultPlan(), "Rows": rows, "Results": results, "Reports": days, "Actions": actions, "Synced": s.synced, "Local": s.Origin != "", "Running": maps.Clone(s.runs)}, nil
-	case "GET " + Prefix + "series":
+	case "GET " + Prefix + "series", "GET " + Prefix + "measurements":
 		group, err := strconv.ParseInt(r.URL.Query().Get("group"), 10, 64)
 		if err != nil || group <= 0 {
 			return nil, errors.New("请选择有效分组")
@@ -173,6 +173,13 @@ func (s *Server) dispatch(r *http.Request) (any, error) {
 		p := Point{Group: group, Account: account, Model: r.URL.Query().Get("model"), Protocol: r.URL.Query().Get("protocol")}
 		if p.Model == "" || !slices.Contains([]string{"responses", "chat"}, p.Protocol) {
 			return nil, errors.New("请选择有效模型和接口")
+		}
+		if r.URL.Path == Prefix+"measurements" {
+			minutes, err := strconv.Atoi(r.URL.Query().Get("minutes"))
+			if err != nil || !slices.Contains([]int{30, 60, 1440}, minutes) {
+				return nil, errors.New("请选择最近 30 分钟、1 小时或 24 小时")
+			}
+			return s.measurements(p, now/30*30, minutes)
 		}
 		return pointItems[Sample](s.db, "sample", p, now-3*60*60, now+1)
 	case "PUT " + Prefix + "config", "POST " + Prefix + "preview":

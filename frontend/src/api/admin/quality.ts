@@ -9,7 +9,7 @@ export const probeMetrics: Record<string, string> = {
   success: '请求成功率 · %',
   speed: '输出速度 · TPS',
   candy: '糖果测试 · %',
-  fingerprint: '指纹一致 · %',
+  fingerprint: '模型与指纹综合核验 · %',
   inflation: 'Token 膨胀 · 倍',
   minReuse: '最低历史复用率 · %',
   firstSpread: '有效首字波动 · ms',
@@ -19,6 +19,7 @@ export const probeMetrics: Record<string, string> = {
   speedSpread: '输出速度波动 · t/s',
 }
 export const metrics = probeMetrics
+export const activeOnly = new Set(['visibleSpread', 'keep', 'candy', 'fingerprint', 'inflation'])
 export const admissionLabels = {
   checking: '检测中',
   joining: '正在入组',
@@ -372,7 +373,25 @@ export interface GroupDiagnosis {
   ColdSamples: number
   WarmSamples: number
 }
+export interface Measurements {
+  From: number
+  Until: number
+  Real: Live
+  Metrics: Record<string, number>
+  ActiveMetrics: Record<string, number>
+  ActiveSamples: number
+  Last: Result | null
+}
+const pointParams = (p: Point) => ({ group: p.Group, account: p.Account, model: p.Model, protocol: p.Protocol })
 export const quality = {
+  async measurements(point: Point, minutes: number, signal: AbortSignal) {
+    return (
+      await apiClient.get<Measurements>('/admin/quality/measurements', {
+        params: { ...pointParams(point), minutes },
+        signal,
+      })
+    ).data
+  },
   async diagnose(group: number, options: DiagnosisOptions, signal: AbortSignal) {
     return (
       await apiClient.get<GroupDiagnosis>('/admin/quality/diagnosis', {
@@ -390,12 +409,7 @@ export const quality = {
   async series(point: Point) {
     return (
       await apiClient.get<Sample[]>('/admin/quality/series', {
-        params: {
-          group: point.Group,
-          account: point.Account,
-          model: point.Model,
-          protocol: point.Protocol,
-        },
+        params: pointParams(point),
       })
     ).data
   },

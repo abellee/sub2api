@@ -351,16 +351,7 @@ function clear() {
                 </tbody>
               </table>
             </div>
-            <p>
-              指纹检测 ·
-              {{
-                item.Data?.fingerprint == null
-                  ? '证据不足'
-                  : item.Data.fingerprint === 0
-                    ? '模型或响应特征不同'
-                    : '多轮一致'
-              }}。相同指纹不能证明上游同源。
-            </p>
+            <p>展开检测记录可分别查看模型、响应特征和系统指纹。相同指纹不能证明上游同源。</p>
           </details>
           <div class="q-line">
             <span v-if="job.minimum !== ''">每轮历史复用率要求 ≥ {{ job.minimum }}%</span>
