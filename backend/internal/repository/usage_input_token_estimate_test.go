@@ -17,7 +17,9 @@ func TestUsageInputTokenEstimateInsertAndRead(t *testing.T) {
 		t.Run(stringEstimateName(estimate), func(t *testing.T) {
 			log := &service.UsageLog{UserID: 2, APIKeyID: 2, AccountID: 7, Model: "gpt-6-sol", RequestID: "tokenizer", InputTokenEstimate: estimate}
 			prepared := prepareUsageLogInsert(log)
-			columns := strings.Split(usageLogSelectColumns, ", ")
+			// sqlmock needs the result column name, not the commas inside the SQL expression.
+			fields := strings.Replace(usageLogSelectColumns, billedImageCountSQL+" AS billed_image_count", "billed_image_count", 1)
+			columns := strings.Split(fields, ", ")
 			index := -1
 			for i, column := range columns {
 				if column == "input_token_estimate" {
