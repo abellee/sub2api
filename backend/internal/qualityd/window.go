@@ -94,6 +94,9 @@ func activeMeans(samples []map[string]float64) map[string]float64 {
 		// Before duration was recorded, "cache" held history reuse instead.
 		_, measured := sample["duration"]
 		for metric, value := range sample {
+			if metric == "fingerprint" {
+				continue
+			}
 			if metric == "cache" && !measured {
 				metric = "reuse"
 			}

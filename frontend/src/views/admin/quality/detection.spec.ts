@@ -57,6 +57,9 @@ describe('账号检测进度', () => {
     expect(probeEstimate(p)).toMatchObject({ calls: 11, wait: 200 })
     expect(probeEstimate(p, 3)?.cost).toBeCloseTo((3 * ((23040 + 99000 + 32896) * 8 + 28672 * 40)) / 1e6)
     expect(probeEstimate({ ...p, Rounds: 1, Candy: 'off' })).toMatchObject({ calls: 1, wait: 0 })
+    const batch = probeEstimate({ ...p, Dubias: true }, 3)!
+    expect(batch).toMatchObject({ calls: 42, wait: 200 })
+    expect(batch.cost! - probeEstimate(p, 3)!.cost!).toBeCloseTo((9 * (1024 * 8 + 8192 * 40)) / 1e6, 8)
     expect(probeEstimate({ ...p, Rounds: 2 })?.wait).toBe(10)
     expect(probeEstimate({ ...p, Rounds: 300 })?.calls).toBe(301)
     for (const Rounds of [0, -3, 1.5]) expect(probeEstimate({ ...p, Rounds })).toBeUndefined()

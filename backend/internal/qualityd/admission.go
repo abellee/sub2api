@@ -17,9 +17,10 @@ type Trial struct {
 	Note   string
 }
 
-var requiredChecks = []string{"cache", "first", "duration", "success", "reuse", "inflation", "keep", "speed", "fingerprint", "candy"}
+var requiredChecks = []string{"cache", "first", "duration", "success", "reuse", "inflation", "keep", "speed", "dubias", "candy"}
 
 func (p Plan) fullCheck() Plan {
+	p.Dubias = true
 	p.Candy = "score" // Even a wrong answer should leave a complete report.
 	p.Rounds = max(3, p.Rounds)
 	if p.Hold == 0 {
@@ -37,6 +38,9 @@ func (r Result) failedCheck(p Plan) string {
 	}
 	for _, k := range requiredChecks {
 		if _, ok := r.Data[k]; !ok {
+			if k == "dubias" && r.Dubias != nil {
+				return "Dubias 指纹缺少数据，" + r.Dubias.Status
+			}
 			return gateNames[k] + "缺少数据"
 		}
 	}
@@ -48,8 +52,8 @@ func (r Result) failedCheck(p Plan) string {
 	if r.Candy != "pass" {
 		return "糖果题未通过"
 	}
-	if r.Data["fingerprint"] != 100 {
-		return "模型或指纹不一致"
+	if r.Dubias == nil || r.Dubias.Used != dubiasCount || r.Data["dubias"] != 100 {
+		return "Dubias 指纹与目标模型不匹配"
 	}
 	if r.Excluded {
 		return gateNames[r.Reason] + "未通过"
@@ -182,11 +186,6 @@ func (s *Server) checkAdmission(r Result) (bool, error) {
 	if current, ok := s.cfg.Find(p.Key()); !ok || !sameEvaluation(current.fullCheck(), p) || !reflect.DeepEqual(s.cfg.Scheme(p.Scheme), l.Scheme) {
 		r.AdmissionNote = "计划已变更，请重新检测"
 	}
-	rows, err := all[Row](tx, "row", -1)
-	if err != nil {
-		return false, err
-	}
-	r.Similar = Matches(r, rows)
 	if err = l.settle(tx, r); err != nil {
 		return false, err
 	}

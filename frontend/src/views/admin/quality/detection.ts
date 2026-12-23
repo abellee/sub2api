@@ -3,13 +3,14 @@ import type { Plan, Row } from '@/api/admin/quality'
 export function probeEstimate(p: Plan, count = 1) {
   if (!Number.isSafeInteger(p.Rounds) || p.Rounds < 1) return
   const candy = p.Candy !== 'off'
-  const calls = count * (p.Rounds + Number(candy))
+  const dubias = p.Dubias ? 3 : 0
+  const calls = count * (p.Rounds + Number(candy) + dubias)
   const wait = p.Rounds > 2 ? (p.Rounds - 2) * p.Delay + p.Hold : (p.Rounds - 1) * p.Delay
   const [input, , output] = p.Prices
   // Match the plan reservation, using the maximum candy prompt length before submission.
-  const tokens = p.Rounds * (p.Tokens + 256 + (p.Rounds - 1) * 1100) + (candy ? 32768 + 128 : 0)
+  const tokens = p.Rounds * (p.Tokens + 256 + (p.Rounds - 1) * 1100) + (candy ? 32768 + 128 : 0) + dubias * 1024
   const cost = input > 0 && output > 0
-    ? count * (tokens * input + (p.Rounds * 2048 + (candy ? 8192 : 0)) * output) / 1e6
+    ? count * (tokens * input + (p.Rounds * 2048 + (Number(candy) + dubias) * 8192) * output) / 1e6
     : undefined
   return { calls, wait, cost }
 }

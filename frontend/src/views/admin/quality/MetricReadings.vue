@@ -21,7 +21,7 @@ function missing(k: string) {
   if (k.endsWith('Spread')) return '有效读数不足两次'
   if (k === 'cache' || k === 'keep') return '缺少有效续轮缓存量'
   if (k === 'reuse' || k === 'minReuse') return '缺少可比较的续轮'
-  if (k === 'fingerprint') return '缺少完整的多轮核验结果'
+  if (k === 'dubias') return '无可判定的 Dubias 样本'
   if (k === 'candy') return '未检测或未判定'
   if (k === 'speed' && props.live) return '缺少符合条件的输出'
   return '未取得读数'

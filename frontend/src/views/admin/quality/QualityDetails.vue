@@ -13,10 +13,10 @@ import { fmt, confidence } from './analysis'
 import HistoryItem from './HistoryItem.vue'
 import Attribution from './Attribution.vue'
 import VariationDetails from './VariationDetails.vue'
-import ConsistencyChecks from './ConsistencyChecks.vue'
+import DubiasReport from './DubiasReport.vue'
 import MetricReadings from './MetricReadings.vue'
 
-const props = defineProps<{ row: Row; group: string; synced: number; scheme?: Scheme; recent?: Result }>()
+const props = defineProps<{ row: Row; group: string; synced: number; scheme?: Scheme; recent?: Result; dubiasEnabled?: boolean }>()
 const ranges = [
   [0, '评分窗口'],
   [30, '近 30 分钟'],
@@ -76,16 +76,13 @@ const last = computed(() => {
       >
       <section class="space-y-2" aria-label="指纹检测">
         <div class="q-between">
-          <h3>指纹检测 · 多轮一致性</h3>
+          <h3>Dubias 指纹检测</h3>
           <small v-if="last">{{ report ? '范围内最近一次' : '最近一次' }}主动检测 · {{ date(last.At) }}</small>
         </div>
-        <ConsistencyChecks :item="last" />
-        <small v-if="row.PassiveOnly">
-          当前仅统计真实请求。{{ last ? '以上为历史主动检测结果。' : '需主动检测至少两轮才能比较。' }}
-        </small>
-        <small v-if="!last && (report || !row.PassiveOnly)"
-          >{{ report ? '所选范围内' : '' }}暂无主动检测记录。</small
-        >
+        <DubiasReport v-if="last" :item="last" />
+        <small v-else>{{ report ? '所选范围内' : '' }}暂无主动检测记录。</small>
+        <small v-if="row.PassiveOnly">当前仅统计真实请求。Dubias 需要单独发起主动检测，可在「即时检测 → 独立检测」中使用。</small>
+        <small v-else-if="!dubiasEnabled">当前计划未启用 Dubias，可在「检测策略」中开启。</small>
         <HistoryItem v-if="last" :key="last.ID" :item="last" :group="group" checks-shown />
       </section>
       <div class="q-between">
@@ -129,7 +126,7 @@ const last = computed(() => {
             · {{ fmt(row.Active) }} 分</span
           >
         </h3>
-        <small v-if="samples">每项取有读数的检测均值。综合核验同时检查模型、响应特征和系统指纹。</small>
+        <small v-if="samples">每项取有读数的检测均值。Dubias 匹配率只统计有明确判断的记录。</small>
         <MetricReadings
           v-if="samples"
           :values="report ? report.ActiveMetrics : row.ActiveMetrics"

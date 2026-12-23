@@ -10,7 +10,7 @@ import (
 )
 
 func completeSample(j Job) Result {
-	r := Result{Target: j.Target, ID: j.ID, Revision: j.Revision, At: time.Now().Unix(), Candy: "pass", Calls: j.Plan.Rounds + 1, ReuseSamples: j.Plan.Rounds - 1, Data: map[string]float64{}}
+	r := Result{Target: j.Target, ID: j.ID, Revision: j.Revision, At: time.Now().Unix(), Candy: "pass", Dubias: &DubiasResult{Used: 3, ExpectedRank: 1, Status: "匹配"}, Calls: j.Plan.Rounds + 4, ReuseSamples: j.Plan.Rounds - 1, Data: map[string]float64{}}
 	for i := 0; i < j.Plan.Rounds; i++ {
 		r.Turns = append(r.Turns, Turn{First: 100, Duration: 2000, Rate: 90, Input: 100, Read: 99, TextTokens: 100, Output: 100})
 	}
@@ -83,7 +83,7 @@ func TestAdmissionThroughPromotion(t *testing.T) {
 	}
 	var v spend
 	require.NoError(t, fetch(s.db, "spend", Day(r.At)+"/"+p.Key(), &v))
-	require.Equal(t, 20, v.Calls)
+	require.Equal(t, 35, v.Calls)
 }
 
 func TestAdmissionRequiresEveryMetricAndCurrentPlan(t *testing.T) {
@@ -91,7 +91,7 @@ func TestAdmissionRequiresEveryMetricAndCurrentPlan(t *testing.T) {
 	require.NoError(t, err)
 	defer s.Close()
 	p := DefaultPlan()
-	p.Group, p.Enabled, p.Model, p.DailyLimit = 2, true, "m", 4
+	p.Group, p.Enabled, p.Model, p.DailyLimit = 2, true, "m", 7
 	s.cfg.Plans = []Plan{p}
 	req := Admission{Target: Target{Point: Point{Group: 2, Protocol: "responses", Model: "m"}}}
 	j, err := s.startAdmission(req)
@@ -106,7 +106,7 @@ func TestAdmissionRequiresEveryMetricAndCurrentPlan(t *testing.T) {
 	}
 	r := completeSample(j)
 	r.Grade = s.cfg.Schemes[0].Grade(j.Plan, r.Data)
-	r.Data["fingerprint"] = 0
+	r.Data["dubias"] = 0
 	require.Contains(t, r.failedCheck(j.Plan), "指纹")
 	s.cfg.Plans[0].Enabled = false
 	ok, err := s.checkAdmission(completeSample(j))
@@ -177,7 +177,7 @@ func TestTrialUsesFullChecksAndConfirmedTrafficFaults(t *testing.T) {
 	row.Excluded = true // A previous probe must not count against the next clean run.
 	row.advanceTrial(p, sample)
 	require.Equal(t, 1, row.Trial.Passes)
-	delete(sample.Data, "fingerprint")
+	delete(sample.Data, "dubias")
 	row.advanceTrial(p, sample)
 	require.Zero(t, row.Trial.Passes)
 	require.Contains(t, row.Trial.Note, "缺少数据")

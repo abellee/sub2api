@@ -9,7 +9,7 @@ export const probeMetrics: Record<string, string> = {
   success: '请求成功率 · %',
   speed: '输出速度 · TPS',
   candy: '糖果测试 · %',
-  fingerprint: '模型与指纹综合核验 · %',
+  dubias: 'Dubias 指纹匹配率 · %',
   inflation: 'Token 膨胀 · 倍',
   minReuse: '最低历史复用率 · %',
   firstSpread: '有效首字波动 · ms',
@@ -19,7 +19,7 @@ export const probeMetrics: Record<string, string> = {
   speedSpread: '输出速度波动 · t/s',
 }
 export const metrics = probeMetrics
-export const activeOnly = new Set(['visibleSpread', 'keep', 'candy', 'fingerprint', 'inflation'])
+export const activeOnly = new Set(['visibleSpread', 'keep', 'candy', 'dubias', 'inflation'])
 export const admissionLabels = {
   checking: '检测中',
   joining: '正在入组',
@@ -83,6 +83,7 @@ export interface RoutingDecision {
   Reason: 'pass' | 'fail' | 'pending' | 'empty' | 'unavailable'
 }
 export interface Plan {
+  Dubias?: boolean
   Routing?: RoutingPolicy
   TrialMinutes: number
   TrialPasses: number
@@ -181,7 +182,16 @@ export interface Result extends Point, Grade {
   Output: number
   Cost: number
   Unpriced: boolean
-  Similar: number[]
+  Dubias?: {
+    Expected: string
+    ExpectedRank: number
+    BuiltAt: string
+    Status: string
+    Calls: number
+    Used: number
+    Samples?: { parsed_numbers: number; minimum_numbers: number; accepted: boolean }[] | null
+    Candidates: { Model: string; Probability: number | null }[] | null
+  }
   Turns: {
     Reuse?: number
     First: number
@@ -191,9 +201,6 @@ export interface Result extends Point, Grade {
     Read: number
     Output: number
     Rate: number
-    Actual: string
-    Fingerprint: string
-    Pattern: string
     Owner: string
     Error: string
   }[]

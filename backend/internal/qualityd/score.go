@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-var legacyMetrics = []string{"first", "tail", "cache", "keep", "success", "speed", "candy", "fingerprint", "inflation"}
+var legacyMetrics = []string{"first", "tail", "cache", "keep", "success", "speed", "candy", "dubias", "inflation"}
 var probeMetrics = slices.Concat(legacyMetrics, []string{"duration", "reuse", "minReuse", "firstSpread", "visibleSpread", "cacheSpread", "reuseSpread", "speedSpread"})
 var Metrics = probeMetrics
 
@@ -31,6 +31,7 @@ type Plan struct {
 	Routing                                                         *RoutingPolicy `json:",omitempty"`
 	TrialPasses, TrialMinutes                                       int
 	PassiveOnly                                                     bool
+	Dubias                                                          bool `json:",omitempty"`
 	Mix                                                             *Mix // nil on plans saved before three-source scoring
 	Group                                                           int64
 	Model, Protocol, Scheme, Candy, Effort                          string
@@ -77,7 +78,7 @@ type Job struct {
 type Turn struct {
 	Reuse                                                                *float64 `json:",omitempty"`
 	First, Visible, Duration, Input, Read, Output, Reasoning, TextTokens int
-	Actual, Fingerprint, Pattern, Error, Owner                           string
+	Error, Owner                                                         string
 	Rate                                                                 float64
 	HasUsage                                                             bool
 }
@@ -95,7 +96,7 @@ type Result struct {
 	Calls, Input, Read, Output int
 	Cost                       float64
 	Unpriced                   bool
-	Similar                    []int64
+	Dubias                     *DubiasResult `json:",omitempty"`
 	Scheme                     string
 	Revision                   int64
 	Grade
@@ -209,7 +210,7 @@ func legacyDefaults() Config {
 	names := []string{"综合均衡", "首字优先", "缓存优先", "稳定优先", "质量优先", "新账号筛选"}
 	weights := [][9]float64{{20, 10, 15, 10, 20, 5, 10, 5, 5}, {40, 20, 10, 5, 15, 5, 0, 0, 5}, {10, 5, 30, 25, 15, 5, 5, 0, 5}, {15, 15, 10, 10, 35, 5, 5, 0, 5}, {10, 5, 10, 5, 15, 5, 25, 15, 10}, {15, 10, 10, 10, 15, 5, 15, 10, 10}}
 	for i, n := range names {
-		s := Scheme{Name: n, Weights: map[string]float64{}, Gates: map[string]float64{}, Bounds: map[string][2]float64{"first": {2000, 60000}, "tail": {5000, 90000}, "cache": {95, 20}, "keep": {95, 20}, "success": {100, 70}, "speed": {80, 5}, "candy": {100, 0}, "fingerprint": {100, 0}, "inflation": {1, 2}}}
+		s := Scheme{Name: n, Weights: map[string]float64{}, Gates: map[string]float64{}, Bounds: map[string][2]float64{"first": {2000, 60000}, "tail": {5000, 90000}, "cache": {95, 20}, "keep": {95, 20}, "success": {100, 70}, "speed": {80, 5}, "candy": {100, 0}, "dubias": {100, 0}, "inflation": {1, 2}}}
 		for j, k := range legacyMetrics {
 			s.Weights[k] = weights[i][j]
 		}
@@ -249,6 +250,22 @@ func (c *Config) upgradeSchemes() {
 	old, previous, current := legacyDefaults(), stabilityDefaults(), Defaults()
 	for i := range c.Schemes {
 		s := &c.Schemes[i]
+		// Carry the configured weight and gate over, never the old measurement.
+		if bounds, ok := s.Bounds["fingerprint"]; ok {
+			s.Bounds["dubias"] = bounds
+			delete(s.Bounds, "fingerprint")
+			for _, values := range []map[string]float64{s.Weights, s.Gates} {
+				if v, exists := values["fingerprint"]; exists {
+					values["dubias"] = v
+					delete(values, "fingerprint")
+				}
+			}
+			for i, key := range s.Disabled {
+				if key == "fingerprint" {
+					s.Disabled[i] = "dubias"
+				}
+			}
+		}
 		preset := old.Scheme(s.Name)
 		if v := previous.Scheme(s.Name); v.Name != "" && maps.Equal(s.Weights, v.Weights) && maps.Equal(s.Bounds, v.Bounds) {
 			preset = v
@@ -378,7 +395,7 @@ func (s Scheme) Grade(p Plan, data map[string]float64) Grade {
 	return s.grade(p, data, probeMetrics)
 }
 
-// Real traffic cannot measure probe-only checks such as fingerprint consistency.
+// Real traffic cannot measure probe-only checks such as Dubias.
 var realMetrics = []string{"duration", "first", "tail", "cache", "success", "speed", "reuse", "minReuse",
 	"firstSpread", "cacheSpread", "reuseSpread", "speedSpread"}
 
@@ -397,6 +414,9 @@ func (s Scheme) grade(p Plan, data map[string]float64, metrics []string) Grade {
 		g.Reason = "candy"
 	}
 	for _, k := range metrics {
+		if k == "dubias" && !p.Dubias {
+			continue
+		}
 		if slices.Contains(s.Disabled, k) || k == "candy" && (p.Candy == "ignore" || p.Candy == "off") {
 			continue
 		}

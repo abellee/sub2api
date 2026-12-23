@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,7 +16,6 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
-	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -68,6 +66,13 @@ type message struct {
 	Content string `json:"content"`
 }
 
+func (in Input) model() string {
+	if in.Upstream != "" {
+		return in.Upstream
+	}
+	return in.Job.Plan.Model
+}
+
 func (in Input) call(ctx context.Context, messages []message, session string, limit int) (t Turn, answer string) {
 	defer func() {
 		if t.Error != "" && t.Owner == "" {
@@ -75,10 +80,7 @@ func (in Input) call(ctx context.Context, messages []message, session string, li
 		}
 	}()
 	p := in.Job.Plan
-	model := in.Upstream
-	if model == "" {
-		model = p.Model
-	}
+	model := in.model()
 	t.Read = -1
 	body := map[string]any{"model": model, "stream": true}
 	path := "/responses"
@@ -92,6 +94,7 @@ func (in Input) call(ctx context.Context, messages []message, session string, li
 		}
 	} else {
 		body["input"] = messages
+		body["store"] = false
 		body["max_output_tokens"] = limit
 		body["prompt_cache_key"] = session
 		if p.Effort != "" {
@@ -130,15 +133,8 @@ func (in Input) call(ctx context.Context, messages []message, session string, li
 		return
 	}
 	var text strings.Builder
-	var sig []string
-	var fingerprint string
 	done := false
 	stream := strings.Contains(resp.Header.Get("Content-Type"), "event-stream")
-	for _, k := range []string{"openai-processing-ms", "x-request-id", "cf-ray", "x-ratelimit-limit-requests", "via"} {
-		if resp.Header.Get(k) != "" {
-			sig = append(sig, k)
-		}
-	}
 	parse := func(raw string) {
 		if raw == "[DONE]" {
 			done = true
@@ -167,12 +163,6 @@ func (in Input) call(ctx context.Context, messages []message, session string, li
 		}
 		if ev.Get("choices.0.finish_reason").String() == "length" {
 			t.Error = "回答被截断"
-		}
-		if m := obj.Get("model").String(); m != "" && len(m) < 160 && !strings.Contains(m, in.Key) {
-			t.Actual = m
-		}
-		if fp := obj.Get("system_fingerprint").String(); fp != "" {
-			fingerprint = fp
 		}
 		delta := ev.Get("choices.0.delta.content").String()
 		if typ == "response.output_text.delta" {
@@ -241,10 +231,6 @@ func (in Input) call(ctx context.Context, messages []message, session string, li
 	if t.Visible > 0 && t.Duration > t.Visible {
 		t.Rate = float64(t.TextTokens) * 1000 / float64(t.Duration-t.Visible)
 	}
-	if fingerprint != "" {
-		t.Fingerprint = fmt.Sprintf("%x", sha256.Sum256([]byte(fingerprint)))[:16]
-	}
-	t.Pattern = fmt.Sprintf("%s / SSE=%t / usage=%t / %s", p.Protocol, stream, t.HasUsage, strings.Join(sig, ","))
 	return
 }
 func (r *Result) charge(t Turn, p Plan) {
@@ -303,8 +289,6 @@ func Probe(ctx context.Context, in Input) (r Result) {
 	var first []int
 	var speed, inflate float64
 	var ns, ni, success, duration int
-	var fp, pattern string
-	fpSamples := 0
 	for i := 0; i < p.Rounds; i++ {
 		if i > 0 {
 			delay := p.Delay
@@ -339,31 +323,7 @@ func Probe(ctx context.Context, in Input) (r Result) {
 			inflate += float64(t.Output-t.Reasoning) / float64(t.TextTokens)
 			ni++
 		}
-		expected := in.Upstream
-		if expected == "" {
-			expected = p.Model
-		}
-		if t.Actual != "" {
-			if t.Fingerprint != "" {
-				fpSamples++
-			}
-			if t.Actual != expected {
-				r.Data["fingerprint"] = 0
-			}
-		}
-		if fp != "" && t.Fingerprint != "" && fp != t.Fingerprint || pattern != "" && pattern != t.Pattern {
-			r.Data["fingerprint"] = 0
-		}
-		if t.Fingerprint != "" {
-			fp = t.Fingerprint
-		}
-		pattern = t.Pattern
 		messages = append(messages, message{"assistant", a}, message{"user", fmt.Sprintf("在原回答基础上再补充约一百个汉字，举第 %d 个例子。", i+1)})
-	}
-	if p.Rounds > 1 && fpSamples == p.Rounds {
-		if _, ok := r.Data["fingerprint"]; !ok {
-			r.Data["fingerprint"] = 100
-		}
 	}
 	if success > 0 && duration > 0 {
 		r.Data["duration"] = float64(duration) / float64(success)
@@ -389,22 +349,8 @@ func Probe(ctx context.Context, in Input) (r Result) {
 	if ni > 0 {
 		r.Data["inflation"] = inflate / float64(ni)
 	}
-	return
-}
-func Matches(r Result, rows []Row) []int64 {
-	var ids []int64
-	for _, v := range rows {
-		if v.Account == r.Account || v.Last == nil || v.Key() != r.Key() {
-			continue
-		}
-		for _, t := range r.Turns {
-			if t.Fingerprint != "" && slices.ContainsFunc(v.Last.Turns, func(a Turn) bool { return t.Fingerprint == a.Fingerprint && t.Pattern == a.Pattern }) {
-				if !slices.Contains(ids, v.Account) {
-					ids = append(ids, v.Account)
-				}
-				break
-			}
-		}
+	if p.Dubias && r.Error == "" {
+		r.detectDubias(ctx, in)
 	}
-	return ids
+	return
 }

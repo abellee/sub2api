@@ -38,6 +38,10 @@ defineProps<{ schemes: Scheme[] }>()
         <option value="exclude">答错标记未通过，结束本次检测</option>
       </select>
     </label>
+    <div v-if="!plan.PassiveOnly">
+      <label><input v-model="plan.Dubias" type="checkbox" class="q-check" />Dubias 指纹检测</label>
+      <small>每次额外请求 3 次，采样与普通对话分开计费。仅在本地分析。</small>
+    </div>
     <label v-if="!plan.PassiveOnly">
       准入和复测最低分
       <input class="input" type="number" min="0" max="100" v-model.number="plan.Pass" />
@@ -45,7 +49,7 @@ defineProps<{ schemes: Scheme[] }>()
     <label v-if="!plan.PassiveOnly">
       对话轮次
       <input class="input" type="number" min="1" step="1" v-model.number="plan.Rounds" />
-      <small v-if="plan.Rounds === 1">单轮无法比较续轮缓存和多轮指纹。</small>
+      <small v-if="plan.Rounds === 1">单轮无法比较续轮缓存。</small>
     </label>
     <label>
       {{ plan.PassiveOnly ? '对比输入长度' : '前缀长度' }}

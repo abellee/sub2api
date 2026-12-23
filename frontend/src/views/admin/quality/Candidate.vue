@@ -13,7 +13,7 @@ import HistoryItem from './HistoryItem.vue'
 const props = defineProps<{ state: State; groups: { id: number; name: string }[] }>(),
   emit = defineEmits<{ refresh: [] }>()
 const app = useAppStore(),
-  plan = ref({ ...copy(props.state.Plan), Scheme: '新账号筛选' }),
+  plan = ref({ ...copy(props.state.Plan), Scheme: '新账号筛选', Dubias: true }),
   url = ref(''),
   keys = shallowRef(''),
   name = ref(''),
@@ -82,7 +82,7 @@ function failedCheck(r: Result, job: CandidateJob) {
   return ''
 }
 function usePlan(i: number) {
-  plan.value = { ...copy(props.state.Config.Plans[i]), PassiveOnly: false }
+  plan.value = { ...copy(props.state.Config.Plans[i]), PassiveOnly: false, Dubias: plan.value.Dubias }
 }
 async function start() {
   const list = [...new Set(keys.value.trim().split(/\s+/).filter(Boolean))]
@@ -125,6 +125,7 @@ async function start() {
         '，合计最多 ' +
         estimate.calls +
         ' 次。' +
+        (p.Dubias ? '每个账号含 3 次 Dubias 指纹请求。' : '') +
         '每个账号轮间共等待 ' +
         estimate.wait +
         ' 秒，另计上游响应时间。' +
@@ -294,7 +295,7 @@ function clear() {
         </div>
       </div>
       <div class="q-between">
-        <p>自动核对模型、多轮响应特征与指纹摘要。上游未返回指纹时标记未知。</p>
+        <p>开启 Dubias 后，可在检测记录中查看模型排名和参考概率。</p>
         <button class="btn btn-primary" :disabled="pending" @click="start">
           {{ pending ? '提交中…' : '开始检测' }}
         </button>
@@ -351,7 +352,7 @@ function clear() {
                 </tbody>
               </table>
             </div>
-            <p>展开检测记录可分别查看模型、响应特征和系统指纹。相同指纹不能证明上游同源。</p>
+            <p>Dubias 只对参考库中的模型排序，结果供核对。</p>
           </details>
           <div class="q-line">
             <span v-if="job.minimum !== ''">每轮历史复用率要求 ≥ {{ job.minimum }}%</span>

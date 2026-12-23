@@ -28,7 +28,7 @@ const pending = ref(false)
 async function submit() {
   const p = plan.value
   if (!p || pending.value) return
-  const estimate = probeEstimate({ ...p, Candy: 'score', Rounds: Math.max(3, p.Rounds), Hold: p.Hold || 120 })
+  const estimate = probeEstimate({ ...p, Dubias: true, Candy: 'score', Rounds: Math.max(3, p.Rounds), Hold: p.Hold || 120 })
   if (
     !estimate ||
     !window.confirm(
@@ -36,7 +36,7 @@ async function submit() {
         url.value +
         ' 发起最多 ' +
         estimate.calls +
-        ' 次请求，可能产生费用。通过后自动创建账号，加入「' +
+        ' 次请求，含 3 次 Dubias 指纹请求，可能产生费用。通过后自动创建账号，加入「' +
         props.name(p.Group) +
         '」，仅映射 ' +
         p.Model +
@@ -111,7 +111,7 @@ async function submit() {
             autocomplete="new-password"
         /></label>
       </div>
-      <p>按「{{ plan.Scheme }}」检测十项，至少 {{ plan.Pass }} 分。数据须完整，糖果题、指纹和单项要求均须通过。</p>
+      <p>按「{{ plan.Scheme }}」检测十项，至少 {{ plan.Pass }} 分。数据须完整，糖果题、Dubias 指纹及单项要求均须通过。未收录或无法判定的模型不会自动入组。</p>
       <details>
         <summary>入组设置和费用</summary>
         <div class="q-grid">
@@ -122,7 +122,7 @@ async function submit() {
           /></label>
         </div>
         <p>
-          每次检测包含糖果题和 {{ Math.max(3, plan.Rounds) }} 轮对话，末轮等待
+          每次检测包含 3 次 Dubias 请求、糖果题和 {{ Math.max(3, plan.Rounds) }} 轮对话，末轮等待
           {{ plan.Hold || 120 }} 秒。与常规监测共用每日调用次数和预算。指定账号的计划会将新号加入名单。
         </p>
       </details>

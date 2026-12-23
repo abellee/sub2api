@@ -16,7 +16,7 @@ var gateNames = map[string]string{
 	"reuse": "本组历史复用率", "minReuse": "最低历史复用率",
 	"firstSpread": "有效首字波动", "visibleSpread": "可见首字波动", "cacheSpread": "续轮缓存率波动",
 	"reuseSpread": "历史复用率波动", "speedSpread": "输出速度波动",
-	"success": "成功率", "speed": "输出速度", "candy": "糖果测试", "fingerprint": "指纹一致性", "inflation": "用量膨胀",
+	"success": "成功率", "speed": "输出速度", "candy": "糖果测试", "dubias": "Dubias 指纹匹配", "inflation": "用量膨胀",
 }
 
 func assess(g Grade, provisional bool, warning string) Recommendation {

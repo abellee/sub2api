@@ -196,7 +196,8 @@ func TestQualityConversation(t *testing.T) {
 	require.Equal(t, 80., r.Data["minReuse"])
 	require.Equal(t, 0., r.Data["reuseSpread"])
 	require.Equal(t, 0., r.Data["cacheSpread"])
-	require.Equal(t, 100., r.Data["fingerprint"])
+	require.NotContains(t, r.Data, "fingerprint")
+	require.Nil(t, r.Dubias)
 	require.Equal(t, 100., r.Data["success"])
 	raw, _ := json.Marshal(r)
 	for _, v := range []string{in.Key, "some private text", "raw-fp", in.Prompt} {

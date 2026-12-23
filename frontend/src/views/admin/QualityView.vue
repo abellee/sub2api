@@ -279,7 +279,7 @@ const displayed = computed(() =>
             r.usage?.Action === 'pause' ||
             r.Last?.Error ||
             r.Notice ||
-            r.Last?.Data?.fingerprint === 0 ||
+            r.Last?.Data?.dubias === 0 ||
             r.Real.Failures > 0 ||
             r.Evidence?.Alert
           : true,
@@ -406,7 +406,9 @@ async function change(save: boolean) {
   }
 }
 async function retest(p: Point) {
-  if (!window.confirm('按当前计划安排复测，可能产生上游费用。继续？')) return
+  const dubias = plans.value.get(planKey(p))?.Dubias || observed.value.some((r) => same(r, p) && r.Trial)
+  const extra = dubias ? '含 3 次 Dubias 指纹请求，' : ''
+  if (!window.confirm('按当前计划安排复测，' + extra + '可能产生上游费用。继续？')) return
   try {
     await quality.post('retest', { Group: p.Group, Account: p.Account, Protocol: p.Protocol, Model: p.Model })
     app.showSuccess('已安排复测')
@@ -672,6 +674,7 @@ function clearFilters() {
               :row="trendRow"
               :group="name(trendRow.Group)"
               :scheme="trendScheme"
+              :dubias-enabled="!!trendRow.Trial || plans.get(planKey(trendRow))?.Dubias"
               :recent="recentProbe"
               :synced="state.Synced"
             />

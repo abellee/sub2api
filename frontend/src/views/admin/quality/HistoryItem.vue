@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { admissionLabels, metrics, date, score, verdict, type Result } from '@/api/admin/quality'
 import VariationDetails from './VariationDetails.vue'
-import ConsistencyChecks from './ConsistencyChecks.vue'
+import DubiasReport from './DubiasReport.vue'
 import { fmt, percent } from './analysis'
 defineProps<{ item: Result; group: string; checksShown?: boolean }>()
 const owner: Record<string, string> = {
@@ -23,12 +23,16 @@ const owner: Record<string, string> = {
         >{{ score(item) }}
         {{ item.Admission ? admissionLabels[item.Admission] : item.Excluded ? '未达标' : '' }}</b
       >
+      <span v-if="!checksShown && item.Dubias"> · Dubias {{ item.Dubias.Status }}</span>
       <span v-if="item.AdmissionNote"> · {{ item.AdmissionNote }}</span>
       <span v-if="item.Error && item.Error !== item.AdmissionNote" class="bad">
         · {{ item.Owner ? owner[item.Owner] + ' · ' : '' }}{{ item.Error }}</span
       >
     </summary>
-    <ConsistencyChecks v-if="!checksShown" :item="item" />
+    <div v-if="!checksShown" class="space-y-2">
+      <h3>Dubias 指纹检测</h3>
+      <DubiasReport :item="item" />
+    </div>
     <p>
       {{ item.Scheme }} · 版本 {{ item.Revision }} · 糖果{{ verdict[item.Candy] }} · {{ item.Calls }} 次请求 ·
       输入 {{ item.Input }} · 缓存 {{ item.Read }} · 输出 {{ item.Output }} ·
@@ -37,20 +41,21 @@ const owner: Record<string, string> = {
     <p v-if="item.MinReuse != null">
       最低 {{ fmt(item.MinReuse, '%', 2) }} · 有效 {{ item.ReuseSamples }}/{{ item.Turns.length - 1 }} 轮
     </p>
-    <p v-if="item.Similar?.length">与账号 {{ item.Similar.join('、') }} 指纹相似。</p>
     <div class="q-line">
-      <span class="badge badge-primary" v-for="(v, k) in item.Data" :key="k">
-        {{
-          k === 'cache' && item.Data.duration == null
-            ? '历史缓存沿用率 · %'
-            : k === 'success'
-              ? '报错率 · %'
-              : metrics[k]
-        }}
-        · {{ (k === 'success' ? 100 - v : v).toFixed(2) }} · {{ item.Parts?.[k]?.toFixed(1) ?? '未计' }} 分
-      </span>
+      <template v-for="(v, k) in item.Data" :key="k">
+        <span v-if="metrics[k]" class="badge badge-primary">
+          {{
+            k === 'cache' && item.Data.duration == null
+              ? '历史缓存沿用率 · %'
+              : k === 'success'
+                ? '报错率 · %'
+                : metrics[k]
+          }}
+          · {{ (k === 'success' ? 100 - v : v).toFixed(2) }} · {{ item.Parts?.[k]?.toFixed(1) ?? '未计' }} 分
+        </span>
+      </template>
       <template v-for="(part, k) in item.Parts" :key="k">
-        <span v-if="item.Known && item.Data[k] == null" class="badge badge-primary">
+        <span v-if="metrics[k] && item.Known && item.Data[k] == null" class="badge badge-primary">
           {{ metrics[k].split(' · ')[0] }} · 无数据，按 {{ part.toFixed(1) }} 分
         </span>
       </template>
@@ -74,9 +79,6 @@ const owner: Record<string, string> = {
             <th>本轮缓存率</th>
             <th>历史复用率</th>
             <th>输出速度 · t/s</th>
-            <th>返回模型</th>
-            <th>系统指纹摘要</th>
-            <th>响应特征</th>
             <th>结果</th>
           </tr>
         </thead>
@@ -109,9 +111,6 @@ const owner: Record<string, string> = {
               <template v-else>—</template>
             </td>
             <td><small>输出速度 · t/s</small>{{ fmt(t.Rate > 0 && !t.Error ? t.Rate : undefined) }}</td>
-            <td><small>返回模型</small>{{ t.Actual || '—' }}</td>
-            <td><small>系统指纹摘要</small>{{ t.Fingerprint || '未提供' }}</td>
-            <td class="col-span-full"><small>响应特征</small>{{ t.Pattern || '未记录' }}</td>
             <td class="col-span-full" :class="{ bad: t.Error }">
               {{ t.Error ? (owner[t.Owner] || '未知') + ' · ' + t.Error : '成功' }}
             </td>

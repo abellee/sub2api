@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	lmfpd "github.com/Ikaleio/dubias/sdk/go"
 	q "github.com/Wei-Shaw/sub2api/internal/qualityd"
 	"github.com/stretchr/testify/require"
 )
@@ -35,6 +36,14 @@ func (*admissionAdminStub) GetGroup(context.Context, int64) (*Group, error) {
 func (a *admissionAdminStub) CreateAccount(_ context.Context, in *CreateAccountInput) (*Account, error) {
 	a.created = append(a.created, in)
 	return &Account{ID: 99}, nil
+}
+
+type admissionDetector struct{}
+
+func (admissionDetector) BuiltAt() string { return "test-bank" }
+func (admissionDetector) Analyze(outputs []lmfpd.Output, strict bool) (*lmfpd.Analysis, error) {
+	prob := 0.96
+	return &lmfpd.Analysis{Decision: "scored", UsedOutputs: len(outputs), Probability: &prob, Results: []lmfpd.AnalysisResult{{Model: "sample", Probability: &prob}}}, nil
 }
 
 func TestQualityAdmissionEndToEnd(t *testing.T) {
@@ -62,9 +71,12 @@ func TestQualityAdmissionEndToEnd(t *testing.T) {
 		fmt.Fprintf(w, "data: {\"type\":\"response.output_text.delta\",\"delta\":%q}\n\n", answer)
 		w.(http.Flusher).Flush()
 		time.Sleep(8 * time.Millisecond)
-		fmt.Fprintln(w, `data: {"type":"response.completed","response":{"model":"sample","system_fingerprint":"test-fingerprint","usage":{"input_tokens":300,"output_tokens":1,"input_tokens_details":{"cached_tokens":300}}}}`)
+		fmt.Fprintln(w, `data: {"type":"response.completed","response":{"model":"sample","usage":{"input_tokens":300,"output_tokens":1,"input_tokens_details":{"cached_tokens":300}}}}`)
 	}))
 	defer upstream.Close()
+	oldLoader := q.LoadDubias
+	q.LoadDubias = func(context.Context) (q.DubiasDetector, error) { return admissionDetector{}, nil }
+	t.Cleanup(func() { q.LoadDubias = oldLoader })
 	prev := q.Client
 	q.Client = upstream.Client()
 	defer func() { q.Client = prev }()
@@ -105,6 +117,8 @@ func TestQualityAdmissionEndToEnd(t *testing.T) {
 		r := state.Data.Results[0]
 		require.Equal(t, id, r.ID)
 		require.Len(t, r.Turns, 3)
+		require.Equal(t, 7, r.Calls)
+		require.Equal(t, "匹配", r.Dubias.Status)
 		require.Len(t, admin.created, i, r.AdmissionNote)
 		if i == 0 {
 			require.Equal(t, "rejected", r.Admission)

@@ -204,6 +204,11 @@ func (p Plan) reserve(prompt int) (int, float64) {
 	rounds := float64(p.Rounds)
 	in := rounds*float64(p.Tokens+256) + rounds*(rounds-1)*1100
 	out := rounds * 2048
+	if p.Dubias {
+		calls += dubiasCount
+		in += dubiasCount * dubiasInputBudget
+		out += dubiasCount * dubiasOutputLimit
+	}
 	if p.Candy != "off" {
 		calls++
 		in += float64(prompt + 128)
@@ -211,6 +216,24 @@ func (p Plan) reserve(prompt int) (int, float64) {
 	}
 	return calls, (in*p.Prices[0] + out*p.Prices[2]) / 1e6
 }
+
+// Discard the previous comparison only when it contributed to this row.
+func (r *Row) retireFingerprint() {
+	if r.Reference != nil {
+		if _, old := r.Reference.Parts["fingerprint"]; old {
+			r.Reference = nil
+		}
+	}
+	if _, old := r.Parts["fingerprint"]; old {
+		r.Grade = Grade{}
+		r.ActiveKnown = false
+	}
+	if r.Trial != nil && r.Trial.Passes > 0 && r.Last != nil && r.Last.Dubias == nil {
+		r.Trial.Passes = 0
+		r.Trial.Note = "已更换为 Dubias，重新累计复测次数"
+	}
+}
+
 func (s *Server) syncBatch(b Batch) (Update, error) {
 	u := Update{}
 	if b.Revision != s.cfg.Revision {
@@ -268,6 +291,7 @@ func (s *Server) syncBatch(b Batch) (Update, error) {
 		}
 		key := t.IDKey()
 		r := rows[key]
+		r.retireFingerprint()
 		r.Target = t
 		r.ObserveOnly = passive[t.Point]
 		p.PassiveOnly = p.PassiveOnly || r.ObserveOnly
@@ -371,11 +395,6 @@ func (s *Server) finish(r Result) (Result, error) {
 		return r, errors.New("过期或重复的检测结果")
 	}
 	p := l.Job.Plan
-	rows, e := all[Row](tx, "row", -1)
-	if e != nil {
-		return r, e
-	}
-	r.Similar = Matches(r, rows)
 	var row Row
 	if e = fetch(tx, "row", key, &row); e != nil {
 		return r, e

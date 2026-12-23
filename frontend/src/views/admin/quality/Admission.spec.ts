@@ -39,7 +39,7 @@ describe('自动入组', () => {
     const key = view.get<HTMLInputElement>('input[type=password]')
     await key.setValue('unit-key')
     await view.get('form').trigger('submit')
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('4 次请求'))
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('7 次请求，含 3 次 Dubias'))
     expect(post).not.toHaveBeenCalled()
     await view.get('form').trigger('submit')
     await flushPromises()

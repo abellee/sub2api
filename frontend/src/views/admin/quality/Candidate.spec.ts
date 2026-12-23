@@ -40,6 +40,17 @@ async function prepare(variation?: Variation, rounds = 3, minimum?: number, samp
   return { w, post }
 }
 
+it.each([true, false])('独立检测默认勾选 Dubias，确认次数与提交选项一致 %s', async (enabled) => {
+  const { w, post } = await prepare()
+  const checkbox = w.findAll('label').find((l) => l.text() === 'Dubias 指纹检测')!.get('input')
+  expect(checkbox.element.checked).toBe(true)
+  if (!enabled) await checkbox.setValue(false)
+  await w.get('button.btn-primary').trigger('click')
+  await flushPromises()
+  expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining(enabled ? '最多 6 次' : '最多 3 次'))
+  expect(post.mock.calls[0][1]).toMatchObject({ Job: { Plan: { Dubias: enabled } } })
+})
+
 describe('即时检测历史复用筛选', () => {
   it.each([
     ['90', 89, 2, '最低历史复用率低于 90%'],

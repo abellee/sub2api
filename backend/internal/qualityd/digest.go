@@ -109,7 +109,7 @@ func (a *Summary) addResult(v Result, std Scheme) {
 	if v.Known {
 		a.activeCoverage.add(v.Coverage, 1)
 		a.Score += v.Score
-		a.Standard += std.Grade(Plan{Candy: "score"}, v.Data).Score
+		a.Standard += std.Grade(Plan{Candy: "score", Dubias: true}, v.Data).Score
 		a.Scored++
 	}
 }

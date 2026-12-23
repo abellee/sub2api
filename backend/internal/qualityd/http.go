@@ -273,6 +273,7 @@ func (s *Server) dispatch(r *http.Request) (any, error) {
 			return nil, errors.New("已有三项检测运行中")
 		}
 		id := uuid.NewString()
+		in.Upstream = "" // Instant checks use the submitted plan model.
 		in.Job = Job{ID: id, Plan: p, Revision: s.cfg.Revision, Target: Target{Point: Point{Model: p.Model, Protocol: p.Protocol, Group: p.Group}, Name: in.Job.Name}}
 		s.runs[id] = true
 		go func() {
@@ -282,8 +283,6 @@ func (s *Server) dispatch(r *http.Request) (any, error) {
 			defer s.mu.Unlock()
 			delete(s.runs, id)
 			v.Grade = scheme.Grade(p, v.Data)
-			rows, _ := all[Row](s.db, "row", -1)
-			v.Similar = Matches(v, rows)
 			if err := put(s.db, "result", id, v.At, v); err != nil {
 				s.runs[id] = false
 			}

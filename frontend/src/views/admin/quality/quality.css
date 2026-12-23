@@ -115,12 +115,6 @@
 .quality-page.q-details .tab {
   @apply px-3 py-2 text-xs;
 }
-.quality-page .q-checks {
-  @apply gap-2;
-}
-.quality-page .q-checks .q-note {
-  @apply gap-1 px-3 py-2;
-}
 .quality-page .q-readings {
   @apply grid gap-x-6 gap-y-1;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
