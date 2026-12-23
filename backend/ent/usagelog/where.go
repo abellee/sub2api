@@ -260,6 +260,11 @@ func RequestedImageCount(v int) predicate.UsageLog {
 	return predicate.UsageLog(sql.FieldEQ(FieldRequestedImageCount, v))
 }
 
+// BilledImageCount applies equality check predicate on the "billed_image_count" field. It's identical to BilledImageCountEQ.
+func BilledImageCount(v int) predicate.UsageLog {
+	return predicate.UsageLog(sql.FieldEQ(FieldBilledImageCount, v))
+}
+
 // ImageCount applies equality check predicate on the "image_count" field. It's identical to ImageCountEQ.
 func ImageCount(v int) predicate.UsageLog {
 	return predicate.UsageLog(sql.FieldEQ(FieldImageCount, v))
@@ -2168,6 +2173,56 @@ func RequestedImageCountLT(v int) predicate.UsageLog {
 // RequestedImageCountLTE applies the LTE predicate on the "requested_image_count" field.
 func RequestedImageCountLTE(v int) predicate.UsageLog {
 	return predicate.UsageLog(sql.FieldLTE(FieldRequestedImageCount, v))
+}
+
+// BilledImageCountEQ applies the EQ predicate on the "billed_image_count" field.
+func BilledImageCountEQ(v int) predicate.UsageLog {
+	return predicate.UsageLog(sql.FieldEQ(FieldBilledImageCount, v))
+}
+
+// BilledImageCountNEQ applies the NEQ predicate on the "billed_image_count" field.
+func BilledImageCountNEQ(v int) predicate.UsageLog {
+	return predicate.UsageLog(sql.FieldNEQ(FieldBilledImageCount, v))
+}
+
+// BilledImageCountIn applies the In predicate on the "billed_image_count" field.
+func BilledImageCountIn(vs ...int) predicate.UsageLog {
+	return predicate.UsageLog(sql.FieldIn(FieldBilledImageCount, vs...))
+}
+
+// BilledImageCountNotIn applies the NotIn predicate on the "billed_image_count" field.
+func BilledImageCountNotIn(vs ...int) predicate.UsageLog {
+	return predicate.UsageLog(sql.FieldNotIn(FieldBilledImageCount, vs...))
+}
+
+// BilledImageCountGT applies the GT predicate on the "billed_image_count" field.
+func BilledImageCountGT(v int) predicate.UsageLog {
+	return predicate.UsageLog(sql.FieldGT(FieldBilledImageCount, v))
+}
+
+// BilledImageCountGTE applies the GTE predicate on the "billed_image_count" field.
+func BilledImageCountGTE(v int) predicate.UsageLog {
+	return predicate.UsageLog(sql.FieldGTE(FieldBilledImageCount, v))
+}
+
+// BilledImageCountLT applies the LT predicate on the "billed_image_count" field.
+func BilledImageCountLT(v int) predicate.UsageLog {
+	return predicate.UsageLog(sql.FieldLT(FieldBilledImageCount, v))
+}
+
+// BilledImageCountLTE applies the LTE predicate on the "billed_image_count" field.
+func BilledImageCountLTE(v int) predicate.UsageLog {
+	return predicate.UsageLog(sql.FieldLTE(FieldBilledImageCount, v))
+}
+
+// BilledImageCountIsNil applies the IsNil predicate on the "billed_image_count" field.
+func BilledImageCountIsNil() predicate.UsageLog {
+	return predicate.UsageLog(sql.FieldIsNull(FieldBilledImageCount))
+}
+
+// BilledImageCountNotNil applies the NotNil predicate on the "billed_image_count" field.
+func BilledImageCountNotNil() predicate.UsageLog {
+	return predicate.UsageLog(sql.FieldNotNull(FieldBilledImageCount))
 }
 
 // ImageCountEQ applies the EQ predicate on the "image_count" field.

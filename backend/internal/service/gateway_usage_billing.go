@@ -752,6 +752,12 @@ func writeUsageLogBestEffort(ctx context.Context, repo UsageLogRepository, usage
 	if repo == nil || usageLog == nil {
 		return
 	}
+	if usageLog.ImageCount > 0 && usageLog.BillingMode != nil {
+		switch *usageLog.BillingMode {
+		case string(BillingModeImage), string(BillingModePerRequest):
+			usageLog.BilledImageCount = new(usageLog.ImageCount)
+		}
+	}
 	if usageLog.InputTokenEstimate == nil {
 		usageLog.InputTokenEstimate = UsageInputTokenEstimateFromContext(ctx)
 	}
@@ -1253,8 +1259,7 @@ func (s *GatewayService) calculateRecordUsageBaseCost(
 				return cost
 			}
 		}
-		cost := s.calculateImageCost(ctx, result, apiKey, billingModel, imageMultiplier)
-		return capImageCharge(cost, result.RequestedImageCount, result.ImageCount)
+		return s.calculateImageCost(ctx, result, apiKey, billingModel, imageMultiplier)
 	}
 
 	// Voice audio (TTS / STT / realtime) when present on the forward result.

@@ -567,6 +567,20 @@ func (_c *UsageLogCreate) SetNillableRequestedImageCount(v *int) *UsageLogCreate
 	return _c
 }
 
+// SetBilledImageCount sets the "billed_image_count" field.
+func (_c *UsageLogCreate) SetBilledImageCount(v int) *UsageLogCreate {
+	_c.mutation.SetBilledImageCount(v)
+	return _c
+}
+
+// SetNillableBilledImageCount sets the "billed_image_count" field if the given value is not nil.
+func (_c *UsageLogCreate) SetNillableBilledImageCount(v *int) *UsageLogCreate {
+	if v != nil {
+		_c.SetBilledImageCount(*v)
+	}
+	return _c
+}
+
 // SetImageCount sets the "image_count" field.
 func (_c *UsageLogCreate) SetImageCount(v int) *UsageLogCreate {
 	_c.mutation.SetImageCount(v)
@@ -1225,6 +1239,10 @@ func (_c *UsageLogCreate) createSpec() (*UsageLog, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.RequestedImageCount(); ok {
 		_spec.SetField(usagelog.FieldRequestedImageCount, field.TypeInt, value)
 		_node.RequestedImageCount = value
+	}
+	if value, ok := _c.mutation.BilledImageCount(); ok {
+		_spec.SetField(usagelog.FieldBilledImageCount, field.TypeInt, value)
+		_node.BilledImageCount = &value
 	}
 	if value, ok := _c.mutation.ImageCount(); ok {
 		_spec.SetField(usagelog.FieldImageCount, field.TypeInt, value)
@@ -2142,6 +2160,30 @@ func (u *UsageLogUpsert) UpdateRequestedImageCount() *UsageLogUpsert {
 // AddRequestedImageCount adds v to the "requested_image_count" field.
 func (u *UsageLogUpsert) AddRequestedImageCount(v int) *UsageLogUpsert {
 	u.Add(usagelog.FieldRequestedImageCount, v)
+	return u
+}
+
+// SetBilledImageCount sets the "billed_image_count" field.
+func (u *UsageLogUpsert) SetBilledImageCount(v int) *UsageLogUpsert {
+	u.Set(usagelog.FieldBilledImageCount, v)
+	return u
+}
+
+// UpdateBilledImageCount sets the "billed_image_count" field to the value that was provided on create.
+func (u *UsageLogUpsert) UpdateBilledImageCount() *UsageLogUpsert {
+	u.SetExcluded(usagelog.FieldBilledImageCount)
+	return u
+}
+
+// AddBilledImageCount adds v to the "billed_image_count" field.
+func (u *UsageLogUpsert) AddBilledImageCount(v int) *UsageLogUpsert {
+	u.Add(usagelog.FieldBilledImageCount, v)
+	return u
+}
+
+// ClearBilledImageCount clears the value of the "billed_image_count" field.
+func (u *UsageLogUpsert) ClearBilledImageCount() *UsageLogUpsert {
+	u.SetNull(usagelog.FieldBilledImageCount)
 	return u
 }
 
@@ -3228,6 +3270,34 @@ func (u *UsageLogUpsertOne) AddRequestedImageCount(v int) *UsageLogUpsertOne {
 func (u *UsageLogUpsertOne) UpdateRequestedImageCount() *UsageLogUpsertOne {
 	return u.Update(func(s *UsageLogUpsert) {
 		s.UpdateRequestedImageCount()
+	})
+}
+
+// SetBilledImageCount sets the "billed_image_count" field.
+func (u *UsageLogUpsertOne) SetBilledImageCount(v int) *UsageLogUpsertOne {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.SetBilledImageCount(v)
+	})
+}
+
+// AddBilledImageCount adds v to the "billed_image_count" field.
+func (u *UsageLogUpsertOne) AddBilledImageCount(v int) *UsageLogUpsertOne {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.AddBilledImageCount(v)
+	})
+}
+
+// UpdateBilledImageCount sets the "billed_image_count" field to the value that was provided on create.
+func (u *UsageLogUpsertOne) UpdateBilledImageCount() *UsageLogUpsertOne {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.UpdateBilledImageCount()
+	})
+}
+
+// ClearBilledImageCount clears the value of the "billed_image_count" field.
+func (u *UsageLogUpsertOne) ClearBilledImageCount() *UsageLogUpsertOne {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.ClearBilledImageCount()
 	})
 }
 
@@ -4510,6 +4580,34 @@ func (u *UsageLogUpsertBulk) AddRequestedImageCount(v int) *UsageLogUpsertBulk {
 func (u *UsageLogUpsertBulk) UpdateRequestedImageCount() *UsageLogUpsertBulk {
 	return u.Update(func(s *UsageLogUpsert) {
 		s.UpdateRequestedImageCount()
+	})
+}
+
+// SetBilledImageCount sets the "billed_image_count" field.
+func (u *UsageLogUpsertBulk) SetBilledImageCount(v int) *UsageLogUpsertBulk {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.SetBilledImageCount(v)
+	})
+}
+
+// AddBilledImageCount adds v to the "billed_image_count" field.
+func (u *UsageLogUpsertBulk) AddBilledImageCount(v int) *UsageLogUpsertBulk {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.AddBilledImageCount(v)
+	})
+}
+
+// UpdateBilledImageCount sets the "billed_image_count" field to the value that was provided on create.
+func (u *UsageLogUpsertBulk) UpdateBilledImageCount() *UsageLogUpsertBulk {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.UpdateBilledImageCount()
+	})
+}
+
+// ClearBilledImageCount clears the value of the "billed_image_count" field.
+func (u *UsageLogUpsertBulk) ClearBilledImageCount() *UsageLogUpsertBulk {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.ClearBilledImageCount()
 	})
 }
 

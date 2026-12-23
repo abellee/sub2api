@@ -869,6 +869,33 @@ func (_u *UsageLogUpdate) AddRequestedImageCount(v int) *UsageLogUpdate {
 	return _u
 }
 
+// SetBilledImageCount sets the "billed_image_count" field.
+func (_u *UsageLogUpdate) SetBilledImageCount(v int) *UsageLogUpdate {
+	_u.mutation.ResetBilledImageCount()
+	_u.mutation.SetBilledImageCount(v)
+	return _u
+}
+
+// SetNillableBilledImageCount sets the "billed_image_count" field if the given value is not nil.
+func (_u *UsageLogUpdate) SetNillableBilledImageCount(v *int) *UsageLogUpdate {
+	if v != nil {
+		_u.SetBilledImageCount(*v)
+	}
+	return _u
+}
+
+// AddBilledImageCount adds value to the "billed_image_count" field.
+func (_u *UsageLogUpdate) AddBilledImageCount(v int) *UsageLogUpdate {
+	_u.mutation.AddBilledImageCount(v)
+	return _u
+}
+
+// ClearBilledImageCount clears the value of the "billed_image_count" field.
+func (_u *UsageLogUpdate) ClearBilledImageCount() *UsageLogUpdate {
+	_u.mutation.ClearBilledImageCount()
+	return _u
+}
+
 // SetImageCount sets the "image_count" field.
 func (_u *UsageLogUpdate) SetImageCount(v int) *UsageLogUpdate {
 	_u.mutation.ResetImageCount()
@@ -1473,6 +1500,15 @@ func (_u *UsageLogUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.AddedRequestedImageCount(); ok {
 		_spec.AddField(usagelog.FieldRequestedImageCount, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.BilledImageCount(); ok {
+		_spec.SetField(usagelog.FieldBilledImageCount, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedBilledImageCount(); ok {
+		_spec.AddField(usagelog.FieldBilledImageCount, field.TypeInt, value)
+	}
+	if _u.mutation.BilledImageCountCleared() {
+		_spec.ClearField(usagelog.FieldBilledImageCount, field.TypeInt)
 	}
 	if value, ok := _u.mutation.ImageCount(); ok {
 		_spec.SetField(usagelog.FieldImageCount, field.TypeInt, value)
@@ -2536,6 +2572,33 @@ func (_u *UsageLogUpdateOne) AddRequestedImageCount(v int) *UsageLogUpdateOne {
 	return _u
 }
 
+// SetBilledImageCount sets the "billed_image_count" field.
+func (_u *UsageLogUpdateOne) SetBilledImageCount(v int) *UsageLogUpdateOne {
+	_u.mutation.ResetBilledImageCount()
+	_u.mutation.SetBilledImageCount(v)
+	return _u
+}
+
+// SetNillableBilledImageCount sets the "billed_image_count" field if the given value is not nil.
+func (_u *UsageLogUpdateOne) SetNillableBilledImageCount(v *int) *UsageLogUpdateOne {
+	if v != nil {
+		_u.SetBilledImageCount(*v)
+	}
+	return _u
+}
+
+// AddBilledImageCount adds value to the "billed_image_count" field.
+func (_u *UsageLogUpdateOne) AddBilledImageCount(v int) *UsageLogUpdateOne {
+	_u.mutation.AddBilledImageCount(v)
+	return _u
+}
+
+// ClearBilledImageCount clears the value of the "billed_image_count" field.
+func (_u *UsageLogUpdateOne) ClearBilledImageCount() *UsageLogUpdateOne {
+	_u.mutation.ClearBilledImageCount()
+	return _u
+}
+
 // SetImageCount sets the "image_count" field.
 func (_u *UsageLogUpdateOne) SetImageCount(v int) *UsageLogUpdateOne {
 	_u.mutation.ResetImageCount()
@@ -3170,6 +3233,15 @@ func (_u *UsageLogUpdateOne) sqlSave(ctx context.Context) (_node *UsageLog, err 
 	}
 	if value, ok := _u.mutation.AddedRequestedImageCount(); ok {
 		_spec.AddField(usagelog.FieldRequestedImageCount, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.BilledImageCount(); ok {
+		_spec.SetField(usagelog.FieldBilledImageCount, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedBilledImageCount(); ok {
+		_spec.AddField(usagelog.FieldBilledImageCount, field.TypeInt, value)
+	}
+	if _u.mutation.BilledImageCountCleared() {
+		_spec.ClearField(usagelog.FieldBilledImageCount, field.TypeInt)
 	}
 	if value, ok := _u.mutation.ImageCount(); ok {
 		_spec.SetField(usagelog.FieldImageCount, field.TypeInt, value)

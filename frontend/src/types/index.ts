@@ -2011,6 +2011,7 @@ export interface UsageLogAccountSummary {
 }
 
 export interface AdminUsageLog extends UsageLog {
+  billed_image_count?: number | null
   input_token_estimate?: { tokens: number; encoding: string; partial?: boolean } | null
   upstream_model?: string | null
   upstream_reasoning_effort?: string | null

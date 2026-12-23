@@ -506,9 +506,9 @@
                 <span class="text-gray-400">{{ t('usage.imageCount') }}</span>
                 <span class="font-medium text-white">{{ tooltipData.image_count }}{{ t('usage.imageUnit') }}</span>
               </div>
-              <div v-if="tooltipData.requested_image_count" class="flex items-center justify-between gap-4">
+              <div v-if="tooltipData.billed_image_count != null" class="flex items-center justify-between gap-4">
                 <span class="text-gray-400">{{ t('usage.billedImages') }}</span>
-                <span class="font-medium text-white">{{ Math.min(tooltipData.requested_image_count || tooltipData.image_count, tooltipData.image_count) }}{{ t('usage.imageUnit') }}</span>
+                <span class="font-medium text-white">{{ tooltipData.billed_image_count }}{{ t('usage.imageUnit') }}</span>
               </div>
               <div class="flex items-center justify-between gap-4">
                 <span class="text-gray-400">{{ t('usage.imageBillingSize') }}</span>

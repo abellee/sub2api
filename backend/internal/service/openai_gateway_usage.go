@@ -752,8 +752,7 @@ func (s *OpenAIGatewayService) calculateOpenAIRecordUsageCost(
 			byImage = resolved == nil || resolved.Mode != BillingModeToken
 		}
 		if byImage {
-			cost := s.calculateOpenAIImageCost(ctx, billingModel, apiKey, result, imageMultiplier)
-			return capImageCharge(cost, result.RequestedImageCount, result.ImageCount), nil
+			return s.calculateOpenAIImageCost(ctx, billingModel, apiKey, result, imageMultiplier), nil
 		}
 	}
 

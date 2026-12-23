@@ -98,6 +98,8 @@ const (
 	FieldIPAddress = "ip_address"
 	// FieldRequestedImageCount holds the string denoting the requested_image_count field in the database.
 	FieldRequestedImageCount = "requested_image_count"
+	// FieldBilledImageCount holds the string denoting the billed_image_count field in the database.
+	FieldBilledImageCount = "billed_image_count"
 	// FieldImageCount holds the string denoting the image_count field in the database.
 	FieldImageCount = "image_count"
 	// FieldImageSize holds the string denoting the image_size field in the database.
@@ -214,6 +216,7 @@ var Columns = []string{
 	FieldUserAgent,
 	FieldIPAddress,
 	FieldRequestedImageCount,
+	FieldBilledImageCount,
 	FieldImageCount,
 	FieldImageSize,
 	FieldImageInputSize,
@@ -531,6 +534,11 @@ func ByIPAddress(opts ...sql.OrderTermOption) OrderOption {
 // ByRequestedImageCount orders the results by the requested_image_count field.
 func ByRequestedImageCount(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldRequestedImageCount, opts...).ToFunc()
+}
+
+// ByBilledImageCount orders the results by the billed_image_count field.
+func ByBilledImageCount(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldBilledImageCount, opts...).ToFunc()
 }
 
 // ByImageCount orders the results by the image_count field.

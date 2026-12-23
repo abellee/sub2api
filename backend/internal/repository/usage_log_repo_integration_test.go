@@ -87,6 +87,51 @@ func (s *UsageLogRepoSuite) TestCreate() {
 	s.Require().NotZero(log.ID)
 }
 
+func TestUsageLogImageBillingHistory(t *testing.T) {
+	ctx := context.Background()
+	client := testEntClient(t)
+	repo := newUsageLogRepositoryWithSQL(client, integrationDB)
+	id := uuid.NewString()
+	user := mustCreateUser(t, client, &service.User{Email: id + "@test.com"})
+	key := mustCreateApiKey(t, client, &service.APIKey{UserID: user.ID, Key: "sk-image-billing-" + id, Name: "k"})
+	account := mustCreateAccount(t, client, &service.Account{Name: "image-billing"})
+	now := time.Now().UTC()
+	start, end := now.Add(-time.Minute), now.Add(time.Minute)
+	cases := []struct {
+		mode         string
+		billed, want *int
+	}{
+		{"image", nil, new(1)},
+		{"image", new(4), new(4)},
+		{"per_request", new(4), new(4)},
+		{"token", nil, nil},
+	}
+	wantByID := make(map[int64]*int)
+	for _, tc := range cases {
+		log := &service.UsageLog{
+			UserID: user.ID, APIKeyID: key.ID, AccountID: account.ID, Model: "draw", RequestID: uuid.NewString(),
+			BillingMode: &tc.mode, ImageSize: new("1K"), CreatedAt: now,
+			RequestedImageCount: 1, ImageCount: 4, BilledImageCount: tc.billed,
+		}
+		_, err := repo.Create(ctx, log)
+		require.NoError(t, err)
+		got, err := repo.GetByID(ctx, log.ID)
+		require.NoError(t, err)
+		require.Equal(t, tc.want, got.BilledImageCount)
+		wantByID[log.ID] = tc.want
+	}
+	result, err := NewOpsRepository(integrationDB).ListImageOverdeliveries(ctx, &service.OpsErrorLogFilter{
+		StartTime: &start, EndTime: &end, AccountID: &account.ID, Page: 1, PageSize: 10,
+	})
+	require.NoError(t, err)
+	require.Len(t, result.Items, len(cases))
+	for _, item := range result.Items {
+		require.Contains(t, wantByID, item.ID)
+		require.Equal(t, wantByID[item.ID], item.Billed)
+		require.Equal(t, 3, item.Excess)
+	}
+}
+
 func TestUsageLogRepositoryCreate_BatchPathConcurrent(t *testing.T) {
 	ctx := context.Background()
 	client := testEntClient(t)

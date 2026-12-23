@@ -16,7 +16,7 @@ WITH outputs AS (
         u.group_id, u.account_id, COALESCE(NULLIF(u.requested_model,''),u.model) AS model,
         u.requested_image_count AS requested, u.image_count AS returned,
         u.image_count - u.requested_image_count AS excess,
-        CASE WHEN u.billing_mode IN ('image','per_request') THEN u.requested_image_count END AS billed,
+        ` + billedImageCountSQL + ` AS billed,
         CASE WHEN u.billing_mode IN ('image','per_request') AND COALESCE(u.search_cost,0)=0 THEN
           COALESCE(u.account_stats_cost,u.total_cost) * COALESCE(u.account_rate_multiplier,1)
           * (u.image_count-u.requested_image_count) / u.image_count END AS estimated_cost

@@ -19,15 +19,6 @@ func requestedImagesForOutput(body []byte, returned int) int {
 	return RequestedImageCount(body)
 }
 
-// Only the customer charge is capped. TotalCost, account quota and account
-// statistics still cover every output. Apply before adding any search fee.
-func capImageCharge(cost *CostBreakdown, requested, returned int) *CostBreakdown {
-	if requested > 0 && returned > requested && cost != nil && cost.BillingMode != string(BillingModeToken) {
-		cost.ActualCost = cost.ActualCost / float64(returned) * float64(requested)
-	}
-	return cost
-}
-
 // resolveBillableImageCount 读取返回张数，无法解析时沿用各端点的兜底规则。
 //
 // 官方多图响应没有 n 字段，只以响应体 data/output 中实际返回的图片为准。

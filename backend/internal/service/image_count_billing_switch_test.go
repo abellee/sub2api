@@ -214,35 +214,34 @@ func TestCalculateRecordUsageCost_ChannelPerRequestContextTierUsesTokens(t *test
 		svc := &GatewayService{billingService: resolver.billingService, resolver: resolver}
 
 		cost := svc.calculateRecordUsageCost(context.Background(), &ForwardResult{
-			Model: model, ImageCount: 2, ImageSize: "1K", ImageEndpoint: true,
+			Model: model, RequestedImageCount: 1, ImageCount: 2, ImageSize: "1K", ImageEndpoint: true,
 			Usage: ClaudeUsage{InputTokens: 5000, OutputTokens: 100},
 		}, apiKey, model, 1, 1, time.Time{})
 
 		require.NotNil(t, cost)
+		require.InDelta(t, 0.6, cost.ActualCost, 1e-12)
 		require.InDelta(t, 0.6, cost.TotalCost, 1e-12, "switch=%v: 应按上下文档 0.3 × 2 张结算", switchOn)
 	}
 }
 
-func TestImageOverdeliveryCapsCustomerChargeOnly(t *testing.T) {
+func TestImageBillingUsesReturnedCount(t *testing.T) {
 	groupID := int64(905)
 	model := "gpt-image-2"
 	resolver := newOpenAITokenImageChannelPricingResolverForTest(t, groupID, model)
 	key := &APIKey{GroupID: &groupID, Group: &Group{ID: groupID, Platform: PlatformOpenAI, Status: StatusActive, Hydrated: true, AllowImageGeneration: true, ImageCountBilling: true, ImagePrice1K: f64p(.008)}}
 	openai := &OpenAIGatewayService{billingService: resolver.billingService, resolver: resolver}
 	generic := &GatewayService{billingService: resolver.billingService, resolver: resolver}
-	for _, tc := range []struct{ requested, returned, billed int }{{1, 4, 1}, {3, 5, 3}, {4, 2, 2}, {2, 2, 2}, {0, 3, 3}} {
+	for _, tc := range []struct{ requested, returned int }{{1, 4}, {3, 5}, {4, 2}, {2, 2}, {0, 3}} {
 		result := &OpenAIForwardResult{Model: model, ImageSize: "1K", ImageEndpoint: true, RequestedImageCount: tc.requested, ImageCount: tc.returned}
 		cost, err := openai.calculateOpenAIRecordUsageCost(context.Background(), result, key, []string{model}, 1, 1.5, 1, 1, UsageTokens{}, "", nil, false, time.Time{})
 		require.NoError(t, err)
 		other := generic.calculateRecordUsageCost(context.Background(), &ForwardResult{Model: model, ImageSize: "1K", ImageEndpoint: true, RequestedImageCount: tc.requested, ImageCount: tc.returned}, key, model, 1, 1.5, time.Time{})
 		for _, c := range []*CostBreakdown{cost, other} {
 			require.InDelta(t, .008*float64(tc.returned), c.TotalCost, 1e-12)
-			require.InDelta(t, .012*float64(tc.billed), c.ActualCost, 1e-12)
+			require.InDelta(t, .012*float64(tc.returned), c.ActualCost, 1e-12)
 		}
 		require.Equal(t, tc.returned, result.ImageCount)
 	}
-	token := &CostBreakdown{BillingMode: string(BillingModeToken), ActualCost: 5}
-	require.Equal(t, 5.0, capImageCharge(token, 1, 3).ActualCost)
 }
 
 func TestRequestedImageCount(t *testing.T) {

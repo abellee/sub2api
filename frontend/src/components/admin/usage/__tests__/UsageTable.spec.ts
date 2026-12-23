@@ -75,6 +75,7 @@ const messages: Record<string, string> = {
   'usage.requestedImages': 'Requested {count}',
   'usage.requestedImagesUnknown': 'Requested count unavailable',
   'usage.imageCount': 'Image count',
+  'usage.billedImages': 'Billed images',
   'usage.imageBillingSize': 'Billing size',
   'usage.imageInputSize': 'Input size',
   'usage.imageOutputSize': 'Output size',
@@ -183,6 +184,19 @@ describe('admin UsageTable tooltip', () => {
     expect(image.text()).toMatch(/2 images.*Requested 1/)
     expect(legacy.text()).toContain('Requested count unavailable')
     expect(text.text()).not.toContain('Requested')
+    wrapper.unmount()
+  })
+
+  it.each([1, 2, null])('shows the recorded billed count (%s) independently of requested and returned counts', async (billed) => {
+    const row = { ...baseImageRow, requested_image_count: 1, billed_image_count: billed, billing_mode: billed === null ? 'token' : 'image' }
+    const wrapper = mount(UsageTable, {
+      props: { data: [row], loading: false, columns: [] },
+      global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } },
+    })
+    await wrapper.get('.group.relative').trigger('mouseenter')
+    await nextTick()
+    if (billed === null) expect(wrapper.text()).not.toContain('Billed images')
+    else expect(wrapper.text()).toContain('Billed images' + billed + ' images')
     wrapper.unmount()
   })
 

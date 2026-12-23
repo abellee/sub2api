@@ -720,6 +720,7 @@ type UsageLog struct {
 // AdminUsageLog 是管理员接口使用的 usage log DTO（包含管理员字段）。
 type AdminUsageLog struct {
 	UsageLog
+	BilledImageCount *int `json:"billed_image_count,omitempty"`
 
 	InputTokenEstimate *service.InputTokenEstimate `json:"input_token_estimate"`
 

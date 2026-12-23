@@ -202,6 +202,7 @@ type UsageLog struct {
 
 	// 图片生成字段
 	RequestedImageCount int
+	BilledImageCount    *int
 	ImageCount          int
 	ImageSize           *string
 	ImageInputSize      *string

@@ -831,6 +831,7 @@ func UsageLogFromServiceAdmin(l *service.UsageLog) *AdminUsageLog {
 		usageLog.User.Notes = &notes
 	}
 	return &AdminUsageLog{
+		BilledImageCount:        l.BilledImageCount,
 		UsageLog:                usageLog,
 		InputTokenEstimate:      l.InputTokenEstimate,
 		UpstreamModel:           l.UpstreamModel,

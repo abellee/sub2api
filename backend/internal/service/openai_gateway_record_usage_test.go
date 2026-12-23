@@ -482,6 +482,7 @@ func TestOpenAIGatewayServiceRecordUsage_PeakRateAffectsTokenModeImageOutputToke
 
 	require.NoError(t, err)
 	require.NotNil(t, usageRepo.lastLog)
+	require.Nil(t, usageRepo.lastLog.BilledImageCount)
 	require.Equal(t, 3.0, usageRepo.lastLog.RateMultiplier)
 	require.Equal(t, usage.ImageOutputTokens, usageRepo.lastLog.ImageOutputTokens)
 
@@ -2727,11 +2728,12 @@ func TestOpenAIGatewayServiceRecordUsage_ChannelImageBillingUsesImageCountAndSha
 
 	err := svc.RecordUsage(context.Background(), &OpenAIRecordUsageInput{
 		Result: &OpenAIForwardResult{
-			RequestID:  "resp_image_channel_shared",
-			Model:      "gpt-image-2",
-			ImageCount: 3,
-			ImageSize:  "1K",
-			Duration:   time.Second,
+			RequestID:           "resp_image_channel_shared",
+			RequestedImageCount: 1,
+			Model:               "gpt-image-2",
+			ImageCount:          3,
+			ImageSize:           "1K",
+			Duration:            time.Second,
 		},
 		APIKey: &APIKey{
 			ID:      10123,
@@ -2753,6 +2755,8 @@ func TestOpenAIGatewayServiceRecordUsage_ChannelImageBillingUsesImageCountAndSha
 	require.InDelta(t, 0.1125, usageRepo.lastLog.ActualCost, 1e-12)
 	require.InDelta(t, 0.15, usageRepo.lastLog.RateMultiplier, 1e-12)
 	require.Equal(t, 3, usageRepo.lastLog.ImageCount)
+	require.Equal(t, 1, usageRepo.lastLog.RequestedImageCount)
+	require.Equal(t, new(3), usageRepo.lastLog.BilledImageCount)
 	require.NotNil(t, usageRepo.lastLog.BillingMode)
 	require.Equal(t, string(BillingModeImage), *usageRepo.lastLog.BillingMode)
 }
