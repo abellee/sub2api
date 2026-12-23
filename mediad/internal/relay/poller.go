@@ -278,10 +278,10 @@ func (t *Tracker) trackLoop(taskID string) {
 		if err == nil {
 			switch ClassifyStatus(schema, status) {
 			case "succeeded":
-				usage, _, uerr := extractTaskUsage(schema, task, body)
+				usage, unit, uerr := extractTaskUsage(schema, task, body)
 				var usageOut *Usage
 				if uerr == nil {
-					usageOut = &Usage{Quantity: usage, Unit: usageUnit(schema)}
+					usageOut = &Usage{Quantity: usage, Unit: unit}
 				}
 				task.Response = body
 				task.Result = ExtractResult(schema, body)
@@ -289,6 +289,9 @@ func (t *Tracker) trackLoop(taskID string) {
 				body = nil
 				release()
 				if saved {
+					if unit == UnitSecond {
+						usageOut = t.happyWanUsage(task, usageOut)
+					}
 					t.complete(task, StatusSucceeded, usageOut, nil, "")
 				}
 				return
@@ -696,7 +699,7 @@ func BuildCallbackPayload(task *Task) ([]byte, error) {
 		payload["completed_at"] = task.CompletedAt.UTC().Format(time.RFC3339Nano)
 	}
 	if task.Usage != nil {
-		payload["usage"] = map[string]any{"quantity": task.Usage.Quantity, "unit": task.Usage.Unit}
+		payload["usage"] = task.Usage
 	} else {
 		payload["usage"] = nil
 	}

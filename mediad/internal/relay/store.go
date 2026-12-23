@@ -73,6 +73,8 @@ type Task struct {
 type Usage struct {
 	Quantity float64 `json:"quantity"`
 	Unit     string  `json:"unit"`
+	// Keep the generated duration in Quantity for video metadata.
+	VideoTotalSeconds float64 `json:"video_total_seconds,omitempty"`
 }
 
 // 终态与回调状态常量。

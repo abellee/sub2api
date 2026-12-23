@@ -46,8 +46,9 @@ const (
 
 // Usage 是一次成功生成的计费用量;价格换算在 sub2api 侧。
 type Usage struct {
-	Quantity float64 `json:"quantity"`
-	Unit     string  `json:"unit"`
+	Quantity          float64 `json:"quantity"`
+	Unit              string  `json:"unit"`
+	VideoTotalSeconds float64 `json:"video_total_seconds,omitempty"`
 }
 
 // ResultFile 是微服务保存的文件说明，主站只记录下载链接和归属。

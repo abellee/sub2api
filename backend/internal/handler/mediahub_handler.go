@@ -748,6 +748,12 @@ func mediaHubUsageResult(req mediahub.SettleRequest) (*service.OpenAIForwardResu
 	case mediahub.UnitSecond:
 		result.VideoCount = 1
 		result.VideoDurationSeconds = int(math.Ceil(q))
+		if strings.HasPrefix(strings.TrimPrefix(strings.ToLower(req.Model), "jm-"), "happywan-") {
+			result.VideoBillingSeconds = q
+			if total := req.Usage.VideoTotalSeconds; total > 0 && total <= math.MaxInt32 {
+				result.VideoBillingSeconds = total
+			}
+		}
 		resolution, _ := req.Parameters["resolution"].(string)
 		if value, ok := req.Result["resolution"].(string); ok && value != "" {
 			resolution = value

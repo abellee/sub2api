@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"encoding/json"
 	"math"
 	"testing"
 	"time"
@@ -35,6 +36,30 @@ func TestMediaHubVideoUsesMainSiteVideoFields(t *testing.T) {
 	r, err = mediaHubUsageResult(req)
 	if err != nil || r.ImageCount != 3 || !r.ImageEndpoint || r.VideoCount != 0 {
 		t.Fatalf("image billing mapping=%+v %v", r, err)
+	}
+}
+
+func TestMediaHubHappyWanBillingSeconds(t *testing.T) {
+	var usage mediahub.Usage
+	if err := json.Unmarshal([]byte(`{"quantity":4,"unit":"second","video_total_seconds":8.01}`), &usage); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		model       string
+		total, want float64
+	}{
+		{"happywan-480p", usage.VideoTotalSeconds, 8.01},
+		{"jm-happywan-720p", 9.319002, 9.319002},
+		{"happywan-1080p", 0, 4},
+		{"happywan-480p", -1, 4},
+		{"happywan-480p", math.Inf(1), 4},
+		{"other-video", 8.01, 0},
+	} {
+		usage.VideoTotalSeconds = tc.total
+		r, err := mediaHubUsageResult(mediahub.SettleRequest{Model: tc.model, Usage: &usage})
+		if err != nil || r.VideoDurationSeconds != 4 || r.VideoBillingSeconds != tc.want {
+			t.Fatalf("model=%s total=%v result=%+v err=%v", tc.model, tc.total, r, err)
+		}
 	}
 }
 

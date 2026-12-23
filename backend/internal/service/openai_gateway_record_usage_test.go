@@ -2810,17 +2810,52 @@ func newOpenAIImageChannelPricingResolverForTest(t *testing.T, groupID int64, mo
 	return NewModelPricingResolver(cs, NewBillingService(&config.Config{}, nil))
 }
 
+func TestHappyWanVideoBillingDeductsExactSeconds(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		total, want float64
+	}{
+		{"combined", 8.01, 1.0413},
+		{"fractional", 9.319002, 1.21147026},
+		{"generated", 0, 0.52},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const model = "happywan-480p"
+			groupID := int64(180)
+			price := 0.13
+			logs := &openAIRecordUsageLogRepoStub{inserted: true}
+			users := &openAIRecordUsageUserRepoStub{}
+			svc := newOpenAIRecordUsageServiceForTest(logs, users, &openAIRecordUsageSubRepoStub{}, nil)
+			err := svc.RecordUsage(context.Background(), &OpenAIRecordUsageInput{
+				Result: &OpenAIForwardResult{
+					RequestID: "media_task_settle:mtask_test", Model: model, BillingModel: model,
+					VideoCount: 1, VideoDurationSeconds: 4, VideoBillingSeconds: tc.total, VideoResolution: "480p",
+				},
+				APIKey: &APIKey{ID: 2, GroupID: &groupID, Group: &Group{ID: groupID, Platform: PlatformOpenAI, RateMultiplier: 1, VideoPrice480P: &price}},
+				User:   &User{ID: 2}, Account: &Account{ID: 1234, Platform: PlatformOpenAI},
+			})
+			require.NoError(t, err)
+			require.Equal(t, 1, users.deductCalls)
+			require.InDelta(t, tc.want, users.lastAmount, 1e-10)
+			require.InDelta(t, tc.want, logs.lastLog.ActualCost, 1e-10)
+			require.Equal(t, 4, *logs.lastLog.VideoDurationSeconds)
+		})
+	}
+}
+
 func TestOpenAIGatewayServiceRecordUsage_VideoKeepsActualLongDuration(t *testing.T) {
 	for _, tc := range []struct {
-		model      string
-		resolution string
-		seconds    int
-		price      float64
+		model         string
+		resolution    string
+		seconds       int
+		price         float64
+		billedSeconds float64
 	}{
-		{"muse-video", "720p", 60, 0.03},
-		{"omni-1.2-flash", "720p", 15, 0.1},
-		{"seedance-2.5", "480p", 30, 0.6},
-		{"seedance-2.5", "720p", 30, 0.6},
+		{"muse-video", "720p", 60, 0.03, 0},
+		{"omni-1.2-flash", "720p", 15, 0.1, 0},
+		{"seedance-2.5", "480p", 30, 0.6, 0},
+		{"seedance-2.5", "720p", 30, 0.6, 0},
+		{"happywan-720p", "720p", 16, 0.25, 31.381},
 	} {
 		t.Run(tc.model+"/"+tc.resolution, func(t *testing.T) {
 			groupID := int64(170)
@@ -2843,6 +2878,7 @@ func TestOpenAIGatewayServiceRecordUsage_VideoKeepsActualLongDuration(t *testing
 				Result: &OpenAIForwardResult{
 					RequestID: "media_task_settle:mtask_long_video", Model: tc.model, BillingModel: tc.model,
 					VideoCount: 1, VideoDurationSeconds: tc.seconds, VideoResolution: tc.resolution,
+					VideoBillingSeconds: tc.billedSeconds,
 				},
 				APIKey: &APIKey{ID: 2, GroupID: &groupID, Group: &Group{ID: groupID, Platform: PlatformOpenAI, RateMultiplier: 1}},
 				User:   &User{ID: 2}, Account: &Account{ID: 1234, Platform: PlatformOpenAI},
@@ -2851,8 +2887,12 @@ func TestOpenAIGatewayServiceRecordUsage_VideoKeepsActualLongDuration(t *testing
 			require.NotNil(t, logs.lastLog)
 			require.Equal(t, tc.seconds, *logs.lastLog.VideoDurationSeconds)
 			require.Equal(t, string(BillingModeVideo), *logs.lastLog.BillingMode)
-			require.InDelta(t, tc.price*float64(tc.seconds), logs.lastLog.TotalCost, 1e-10)
-			require.InDelta(t, tc.price*float64(tc.seconds), logs.lastLog.ActualCost, 1e-10)
+			seconds := tc.billedSeconds
+			if seconds == 0 {
+				seconds = float64(tc.seconds)
+			}
+			require.InDelta(t, tc.price*seconds, logs.lastLog.TotalCost, 1e-10)
+			require.InDelta(t, tc.price*seconds, logs.lastLog.ActualCost, 1e-10)
 		})
 	}
 }
