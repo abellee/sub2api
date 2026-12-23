@@ -53,6 +53,7 @@ type Digest struct {
 	SlowMS, LowCache, LowSuccess float64
 }
 type Config struct {
+	Monitors     []MonitorPlan            `json:",omitempty"`
 	GroupRouting map[int64]*RoutingPolicy `json:",omitempty"`
 	PauseRouting bool
 	Revision     int64
@@ -340,6 +341,9 @@ func (p Plan) Validate() error {
 	return nil
 }
 func (c Config) Validate() error {
+	if err := validateMonitors(c.Monitors); err != nil {
+		return err
+	}
 	if len(c.Schemes) == 0 {
 		return errors.New("至少保留一个评分方案")
 	}

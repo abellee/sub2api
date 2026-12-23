@@ -1227,6 +1227,7 @@ func (s *OpenAIGatewayService) selectBestAccount(ctx context.Context, groupID *i
 		}
 		return s.isBetterAccount(a, b)
 	})
+	monitorOrder(s.groupActions(groupID), eligible, func(a *Account) int64 { return a.ID })
 	return eligible[0], compactBlocked, filterStats
 }
 
@@ -1534,6 +1535,7 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 			selectionOrder = append(selectionOrder, available...)
 		}
 
+		monitorOrder(s.groupActions(groupID), selectionOrder, func(a accountWithLoad) int64 { return a.account.ID })
 		for _, item := range selectionOrder {
 			fresh := s.resolveFreshSchedulableOpenAIAccount(ctx, item.account, platform, requestedModel, false, requiredCapability)
 			if fresh == nil {
@@ -1573,6 +1575,7 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 		if requireCompact {
 			ordered = prioritizeOpenAICompactAccounts(ordered)
 		}
+		monitorOrder(s.groupActions(groupID), ordered, func(a *Account) int64 { return a.ID })
 		for _, acc := range ordered {
 			fresh := s.resolveFreshSchedulableOpenAIAccount(ctx, acc, platform, requestedModel, false, requiredCapability)
 			if fresh == nil {
@@ -1623,6 +1626,7 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 	if requireCompact {
 		candidates = prioritizeOpenAICompactAccounts(candidates)
 	}
+	monitorOrder(s.groupActions(groupID), candidates, func(a *Account) int64 { return a.ID })
 	for _, acc := range candidates {
 		fresh := s.resolveFreshSchedulableOpenAIAccount(ctx, acc, platform, requestedModel, false, requiredCapability)
 		if fresh == nil {
@@ -1650,10 +1654,23 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 }
 
 func (s *OpenAIGatewayService) listSchedulableAccounts(ctx context.Context, groupID *int64, platform string) ([]Account, error) {
+	var accounts []Account
+	var err error
 	if openAICompositePoolActive(ctx) {
-		return s.listSchedulableAccountsForCompositePool(ctx, groupID, CompositeCandidatePlatformsFromContext(ctx))
+		accounts, err = s.listSchedulableAccountsForCompositePool(ctx, groupID, CompositeCandidatePlatformsFromContext(ctx))
+	} else {
+		accounts, err = s.listSchedulableAccountsSinglePlatform(ctx, groupID, platform)
 	}
-	return s.listSchedulableAccountsSinglePlatform(ctx, groupID, platform)
+	if len(s.groupActions(groupID)) > 0 {
+		allowed := make([]Account, 0, len(accounts))
+		for i := range accounts {
+			if !s.monitorStopped(groupID, accounts[i].ID) {
+				allowed = append(allowed, accounts[i])
+			}
+		}
+		accounts = allowed
+	}
+	return accounts, err
 }
 
 // listSchedulableAccountsForCompositePool 逐候选 platform 读取既有单平台桶并把
@@ -1810,6 +1827,9 @@ func (s *OpenAIGatewayService) recheckSelectedOpenAIAccountFromDB(ctx context.Co
 
 func (s *OpenAIGatewayService) recheckSelectedOpenAIAccountFromDBBeforeProfit(ctx context.Context, account *Account, groupID *int64, platform string, requestedModel string, requireCompact bool, requiredCapability OpenAIEndpointCapability) *Account {
 	if account == nil {
+		return nil
+	}
+	if s.monitorStopped(groupID, account.ID) {
 		return nil
 	}
 	ctx = s.withOpenAIVideoSchedulingChannelContext(ctx, groupID)

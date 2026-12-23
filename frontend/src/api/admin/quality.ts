@@ -117,7 +117,31 @@ export interface Plan {
   Prices: number[]
   Budget: number
 }
+export interface MonitorPlan {
+  Group: number
+  Enabled: boolean
+  Model: string
+  Protocol: 'chat' | 'responses'
+  Minutes: number
+  CacheMin: number
+}
+export interface MonitorRow extends Point {
+  Name: string
+  Members: { ID: number; Name: string; Note: string }[]
+  Plan: MonitorPlan
+  Upstream: string
+  Issue: string
+  Last?: Result | null
+  Cache?: { Samples: number; Minutes: number; Rate: number; Peak: number; FirstMS: number } | null
+  Next: number
+  LowSince: number
+  Paused: boolean
+  Demoted: boolean
+  Running: boolean
+  Note: string
+}
 export interface Config {
+  Monitors?: MonitorPlan[]
   PauseRouting?: boolean
   GroupRouting?: Record<number, RoutingPolicy>
   Revision: number
@@ -311,6 +335,7 @@ export interface Report {
   Total: Summary
 }
 export interface State {
+  Monitors?: MonitorRow[]
   Routing?: Record<string, RoutingDecision>
   Config: Config
   Defaults: Config
@@ -462,6 +487,7 @@ export const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v))
 export function editable(c: Config) {
   const v = copy(c)
   v.Plans ??= []
+  v.Monitors ??= []
   v.Digest.Groups ??= []
   for (const p of v.Plans) {
     p.Accounts ??= []

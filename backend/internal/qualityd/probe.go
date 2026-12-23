@@ -254,35 +254,20 @@ func Probe(ctx context.Context, in Input) (r Result) {
 		return
 	}
 	if p.Candy != "off" {
-		r.Candy = "unknown"
-		if strings.TrimSpace(in.Prompt) == "" || strings.TrimSpace(in.Answer) == "" {
-			r.Error = "请先配置糖果题目和答案"
-			return
-		}
-		t, answer := in.call(ctx, []message{{"user", in.Prompt}}, uuid.NewString(), 8192)
-		r.charge(t, p)
-		if t.Error != "" {
-			r.Owner = t.Owner
-			r.Error = t.Error
-			if t.Owner == "provider" {
-				r.Data["success"] = 0
-			}
-			return
-		}
-		r.Candy = iqdetectd.CandyVerdict(answer, in.Answer)
-		switch r.Candy {
-		case "pass":
-			r.Data["candy"] = 100
-		case "wrong":
-			r.Data["candy"] = 0
-			if p.Candy == "exclude" {
-				return
-			}
-		default:
-			r.Error = "无法识别糖果答案"
+		r.checkCandy(ctx, in)
+		if r.Error != "" || (r.Candy == "wrong" && p.Candy == "exclude") {
 			return
 		}
 	}
+	r.conversation(ctx, in)
+	if p.Dubias && r.Error == "" {
+		r.detectDubias(ctx, in)
+	}
+	return
+}
+
+func (r *Result) conversation(ctx context.Context, in Input) {
+	p := in.Job.Plan
 	session := uuid.NewString()
 	prefix := session + "\n" + strings.Repeat(" sample", p.Tokens-64)
 	messages := []message{{"user", prefix + "\n请用约一百个汉字概述降雨的过程。"}}
@@ -349,8 +334,56 @@ func Probe(ctx context.Context, in Input) (r Result) {
 	if ni > 0 {
 		r.Data["inflation"] = inflate / float64(ni)
 	}
-	if p.Dubias && r.Error == "" {
-		r.detectDubias(ctx, in)
+}
+
+func (r *Result) checkCandy(ctx context.Context, in Input) {
+	p := in.Job.Plan
+	r.Candy = "unknown"
+	if strings.TrimSpace(in.Prompt) == "" || strings.TrimSpace(in.Answer) == "" {
+		r.Error = "请先配置糖果题目和答案"
+		return
+	}
+	t, answer := in.call(ctx, []message{{"user", in.Prompt}}, uuid.NewString(), 8192)
+	r.charge(t, p)
+	if t.Error != "" {
+		r.Owner = t.Owner
+		r.Error = t.Error
+		if t.Owner == "provider" {
+			r.Data["success"] = 0
+		}
+		return
+	}
+	r.Candy = iqdetectd.CandyVerdict(answer, in.Answer)
+	switch r.Candy {
+	case "pass":
+		r.Data["candy"] = 100
+	case "wrong":
+		r.Data["candy"] = 0
+	default:
+		r.Error = "无法识别糖果答案"
+		return
+	}
+}
+
+// Report a wrong answer immediately, without waiting for the fingerprint calls.
+func MonitorProbe(ctx context.Context, in Input, recovery bool, wrong func(Result)) (r Result) {
+	r = Result{Target: in.Job.Target, ID: in.Job.ID, Data: map[string]float64{}, Candy: "unknown"}
+	defer func() { r.At = time.Now().Unix() }()
+	if CheckURL(in.URL) != nil || strings.TrimSpace(in.Key) == "" {
+		r.Error = "地址或密钥无效"
+		return
+	}
+	r.checkCandy(ctx, in)
+	if r.Candy == "wrong" {
+		r.At = time.Now().Unix()
+		wrong(r)
+	}
+	if ctx.Err() != nil {
+		return
+	}
+	r.detectDubias(ctx, in)
+	if !recovery && MonitorPassed(r) {
+		r.conversation(ctx, in)
 	}
 	return
 }

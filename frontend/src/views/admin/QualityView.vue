@@ -27,6 +27,7 @@ import AdviceList from './quality/AdviceList.vue'
 import Rankings from './quality/Rankings.vue'
 import TrafficComparison from './quality/TrafficComparison.vue'
 import ScoreLabel from './quality/ScoreLabel.vue'
+import GroupMonitor from './quality/GroupMonitor.vue'
 import GroupDiagnosis from './quality/GroupDiagnosis.vue'
 import Admission from './quality/Admission.vue'
 import QualityDetails from './quality/QualityDetails.vue'
@@ -58,6 +59,7 @@ const tabs = [
   ['检测记录', 'clock'],
   ['质量日报', 'document'],
   ['使用建议', 'lightbulb'],
+  ['分组监测', 'radar'],
 ] as const
 const index = ref(0),
   adviceDay = ref(''),
@@ -367,6 +369,21 @@ async function change(save: boolean) {
       app.showError('对话轮次应为正整数')
       return
     }
+    if (
+      c.Monitors?.some(
+        (p) =>
+          !Number.isInteger(p.Minutes) ||
+          p.Minutes < 1 ||
+          p.Minutes > 10080 ||
+          !Number.isFinite(p.CacheMin) ||
+          p.CacheMin < 0 ||
+          p.CacheMin > 100 ||
+          !p.Model.trim(),
+      )
+    ) {
+      app.showError('请填写监测模型、整数分钟和 0～100 的缓存率')
+      return
+    }
     const trial = await quality.post<Row[]>('preview', c)
     preview.value = trial
     if (!save) return
@@ -392,7 +409,9 @@ async function change(save: boolean) {
           : '') +
           (state.value?.Local
             ? '保存到本地预览？'
-            : '主动检测会产生上游费用。关闭主动检测后，正在执行的任务将在网关同步时停止。启用调度会影响选路。保存配置？'),
+            : (c.Monitors?.some((p) => p.Enabled)
+                ? '分组监测只在所选分组内对同地址、同 Key 账号自动停调或降级。'
+                : '') + '主动检测会产生上游费用。关闭检测后，下次同步时停止。启用调度会影响选路。保存全部设置？'),
       )
     )
       return
@@ -453,7 +472,7 @@ function clearFilters() {
       </header>
       <div v-if="error" class="q-note warn" role="alert">{{ error }}</div>
       <template v-if="state && draft">
-        <nav class="card grid grid-cols-4 gap-1 p-1.5 md:grid-cols-8" aria-label="账号质量">
+        <nav class="card grid grid-cols-3 gap-1 p-1.5 lg:grid-cols-9" aria-label="账号质量">
           <button
             v-for="([t, icon], i) in tabs"
             :key="t"
@@ -717,6 +736,7 @@ function clearFilters() {
           />
           <Candidate v-show="independent" :state="state" :groups="groups" @refresh="refresh" />
         </div>
+        <GroupMonitor v-if="tab === 8" :config="draft" :state="state" :groups="groups" :name="name" />
         <Strategies
           v-if="tab >= 2 && tab <= 4"
           v-model:index="index"
@@ -816,13 +836,15 @@ function clearFilters() {
           </div>
         </section>
         <footer
-          v-if="tab === 2 || tab === 3 || tab === 4 || tab === 6"
+          v-if="tab === 2 || tab === 3 || tab === 4 || tab === 6 || tab === 8"
           class="card q-between px-4 py-3 sm:sticky sm:bottom-2 sm:z-10"
         >
           <small>配置版本 {{ draft.Revision }} · {{ dirty ? '待保存' : '已同步' }}</small>
           <div class="q-line">
             <button class="btn btn-secondary" @click="reset(state.Config)">撤销修改</button>
-            <button class="btn btn-secondary" :disabled="saving" @click="change(false)">试算排名</button>
+            <button v-if="tab !== 8" class="btn btn-secondary" :disabled="saving" @click="change(false)">
+              试算排名
+            </button>
             <button class="btn btn-primary" :disabled="saving || !dirty" @click="change(true)">
               保存全部设置
             </button>

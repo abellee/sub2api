@@ -1069,7 +1069,7 @@ func (s *defaultOpenAIAccountScheduler) buildOpenAISelectionOrder(
 	req OpenAIAccountScheduleRequest,
 	plan openAIAccountLoadPlan,
 ) []openAIAccountCandidateScore {
-	buildSelectionOrder := func(pool []openAIAccountCandidateScore) []openAIAccountCandidateScore {
+	rankPool := func(pool []openAIAccountCandidateScore) []openAIAccountCandidateScore {
 		if len(pool) == 0 || plan.topK <= 0 {
 			return nil
 		}
@@ -1118,6 +1118,25 @@ func (s *defaultOpenAIAccountScheduler) buildOpenAISelectionOrder(
 		})
 		return append(primary, overflow...)
 	}
+	// Partition before top-K so a downgraded account remains a fallback even
+	// when a high weighted score or a sticky bonus would put it first.
+	buildSelectionOrder := func(pool []openAIAccountCandidateScore) []openAIAccountCandidateScore {
+		if s == nil || len(s.service.groupActions(req.GroupID)) == 0 {
+			return rankPool(pool)
+		}
+		var normal, low []openAIAccountCandidateScore
+		for _, v := range pool {
+			if s.service.monitorLow(req.GroupID, v.account.ID) {
+				low = append(low, v)
+			} else {
+				normal = append(normal, v)
+			}
+		}
+		if len(low) == 0 {
+			return rankPool(pool)
+		}
+		return append(rankPool(normal), rankPool(low)...)
+	}
 
 	if req.RequireCompact {
 		supported := make([]openAIAccountCandidateScore, 0, len(plan.candidates))
@@ -1135,6 +1154,9 @@ func (s *defaultOpenAIAccountScheduler) buildOpenAISelectionOrder(
 		selectionOrder = append(selectionOrder, buildSelectionOrder(unknown)...)
 		if len(plan.staleSnapshotCompactRetry) > 0 && s.service.schedulerSnapshot != nil {
 			selectionOrder = append(selectionOrder, sortOpenAICompactRetryCandidates(plan.staleSnapshotCompactRetry)...)
+		}
+		if s != nil {
+			monitorOrder(s.service.groupActions(req.GroupID), selectionOrder, func(v openAIAccountCandidateScore) int64 { return v.account.ID })
 		}
 		return selectionOrder
 	}
@@ -1831,7 +1853,7 @@ func (s *defaultOpenAIAccountScheduler) isAccountRequestCompatibleReason(ctx con
 	if openAICompositePoolActive(ctx) && !openAICompositePoolAllowsAccount(ctx, account) {
 		return false, "platform_mismatch"
 	}
-	if s != nil && s.service != nil && s.service.isOpenAIAccountRequestRuntimeBlocked(account, req.RequestedModel) {
+	if s != nil && s.service != nil && (s.service.monitorStopped(req.GroupID, account.ID) || s.service.isOpenAIAccountRequestRuntimeBlocked(account, req.RequestedModel)) {
 		return false, "runtime_blocked"
 	}
 	if s != nil && s.service != nil && s.service.isOpenAIProxyStreamQuarantined(ctx, account) {

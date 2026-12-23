@@ -1,0 +1,95 @@
+package service
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"os"
+	"testing"
+
+	q "github.com/Wei-Shaw/sub2api/internal/qualityd"
+	"github.com/stretchr/testify/require"
+)
+
+func TestQualityMonitorDeduplicatesGroup(t *testing.T) {
+	p := q.MonitorPlan{Group: 8, Enabled: true, Model: "gpt-5", Protocol: "responses", Minutes: 10, CacheMin: 70}
+	makeAccount := func(id int64, base, key string) *Account {
+		return &Account{ID: id, GroupIDs: []int64{8, 9}, Status: StatusActive, Type: AccountTypeAPIKey, Platform: PlatformOpenAI, Credentials: map[string]any{"base_url": base, "api_key": key}}
+	}
+	a := makeAccount(1, "https://Provider.invalid:443/v1/", "test-private")
+	b := makeAccount(2, "https://provider.invalid", "test-private")
+	c := makeAccount(3, "https://provider.invalid", "other")
+	d := makeAccount(4, "https://provider.invalid/Path", "other")
+	unbound := makeAccount(5, "https://provider.invalid", "test-private")
+	unbound.GroupIDs = []int64{9}
+	e := makeAccount(6, "https://provider.invalid", "test-private")
+	e.Type = AccountTypeOAuth
+	targets, pool := monitorTargets("local", []q.MonitorPlan{p}, []*Account{b, c, d, a, unbound, e})
+	require.Len(t, targets, 4)
+	require.Len(t, pool, 3)
+	for k, target := range targets {
+		if target.Account == 1 {
+			require.Same(t, a, pool[k])
+			require.Len(t, target.Members, 2)
+			require.Equal(t, int64(2), target.Members[1].ID)
+		}
+	}
+	raw, err := json.Marshal(targets)
+	require.NoError(t, err)
+	require.NotContains(t, string(raw), "test-private")
+	require.NotContains(t, string(raw), "provider.invalid")
+}
+func TestQualityMonitorGroupIsolationAndFallback(t *testing.T) {
+	s := openAIResetTestScheduler(0)
+	g := s.service
+	one, two := int64(8), int64(9)
+	a, b := &Account{ID: 1, Priority: 1, Schedulable: true}, &Account{ID: 2, Priority: 12, Schedulable: true}
+	g.installMonitorActions(q.MonitorActions{one: {1: q.MonitorStop}})
+	require.True(t, g.monitorStopped(&one, 1))
+	require.False(t, g.monitorStopped(&two, 1))
+	require.False(t, g.monitorStopped(nil, 1))
+	_, reason := s.isAccountRequestCompatibleReason(context.Background(), a, OpenAIAccountScheduleRequest{GroupID: &one})
+	require.Equal(t, "runtime_blocked", reason)
+	g.installMonitorActions(q.MonitorActions{one: {1: q.MonitorLow}})
+	req := OpenAIAccountScheduleRequest{GroupID: &one, StickyWeighted: true, StickyAccountID: 1}
+	plan := openAIAccountLoadPlan{topK: 1, candidates: []openAIAccountCandidateScore{{account: a, score: 99}, {account: b, score: 1}}}
+	order := s.buildOpenAISelectionOrder(req, plan)
+	require.Len(t, order, 2)
+	require.Same(t, b, order[0].account)
+	require.Same(t, a, order[1].account)
+	req.GroupID = &two
+	require.Same(t, a, s.buildOpenAISelectionOrder(req, plan)[0].account)
+	legacy := []*Account{a, b}
+	monitorOrder(g.groupActions(&one), legacy, func(a *Account) int64 { return a.ID })
+	require.Same(t, b, legacy[0])
+	a.Priority = 4
+	a.Schedulable = false
+	g.installMonitorActions(nil)
+	require.False(t, g.monitorLow(&one, 1))
+	require.Equal(t, 4, a.Priority)
+	require.False(t, a.Schedulable)
+}
+func TestQualityMonitorPostgres(t *testing.T) {
+	dsn := os.Getenv("TEST_POSTGRES_DSN")
+	if dsn == "" {
+		t.Skip("set TEST_POSTGRES_DSN to a disposable PostgreSQL database")
+	}
+	db, err := sql.Open("postgres", dsn)
+	require.NoError(t, err)
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	_, err = db.Exec(`CREATE TEMP TABLE usage_logs(id serial,account_id bigint,group_id bigint,session_id text,api_key_id bigint default 2,model text default 'm',inbound_endpoint text default '/v1/responses',first_token_ms int default 100,output_tokens int default 20,created_at timestamptz,input_tokens int,cache_read_tokens int,cache_creation_tokens int default 0,image_count int,video_count int);
+ INSERT INTO usage_logs(account_id,group_id,session_id,created_at,input_tokens,cache_read_tokens) VALUES
+ (1,8,'a',to_timestamp(850),100,0),(1,8,'a',to_timestamp(890),100,0),(1,8,'a',to_timestamp(950),20,80),
+ (2,8,'a',to_timestamp(955),200,0),(3,8,'x',to_timestamp(912),90,10),(3,8,'x',to_timestamp(930),10,90),
+ (1,9,'a',to_timestamp(900),100,0),(1,9,'a',to_timestamp(910),0,100),(1,8,'a',to_timestamp(965),10,90);`)
+	require.NoError(t, err)
+	b := QualityBridge{db: db}
+	target := q.MonitorTarget{Target: q.Target{Point: q.Point{Group: 8}}, Members: []q.MonitorMember{{ID: 1}, {ID: 2}}}
+	c := b.monitorCache(context.Background(), target, q.Result{At: 966}, 2)
+	require.NotNil(t, c)
+	require.Equal(t, q.MonitorCache{Rate: 40, Peak: 80, Samples: 2, Minutes: 2, FirstMS: 100}, *c)
+	c = b.monitorCache(context.Background(), target, q.Result{At: 2000, Data: map[string]float64{"cache": 90}}, 2)
+	require.NotNil(t, c)
+	require.Zero(t, c.Samples)
+}

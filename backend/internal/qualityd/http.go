@@ -73,6 +73,18 @@ func (s *Server) dispatch(r *http.Request) (any, error) {
 			Config
 			Pending []PendingEnrollment
 		}{s.cfg, pending}, err
+	case "POST /internal/monitors":
+		var b MonitorBatch
+		if err := decode(&b); err != nil {
+			return nil, err
+		}
+		return s.syncMonitors(b, now)
+	case "POST /internal/monitor-result":
+		var result MonitorResult
+		if err := decode(&result); err != nil {
+			return nil, err
+		}
+		return s.completeMonitor(result, now)
 	case "POST /internal/admit":
 		var a Admission
 		if err := decode(&a); err != nil {
@@ -160,7 +172,11 @@ func (s *Server) dispatch(r *http.Request) (any, error) {
 				}
 			}
 		}
-		return map[string]any{"Config": s.cfg, "Routing": s.routing, "Defaults": Defaults(), "Plan": DefaultPlan(), "Rows": rows, "Results": results, "Reports": days, "Actions": actions, "Synced": s.synced, "Local": s.Origin != "", "Running": maps.Clone(s.runs)}, nil
+		monitors, err := s.monitorView()
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"Monitors": monitors, "Config": s.cfg, "Routing": s.routing, "Defaults": Defaults(), "Plan": DefaultPlan(), "Rows": rows, "Results": results, "Reports": days, "Actions": actions, "Synced": s.synced, "Local": s.Origin != "", "Running": maps.Clone(s.runs)}, nil
 	case "GET " + Prefix + "series", "GET " + Prefix + "measurements":
 		group, err := strconv.ParseInt(r.URL.Query().Get("group"), 10, 64)
 		if err != nil || group <= 0 {

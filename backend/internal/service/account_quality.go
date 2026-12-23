@@ -69,6 +69,7 @@ type qualityWorker struct {
 	cancel context.CancelFunc
 }
 type QualityBridge struct {
+	watch      groupMonitoring
 	monitor    *ChannelMonitorV2Service
 	ctx        context.Context
 	admissions chan struct{}
@@ -97,6 +98,9 @@ func StartQualityBridge(db *sql.DB, repo AccountRepository, iq *IQDetectService,
 	}
 	go func() {
 		defer close(b.done)
+		if cache != nil && gateway != nil {
+			gateway.loadMonitorActions(ctx, cache)
+		}
 		ticker := time.NewTicker(30 * time.Second)
 		defer ticker.Stop()
 		for {
@@ -158,9 +162,13 @@ func (b *QualityBridge) call(ctx context.Context, path string, in, out any) erro
 
 // FollowQualityRanks consumes the main process's snapshot without submitting probes or duplicating observations.
 func (g *OpenAIGatewayService) FollowQualityRanks(ctx context.Context, cache *redis.Client) {
+	subscription := cache.Subscribe(ctx, monitorKey)
+	defer subscription.Close()
+	changes := subscription.Channel()
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
 	for {
+		g.loadMonitorActions(ctx, cache)
 		raw, err := cache.Get(ctx, qualityCacheKey).Bytes()
 		var ranks []q.Rank
 		if errors.Is(err, redis.Nil) {
@@ -171,6 +179,10 @@ func (g *OpenAIGatewayService) FollowQualityRanks(ctx context.Context, cache *re
 		select {
 		case <-ctx.Done():
 			return
+		case _, ok := <-changes:
+			if !ok {
+				changes = nil
+			}
 		case <-ticker.C:
 		}
 	}
@@ -211,6 +223,9 @@ func (b *QualityBridge) tick(ctx context.Context) error {
 		}
 	}
 	c := snapshot.Config
+	if err := b.syncGroupMonitors(ctx, c); err != nil && ctx.Err() == nil {
+		slog.Warn("quality group monitoring unavailable", "error", err)
+	}
 	b.stopDisabled(c)
 	observed := time.Now().Unix() / 30 * 30
 	batch := q.Batch{Revision: c.Revision, Slots: cap(b.workers) - len(b.workers)}
