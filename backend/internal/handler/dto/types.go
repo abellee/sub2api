@@ -694,6 +694,7 @@ type UsageLog struct {
 	ImageSizeSource     *string        `json:"image_size_source"`
 	ImageSizeBreakdown  map[string]int `json:"image_size_breakdown"`
 	MediaType           *string        `json:"media_type"`
+	BilledVideoSeconds  *float64       `json:"billed_video_seconds,omitempty"`
 
 	// User-Agent
 	UserAgent *string `json:"user_agent"`

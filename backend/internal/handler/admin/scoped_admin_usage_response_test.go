@@ -81,6 +81,11 @@ func TestScopedAdminUsageListDoesNotGrantNestedResourceRead(t *testing.T) {
 		})
 	}
 }
+func TestScopedAdminUsageBilledVideoSeconds(t *testing.T) {
+	item := scopedAdminUsageLogResponse(&service.UsageLog{VideoDurationSeconds: new(4), BilledVideoSeconds: new(8.01)})
+	require.Equal(t, new(8.01), item["billed_video_seconds"])
+}
+
 func TestScopedAdminUsageListEmptyRemainsArray(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	h := NewUsageHandler(service.NewUsageService(&scopedUsageResponseRepo{}, nil, nil, nil), nil, nil, nil)

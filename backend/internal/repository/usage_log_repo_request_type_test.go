@@ -109,6 +109,7 @@ func TestUsageLogRepositoryCreateSyncRequestTypeAndLegacyFields(t *testing.T) {
 			log.CacheCreation12hTokens,
 			log.RequestedImageCount,
 			nullInt(log.BilledImageCount),
+			log.BilledVideoSeconds,
 			createdAt,
 		).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "created_at"}).AddRow(int64(99), createdAt))
@@ -211,6 +212,7 @@ func TestUsageLogRepositoryCreate_PersistsServiceTier(t *testing.T) {
 			log.CacheCreation12hTokens,
 			log.RequestedImageCount,
 			nullInt(log.BilledImageCount),
+			log.BilledVideoSeconds,
 			createdAt,
 		).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "created_at"}).AddRow(int64(100), createdAt))
@@ -292,8 +294,8 @@ func TestPrepareUsageLogInsert_PersistsNativeCompactionV2WithoutChangingRequestT
 	prepared := prepareUsageLogInsert(log)
 
 	require.Len(t, prepared.args, len(usageLogInsertArgTypes))
-	require.Equal(t, "boolean", usageLogInsertArgTypes[len(usageLogInsertArgTypes)-6])
-	require.Equal(t, true, prepared.args[len(prepared.args)-6])
+	require.Equal(t, "boolean", usageLogInsertArgTypes[len(usageLogInsertArgTypes)-7])
+	require.Equal(t, true, prepared.args[len(prepared.args)-7])
 	require.Equal(t, int16(service.RequestTypeStream), prepared.args[30])
 	require.Equal(t, service.RequestTypeStream, log.RequestType)
 	require.True(t, log.Stream)
@@ -323,8 +325,9 @@ func TestPrepareUsageLogInsert_PersistsImageSizeMetadata(t *testing.T) {
 		CreatedAt:           time.Date(2025, 1, 6, 12, 0, 0, 0, time.UTC),
 	})
 
-	require.Equal(t, 1, prepared.args[len(prepared.args)-3])
-	require.Equal(t, nullInt(new(2)), prepared.args[len(prepared.args)-2])
+	require.Equal(t, 1, prepared.args[len(prepared.args)-4])
+	require.Equal(t, nullInt(new(2)), prepared.args[len(prepared.args)-3])
+	require.Nil(t, prepared.args[len(prepared.args)-2])
 	require.Equal(t, sql.NullString{String: imageSize, Valid: true}, prepared.args[38])
 	require.Equal(t, sql.NullString{String: inputSize, Valid: true}, prepared.args[39])
 	require.Equal(t, sql.NullString{String: outputSize, Valid: true}, prepared.args[40])
@@ -1010,11 +1013,12 @@ func TestScanUsageLogRequestTypeAndLegacyFallback(t *testing.T) {
 			sql.NullString{}, // input_token_estimate
 			sql.NullString{}, // upstream_request_id
 			sql.NullString{},
-			false,  // native_compaction_v2
-			0,      // cache_creation_30m_tokens
-			0,      // cache_creation_12h_tokens
-			1,      // requested_image_count
-			new(2), // billed_image_count
+			false,           // native_compaction_v2
+			0,               // cache_creation_30m_tokens
+			0,               // cache_creation_12h_tokens
+			1,               // requested_image_count
+			new(2),          // billed_image_count
+			(*float64)(nil), // billed_video_seconds
 			now,
 		}})
 		require.NoError(t, err)
@@ -1105,6 +1109,7 @@ func TestScanUsageLogRequestTypeAndLegacyFallback(t *testing.T) {
 			0,                // cache_creation_12h_tokens
 			0,                // requested_image_count
 			(*int)(nil),      // billed_image_count
+			(*float64)(nil),  // billed_video_seconds
 			now,
 		}})
 		require.NoError(t, err)
@@ -1174,6 +1179,7 @@ func TestScanUsageLogRequestTypeAndLegacyFallback(t *testing.T) {
 			0,                // cache_creation_12h_tokens
 			0,                // requested_image_count
 			(*int)(nil),      // billed_image_count
+			(*float64)(nil),  // billed_video_seconds
 			now,
 		}})
 		require.NoError(t, err)
@@ -1244,6 +1250,7 @@ func TestScanUsageLogRequestTypeAndLegacyFallback(t *testing.T) {
 			0,                // cache_creation_12h_tokens
 			0,                // requested_image_count
 			(*int)(nil),      // billed_image_count
+			(*float64)(nil),  // billed_video_seconds
 			now,
 		}})
 		require.NoError(t, err)

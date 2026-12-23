@@ -208,9 +208,10 @@ type UsageTokens struct {
 
 // CostBreakdown 费用明细
 type CostBreakdown struct {
-	SearchCost                float64 // Search surcharge before the user rate multiplier.
-	InputCost                 float64 // 文本输入费用（不含图片输入，图片输入单独记入 ImageInputCost）
-	ImageInputCost            float64 // 图片输入 token 费用（如 gpt-image-2 图片编辑）
+	BilledVideoSeconds        *float64 // 按秒结算的所有视频总时长，按次或按 token 计费时为空
+	SearchCost                float64  // Search surcharge before the user rate multiplier.
+	InputCost                 float64  // 文本输入费用（不含图片输入，图片输入单独记入 ImageInputCost）
+	ImageInputCost            float64  // 图片输入 token 费用（如 gpt-image-2 图片编辑）
 	OutputCost                float64
 	ImageOutputCost           float64
 	CacheCreationCost         float64
@@ -2075,6 +2076,9 @@ func (s *BillingService) CalculateCostUnified(input CostInput) (*CostBreakdown, 
 	}
 	if err == nil && breakdown != nil {
 		breakdown.BillingMode = string(resolved.Mode)
+		if resolved.Mode == BillingModeVideo && input.UsageUnits > 0 {
+			breakdown.BilledVideoSeconds = new(input.UsageUnits)
+		}
 		if breakdown.BillingMode == "" {
 			breakdown.BillingMode = string(BillingModeToken)
 		}
@@ -2875,9 +2879,10 @@ func (s *BillingService) calculateVideoCostSeconds(model, resolution string, vid
 	actualCost := totalCost * rateMultiplier
 
 	return &CostBreakdown{
-		TotalCost:   totalCost,
-		ActualCost:  actualCost,
-		BillingMode: string(BillingModeVideo),
+		TotalCost:          totalCost,
+		ActualCost:         actualCost,
+		BillingMode:        string(BillingModeVideo),
+		BilledVideoSeconds: new(seconds * float64(videoCount)),
 	}
 }
 

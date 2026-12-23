@@ -35,15 +35,23 @@ import { nextTick } from 'vue'
 
 import en from '@/i18n/locales/en/admin/resources'
 import zh from '@/i18n/locales/zh/admin/resources'
+import enDashboard from '@/i18n/locales/en/dashboard'
+import zhDashboard from '@/i18n/locales/zh/dashboard'
 import UsageTable from '../UsageTable.vue'
 
 let locale: 'en' | 'zh' = 'en'
 const localizedMessages: Record<'en' | 'zh', Record<string, string>> = {
   en: {
+    'usage.billedVideoDuration': enDashboard.usage.billedVideoDuration,
+    'usage.billedVideoDurationUnknown': enDashboard.usage.billedVideoDurationUnknown,
+    'usage.billedVideoDurationHint': enDashboard.usage.billedVideoDurationHint,
     'admin.usage.longContext': en.usage.longContext,
     'admin.usage.longContextPricingTooltip': en.usage.longContextPricingTooltip,
   },
   zh: {
+    'usage.billedVideoDuration': zhDashboard.usage.billedVideoDuration,
+    'usage.billedVideoDurationUnknown': zhDashboard.usage.billedVideoDurationUnknown,
+    'usage.billedVideoDurationHint': zhDashboard.usage.billedVideoDurationHint,
     'admin.usage.longContext': zh.usage.longContext,
     'admin.usage.longContextPricingTooltip': zh.usage.longContextPricingTooltip,
   },
@@ -171,6 +179,36 @@ const baseImageRow = {
 }
 
 describe('admin UsageTable tooltip', () => {
+  it.each([
+    ['zh', '计费时长 9.319002 秒', '可能包含参考视频时长', '计费时长未记录'],
+    ['en', 'Billed duration 9.319002 s', 'May include reference video duration', 'Billed duration unavailable'],
+  ] as const)('shows video billing seconds and the reference video note in %s', async (language, duration, hint, missing) => {
+    locale = language
+    const video = { ...baseImageRow, model: 'happywan-480p', billing_mode: 'video', requested_image_count: 1 }
+    const wrapper = mount(UsageTable, {
+      props: {
+        data: [
+          { ...video, billed_video_seconds: 9.319002 },
+          { ...video, request_id: 'legacy' },
+          { ...video, request_id: 'token', billing_mode: 'token', image_count: 0, requested_image_count: 0, input_tokens: 123 },
+        ], loading: false, columns: [],
+      },
+      global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } },
+    })
+    const [billed, legacy, token] = wrapper.findAll('[data-request-id]')
+    expect(billed.text()).toContain(duration)
+    expect(billed.text()).toContain(hint)
+    expect(billed.text()).not.toContain('Requested 1')
+    expect(legacy.text()).toContain(missing)
+    expect(legacy.text()).not.toContain(hint)
+    expect(token.text()).toContain('123')
+    expect(token.text()).not.toContain(missing)
+    await billed.get('.group.relative').trigger('mouseenter')
+    await nextTick()
+    expect(wrapper.text().split(duration)).toHaveLength(3)
+    wrapper.unmount()
+  })
+
   it('keeps output count above the requested count and leaves legacy counts unknown', () => {
     const wrapper = mount(UsageTable, {
       props: {

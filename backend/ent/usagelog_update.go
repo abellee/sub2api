@@ -1077,6 +1077,33 @@ func (_u *UsageLogUpdate) ClearVideoDurationSeconds() *UsageLogUpdate {
 	return _u
 }
 
+// SetBilledVideoSeconds sets the "billed_video_seconds" field.
+func (_u *UsageLogUpdate) SetBilledVideoSeconds(v float64) *UsageLogUpdate {
+	_u.mutation.ResetBilledVideoSeconds()
+	_u.mutation.SetBilledVideoSeconds(v)
+	return _u
+}
+
+// SetNillableBilledVideoSeconds sets the "billed_video_seconds" field if the given value is not nil.
+func (_u *UsageLogUpdate) SetNillableBilledVideoSeconds(v *float64) *UsageLogUpdate {
+	if v != nil {
+		_u.SetBilledVideoSeconds(*v)
+	}
+	return _u
+}
+
+// AddBilledVideoSeconds adds value to the "billed_video_seconds" field.
+func (_u *UsageLogUpdate) AddBilledVideoSeconds(v float64) *UsageLogUpdate {
+	_u.mutation.AddBilledVideoSeconds(v)
+	return _u
+}
+
+// ClearBilledVideoSeconds clears the value of the "billed_video_seconds" field.
+func (_u *UsageLogUpdate) ClearBilledVideoSeconds() *UsageLogUpdate {
+	_u.mutation.ClearBilledVideoSeconds()
+	return _u
+}
+
 // SetCacheTTLOverridden sets the "cache_ttl_overridden" field.
 func (_u *UsageLogUpdate) SetCacheTTLOverridden(v bool) *UsageLogUpdate {
 	_u.mutation.SetCacheTTLOverridden(v)
@@ -1566,6 +1593,15 @@ func (_u *UsageLogUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if _u.mutation.VideoDurationSecondsCleared() {
 		_spec.ClearField(usagelog.FieldVideoDurationSeconds, field.TypeInt)
+	}
+	if value, ok := _u.mutation.BilledVideoSeconds(); ok {
+		_spec.SetField(usagelog.FieldBilledVideoSeconds, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.AddedBilledVideoSeconds(); ok {
+		_spec.AddField(usagelog.FieldBilledVideoSeconds, field.TypeFloat64, value)
+	}
+	if _u.mutation.BilledVideoSecondsCleared() {
+		_spec.ClearField(usagelog.FieldBilledVideoSeconds, field.TypeFloat64)
 	}
 	if value, ok := _u.mutation.CacheTTLOverridden(); ok {
 		_spec.SetField(usagelog.FieldCacheTTLOverridden, field.TypeBool, value)
@@ -2780,6 +2816,33 @@ func (_u *UsageLogUpdateOne) ClearVideoDurationSeconds() *UsageLogUpdateOne {
 	return _u
 }
 
+// SetBilledVideoSeconds sets the "billed_video_seconds" field.
+func (_u *UsageLogUpdateOne) SetBilledVideoSeconds(v float64) *UsageLogUpdateOne {
+	_u.mutation.ResetBilledVideoSeconds()
+	_u.mutation.SetBilledVideoSeconds(v)
+	return _u
+}
+
+// SetNillableBilledVideoSeconds sets the "billed_video_seconds" field if the given value is not nil.
+func (_u *UsageLogUpdateOne) SetNillableBilledVideoSeconds(v *float64) *UsageLogUpdateOne {
+	if v != nil {
+		_u.SetBilledVideoSeconds(*v)
+	}
+	return _u
+}
+
+// AddBilledVideoSeconds adds value to the "billed_video_seconds" field.
+func (_u *UsageLogUpdateOne) AddBilledVideoSeconds(v float64) *UsageLogUpdateOne {
+	_u.mutation.AddBilledVideoSeconds(v)
+	return _u
+}
+
+// ClearBilledVideoSeconds clears the value of the "billed_video_seconds" field.
+func (_u *UsageLogUpdateOne) ClearBilledVideoSeconds() *UsageLogUpdateOne {
+	_u.mutation.ClearBilledVideoSeconds()
+	return _u
+}
+
 // SetCacheTTLOverridden sets the "cache_ttl_overridden" field.
 func (_u *UsageLogUpdateOne) SetCacheTTLOverridden(v bool) *UsageLogUpdateOne {
 	_u.mutation.SetCacheTTLOverridden(v)
@@ -3299,6 +3362,15 @@ func (_u *UsageLogUpdateOne) sqlSave(ctx context.Context) (_node *UsageLog, err 
 	}
 	if _u.mutation.VideoDurationSecondsCleared() {
 		_spec.ClearField(usagelog.FieldVideoDurationSeconds, field.TypeInt)
+	}
+	if value, ok := _u.mutation.BilledVideoSeconds(); ok {
+		_spec.SetField(usagelog.FieldBilledVideoSeconds, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.AddedBilledVideoSeconds(); ok {
+		_spec.AddField(usagelog.FieldBilledVideoSeconds, field.TypeFloat64, value)
+	}
+	if _u.mutation.BilledVideoSecondsCleared() {
+		_spec.ClearField(usagelog.FieldBilledVideoSeconds, field.TypeFloat64)
 	}
 	if value, ok := _u.mutation.CacheTTLOverridden(); ok {
 		_spec.SetField(usagelog.FieldCacheTTLOverridden, field.TypeBool, value)

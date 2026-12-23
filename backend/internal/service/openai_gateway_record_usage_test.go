@@ -2439,6 +2439,7 @@ func TestOpenAIGatewayServiceRecordUsage_GrokVideoUsesDefaultRateCard(t *testing
 	require.Equal(t, 1, usageRepo.lastLog.VideoCount)
 	require.NotNil(t, usageRepo.lastLog.VideoDurationSeconds)
 	require.Equal(t, VideoBillingDefaultDurationSeconds, *usageRepo.lastLog.VideoDurationSeconds)
+	require.Equal(t, new(float64(VideoBillingDefaultDurationSeconds)), usageRepo.lastLog.BilledVideoSeconds)
 }
 
 func TestOpenAIGatewayServiceRecordUsage_GroupImagePriceOverridesChannelImagePrice(t *testing.T) {
@@ -2718,6 +2719,7 @@ func TestOpenAIGatewayServiceRecordUsage_GrokVideoWithTokenChannelPricingKeepsVi
 	require.Equal(t, VideoBillingResolution720P, *usageRepo.lastLog.VideoResolution)
 	require.NotNil(t, usageRepo.lastLog.VideoDurationSeconds)
 	require.Equal(t, 5, *usageRepo.lastLog.VideoDurationSeconds)
+	require.Nil(t, usageRepo.lastLog.BilledVideoSeconds)
 }
 
 func TestOpenAIGatewayServiceRecordUsage_ChannelImageBillingUsesImageCountAndSharedMultiplier(t *testing.T) {
@@ -2814,6 +2816,22 @@ func newOpenAIImageChannelPricingResolverForTest(t *testing.T, groupID int64, mo
 	return NewModelPricingResolver(cs, NewBillingService(&config.Config{}, nil))
 }
 
+func TestVideoBillingSecondsOnlyForDurationPricing(t *testing.T) {
+	groupID := int64(180)
+	key := &APIKey{GroupID: &groupID, Group: &Group{ID: groupID, Platform: PlatformOpenAI}}
+	result := &OpenAIForwardResult{VideoCount: 2, VideoDurationSeconds: 4, VideoBillingSeconds: 8.01}
+	svc := &OpenAIGatewayService{billingService: NewBillingService(&config.Config{}, nil)}
+	svc.resolver = newOpenAIImageChannelPricingResolverForTest(t, groupID, "grok-imagine-video", 0.25)
+	cost := svc.calculateOpenAIVideoCost(context.Background(), "grok-imagine-video", key, result, 1)
+	require.Equal(t, 0.5, cost.TotalCost)
+	require.Nil(t, cost.BilledVideoSeconds)
+	key.Group.VideoPrice720P = new(0.13)
+	result.VideoResolution = VideoBillingResolution720P
+	cost = svc.calculateOpenAIVideoCost(context.Background(), "grok-imagine-video", key, result, 1)
+	require.Equal(t, new(16.02), cost.BilledVideoSeconds)
+	require.InDelta(t, 16.02*0.13, cost.TotalCost, 1e-10)
+}
+
 func TestHappyWanVideoBillingDeductsExactSeconds(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
@@ -2843,6 +2861,8 @@ func TestHappyWanVideoBillingDeductsExactSeconds(t *testing.T) {
 			require.InDelta(t, tc.want, users.lastAmount, 1e-10)
 			require.InDelta(t, tc.want, logs.lastLog.ActualCost, 1e-10)
 			require.Equal(t, 4, *logs.lastLog.VideoDurationSeconds)
+			require.NotNil(t, logs.lastLog.BilledVideoSeconds)
+			require.InDelta(t, tc.want, *logs.lastLog.BilledVideoSeconds*price, 1e-10)
 		})
 	}
 }
@@ -2895,6 +2915,7 @@ func TestOpenAIGatewayServiceRecordUsage_VideoKeepsActualLongDuration(t *testing
 			if seconds == 0 {
 				seconds = float64(tc.seconds)
 			}
+			require.Equal(t, &seconds, logs.lastLog.BilledVideoSeconds)
 			require.InDelta(t, tc.price*seconds, logs.lastLog.TotalCost, 1e-10)
 			require.InDelta(t, tc.price*seconds, logs.lastLog.ActualCost, 1e-10)
 		})

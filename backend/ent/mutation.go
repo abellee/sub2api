@@ -46016,6 +46016,8 @@ type UsageLogMutation struct {
 	video_resolution             *string
 	video_duration_seconds       *int
 	addvideo_duration_seconds    *int
+	billed_video_seconds         *float64
+	addbilled_video_seconds      *float64
 	cache_ttl_overridden         *bool
 	created_at                   *time.Time
 	clearedFields                map[string]struct{}
@@ -48862,6 +48864,76 @@ func (m *UsageLogMutation) ResetVideoDurationSeconds() {
 	delete(m.clearedFields, usagelog.FieldVideoDurationSeconds)
 }
 
+// SetBilledVideoSeconds sets the "billed_video_seconds" field.
+func (m *UsageLogMutation) SetBilledVideoSeconds(f float64) {
+	m.billed_video_seconds = &f
+	m.addbilled_video_seconds = nil
+}
+
+// BilledVideoSeconds returns the value of the "billed_video_seconds" field in the mutation.
+func (m *UsageLogMutation) BilledVideoSeconds() (r float64, exists bool) {
+	v := m.billed_video_seconds
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldBilledVideoSeconds returns the old "billed_video_seconds" field's value of the UsageLog entity.
+// If the UsageLog object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *UsageLogMutation) OldBilledVideoSeconds(ctx context.Context) (v *float64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldBilledVideoSeconds is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldBilledVideoSeconds requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldBilledVideoSeconds: %w", err)
+	}
+	return oldValue.BilledVideoSeconds, nil
+}
+
+// AddBilledVideoSeconds adds f to the "billed_video_seconds" field.
+func (m *UsageLogMutation) AddBilledVideoSeconds(f float64) {
+	if m.addbilled_video_seconds != nil {
+		*m.addbilled_video_seconds += f
+	} else {
+		m.addbilled_video_seconds = &f
+	}
+}
+
+// AddedBilledVideoSeconds returns the value that was added to the "billed_video_seconds" field in this mutation.
+func (m *UsageLogMutation) AddedBilledVideoSeconds() (r float64, exists bool) {
+	v := m.addbilled_video_seconds
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearBilledVideoSeconds clears the value of the "billed_video_seconds" field.
+func (m *UsageLogMutation) ClearBilledVideoSeconds() {
+	m.billed_video_seconds = nil
+	m.addbilled_video_seconds = nil
+	m.clearedFields[usagelog.FieldBilledVideoSeconds] = struct{}{}
+}
+
+// BilledVideoSecondsCleared returns if the "billed_video_seconds" field was cleared in this mutation.
+func (m *UsageLogMutation) BilledVideoSecondsCleared() bool {
+	_, ok := m.clearedFields[usagelog.FieldBilledVideoSeconds]
+	return ok
+}
+
+// ResetBilledVideoSeconds resets all changes to the "billed_video_seconds" field.
+func (m *UsageLogMutation) ResetBilledVideoSeconds() {
+	m.billed_video_seconds = nil
+	m.addbilled_video_seconds = nil
+	delete(m.clearedFields, usagelog.FieldBilledVideoSeconds)
+}
+
 // SetCacheTTLOverridden sets the "cache_ttl_overridden" field.
 func (m *UsageLogMutation) SetCacheTTLOverridden(b bool) {
 	m.cache_ttl_overridden = &b
@@ -49103,7 +49175,7 @@ func (m *UsageLogMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *UsageLogMutation) Fields() []string {
-	fields := make([]string, 0, 54)
+	fields := make([]string, 0, 55)
 	if m.user != nil {
 		fields = append(fields, usagelog.FieldUserID)
 	}
@@ -49260,6 +49332,9 @@ func (m *UsageLogMutation) Fields() []string {
 	if m.video_duration_seconds != nil {
 		fields = append(fields, usagelog.FieldVideoDurationSeconds)
 	}
+	if m.billed_video_seconds != nil {
+		fields = append(fields, usagelog.FieldBilledVideoSeconds)
+	}
 	if m.cache_ttl_overridden != nil {
 		fields = append(fields, usagelog.FieldCacheTTLOverridden)
 	}
@@ -49378,6 +49453,8 @@ func (m *UsageLogMutation) Field(name string) (ent.Value, bool) {
 		return m.VideoResolution()
 	case usagelog.FieldVideoDurationSeconds:
 		return m.VideoDurationSeconds()
+	case usagelog.FieldBilledVideoSeconds:
+		return m.BilledVideoSeconds()
 	case usagelog.FieldCacheTTLOverridden:
 		return m.CacheTTLOverridden()
 	case usagelog.FieldCreatedAt:
@@ -49495,6 +49572,8 @@ func (m *UsageLogMutation) OldField(ctx context.Context, name string) (ent.Value
 		return m.OldVideoResolution(ctx)
 	case usagelog.FieldVideoDurationSeconds:
 		return m.OldVideoDurationSeconds(ctx)
+	case usagelog.FieldBilledVideoSeconds:
+		return m.OldBilledVideoSeconds(ctx)
 	case usagelog.FieldCacheTTLOverridden:
 		return m.OldCacheTTLOverridden(ctx)
 	case usagelog.FieldCreatedAt:
@@ -49872,6 +49951,13 @@ func (m *UsageLogMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetVideoDurationSeconds(v)
 		return nil
+	case usagelog.FieldBilledVideoSeconds:
+		v, ok := value.(float64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetBilledVideoSeconds(v)
+		return nil
 	case usagelog.FieldCacheTTLOverridden:
 		v, ok := value.(bool)
 		if !ok {
@@ -49975,6 +50061,9 @@ func (m *UsageLogMutation) AddedFields() []string {
 	if m.addvideo_duration_seconds != nil {
 		fields = append(fields, usagelog.FieldVideoDurationSeconds)
 	}
+	if m.addbilled_video_seconds != nil {
+		fields = append(fields, usagelog.FieldBilledVideoSeconds)
+	}
 	return fields
 }
 
@@ -50037,6 +50126,8 @@ func (m *UsageLogMutation) AddedField(name string) (ent.Value, bool) {
 		return m.AddedVideoCount()
 	case usagelog.FieldVideoDurationSeconds:
 		return m.AddedVideoDurationSeconds()
+	case usagelog.FieldBilledVideoSeconds:
+		return m.AddedBilledVideoSeconds()
 	}
 	return nil, false
 }
@@ -50235,6 +50326,13 @@ func (m *UsageLogMutation) AddField(name string, value ent.Value) error {
 		}
 		m.AddVideoDurationSeconds(v)
 		return nil
+	case usagelog.FieldBilledVideoSeconds:
+		v, ok := value.(float64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddBilledVideoSeconds(v)
+		return nil
 	}
 	return fmt.Errorf("unknown UsageLog numeric field %s", name)
 }
@@ -50314,6 +50412,9 @@ func (m *UsageLogMutation) ClearedFields() []string {
 	}
 	if m.FieldCleared(usagelog.FieldVideoDurationSeconds) {
 		fields = append(fields, usagelog.FieldVideoDurationSeconds)
+	}
+	if m.FieldCleared(usagelog.FieldBilledVideoSeconds) {
+		fields = append(fields, usagelog.FieldBilledVideoSeconds)
 	}
 	return fields
 }
@@ -50400,6 +50501,9 @@ func (m *UsageLogMutation) ClearField(name string) error {
 		return nil
 	case usagelog.FieldVideoDurationSeconds:
 		m.ClearVideoDurationSeconds()
+		return nil
+	case usagelog.FieldBilledVideoSeconds:
+		m.ClearBilledVideoSeconds()
 		return nil
 	}
 	return fmt.Errorf("unknown UsageLog nullable field %s", name)
@@ -50564,6 +50668,9 @@ func (m *UsageLogMutation) ResetField(name string) error {
 		return nil
 	case usagelog.FieldVideoDurationSeconds:
 		m.ResetVideoDurationSeconds()
+		return nil
+	case usagelog.FieldBilledVideoSeconds:
+		m.ResetBilledVideoSeconds()
 		return nil
 	case usagelog.FieldCacheTTLOverridden:
 		m.ResetCacheTTLOverridden()

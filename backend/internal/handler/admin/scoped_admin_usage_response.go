@@ -53,6 +53,7 @@ func scopedAdminUsageLogResponse(record *service.UsageLog) gin.H {
 		"duration_ms":                  usage.DurationMs,
 		"first_token_ms":               usage.FirstTokenMs,
 		"billed_image_count":           usage.BilledImageCount,
+		"billed_video_seconds":         usage.BilledVideoSeconds,
 		"requested_image_count":        usage.RequestedImageCount,
 		"image_count":                  usage.ImageCount,
 		"image_size":                   usage.ImageSize,

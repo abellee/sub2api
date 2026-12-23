@@ -182,7 +182,20 @@
         </template>
 
         <template #cell-tokens="{ row }">
-          <div v-if="isImageUsageRow(row)" class="flex items-start gap-1.5 whitespace-nowrap">
+          <div v-if="row.billing_mode === BILLING_MODE_VIDEO" class="flex items-start gap-1.5 whitespace-nowrap">
+            <svg class="mt-0.5 h-4 w-4 text-amber-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l6-4v12l-6-4M5 5h8a2 2 0 012 2v10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2z" />
+            </svg>
+            <div>
+              <div class="font-medium tabular-nums text-gray-900 dark:text-white">
+                {{ formatBilledVideoDuration(row.billed_video_seconds) }}
+              </div>
+              <div v-if="row.billed_video_seconds != null" class="text-xs text-gray-500 dark:text-gray-400">
+                {{ t('usage.billedVideoDurationHint') }}
+              </div>
+            </div>
+          </div>
+          <div v-else-if="isImageUsageRow(row)" class="flex items-start gap-1.5 whitespace-nowrap">
             <svg class="mt-0.5 h-4 w-4 text-indigo-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
             </svg>
@@ -197,7 +210,7 @@
             </div>
           </div>
           <!-- Token 请求 -->
-          <div v-if="!isImageUsageRow(row)" class="flex items-center gap-1.5">
+          <div v-else class="flex items-center gap-1.5">
             <div class="space-y-1 text-sm">
               <div class="flex items-center gap-2">
                 <div class="inline-flex items-center gap-1">
@@ -501,6 +514,9 @@
                 <span class="font-medium text-pink-300">{{ formatTokenPricePerMillion(tooltipData.image_output_cost ?? 0, tooltipData.image_output_tokens) }} {{ t('usage.perMillionTokens') }}</span>
               </div>
             </template>
+            <div v-else-if="tooltipData?.billing_mode === BILLING_MODE_VIDEO" class="font-medium text-white">
+              {{ formatBilledVideoDuration(tooltipData.billed_video_seconds) }}
+            </div>
             <template v-else-if="tooltipData && isImageUsageRow(tooltipData)">
               <div class="flex items-center justify-between gap-4">
                 <span class="text-gray-400">{{ t('usage.imageCount') }}</span>
@@ -674,6 +690,7 @@ import {
 } from '@/utils/latencyHealth'
 import {
   BILLING_MODE_TOKEN,
+  BILLING_MODE_VIDEO,
   getBillingModeLabel,
   getBillingModeBadgeClass,
   isContentSafetyUsage,
@@ -984,7 +1001,8 @@ const getRequestTypeBadgeClass = (row: AdminUsageLog): string => {
 const isImageUsageRow = (row: Pick<AdminUsageLog, 'image_count' | 'billing_mode' | 'requested_image_count'>): boolean =>
   isImageUsage(row) || (row.requested_image_count ?? 0) > 0
 
-
+const formatBilledVideoDuration = (seconds?: number | null): string =>
+  seconds == null ? t('usage.billedVideoDurationUnknown') : t('usage.billedVideoDuration', { seconds })
 
 const formatUserAgent = (ua: string): string => {
   return ua

@@ -118,6 +118,8 @@ const (
 	FieldVideoResolution = "video_resolution"
 	// FieldVideoDurationSeconds holds the string denoting the video_duration_seconds field in the database.
 	FieldVideoDurationSeconds = "video_duration_seconds"
+	// FieldBilledVideoSeconds holds the string denoting the billed_video_seconds field in the database.
+	FieldBilledVideoSeconds = "billed_video_seconds"
 	// FieldCacheTTLOverridden holds the string denoting the cache_ttl_overridden field in the database.
 	FieldCacheTTLOverridden = "cache_ttl_overridden"
 	// FieldCreatedAt holds the string denoting the created_at field in the database.
@@ -226,6 +228,7 @@ var Columns = []string{
 	FieldVideoCount,
 	FieldVideoResolution,
 	FieldVideoDurationSeconds,
+	FieldBilledVideoSeconds,
 	FieldCacheTTLOverridden,
 	FieldCreatedAt,
 }
@@ -579,6 +582,11 @@ func ByVideoResolution(opts ...sql.OrderTermOption) OrderOption {
 // ByVideoDurationSeconds orders the results by the video_duration_seconds field.
 func ByVideoDurationSeconds(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldVideoDurationSeconds, opts...).ToFunc()
+}
+
+// ByBilledVideoSeconds orders the results by the billed_video_seconds field.
+func ByBilledVideoSeconds(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldBilledVideoSeconds, opts...).ToFunc()
 }
 
 // ByCacheTTLOverridden orders the results by the cache_ttl_overridden field.

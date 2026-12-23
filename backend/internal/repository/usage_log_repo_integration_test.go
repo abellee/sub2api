@@ -87,6 +87,24 @@ func (s *UsageLogRepoSuite) TestCreate() {
 	s.Require().NotZero(log.ID)
 }
 
+func (s *UsageLogRepoSuite) TestBilledVideoSeconds() {
+	user := mustCreateUser(s.T(), s.client, &service.User{Email: "video-billing@test.com"})
+	key := mustCreateApiKey(s.T(), s.client, &service.APIKey{UserID: user.ID, Key: "sk-video-billing", Name: "k"})
+	account := mustCreateAccount(s.T(), s.client, &service.Account{Name: "video-billing"})
+	for _, seconds := range []*float64{nil, new(4.0), new(9.319002)} {
+		log := &service.UsageLog{
+			UserID: user.ID, APIKeyID: key.ID, AccountID: account.ID, Model: "happywan-480p", RequestID: uuid.NewString(),
+			BillingMode: new("video"), VideoCount: 1, VideoDurationSeconds: new(4), BilledVideoSeconds: seconds,
+		}
+		_, err := s.repo.Create(s.ctx, log)
+		s.Require().NoError(err)
+		got, err := s.repo.GetByID(s.ctx, log.ID)
+		s.Require().NoError(err)
+		s.Require().Equal(new(4), got.VideoDurationSeconds)
+		s.Require().Equal(seconds, got.BilledVideoSeconds)
+	}
+}
+
 func TestUsageLogImageBillingHistory(t *testing.T) {
 	ctx := context.Background()
 	client := testEntClient(t)

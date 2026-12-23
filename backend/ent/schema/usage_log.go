@@ -191,7 +191,11 @@ func (UsageLog) Fields() []ent.Field {
 		field.Int("video_duration_seconds").
 			Optional().
 			Nillable().
-			Comment("提交时请求的视频时长（秒），按秒计费的乘数"),
+			Comment("视频生成时长（整秒）"),
+		field.Float("billed_video_seconds").
+			Optional().
+			Nillable().
+			Comment("实际计费总秒数，可能包含参考视频时长"),
 		// Cache TTL Override 标记（管理员强制替换了缓存 TTL 计费）
 		field.Bool("cache_ttl_overridden").
 			Default(false),

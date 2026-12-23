@@ -282,6 +282,14 @@ func TestUsageLogFromService_FallsBackToLegacyModelWhenRequestedModelMissing(t *
 	require.Equal(t, "claude-3", adminDTO.Model)
 }
 
+func TestUsageLogFromService_IncludesBilledVideoSecondsForUserAndAdmin(t *testing.T) {
+	log := &service.UsageLog{VideoDurationSeconds: new(4), BilledVideoSeconds: new(9.319002)}
+	require.Equal(t, new(9.319002), UsageLogFromService(log).BilledVideoSeconds)
+	require.Equal(t, new(9.319002), UsageLogFromServiceAdmin(log).BilledVideoSeconds)
+	log.BilledVideoSeconds = nil
+	require.Nil(t, UsageLogFromService(log).BilledVideoSeconds)
+}
+
 func TestUsageLogFromService_IncludesImageBillingMetadataForUserAndAdmin(t *testing.T) {
 	t.Parallel()
 
