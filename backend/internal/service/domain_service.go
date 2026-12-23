@@ -204,7 +204,7 @@ func (s *DomainService) Review(ctx context.Context, id, adminID int64, status, n
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	var userID int64
 	var name, amount string
 	err = tx.QueryRowContext(ctx, `UPDATE domain_applications SET status=$2,reviewed_by=$3,reviewed_at=now(),review_note=$4

@@ -102,7 +102,10 @@ func TestDomainApplicationsPostgres(t *testing.T) {
 	schema := fmt.Sprintf("domains_test_%d", time.Now().UnixNano())
 	_, err = base.Exec("CREATE SCHEMA " + schema)
 	require.NoError(t, err)
-	defer base.Exec("DROP SCHEMA " + schema + " CASCADE")
+	defer func() {
+		_, cleanupErr := base.Exec("DROP SCHEMA " + schema + " CASCADE")
+		require.NoError(t, cleanupErr)
+	}()
 	db, err := sql.Open("postgres", dsn+" search_path="+schema)
 	require.NoError(t, err)
 	defer db.Close()
