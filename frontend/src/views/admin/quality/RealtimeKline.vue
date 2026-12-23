@@ -51,7 +51,7 @@ const ticks = computed(() => {
 })
 </script>
 <template>
-  <div class="q-stack">
+  <div class="q-stack q-kline">
     <div class="q-between">
       <div class="q-line">
         <h3>实时检测 K 线</h3>
@@ -66,8 +66,11 @@ const ticks = computed(() => {
         <strong :class="readout.color">{{ readout.close.toFixed(1) }} 分</strong>
       </div>
     </div>
-    <div v-if="candles.length" class="flex pt-2 text-xs text-gray-500 dark:text-gray-400">
-      <div class="relative h-48 w-7 shrink-0">
+    <div
+      v-if="candles.length"
+      class="grid grid-cols-[1.75rem_minmax(0,1fr)] pt-2 text-xs text-gray-500 dark:text-gray-400"
+    >
+      <div class="relative h-48">
         <span
           v-for="v in [0, 25, 50, 75, 100]"
           :key="v"
@@ -76,7 +79,14 @@ const ticks = computed(() => {
           >{{ v }}</span
         >
       </div>
-      <div class="min-w-0 flex-1 overflow-x-auto" dir="rtl" @pointerleave="selected = undefined">
+      <div
+        class="overflow-x-auto overscroll-x-contain"
+        dir="rtl"
+        tabindex="0"
+        role="region"
+        aria-label="实时检测 K 线，可左右滚动查看近 3 小时"
+        @pointerleave="selected = undefined"
+      >
         <div dir="ltr" class="px-8" :style="{ minWidth: chartWidth }">
           <div class="relative h-48" role="img" :aria-label="title + '实时检测 K 线 · ' + metrics[source]">
             <div
@@ -109,7 +119,7 @@ const ticks = computed(() => {
             <span
               v-for="at in ticks"
               :key="at"
-                class="absolute -translate-x-1/2 whitespace-nowrap"
+              class="absolute -translate-x-1/2 whitespace-nowrap"
               :style="{ left: x(at) + '%' }"
               >{{ timeOfDay(at) }}</span
             >

@@ -50,24 +50,6 @@ const last = computed(() => {
 </script>
 <template>
   <div class="q-stack">
-    <div class="q-line">
-      <b>{{ row.Routed ? '允许质量加权' : '未介入调度' }}</b>
-      <span v-if="row.Routed">上轮调度参考分 {{ score(row.Reference) }}</span>
-      <span v-if="row.RealKnown">真实样本 · {{ confidence(row) }}</span>
-      <span v-if="row.Known && row.Coverage != null">指标覆盖 {{ fmt(row.Coverage * 100, '%') }}</span>
-      <span v-if="row.Known && row.Reliability != null"
-        >综合可信度 {{ fmt(row.Reliability * 100, '%') }}</span
-      >
-      <span v-if="row.Shares && row.Known"
-        >真实 {{ row.Shares[0] }}% · 主动 {{ row.Shares[1] }}% · 负载 {{ row.Shares[2] }}%</span
-      >
-      <span v-if="row.Load"
-        >并发 {{ row.Load.Current }}/{{ row.Load.Capacity }} · 排队 {{ row.Load.Waiting }} · 负载分
-        {{ fmt(row.LoadScore) }}</span
-      >
-      <span v-if="!row.PassiveOnly && row.Next">下次检测 {{ date(row.Next) }}</span>
-    </div>
-    <p v-if="row.Trial">从 {{ date(row.Trial.Since) }} 开始重点监测。{{ row.Trial.Note }}</p>
     <div class="q-between">
       <h3>指标详情</h3>
       <div class="tabs flex-wrap" role="group" aria-label="统计范围">
@@ -90,8 +72,22 @@ const last = computed(() => {
     <template v-if="!minutes || report">
       <small v-if="report"
         >{{ date(report.From) }} 至 {{ date(report.Until) }} ·
-        历史统计只供查看，不改变评分和调度。上方进度和下方趋势仍按原时间范围显示。</small
+        历史统计只供查看，不改变评分和调度。下方进度和趋势仍按原时间范围显示。</small
       >
+      <section class="space-y-2" aria-label="指纹检测">
+        <div class="q-between">
+          <h3>指纹检测 · 多轮一致性</h3>
+          <small v-if="last">{{ report ? '范围内最近一次' : '最近一次' }}主动检测 · {{ date(last.At) }}</small>
+        </div>
+        <ConsistencyChecks :item="last" />
+        <small v-if="row.PassiveOnly">
+          当前仅统计真实请求。{{ last ? '以上为历史主动检测结果。' : '需主动检测至少两轮才能比较。' }}
+        </small>
+        <small v-if="!last && (report || !row.PassiveOnly)"
+          >{{ report ? '所选范围内' : '' }}暂无主动检测记录。</small
+        >
+        <HistoryItem v-if="last" :key="last.ID" :item="last" :group="group" checks-shown />
+      </section>
       <div class="q-between">
         <h3>
           真实请求 · {{ live.N + live.Failures }} 次<span v-if="!report && row.RealKnown">
@@ -145,21 +141,25 @@ const last = computed(() => {
         />
         <small v-else>评分窗口内暂无主动样本。</small>
       </template>
-      <div class="q-stack">
-        <h3>多轮一致性</h3>
-        <small v-if="row.PassiveOnly"
-          >当前仅统计真实请求。模型、响应特征和系统指纹需通过主动检测进行多轮比较。</small
-        >
-        <template v-if="last">
-          <small>{{ report ? '所选范围内最近一次' : '最近一次' }}主动检测 · {{ date(last.At) }}</small>
-          <ConsistencyChecks :item="last" />
-          <HistoryItem :key="last.ID" :item="last" :group="group" checks-shown />
-        </template>
-        <small v-else-if="report || !row.PassiveOnly"
-          >{{ report ? '所选范围内' : '' }}暂无主动检测记录。</small
-        >
-      </div>
     </template>
     <p v-else-if="!failed" role="status">正在读取历史统计…</p>
+    <div class="q-line">
+      <b>{{ row.Routed ? '允许质量加权' : '未介入调度' }}</b>
+      <span v-if="row.Routed">上轮调度参考分 {{ score(row.Reference) }}</span>
+      <span v-if="row.RealKnown">真实样本 · {{ confidence(row) }}</span>
+      <span v-if="row.Known && row.Coverage != null">指标覆盖 {{ fmt(row.Coverage * 100, '%') }}</span>
+      <span v-if="row.Known && row.Reliability != null"
+        >综合可信度 {{ fmt(row.Reliability * 100, '%') }}</span
+      >
+      <span v-if="row.Shares && row.Known"
+        >真实 {{ row.Shares[0] }}% · 主动 {{ row.Shares[1] }}% · 负载 {{ row.Shares[2] }}%</span
+      >
+      <span v-if="row.Load"
+        >并发 {{ row.Load.Current }}/{{ row.Load.Capacity }} · 排队 {{ row.Load.Waiting }} · 负载分
+        {{ fmt(row.LoadScore) }}</span
+      >
+      <span v-if="!row.PassiveOnly && row.Next">下次检测 {{ date(row.Next) }}</span>
+    </div>
+    <p v-if="row.Trial">从 {{ date(row.Trial.Since) }} 开始重点监测。{{ row.Trial.Note }}</p>
   </div>
 </template>

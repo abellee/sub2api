@@ -14,8 +14,11 @@ const owner: Record<string, string> = {
 <template>
   <details class="q-record">
     <summary>
-      {{ date(item.At) }} · {{ item.Name }} {{ item.Account ? '#' + item.Account : '· 新账号' }} ·
-      {{ group }} / {{ item.Model }} · {{ item.Protocol }} ·
+      <template v-if="checksShown">查看逐轮结果 · {{ item.Turns?.length || 0 }} 轮 · 检测得分</template>
+      <template v-else>
+        {{ date(item.At) }} · {{ item.Name }} {{ item.Account ? '#' + item.Account : '· 新账号' }} ·
+        {{ group }} / {{ item.Model }} · {{ item.Protocol }} ·
+      </template>
       <b
         >{{ score(item) }}
         {{ item.Admission ? admissionLabels[item.Admission] : item.Excluded ? '未达标' : '' }}</b
@@ -71,8 +74,9 @@ const owner: Record<string, string> = {
             <th>本轮缓存率</th>
             <th>历史复用率</th>
             <th>输出速度 · t/s</th>
-            <th>模型</th>
-            <th>指纹摘要 / 响应特征</th>
+            <th>返回模型</th>
+            <th>系统指纹摘要</th>
+            <th>响应特征</th>
             <th>结果</th>
           </tr>
         </thead>
@@ -105,12 +109,9 @@ const owner: Record<string, string> = {
               <template v-else>—</template>
             </td>
             <td><small>输出速度 · t/s</small>{{ fmt(t.Rate > 0 && !t.Error ? t.Rate : undefined) }}</td>
-            <td><small>模型</small>{{ t.Actual || '—' }}</td>
-            <td class="col-span-full">
-              <small>指纹摘要 / 响应特征</small>
-              {{ t.Fingerprint || '未提供' }}
-              <small>{{ t.Pattern }}</small>
-            </td>
+            <td><small>返回模型</small>{{ t.Actual || '—' }}</td>
+            <td><small>系统指纹摘要</small>{{ t.Fingerprint || '未提供' }}</td>
+            <td class="col-span-full"><small>响应特征</small>{{ t.Pattern || '未记录' }}</td>
             <td class="col-span-full" :class="{ bad: t.Error }">
               {{ t.Error ? (owner[t.Owner] || '未知') + ' · ' + t.Error : '成功' }}
             </td>

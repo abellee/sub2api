@@ -95,23 +95,31 @@
   @apply border-l border-dashed border-gray-200 bg-transparent dark:border-dark-700 dark:bg-transparent;
 }
 
-/* The chart scrolls inside its own viewport. Details never size the account columns. */
-.quality-page .q-accounts {
+.quality-page .q-accounts,
+.quality-page.q-details {
   container-type: inline-size;
   overflow-wrap: anywhere;
 }
-.quality-page .q-expanded > td > div {
+.quality-page .q-kline {
   contain: inline-size;
+  width: 100%;
+  max-width: 100%;
 }
-.quality-page .q-expanded :is(.q-line, .tabs, .tab, .q-between, .q-stack) {
+.quality-page.q-details :is(.q-line, .tabs, .tab, .q-between, .q-stack) {
   min-width: 0;
   max-width: 100%;
 }
-.quality-page .q-expanded .tabs {
+.quality-page.q-details .tabs {
   @apply flex flex-wrap;
 }
-.quality-page .q-expanded .tab {
+.quality-page.q-details .tab {
   @apply px-3 py-2 text-xs;
+}
+.quality-page .q-checks {
+  @apply gap-2;
+}
+.quality-page .q-checks .q-note {
+  @apply gap-1 px-3 py-2;
 }
 .quality-page .q-readings {
   @apply grid gap-x-6 gap-y-1;
@@ -145,18 +153,17 @@
   @apply min-w-0 border-0 p-0;
 }
 @container (max-width: 42rem) {
-  .quality-page .q-expanded .tabs {
+  .quality-page.q-details .tabs {
     @apply grid w-full grid-cols-2;
   }
   .q-accounts > table,
-  .q-accounts > table > tbody,
-  .q-accounts > table > tbody > .q-expanded {
+  .q-accounts > table > tbody {
     display: block;
   }
   .q-accounts > table > thead {
     @apply sr-only;
   }
-  .q-accounts > table > tbody > tr:not(.q-expanded) {
+  .q-accounts > table > tbody > tr {
     @apply grid items-center gap-2 border-b border-gray-200 p-3 dark:border-dark-700;
     grid-template-columns: minmax(0, 1fr) auto;
   }
@@ -168,8 +175,5 @@
   }
   .q-accounts > table > tbody > tr > td:nth-child(4) {
     grid-column: 1 / -1;
-  }
-  .q-accounts > table > tbody > .q-expanded > td {
-    @apply px-3;
   }
 }

@@ -91,7 +91,7 @@ describe('账号检测进度', () => {
     } as State
     vi.spyOn(quality, 'read').mockResolvedValue(state)
     vi.spyOn(quality, 'series').mockResolvedValue([])
-    const view = mount(QualityView, { global: { stubs: { Icon: true } } })
+    const view = mount(QualityView, { global: { stubs: { Icon: true, teleport: true } } })
     try {
       await flushPromises()
       expect(view.get('tbody').text()).toContain('优先使用')
@@ -152,7 +152,7 @@ describe('账号检测进度', () => {
     } as State
     vi.spyOn(quality, 'read').mockResolvedValue(state)
     vi.spyOn(quality, 'series').mockResolvedValue([])
-    const view = mount(QualityView, { global: { stubs: { Icon: true } } })
+    const view = mount(QualityView, { global: { stubs: { Icon: true, teleport: true } } })
     try {
       await flushPromises()
       const count = () => view.get('.stat-value').text()
@@ -166,13 +166,15 @@ describe('账号检测进度', () => {
       await view.findAll('button').find((b) => b.text() === '账号排名')!.trigger('click')
       expect(view.text()).not.toContain('平均总耗时')
       await view.get('tbody button').trigger('click')
-      expect(view.text()).toContain('平均总耗时')
+      expect(view.get('[role="dialog"]').text()).toContain('平均总耗时')
+      expect(view.get('tbody').text()).not.toContain('平均总耗时')
       expect(view.text()).toContain('报错率')
       expect(count()).toBe('2')
       await view
-        .findAll('tbody button')
+        .findAll('[role="dialog"] button')
         .find((b) => b.text() === '检测记录')!
         .trigger('click')
+      expect(view.find('[role="dialog"]').exists()).toBe(false)
       expect(view.get<HTMLInputElement>('[aria-label="搜索账号"]').element.value).toBe('#101')
       await view.get('nav button').trigger('click')
       expect(count()).toBe('2')
@@ -184,6 +186,45 @@ describe('账号检测进度', () => {
         .find((b) => b.text() === '清空筛选')!
         .trigger('click')
       expect(count()).toBe('2')
+    } finally {
+      view.unmount()
+    }
+  })
+
+  it('详情弹窗可切换同一账号的计划，关闭后不保留上一计划或继续读取趋势', async () => {
+    const other = { ...row, Model: 'another', Score: 90 }
+    const state = {
+      Config: { Plans: [plan, { ...plan, Model: other.Model }], Schemes: [], Digest: { Days: 7 } },
+      Synced: start,
+      Reports: [],
+      Results: [],
+      Running: {},
+      Rows: [row, other],
+    } as State
+    const read = vi.spyOn(quality, 'read').mockResolvedValue(state)
+    const series = vi.spyOn(quality, 'series').mockResolvedValue([])
+    const view = mount(QualityView, { global: { stubs: { Icon: true, teleport: true } } })
+    try {
+      await flushPromises()
+      const button = view.get('.q-accounts [aria-haspopup="dialog"]')
+      await button.trigger('click')
+      const select = '[aria-label="切换检测计划"]'
+      const options = view.get(select).findAll('option')
+      expect(options).toHaveLength(2)
+      await view.get(select).setValue(options[0].element.value)
+      expect(series).toHaveBeenLastCalledWith(expect.objectContaining({ Model: 'another' }))
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+      await flushPromises()
+      expect(view.find('[role="dialog"]').exists()).toBe(false)
+      expect(document.body.classList.contains('modal-open')).toBe(false)
+      read.mockResolvedValue({ ...state, Synced: start + 30 })
+      await view.get('header button').trigger('click')
+      await flushPromises()
+      expect(series).toHaveBeenCalledTimes(2)
+      await button.trigger('click')
+      expect(series).toHaveBeenLastCalledWith(expect.objectContaining({ Model: 'test' }))
+      await view.get('.modal-header button').trigger('click')
+      expect(view.find('[role="dialog"]').exists()).toBe(false)
     } finally {
       view.unmount()
     }
@@ -204,7 +245,7 @@ describe('账号检测进度', () => {
     const series = vi
       .spyOn(quality, 'series')
       .mockResolvedValue([{ At: start + 60, Real: 80, RealKnown: true, Known: false } as Sample])
-    const view = mount(QualityView, { global: { stubs: { Icon: true } } })
+    const view = mount(QualityView, { global: { stubs: { Icon: true, teleport: true } } })
     try {
       await flushPromises()
       expect(view.findAll('.stat-value').at(-1)?.text()).toBe('1')
@@ -215,7 +256,9 @@ describe('账号检测进度', () => {
       await view.get('tbody button').trigger('click')
       await flushPromises()
       expect(series).toHaveBeenCalledWith(expect.objectContaining({ Group: 3 }))
-      expect(view.get('tbody').text()).toContain('真实流量采集中')
+      expect(view.get('[role="dialog"]').text()).toContain('真实流量采集中')
+      expect(view.findAll('.q-accounts tbody tr')).toHaveLength(1)
+      expect(view.find('.q-accounts [role="img"]').exists()).toBe(false)
       expect(view.text()).toContain('本轮剩余 04:00')
       expect(view.text()).toContain('本组有效请求 3 次')
       expect(view.text()).toContain('同模型折算 3.75 次')

@@ -42,7 +42,18 @@ describe('质量概览详情', () => {
     expect(metric('历史缓存沿用率')).toContain('缺少可比较的续轮')
     expect(w.get('dl').text()).not.toContain('糖果测试')
     expect(w.text()).toContain('当前仅统计真实请求')
-    expect(w.text()).toContain('系统指纹上游未提供')
+    const checks = w.get('[aria-label="指纹检测"]')
+    expect(checks.get('[aria-label="多轮一致性"]').text()).toContain('系统指纹上游未提供')
+    expect(checks.find('details [aria-label="多轮一致性"]').exists()).toBe(false)
+    expect(checks.get('summary').text()).toContain('查看逐轮结果')
+    expect(w.text().indexOf('指纹检测')).toBeLessThan(w.text().indexOf('真实请求 ·'))
+  })
+  it('没有主动记录时仍显示三项，不把未检测当作上游未提供', () => {
+    const w = mount(QualityDetails, { props })
+    const checks = w.get('[aria-label="指纹检测"]')
+    expect(checks.text()).toContain('返回模型暂无记录响应特征暂无记录系统指纹暂无记录')
+    expect(checks.text()).toContain('需主动检测至少两轮')
+    expect(checks.find('details').exists()).toBe(false)
   })
   it('单项未参与综合评分仍显示实测值', () => {
     const w = mount(QualityDetails, {
@@ -84,7 +95,7 @@ describe('质量概览详情', () => {
       .mockRejectedValueOnce(new Error())
       .mockResolvedValue(report)
     const w = mount(QualityDetails, {
-      props: { ...props, row: { ...row, Real: { ...row.Real, N: 0 }, RealKnown: false } },
+      props: { ...props, recent: latest, row: { ...row, Real: { ...row.Real, N: 0 }, RealKnown: false } },
     })
     expect(w.text()).toContain('没有有效请求')
     const buttons = w.findAll('[aria-label="统计范围"] button')
@@ -94,6 +105,8 @@ describe('质量概览详情', () => {
     expect(api.mock.calls[0][2].aborted).toBe(true)
     resolve({ ...report, Real: { ...report.Real, First: 820 } })
     await flushPromises()
+    expect(w.get('[aria-label="指纹检测"]').text()).toContain('所选范围内暂无主动检测记录')
+    expect(w.find('.q-record').exists()).toBe(false)
     expect(w.get('dl').text()).toContain('510.00 ms')
     expect(w.get('dl').text()).not.toContain('分')
     await buttons[3].trigger('click')

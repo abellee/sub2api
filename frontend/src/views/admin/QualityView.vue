@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useTimestamp } from '@vueuse/core'
+import BaseDialog from '@/components/common/BaseDialog.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import Icon from '@/components/icons/Icon.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
@@ -234,6 +235,10 @@ const choices = computed(() =>
   ),
 )
 const trendRow = computed(() => rows.value.find((r) => trendKey(r) === selectedTrendKey.value))
+const trendPlans = computed(() => {
+  const row = trendRow.value
+  return row ? rows.value.filter((r) => r.Group === row.Group && r.Account === row.Account) : []
+})
 const trendScheme = computed(() => {
   const name = trendRow.value && plans.value.get(planKey(trendRow.value))?.Scheme
   return state.value?.Config.Schemes.find((s) => s.Name === name)
@@ -250,21 +255,12 @@ watch(
     overviewFilters.value.search = ''
   },
 )
-function details(r: Point) {
-  selectedTrendKey.value = trendKey(r)
-  if (
-    (overview.value !== '重点监测' && overview.value !== '异常账号' && overview.value !== '降智账号') ||
-    tab.value !== 0
-  )
-    overview.value = '账号排名'
-  tab.value = 0
-}
-watch([selectedTrendKey, tab, () => state.value?.Synced], ([key, page], [previous]) => {
+watch([selectedTrendKey, () => state.value?.Synced], ([key], [previous]) => {
   if (key !== previous) {
     trendSeries.value = []
     trendError.value = false
   }
-  if (page === 0) void loadTrend()
+  void loadTrend()
 })
 const trendTitle = computed(() =>
   trendRow.value
@@ -420,6 +416,7 @@ async function retest(p: Point) {
   }
 }
 function openHistory(p: Point) {
+  selectedTrendKey.value = ''
   recordFilters.value = { gid: p.Group, model: p.Model, protocol: p.Protocol, search: '#' + p.Account }
   tab.value = 5
 }
@@ -557,7 +554,7 @@ function clearFilters() {
               </button>
             </div>
             <small v-if="!diagnosing && accounts.some((a) => a.items.length > 1)"
-              >同一账号有多个计划时，先显示异常，再显示最低的有效分。展开详情可切换计划。</small
+              >同一账号有多个计划时，先显示异常，再显示最低的有效分。打开详情可切换计划。</small
             >
             <GroupDiagnosis
               v-if="diagnosing"
@@ -580,112 +577,48 @@ function clearFilters() {
                   </tr>
                 </thead>
                 <tbody>
-                  <template v-for="{ r, items, trial } in accounts" :key="r.Group + '/' + r.Account">
-                    <tr>
-                      <td>
-                        <b>{{ r.Name }} #{{ r.Account }}</b>
-                        <small
-                          >{{ r.Model }} · {{ r.Protocol
-                          }}{{ items.length > 1 ? ' 等 ' + items.length + ' 项' : '' }}</small
-                        >
-                      </td>
-                      <td>
-                        <small v-if="!r.Known && r.Trial && r.Last?.Admission === 'joined'"
-                          >入组 {{ score(r.Last) }} 分</small
-                        >
-                        <ScoreLabel v-else :row="r" />
-                      </td>
-                      <td>
-                        <b :class="{ good: r.usage?.Action === 'use', bad: r.usage?.Action === 'pause' }">
-                          {{ r.status.phase === 'late' ? '同步延迟' : r.usage?.Label || '等待评估' }}
-                        </b>
-                        <small v-if="r.Notice || r.Last?.Error || r.usage?.Action === 'pause'">{{
-                          r.Notice || r.Last?.Error || r.usage?.Basis
-                        }}</small>
-                      </td>
-                      <td>
-                        <span v-if="trial" class="badge badge-primary"
-                          >重点监测 {{ trial.Trial?.Passes }}/{{
-                            plans.get(planKey(trial))?.TrialPasses
-                          }}</span
-                        >
-                        <span v-else>正式账号</span>
-                        <small v-if="trial?.Trial?.Note">{{ trial.Trial.Note }}</small>
-                        <small v-else-if="r.status.probing">正在检测</small>
-                      </td>
-                      <td>
-                        <button
-                          class="btn btn-secondary btn-sm whitespace-nowrap"
-                          :aria-expanded="items.some((v) => trendKey(v) === selectedTrendKey)"
-                          @click="
-                            items.some((v) => trendKey(v) === selectedTrendKey)
-                              ? (selectedTrendKey = '')
-                              : details(r)
-                          "
-                        >
-                          {{ items.some((v) => trendKey(v) === selectedTrendKey) ? '收起' : '详情' }}
-                        </button>
-                      </td>
-                    </tr>
-                    <tr v-if="trendRow && items.some((v) => trendKey(v) === selectedTrendKey)" class="q-expanded">
-                      <td colspan="5">
-                        <div class="q-stack whitespace-normal py-3">
-                          <div class="q-between">
-                            <strong>{{ trendTitle }}</strong>
-                            <div class="q-line">
-                              <select
-                                v-if="items.length > 1"
-                                v-model="selectedTrendKey"
-                                class="input pr-9"
-                                aria-label="切换检测计划"
-                              >
-                                <option v-for="item in items" :key="trendKey(item)" :value="trendKey(item)">
-                                  {{ item.Model }} / {{ item.Protocol }}
-                                </option>
-                              </select>
-                              <button class="btn btn-secondary btn-sm" @click="openHistory(trendRow)">
-                                检测记录
-                              </button>
-                              <button
-                                v-if="!trendRow.PassiveOnly"
-                                class="btn btn-secondary btn-sm"
-                                :disabled="trendRow.Running || state.Local"
-                                @click="retest(trendRow)"
-                              >
-                                复测
-                              </button>
-                            </div>
-                          </div>
-                          <DetectionProgress :row="trendRow" :status="trendRow.status" />
-                          <QualityDetails
-                            :key="selectedTrendKey"
-                            :row="trendRow"
-                            :group="name(trendRow.Group)"
-                            :scheme="trendScheme"
-                            :recent="recentProbe"
-                            :synced="state.Synced"
-                          />
-                          <div v-if="trendError" class="q-between q-note warn" role="alert">
-                            {{ trendSeries.length ? '趋势更新失败，保留上次结果。' : '趋势读取失败。' }}
-                            <button
-                              class="btn btn-secondary btn-sm"
-                              :disabled="trendLoading"
-                              @click="loadTrend"
-                            >
-                              重试
-                            </button>
-                          </div>
-                          <RealtimeKline
-                            v-if="trendSeries.length || (!trendLoading && !trendError)"
-                            :samples="trendSeries"
-                            :synced="state.Synced"
-                            :title="trendTitle"
-                            :passive-only="trendRow.PassiveOnly"
-                          />
-                        </div>
-                      </td>
-                    </tr>
-                  </template>
+                  <tr v-for="{ r, items, trial } in accounts" :key="r.Group + '/' + r.Account">
+                    <td>
+                      <b>{{ r.Name }} #{{ r.Account }}</b>
+                      <small
+                        >{{ r.Model }} · {{ r.Protocol
+                        }}{{ items.length > 1 ? ' 等 ' + items.length + ' 项' : '' }}</small
+                      >
+                    </td>
+                    <td>
+                      <small v-if="!r.Known && r.Trial && r.Last?.Admission === 'joined'"
+                        >入组 {{ score(r.Last) }} 分</small
+                      >
+                      <ScoreLabel v-else :row="r" />
+                    </td>
+                    <td>
+                      <b :class="{ good: r.usage?.Action === 'use', bad: r.usage?.Action === 'pause' }">
+                        {{ r.status.phase === 'late' ? '同步延迟' : r.usage?.Label || '等待评估' }}
+                      </b>
+                      <small v-if="r.Notice || r.Last?.Error || r.usage?.Action === 'pause'">{{
+                        r.Notice || r.Last?.Error || r.usage?.Basis
+                      }}</small>
+                    </td>
+                    <td>
+                      <span v-if="trial" class="badge badge-primary"
+                        >重点监测 {{ trial.Trial?.Passes }}/{{
+                          plans.get(planKey(trial))?.TrialPasses
+                        }}</span
+                      >
+                      <span v-else>正式账号</span>
+                      <small v-if="trial?.Trial?.Note">{{ trial.Trial.Note }}</small>
+                      <small v-else-if="r.status.probing">正在检测</small>
+                    </td>
+                    <td>
+                      <button
+                        class="btn btn-secondary btn-sm whitespace-nowrap"
+                        aria-haspopup="dialog"
+                        @click="selectedTrendKey = trendKey(r)"
+                      >
+                        详情
+                      </button>
+                    </td>
+                  </tr>
                 </tbody>
               </table>
             </div>
@@ -700,6 +633,68 @@ function clearFilters() {
             />
           </section>
         </template>
+        <BaseDialog
+          :show="!!trendRow"
+          title="账号质量详情"
+          width="wide"
+          close-on-click-outside
+          @close="selectedTrendKey = ''"
+        >
+          <div v-if="trendRow" class="quality-page q-details space-y-4 text-sm tabular-nums">
+            <div class="q-between">
+              <strong class="min-w-0 flex-auto">{{ trendTitle }}</strong>
+              <div class="q-line">
+                <select
+                  v-if="trendPlans.length > 1"
+                  v-model="selectedTrendKey"
+                  class="input pr-9"
+                  aria-label="切换检测计划"
+                >
+                  <option v-for="item in trendPlans" :key="trendKey(item)" :value="trendKey(item)">
+                    {{ item.Model }} / {{ item.Protocol }}
+                  </option>
+                </select>
+                <button class="btn btn-secondary btn-sm" @click="openHistory(trendRow)">
+                  检测记录
+                </button>
+                <button
+                  v-if="!trendRow.PassiveOnly"
+                  class="btn btn-secondary btn-sm"
+                  :disabled="trendRow.Running || state.Local"
+                  @click="retest(trendRow)"
+                >
+                  复测
+                </button>
+              </div>
+            </div>
+            <QualityDetails
+              :key="selectedTrendKey"
+              :row="trendRow"
+              :group="name(trendRow.Group)"
+              :scheme="trendScheme"
+              :recent="recentProbe"
+              :synced="state.Synced"
+            />
+            <DetectionProgress :row="trendRow" :status="trendRow.status" />
+            <div v-if="trendError" class="q-between q-note warn" role="alert">
+              {{ trendSeries.length ? '趋势更新失败，保留上次结果。' : '趋势读取失败。' }}
+              <button
+                class="btn btn-secondary btn-sm"
+                :disabled="trendLoading"
+                @click="loadTrend"
+              >
+                重试
+              </button>
+            </div>
+            <RealtimeKline
+              v-if="trendSeries.length || (!trendLoading && !trendError)"
+              :samples="trendSeries"
+              :synced="state.Synced"
+              :title="trendTitle"
+              :passive-only="trendRow.PassiveOnly"
+            />
+          </div>
+        </BaseDialog>
         <div v-show="tab === 1" class="q-stack">
           <div class="tabs w-fit">
             <button class="tab" :class="{ 'tab-active': !independent }" @click="independent = false">
@@ -775,7 +770,13 @@ function clearFilters() {
                     </td>
                     <td><Attribution :live="r.Real" /></td>
                     <td>
-                      <button class="btn btn-secondary btn-sm" @click="details(r)">查看趋势</button>
+                      <button
+                        class="btn btn-secondary btn-sm"
+                        aria-haspopup="dialog"
+                        @click="selectedTrendKey = trendKey(r)"
+                      >
+                        查看趋势
+                      </button>
                     </td>
                   </tr>
                 </tbody>
