@@ -42,8 +42,9 @@ func (s *GatewayService) replaceModelInBody(body []byte, newModel string) []byte
 }
 
 type claudeOAuthNormalizeOptions struct {
-	injectMetadata bool
-	metadataUserID string
+	omitTemperature bool
+	injectMetadata  bool
+	metadataUserID  string
 }
 
 // sanitizeSystemText rewrites only the fixed OpenCode identity sentence (if present).
@@ -267,7 +268,7 @@ func normalizeClaudeOAuthRequestBody(body []byte, modelID string, opts claudeOAu
 	// 例外：采样锁定的模型（sonnet-5-5/haiku-5-5）上 temperature+top_p 共存即 400，
 	// 客户端只传 top_p 时不得再补 temperature，否则网关自己制造 400（issue #7919）。
 	samplingLocked := claude.IsSonnet55(modelID) || claude.IsHaiku55(modelID)
-	if !gjson.GetBytes(out, "temperature").Exists() && claude.Claude56ModelID(modelID) == "" &&
+	if !opts.omitTemperature && !gjson.GetBytes(out, "temperature").Exists() && claude.Claude56ModelID(modelID) == "" &&
 		!claude.IsOpus55(modelID) && !claude.IsFable52(modelID) && !claude.IsMythos52(modelID) &&
 		(!samplingLocked || !gjson.GetBytes(out, "top_p").Exists()) {
 		if next, ok := setJSONValueBytes(out, "temperature", 1); ok {
@@ -389,6 +390,7 @@ func (s *GatewayService) applyClaudeCodeOAuthMimicryToBody(
 	body []byte,
 	systemRaw any,
 	model string,
+	omitTemperature bool,
 ) []byte {
 	if account == nil || !account.IsOAuth() || len(body) == 0 {
 		return body
@@ -400,7 +402,7 @@ func (s *GatewayService) applyClaudeCodeOAuthMimicryToBody(
 		body = rewriteSystemForNonClaudeCodeWithPromptBlocks(body, normalizeSystemParam(systemRaw), systemPrompt, systemPromptBlocks)
 	}
 
-	normalizeOpts := claudeOAuthNormalizeOptions{}
+	normalizeOpts := claudeOAuthNormalizeOptions{omitTemperature: omitTemperature}
 
 	if s.identityService != nil && c != nil && c.Request != nil {
 		if fp, err := s.identityService.GetOrCreateFingerprint(ctx, account.ID, c.Request.Header); err == nil && fp != nil {

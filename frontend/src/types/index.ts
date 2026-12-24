@@ -728,6 +728,9 @@ export interface AdminGroup extends Group {
 export interface AnthropicTemperatureCompat {
   enabled: boolean
   temperature: number
+  remove?: boolean
+  all_models?: boolean
+  models?: string[]
 }
 
 export interface AnthropicThinkingCompat {

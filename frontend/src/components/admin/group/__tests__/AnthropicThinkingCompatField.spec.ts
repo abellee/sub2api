@@ -10,7 +10,7 @@ function mountField(initial: AnthropicThinkingCompat) {
   return mount(defineComponent({
     components: { AnthropicThinkingCompatField },
     setup: () => ({ config: ref(initial) }),
-    template: '<AnthropicThinkingCompatField v-model="config" id-prefix="test-thinking" />',
+    template: '<AnthropicThinkingCompatField ref="field" v-model="config" id-prefix="test-thinking" />',
   }))
 }
 

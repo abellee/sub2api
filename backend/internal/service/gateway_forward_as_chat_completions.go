@@ -39,7 +39,7 @@ func (s *GatewayService) forwardChatCompletionsWithGameplayObservation(
 		return nil, err
 	}
 
-	body = applyGroupAnthropicTemperatureCompat(c, body)
+	body, omitTemperature := applyGroupAnthropicTemperatureCompat(c, body)
 
 	// 1. Parse Chat Completions request
 	var ccReq apicompat.ChatCompletionsRequest
@@ -131,7 +131,7 @@ func (s *GatewayService) forwardChatCompletionsWithGameplayObservation(
 	shouldMimicClaudeCode := account.IsOAuth() && !isClaudeCode
 
 	if shouldMimicClaudeCode {
-		anthropicBody = s.applyClaudeCodeOAuthMimicryToBody(ctx, c, account, anthropicBody, anthropicReq.System, mappedModel)
+		anthropicBody = s.applyClaudeCodeOAuthMimicryToBody(ctx, c, account, anthropicBody, anthropicReq.System, mappedModel, omitTemperature)
 	}
 
 	// 7. Enforce cache_control block limit

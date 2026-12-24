@@ -94,6 +94,8 @@ func cloneGroupMessagesDispatchModelConfig(value OpenAIMessagesDispatchModelConf
 }
 
 func cloneGroupForDuplicate(source *Group, operationID string) *Group {
+	temperature := source.AnthropicTemperatureCompat
+	temperature.Models = append([]string(nil), temperature.Models...)
 	return &Group{
 		Name:                            duplicateGroupName(source.Name, 1),
 		Description:                     source.Description,
@@ -172,7 +174,7 @@ func cloneGroupForDuplicate(source *Group, operationID string) *Group {
 			Enabled: source.ModelAllowlist.Enabled,
 			Models:  append([]string(nil), source.ModelAllowlist.Models...),
 		},
-		AnthropicTemperatureCompat: source.AnthropicTemperatureCompat,
+		AnthropicTemperatureCompat: temperature,
 		AnthropicThinkingCompat: GroupAnthropicThinkingCompat{
 			Enabled:   source.AnthropicThinkingCompat.Enabled,
 			AllModels: source.AnthropicThinkingCompat.AllModels,

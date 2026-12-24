@@ -40,8 +40,11 @@ func (s *GatewayService) ForwardCountTokens(ctx context.Context, c *gin.Context,
 			validationModel = account.GetMappedModel(validationModel)
 		}
 	}
+	var omitTemperature bool
 	if account != nil && account.Platform == PlatformAnthropic {
-		if err := applyParsedGroupAnthropicTemperatureCompat(c, parsed); err != nil {
+		var err error
+		omitTemperature, err = applyParsedGroupAnthropicTemperatureCompat(c, parsed)
+		if err != nil {
 			return err
 		}
 		if err := applyParsedGroupAnthropicThinkingCompat(c, parsed, validationModel); err != nil {
@@ -103,7 +106,7 @@ func (s *GatewayService) ForwardCountTokens(ctx context.Context, c *gin.Context,
 
 	if shouldMimicClaudeCode {
 		var normalizedBody []byte
-		normalizedBody, reqModel = normalizeClaudeOAuthRequestBody(body, reqModel, claudeOAuthNormalizeOptions{})
+		normalizedBody, reqModel = normalizeClaudeOAuthRequestBody(body, reqModel, claudeOAuthNormalizeOptions{omitTemperature: omitTemperature})
 		if err := replaceBody(normalizedBody); err != nil {
 			return err
 		}
