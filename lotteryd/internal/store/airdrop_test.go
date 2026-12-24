@@ -12,6 +12,72 @@ import (
 	"time"
 )
 
+func TestAirdropPreviewKeepsRandomArrivalAndCancelsObsoleteNotifications(t *testing.T) {
+	s := storetest.Open(t)
+	ctx := context.Background()
+	item, err := s.UpsertItem("preview-drop", "Supply", "", "grant_points", `{"points":1}`)
+	require.NoError(t, err)
+	start := time.Now().In(lottery.Beijing()).Add(2 * time.Hour).Truncate(time.Minute)
+	c := lottery.AirdropConfig{Name: "Daily", Enabled: true, Mode: "daily", Timing: "random", StartTime: start.Format("15:04"), EndTime: start.Add(time.Hour).Format("15:04"), StaySeconds: 60, NotifyPreview: []string{"browser", "group"}, NotifyStart: []string{"browser"}, Prizes: []lottery.AirdropPrize{{ItemID: item, Quantity: 1}}}
+	save := func() { t.Helper(); c, err = s.SaveAirdrop(ctx, c); require.NoError(t, err) }
+	due := func(count int) []store.AirdropNotification {
+		t.Helper()
+		list, e := s.DueAirdropNotifications(ctx, time.Now())
+		require.NoError(t, e)
+		require.Len(t, list, count)
+		return list
+	}
+	save()
+	list := due(2)
+	run := list[0].Run
+	require.Equal(t, run.ID, list[1].Run.ID)
+	require.True(t, !run.StartsAt.Before(start) && run.StartsAt.Before(start.Add(time.Hour)))
+	require.ElementsMatch(t, []string{"browser", "group"}, []string{list[0].Channel, list[1].Channel})
+	for _, n := range list {
+		require.Equal(t, "preview", n.Stage)
+		ok, e := s.ClaimAirdropNotification(ctx, n)
+		require.NoError(t, e)
+		require.True(t, ok)
+		require.NoError(t, s.FinishAirdropNotification(ctx, n, n.Channel == "group"))
+	}
+	c.Name = "Renamed"
+	save()
+	require.NoError(t, s.SyncAirdrops(ctx, time.Now()))
+	due(0)
+	tx, err := s.Begin()
+	require.NoError(t, err)
+	_, err = tx.Exec(`UPDATE airdrop_push_log SET available_at=now()`)
+	require.NoError(t, err)
+	require.NoError(t, tx.Commit())
+	retry := due(1)[0]
+	require.Equal(t, "browser", retry.Channel)
+	require.Equal(t, "Renamed", retry.Run.Name)
+	require.Equal(t, run.ID, retry.Run.ID)
+	require.Equal(t, run.StartsAt, retry.Run.StartsAt)
+	c.StartTime = start.Add(10 * time.Minute).Format("15:04")
+	save()
+	ok, err := s.ClaimAirdropNotification(ctx, retry)
+	require.NoError(t, err)
+	require.False(t, ok)
+	require.NotEqual(t, run.ID, due(2)[0].Run.ID)
+	c.Enabled = false
+	save()
+	due(0)
+	c.Enabled = true
+	save()
+	pending := due(2)[0]
+	makeAirdropActive(t, s, pending.Run.ID)
+	ok, err = s.ClaimAirdropNotification(ctx, pending)
+	require.NoError(t, err)
+	require.False(t, ok)
+	require.Equal(t, "started", due(1)[0].Stage)
+	c.ID = 0
+	save()
+	due(3)
+	require.NoError(t, s.DeleteAirdrop(ctx, c.ID))
+	due(1)
+}
+
 func TestTargetedAirdropFiltersListsClaimsAndPreservesUploadedImage(t *testing.T) {
 	s := storetest.Open(t)
 	ctx := context.Background()

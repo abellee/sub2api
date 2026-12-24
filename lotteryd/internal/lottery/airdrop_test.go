@@ -60,6 +60,11 @@ func TestAirdropAudienceFailsClosedAndRejectsPublicNotifications(t *testing.T) {
 	c.NotifyStart = []string{"group"}
 	require.Error(t, c.Validate())
 	c.NotifyStart = []string{"browser"}
+	for _, channels := range [][]string{{"group"}, {"browser", "browser"}, {"email"}} {
+		c.NotifyPreview = channels
+		require.Error(t, c.Validate())
+	}
+	c.NotifyPreview = []string{"browser"}
 	require.NoError(t, c.Validate())
 	for _, ids := range [][]int64{{0}, {-1}, {2, 2}, {9007199254740992}, make([]int64, 501)} {
 		c.UserIDs = ids

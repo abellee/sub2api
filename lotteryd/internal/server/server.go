@@ -24,14 +24,16 @@ type Server struct {
 	Version   string
 	// AuthMode: "local"（默认，用共享 jwt.secret 本地校验）或
 	// "introspect"（每个请求调主服务 /auth/me 确认身份，无需共享 secret）。
-	AuthMode string
-	wsHub    *wsHub
+	AuthMode          string
+	wsHub             *wsHub
+	airdropNotifyWake chan struct{}
 }
 
 // New creates the HTTP server.
 func New(a *app.App, jwtSecret, version string) *Server {
 	sv := &Server{App: a, JWTSecret: jwtSecret, StartedAt: time.Now().UTC(), Version: version}
 	sv.wsHub = newWSHub(sv)
+	sv.airdropNotifyWake = make(chan struct{}, 1)
 	return sv
 }
 
@@ -57,9 +59,10 @@ func (s *Server) RunWSHub(ctx context.Context) {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				if err := s.App.NotifyDueAirdrops(ctx, time.Now()); err != nil {
-					slog.Warn("airdrop notification failed", "err", err)
-				}
+			case <-s.airdropNotifyWake:
+			}
+			if err := s.App.NotifyDueAirdrops(ctx, time.Now()); err != nil {
+				slog.Warn("airdrop notification failed", "err", err)
 			}
 		}
 	}()

@@ -72,6 +72,12 @@ func (s *Server) handleSaveAirdrop(w http.ResponseWriter, r *http.Request, _ *Cl
 		return
 	}
 	s.wsHub.Wake()
+	if saved.Enabled && len(saved.NotifyPreview) > 0 {
+		select {
+		case s.airdropNotifyWake <- struct{}{}:
+		default:
+		}
+	}
 	ok(w, saved)
 }
 func (s *Server) handleDeleteAirdrop(w http.ResponseWriter, r *http.Request, _ *Claims) {

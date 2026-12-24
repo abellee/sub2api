@@ -12,22 +12,25 @@ import AirdropEntryCostEditor from './airdrop/AirdropEntryCostEditor.vue'
 import LotteryConditionsEditor from './LotteryConditionsEditor.vue'
 
 const form = defineModel<Omit<AirdropConfig, 'prizes'>>({ required: true })
-withDefaults(defineProps<{ client: LotteryClient; items?: ManagedItem[]; searchable?: boolean; showLimits?: boolean; busy?: boolean; label?: string }>(), { label: '空投', searchable: true, showLimits: false, items: () => [] })
+const props = withDefaults(defineProps<{ client: LotteryClient; items?: ManagedItem[]; searchable?: boolean; showLimits?: boolean; busy?: boolean; label?: string }>(), { label: '空投', searchable: true, showLimits: false, items: () => [] })
 const { isDark } = useTheme()
 const antTheme = computed(() => ({ algorithm: isDark.value ? theme.darkAlgorithm : theme.defaultAlgorithm, token: { zIndexPopupBase: 2300 } }))
 const visibilityEmails = computed({ get: () => form.value.visibility?.allowed_emails?.join('\n') || '', set: (value: string) => { form.value.visibility = { mode: form.value.visibility?.mode || 'all', allowed_emails: value.split(/[\n,，]/).map(email => email.trim()).filter(Boolean) } } })
 const blacklist = computed({ get: () => form.value.blacklist?.join('\n') || '', set: (value: string) => { form.value.blacklist = value.split(/[\n,，]/).map(email => email.trim()).filter(Boolean) } })
+const notificationStages = computed(() => [
+  ...(form.value.effect === 'ember-echo' ? [] : [{ key: 'notify_preview' as const, name: '预告', label: '空投预告' }]),
+  { key: 'notify_start' as const, name: '开始', label: props.label + '开始时' },
+  { key: 'notify_end' as const, name: '消失', label: props.label + '消失时' }
+])
+const allowGroup = computed(() => form.value.audience !== 'users' && form.value.visibility?.mode === 'all')
 function changeAudience() {
   form.value.user_ids = []
-  if (form.value.audience === 'users') {
-    form.value.notify_start = form.value.notify_start.filter(channel => channel !== 'group')
-    form.value.notify_end = form.value.notify_end.filter(channel => channel !== 'group')
-  }
+  changeVisibility()
 }
 function changeVisibility() {
-  if (form.value.visibility?.mode !== 'all') {
-    form.value.notify_start = form.value.notify_start.filter(channel => channel !== 'group')
-    form.value.notify_end = form.value.notify_end.filter(channel => channel !== 'group')
+  if (allowGroup.value) return
+  for (const { key } of notificationStages.value) {
+    form.value[key] = (form.value[key] || []).filter(channel => channel !== 'group')
   }
 }
 </script>
@@ -74,5 +77,13 @@ function changeVisibility() {
   </AConfigProvider>
   <p class="text-xs text-gray-500">{{ form.timing === 'fixed' ? '按北京时间在开始至结束时间内开放，用户点击后立即开奖。结束早于开始表示跨午夜。' : '按北京时间随机确定开启时刻，开启后按停留时长结束。结束早于开始表示跨午夜。' }}</p>
   <label v-if="form.timing !== 'fixed'" class="block"><span class="input-label">停留时长（秒）</span><input v-model.number="form.stay_seconds" :aria-label="label + '停留时长'" type="number" class="input" min="1" max="604800" step="1" :disabled="busy" required /></label>
-  <fieldset class="space-y-3 rounded-xl border border-gray-200 p-4 dark:border-dark-700"><legend class="px-1 text-sm font-medium">通知</legend><div v-for="stage in (['notify_start', 'notify_end'] as const)" :key="stage" class="flex flex-wrap items-center gap-4 text-sm"><span>{{ stage === 'notify_start' ? label + '开始时' : label + '消失时' }}</span><label class="flex items-center gap-2"><input v-model="form[stage]" type="checkbox" value="browser" :aria-label="stage === 'notify_start' ? '开始浏览器通知' : '消失浏览器通知'" :disabled="busy" />浏览器通知</label><label class="flex items-center gap-2"><input v-model="form[stage]" type="checkbox" value="group" :aria-label="stage === 'notify_start' ? '开始群通知' : '消失群通知'" :disabled="busy || form.audience === 'users' || form.visibility?.mode !== 'all'" />群通知</label></div></fieldset>
+  <fieldset class="space-y-3 rounded-xl border border-gray-200 p-4 dark:border-dark-700">
+    <legend class="px-1 text-sm font-medium">通知</legend>
+    <div v-for="stage in notificationStages" :key="stage.key" class="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+      <span class="w-24">{{ stage.label }}</span>
+      <label class="flex items-center gap-2"><input v-model="form[stage.key]" type="checkbox" value="browser" :aria-label="stage.name + '浏览器通知'" :disabled="busy" />浏览器通知</label>
+      <label class="flex items-center gap-2"><input v-model="form[stage.key]" type="checkbox" value="group" :aria-label="stage.name + '群通知'" :disabled="busy || !allowGroup" />群通知</label>
+      <p v-if="stage.key === 'notify_preview'" class="w-full text-xs text-gray-500">启用后立即预告下一次空投还有多久抵达，并注明北京时间。随机开启也会公布抵达时间。</p>
+    </div>
+  </fieldset>
 </template>

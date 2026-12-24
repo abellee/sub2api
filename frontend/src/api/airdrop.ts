@@ -19,6 +19,7 @@ export interface AirdropConfig {
   repeat_policy?: RepeatPolicy; repeat_group?: string; visibility?: VisibilitySettings; blacklist?: string[]
   condition_match?: 'all' | 'any'; auto_bonus_percent?: number; conditions?: ConditionDef[]
   start_time: string; end_time: string; stay_seconds: number
+  notify_preview?: ('browser' | 'group')[]
   notify_start: ('browser' | 'group')[]; notify_end: ('browser' | 'group')[]; prizes: AirdropPrize[]
 }
 export interface AirdropStockSummary { total: number | null; remaining: number | null; awarded: number; searches?: number; prizes?: (AirdropPrize & { remaining_stock: number })[] }
@@ -44,6 +45,7 @@ export function listEmberParticipants(client: LotteryClient, id: number, page = 
 export function saveAirdrop(client: LotteryClient, value: AdminAirdrop) {
   const payload = { ...value }
   delete payload.stock_summary
+  delete payload.participant_count
   delete payload.status
   return unwrap<AirdropConfig>(value.id ? client.http.put(`/v1/admin/airdrops/${value.id}`, payload) : client.http.post('/v1/admin/airdrops', payload))
 }
@@ -96,7 +98,7 @@ export function validCampaignFields(c: Omit<AirdropConfig, 'prizes'>): boolean {
   return validEntryCost(c.entry_cost) && validEntryCost(c.extra_search_cost) && (c.allow_extra_search === undefined || typeof c.allow_extra_search === 'boolean') && !!c.name.trim() && ['daily', 'once'].includes(c.mode) && (c.mode !== 'once' || !!c.date && /^\d{4}-\d{2}-\d{2}$/.test(c.date)) &&
     (!c.timing || ['fixed', 'random'].includes(c.timing)) &&
     (!c.audience || ['all', 'users'].includes(c.audience)) &&
-    (c.audience === 'users' ? !!c.user_ids?.length && c.user_ids.length <= 500 && new Set(c.user_ids).size === c.user_ids.length && c.user_ids.every(id => Number.isSafeInteger(id) && id > 0) && ![...(c.notify_start || []), ...(c.notify_end || [])].includes('group') : !c.user_ids?.length) &&
+    (c.audience === 'users' ? !!c.user_ids?.length && c.user_ids.length <= 500 && new Set(c.user_ids).size === c.user_ids.length && c.user_ids.every(id => Number.isSafeInteger(id) && id > 0) && ![c.notify_preview, c.notify_start, c.notify_end].some(channels => channels?.includes('group')) : !c.user_ids?.length) &&
     [c.start_time, c.end_time].every(v => /^([01]\d|2[0-3]):[0-5]\d$/.test(v)) && c.start_time !== c.end_time &&
     Number.isInteger(c.stay_seconds) && c.stay_seconds >= 1 && c.stay_seconds <= 604800 &&
     Number.isSafeInteger(c.max_participants ?? 0) && (c.max_participants ?? 0) >= 0 &&

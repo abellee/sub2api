@@ -166,13 +166,36 @@ func (s *Store) SaveAirdrop(ctx context.Context, c lottery.AirdropConfig) (lotte
 	if err != nil {
 		return c, err
 	}
-	if c.ID == 0 {
-		err = tx.QueryRowContext(ctx, `INSERT INTO airdrop_configs(config) VALUES($1) RETURNING id`, raw).Scan(&c.ID)
+	var previous lottery.AirdropConfig
+	creating := c.ID == 0
+	if creating {
+		if err = tx.QueryRowContext(ctx, `INSERT INTO airdrop_configs(config) VALUES($1) RETURNING id`, raw).Scan(&c.ID); err != nil {
+			return c, err
+		}
+		raw, err = json.Marshal(c)
+		if err != nil {
+			return c, err
+		}
 	} else {
-		var id int64
-		err = tx.QueryRowContext(ctx, `UPDATE airdrop_configs SET config=$2 WHERE id=$1 AND NOT deleted AND (COALESCE(config->>'effect','')='ember-echo')=$3 RETURNING id`, c.ID, raw, c.IsEmber()).Scan(&id)
-		if err == nil {
-			_, err = tx.ExecContext(ctx, `DELETE FROM airdrop_runs WHERE config_id=$1 AND starts_at>clock_timestamp()`, c.ID)
+		var old []byte
+		if err = tx.QueryRowContext(ctx, `SELECT config FROM airdrop_configs WHERE id=$1 AND NOT deleted AND (COALESCE(config->>'effect','')='ember-echo')=$2 FOR UPDATE`, c.ID, c.IsEmber()).Scan(&old); err != nil {
+			return c, err
+		}
+		if err = json.Unmarshal(old, &previous); err != nil {
+			return c, err
+		}
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE airdrop_configs SET config=$2 WHERE id=$1`, c.ID, raw); err != nil {
+		return c, err
+	}
+	keepSchedule := previous.Enabled && c.Enabled && previous.Mode == c.Mode && (c.Mode == "daily" || previous.Date == c.Date) &&
+		previous.Timing == c.Timing && previous.StartTime == c.StartTime && previous.EndTime == c.EndTime && (c.Timing == "fixed" || previous.StaySeconds == c.StaySeconds)
+	if !creating {
+		if keepSchedule && (len(previous.NotifyPreview) > 0 || len(c.NotifyPreview) > 0) {
+			// Edits must not reroll a random arrival that has already been announced.
+			_, err = tx.ExecContext(ctx, `UPDATE airdrop_runs SET snapshot=$2 WHERE config_id=$1 AND starts_at>clock_timestamp()`, c.ID, raw)
+		} else {
+			err = deleteFutureAirdrops(ctx, tx, c.ID)
 		}
 		if err == nil && c.IsEmber() {
 			_, err = tx.ExecContext(ctx, syncEmberRulesSQL+` AND c.id=$1`, c.ID)
@@ -190,12 +213,13 @@ func (s *Store) SaveAirdrop(ctx context.Context, c lottery.AirdropConfig) (lotte
 	if err != nil {
 		return c, err
 	}
-	raw, err = json.Marshal(c)
-	if err != nil {
-		return c, err
-	}
-	if _, err = tx.ExecContext(ctx, `UPDATE airdrop_configs SET config=$2 WHERE id=$1`, c.ID, raw); err != nil {
-		return c, err
+	if c.Enabled && len(c.NotifyPreview) > 0 {
+		if !keepSchedule {
+			previous.NotifyPreview = nil
+		}
+		if err = queueAirdropPreview(ctx, tx, c, previous.NotifyPreview); err != nil {
+			return c, err
+		}
 	}
 	return c, tx.Commit()
 }
@@ -211,7 +235,7 @@ func (s *Store) DeleteCampaign(ctx context.Context, id int64, ember bool) error 
 	if err = tx.QueryRowContext(ctx, `UPDATE airdrop_configs SET deleted=true WHERE id=$1 AND (COALESCE(config->>'effect','')='ember-echo')=$2 RETURNING id`, id, ember).Scan(&id); err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, `DELETE FROM airdrop_runs WHERE config_id=$1 AND starts_at>clock_timestamp()`, id); err != nil {
+	if err = deleteFutureAirdrops(ctx, tx, id); err != nil {
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, `UPDATE airdrop_runs SET ends_at=clock_timestamp() WHERE config_id=$1 AND starts_at<=clock_timestamp() AND ends_at>clock_timestamp()`, id); err != nil {
@@ -230,44 +254,56 @@ func (s *Store) SyncAirdrops(ctx context.Context, now time.Time) error {
 		if !c.Enabled {
 			continue
 		}
-		days := []time.Time{now.In(lottery.Beijing()).AddDate(0, 0, -1), now.In(lottery.Beijing()), now.In(lottery.Beijing()).AddDate(0, 0, 1)}
-		if c.Mode == "once" {
-			day, e := time.ParseInLocation("2006-01-02", c.Date, lottery.Beijing())
-			if e != nil {
-				return e
-			}
-			days = []time.Time{day}
-		}
-		for _, day := range days {
-			start, end := c.Window(day)
-			if !now.Before(end) {
-				continue
-			}
-			selected, expires := start, end
-			if c.Timing != "fixed" {
-				if start.Before(now) {
-					start = now
-				}
-				n, e := rand.Int(rand.Reader, big.NewInt(int64(end.Sub(start))))
-				if e != nil {
-					return e
-				}
-				selected = start.Add(time.Duration(n.Int64()))
-				expires = selected.Add(time.Duration(c.StaySeconds) * time.Second)
-			}
-			raw, e := json.Marshal(c)
-			if e != nil {
-				return e
-			}
-			// Lock the config while creating runs so edits and schedule creation cannot cross.
-			_, e = s.db.ExecContext(ctx, `INSERT INTO airdrop_runs(config_id,day,starts_at,ends_at,snapshot) SELECT id,$2,$3,$4,$5 FROM airdrop_configs WHERE id=$1 AND NOT deleted AND config=$5::jsonb AND (config->>'enabled')::boolean FOR SHARE ON CONFLICT(config_id,day) DO NOTHING`, c.ID, day.Format("2006-01-02"), selected, expires, raw)
-			if e != nil {
-				return e
-			}
+		if err := scheduleAirdrop(ctx, s.db, c, now); err != nil {
+			return err
 		}
 	}
 	return nil
 }
+
+type airdropExecutor interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}
+
+func scheduleAirdrop(ctx context.Context, db airdropExecutor, c lottery.AirdropConfig, now time.Time) error {
+	days := []time.Time{now.In(lottery.Beijing()).AddDate(0, 0, -1), now.In(lottery.Beijing()), now.In(lottery.Beijing()).AddDate(0, 0, 1)}
+	if c.Mode == "once" {
+		day, e := time.ParseInLocation("2006-01-02", c.Date, lottery.Beijing())
+		if e != nil {
+			return e
+		}
+		days = []time.Time{day}
+	}
+	for _, day := range days {
+		start, end := c.Window(day)
+		if !now.Before(end) {
+			continue
+		}
+		selected, expires := start, end
+		if c.Timing != "fixed" {
+			if start.Before(now) {
+				start = now
+			}
+			n, e := rand.Int(rand.Reader, big.NewInt(int64(end.Sub(start))))
+			if e != nil {
+				return e
+			}
+			selected = start.Add(time.Duration(n.Int64()))
+			expires = selected.Add(time.Duration(c.StaySeconds) * time.Second)
+		}
+		raw, e := json.Marshal(c)
+		if e != nil {
+			return e
+		}
+		// Lock the config while creating runs so edits and schedule creation cannot cross.
+		_, e = db.ExecContext(ctx, `INSERT INTO airdrop_runs(config_id,day,starts_at,ends_at,snapshot) SELECT id,$2,$3,$4,$5 FROM airdrop_configs WHERE id=$1 AND NOT deleted AND config=$5::jsonb AND (config->>'enabled')::boolean FOR SHARE ON CONFLICT(config_id,day) DO NOTHING`, c.ID, day.Format("2006-01-02"), selected, expires, raw)
+		if e != nil {
+			return e
+		}
+	}
+	return nil
+}
+
 func (s *Store) ActiveAirdrops(ctx context.Context, uid int64, includeUpcoming ...bool) ([]AirdropRun, error) {
 	// uid=0 is only used by the internal scheduler to detect changes across all audiences.
 	upcoming := len(includeUpcoming) > 0 && includeUpcoming[0]

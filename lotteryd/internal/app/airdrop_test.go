@@ -13,6 +13,18 @@ import (
 	"time"
 )
 
+func TestAirdropPreviewBody(t *testing.T) {
+	arrival := time.Date(2026, 12, 24, 16, 30, 0, 0, time.UTC)
+	for remaining, want := range map[time.Duration]string{
+		100 * time.Millisecond: "1 秒", 23 * time.Second: "23 秒", 30 * time.Minute: "30 分钟",
+		90 * time.Minute: "1 小时 30 分钟", 24 * time.Hour: "1 天", 25 * time.Hour: "1 天 1 小时",
+	} {
+		body := airdropPreviewBody("冬日补给", arrival, remaining)
+		require.Contains(t, body, "「冬日补给」约 "+want+"后抵达")
+		require.Contains(t, body, "北京时间 12月25日 00:30:00")
+	}
+}
+
 func TestAirdropSendsSelectedStartAndEndChannelsOnce(t *testing.T) {
 	s := storetest.Open(t)
 	ctx := context.Background()

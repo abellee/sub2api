@@ -6,8 +6,28 @@ import (
 	"fmt"
 	"lotteryd/internal/lottery"
 	"lotteryd/internal/push"
+	"strings"
 	"time"
 )
+
+func airdropPreviewBody(name string, arrival time.Time, remaining time.Duration) string {
+	var parts []string
+	if remaining < time.Minute {
+		parts = append(parts, fmt.Sprintf("%d 秒", max(1, (remaining+time.Second-1)/time.Second)))
+	} else {
+		minutes := int(remaining.Round(time.Minute) / time.Minute)
+		if days := minutes / 1440; days > 0 {
+			parts = append(parts, fmt.Sprintf("%d 天", days))
+		}
+		if hours := minutes / 60 % 24; hours > 0 {
+			parts = append(parts, fmt.Sprintf("%d 小时", hours))
+		}
+		if minutes%60 > 0 {
+			parts = append(parts, fmt.Sprintf("%d 分钟", minutes%60))
+		}
+	}
+	return fmt.Sprintf("空投预告｜「%s」约 %s后抵达（北京时间 %s）。", name, strings.Join(parts, " "), arrival.In(lottery.Beijing()).Format("1月2日 15:04:05"))
+}
 
 func (ap *App) NotifyDueAirdrops(ctx context.Context, now time.Time) error {
 	var failures []error
@@ -57,7 +77,10 @@ func (ap *App) NotifyDueAirdrops(ctx context.Context, now time.Time) error {
 			continue
 		}
 		title, body := "TokenFree 资源空投已抵达", n.Run.Name+" 已抵达，进入网站打开补给箱领取资源。"
-		if n.Stage == "ended" {
+		if n.Stage == "preview" {
+			title = "TokenFree 空投预告"
+			body = airdropPreviewBody(n.Run.Name, n.Run.StartsAt, time.Until(n.Run.StartsAt))
+		} else if n.Stage == "ended" {
 			title = "TokenFree 空投资源已撤离"
 			body = n.Run.Name + " 已撤离，请留意下一次资源补给。"
 		}

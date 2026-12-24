@@ -52,6 +52,7 @@ type AirdropConfig struct {
 	EndTime              string            `json:"end_time"`
 	Prizes               []AirdropPrize    `json:"prizes"`
 	StaySeconds          int64             `json:"stay_seconds"`
+	NotifyPreview        []string          `json:"notify_preview,omitempty"`
 	NotifyStart          []string          `json:"notify_start"`
 	NotifyEnd            []string          `json:"notify_end"`
 
@@ -135,7 +136,10 @@ func (c AirdropConfig) Validate() error {
 	if c.Name == "" || len([]rune(c.Name)) > 100 || !c.IsEmber() && len(c.Prizes) < 1 || len(c.Prizes) > 20 || c.StaySeconds < 1 || c.StaySeconds > 604800 {
 		return invalid
 	}
-	for _, channels := range [][]string{c.NotifyStart, c.NotifyEnd} {
+	if c.IsEmber() && len(c.NotifyPreview) != 0 {
+		return errors.New("预告通知仅用于空投")
+	}
+	for _, channels := range [][]string{c.NotifyPreview, c.NotifyStart, c.NotifyEnd} {
 		seen := map[string]bool{}
 		for _, ch := range channels {
 			if c.Audience == "users" && ch == "group" {

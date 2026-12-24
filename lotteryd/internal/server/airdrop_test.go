@@ -2,13 +2,70 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"github.com/stretchr/testify/require"
 	"lotteryd/internal/lottery"
+	"lotteryd/internal/push"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 )
+
+func TestAirdropPublicationImmediatelyNotifiesSelectedUser(t *testing.T) {
+	e := newTestEnv(t)
+	defer e.srv.Close()
+	item, err := e.app.Store.UpsertItem("preview-supply", "Resource", "", "grant_points", `{"points":1}`)
+	require.NoError(t, err)
+	messages := make(chan push.Message, 2)
+	notifier := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var msg push.Message
+		if err := json.NewDecoder(r.Body).Decode(&msg); err != nil {
+			t.Error(err)
+			return
+		}
+		messages <- msg
+		_, _ = w.Write([]byte(`{"notified":1}`))
+	}))
+	defer notifier.Close()
+	e.app.Push = push.New(notifier.URL, "test")
+	sv := New(e.app, e.secret, "test")
+	api := testEnv{srv: httptest.NewServer(sv.Handler())}
+	defer api.srv.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go sv.RunWSHub(ctx)
+	admin := signJWT(e.secret, 2, "admin")
+	arrival := time.Now().In(lottery.Beijing()).Add(30 * time.Minute).Truncate(time.Minute)
+	c := lottery.AirdropConfig{Name: "冬日补给", Audience: "users", UserIDs: []int64{2}, Mode: "once", Timing: "fixed", Date: arrival.Format("2006-01-02"), StartTime: arrival.Format("15:04"), EndTime: arrival.Add(time.Hour).Format("15:04"), StaySeconds: 60, NotifyPreview: []string{"browser"}, NotifyStart: []string{"browser"}, Prizes: []lottery.AirdropPrize{{ItemID: item, Quantity: 1}}}
+	created := mustJSON(t, api.req(t, "POST", "/v1/admin/airdrops", admin, c))
+	list, err := e.app.Store.DueAirdropNotifications(ctx, time.Now())
+	require.NoError(t, err)
+	require.Empty(t, list)
+	c.Enabled = true
+	path := fmt.Sprintf("/v1/admin/airdrops/%d", int64(created["id"].(float64)))
+	mustJSON(t, api.req(t, "PUT", path, admin, c))
+	select {
+	case msg := <-messages:
+		require.Equal(t, "TokenFree 空投预告", msg.Title)
+		require.Contains(t, msg.Body, arrival.Format("1月2日 15:04:05"))
+		require.Contains(t, msg.Body, "分钟后抵达")
+		require.Contains(t, msg.DedupeKey, ":preview:browser")
+		require.Equal(t, []int64{2}, msg.UserIDs)
+		require.Nil(t, msg.GroupNotification)
+	case <-time.After(3 * time.Second):
+		t.Fatal("publication did not wake the notification worker")
+	}
+	tx, err := e.app.Store.Begin()
+	require.NoError(t, err)
+	defer tx.Rollback()
+	require.Eventually(t, func() bool {
+		var sent bool
+		err := tx.QueryRow(`SELECT sent FROM airdrop_push_log WHERE stage='preview' AND channel='browser'`).Scan(&sent)
+		return err == nil && sent
+	}, 2*time.Second, 10*time.Millisecond, "preview delivery was not recorded")
+}
 
 func TestTargetedAirdropCannotLeakThroughHTTPWebSocketOrClaim(t *testing.T) {
 	e := newTestEnv(t)

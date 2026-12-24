@@ -81,7 +81,10 @@ it('saves selected recipients and an uploaded lid image, and previews without cr
   await wrapper.get('[aria-label="空投特效"]').setValue('military')
   await wrapper.get('[aria-label="选择奖品道具"]').setValue('7')
   await wrapper.get('[aria-label="开始群通知"]').setValue(true)
+  await wrapper.get('[aria-label="预告浏览器通知"]').setValue(true)
+  await wrapper.get('[aria-label="预告群通知"]').setValue(true)
   await wrapper.get('[aria-label="空投投放范围"]').setValue('users')
+  expect(wrapper.get('[aria-label="预告群通知"]').element).toMatchObject({ checked: false, disabled: true })
   await wrapper.get('form').trigger('submit'); expect(api.saveAirdrop).not.toHaveBeenCalled()
   await wrapper.get('[aria-label="搜索空投接收用户"]').setValue('user2')
   await wrapper.findAll('button').find(button => button.text() === '搜索用户')!.trigger('click'); await flushPromises()
@@ -94,7 +97,7 @@ it('saves selected recipients and an uploaded lid image, and previews without cr
   expect(wrapper.getComponent(AirdropPreview).props()).toMatchObject({ show: true, effect: 'military', lidImageUrl: `/assets/${'a'.repeat(64)}`, rewardItem: { id: 7, name: 'Supply' }, rewardQuantity: 1 })
   expect(api.saveAirdrop).not.toHaveBeenCalled()
   await wrapper.get('form').trigger('submit'); await flushPromises()
-  expect(api.saveAirdrop).toHaveBeenCalledWith(client, expect.objectContaining({ audience: 'users', user_ids: [2], lid_image_asset: 'a'.repeat(64), notify_start: [], effect: 'military' }))
+  expect(api.saveAirdrop).toHaveBeenCalledWith(client, expect.objectContaining({ audience: 'users', user_ids: [2], lid_image_asset: 'a'.repeat(64), notify_preview: ['browser'], notify_start: [], effect: 'military' }))
 })
 
 it('keeps the airdrop list when the item library fails and retries the library separately', async () => {
@@ -127,6 +130,12 @@ it('configures multiple items, chance, lifetime and independent notification cha
   await wrapper.get('[aria-label="空投道具数量"]').setValue('2')
   await wrapper.get('[aria-label="空投资源概率"]').setValue('60')
   await wrapper.get('[aria-label="空投停留时长"]').setValue('30')
+  expect(wrapper.get('[aria-label="预告群通知"]').element).toHaveProperty('checked', false)
+  await wrapper.get('[aria-label="预告群通知"]').setValue(true)
+  await wrapper.get('[aria-label="空投可见范围"]').setValue('eligible')
+  expect(wrapper.get('[aria-label="预告群通知"]').element).toMatchObject({ checked: false, disabled: true })
+  await wrapper.get('[aria-label="空投可见范围"]').setValue('all')
+  await wrapper.get('[aria-label="预告群通知"]').setValue(true)
   await wrapper.get('[aria-label="开始浏览器通知"]').setValue(true)
   await wrapper.get('[aria-label="消失群通知"]').setValue(true)
   await wrapper.findAll('button').find(b => b.text() === '添加道具')!.trigger('click')
@@ -138,7 +147,7 @@ it('configures multiple items, chance, lifetime and independent notification cha
   expect(wrapper.text()).toContain('每次用同一个随机值从上往下匹配')
   expect(wrapper.text()).not.toContain('概率合计')
   await wrapper.get('form').trigger('submit'); await flushPromises()
-  expect(api.saveAirdrop).toHaveBeenCalledWith(client, expect.objectContaining({ name: 'Daily drop', effect: 'military', mode: 'daily', stay_seconds: 30, notify_start: ['browser'], notify_end: ['group'], prizes: [{ item_id: 7, name: 'Shield', quantity: 2, probability: 600000 }, { item_id: 8, name: 'Bonus', quantity: 1, probability: 900000 }] }))
+  expect(api.saveAirdrop).toHaveBeenCalledWith(client, expect.objectContaining({ name: 'Daily drop', effect: 'military', mode: 'daily', stay_seconds: 30, notify_preview: ['group'], notify_start: ['browser'], notify_end: ['group'], prizes: [{ item_id: 7, name: 'Shield', quantity: 2, probability: 600000 }, { item_id: 8, name: 'Bonus', quantity: 1, probability: 900000 }] }))
 })
 
 it('saves lottery configuration and fixed hours with immediate-draw prizes', async () => {

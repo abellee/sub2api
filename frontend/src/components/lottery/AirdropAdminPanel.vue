@@ -34,7 +34,7 @@ function cardStatus(c: AdminAirdrop) { return statuses[!c.enabled ? 'disabled' :
 const list = ref<AdminAirdrop[]>([]), items = ref<ManagedItem[]>([])
 const loading = ref(false), busy = ref(false), error = ref(''), formError = ref(''), open = ref(false), deleting = ref<AirdropConfig | null>(null)
 const itemsLoading = ref(false), itemsError = ref('')
-const blank = (): AirdropConfig => ({ draw_mode: 'probability', id: 0, name: '', enabled: false, max_wins_per_user: 1, max_searches_per_user: 0, allow_extra_search: false, extra_search_cost: { kind: 'none' }, entry_cost: { kind: 'none' }, effect: 'military', audience: 'all', user_ids: [], mode: 'daily', timing: 'fixed', date: beijingToday(), start_time: '09:00', end_time: '18:00', stay_seconds: 60, notify_start: [], notify_end: [], prizes: [{ item_id: 0, name: '', quantity: 1, probability: 0, prize_type: 'item', value: 1, weight: 0, stock: 1 }] })
+const blank = (): AirdropConfig => ({ draw_mode: 'probability', id: 0, name: '', enabled: false, max_wins_per_user: 1, max_searches_per_user: 0, allow_extra_search: false, extra_search_cost: { kind: 'none' }, entry_cost: { kind: 'none' }, effect: 'military', audience: 'all', user_ids: [], mode: 'daily', timing: 'fixed', date: beijingToday(), start_time: '09:00', end_time: '18:00', stay_seconds: 60, notify_preview: [], notify_start: [], notify_end: [], prizes: [{ item_id: 0, name: '', quantity: 1, probability: 0, prize_type: 'item', value: 1, weight: 0, stock: 1 }] })
 const form = ref(blank())
 const legacyPrizes = computed(() => !form.value.prizes[0]?.prize_type)
 const prizeDrafts = ref<(PrizeDraft & { probability?: number; repeat_win_decay_percent?: number })[]>([])
