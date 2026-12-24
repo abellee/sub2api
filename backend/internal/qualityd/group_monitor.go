@@ -13,6 +13,7 @@ import (
 
 // Group monitors are independent of the scoring plans and their routing weights.
 type MonitorPlan struct {
+	RetryDubias                                                          bool
 	Group                                                                int64
 	Enabled                                                              bool
 	Model, Protocol                                                      string
@@ -368,6 +369,8 @@ func (s *Server) syncMonitors(b MonitorBatch, now int64) (MonitorUpdate, error) 
 		if (v.Row.Paused || v.Row.Demoted) && v.Row.Reason == "" {
 			v.Row.Reason, v.Row.Note = v.Row.Note, ""
 		}
+		// Changing the retry preference does not invalidate prior measurements.
+		v.Row.Plan.RetryDubias = t.Plan.RetryDubias
 		if v.Row.Plan != t.Plan || v.Row.Upstream != t.Upstream || v.Row.Protocol != t.Protocol || v.Row.Account != t.Account {
 			// A new representative must not silently clear an existing quarantine.
 			oldRow := v.Row

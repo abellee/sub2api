@@ -151,7 +151,7 @@ func TestDubiasFailure(t *testing.T) {
 	require.Equal(t, 2, r.Calls)
 	require.True(t, r.Unpriced)
 	require.Equal(t, 1, r.Dubias.Used)
-	require.Equal(t, "指纹请求失败，HTTP 429", r.Dubias.Status)
+	require.Equal(t, "第 2 份指纹请求失败，HTTP 429", r.Dubias.Status)
 	require.Equal(t, 100., r.Data["success"])
 	require.NotContains(t, r.Data, "dubias")
 	ctx, cancel := context.WithCancel(context.Background())
@@ -212,4 +212,112 @@ func TestDubiasBudgetAndUpgrade(t *testing.T) {
 	p.Dubias = false
 	require.False(t, s.Grade(p, data).Excluded)
 	require.False(t, s.Grade(p, data).Known)
+}
+
+func TestDubiasFailureReasons(t *testing.T) {
+	for _, tc := range []struct {
+		event, reason string
+		transient     bool
+	}{
+		{`{"type":"response.incomplete","response":{"incomplete_details":{"reason":"max_output_tokens"}}}`, "达到上游输出上限", false},
+		{`{"type":"response.incomplete","response":{"incomplete_details":{"reason":"content_filter"}}}`, "上游内容过滤", false},
+		{`{"type":"response.failed","response":{"error":{"code":"rate_limit_exceeded","message":"secret"}}}`, "上游限流", false},
+		{`{"type":"response.failed","response":{"error":{"code":"secret"}}}`, "上游报告失败（response.failed）", false},
+		{`{"type":"response.incomplete"}`, "上游标记未完成（response.incomplete）", false},
+		{`{"type":"error","code":"stream_read_error"}`, "上游流式连接中断", true},
+		{`{"error":{"type":"server_error","message":"secret"}}`, "上游服务暂时异常", true},
+		{`{"type":"error","code":"secret","message":"secret"}`, "上游返回错误（error）", false},
+	} {
+		t.Run(tc.reason, func(t *testing.T) {
+			mockDubias(t, nil, func(*http.Request) (*http.Response, error) {
+				return fingerprintStream("data: " + tc.event + "\n\n"), nil
+			})
+			in := Input{URL: "https://example.invalid"}
+			turn, _ := in.call(context.Background(), nil, "s", 0)
+			require.Equal(t, tc.reason, turn.Error)
+			require.Equal(t, tc.transient, turn.transient)
+			raw, err := json.Marshal(turn)
+			require.NoError(t, err)
+			require.NotContains(t, string(raw), "secret")
+		})
+	}
+}
+
+func fingerprintStream(raw string) *http.Response {
+	return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(raw))}
+}
+
+func TestDubiasMonitorRetry(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		retry       bool
+		failures    map[int]bool
+		calls, used int
+		status      string
+	}{
+		{"default", false, map[int]bool{2: true}, 2, 1, "第 2 份指纹请求失败，上游服务暂时异常"},
+		{"recovered", true, map[int]bool{2: true}, 4, 3, "匹配"},
+		{"failed again", true, map[int]bool{3: true, 4: true}, 4, 2, "第 3 份指纹请求失败，上游服务暂时异常"},
+		{"once per round", true, map[int]bool{1: true, 4: true}, 4, 2, "第 3 份指纹请求失败，上游服务暂时异常"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var prompts []string
+			mockDubias(t, func(outputs []lmfpd.Output, strict bool) (*lmfpd.Analysis, error) {
+				require.Len(t, outputs, tc.used)
+				for _, o := range outputs {
+					require.Equal(t, "123", o.Text)
+				}
+				prob := .99
+				return &lmfpd.Analysis{Decision: "scored", UsedOutputs: len(outputs), Probability: &prob, Results: []lmfpd.AnalysisResult{{Model: "m"}}}, nil
+			}, func(req *http.Request) (*http.Response, error) {
+				b, err := io.ReadAll(req.Body)
+				require.NoError(t, err)
+				prompt := gjson.GetBytes(b, "input.0.content").String()
+				if prompt == "candy?" || strings.Contains(prompt, "概述降雨") {
+					return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"output":[{"content":[{"text":"<final_answer>1</final_answer>"}]}]}`))}, nil
+				}
+				prompts = append(prompts, prompt)
+				if tc.failures[len(prompts)] {
+					return fingerprintStream(`data: {"type":"response.output_text.delta","delta":"secret"}
+
+event: response.failed
+data: {"response":{"error":{"code":"server_error","message":"secret"},"usage":{"input_tokens":11,"output_tokens":5}}}
+
+`), nil
+				}
+				return fingerprintStream(`event: response.completed
+data: {"response":{"output":[{"type":"reasoning","content":[{"text":"secret"}]},{"type":"message","content":[{"type":"output_text","text":"123"}]}],"usage":{"input_tokens":10,"output_tokens":2}}}
+
+`), nil
+			})
+			in := Input{URL: "https://example.invalid", Key: "secret", Prompt: "candy?", Answer: "1", RetryDubias: tc.retry, Job: Job{Plan: Plan{Model: "m", Protocol: "responses", Tokens: 2048, Rounds: 1}}}
+			r := MonitorProbe(context.Background(), in, false, nil)
+			require.Equal(t, tc.status, r.Dubias.Status)
+			require.Equal(t, tc.calls, r.Dubias.Calls)
+			require.Equal(t, tc.calls+1+len(r.Turns), r.Calls)
+			require.Equal(t, tc.used == 3, len(r.Turns) == 1)
+			require.Equal(t, tc.used, r.Dubias.Used)
+			require.Equal(t, tc.calls*10+len(tc.failures), r.Input)
+			require.Equal(t, tc.calls*2+3*len(tc.failures), r.Output)
+			if tc.retry {
+				require.Contains(t, r.Dubias.Retry, "补试 1 次")
+				for i := 1; i < len(prompts); i++ {
+					if tc.failures[i] {
+						require.Equal(t, prompts[i-1], prompts[i])
+						break
+					}
+				}
+			} else {
+				require.Empty(t, r.Dubias.Retry)
+			}
+			if tc.used < 3 {
+				require.NotContains(t, r.Data, "dubias")
+			} else {
+				require.Equal(t, 100., r.Data["dubias"])
+			}
+			raw, err := json.Marshal(r)
+			require.NoError(t, err)
+			require.NotContains(t, string(raw), "secret")
+		})
+	}
 }

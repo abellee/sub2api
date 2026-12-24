@@ -2,6 +2,7 @@ package qualityd
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,6 +23,7 @@ const (
 
 // Only persist the bank's predictions. Prompts and raw model replies stay in memory.
 type DubiasResult struct {
+	Retry                     string `json:",omitempty"`
 	Expected, Status, BuiltAt string
 	Calls, Used, ExpectedRank int
 	Samples                   []lmfpd.Diagnostic
@@ -83,7 +85,7 @@ func (r *Result) detectDubias(ctx context.Context, in Input) {
 	// Use the existing guarded transport and billing parser. Each challenge has a
 	// fresh context and never contributes to latency, cache or throughput metrics.
 	outputs := make([]lmfpd.Output, 0, dubiasCount)
-	for _, challenge := range challenges {
+	for i, challenge := range challenges {
 		if ctx.Err() != nil {
 			d.Status = "检测已停止"
 			return
@@ -91,11 +93,25 @@ func (r *Result) detectDubias(ctx context.Context, in Input) {
 		// Responses' max_output_tokens also counts hidden reasoning tokens. A fixed
 		// cap can make a valid number sequence end with response.incomplete before
 		// any visible text is returned, so Dubias requests leave the cap unset.
-		turn, text := in.call(ctx, []message{{"user", challenge.Prompt}}, uuid.NewString(), 0)
-		r.charge(turn, in.Job.Plan)
-		d.Calls++
+		attempt := func() (Turn, string) {
+			turn, text := in.call(ctx, []message{{"user", challenge.Prompt}}, uuid.NewString(), 0)
+			r.charge(turn, in.Job.Plan)
+			d.Calls++
+			return turn, text
+		}
+		turn, text := attempt()
+		if turn.transient && in.RetryDubias && d.Retry == "" {
+			select {
+			case <-ctx.Done():
+				d.Status = "检测已停止"
+				return
+			case <-time.After(time.Second):
+			}
+			d.Retry = fmt.Sprintf("第 %d 份因%s补试 1 次", i+1, turn.Error)
+			turn, text = attempt()
+		}
 		if turn.Error != "" {
-			d.Status = "指纹请求失败，" + turn.Error
+			d.Status = fmt.Sprintf("第 %d 份指纹请求失败，%s", i+1, turn.Error)
 			if ctx.Err() != nil {
 				d.Status = "检测已停止"
 			}
@@ -108,7 +124,9 @@ func (r *Result) detectDubias(ctx context.Context, in Input) {
 	}
 	analysis, err := detector.Analyze(outputs, false)
 	if err != nil {
-		d.Status = "指纹分析失败"
+		if d.Status == "" {
+			d.Status = "指纹分析失败"
+		}
 		return
 	}
 	d.evaluate(analysis, r.Data)

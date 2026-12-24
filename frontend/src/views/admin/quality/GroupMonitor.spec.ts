@@ -18,6 +18,11 @@ describe('分组监测', () => {
     const w = mount(GroupMonitor, { props: { config, state, groups, name } })
     await w.get('button').trigger('click')
     expect(config.Monitors?.[0]).toMatchObject({ Group: 8, Model: 'gpt-5', Protocol: 'chat', Minutes: 30 })
+    expect(config.Monitors?.[0].RetryDubias).toBe(false)
+    expect(w.text()).toContain('常规检测最多 5 次上游请求，全套复检最多 6 次')
+    await w.get('[aria-label="指纹失败补试"]').setValue(true)
+    expect(config.Monitors?.[0].RetryDubias).toBe(true)
+    expect(w.text()).toContain('常规检测最多 6 次上游请求，全套复检最多 7 次')
     await w.findAll('input[type=number]')[0].setValue('7')
     expect(config.Monitors?.[0].Minutes).toBe(7)
     for (const [label, value] of Object.entries({ '缓存降级异常占比（%）': 70, '首字降级异常占比（%）': 75, '缓存停调异常占比（%）': 90, '首字停调异常占比（%）': 95, 降级缓存率: 75, 停调缓存率: 45, 降级首字耗时: 2.5, 停调首字耗时: 5, 试恢复间隔: 20, 停调复检间隔: 15 })) {
@@ -40,6 +45,7 @@ describe('分组监测', () => {
     const c = editable({ Monitors: [plan], Schemes: [], Digest: {} } as unknown as Config)
     const p = c.Monitors![0]
     expect(p).toMatchObject({ CacheLowPercent: 80, FirstLowPercent: 80, CacheStopPercent: 80, FirstStopPercent: 80, CacheMin: 70, CacheStop: 0, FirstMaxSeconds: 0, FirstStopSeconds: 0, RestoreMinutes: 30, RetestMinutes: 5 })
+    expect(p.RetryDubias).toBe(false)
     expect(monitorPlanError(p)).toBe('')
     expect(monitorPlanError({ ...p, CacheLowPercent: 101 })).toContain('1～100')
     expect(monitorPlanError({ ...p, FirstStopPercent: 75.5 })).toContain('整数')
@@ -84,7 +90,7 @@ describe('分组监测', () => {
       Last: {
         Data: { dubias: 0, first: 200 },
         Candy: 'pass',
-        Dubias: { Expected: 'm', Status: '疑似不匹配', Used: 3, Calls: 3 },
+        Dubias: { Expected: 'm', Status: '疑似不匹配', Used: 3, Calls: 4, Retry: '第 2 份因上游超时补试 1 次' },
       },
       Note: '指纹不匹配',
     }
@@ -107,6 +113,7 @@ describe('分组监测', () => {
     const text = w.text()
     for (const label of [
       '关联号',
+      '第 2 份因上游超时补试 1 次',
       '本组已停调',
       '指纹不匹配',
       '通过',

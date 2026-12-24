@@ -118,6 +118,7 @@ export interface Plan {
   Budget: number
 }
 export interface MonitorPlan {
+  RetryDubias?: boolean
   Group: number
   Enabled: boolean
   Model: string
@@ -135,6 +136,7 @@ export interface MonitorPlan {
   RetestMinutes: number
 }
 export const monitorDefaults = {
+  RetryDubias: false,
   CacheLowPercent: 80, CacheStopPercent: 80, FirstLowPercent: 80, FirstStopPercent: 80,
   CacheStop: 0, FirstMaxSeconds: 0, FirstStopSeconds: 0, RestoreMinutes: 30, RetestMinutes: 5,
 }
@@ -246,6 +248,7 @@ export interface Result extends Point, Grade {
   Cost: number
   Unpriced: boolean
   Dubias?: {
+    Retry?: string
     Expected: string
     ExpectedRank: number
     BuiltAt: string

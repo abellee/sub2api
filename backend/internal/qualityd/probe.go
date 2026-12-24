@@ -24,6 +24,7 @@ import (
 
 // Input only lives for the lifetime of a single run. Never serialize it in a result.
 type Input struct {
+	RetryDubias                        bool `json:"-"`
 	URL, Key, Prompt, Answer, Upstream string
 	Job                                Job
 }
@@ -76,6 +77,71 @@ func (in Input) model() string {
 	return in.Job.Plan.Model
 }
 
+// Never persist arbitrary error codes or provider messages.
+func (t *Turn) responseFailure(ev, obj gjson.Result, typ string) {
+	kind := obj.Get("incomplete_details.reason").String()
+	if kind == "" {
+		kind = obj.Get("error.code").String()
+	}
+	if kind == "" {
+		kind = ev.Get("error.code").String()
+	}
+	if kind == "" {
+		kind = ev.Get("code").String()
+	}
+	if kind == "" {
+		kind = obj.Get("error.type").String()
+	}
+	if kind == "" {
+		kind = ev.Get("error.type").String()
+	}
+	t.Owner = Cause("provider", "upstream", kind, 0, false, false)
+	switch kind {
+	case "max_output_tokens", "max_tokens", "length":
+		t.Error = "达到上游输出上限"
+	case "content_filter", "content_policy_violation", "safety", "refusal":
+		t.Error = "上游内容过滤"
+	case "rate_limit_exceeded", "rate_limit_error", "slow_down":
+		t.Error = "上游限流"
+	case "insufficient_quota", "insufficient_balance":
+		t.Error = "上游额度不足"
+	case "invalid_api_key", "invalid_api_key_error", "authentication_error", "permission_error":
+		t.Error = "上游鉴权失败"
+	case "invalid_request_error", "invalid_request", "unsupported_parameter", "context_length_exceeded":
+		t.Error = "上游拒绝请求参数"
+	case "server_error", "internal_server_error", "service_unavailable", "server_is_overloaded", "overloaded_error":
+		t.Error, t.transient = "上游服务暂时异常", true
+	case "timeout", "request_timeout", "upstream_timeout":
+		t.Error, t.transient = "上游超时", true
+	default:
+		switch {
+		case interrupted(kind):
+			t.Error, t.transient = "上游流式连接中断", true
+		case typ == "response.incomplete" || obj.Get("status").String() == "incomplete":
+			t.Error = "上游标记未完成（response.incomplete）"
+		case typ == "response.failed" || obj.Get("status").String() == "failed":
+			t.Error = "上游报告失败（response.failed）"
+		default:
+			t.Error = "上游返回错误（error）"
+		}
+	}
+}
+
+func responseBody(obj gjson.Result) string {
+	var text strings.Builder
+	for _, item := range obj.Get("output").Array() {
+		if kind := item.Get("type").String(); kind != "" && kind != "message" {
+			continue
+		}
+		for _, part := range item.Get("content").Array() {
+			if kind := part.Get("type").String(); kind == "" || kind == "output_text" || kind == "text" {
+				text.WriteString(part.Get("text").String())
+			}
+		}
+	}
+	return text.String()
+}
+
 func (in Input) call(ctx context.Context, messages []message, session string, limit int) (t Turn, answer string) {
 	defer func() {
 		if t.Error != "" && t.Owner == "" {
@@ -119,6 +185,7 @@ func (in Input) call(ctx context.Context, messages []message, session string, li
 		return
 	}
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "text/event-stream, application/json")
 	req.Header.Set("Authorization", "Bearer "+in.Key)
 	req.Header.Set("session_id", session)
 	started := time.Now()
@@ -137,11 +204,13 @@ func (in Input) call(ctx context.Context, messages []message, session string, li
 		}
 		t.Owner = Cause("provider", "upstream", kind, resp.StatusCode, false, false)
 		t.Error = fmt.Sprintf("HTTP %d", resp.StatusCode)
+		t.transient = t.Owner == "provider" && (resp.StatusCode == 502 || resp.StatusCode == 503 || resp.StatusCode == 504)
 		return
 	}
 	var text strings.Builder
 	done := false
 	stream := strings.Contains(resp.Header.Get("Content-Type"), "event-stream")
+	var event string
 	parse := func(raw string) {
 		if raw == "[DONE]" {
 			done = true
@@ -149,36 +218,50 @@ func (in Input) call(ctx context.Context, messages []message, session string, li
 		}
 		ev := gjson.Parse(raw)
 		typ := ev.Get("type").String()
-		if typ == "error" || typ == "response.failed" || typ == "response.incomplete" || ev.Get("error.message").Exists() {
-			kind := ev.Get("error.code").String()
-			if kind == "" {
-				kind = ev.Get("response.error.code").String()
-			}
-			if kind == "" {
-				kind = ev.Get("code").String()
-			}
-			t.Owner = Cause("provider", "upstream", kind, 0, false, false)
-			t.Error = "上游未完整返回"
-			return
+		if typ == "" {
+			typ = event
 		}
 		obj := ev
 		if ev.Get("response").IsObject() {
 			obj = ev.Get("response")
 		}
-		if typ == "response.completed" || ev.Get("choices.0.finish_reason").String() == "stop" {
-			done = true
+		if u := obj.Get("usage"); u.IsObject() {
+			t.readUsage(u)
 		}
-		if ev.Get("choices.0.finish_reason").String() == "length" {
+		status := obj.Get("status").String()
+		finish := ev.Get("choices.0.finish_reason").String()
+		switch {
+		case typ == "error" || typ == "response.failed" || typ == "response.incomplete",
+			status == "failed" || status == "incomplete",
+			ev.Get("error").IsObject() || obj.Get("error").IsObject():
+			t.responseFailure(ev, obj, typ)
+			return
+		case typ == "response.refusal.delta" || finish == "content_filter":
+			t.Error = "上游拒绝输出"
+			return
+		case finish == "length":
 			t.Error = "回答被截断"
+			return
+		case typ == "response.completed" || finish == "stop":
+			done = true
 		}
 		delta := ev.Get("choices.0.delta.content").String()
 		if typ == "response.output_text.delta" {
 			delta = ev.Get("delta").String()
 		}
+		if stream && typ == "response.output_text.done" && text.Len() == 0 {
+			delta = ev.Get("text").String()
+		}
+		if stream && typ == "response.completed" {
+			if full := responseBody(obj); full != "" {
+				text.Reset()
+				delta = full
+			}
+		}
 		if !stream {
 			delta = obj.Get("choices.0.message.content").String()
 			if delta == "" {
-				delta = obj.Get("output.0.content.0.text").String()
+				delta = responseBody(obj)
 			}
 			done = delta != ""
 		}
@@ -191,21 +274,6 @@ func (in Input) call(ctx context.Context, messages []message, session string, li
 			}
 			text.WriteString(delta)
 		}
-		u := obj.Get("usage")
-		if !u.IsObject() {
-			return
-		}
-		a, b := "input_tokens", "output_tokens"
-		if u.Get("prompt_tokens").Exists() {
-			a, b = "prompt_tokens", "completion_tokens"
-		}
-		t.Input = int(u.Get(a).Int())
-		t.Output = int(u.Get(b).Int())
-		t.HasUsage = u.Get(a).Exists() && u.Get(b).Exists()
-		t.Reasoning = int(u.Get(b + "_details.reasoning_tokens").Int())
-		if c := u.Get(a + "_details.cached_tokens"); c.Exists() && c.Type == gjson.Number {
-			t.Read = int(c.Int())
-		}
 	}
 	reader := io.LimitReader(resp.Body, 8<<20)
 	if stream {
@@ -213,15 +281,19 @@ func (in Input) call(ctx context.Context, messages []message, session string, li
 		sc.Buffer(make([]byte, 65536), 8<<20)
 		for sc.Scan() {
 			line := strings.TrimSpace(sc.Text())
-			if strings.HasPrefix(line, "data:") {
+			if line == "" {
+				event = ""
+			} else if strings.HasPrefix(line, "event:") {
+				event = strings.TrimSpace(line[6:])
+			} else if strings.HasPrefix(line, "data:") {
 				parse(strings.TrimSpace(line[5:]))
 			}
-			if t.Error != "" || line == "data: [DONE]" {
+			if t.Error != "" || line == "data: [DONE]" || (done && p.Protocol != "chat") {
 				break
 			}
 		}
-		if sc.Err() != nil {
-			t.Error = "流式连接中断"
+		if sc.Err() != nil && t.Error == "" && !done {
+			t.Error, t.transient = "流式连接中断", true
 		}
 	} else {
 		raw, _ := io.ReadAll(reader)
@@ -231,6 +303,9 @@ func (in Input) call(ctx context.Context, messages []message, session string, li
 	answer = text.String()
 	if t.Error == "" && (!done || strings.TrimSpace(answer) == "") {
 		t.Error = "未收到完整正文"
+		if stream && !done && text.Len() > 0 {
+			t.Error, t.transient = "流式响应缺少结束标记", true
+		}
 	}
 	if c, e := codec(); e == nil {
 		t.TextTokens, _ = c.Count(answer)
@@ -240,6 +315,21 @@ func (in Input) call(ctx context.Context, messages []message, session string, li
 	}
 	return
 }
+
+func (t *Turn) readUsage(u gjson.Result) {
+	a, b := "input_tokens", "output_tokens"
+	if u.Get("prompt_tokens").Exists() {
+		a, b = "prompt_tokens", "completion_tokens"
+	}
+	t.Input = int(u.Get(a).Int())
+	t.Output = int(u.Get(b).Int())
+	t.HasUsage = u.Get(a).Exists() && u.Get(b).Exists()
+	t.Reasoning = int(u.Get(b + "_details.reasoning_tokens").Int())
+	if c := u.Get(a + "_details.cached_tokens"); c.Exists() && c.Type == gjson.Number {
+		t.Read = int(c.Int())
+	}
+}
+
 func (r *Result) charge(t Turn, p Plan) {
 	r.Calls++
 	r.Input += t.Input
@@ -268,6 +358,7 @@ func Probe(ctx context.Context, in Input) (r Result) {
 	}
 	r.conversation(ctx, in)
 	if p.Dubias && r.Error == "" {
+		in.RetryDubias = false // Scoring and admission reserve exactly three fingerprint calls.
 		r.detectDubias(ctx, in)
 	}
 	return

@@ -173,7 +173,11 @@ function nextCheck(r: MonitorRow) {
     </div>
     <div class="q-note space-y-1">
       <p>缓存率或首字阈值填 0 关闭该项。两项各自收满 20 轮有效数据后，按最近 20 轮的异常占比判断。达到设定占比时执行，停调优先。无数据的轮次跳过，恢复后重新收集。</p>
-      <p>糖果题答错或指纹明确不匹配会立即停调。同地址、同 Key 的账号共用结果，只影响本组。常规检测最多 5 次上游请求，全套复检最多 6 次，单独计费。</p>
+      <p>糖果题答错或指纹明确不匹配会立即停调。同地址、同 Key 的账号共用结果，只影响本组。</p>
+      <template v-if="plan">
+        <label><input v-model="plan.RetryDubias" type="checkbox" class="q-check" aria-label="指纹失败补试" />Dubias 遇到临时故障时，只补试失败的样本，每轮最多补试 1 次</label>
+        <p>常规检测最多 {{ plan.RetryDubias ? 6 : 5 }} 次上游请求，全套复检最多 {{ plan.RetryDubias ? 7 : 6 }} 次。补试也可能产生费用。</p>
+      </template>
     </div>
   </section>
   <section v-if="enabled" class="card q-stack p-4 sm:p-6">

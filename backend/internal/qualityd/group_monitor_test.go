@@ -224,7 +224,16 @@ func TestGroupMonitorTimedRestorationAndFullRetest(t *testing.T) {
 	restore := int64(2520)
 	require.Equal(t, restore, row().RestoreAt)
 	b.Slots = 0
+	c = s.cfg
+	c.Monitors = []MonitorPlan{p}
+	c.Monitors[0].RetryDubias = true
+	require.NoError(t, s.save(c))
+	b.Revision = s.cfg.Revision
+	target.Plan = c.Monitors[0]
+	b.Targets["source"] = target
 	require.NotEmpty(t, syncAt(restore-1).Actions)
+	require.Len(t, row().CacheWindow.Values, 20)
+	require.True(t, row().Plan.RetryDubias)
 	require.Empty(t, syncAt(restore).Actions)
 	require.Empty(t, row().CacheWindow.Values)
 	b.Slots = 1

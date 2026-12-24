@@ -281,7 +281,7 @@ func (b *QualityBridge) syncGroupMonitors(ctx context.Context, c q.Config) error
 			defer cancel()
 			defer func() { b.watch.mu.Lock(); delete(b.watch.workers, job.ID); b.watch.mu.Unlock() }()
 			p := q.Plan{Group: t.Group, Model: t.Model, Protocol: t.Protocol, Tokens: 2048, Rounds: 1, Candy: "score", Dubias: true}
-			in := q.Input{Job: q.Job{Target: t.Target, Plan: p, ID: job.ID}, Upstream: t.Upstream, URL: a.GetOpenAIBaseURL(), Key: a.GetOpenAIProtocolAPIKey()}
+			in := q.Input{RetryDubias: t.Plan.RetryDubias, Job: q.Job{Target: t.Target, Plan: p, ID: job.ID}, Upstream: t.Upstream, URL: a.GetOpenAIBaseURL(), Key: a.GetOpenAIProtocolAPIKey()}
 			if d, e := b.iq.GetDetectionModels(run); e == nil && len(d.CandyPrompt) <= 32768 {
 				in.Prompt = d.CandyPrompt
 				in.Answer = d.CandyAnswer

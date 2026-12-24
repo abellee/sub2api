@@ -77,6 +77,7 @@ type Job struct {
 	Recovering bool
 }
 type Turn struct {
+	transient                                                            bool     // Only used by the running probe.
 	Reuse                                                                *float64 `json:",omitempty"`
 	First, Visible, Duration, Input, Read, Output, Reasoning, TextTokens int
 	Error, Owner                                                         string

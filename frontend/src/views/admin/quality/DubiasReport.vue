@@ -24,6 +24,7 @@ const probability = (p: number | null) => {
       有效样本 {{ report.Used }}/3 · 发起 {{ report.Calls }} 次请求
       <template v-if="report.ExpectedRank"> · 目标模型排第 {{ report.ExpectedRank }} 位</template>
     </small>
+    <small v-if="report.Retry" class="block">{{ report.Retry }}</small>
     <ul v-if="report.Samples?.length" aria-label="Dubias 样本">
       <li v-for="(s, i) in report.Samples" :key="i">
         第 {{ i + 1 }} 份 · {{ s.accepted ? '有效' : '未采用' }} · {{ s.parsed_numbers }} 个数字
