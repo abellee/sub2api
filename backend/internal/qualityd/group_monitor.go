@@ -13,19 +13,20 @@ import (
 
 // Group monitors are independent of the scoring plans and their routing weights.
 type MonitorPlan struct {
-	Group                             int64
-	Enabled                           bool
-	Model, Protocol                   string
-	Minutes                           int
-	CacheMin, CacheStop               float64
-	FirstMaxSeconds, FirstStopSeconds float64
-	RestoreMinutes, RetestMinutes     int
+	Group                                                            int64
+	Enabled                                                          bool
+	Model, Protocol                                                  string
+	Minutes                                                          int
+	CacheMin, CacheStop                                              float64
+	FirstMaxSeconds, FirstStopSeconds                                float64
+	RestoreMinutes, RetestMinutes                                    int
+	CacheLowRounds, CacheStopRounds, FirstLowRounds, FirstStopRounds int
 }
 
-// Older plans and saved monitor rows have no recovery intervals.
+// Older plans and saved monitor rows have no recovery intervals or consecutive-round settings.
 func (p *MonitorPlan) UnmarshalJSON(data []byte) error {
 	type plan MonitorPlan
-	v := plan{RestoreMinutes: 30, RetestMinutes: 5}
+	v := plan{RestoreMinutes: 30, RetestMinutes: 5, CacheLowRounds: 3, CacheStopRounds: 3, FirstLowRounds: 3, FirstStopRounds: 3}
 	if err := json.Unmarshal(data, &v); err != nil {
 		return err
 	}
@@ -44,6 +45,9 @@ func validateMonitors(plans []MonitorPlan) error {
 			if minutes < 1 || minutes > 10080 {
 				return errors.New("监测、恢复和复检间隔须为 1～10080 分钟")
 			}
+		}
+		if min(p.CacheLowRounds, p.CacheStopRounds, p.FirstLowRounds, p.FirstStopRounds) < 2 {
+			return errors.New("连续异常次数至少为 2 次")
 		}
 		if p.CacheMin < 0 || p.CacheMin > 100 || p.CacheStop < 0 || p.CacheStop > 100 || p.CacheMin > 0 && p.CacheStop >= p.CacheMin {
 			return errors.New("缓存率须为 0～100%，停调阈值须低于降级阈值，0 表示关闭该项")
@@ -96,12 +100,12 @@ type MonitorResult struct {
 }
 type MonitorRow struct {
 	MonitorTarget
-	Last                                                *Result
-	Cache                                               *MonitorCache
-	Next, RestoreAt, ObserveSince                       int64
-	LowSince, CacheStopSince, SlowSince, FirstStopSince int64
-	Paused, Demoted, Running                            bool
-	Reason, Note                                        string
+	Last                                                         *Result
+	Cache                                                        *MonitorCache
+	Next, RestoreAt, ObserveSince                                int64
+	CacheLowCount, CacheStopCount, FirstLowCount, FirstStopCount int
+	Paused, Demoted, Running                                     bool
+	Reason, Note                                                 string
 }
 type monitorState struct {
 	Row   MonitorRow
@@ -125,12 +129,12 @@ type MonitorUpdate struct {
 
 func MonitorPassed(r Result) bool { return r.Candy == "pass" && r.Data["dubias"] == 100 }
 
-func (m *MonitorRow) resetWindows() {
-	m.LowSince, m.CacheStopSince, m.SlowSince, m.FirstStopSince = 0, 0, 0, 0
+func (m *MonitorRow) resetCounts() {
+	m.CacheLowCount, m.CacheStopCount, m.FirstLowCount, m.FirstStopCount = 0, 0, 0, 0
 }
 
 func (m *MonitorRow) observe(now int64, note string) {
-	m.resetWindows()
+	m.resetCounts()
 	m.Paused, m.Demoted = false, false
 	m.RestoreAt, m.ObserveSince = 0, now
 	m.Cache = nil
@@ -139,7 +143,7 @@ func (m *MonitorRow) observe(now int64, note string) {
 }
 
 func (m *MonitorRow) stop(now int64, reason string) {
-	m.resetWindows()
+	m.resetCounts()
 	m.Paused, m.Demoted = true, false
 	m.RestoreAt, m.ObserveSince = 0, 0
 	m.Next = now + int64(m.Plan.RetestMinutes)*60
@@ -202,7 +206,7 @@ func (m *MonitorRow) finish(v MonitorResult, now int64) {
 		return
 	}
 	if !MonitorPassed(r) {
-		m.resetWindows()
+		m.resetCounts()
 		m.Note = "无法判定，保留当前调度状态"
 		if !m.Paused {
 			m.Next = now + min(interval, 300)
@@ -217,54 +221,50 @@ func (m *MonitorRow) finish(v MonitorResult, now int64) {
 		m.observe(now, "全套复检通过，已恢复调度，等待新的真实请求")
 		return
 	}
-	m.evaluateTraffic(now, interval)
+	m.evaluateTraffic(now)
 }
 
-func (m *MonitorRow) evaluateTraffic(now, interval int64) {
+func (m *MonitorRow) evaluateTraffic(now int64) {
 	p := m.Plan
 	var c MonitorCache
 	if m.Cache != nil {
 		c = *m.Cache
 	}
-	// Each threshold has its own window. One good minute interrupts only that
-	// threshold. A complete window can be decided on the first reading.
-	sustained := func(since *int64, bad bool, minutes int) bool {
+	// Count completed rounds only. Even a full window is just one reading.
+	sustained := func(count *int, bad bool, rounds int) bool {
 		if !bad {
-			*since = 0
+			*count = 0
 			return false
 		}
-		if *since == 0 {
-			*since = now
-		}
-		if minutes >= p.Minutes {
-			*since = min(*since, now-interval)
-		}
-		return now-*since >= interval
+		*count = min(*count+1, rounds)
+		return *count == rounds
 	}
 	var stop, low []string
 	cacheBad := func(limit float64) bool { return limit > 0 && c.Samples > 0 && c.Rate < limit && c.Peak < limit }
 	slow := func(limit float64) bool {
 		return limit > 0 && c.FirstMS > limit*1000 && (c.BestFirstMS == 0 || c.BestFirstMS > limit*1000)
 	}
-	cacheReason := func(limit float64) string { return fmt.Sprintf("续轮缓存率 %.2f%% 低于 %g%%", c.Rate, limit) }
-	firstReason := func(limit float64) string {
-		return fmt.Sprintf("平均首字 %.3f 秒高于 %g 秒", c.FirstMS/1000, limit)
+	cacheReason := func(limit float64, rounds int) string {
+		return fmt.Sprintf("续轮缓存率 %.2f%% 低于 %g%%（连续 %d 次）", c.Rate, limit, rounds)
 	}
-	if sustained(&m.CacheStopSince, cacheBad(p.CacheStop), c.Minutes) {
-		stop = append(stop, cacheReason(p.CacheStop))
+	firstReason := func(limit float64, rounds int) string {
+		return fmt.Sprintf("平均首字 %.3f 秒高于 %g 秒（连续 %d 次）", c.FirstMS/1000, limit, rounds)
 	}
-	if sustained(&m.FirstStopSince, slow(p.FirstStopSeconds), c.FirstMinutes) {
-		stop = append(stop, firstReason(p.FirstStopSeconds))
+	if sustained(&m.CacheStopCount, cacheBad(p.CacheStop), p.CacheStopRounds) {
+		stop = append(stop, cacheReason(p.CacheStop, p.CacheStopRounds))
+	}
+	if sustained(&m.FirstStopCount, slow(p.FirstStopSeconds), p.FirstStopRounds) {
+		stop = append(stop, firstReason(p.FirstStopSeconds, p.FirstStopRounds))
 	}
 	if len(stop) > 0 {
 		m.stop(now, strings.Join(stop, "，"))
 		return
 	}
-	if sustained(&m.LowSince, cacheBad(p.CacheMin), c.Minutes) {
-		low = append(low, cacheReason(p.CacheMin))
+	if sustained(&m.CacheLowCount, cacheBad(p.CacheMin), p.CacheLowRounds) {
+		low = append(low, cacheReason(p.CacheMin, p.CacheLowRounds))
 	}
-	if sustained(&m.SlowSince, slow(p.FirstMaxSeconds), c.FirstMinutes) {
-		low = append(low, firstReason(p.FirstMaxSeconds))
+	if sustained(&m.FirstLowCount, slow(p.FirstMaxSeconds), p.FirstLowRounds) {
+		low = append(low, firstReason(p.FirstMaxSeconds, p.FirstLowRounds))
 	}
 	if len(low) > 0 {
 		if !m.Demoted {
@@ -281,7 +281,7 @@ func (m *MonitorRow) evaluateTraffic(now, interval int64) {
 		firstLimit = p.FirstStopSeconds
 	}
 	switch {
-	case m.LowSince > 0 || m.SlowSince > 0 || m.CacheStopSince > 0 || m.FirstStopSince > 0:
+	case m.CacheLowCount > 0 || m.FirstLowCount > 0 || m.CacheStopCount > 0 || m.FirstStopCount > 0:
 		m.Note = "指标超出阈值，继续观察"
 	case cacheLimit > 0 && c.Samples == 0, firstLimit > 0 && c.FirstMS <= 0:
 		m.Note = "真实请求数据不足，维持当前调度状态"

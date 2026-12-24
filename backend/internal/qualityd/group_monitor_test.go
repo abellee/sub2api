@@ -14,7 +14,7 @@ import (
 )
 
 func monitorTestPlan() MonitorPlan {
-	return MonitorPlan{Group: 8, Enabled: true, Model: "m", Protocol: "responses", Minutes: 10, CacheMin: 70, RestoreMinutes: 30, RetestMinutes: 5}
+	return MonitorPlan{Group: 8, Enabled: true, Model: "m", Protocol: "responses", Minutes: 10, CacheMin: 70, RestoreMinutes: 30, RetestMinutes: 5, CacheLowRounds: 3, CacheStopRounds: 3, FirstLowRounds: 3, FirstStopRounds: 3}
 }
 func fullMonitorPass(id string) Result {
 	return Result{ID: id, Candy: "pass", Turns: []Turn{{First: 500}, {First: 700}}, Data: map[string]float64{"dubias": 100, "success": 100, "cache": 80, "first": 600}}
@@ -30,6 +30,7 @@ func TestGroupMonitorSettings(t *testing.T) {
 	c.Monitors = append(c.Monitors, p)
 	require.Error(t, c.Validate())
 	for _, edit := range []func(*MonitorPlan){
+		func(v *MonitorPlan) { v.CacheLowRounds = 1 }, func(v *MonitorPlan) { v.FirstStopRounds = 0 },
 		func(v *MonitorPlan) { v.Minutes = 0 }, func(v *MonitorPlan) { v.CacheMin = 101 }, func(v *MonitorPlan) { v.Model = "*" }, func(v *MonitorPlan) { v.Protocol = "bad" },
 		func(v *MonitorPlan) { v.RestoreMinutes = 0 }, func(v *MonitorPlan) { v.RetestMinutes = 10081 },
 		func(v *MonitorPlan) { v.CacheStop = 70 }, func(v *MonitorPlan) { v.CacheStop = -1 },
@@ -108,12 +109,14 @@ func TestGroupMonitorRealCacheOnly(t *testing.T) {
 	apply(1000, low)
 	require.False(t, m.Demoted)
 	apply(1600, &MonitorCache{Rate: 20, Peak: 70, Samples: 6, Minutes: 4})
-	require.Zero(t, m.LowSince)
+	require.Zero(t, m.CacheLowCount)
 	apply(2200, low)
 	apply(2800, nil)
 	require.False(t, m.Demoted)
-	require.Zero(t, m.LowSince)
+	require.Zero(t, m.CacheLowCount)
+	apply(3100, low)
 	apply(3400, low)
+	require.False(t, m.Demoted)
 	apply(4000, low)
 	require.True(t, m.Demoted)
 	apply(4600, &MonitorCache{})
@@ -137,7 +140,8 @@ func TestGroupMonitorRealCacheOnly(t *testing.T) {
 	apply(6400, &MonitorCache{Rate: 70, Peak: 70, Samples: 2})
 	require.False(t, m.Demoted)
 	apply(7000, &MonitorCache{Rate: 66, Peak: 69, Samples: 24, Minutes: 10})
-	require.True(t, m.Demoted)
+	require.False(t, m.Demoted)
+	require.Equal(t, 1, m.CacheLowCount)
 }
 func TestGroupMonitorThresholdsAndReasons(t *testing.T) {
 	p := monitorTestPlan()
@@ -155,11 +159,14 @@ func TestGroupMonitorThresholdsAndReasons(t *testing.T) {
 		{"fast minute breaks window", MonitorCache{FirstMS: 7000, FirstMinutes: 10, BestFirstMS: 2000}, false, false, ""},
 		{"first stop with cache demotion", MonitorCache{Samples: 10, Minutes: 10, Rate: 65, Peak: 69, FirstMS: 6000, FirstMinutes: 10, BestFirstMS: 5500}, true, false, "6.000 秒高于 5 秒"},
 		{"real zero cache", MonitorCache{Samples: 10, Minutes: 10}, true, false, "0.00% 低于 40%"},
-		{"both stop", MonitorCache{Samples: 15, Minutes: 10, Rate: 20, Peak: 30, FirstMS: 6100, FirstMinutes: 10, BestFirstMS: 6000}, true, false, "20.00% 低于 40%，平均首字 6.100 秒高于 5 秒"},
+		{"both stop", MonitorCache{Samples: 15, Minutes: 10, Rate: 20, Peak: 30, FirstMS: 6100, FirstMinutes: 10, BestFirstMS: 6000}, true, false, "20.00% 低于 40%（连续 3 次），平均首字 6.100 秒高于 5 秒"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := MonitorRow{MonitorTarget: MonitorTarget{Plan: p}}
-			m.finish(MonitorResult{Result: fullMonitorPass("one"), Cache: &tc.traffic}, 1000)
+			for i := range 3 {
+				require.False(t, m.Paused || m.Demoted)
+				m.finish(MonitorResult{Result: fullMonitorPass("one"), Cache: &tc.traffic}, 1000+int64(i)*600)
+			}
 			require.Equal(t, tc.paused, m.Paused)
 			require.Equal(t, tc.demoted, m.Demoted)
 			require.Contains(t, m.Reason, tc.reason)
@@ -169,6 +176,7 @@ func TestGroupMonitorThresholdsAndReasons(t *testing.T) {
 	apply := func(now int64, first float64) {
 		m.finish(MonitorResult{Result: fullMonitorPass("active"), Cache: &MonitorCache{FirstMS: first, FirstMinutes: 1}}, now)
 	}
+	m.Plan.FirstLowRounds, m.Plan.FirstStopRounds = 2, 2
 	apply(1000, 3100)
 	apply(1600, 5200)
 	require.True(t, m.Demoted)
@@ -185,6 +193,7 @@ func TestGroupMonitorTimedRestorationAndFullRetest(t *testing.T) {
 	defer func() { _ = s.Close() }()
 	p := monitorTestPlan()
 	p.RestoreMinutes, p.RetestMinutes = 3, 7
+	p.CacheLowRounds, p.CacheStopRounds = 2, 2
 	p.CacheStop, p.FirstStopSeconds = 40, 4
 	c := s.cfg
 	c.Monitors = []MonitorPlan{p}
@@ -210,7 +219,13 @@ func TestGroupMonitorTimedRestorationAndFullRetest(t *testing.T) {
 		require.Len(t, rows, 1)
 		return rows[0]
 	}
-	u := syncAt(1000)
+	u := syncAt(390)
+	traffic := &MonitorCache{Samples: 15, Minutes: 10, Rate: 50, Peak: 60}
+	first := fullMonitorPass(u.Jobs[0].ID)
+	require.Empty(t, complete(400, first, traffic).Actions)
+	require.Empty(t, complete(401, first, traffic).Actions)
+	require.Equal(t, 1, row().CacheLowCount)
+	u = syncAt(1000)
 	u = complete(1010, fullMonitorPass(u.Jobs[0].ID), &MonitorCache{Samples: 15, Minutes: 10, Rate: 50, Peak: 60})
 	require.Equal(t, map[int64]string{1: MonitorLow, 2: MonitorLow}, u.Actions[p.Group])
 	require.Equal(t, int64(1190), row().RestoreAt)
@@ -223,10 +238,14 @@ func TestGroupMonitorTimedRestorationAndFullRetest(t *testing.T) {
 	j := syncAt(1790).Jobs[0]
 	require.Equal(t, int64(1190), j.ObserveSince)
 	u = complete(1800, fullMonitorPass(j.ID), &MonitorCache{Samples: 20, Minutes: 10, Rate: 10, Peak: 20})
+	require.Empty(t, u.Actions)
+	require.Equal(t, 1, row().CacheLowCount)
+	j = syncAt(2400).Jobs[0]
+	u = complete(2410, fullMonitorPass(j.ID), &MonitorCache{Samples: 20, Minutes: 10, Rate: 10, Peak: 20})
 	require.Equal(t, MonitorStop, u.Actions[p.Group][1])
 	reason := row().Reason
 	require.Contains(t, reason, "缓存率")
-	next := int64(2220)
+	next := int64(2830)
 	for _, change := range []func(*Result){
 		func(r *Result) { r.Turns = nil }, func(r *Result) { r.Error = "timeout" },
 		func(r *Result) { delete(r.Data, "cache") }, func(r *Result) { r.Data["cache"] = 39 },
@@ -299,4 +318,28 @@ func TestGroupMonitorProbeOrder(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestGroupMonitorIndependentRounds(t *testing.T) {
+	p := monitorTestPlan()
+	p.CacheStop, p.FirstMaxSeconds, p.FirstStopSeconds = 40, 2, 5
+	p.CacheLowRounds, p.FirstStopRounds = 4, 2
+	m := MonitorRow{MonitorTarget: MonitorTarget{Plan: p}}
+	apply := func(rate, ms float64) {
+		m.finish(MonitorResult{Result: fullMonitorPass("ok"), Cache: &MonitorCache{Samples: 1000, Minutes: 10, Rate: rate, Peak: rate, FirstMS: ms, BestFirstMS: ms, FirstMinutes: 10}}, m.Next+1)
+	}
+	apply(10, 6000)
+	apply(50, 2000)
+	require.Zero(t, m.CacheStopCount)
+	require.Zero(t, m.FirstLowCount)
+	apply(30, 6000)
+	require.False(t, m.Demoted || m.Paused)
+	require.Equal(t, 3, m.CacheLowCount)
+	apply(30, 2000)
+	require.True(t, m.Demoted)
+	require.Contains(t, m.Reason, "连续 4 次")
+	apply(30, 2000)
+	require.True(t, m.Paused)
+	require.Contains(t, m.Reason, "连续 3 次")
+	require.Zero(t, m.CacheStopCount)
 }

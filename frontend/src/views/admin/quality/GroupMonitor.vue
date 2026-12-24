@@ -59,7 +59,7 @@ function label(r: MonitorRow) {
   if (r.ObserveSince) return '恢复观察中'
   if (r.Running) return '检测中'
   if (!r.Last) return '待检测'
-  if (r.LowSince || r.SlowSince || r.CacheStopSince || r.FirstStopSince) return '观察中'
+  if (r.CacheLowCount || r.FirstLowCount || r.CacheStopCount || r.FirstStopCount) return '观察中'
   return r.Last.Candy === 'pass' && r.Last.Data.dubias === 100 ? '监测通过' : '待复测'
 }
 function nextCheck(r: MonitorRow) {
@@ -127,8 +127,14 @@ function nextCheck(r: MonitorRow) {
           <label>续轮缓存率低于（%）
             <input class="input" type="number" aria-label="降级缓存率" v-model.number="plan.CacheMin" min="0" max="100" step="0.1" />
           </label>
+          <label>缓存降级连续次数
+            <input class="input" type="number" aria-label="缓存降级连续次数" v-model.number="plan.CacheLowRounds" min="2" step="1" />
+          </label>
           <label>平均首字高于（秒）
             <input class="input" type="number" aria-label="降级首字耗时" v-model.number="plan.FirstMaxSeconds" min="0" step="0.1" />
+          </label>
+          <label>首字降级连续次数
+            <input class="input" type="number" aria-label="首字降级连续次数" v-model.number="plan.FirstLowRounds" min="2" step="1" />
           </label>
           <label class="sm:col-span-2">降级后多久恢复原优先级（分钟）
             <input class="input" type="number" aria-label="试恢复间隔" v-model.number="plan.RestoreMinutes" min="1" max="10080" step="1" />
@@ -142,8 +148,14 @@ function nextCheck(r: MonitorRow) {
           <label>续轮缓存率低于（%）
             <input class="input" type="number" aria-label="停调缓存率" v-model.number="plan.CacheStop" min="0" max="100" step="0.1" />
           </label>
+          <label>缓存停调连续次数
+            <input class="input" type="number" aria-label="缓存停调连续次数" v-model.number="plan.CacheStopRounds" min="2" step="1" />
+          </label>
           <label>平均首字高于（秒）
             <input class="input" type="number" aria-label="停调首字耗时" v-model.number="plan.FirstStopSeconds" min="0" step="0.1" />
+          </label>
+          <label>首字停调连续次数
+            <input class="input" type="number" aria-label="首字停调连续次数" v-model.number="plan.FirstStopRounds" min="2" step="1" />
           </label>
           <label class="sm:col-span-2">停调后全套复检间隔（分钟）
             <input class="input" type="number" aria-label="停调复检间隔" v-model.number="plan.RetestMinutes" min="1" max="10080" step="1" />
@@ -153,7 +165,7 @@ function nextCheck(r: MonitorRow) {
       </fieldset>
     </div>
     <div class="q-note space-y-1">
-      <p>阈值填 0 表示关闭该项。真实续轮缓存率或真实平均首字连续异常满一个监测间隔即触发，停调优先。恢复后只观察新请求。</p>
+      <p>阈值填 0 表示关闭该项。每轮监测最多记一次。各项单独计数，达标或无数据时清零。连续异常达到设定次数才执行，停调优先。恢复后只观察新请求。</p>
       <p>糖果题答错或指纹明确不匹配会立即停调。同地址、同 Key 的账号共用结果，只影响本组。常规检测最多 5 次上游请求，全套复检最多 6 次，单独计费。</p>
     </div>
   </section>
@@ -231,10 +243,10 @@ function nextCheck(r: MonitorRow) {
         </div>
       </div>
       <small v-if="r.Last?.Error" class="bad">{{ r.Last.Error }}</small>
-      <small v-if="r.CacheStopSince">缓存率低于停调阈值 {{ r.Plan.CacheStop }}% · 始于 {{ date(r.CacheStopSince) }}</small>
-      <small v-else-if="r.LowSince && !r.Demoted">缓存率低于降级阈值 {{ r.Plan.CacheMin }}% · 始于 {{ date(r.LowSince) }}</small>
-      <small v-if="r.FirstStopSince">首字高于停调阈值 {{ r.Plan.FirstStopSeconds }} 秒 · 始于 {{ date(r.FirstStopSince) }}</small>
-      <small v-else-if="r.SlowSince && !r.Demoted">首字高于降级阈值 {{ r.Plan.FirstMaxSeconds }} 秒 · 始于 {{ date(r.SlowSince) }}</small>
+      <small v-if="r.CacheStopCount">缓存率低于停调阈值 {{ r.Plan.CacheStop }}% · 连续 {{ r.CacheStopCount }}/{{ r.Plan.CacheStopRounds }} 次</small>
+      <small v-if="r.CacheLowCount && !r.Demoted">缓存率低于降级阈值 {{ r.Plan.CacheMin }}% · 连续 {{ r.CacheLowCount }}/{{ r.Plan.CacheLowRounds }} 次</small>
+      <small v-if="r.FirstStopCount">首字高于停调阈值 {{ r.Plan.FirstStopSeconds }} 秒 · 连续 {{ r.FirstStopCount }}/{{ r.Plan.FirstStopRounds }} 次</small>
+      <small v-if="r.FirstLowCount && !r.Demoted">首字高于降级阈值 {{ r.Plan.FirstMaxSeconds }} 秒 · 连续 {{ r.FirstLowCount }}/{{ r.Plan.FirstLowRounds }} 次</small>
       <details>
         <summary>查看关联账号与指纹详情</summary>
         <div v-for="a in r.Members" :key="a.ID">

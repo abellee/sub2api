@@ -123,6 +123,10 @@ export interface MonitorPlan {
   Model: string
   Protocol: 'chat' | 'responses'
   Minutes: number
+  CacheLowRounds: number
+  CacheStopRounds: number
+  FirstLowRounds: number
+  FirstStopRounds: number
   CacheMin: number
   CacheStop: number
   FirstMaxSeconds: number
@@ -131,12 +135,15 @@ export interface MonitorPlan {
   RetestMinutes: number
 }
 export const monitorDefaults = {
+  CacheLowRounds: 3, CacheStopRounds: 3, FirstLowRounds: 3, FirstStopRounds: 3,
   CacheStop: 0, FirstMaxSeconds: 0, FirstStopSeconds: 0, RestoreMinutes: 30, RetestMinutes: 5,
 }
 export function monitorPlanError(p: MonitorPlan) {
   if (!p.Model.trim()) return '请填写监测模型'
   if ([p.Minutes, p.RestoreMinutes, p.RetestMinutes].some((v) => !Number.isInteger(v) || v < 1 || v > 10080))
     return '监测、恢复和复检间隔须为 1～10080 的整数分钟'
+  if ([p.CacheLowRounds, p.CacheStopRounds, p.FirstLowRounds, p.FirstStopRounds].some((v) => !Number.isSafeInteger(v) || v < 2))
+    return '连续异常次数须为至少 2 次的整数'
   if ([p.CacheMin, p.CacheStop].some((v) => !Number.isFinite(v) || v < 0 || v > 100))
     return '缓存率须为 0～100%'
   if (p.CacheMin > 0 && p.CacheStop >= p.CacheMin) return '缓存率的停调阈值须低于降级阈值'
@@ -157,10 +164,10 @@ export interface MonitorRow extends Point {
     FirstMS: number; FirstSamples: number; FirstMinutes: number; BestFirstMS: number
   } | null
   Next: number
-  LowSince: number
-  CacheStopSince: number
-  SlowSince: number
-  FirstStopSince: number
+  CacheLowCount: number
+  CacheStopCount: number
+  FirstLowCount: number
+  FirstStopCount: number
   ObserveSince: number
   RestoreAt: number
   Reason: string
