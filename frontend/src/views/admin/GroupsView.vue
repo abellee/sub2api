@@ -593,6 +593,14 @@
               <label for="create-cache-miss-requests" class="input-label">{{ t("admin.groups.cacheMissIsolationRequests") }}</label>
               <input id="create-cache-miss-requests" v-model.number="createForm.cache_miss_isolation_requests" type="number" min="1" step="1" required class="input" />
             </div>
+            <div>
+              <label for="create-cache-recovery-rate" class="input-label">{{ t("admin.groups.cacheMissRecoveryRate") }}</label>
+              <input id="create-cache-recovery-rate" v-model.number="createForm.cache_miss_recovery_rate" type="number" min="0.01" max="100" step="0.01" required class="input" />
+            </div>
+            <div>
+              <label for="create-cache-recovery-requests" class="input-label">{{ t("admin.groups.cacheMissRecoveryRequests") }}</label>
+              <input id="create-cache-recovery-requests" v-model.number="createForm.cache_miss_recovery_requests" type="number" min="1" step="1" required class="input" />
+            </div>
           </div>
         </div>
         <div class="flex items-center justify-between gap-4">
@@ -2245,6 +2253,14 @@
             <div>
               <label for="edit-cache-miss-requests" class="input-label">{{ t("admin.groups.cacheMissIsolationRequests") }}</label>
               <input id="edit-cache-miss-requests" v-model.number="editForm.cache_miss_isolation_requests" type="number" min="1" step="1" required class="input" />
+            </div>
+            <div>
+              <label for="edit-cache-recovery-rate" class="input-label">{{ t("admin.groups.cacheMissRecoveryRate") }}</label>
+              <input id="edit-cache-recovery-rate" v-model.number="editForm.cache_miss_recovery_rate" type="number" min="0.01" max="100" step="0.01" required class="input" />
+            </div>
+            <div>
+              <label for="edit-cache-recovery-requests" class="input-label">{{ t("admin.groups.cacheMissRecoveryRequests") }}</label>
+              <input id="edit-cache-recovery-requests" v-model.number="editForm.cache_miss_recovery_requests" type="number" min="1" step="1" required class="input" />
             </div>
           </div>
         </div>
@@ -5297,6 +5313,8 @@ const createForm = reactive({
   cache_miss_isolation_enabled: false,
   cache_miss_isolation_input_tokens: undefined as number | undefined,
   cache_miss_isolation_requests: undefined as number | undefined,
+  cache_miss_recovery_rate: 80 as number | undefined,
+  cache_miss_recovery_requests: 3 as number | undefined,
   account_error_failover_enabled: false,
   image_count_billing: false,
   image_rate_independent: false,
@@ -5678,6 +5696,8 @@ const editForm = reactive({
   cache_miss_isolation_enabled: false,
   cache_miss_isolation_input_tokens: undefined as number | undefined,
   cache_miss_isolation_requests: undefined as number | undefined,
+  cache_miss_recovery_rate: 80 as number | undefined,
+  cache_miss_recovery_requests: 3 as number | undefined,
   account_error_failover_enabled: false,
   image_count_billing: false,
   image_rate_independent: false,
@@ -6322,6 +6342,8 @@ const closeCreateModal = () => {
   createForm.cache_miss_isolation_enabled = false;
   createForm.cache_miss_isolation_input_tokens = undefined;
   createForm.cache_miss_isolation_requests = undefined;
+  createForm.cache_miss_recovery_rate = 80;
+  createForm.cache_miss_recovery_requests = 3;
   createForm.account_error_failover_enabled = false;
   createForm.image_rate_independent = false;
   createForm.image_rate_multiplier = 1;
@@ -6597,6 +6619,8 @@ const handleCreateGroup = async () => {
           cache_miss_isolation_enabled: createForm.cache_miss_isolation_enabled,
           cache_miss_isolation_input_tokens: createForm.cache_miss_isolation_input_tokens,
           cache_miss_isolation_requests: createForm.cache_miss_isolation_requests,
+          cache_miss_recovery_rate: createForm.cache_miss_recovery_rate,
+          cache_miss_recovery_requests: createForm.cache_miss_recovery_requests,
           account_error_failover_enabled: createForm.account_error_failover_enabled,
           required_protocol: createForm.required_protocol,
           group_type: createForm.group_type,
@@ -6607,6 +6631,8 @@ const handleCreateGroup = async () => {
     if (!payload.cache_miss_isolation_enabled) {
       payload.cache_miss_isolation_input_tokens = undefined;
       payload.cache_miss_isolation_requests = undefined;
+      payload.cache_miss_recovery_rate = undefined;
+      payload.cache_miss_recovery_requests = undefined;
     }
     await adminAPI.groups.create(payload);
     appStore.showSuccess(t("admin.groups.groupCreated"));
@@ -6666,6 +6692,8 @@ const handleEdit = async (group: AdminGroup) => {
   editForm.cache_miss_isolation_enabled = group.cache_miss_isolation_enabled || false;
   editForm.cache_miss_isolation_input_tokens = group.cache_miss_isolation_input_tokens || undefined;
   editForm.cache_miss_isolation_requests = group.cache_miss_isolation_requests || undefined;
+  editForm.cache_miss_recovery_rate = group.cache_miss_recovery_rate ?? 80;
+  editForm.cache_miss_recovery_requests = group.cache_miss_recovery_requests ?? 3;
   editForm.account_error_failover_enabled = group.account_error_failover_enabled ?? false;
   editForm.image_rate_independent = group.image_rate_independent ?? false;
   editForm.image_rate_multiplier = group.image_rate_multiplier ?? 1;
@@ -7014,6 +7042,8 @@ const handleUpdateGroup = async () => {
           cache_miss_isolation_enabled: editForm.cache_miss_isolation_enabled,
           cache_miss_isolation_input_tokens: editForm.cache_miss_isolation_input_tokens,
           cache_miss_isolation_requests: editForm.cache_miss_isolation_requests,
+          cache_miss_recovery_rate: editForm.cache_miss_recovery_rate,
+          cache_miss_recovery_requests: editForm.cache_miss_recovery_requests,
           account_error_failover_enabled: editForm.account_error_failover_enabled,
           required_protocol: editForm.required_protocol,
           group_type: editForm.group_type,
@@ -7024,6 +7054,8 @@ const handleUpdateGroup = async () => {
     if (!requestData.cache_miss_isolation_enabled) {
       requestData.cache_miss_isolation_input_tokens = undefined;
       requestData.cache_miss_isolation_requests = undefined;
+      requestData.cache_miss_recovery_rate = undefined;
+      requestData.cache_miss_recovery_requests = undefined;
     }
     await adminAPI.groups.update(editingGroup.value.id, requestData);
     appStore.showSuccess(t("admin.groups.groupUpdated"));

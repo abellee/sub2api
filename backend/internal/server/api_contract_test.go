@@ -365,6 +365,8 @@ func TestAPIContracts(t *testing.T) {
                         "cache_miss_isolation_enabled": false,
                         "cache_miss_isolation_input_tokens": 0,
                         "cache_miss_isolation_requests": 0,
+                        "cache_miss_recovery_rate": 0,
+                        "cache_miss_recovery_requests": 0,
 						"sync_isolation_source_group_id": 0,
 						"peak_rate_enabled": false,
 						"peak_start": "",

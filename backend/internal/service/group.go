@@ -22,6 +22,8 @@ type Group struct {
 	CacheMissIsolationEnabled     bool
 	CacheMissIsolationInputTokens int64
 	CacheMissIsolationRequests    int64
+	CacheMissRecoveryRate         float64
+	CacheMissRecoveryRequests     int64
 	SyncIsolationSourceGroupID    int64
 	CacheMissIsolationChild       bool
 	ID                            int64

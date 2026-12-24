@@ -230,6 +230,34 @@ func (_c *GroupCreate) SetNillableCacheMissIsolationRequests(v *int64) *GroupCre
 	return _c
 }
 
+// SetCacheMissRecoveryRate sets the "cache_miss_recovery_rate" field.
+func (_c *GroupCreate) SetCacheMissRecoveryRate(v float64) *GroupCreate {
+	_c.mutation.SetCacheMissRecoveryRate(v)
+	return _c
+}
+
+// SetNillableCacheMissRecoveryRate sets the "cache_miss_recovery_rate" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableCacheMissRecoveryRate(v *float64) *GroupCreate {
+	if v != nil {
+		_c.SetCacheMissRecoveryRate(*v)
+	}
+	return _c
+}
+
+// SetCacheMissRecoveryRequests sets the "cache_miss_recovery_requests" field.
+func (_c *GroupCreate) SetCacheMissRecoveryRequests(v int64) *GroupCreate {
+	_c.mutation.SetCacheMissRecoveryRequests(v)
+	return _c
+}
+
+// SetNillableCacheMissRecoveryRequests sets the "cache_miss_recovery_requests" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableCacheMissRecoveryRequests(v *int64) *GroupCreate {
+	if v != nil {
+		_c.SetCacheMissRecoveryRequests(*v)
+	}
+	return _c
+}
+
 // SetCacheMissIsolationChild sets the "cache_miss_isolation_child" field.
 func (_c *GroupCreate) SetCacheMissIsolationChild(v bool) *GroupCreate {
 	_c.mutation.SetCacheMissIsolationChild(v)
@@ -1355,6 +1383,14 @@ func (_c *GroupCreate) defaults() error {
 		v := group.DefaultCacheMissIsolationRequests
 		_c.mutation.SetCacheMissIsolationRequests(v)
 	}
+	if _, ok := _c.mutation.CacheMissRecoveryRate(); !ok {
+		v := group.DefaultCacheMissRecoveryRate
+		_c.mutation.SetCacheMissRecoveryRate(v)
+	}
+	if _, ok := _c.mutation.CacheMissRecoveryRequests(); !ok {
+		v := group.DefaultCacheMissRecoveryRequests
+		_c.mutation.SetCacheMissRecoveryRequests(v)
+	}
 	if _, ok := _c.mutation.CacheMissIsolationChild(); !ok {
 		v := group.DefaultCacheMissIsolationChild
 		_c.mutation.SetCacheMissIsolationChild(v)
@@ -1608,6 +1644,12 @@ func (_c *GroupCreate) check() error {
 	}
 	if _, ok := _c.mutation.CacheMissIsolationRequests(); !ok {
 		return &ValidationError{Name: "cache_miss_isolation_requests", err: errors.New(`ent: missing required field "Group.cache_miss_isolation_requests"`)}
+	}
+	if _, ok := _c.mutation.CacheMissRecoveryRate(); !ok {
+		return &ValidationError{Name: "cache_miss_recovery_rate", err: errors.New(`ent: missing required field "Group.cache_miss_recovery_rate"`)}
+	}
+	if _, ok := _c.mutation.CacheMissRecoveryRequests(); !ok {
+		return &ValidationError{Name: "cache_miss_recovery_requests", err: errors.New(`ent: missing required field "Group.cache_miss_recovery_requests"`)}
 	}
 	if _, ok := _c.mutation.CacheMissIsolationChild(); !ok {
 		return &ValidationError{Name: "cache_miss_isolation_child", err: errors.New(`ent: missing required field "Group.cache_miss_isolation_child"`)}
@@ -1913,6 +1955,14 @@ func (_c *GroupCreate) createSpec() (*Group, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.CacheMissIsolationRequests(); ok {
 		_spec.SetField(group.FieldCacheMissIsolationRequests, field.TypeInt64, value)
 		_node.CacheMissIsolationRequests = value
+	}
+	if value, ok := _c.mutation.CacheMissRecoveryRate(); ok {
+		_spec.SetField(group.FieldCacheMissRecoveryRate, field.TypeFloat64, value)
+		_node.CacheMissRecoveryRate = value
+	}
+	if value, ok := _c.mutation.CacheMissRecoveryRequests(); ok {
+		_spec.SetField(group.FieldCacheMissRecoveryRequests, field.TypeInt64, value)
+		_node.CacheMissRecoveryRequests = value
 	}
 	if value, ok := _c.mutation.CacheMissIsolationChild(); ok {
 		_spec.SetField(group.FieldCacheMissIsolationChild, field.TypeBool, value)
@@ -2563,6 +2613,42 @@ func (u *GroupUpsert) UpdateCacheMissIsolationRequests() *GroupUpsert {
 // AddCacheMissIsolationRequests adds v to the "cache_miss_isolation_requests" field.
 func (u *GroupUpsert) AddCacheMissIsolationRequests(v int64) *GroupUpsert {
 	u.Add(group.FieldCacheMissIsolationRequests, v)
+	return u
+}
+
+// SetCacheMissRecoveryRate sets the "cache_miss_recovery_rate" field.
+func (u *GroupUpsert) SetCacheMissRecoveryRate(v float64) *GroupUpsert {
+	u.Set(group.FieldCacheMissRecoveryRate, v)
+	return u
+}
+
+// UpdateCacheMissRecoveryRate sets the "cache_miss_recovery_rate" field to the value that was provided on create.
+func (u *GroupUpsert) UpdateCacheMissRecoveryRate() *GroupUpsert {
+	u.SetExcluded(group.FieldCacheMissRecoveryRate)
+	return u
+}
+
+// AddCacheMissRecoveryRate adds v to the "cache_miss_recovery_rate" field.
+func (u *GroupUpsert) AddCacheMissRecoveryRate(v float64) *GroupUpsert {
+	u.Add(group.FieldCacheMissRecoveryRate, v)
+	return u
+}
+
+// SetCacheMissRecoveryRequests sets the "cache_miss_recovery_requests" field.
+func (u *GroupUpsert) SetCacheMissRecoveryRequests(v int64) *GroupUpsert {
+	u.Set(group.FieldCacheMissRecoveryRequests, v)
+	return u
+}
+
+// UpdateCacheMissRecoveryRequests sets the "cache_miss_recovery_requests" field to the value that was provided on create.
+func (u *GroupUpsert) UpdateCacheMissRecoveryRequests() *GroupUpsert {
+	u.SetExcluded(group.FieldCacheMissRecoveryRequests)
+	return u
+}
+
+// AddCacheMissRecoveryRequests adds v to the "cache_miss_recovery_requests" field.
+func (u *GroupUpsert) AddCacheMissRecoveryRequests(v int64) *GroupUpsert {
+	u.Add(group.FieldCacheMissRecoveryRequests, v)
 	return u
 }
 
@@ -3985,6 +4071,48 @@ func (u *GroupUpsertOne) AddCacheMissIsolationRequests(v int64) *GroupUpsertOne 
 func (u *GroupUpsertOne) UpdateCacheMissIsolationRequests() *GroupUpsertOne {
 	return u.Update(func(s *GroupUpsert) {
 		s.UpdateCacheMissIsolationRequests()
+	})
+}
+
+// SetCacheMissRecoveryRate sets the "cache_miss_recovery_rate" field.
+func (u *GroupUpsertOne) SetCacheMissRecoveryRate(v float64) *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetCacheMissRecoveryRate(v)
+	})
+}
+
+// AddCacheMissRecoveryRate adds v to the "cache_miss_recovery_rate" field.
+func (u *GroupUpsertOne) AddCacheMissRecoveryRate(v float64) *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.AddCacheMissRecoveryRate(v)
+	})
+}
+
+// UpdateCacheMissRecoveryRate sets the "cache_miss_recovery_rate" field to the value that was provided on create.
+func (u *GroupUpsertOne) UpdateCacheMissRecoveryRate() *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateCacheMissRecoveryRate()
+	})
+}
+
+// SetCacheMissRecoveryRequests sets the "cache_miss_recovery_requests" field.
+func (u *GroupUpsertOne) SetCacheMissRecoveryRequests(v int64) *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetCacheMissRecoveryRequests(v)
+	})
+}
+
+// AddCacheMissRecoveryRequests adds v to the "cache_miss_recovery_requests" field.
+func (u *GroupUpsertOne) AddCacheMissRecoveryRequests(v int64) *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.AddCacheMissRecoveryRequests(v)
+	})
+}
+
+// UpdateCacheMissRecoveryRequests sets the "cache_miss_recovery_requests" field to the value that was provided on create.
+func (u *GroupUpsertOne) UpdateCacheMissRecoveryRequests() *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateCacheMissRecoveryRequests()
 	})
 }
 
@@ -5760,6 +5888,48 @@ func (u *GroupUpsertBulk) AddCacheMissIsolationRequests(v int64) *GroupUpsertBul
 func (u *GroupUpsertBulk) UpdateCacheMissIsolationRequests() *GroupUpsertBulk {
 	return u.Update(func(s *GroupUpsert) {
 		s.UpdateCacheMissIsolationRequests()
+	})
+}
+
+// SetCacheMissRecoveryRate sets the "cache_miss_recovery_rate" field.
+func (u *GroupUpsertBulk) SetCacheMissRecoveryRate(v float64) *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetCacheMissRecoveryRate(v)
+	})
+}
+
+// AddCacheMissRecoveryRate adds v to the "cache_miss_recovery_rate" field.
+func (u *GroupUpsertBulk) AddCacheMissRecoveryRate(v float64) *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.AddCacheMissRecoveryRate(v)
+	})
+}
+
+// UpdateCacheMissRecoveryRate sets the "cache_miss_recovery_rate" field to the value that was provided on create.
+func (u *GroupUpsertBulk) UpdateCacheMissRecoveryRate() *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateCacheMissRecoveryRate()
+	})
+}
+
+// SetCacheMissRecoveryRequests sets the "cache_miss_recovery_requests" field.
+func (u *GroupUpsertBulk) SetCacheMissRecoveryRequests(v int64) *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetCacheMissRecoveryRequests(v)
+	})
+}
+
+// AddCacheMissRecoveryRequests adds v to the "cache_miss_recovery_requests" field.
+func (u *GroupUpsertBulk) AddCacheMissRecoveryRequests(v int64) *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.AddCacheMissRecoveryRequests(v)
+	})
+}
+
+// UpdateCacheMissRecoveryRequests sets the "cache_miss_recovery_requests" field to the value that was provided on create.
+func (u *GroupUpsertBulk) UpdateCacheMissRecoveryRequests() *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateCacheMissRecoveryRequests()
 	})
 }
 

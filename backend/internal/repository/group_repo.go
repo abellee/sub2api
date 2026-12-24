@@ -107,6 +107,8 @@ func createGroupRecord(ctx context.Context, client *dbent.Client, groupIn *servi
 		SetCacheMissIsolationEnabled(groupIn.CacheMissIsolationEnabled).
 		SetCacheMissIsolationInputTokens(groupIn.CacheMissIsolationInputTokens).
 		SetCacheMissIsolationRequests(groupIn.CacheMissIsolationRequests).
+		SetCacheMissRecoveryRate(cmp.Or(groupIn.CacheMissRecoveryRate, service.DefaultCacheMissRecoveryRate)).
+		SetCacheMissRecoveryRequests(cmp.Or(groupIn.CacheMissRecoveryRequests, service.DefaultCacheMissRecoveryRequests)).
 		SetSyncIsolationSourceGroupID(groupIn.SyncIsolationSourceGroupID).
 		SetCacheMissIsolationChild(groupIn.CacheMissIsolationChild).
 		SetRateSyncGroupIds(append([]int64{}, groupIn.RateSyncGroupIDs...)).
@@ -328,6 +330,8 @@ func updateGroupRecord(ctx context.Context, client *dbent.Client, groupIn *servi
 		SetCacheMissIsolationEnabled(groupIn.CacheMissIsolationEnabled).
 		SetCacheMissIsolationInputTokens(groupIn.CacheMissIsolationInputTokens).
 		SetCacheMissIsolationRequests(groupIn.CacheMissIsolationRequests).
+		SetCacheMissRecoveryRate(cmp.Or(groupIn.CacheMissRecoveryRate, service.DefaultCacheMissRecoveryRate)).
+		SetCacheMissRecoveryRequests(cmp.Or(groupIn.CacheMissRecoveryRequests, service.DefaultCacheMissRecoveryRequests)).
 		SetSyncIsolationSourceGroupID(groupIn.SyncIsolationSourceGroupID).
 		SetRateSyncGroupIds(append([]int64{}, groupIn.RateSyncGroupIDs...)).
 		SetRateMultiplier(groupIn.RateMultiplier).

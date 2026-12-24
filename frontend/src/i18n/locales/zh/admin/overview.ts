@@ -887,7 +887,9 @@ export default {
     // Groups Management
     groups: {
       cacheMissIsolation: '无缓隔离',
-      cacheMissIsolationHint: '同一用户在本组连续超过指定次数未命中缓存，且每次输入 Token 数都达到门槛时，转入专属无缓组。首次命中缓存即解除无缓隔离。倍率和其他设置跟随原组。',
+      cacheMissIsolationHint: '同一用户连续超过设定次数未命中缓存，且每次普通输入 Token 数达标时，转入无缓组。解除时逐次计算缓存读取占总输入的比例，连续达标满指定次数才解除，未达标则重新计数。倍率和其他设置跟随原组。',
+      cacheMissRecoveryRate: '解除所需缓存率（%）',
+      cacheMissRecoveryRequests: '解除所需连续次数',
       cacheMissIsolationInputTokens: '最低输入 Token 数',
       cacheMissIsolationRequests: '连续次数（超过后触发）',
       syncIsolation: '同步隔离',

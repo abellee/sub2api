@@ -64,16 +64,16 @@ func TestSimpleModeRecordUsageWindowOptIn(t *testing.T) {
 
 type cacheMissUsageRepo struct {
 	syncIsolationBackgroundRepo
-	events chan [2]int64
+	events chan CacheMissUsage
 }
 
-func (r *cacheMissUsageRepo) ObserveCacheMissIsolation(_ context.Context, _, _, groupID, input, read int64) (int64, bool, error) {
-	r.events <- [2]int64{input, read}
+func (r *cacheMissUsageRepo) ObserveCacheMissIsolation(_ context.Context, _, _, groupID int64, tokens CacheMissUsage) (int64, bool, error) {
+	r.events <- tokens
 	return groupID, false, nil
 }
 func TestCacheMissIsolationUsage(t *testing.T) {
 	for _, simple := range []bool{false, true} {
-		repo := &cacheMissUsageRepo{events: make(chan [2]int64, 5)}
+		repo := &cacheMissUsageRepo{events: make(chan CacheMissUsage, 5)}
 		api := &APIKeyService{groupRepo: repo}
 		t.Cleanup(api.StopSyncIsolation)
 		key := &APIKey{ID: 1, UserID: 2, Group: &Group{ID: 4, RateMultiplier: 1, CacheMissIsolationEnabled: true}}
@@ -100,10 +100,10 @@ func TestCacheMissIsolationUsage(t *testing.T) {
 		billing.result.Applied = true
 		record(120)
 		require.NoError(t, openai.RecordUsage(t.Context(), &OpenAIRecordUsageInput{
-			Result: &OpenAIForwardResult{RequestID: "hit", Model: "gpt-5.1", Usage: OpenAIUsage{InputTokens: 105, CacheReadInputTokens: 100, OutputTokens: 1}},
+			Result: &OpenAIForwardResult{RequestID: "hit", Model: "gpt-5.1", Usage: OpenAIUsage{InputTokens: 125, CacheReadInputTokens: 100, CacheCreation5mTokens: 20, OutputTokens: 1}},
 			APIKey: key, User: user, Account: account, APIKeyService: api,
 		}))
-		for _, want := range [][2]int64{{120, 0}, {5, 100}} {
+		for _, want := range []CacheMissUsage{{Input: 120}, {Input: 5, Read: 100, Creation: 20}} {
 			select {
 			case got := <-repo.events:
 				require.Equal(t, want, got)

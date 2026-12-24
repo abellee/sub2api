@@ -924,6 +924,8 @@ var (
 		{Name: "cache_miss_isolation_enabled", Type: field.TypeBool, Default: false},
 		{Name: "cache_miss_isolation_input_tokens", Type: field.TypeInt64, Default: 0},
 		{Name: "cache_miss_isolation_requests", Type: field.TypeInt64, Default: 0},
+		{Name: "cache_miss_recovery_rate", Type: field.TypeFloat64, Default: 80},
+		{Name: "cache_miss_recovery_requests", Type: field.TypeInt64, Default: 3},
 		{Name: "cache_miss_isolation_child", Type: field.TypeBool, Default: false},
 		{Name: "sync_isolation_source_group_id", Type: field.TypeInt64, Default: 0},
 		{Name: "is_exclusive", Type: field.TypeBool, Default: false},
@@ -1004,22 +1006,22 @@ var (
 			{
 				Name:    "group_status",
 				Unique:  false,
-				Columns: []*schema.Column{GroupsColumns[20]},
+				Columns: []*schema.Column{GroupsColumns[22]},
 			},
 			{
 				Name:    "group_platform",
 				Unique:  false,
-				Columns: []*schema.Column{GroupsColumns[22]},
+				Columns: []*schema.Column{GroupsColumns[24]},
 			},
 			{
 				Name:    "group_subscription_type",
 				Unique:  false,
-				Columns: []*schema.Column{GroupsColumns[25]},
+				Columns: []*schema.Column{GroupsColumns[27]},
 			},
 			{
 				Name:    "group_is_exclusive",
 				Unique:  false,
-				Columns: []*schema.Column{GroupsColumns[19]},
+				Columns: []*schema.Column{GroupsColumns[21]},
 			},
 			{
 				Name:    "group_deleted_at",
@@ -1029,12 +1031,12 @@ var (
 			{
 				Name:    "group_sort_order",
 				Unique:  false,
-				Columns: []*schema.Column{GroupsColumns[66]},
+				Columns: []*schema.Column{GroupsColumns[68]},
 			},
 			{
 				Name:    "idx_groups_duplicate_operation_id_active",
 				Unique:  true,
-				Columns: []*schema.Column{GroupsColumns[21]},
+				Columns: []*schema.Column{GroupsColumns[23]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "duplicate_operation_id IS NOT NULL AND deleted_at IS NULL",
 				},

@@ -48,6 +48,10 @@ const (
 	FieldCacheMissIsolationInputTokens = "cache_miss_isolation_input_tokens"
 	// FieldCacheMissIsolationRequests holds the string denoting the cache_miss_isolation_requests field in the database.
 	FieldCacheMissIsolationRequests = "cache_miss_isolation_requests"
+	// FieldCacheMissRecoveryRate holds the string denoting the cache_miss_recovery_rate field in the database.
+	FieldCacheMissRecoveryRate = "cache_miss_recovery_rate"
+	// FieldCacheMissRecoveryRequests holds the string denoting the cache_miss_recovery_requests field in the database.
+	FieldCacheMissRecoveryRequests = "cache_miss_recovery_requests"
 	// FieldCacheMissIsolationChild holds the string denoting the cache_miss_isolation_child field in the database.
 	FieldCacheMissIsolationChild = "cache_miss_isolation_child"
 	// FieldSyncIsolationSourceGroupID holds the string denoting the sync_isolation_source_group_id field in the database.
@@ -279,6 +283,8 @@ var Columns = []string{
 	FieldCacheMissIsolationEnabled,
 	FieldCacheMissIsolationInputTokens,
 	FieldCacheMissIsolationRequests,
+	FieldCacheMissRecoveryRate,
+	FieldCacheMissRecoveryRequests,
 	FieldCacheMissIsolationChild,
 	FieldSyncIsolationSourceGroupID,
 	FieldIsExclusive,
@@ -412,6 +418,10 @@ var (
 	DefaultCacheMissIsolationInputTokens int64
 	// DefaultCacheMissIsolationRequests holds the default value on creation for the "cache_miss_isolation_requests" field.
 	DefaultCacheMissIsolationRequests int64
+	// DefaultCacheMissRecoveryRate holds the default value on creation for the "cache_miss_recovery_rate" field.
+	DefaultCacheMissRecoveryRate float64
+	// DefaultCacheMissRecoveryRequests holds the default value on creation for the "cache_miss_recovery_requests" field.
+	DefaultCacheMissRecoveryRequests int64
 	// DefaultCacheMissIsolationChild holds the default value on creation for the "cache_miss_isolation_child" field.
 	DefaultCacheMissIsolationChild bool
 	// DefaultSyncIsolationSourceGroupID holds the default value on creation for the "sync_isolation_source_group_id" field.
@@ -614,6 +624,16 @@ func ByCacheMissIsolationInputTokens(opts ...sql.OrderTermOption) OrderOption {
 // ByCacheMissIsolationRequests orders the results by the cache_miss_isolation_requests field.
 func ByCacheMissIsolationRequests(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldCacheMissIsolationRequests, opts...).ToFunc()
+}
+
+// ByCacheMissRecoveryRate orders the results by the cache_miss_recovery_rate field.
+func ByCacheMissRecoveryRate(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldCacheMissRecoveryRate, opts...).ToFunc()
+}
+
+// ByCacheMissRecoveryRequests orders the results by the cache_miss_recovery_requests field.
+func ByCacheMissRecoveryRequests(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldCacheMissRecoveryRequests, opts...).ToFunc()
 }
 
 // ByCacheMissIsolationChild orders the results by the cache_miss_isolation_child field.

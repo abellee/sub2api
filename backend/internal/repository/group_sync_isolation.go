@@ -17,9 +17,9 @@ func (r *groupRepository) ObserveSyncIsolation(ctx context.Context, keyID, userI
 	})
 }
 
-func (r *groupRepository) ObserveCacheMissIsolation(ctx context.Context, keyID, userID, groupID, input, read int64) (int64, bool, error) {
+func (r *groupRepository) ObserveCacheMissIsolation(ctx context.Context, keyID, userID, groupID int64, tokens service.CacheMissUsage) (int64, bool, error) {
 	return r.observeIsolation(ctx, keyID, userID, groupID, true, func(window *service.SyncIsolationWindow, source *dbent.Group) {
-		window.ObserveCacheMiss(input, read, source.CacheMissIsolationInputTokens, source.CacheMissIsolationRequests)
+		window.ObserveCacheMiss(tokens, source.CacheMissIsolationInputTokens, source.CacheMissIsolationRequests, source.CacheMissRecoveryRate, source.CacheMissRecoveryRequests)
 	})
 }
 

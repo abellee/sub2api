@@ -955,7 +955,7 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 	ApplyForwardImageBillingResolution(result)
 	logServiceTierBillingDowngrade("service.gateway", account, result.RequestID, ApplyForwardServiceTierBillingResolution(result))
 
-	originalInput, originalRead := result.Usage.InputTokens, result.Usage.CacheReadInputTokens
+	originalTokens := result.Usage.billingUsageTokens()
 	// 强制缓存计费：将 input_tokens 转为 cache_read_input_tokens
 	// 用于粘性会话切换时的特殊计费处理
 	if observation, _ := ctx.Value(accountInputRoutingKey{}).(*accountInputRoutingObservation); observation != nil {
@@ -1041,7 +1041,7 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 	simpleModeKeyRateLimitOnly := simpleModeKeyRateLimitBillingEnabled(s.cfg, apiKey)
 	if s.cfg != nil && s.cfg.RunMode == config.RunModeSimple && !simpleModeKeyRateLimitOnly {
 		if writeSimpleUsageLog(ctx, s.usageLogRepo, usageLog, "service.gateway", apiKey) {
-			observeCacheMissUsage(input.APIKeyService, apiKey, usageLog, originalInput, originalRead)
+			observeCacheMissUsage(input.APIKeyService, apiKey, usageLog, originalTokens)
 		}
 		logger.LegacyPrintf("service.gateway", "[SIMPLE MODE] Usage recorded (not billed): user=%d, tokens=%d", usageLog.UserID, usageLog.TotalTokens())
 		s.deferredService.ScheduleLastUsedUpdate(account.ID)
@@ -1069,7 +1069,7 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 		return billingErr
 	}
 	if applied {
-		observeCacheMissUsage(input.APIKeyService, apiKey, usageLog, originalInput, originalRead)
+		observeCacheMissUsage(input.APIKeyService, apiKey, usageLog, originalTokens)
 	}
 	writeUsageLogBestEffort(ctx, s.usageLogRepo, usageLog, "service.gateway")
 

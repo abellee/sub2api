@@ -260,6 +260,13 @@ describe("GroupsView OpenAI forced service tier", () => {
     const wrapper = await openEditDialog(sourceGroup);
     expect(wrapper.find("#edit-cache-miss-input").exists()).toBe(false);
     await wrapper.get('[data-testid="edit-group-cache-miss-isolation"]').trigger("click");
+    const rate = wrapper.get("#edit-cache-recovery-rate");
+    const recovery = wrapper.get("#edit-cache-recovery-requests");
+    expect((rate.element as HTMLInputElement).value).toBe("80");
+    expect((recovery.element as HTMLInputElement).value).toBe("3");
+    expect(recovery.attributes("max")).toBeUndefined();
+    await rate.setValue("85.5");
+    await recovery.setValue("5000000000");
     for (const id of ["input", "requests"]) {
       const input = wrapper.get("#edit-cache-miss-" + id);
       expect(input.attributes("max")).toBeUndefined();
@@ -270,13 +277,18 @@ describe("GroupsView OpenAI forced service tier", () => {
       cache_miss_isolation_enabled: true,
       cache_miss_isolation_input_tokens: 5000000000,
       cache_miss_isolation_requests: 5000000000,
+      cache_miss_recovery_rate: 85.5,
+      cache_miss_recovery_requests: 5000000000,
     });
     wrapper.unmount();
   });
 
   it("loads the cache miss settings and allows disabling isolation", async () => {
     const wrapper = await openEditDialog({ ...sourceGroup, cache_miss_isolation_enabled: true,
-      cache_miss_isolation_input_tokens: 1000, cache_miss_isolation_requests: 3 });
+      cache_miss_isolation_input_tokens: 1000, cache_miss_isolation_requests: 3,
+      cache_miss_recovery_rate: 92, cache_miss_recovery_requests: 7 });
+    expect((wrapper.get("#edit-cache-recovery-rate").element as HTMLInputElement).value).toBe("92");
+    expect((wrapper.get("#edit-cache-recovery-requests").element as HTMLInputElement).value).toBe("7");
     expect((wrapper.get("#edit-cache-miss-input").element as HTMLInputElement).value).toBe("1000");
     expect((wrapper.get("#edit-cache-miss-requests").element as HTMLInputElement).value).toBe("3");
     await wrapper.get('[data-testid="edit-group-cache-miss-isolation"]').trigger("click");

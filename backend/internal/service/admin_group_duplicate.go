@@ -129,6 +129,8 @@ func cloneGroupForDuplicate(source *Group, operationID string) *Group {
 		CacheMissIsolationEnabled:       source.CacheMissIsolationEnabled,
 		CacheMissIsolationInputTokens:   source.CacheMissIsolationInputTokens,
 		CacheMissIsolationRequests:      source.CacheMissIsolationRequests,
+		CacheMissRecoveryRate:           source.CacheMissRecoveryRate,
+		CacheMissRecoveryRequests:       source.CacheMissRecoveryRequests,
 		ImageRateIndependent:            source.ImageRateIndependent,
 		ImageRateMultiplier:             source.ImageRateMultiplier,
 		ImagePrice1K:                    cloneGroupValuePointer(source.ImagePrice1K),

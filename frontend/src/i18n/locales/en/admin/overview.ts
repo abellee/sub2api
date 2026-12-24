@@ -890,7 +890,9 @@ export default {
     // Groups
     groups: {
       cacheMissIsolation: 'Cache miss isolation',
-      cacheMissIsolationHint: 'Move a user to a private group after more than the specified number of consecutive cache misses with at least the minimum input tokens each time. The first cache hit ends this isolation. Pricing and settings follow the source group.',
+      cacheMissIsolationHint: 'Move a user to a private group after more than the configured number of consecutive misses with enough uncached input. To leave, each consecutive request must meet the minimum share of total input read from cache. A lower rate resets the count. Pricing and settings follow the source group.',
+      cacheMissRecoveryRate: 'Minimum cache rate to exit (%)',
+      cacheMissRecoveryRequests: 'Consecutive requests to exit',
       cacheMissIsolationInputTokens: 'Minimum input tokens',
       cacheMissIsolationRequests: 'Consecutive requests (trigger when exceeded)',
       syncIsolation: 'Non-streaming isolation',

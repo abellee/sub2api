@@ -280,6 +280,8 @@ type CreateGroupInput struct {
 	CacheMissIsolationEnabled     bool
 	CacheMissIsolationInputTokens int64
 	CacheMissIsolationRequests    int64
+	CacheMissRecoveryRate         *float64
+	CacheMissRecoveryRequests     *int64
 	ImageRateIndependent          bool
 	ImageRateMultiplier           *float64
 	BatchImageDiscountMultiplier  *float64
@@ -379,6 +381,8 @@ type UpdateGroupInput struct {
 	CacheMissIsolationEnabled     *bool
 	CacheMissIsolationInputTokens *int64
 	CacheMissIsolationRequests    *int64
+	CacheMissRecoveryRate         *float64
+	CacheMissRecoveryRequests     *int64
 	ImageRateIndependent          *bool
 	ImageRateMultiplier           *float64
 	BatchImageDiscountMultiplier  *float64

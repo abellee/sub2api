@@ -193,22 +193,40 @@ func TestSyncIsolationSurvivesAuthSnapshot(t *testing.T) {
 
 func TestCacheMissIsolationThresholdAndRecovery(t *testing.T) {
 	var w SyncIsolationWindow
-	miss := func(input int64) { w.ObserveCacheMiss(input, 0, 100, 3) }
-	miss(100)
-	miss(99)
+	observe := func(input, read, creation int64) {
+		w.ObserveCacheMiss(CacheMissUsage{Input: input, Read: read, Creation: creation}, 100, 3, 80, 3)
+	}
+	observe(100, 0, 0)
+	observe(99, 0, 10)
 	require.Zero(t, w.CacheMissCount)
-	miss(100)
-	w.ObserveCacheMiss(200, 1, 100, 3)
+	observe(100, 0, 0)
+	observe(200, 1, 0)
 	require.Zero(t, w.CacheMissCount)
 	for range 3 {
-		miss(100)
+		observe(100, 0, 0)
 	}
 	require.False(t, w.CacheMissIsolated)
-	miss(101)
+	observe(101, 0, 0)
 	require.True(t, w.CacheMissIsolated)
-	miss(1)
+	for _, bad := range []CacheMissUsage{{Input: 21, Read: 79}, {Input: 19, Read: 80, Creation: 2}, {Input: 1}, {}} {
+		observe(20, 80, 0)
+		observe(0, 1, 0)
+		require.True(t, w.CacheMissIsolated)
+		require.Equal(t, int64(2), w.CacheMissRecoveryCount)
+		observe(bad.Input, bad.Read, bad.Creation)
+		require.True(t, w.CacheMissIsolated)
+		require.Zero(t, w.CacheMissRecoveryCount)
+	}
+	observe(0, 1, 0)
+	observe(1, 8, 1)
 	require.True(t, w.CacheMissIsolated)
-	w.ObserveCacheMiss(0, 1, 100, 3)
+	observe(20, 80, 0)
 	require.False(t, w.CacheMissIsolated)
+	require.Zero(t, w.CacheMissRecoveryCount)
 	require.Zero(t, w.CacheMissCount)
+	w.CacheMissIsolated = true
+	w.ObserveCacheMiss(CacheMissUsage{Input: 1, Read: 99}, 100, 3, 100, 1)
+	require.True(t, w.CacheMissIsolated)
+	w.ObserveCacheMiss(CacheMissUsage{Read: 1}, 100, 3, 100, 1)
+	require.False(t, w.CacheMissIsolated)
 }

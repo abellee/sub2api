@@ -75,6 +75,8 @@ func (Group) Fields() []ent.Field {
 		field.Bool("cache_miss_isolation_enabled").Default(false),
 		field.Int64("cache_miss_isolation_input_tokens").Default(0),
 		field.Int64("cache_miss_isolation_requests").Default(0),
+		field.Float("cache_miss_recovery_rate").Default(80),
+		field.Int64("cache_miss_recovery_requests").Default(3),
 		field.Bool("cache_miss_isolation_child").Default(false),
 		field.Int64("sync_isolation_source_group_id").Default(0),
 		field.Bool("is_exclusive").

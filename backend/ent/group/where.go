@@ -125,6 +125,16 @@ func CacheMissIsolationRequests(v int64) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldCacheMissIsolationRequests, v))
 }
 
+// CacheMissRecoveryRate applies equality check predicate on the "cache_miss_recovery_rate" field. It's identical to CacheMissRecoveryRateEQ.
+func CacheMissRecoveryRate(v float64) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldCacheMissRecoveryRate, v))
+}
+
+// CacheMissRecoveryRequests applies equality check predicate on the "cache_miss_recovery_requests" field. It's identical to CacheMissRecoveryRequestsEQ.
+func CacheMissRecoveryRequests(v int64) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldCacheMissRecoveryRequests, v))
+}
+
 // CacheMissIsolationChild applies equality check predicate on the "cache_miss_isolation_child" field. It's identical to CacheMissIsolationChildEQ.
 func CacheMissIsolationChild(v bool) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldCacheMissIsolationChild, v))
@@ -1013,6 +1023,86 @@ func CacheMissIsolationRequestsLT(v int64) predicate.Group {
 // CacheMissIsolationRequestsLTE applies the LTE predicate on the "cache_miss_isolation_requests" field.
 func CacheMissIsolationRequestsLTE(v int64) predicate.Group {
 	return predicate.Group(sql.FieldLTE(FieldCacheMissIsolationRequests, v))
+}
+
+// CacheMissRecoveryRateEQ applies the EQ predicate on the "cache_miss_recovery_rate" field.
+func CacheMissRecoveryRateEQ(v float64) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldCacheMissRecoveryRate, v))
+}
+
+// CacheMissRecoveryRateNEQ applies the NEQ predicate on the "cache_miss_recovery_rate" field.
+func CacheMissRecoveryRateNEQ(v float64) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldCacheMissRecoveryRate, v))
+}
+
+// CacheMissRecoveryRateIn applies the In predicate on the "cache_miss_recovery_rate" field.
+func CacheMissRecoveryRateIn(vs ...float64) predicate.Group {
+	return predicate.Group(sql.FieldIn(FieldCacheMissRecoveryRate, vs...))
+}
+
+// CacheMissRecoveryRateNotIn applies the NotIn predicate on the "cache_miss_recovery_rate" field.
+func CacheMissRecoveryRateNotIn(vs ...float64) predicate.Group {
+	return predicate.Group(sql.FieldNotIn(FieldCacheMissRecoveryRate, vs...))
+}
+
+// CacheMissRecoveryRateGT applies the GT predicate on the "cache_miss_recovery_rate" field.
+func CacheMissRecoveryRateGT(v float64) predicate.Group {
+	return predicate.Group(sql.FieldGT(FieldCacheMissRecoveryRate, v))
+}
+
+// CacheMissRecoveryRateGTE applies the GTE predicate on the "cache_miss_recovery_rate" field.
+func CacheMissRecoveryRateGTE(v float64) predicate.Group {
+	return predicate.Group(sql.FieldGTE(FieldCacheMissRecoveryRate, v))
+}
+
+// CacheMissRecoveryRateLT applies the LT predicate on the "cache_miss_recovery_rate" field.
+func CacheMissRecoveryRateLT(v float64) predicate.Group {
+	return predicate.Group(sql.FieldLT(FieldCacheMissRecoveryRate, v))
+}
+
+// CacheMissRecoveryRateLTE applies the LTE predicate on the "cache_miss_recovery_rate" field.
+func CacheMissRecoveryRateLTE(v float64) predicate.Group {
+	return predicate.Group(sql.FieldLTE(FieldCacheMissRecoveryRate, v))
+}
+
+// CacheMissRecoveryRequestsEQ applies the EQ predicate on the "cache_miss_recovery_requests" field.
+func CacheMissRecoveryRequestsEQ(v int64) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldCacheMissRecoveryRequests, v))
+}
+
+// CacheMissRecoveryRequestsNEQ applies the NEQ predicate on the "cache_miss_recovery_requests" field.
+func CacheMissRecoveryRequestsNEQ(v int64) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldCacheMissRecoveryRequests, v))
+}
+
+// CacheMissRecoveryRequestsIn applies the In predicate on the "cache_miss_recovery_requests" field.
+func CacheMissRecoveryRequestsIn(vs ...int64) predicate.Group {
+	return predicate.Group(sql.FieldIn(FieldCacheMissRecoveryRequests, vs...))
+}
+
+// CacheMissRecoveryRequestsNotIn applies the NotIn predicate on the "cache_miss_recovery_requests" field.
+func CacheMissRecoveryRequestsNotIn(vs ...int64) predicate.Group {
+	return predicate.Group(sql.FieldNotIn(FieldCacheMissRecoveryRequests, vs...))
+}
+
+// CacheMissRecoveryRequestsGT applies the GT predicate on the "cache_miss_recovery_requests" field.
+func CacheMissRecoveryRequestsGT(v int64) predicate.Group {
+	return predicate.Group(sql.FieldGT(FieldCacheMissRecoveryRequests, v))
+}
+
+// CacheMissRecoveryRequestsGTE applies the GTE predicate on the "cache_miss_recovery_requests" field.
+func CacheMissRecoveryRequestsGTE(v int64) predicate.Group {
+	return predicate.Group(sql.FieldGTE(FieldCacheMissRecoveryRequests, v))
+}
+
+// CacheMissRecoveryRequestsLT applies the LT predicate on the "cache_miss_recovery_requests" field.
+func CacheMissRecoveryRequestsLT(v int64) predicate.Group {
+	return predicate.Group(sql.FieldLT(FieldCacheMissRecoveryRequests, v))
+}
+
+// CacheMissRecoveryRequestsLTE applies the LTE predicate on the "cache_miss_recovery_requests" field.
+func CacheMissRecoveryRequestsLTE(v int64) predicate.Group {
+	return predicate.Group(sql.FieldLTE(FieldCacheMissRecoveryRequests, v))
 }
 
 // CacheMissIsolationChildEQ applies the EQ predicate on the "cache_miss_isolation_child" field.

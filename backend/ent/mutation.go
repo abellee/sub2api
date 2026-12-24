@@ -22408,6 +22408,10 @@ type GroupMutation struct {
 	addcache_miss_isolation_input_tokens    *int64
 	cache_miss_isolation_requests           *int64
 	addcache_miss_isolation_requests        *int64
+	cache_miss_recovery_rate                *float64
+	addcache_miss_recovery_rate             *float64
+	cache_miss_recovery_requests            *int64
+	addcache_miss_recovery_requests         *int64
 	cache_miss_isolation_child              *bool
 	sync_isolation_source_group_id          *int64
 	addsync_isolation_source_group_id       *int64
@@ -23326,6 +23330,118 @@ func (m *GroupMutation) AddedCacheMissIsolationRequests() (r int64, exists bool)
 func (m *GroupMutation) ResetCacheMissIsolationRequests() {
 	m.cache_miss_isolation_requests = nil
 	m.addcache_miss_isolation_requests = nil
+}
+
+// SetCacheMissRecoveryRate sets the "cache_miss_recovery_rate" field.
+func (m *GroupMutation) SetCacheMissRecoveryRate(f float64) {
+	m.cache_miss_recovery_rate = &f
+	m.addcache_miss_recovery_rate = nil
+}
+
+// CacheMissRecoveryRate returns the value of the "cache_miss_recovery_rate" field in the mutation.
+func (m *GroupMutation) CacheMissRecoveryRate() (r float64, exists bool) {
+	v := m.cache_miss_recovery_rate
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCacheMissRecoveryRate returns the old "cache_miss_recovery_rate" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldCacheMissRecoveryRate(ctx context.Context) (v float64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCacheMissRecoveryRate is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCacheMissRecoveryRate requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCacheMissRecoveryRate: %w", err)
+	}
+	return oldValue.CacheMissRecoveryRate, nil
+}
+
+// AddCacheMissRecoveryRate adds f to the "cache_miss_recovery_rate" field.
+func (m *GroupMutation) AddCacheMissRecoveryRate(f float64) {
+	if m.addcache_miss_recovery_rate != nil {
+		*m.addcache_miss_recovery_rate += f
+	} else {
+		m.addcache_miss_recovery_rate = &f
+	}
+}
+
+// AddedCacheMissRecoveryRate returns the value that was added to the "cache_miss_recovery_rate" field in this mutation.
+func (m *GroupMutation) AddedCacheMissRecoveryRate() (r float64, exists bool) {
+	v := m.addcache_miss_recovery_rate
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetCacheMissRecoveryRate resets all changes to the "cache_miss_recovery_rate" field.
+func (m *GroupMutation) ResetCacheMissRecoveryRate() {
+	m.cache_miss_recovery_rate = nil
+	m.addcache_miss_recovery_rate = nil
+}
+
+// SetCacheMissRecoveryRequests sets the "cache_miss_recovery_requests" field.
+func (m *GroupMutation) SetCacheMissRecoveryRequests(i int64) {
+	m.cache_miss_recovery_requests = &i
+	m.addcache_miss_recovery_requests = nil
+}
+
+// CacheMissRecoveryRequests returns the value of the "cache_miss_recovery_requests" field in the mutation.
+func (m *GroupMutation) CacheMissRecoveryRequests() (r int64, exists bool) {
+	v := m.cache_miss_recovery_requests
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCacheMissRecoveryRequests returns the old "cache_miss_recovery_requests" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldCacheMissRecoveryRequests(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCacheMissRecoveryRequests is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCacheMissRecoveryRequests requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCacheMissRecoveryRequests: %w", err)
+	}
+	return oldValue.CacheMissRecoveryRequests, nil
+}
+
+// AddCacheMissRecoveryRequests adds i to the "cache_miss_recovery_requests" field.
+func (m *GroupMutation) AddCacheMissRecoveryRequests(i int64) {
+	if m.addcache_miss_recovery_requests != nil {
+		*m.addcache_miss_recovery_requests += i
+	} else {
+		m.addcache_miss_recovery_requests = &i
+	}
+}
+
+// AddedCacheMissRecoveryRequests returns the value that was added to the "cache_miss_recovery_requests" field in this mutation.
+func (m *GroupMutation) AddedCacheMissRecoveryRequests() (r int64, exists bool) {
+	v := m.addcache_miss_recovery_requests
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetCacheMissRecoveryRequests resets all changes to the "cache_miss_recovery_requests" field.
+func (m *GroupMutation) ResetCacheMissRecoveryRequests() {
+	m.cache_miss_recovery_requests = nil
+	m.addcache_miss_recovery_requests = nil
 }
 
 // SetCacheMissIsolationChild sets the "cache_miss_isolation_child" field.
@@ -27116,7 +27232,7 @@ func (m *GroupMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *GroupMutation) Fields() []string {
-	fields := make([]string, 0, 86)
+	fields := make([]string, 0, 88)
 	if m.created_at != nil {
 		fields = append(fields, group.FieldCreatedAt)
 	}
@@ -27164,6 +27280,12 @@ func (m *GroupMutation) Fields() []string {
 	}
 	if m.cache_miss_isolation_requests != nil {
 		fields = append(fields, group.FieldCacheMissIsolationRequests)
+	}
+	if m.cache_miss_recovery_rate != nil {
+		fields = append(fields, group.FieldCacheMissRecoveryRate)
+	}
+	if m.cache_miss_recovery_requests != nil {
+		fields = append(fields, group.FieldCacheMissRecoveryRequests)
 	}
 	if m.cache_miss_isolation_child != nil {
 		fields = append(fields, group.FieldCacheMissIsolationChild)
@@ -27415,6 +27537,10 @@ func (m *GroupMutation) Field(name string) (ent.Value, bool) {
 		return m.CacheMissIsolationInputTokens()
 	case group.FieldCacheMissIsolationRequests:
 		return m.CacheMissIsolationRequests()
+	case group.FieldCacheMissRecoveryRate:
+		return m.CacheMissRecoveryRate()
+	case group.FieldCacheMissRecoveryRequests:
+		return m.CacheMissRecoveryRequests()
 	case group.FieldCacheMissIsolationChild:
 		return m.CacheMissIsolationChild()
 	case group.FieldSyncIsolationSourceGroupID:
@@ -27596,6 +27722,10 @@ func (m *GroupMutation) OldField(ctx context.Context, name string) (ent.Value, e
 		return m.OldCacheMissIsolationInputTokens(ctx)
 	case group.FieldCacheMissIsolationRequests:
 		return m.OldCacheMissIsolationRequests(ctx)
+	case group.FieldCacheMissRecoveryRate:
+		return m.OldCacheMissRecoveryRate(ctx)
+	case group.FieldCacheMissRecoveryRequests:
+		return m.OldCacheMissRecoveryRequests(ctx)
 	case group.FieldCacheMissIsolationChild:
 		return m.OldCacheMissIsolationChild(ctx)
 	case group.FieldSyncIsolationSourceGroupID:
@@ -27856,6 +27986,20 @@ func (m *GroupMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetCacheMissIsolationRequests(v)
+		return nil
+	case group.FieldCacheMissRecoveryRate:
+		v, ok := value.(float64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCacheMissRecoveryRate(v)
+		return nil
+	case group.FieldCacheMissRecoveryRequests:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCacheMissRecoveryRequests(v)
 		return nil
 	case group.FieldCacheMissIsolationChild:
 		v, ok := value.(bool)
@@ -28367,6 +28511,12 @@ func (m *GroupMutation) AddedFields() []string {
 	if m.addcache_miss_isolation_requests != nil {
 		fields = append(fields, group.FieldCacheMissIsolationRequests)
 	}
+	if m.addcache_miss_recovery_rate != nil {
+		fields = append(fields, group.FieldCacheMissRecoveryRate)
+	}
+	if m.addcache_miss_recovery_requests != nil {
+		fields = append(fields, group.FieldCacheMissRecoveryRequests)
+	}
 	if m.addsync_isolation_source_group_id != nil {
 		fields = append(fields, group.FieldSyncIsolationSourceGroupID)
 	}
@@ -28467,6 +28617,10 @@ func (m *GroupMutation) AddedField(name string) (ent.Value, bool) {
 		return m.AddedCacheMissIsolationInputTokens()
 	case group.FieldCacheMissIsolationRequests:
 		return m.AddedCacheMissIsolationRequests()
+	case group.FieldCacheMissRecoveryRate:
+		return m.AddedCacheMissRecoveryRate()
+	case group.FieldCacheMissRecoveryRequests:
+		return m.AddedCacheMissRecoveryRequests()
 	case group.FieldSyncIsolationSourceGroupID:
 		return m.AddedSyncIsolationSourceGroupID()
 	case group.FieldDailyLimitUsd:
@@ -28559,6 +28713,20 @@ func (m *GroupMutation) AddField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.AddCacheMissIsolationRequests(v)
+		return nil
+	case group.FieldCacheMissRecoveryRate:
+		v, ok := value.(float64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddCacheMissRecoveryRate(v)
+		return nil
+	case group.FieldCacheMissRecoveryRequests:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddCacheMissRecoveryRequests(v)
 		return nil
 	case group.FieldSyncIsolationSourceGroupID:
 		v, ok := value.(int64)
@@ -28977,6 +29145,12 @@ func (m *GroupMutation) ResetField(name string) error {
 		return nil
 	case group.FieldCacheMissIsolationRequests:
 		m.ResetCacheMissIsolationRequests()
+		return nil
+	case group.FieldCacheMissRecoveryRate:
+		m.ResetCacheMissRecoveryRate()
+		return nil
+	case group.FieldCacheMissRecoveryRequests:
+		m.ResetCacheMissRecoveryRequests()
 		return nil
 	case group.FieldCacheMissIsolationChild:
 		m.ResetCacheMissIsolationChild()

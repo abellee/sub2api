@@ -269,6 +269,48 @@ func (_u *GroupUpdate) AddCacheMissIsolationRequests(v int64) *GroupUpdate {
 	return _u
 }
 
+// SetCacheMissRecoveryRate sets the "cache_miss_recovery_rate" field.
+func (_u *GroupUpdate) SetCacheMissRecoveryRate(v float64) *GroupUpdate {
+	_u.mutation.ResetCacheMissRecoveryRate()
+	_u.mutation.SetCacheMissRecoveryRate(v)
+	return _u
+}
+
+// SetNillableCacheMissRecoveryRate sets the "cache_miss_recovery_rate" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableCacheMissRecoveryRate(v *float64) *GroupUpdate {
+	if v != nil {
+		_u.SetCacheMissRecoveryRate(*v)
+	}
+	return _u
+}
+
+// AddCacheMissRecoveryRate adds value to the "cache_miss_recovery_rate" field.
+func (_u *GroupUpdate) AddCacheMissRecoveryRate(v float64) *GroupUpdate {
+	_u.mutation.AddCacheMissRecoveryRate(v)
+	return _u
+}
+
+// SetCacheMissRecoveryRequests sets the "cache_miss_recovery_requests" field.
+func (_u *GroupUpdate) SetCacheMissRecoveryRequests(v int64) *GroupUpdate {
+	_u.mutation.ResetCacheMissRecoveryRequests()
+	_u.mutation.SetCacheMissRecoveryRequests(v)
+	return _u
+}
+
+// SetNillableCacheMissRecoveryRequests sets the "cache_miss_recovery_requests" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableCacheMissRecoveryRequests(v *int64) *GroupUpdate {
+	if v != nil {
+		_u.SetCacheMissRecoveryRequests(*v)
+	}
+	return _u
+}
+
+// AddCacheMissRecoveryRequests adds value to the "cache_miss_recovery_requests" field.
+func (_u *GroupUpdate) AddCacheMissRecoveryRequests(v int64) *GroupUpdate {
+	_u.mutation.AddCacheMissRecoveryRequests(v)
+	return _u
+}
+
 // SetCacheMissIsolationChild sets the "cache_miss_isolation_child" field.
 func (_u *GroupUpdate) SetCacheMissIsolationChild(v bool) *GroupUpdate {
 	_u.mutation.SetCacheMissIsolationChild(v)
@@ -1963,6 +2005,18 @@ func (_u *GroupUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if value, ok := _u.mutation.AddedCacheMissIsolationRequests(); ok {
 		_spec.AddField(group.FieldCacheMissIsolationRequests, field.TypeInt64, value)
 	}
+	if value, ok := _u.mutation.CacheMissRecoveryRate(); ok {
+		_spec.SetField(group.FieldCacheMissRecoveryRate, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.AddedCacheMissRecoveryRate(); ok {
+		_spec.AddField(group.FieldCacheMissRecoveryRate, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.CacheMissRecoveryRequests(); ok {
+		_spec.SetField(group.FieldCacheMissRecoveryRequests, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedCacheMissRecoveryRequests(); ok {
+		_spec.AddField(group.FieldCacheMissRecoveryRequests, field.TypeInt64, value)
+	}
 	if value, ok := _u.mutation.CacheMissIsolationChild(); ok {
 		_spec.SetField(group.FieldCacheMissIsolationChild, field.TypeBool, value)
 	}
@@ -2878,6 +2932,48 @@ func (_u *GroupUpdateOne) SetNillableCacheMissIsolationRequests(v *int64) *Group
 // AddCacheMissIsolationRequests adds value to the "cache_miss_isolation_requests" field.
 func (_u *GroupUpdateOne) AddCacheMissIsolationRequests(v int64) *GroupUpdateOne {
 	_u.mutation.AddCacheMissIsolationRequests(v)
+	return _u
+}
+
+// SetCacheMissRecoveryRate sets the "cache_miss_recovery_rate" field.
+func (_u *GroupUpdateOne) SetCacheMissRecoveryRate(v float64) *GroupUpdateOne {
+	_u.mutation.ResetCacheMissRecoveryRate()
+	_u.mutation.SetCacheMissRecoveryRate(v)
+	return _u
+}
+
+// SetNillableCacheMissRecoveryRate sets the "cache_miss_recovery_rate" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableCacheMissRecoveryRate(v *float64) *GroupUpdateOne {
+	if v != nil {
+		_u.SetCacheMissRecoveryRate(*v)
+	}
+	return _u
+}
+
+// AddCacheMissRecoveryRate adds value to the "cache_miss_recovery_rate" field.
+func (_u *GroupUpdateOne) AddCacheMissRecoveryRate(v float64) *GroupUpdateOne {
+	_u.mutation.AddCacheMissRecoveryRate(v)
+	return _u
+}
+
+// SetCacheMissRecoveryRequests sets the "cache_miss_recovery_requests" field.
+func (_u *GroupUpdateOne) SetCacheMissRecoveryRequests(v int64) *GroupUpdateOne {
+	_u.mutation.ResetCacheMissRecoveryRequests()
+	_u.mutation.SetCacheMissRecoveryRequests(v)
+	return _u
+}
+
+// SetNillableCacheMissRecoveryRequests sets the "cache_miss_recovery_requests" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableCacheMissRecoveryRequests(v *int64) *GroupUpdateOne {
+	if v != nil {
+		_u.SetCacheMissRecoveryRequests(*v)
+	}
+	return _u
+}
+
+// AddCacheMissRecoveryRequests adds value to the "cache_miss_recovery_requests" field.
+func (_u *GroupUpdateOne) AddCacheMissRecoveryRequests(v int64) *GroupUpdateOne {
+	_u.mutation.AddCacheMissRecoveryRequests(v)
 	return _u
 }
 
@@ -4604,6 +4700,18 @@ func (_u *GroupUpdateOne) sqlSave(ctx context.Context) (_node *Group, err error)
 	}
 	if value, ok := _u.mutation.AddedCacheMissIsolationRequests(); ok {
 		_spec.AddField(group.FieldCacheMissIsolationRequests, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.CacheMissRecoveryRate(); ok {
+		_spec.SetField(group.FieldCacheMissRecoveryRate, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.AddedCacheMissRecoveryRate(); ok {
+		_spec.AddField(group.FieldCacheMissRecoveryRate, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.CacheMissRecoveryRequests(); ok {
+		_spec.SetField(group.FieldCacheMissRecoveryRequests, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedCacheMissRecoveryRequests(); ok {
+		_spec.AddField(group.FieldCacheMissRecoveryRequests, field.TypeInt64, value)
 	}
 	if value, ok := _u.mutation.CacheMissIsolationChild(); ok {
 		_spec.SetField(group.FieldCacheMissIsolationChild, field.TypeBool, value)

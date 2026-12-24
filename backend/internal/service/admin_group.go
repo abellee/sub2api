@@ -426,6 +426,8 @@ func normalizeCreateGroupInputForSimpleMode(input *CreateGroupInput) {
 		CacheMissIsolationEnabled:     input.CacheMissIsolationEnabled,
 		CacheMissIsolationInputTokens: input.CacheMissIsolationInputTokens,
 		CacheMissIsolationRequests:    input.CacheMissIsolationRequests,
+		CacheMissRecoveryRate:         input.CacheMissRecoveryRate,
+		CacheMissRecoveryRequests:     input.CacheMissRecoveryRequests,
 		BlockedUserAgents:             input.BlockedUserAgents, RequiredProtocol: input.RequiredProtocol, GroupType: input.GroupType, GroupBillingUnit: input.GroupBillingUnit, Platform: input.Platform,
 		RateMultiplier: 1, SubscriptionType: SubscriptionTypeStandard,
 	}
@@ -439,10 +441,24 @@ func normalizeUpdateGroupInputForSimpleMode(input *UpdateGroupInput) {
 		CacheMissIsolationEnabled:     input.CacheMissIsolationEnabled,
 		CacheMissIsolationInputTokens: input.CacheMissIsolationInputTokens,
 		CacheMissIsolationRequests:    input.CacheMissIsolationRequests,
+		CacheMissRecoveryRate:         input.CacheMissRecoveryRate,
+		CacheMissRecoveryRequests:     input.CacheMissRecoveryRequests,
 		BlockedUserAgents:             input.BlockedUserAgents, RequiredProtocol: input.RequiredProtocol, GroupType: input.GroupType, GroupBillingUnit: input.GroupBillingUnit}
 }
 
-func validateCacheMissIsolation(group *Group) error {
+func applyCacheMissIsolation(group *Group, rate *float64, requests *int64) error {
+	if rate != nil {
+		if *rate <= 0 || *rate > 100 {
+			return infraerrors.BadRequest("INVALID_CACHE_MISS_ISOLATION", "解除无缓隔离的缓存率须大于 0 且不超过 100%")
+		}
+		group.CacheMissRecoveryRate = *rate
+	}
+	if requests != nil {
+		if *requests <= 0 {
+			return infraerrors.BadRequest("INVALID_CACHE_MISS_ISOLATION", "解除无缓隔离的连续次数须为正整数")
+		}
+		group.CacheMissRecoveryRequests = *requests
+	}
 	if group.CacheMissIsolationEnabled && (group.CacheMissIsolationInputTokens <= 0 || group.CacheMissIsolationRequests <= 0 || group.SyncIsolationSourceGroupID != 0) {
 		return infraerrors.BadRequest("INVALID_CACHE_MISS_ISOLATION", "请在原分组设置无缓隔离，输入 Token 数和次数须为正整数")
 	}
@@ -684,6 +700,8 @@ func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupIn
 		CacheMissIsolationEnabled:       input.CacheMissIsolationEnabled,
 		CacheMissIsolationInputTokens:   input.CacheMissIsolationInputTokens,
 		CacheMissIsolationRequests:      input.CacheMissIsolationRequests,
+		CacheMissRecoveryRate:           DefaultCacheMissRecoveryRate,
+		CacheMissRecoveryRequests:       DefaultCacheMissRecoveryRequests,
 		ImageRateIndependent:            input.ImageRateIndependent,
 		ImageRateMultiplier:             imageRateMultiplier,
 		BatchImageDiscountMultiplier:    batchImageDiscountMultiplier,
@@ -748,7 +766,7 @@ func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupIn
 	if err != nil {
 		return nil, err
 	}
-	if err := validateCacheMissIsolation(group); err != nil {
+	if err := applyCacheMissIsolation(group, input.CacheMissRecoveryRate, input.CacheMissRecoveryRequests); err != nil {
 		return nil, err
 	}
 	if err := s.groupRepo.Create(ctx, group); err != nil {
@@ -991,7 +1009,7 @@ func (s *adminServiceImpl) UpdateGroup(ctx context.Context, id int64, input *Upd
 	if input.CacheMissIsolationRequests != nil {
 		group.CacheMissIsolationRequests = *input.CacheMissIsolationRequests
 	}
-	if err := validateCacheMissIsolation(group); err != nil {
+	if err := applyCacheMissIsolation(group, input.CacheMissRecoveryRate, input.CacheMissRecoveryRequests); err != nil {
 		return nil, err
 	}
 	if input.AccountErrorFailoverEnabled != nil {

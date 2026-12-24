@@ -303,21 +303,23 @@ func (h *GroupHandler) rejectUnsupportedSimpleModeOperation(c *gin.Context, oper
 }
 
 type simpleModeGroupResponse struct {
-	SyncIsolationSourceGroupID    int64  `json:"sync_isolation_source_group_id,omitempty"`
-	BlockedUserAgents             string `json:"blocked_user_agents"`
-	RequiredProtocol              string `json:"required_protocol"`
-	GroupType                     string `json:"group_type"`
-	GroupBillingUnit              string `json:"group_billing_unit"`
-	AccountErrorFailoverEnabled   bool   `json:"account_error_failover_enabled"`
-	SyncIsolationEnabled          bool   `json:"sync_isolation_enabled"`
-	CacheMissIsolationEnabled     bool   `json:"cache_miss_isolation_enabled"`
-	CacheMissIsolationInputTokens int64  `json:"cache_miss_isolation_input_tokens"`
-	CacheMissIsolationRequests    int64  `json:"cache_miss_isolation_requests"`
-	ID                            int64  `json:"id"`
-	Name                          string `json:"name"`
-	Description                   string `json:"description"`
-	Platform                      string `json:"platform"`
-	Status                        string `json:"status"`
+	SyncIsolationSourceGroupID    int64   `json:"sync_isolation_source_group_id,omitempty"`
+	BlockedUserAgents             string  `json:"blocked_user_agents"`
+	RequiredProtocol              string  `json:"required_protocol"`
+	GroupType                     string  `json:"group_type"`
+	GroupBillingUnit              string  `json:"group_billing_unit"`
+	AccountErrorFailoverEnabled   bool    `json:"account_error_failover_enabled"`
+	SyncIsolationEnabled          bool    `json:"sync_isolation_enabled"`
+	CacheMissIsolationEnabled     bool    `json:"cache_miss_isolation_enabled"`
+	CacheMissIsolationInputTokens int64   `json:"cache_miss_isolation_input_tokens"`
+	CacheMissIsolationRequests    int64   `json:"cache_miss_isolation_requests"`
+	CacheMissRecoveryRate         float64 `json:"cache_miss_recovery_rate"`
+	CacheMissRecoveryRequests     int64   `json:"cache_miss_recovery_requests"`
+	ID                            int64   `json:"id"`
+	Name                          string  `json:"name"`
+	Description                   string  `json:"description"`
+	Platform                      string  `json:"platform"`
+	Status                        string  `json:"status"`
 
 	I18n service.GroupI18n `json:"i18n,omitempty"`
 
@@ -343,6 +345,8 @@ func groupForSimpleMode(group *service.Group) *simpleModeGroupResponse {
 		CacheMissIsolationEnabled:     group.CacheMissIsolationEnabled,
 		CacheMissIsolationInputTokens: group.CacheMissIsolationInputTokens,
 		CacheMissIsolationRequests:    group.CacheMissIsolationRequests,
+		CacheMissRecoveryRate:         group.CacheMissRecoveryRate,
+		CacheMissRecoveryRequests:     group.CacheMissRecoveryRequests,
 		ID:                            group.ID, Name: group.Name, Description: group.Description, Platform: group.Platform,
 		Status:             group.Status,
 		I18n:               group.I18n,
@@ -359,7 +363,9 @@ func sanitizeCreateGroupRequestForSimpleMode(req *CreateGroupRequest) {
 	allowed := CreateGroupRequest{Name: req.Name, Description: req.Description, I18n: req.I18n, BlockedUserAgents: req.BlockedUserAgents, RequiredProtocol: req.RequiredProtocol, GroupType: req.GroupType, GroupBillingUnit: req.GroupBillingUnit, Platform: req.Platform, AccountErrorFailoverEnabled: req.AccountErrorFailoverEnabled, SyncIsolationEnabled: req.SyncIsolationEnabled,
 		CacheMissIsolationEnabled:     req.CacheMissIsolationEnabled,
 		CacheMissIsolationInputTokens: req.CacheMissIsolationInputTokens,
-		CacheMissIsolationRequests:    req.CacheMissIsolationRequests}
+		CacheMissIsolationRequests:    req.CacheMissIsolationRequests,
+		CacheMissRecoveryRate:         req.CacheMissRecoveryRate,
+		CacheMissRecoveryRequests:     req.CacheMissRecoveryRequests}
 	allowed.RateMultiplier = 1
 	allowed.SubscriptionType = service.SubscriptionTypeStandard
 	*req = allowed
@@ -372,7 +378,9 @@ func sanitizeUpdateGroupRequestForSimpleMode(req *UpdateGroupRequest) {
 	*req = UpdateGroupRequest{Name: req.Name, Description: req.Description, I18n: req.I18n, BlockedUserAgents: req.BlockedUserAgents, RequiredProtocol: req.RequiredProtocol, GroupType: req.GroupType, GroupBillingUnit: req.GroupBillingUnit, AccountErrorFailoverEnabled: req.AccountErrorFailoverEnabled, SyncIsolationEnabled: req.SyncIsolationEnabled,
 		CacheMissIsolationEnabled:     req.CacheMissIsolationEnabled,
 		CacheMissIsolationInputTokens: req.CacheMissIsolationInputTokens,
-		CacheMissIsolationRequests:    req.CacheMissIsolationRequests}
+		CacheMissIsolationRequests:    req.CacheMissIsolationRequests,
+		CacheMissRecoveryRate:         req.CacheMissRecoveryRate,
+		CacheMissRecoveryRequests:     req.CacheMissRecoveryRequests}
 }
 
 // CreateGroupRequest represents create group request
@@ -404,6 +412,8 @@ type CreateGroupRequest struct {
 	CacheMissIsolationEnabled       bool                          `json:"cache_miss_isolation_enabled"`
 	CacheMissIsolationInputTokens   int64                         `json:"cache_miss_isolation_input_tokens"`
 	CacheMissIsolationRequests      int64                         `json:"cache_miss_isolation_requests"`
+	CacheMissRecoveryRate           *float64                      `json:"cache_miss_recovery_rate"`
+	CacheMissRecoveryRequests       *int64                        `json:"cache_miss_recovery_requests"`
 	ImageRateIndependent            bool                          `json:"image_rate_independent"`
 	ImageRateMultiplier             *float64                      `json:"image_rate_multiplier"`
 	BatchImageDiscountMultiplier    *float64                      `json:"batch_image_discount_multiplier"`
@@ -497,6 +507,8 @@ type UpdateGroupRequest struct {
 	CacheMissIsolationEnabled       *bool                         `json:"cache_miss_isolation_enabled"`
 	CacheMissIsolationInputTokens   *int64                        `json:"cache_miss_isolation_input_tokens"`
 	CacheMissIsolationRequests      *int64                        `json:"cache_miss_isolation_requests"`
+	CacheMissRecoveryRate           *float64                      `json:"cache_miss_recovery_rate"`
+	CacheMissRecoveryRequests       *int64                        `json:"cache_miss_recovery_requests"`
 	ImageRateIndependent            *bool                         `json:"image_rate_independent"`
 	ImageRateMultiplier             *float64                      `json:"image_rate_multiplier"`
 	BatchImageDiscountMultiplier    *float64                      `json:"batch_image_discount_multiplier"`
@@ -945,6 +957,8 @@ func (h *GroupHandler) Create(c *gin.Context) {
 		CacheMissIsolationEnabled:       req.CacheMissIsolationEnabled,
 		CacheMissIsolationInputTokens:   req.CacheMissIsolationInputTokens,
 		CacheMissIsolationRequests:      req.CacheMissIsolationRequests,
+		CacheMissRecoveryRate:           req.CacheMissRecoveryRate,
+		CacheMissRecoveryRequests:       req.CacheMissRecoveryRequests,
 		ImageRateIndependent:            req.ImageRateIndependent,
 		ImageRateMultiplier:             req.ImageRateMultiplier,
 		BatchImageDiscountMultiplier:    req.BatchImageDiscountMultiplier,
@@ -1109,6 +1123,8 @@ func (h *GroupHandler) Update(c *gin.Context) {
 		CacheMissIsolationEnabled:       req.CacheMissIsolationEnabled,
 		CacheMissIsolationInputTokens:   req.CacheMissIsolationInputTokens,
 		CacheMissIsolationRequests:      req.CacheMissIsolationRequests,
+		CacheMissRecoveryRate:           req.CacheMissRecoveryRate,
+		CacheMissRecoveryRequests:       req.CacheMissRecoveryRequests,
 		ImageRateIndependent:            req.ImageRateIndependent,
 		ImageRateMultiplier:             req.ImageRateMultiplier,
 		BatchImageDiscountMultiplier:    req.BatchImageDiscountMultiplier,

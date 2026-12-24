@@ -109,6 +109,8 @@ type Group struct {
 	CacheMissIsolationEnabled     bool    `json:"cache_miss_isolation_enabled"`
 	CacheMissIsolationInputTokens int64   `json:"cache_miss_isolation_input_tokens"`
 	CacheMissIsolationRequests    int64   `json:"cache_miss_isolation_requests"`
+	CacheMissRecoveryRate         float64 `json:"cache_miss_recovery_rate"`
+	CacheMissRecoveryRequests     int64   `json:"cache_miss_recovery_requests"`
 	SyncIsolationSourceGroupID    int64   `json:"sync_isolation_source_group_id"`
 	RequiredProtocol              string  `json:"required_protocol"`
 	GroupType                     string  `json:"group_type"`

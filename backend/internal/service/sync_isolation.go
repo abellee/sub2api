@@ -7,23 +7,40 @@ import (
 	"time"
 )
 
+const (
+	DefaultCacheMissRecoveryRate           = 80.0
+	DefaultCacheMissRecoveryRequests int64 = 3
+)
+
 // SyncIsolationWindow is persisted per user/source group, shared by all keys and servers.
 type SyncIsolationWindow struct {
-	CacheMissCount    int64                `json:"cache_miss_count,omitempty"`
-	CacheMissIsolated bool                 `json:"cache_miss_isolated,omitempty"`
-	Isolated          bool                 `json:"isolated"`
-	Events            []SyncIsolationEvent `json:"events"`
+	CacheMissRecoveryCount int64                `json:"cache_miss_recovery_count,omitempty"`
+	CacheMissCount         int64                `json:"cache_miss_count,omitempty"`
+	CacheMissIsolated      bool                 `json:"cache_miss_isolated,omitempty"`
+	Isolated               bool                 `json:"isolated"`
+	Events                 []SyncIsolationEvent `json:"events"`
 }
 
-// A hit releases the user even when the ordinary input is below the threshold.
-func (w *SyncIsolationWindow) ObserveCacheMiss(input, read, threshold, requests int64) {
-	switch {
-	case read > 0:
-		w.CacheMissCount = 0
-		w.CacheMissIsolated = false
-	case w.CacheMissIsolated:
+// Ordinary input alone determines entry. Recovery uses the share of all
+// prompt tokens read from cache, including cache writes in the denominator.
+type CacheMissUsage struct{ Input, Read, Creation int64 }
+
+func (w *SyncIsolationWindow) ObserveCacheMiss(u CacheMissUsage, threshold, requests int64, recoveryRate float64, recoveryRequests int64) {
+	if w.CacheMissIsolated {
+		total := float64(u.Input) + float64(u.Read) + float64(u.Creation)
+		if u.Read == 0 || 100*float64(u.Read)/total < recoveryRate {
+			w.CacheMissRecoveryCount = 0
+			return
+		}
+		w.CacheMissRecoveryCount++
+		if w.CacheMissRecoveryCount >= recoveryRequests {
+			w.CacheMissIsolated = false
+			w.CacheMissRecoveryCount = 0
+		}
 		return
-	case input < threshold:
+	}
+	switch {
+	case u.Read > 0 || u.Input < threshold:
 		w.CacheMissCount = 0
 	case w.CacheMissCount >= requests:
 		w.CacheMissIsolated = true
@@ -84,7 +101,7 @@ func (g *Group) PolicyGroupID() int64 {
 }
 
 type SyncIsolationRepository interface {
-	ObserveCacheMissIsolation(ctx context.Context, keyID, userID, groupID, input, read int64) (int64, bool, error)
+	ObserveCacheMissIsolation(ctx context.Context, keyID, userID, groupID int64, tokens CacheMissUsage) (int64, bool, error)
 	ObserveSyncIsolation(ctx context.Context, keyID, userID, groupID int64, stream bool, observedAt time.Time) (int64, bool, error)
 }
 
@@ -92,7 +109,7 @@ const syncIsolationWorkerCount = 16
 
 type syncIsolationObservation struct {
 	usage                  bool
-	input, read            int64
+	tokens                 CacheMissUsage
 	keyID, userID, groupID int64
 	stream                 bool
 	at                     time.Time
@@ -124,14 +141,14 @@ func tracksCacheMissIsolation(key *APIKey) bool {
 	return key != nil && key.Group != nil && (key.Group.CacheMissIsolationEnabled || key.Group.SyncIsolationSourceGroupID != 0)
 }
 
-func observeCacheMissUsage(updater APIKeyQuotaUpdater, key *APIKey, usage *UsageLog, input, read int) {
+func observeCacheMissUsage(updater APIKeyQuotaUpdater, key *APIKey, usage *UsageLog, tokens UsageTokens) {
 	svc, ok := updater.(*APIKeyService)
 	if !ok || svc == nil || !tracksCacheMissIsolation(key) || usage.ImageCount > 0 || usage.VideoCount > 0 ||
 		(usage.BillingMode != nil && *usage.BillingMode != string(BillingModeToken) && *usage.BillingMode != string(BillingModePerRequest)) ||
-		input < 0 || read < 0 || input+read+usage.CacheCreationTokens+usage.OutputTokens == 0 {
+		tokens.InputTokens < 0 || tokens.CacheReadTokens < 0 || tokens.InputTokens+tokens.CacheReadTokens+tokens.CacheCreationTokens+usage.OutputTokens == 0 {
 		return
 	}
-	svc.queueIsolation(key, syncIsolationObservation{usage: true, input: int64(input), read: int64(read)})
+	svc.queueIsolation(key, syncIsolationObservation{usage: true, tokens: CacheMissUsage{Input: int64(tokens.InputTokens), Read: int64(tokens.CacheReadTokens), Creation: int64(tokens.CacheCreationTokens)}})
 }
 
 func (s *APIKeyService) queueIsolation(key *APIKey, event syncIsolationObservation) {
@@ -202,7 +219,7 @@ func (s *APIKeyService) processSyncIsolation(parent context.Context, repo SyncIs
 	var changed bool
 	var err error
 	if event.usage {
-		groupID, changed, err = repo.ObserveCacheMissIsolation(ctx, event.keyID, event.userID, event.groupID, event.input, event.read)
+		groupID, changed, err = repo.ObserveCacheMissIsolation(ctx, event.keyID, event.userID, event.groupID, event.tokens)
 	} else {
 		groupID, changed, err = repo.ObserveSyncIsolation(ctx, event.keyID, event.userID, event.groupID, event.stream, event.at)
 	}

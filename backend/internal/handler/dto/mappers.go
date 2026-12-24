@@ -203,6 +203,8 @@ func groupFromServiceBase(g *service.Group) Group {
 		CacheMissIsolationEnabled:       g.CacheMissIsolationEnabled,
 		CacheMissIsolationInputTokens:   g.CacheMissIsolationInputTokens,
 		CacheMissIsolationRequests:      g.CacheMissIsolationRequests,
+		CacheMissRecoveryRate:           g.CacheMissRecoveryRate,
+		CacheMissRecoveryRequests:       g.CacheMissRecoveryRequests,
 		SyncIsolationSourceGroupID:      g.SyncIsolationSourceGroupID,
 		RateMultiplier:                  g.RateMultiplier,
 		IsExclusive:                     g.IsExclusive,

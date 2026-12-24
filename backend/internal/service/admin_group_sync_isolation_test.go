@@ -56,13 +56,30 @@ func TestAdminGroupCacheMissIsolation(t *testing.T) {
 		g, err := svc.CreateGroup(t.Context(), &in)
 		require.NoError(t, err)
 		require.True(t, repo.created.CacheMissIsolationEnabled)
+		require.Equal(t, 80.0, g.CacheMissRecoveryRate)
+		require.Equal(t, int64(3), g.CacheMissRecoveryRequests)
+		rate, requests := 85.5, int64(1<<34)
+		in.CacheMissRecoveryRate, in.CacheMissRecoveryRequests = &rate, &requests
+		g, err = svc.CreateGroup(t.Context(), &in)
+		require.NoError(t, err)
+		clone := cloneGroupForDuplicate(g, "other")
+		require.Equal(t, rate, clone.CacheMissRecoveryRate)
+		require.Equal(t, requests, clone.CacheMissRecoveryRequests)
 		require.Equal(t, int64(1<<35), cloneGroupForDuplicate(g, "fixture").CacheMissIsolationRequests)
 		repo.getByID = g
 		_, err = svc.UpdateGroup(t.Context(), g.ID, &UpdateGroupInput{Name: "renamed"})
 		require.NoError(t, err)
 		require.True(t, repo.updated.CacheMissIsolationEnabled)
 		require.Equal(t, int64(1<<36), repo.updated.CacheMissIsolationInputTokens)
+		require.Equal(t, rate, repo.updated.CacheMissRecoveryRate)
+		require.Equal(t, requests, repo.updated.CacheMissRecoveryRequests)
+		for _, bad := range []float64{0, -1, 100.01} {
+			_, err = svc.UpdateGroup(t.Context(), g.ID, &UpdateGroupInput{CacheMissRecoveryRate: &bad})
+			require.Error(t, err)
+		}
 		zero := int64(0)
+		_, err = svc.UpdateGroup(t.Context(), g.ID, &UpdateGroupInput{CacheMissRecoveryRequests: &zero})
+		require.Error(t, err)
 		_, err = svc.UpdateGroup(t.Context(), g.ID, &UpdateGroupInput{CacheMissIsolationRequests: &zero})
 		require.Error(t, err)
 	}
