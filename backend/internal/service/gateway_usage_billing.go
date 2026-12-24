@@ -748,9 +748,18 @@ func (s *GatewayService) billingDeps() *billingDeps {
 	}
 }
 
+// Simple mode has no billing deduplication. Only count newly inserted rows.
+func writeSimpleUsageLog(ctx context.Context, repo UsageLogRepository, usageLog *UsageLog, logKey string, key *APIKey) bool {
+	return writeUsageLog(ctx, repo, usageLog, logKey, tracksCacheMissIsolation(key))
+}
+
 func writeUsageLogBestEffort(ctx context.Context, repo UsageLogRepository, usageLog *UsageLog, logKey string) {
+	writeUsageLog(ctx, repo, usageLog, logKey, false)
+}
+
+func writeUsageLog(ctx context.Context, repo UsageLogRepository, usageLog *UsageLog, logKey string, requireInsert bool) bool {
 	if repo == nil || usageLog == nil {
-		return
+		return false
 	}
 	if usageLog.ImageCount > 0 && usageLog.BillingMode != nil {
 		switch *usageLog.BillingMode {
@@ -765,7 +774,7 @@ func writeUsageLogBestEffort(ctx context.Context, repo UsageLogRepository, usage
 	defer cancel()
 	observeAccountInputRouting(usageCtx, usageLog)
 
-	if writer, ok := repo.(usageLogBestEffortWriter); ok {
+	if writer, ok := repo.(usageLogBestEffortWriter); ok && !requireInsert {
 		if err := writer.CreateBestEffort(usageCtx, usageLog); err != nil {
 			logger.LegacyPrintf(logKey, "Create usage log failed: %v", err)
 			// 计费已在此前完成，日志必须落库：dropped（批处理队列超时）同样走同步兜底，
@@ -782,12 +791,14 @@ func writeUsageLogBestEffort(ctx context.Context, repo UsageLogRepository, usage
 				logger.LegacyPrintf(logKey, "Create usage log sync fallback failed: %v", syncErr)
 			}
 		}
-		return
+		return false
 	}
-
-	if _, err := repo.Create(usageCtx, usageLog); err != nil {
+	inserted, err := repo.Create(usageCtx, usageLog)
+	if err != nil {
 		logger.LegacyPrintf(logKey, "Create usage log failed: %v", err)
+		return false
 	}
+	return inserted
 }
 
 // RecordUsage 记录使用量并扣费（或更新订阅用量）
@@ -944,6 +955,7 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 	ApplyForwardImageBillingResolution(result)
 	logServiceTierBillingDowngrade("service.gateway", account, result.RequestID, ApplyForwardServiceTierBillingResolution(result))
 
+	originalInput, originalRead := result.Usage.InputTokens, result.Usage.CacheReadInputTokens
 	// 强制缓存计费：将 input_tokens 转为 cache_read_input_tokens
 	// 用于粘性会话切换时的特殊计费处理
 	if observation, _ := ctx.Value(accountInputRoutingKey{}).(*accountInputRoutingObservation); observation != nil {
@@ -1028,14 +1040,16 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 
 	simpleModeKeyRateLimitOnly := simpleModeKeyRateLimitBillingEnabled(s.cfg, apiKey)
 	if s.cfg != nil && s.cfg.RunMode == config.RunModeSimple && !simpleModeKeyRateLimitOnly {
-		writeUsageLogBestEffort(ctx, s.usageLogRepo, usageLog, "service.gateway")
+		if writeSimpleUsageLog(ctx, s.usageLogRepo, usageLog, "service.gateway", apiKey) {
+			observeCacheMissUsage(input.APIKeyService, apiKey, usageLog, originalInput, originalRead)
+		}
 		logger.LegacyPrintf("service.gateway", "[SIMPLE MODE] Usage recorded (not billed): user=%d, tokens=%d", usageLog.UserID, usageLog.TotalTokens())
 		s.deferredService.ScheduleLastUsedUpdate(account.ID)
 		return nil
 	}
 
 	requestID := usageLog.RequestID
-	_, billingErr := applyUsageBilling(ctx, requestID, usageLog, &postUsageBillingParams{
+	applied, billingErr := applyUsageBilling(ctx, requestID, usageLog, &postUsageBillingParams{
 		Cost:                       cost,
 		User:                       user,
 		APIKey:                     apiKey,
@@ -1053,6 +1067,9 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 		usageLog.ActualCost = 0
 		writeUsageLogBestEffort(ctx, s.usageLogRepo, usageLog, "service.gateway")
 		return billingErr
+	}
+	if applied {
+		observeCacheMissUsage(input.APIKeyService, apiKey, usageLog, originalInput, originalRead)
 	}
 	writeUsageLogBestEffort(ctx, s.usageLogRepo, usageLog, "service.gateway")
 

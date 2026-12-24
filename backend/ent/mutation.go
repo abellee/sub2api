@@ -22403,6 +22403,12 @@ type GroupMutation struct {
 	peak_rate_multiplier                    *float64
 	addpeak_rate_multiplier                 *float64
 	sync_isolation_enabled                  *bool
+	cache_miss_isolation_enabled            *bool
+	cache_miss_isolation_input_tokens       *int64
+	addcache_miss_isolation_input_tokens    *int64
+	cache_miss_isolation_requests           *int64
+	addcache_miss_isolation_requests        *int64
+	cache_miss_isolation_child              *bool
 	sync_isolation_source_group_id          *int64
 	addsync_isolation_source_group_id       *int64
 	is_exclusive                            *bool
@@ -23172,6 +23178,190 @@ func (m *GroupMutation) OldSyncIsolationEnabled(ctx context.Context) (v bool, er
 // ResetSyncIsolationEnabled resets all changes to the "sync_isolation_enabled" field.
 func (m *GroupMutation) ResetSyncIsolationEnabled() {
 	m.sync_isolation_enabled = nil
+}
+
+// SetCacheMissIsolationEnabled sets the "cache_miss_isolation_enabled" field.
+func (m *GroupMutation) SetCacheMissIsolationEnabled(b bool) {
+	m.cache_miss_isolation_enabled = &b
+}
+
+// CacheMissIsolationEnabled returns the value of the "cache_miss_isolation_enabled" field in the mutation.
+func (m *GroupMutation) CacheMissIsolationEnabled() (r bool, exists bool) {
+	v := m.cache_miss_isolation_enabled
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCacheMissIsolationEnabled returns the old "cache_miss_isolation_enabled" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldCacheMissIsolationEnabled(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCacheMissIsolationEnabled is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCacheMissIsolationEnabled requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCacheMissIsolationEnabled: %w", err)
+	}
+	return oldValue.CacheMissIsolationEnabled, nil
+}
+
+// ResetCacheMissIsolationEnabled resets all changes to the "cache_miss_isolation_enabled" field.
+func (m *GroupMutation) ResetCacheMissIsolationEnabled() {
+	m.cache_miss_isolation_enabled = nil
+}
+
+// SetCacheMissIsolationInputTokens sets the "cache_miss_isolation_input_tokens" field.
+func (m *GroupMutation) SetCacheMissIsolationInputTokens(i int64) {
+	m.cache_miss_isolation_input_tokens = &i
+	m.addcache_miss_isolation_input_tokens = nil
+}
+
+// CacheMissIsolationInputTokens returns the value of the "cache_miss_isolation_input_tokens" field in the mutation.
+func (m *GroupMutation) CacheMissIsolationInputTokens() (r int64, exists bool) {
+	v := m.cache_miss_isolation_input_tokens
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCacheMissIsolationInputTokens returns the old "cache_miss_isolation_input_tokens" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldCacheMissIsolationInputTokens(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCacheMissIsolationInputTokens is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCacheMissIsolationInputTokens requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCacheMissIsolationInputTokens: %w", err)
+	}
+	return oldValue.CacheMissIsolationInputTokens, nil
+}
+
+// AddCacheMissIsolationInputTokens adds i to the "cache_miss_isolation_input_tokens" field.
+func (m *GroupMutation) AddCacheMissIsolationInputTokens(i int64) {
+	if m.addcache_miss_isolation_input_tokens != nil {
+		*m.addcache_miss_isolation_input_tokens += i
+	} else {
+		m.addcache_miss_isolation_input_tokens = &i
+	}
+}
+
+// AddedCacheMissIsolationInputTokens returns the value that was added to the "cache_miss_isolation_input_tokens" field in this mutation.
+func (m *GroupMutation) AddedCacheMissIsolationInputTokens() (r int64, exists bool) {
+	v := m.addcache_miss_isolation_input_tokens
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetCacheMissIsolationInputTokens resets all changes to the "cache_miss_isolation_input_tokens" field.
+func (m *GroupMutation) ResetCacheMissIsolationInputTokens() {
+	m.cache_miss_isolation_input_tokens = nil
+	m.addcache_miss_isolation_input_tokens = nil
+}
+
+// SetCacheMissIsolationRequests sets the "cache_miss_isolation_requests" field.
+func (m *GroupMutation) SetCacheMissIsolationRequests(i int64) {
+	m.cache_miss_isolation_requests = &i
+	m.addcache_miss_isolation_requests = nil
+}
+
+// CacheMissIsolationRequests returns the value of the "cache_miss_isolation_requests" field in the mutation.
+func (m *GroupMutation) CacheMissIsolationRequests() (r int64, exists bool) {
+	v := m.cache_miss_isolation_requests
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCacheMissIsolationRequests returns the old "cache_miss_isolation_requests" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldCacheMissIsolationRequests(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCacheMissIsolationRequests is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCacheMissIsolationRequests requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCacheMissIsolationRequests: %w", err)
+	}
+	return oldValue.CacheMissIsolationRequests, nil
+}
+
+// AddCacheMissIsolationRequests adds i to the "cache_miss_isolation_requests" field.
+func (m *GroupMutation) AddCacheMissIsolationRequests(i int64) {
+	if m.addcache_miss_isolation_requests != nil {
+		*m.addcache_miss_isolation_requests += i
+	} else {
+		m.addcache_miss_isolation_requests = &i
+	}
+}
+
+// AddedCacheMissIsolationRequests returns the value that was added to the "cache_miss_isolation_requests" field in this mutation.
+func (m *GroupMutation) AddedCacheMissIsolationRequests() (r int64, exists bool) {
+	v := m.addcache_miss_isolation_requests
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetCacheMissIsolationRequests resets all changes to the "cache_miss_isolation_requests" field.
+func (m *GroupMutation) ResetCacheMissIsolationRequests() {
+	m.cache_miss_isolation_requests = nil
+	m.addcache_miss_isolation_requests = nil
+}
+
+// SetCacheMissIsolationChild sets the "cache_miss_isolation_child" field.
+func (m *GroupMutation) SetCacheMissIsolationChild(b bool) {
+	m.cache_miss_isolation_child = &b
+}
+
+// CacheMissIsolationChild returns the value of the "cache_miss_isolation_child" field in the mutation.
+func (m *GroupMutation) CacheMissIsolationChild() (r bool, exists bool) {
+	v := m.cache_miss_isolation_child
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCacheMissIsolationChild returns the old "cache_miss_isolation_child" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldCacheMissIsolationChild(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCacheMissIsolationChild is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCacheMissIsolationChild requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCacheMissIsolationChild: %w", err)
+	}
+	return oldValue.CacheMissIsolationChild, nil
+}
+
+// ResetCacheMissIsolationChild resets all changes to the "cache_miss_isolation_child" field.
+func (m *GroupMutation) ResetCacheMissIsolationChild() {
+	m.cache_miss_isolation_child = nil
 }
 
 // SetSyncIsolationSourceGroupID sets the "sync_isolation_source_group_id" field.
@@ -26926,7 +27116,7 @@ func (m *GroupMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *GroupMutation) Fields() []string {
-	fields := make([]string, 0, 82)
+	fields := make([]string, 0, 86)
 	if m.created_at != nil {
 		fields = append(fields, group.FieldCreatedAt)
 	}
@@ -26965,6 +27155,18 @@ func (m *GroupMutation) Fields() []string {
 	}
 	if m.sync_isolation_enabled != nil {
 		fields = append(fields, group.FieldSyncIsolationEnabled)
+	}
+	if m.cache_miss_isolation_enabled != nil {
+		fields = append(fields, group.FieldCacheMissIsolationEnabled)
+	}
+	if m.cache_miss_isolation_input_tokens != nil {
+		fields = append(fields, group.FieldCacheMissIsolationInputTokens)
+	}
+	if m.cache_miss_isolation_requests != nil {
+		fields = append(fields, group.FieldCacheMissIsolationRequests)
+	}
+	if m.cache_miss_isolation_child != nil {
+		fields = append(fields, group.FieldCacheMissIsolationChild)
 	}
 	if m.sync_isolation_source_group_id != nil {
 		fields = append(fields, group.FieldSyncIsolationSourceGroupID)
@@ -27207,6 +27409,14 @@ func (m *GroupMutation) Field(name string) (ent.Value, bool) {
 		return m.PeakRateMultiplier()
 	case group.FieldSyncIsolationEnabled:
 		return m.SyncIsolationEnabled()
+	case group.FieldCacheMissIsolationEnabled:
+		return m.CacheMissIsolationEnabled()
+	case group.FieldCacheMissIsolationInputTokens:
+		return m.CacheMissIsolationInputTokens()
+	case group.FieldCacheMissIsolationRequests:
+		return m.CacheMissIsolationRequests()
+	case group.FieldCacheMissIsolationChild:
+		return m.CacheMissIsolationChild()
 	case group.FieldSyncIsolationSourceGroupID:
 		return m.SyncIsolationSourceGroupID()
 	case group.FieldIsExclusive:
@@ -27380,6 +27590,14 @@ func (m *GroupMutation) OldField(ctx context.Context, name string) (ent.Value, e
 		return m.OldPeakRateMultiplier(ctx)
 	case group.FieldSyncIsolationEnabled:
 		return m.OldSyncIsolationEnabled(ctx)
+	case group.FieldCacheMissIsolationEnabled:
+		return m.OldCacheMissIsolationEnabled(ctx)
+	case group.FieldCacheMissIsolationInputTokens:
+		return m.OldCacheMissIsolationInputTokens(ctx)
+	case group.FieldCacheMissIsolationRequests:
+		return m.OldCacheMissIsolationRequests(ctx)
+	case group.FieldCacheMissIsolationChild:
+		return m.OldCacheMissIsolationChild(ctx)
 	case group.FieldSyncIsolationSourceGroupID:
 		return m.OldSyncIsolationSourceGroupID(ctx)
 	case group.FieldIsExclusive:
@@ -27617,6 +27835,34 @@ func (m *GroupMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetSyncIsolationEnabled(v)
+		return nil
+	case group.FieldCacheMissIsolationEnabled:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCacheMissIsolationEnabled(v)
+		return nil
+	case group.FieldCacheMissIsolationInputTokens:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCacheMissIsolationInputTokens(v)
+		return nil
+	case group.FieldCacheMissIsolationRequests:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCacheMissIsolationRequests(v)
+		return nil
+	case group.FieldCacheMissIsolationChild:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCacheMissIsolationChild(v)
 		return nil
 	case group.FieldSyncIsolationSourceGroupID:
 		v, ok := value.(int64)
@@ -28115,6 +28361,12 @@ func (m *GroupMutation) AddedFields() []string {
 	if m.addpeak_rate_multiplier != nil {
 		fields = append(fields, group.FieldPeakRateMultiplier)
 	}
+	if m.addcache_miss_isolation_input_tokens != nil {
+		fields = append(fields, group.FieldCacheMissIsolationInputTokens)
+	}
+	if m.addcache_miss_isolation_requests != nil {
+		fields = append(fields, group.FieldCacheMissIsolationRequests)
+	}
 	if m.addsync_isolation_source_group_id != nil {
 		fields = append(fields, group.FieldSyncIsolationSourceGroupID)
 	}
@@ -28211,6 +28463,10 @@ func (m *GroupMutation) AddedField(name string) (ent.Value, bool) {
 		return m.AddedRateMultiplier()
 	case group.FieldPeakRateMultiplier:
 		return m.AddedPeakRateMultiplier()
+	case group.FieldCacheMissIsolationInputTokens:
+		return m.AddedCacheMissIsolationInputTokens()
+	case group.FieldCacheMissIsolationRequests:
+		return m.AddedCacheMissIsolationRequests()
 	case group.FieldSyncIsolationSourceGroupID:
 		return m.AddedSyncIsolationSourceGroupID()
 	case group.FieldDailyLimitUsd:
@@ -28289,6 +28545,20 @@ func (m *GroupMutation) AddField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.AddPeakRateMultiplier(v)
+		return nil
+	case group.FieldCacheMissIsolationInputTokens:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddCacheMissIsolationInputTokens(v)
+		return nil
+	case group.FieldCacheMissIsolationRequests:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddCacheMissIsolationRequests(v)
 		return nil
 	case group.FieldSyncIsolationSourceGroupID:
 		v, ok := value.(int64)
@@ -28698,6 +28968,18 @@ func (m *GroupMutation) ResetField(name string) error {
 		return nil
 	case group.FieldSyncIsolationEnabled:
 		m.ResetSyncIsolationEnabled()
+		return nil
+	case group.FieldCacheMissIsolationEnabled:
+		m.ResetCacheMissIsolationEnabled()
+		return nil
+	case group.FieldCacheMissIsolationInputTokens:
+		m.ResetCacheMissIsolationInputTokens()
+		return nil
+	case group.FieldCacheMissIsolationRequests:
+		m.ResetCacheMissIsolationRequests()
+		return nil
+	case group.FieldCacheMissIsolationChild:
+		m.ResetCacheMissIsolationChild()
 		return nil
 	case group.FieldSyncIsolationSourceGroupID:
 		m.ResetSyncIsolationSourceGroupID()

@@ -37,6 +37,7 @@ func TestSyncIsolationThresholdAndConsecutiveRequests(t *testing.T) {
 }
 
 type syncIsolationBackgroundRepo struct {
+	SyncIsolationRepository
 	GroupRepository
 	observe func(context.Context, int64, int64, int64, bool, time.Time) (int64, bool, error)
 }
@@ -180,11 +181,34 @@ func TestSyncIsolationSlidingWindowAndDisable(t *testing.T) {
 
 func TestSyncIsolationSurvivesAuthSnapshot(t *testing.T) {
 	svc := &APIKeyService{}
-	key := &APIKey{ID: 1, User: &User{ID: 2}, Group: &Group{ID: 4, SyncIsolationSourceGroupID: 3, SyncIsolationEnabled: true}}
+	key := &APIKey{ID: 1, User: &User{ID: 2}, Group: &Group{ID: 4, SyncIsolationSourceGroupID: 3, SyncIsolationEnabled: true, CacheMissIsolationEnabled: true}}
 	snapshot := svc.snapshotFromAPIKey(context.Background(), key)
 	stored := svc.snapshotToAPIKey("fixture", snapshot)
 	require.True(t, stored.Group.SyncIsolationEnabled)
+	require.True(t, stored.Group.CacheMissIsolationEnabled)
 	require.Equal(t, int64(3), stored.Group.SyncIsolationSourceGroupID)
 	require.Equal(t, int64(3), stored.Group.PolicyGroupID())
 	require.Equal(t, int64(4), (&Group{ID: 4}).PolicyGroupID())
+}
+
+func TestCacheMissIsolationThresholdAndRecovery(t *testing.T) {
+	var w SyncIsolationWindow
+	miss := func(input int64) { w.ObserveCacheMiss(input, 0, 100, 3) }
+	miss(100)
+	miss(99)
+	require.Zero(t, w.CacheMissCount)
+	miss(100)
+	w.ObserveCacheMiss(200, 1, 100, 3)
+	require.Zero(t, w.CacheMissCount)
+	for range 3 {
+		miss(100)
+	}
+	require.False(t, w.CacheMissIsolated)
+	miss(101)
+	require.True(t, w.CacheMissIsolated)
+	miss(1)
+	require.True(t, w.CacheMissIsolated)
+	w.ObserveCacheMiss(0, 1, 100, 3)
+	require.False(t, w.CacheMissIsolated)
+	require.Zero(t, w.CacheMissCount)
 }

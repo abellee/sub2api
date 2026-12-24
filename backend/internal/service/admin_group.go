@@ -422,7 +422,11 @@ func normalizeCreateGroupInputForSimpleMode(input *CreateGroupInput) {
 		return
 	}
 	*input = CreateGroupInput{
-		Name: input.Name, Description: input.Description, I18n: input.I18n, SyncIsolationEnabled: input.SyncIsolationEnabled, BlockedUserAgents: input.BlockedUserAgents, RequiredProtocol: input.RequiredProtocol, GroupType: input.GroupType, GroupBillingUnit: input.GroupBillingUnit, Platform: input.Platform,
+		Name: input.Name, Description: input.Description, I18n: input.I18n, SyncIsolationEnabled: input.SyncIsolationEnabled,
+		CacheMissIsolationEnabled:     input.CacheMissIsolationEnabled,
+		CacheMissIsolationInputTokens: input.CacheMissIsolationInputTokens,
+		CacheMissIsolationRequests:    input.CacheMissIsolationRequests,
+		BlockedUserAgents:             input.BlockedUserAgents, RequiredProtocol: input.RequiredProtocol, GroupType: input.GroupType, GroupBillingUnit: input.GroupBillingUnit, Platform: input.Platform,
 		RateMultiplier: 1, SubscriptionType: SubscriptionTypeStandard,
 	}
 }
@@ -431,7 +435,18 @@ func normalizeUpdateGroupInputForSimpleMode(input *UpdateGroupInput) {
 	if input == nil {
 		return
 	}
-	*input = UpdateGroupInput{Name: input.Name, Description: input.Description, I18n: input.I18n, SyncIsolationEnabled: input.SyncIsolationEnabled, BlockedUserAgents: input.BlockedUserAgents, RequiredProtocol: input.RequiredProtocol, GroupType: input.GroupType, GroupBillingUnit: input.GroupBillingUnit}
+	*input = UpdateGroupInput{Name: input.Name, Description: input.Description, I18n: input.I18n, SyncIsolationEnabled: input.SyncIsolationEnabled,
+		CacheMissIsolationEnabled:     input.CacheMissIsolationEnabled,
+		CacheMissIsolationInputTokens: input.CacheMissIsolationInputTokens,
+		CacheMissIsolationRequests:    input.CacheMissIsolationRequests,
+		BlockedUserAgents:             input.BlockedUserAgents, RequiredProtocol: input.RequiredProtocol, GroupType: input.GroupType, GroupBillingUnit: input.GroupBillingUnit}
+}
+
+func validateCacheMissIsolation(group *Group) error {
+	if group.CacheMissIsolationEnabled && (group.CacheMissIsolationInputTokens <= 0 || group.CacheMissIsolationRequests <= 0 || group.SyncIsolationSourceGroupID != 0) {
+		return infraerrors.BadRequest("INVALID_CACHE_MISS_ISOLATION", "请在原分组设置无缓隔离，输入 Token 数和次数须为正整数")
+	}
+	return nil
 }
 
 func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupInput) (*Group, error) {
@@ -666,6 +681,9 @@ func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupIn
 		ImageAutoSizeFromReference:      input.ImageAutoSizeFromReference,
 		AccountErrorFailoverEnabled:     input.AccountErrorFailoverEnabled,
 		SyncIsolationEnabled:            input.SyncIsolationEnabled,
+		CacheMissIsolationEnabled:       input.CacheMissIsolationEnabled,
+		CacheMissIsolationInputTokens:   input.CacheMissIsolationInputTokens,
+		CacheMissIsolationRequests:      input.CacheMissIsolationRequests,
 		ImageRateIndependent:            input.ImageRateIndependent,
 		ImageRateMultiplier:             imageRateMultiplier,
 		BatchImageDiscountMultiplier:    batchImageDiscountMultiplier,
@@ -728,6 +746,9 @@ func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupIn
 	sanitizeGroupReasoningEffortPolicy(group)
 	group.RateSyncGroupIDs, err = s.normalizeRateSyncGroupIDs(ctx, 0, input.RateSyncGroupIDs)
 	if err != nil {
+		return nil, err
+	}
+	if err := validateCacheMissIsolation(group); err != nil {
 		return nil, err
 	}
 	if err := s.groupRepo.Create(ctx, group); err != nil {
@@ -960,6 +981,18 @@ func (s *adminServiceImpl) UpdateGroup(ctx context.Context, id int64, input *Upd
 	}
 	if input.SyncIsolationEnabled != nil {
 		group.SyncIsolationEnabled = *input.SyncIsolationEnabled
+	}
+	if input.CacheMissIsolationEnabled != nil {
+		group.CacheMissIsolationEnabled = *input.CacheMissIsolationEnabled
+	}
+	if input.CacheMissIsolationInputTokens != nil {
+		group.CacheMissIsolationInputTokens = *input.CacheMissIsolationInputTokens
+	}
+	if input.CacheMissIsolationRequests != nil {
+		group.CacheMissIsolationRequests = *input.CacheMissIsolationRequests
+	}
+	if err := validateCacheMissIsolation(group); err != nil {
+		return nil, err
 	}
 	if input.AccountErrorFailoverEnabled != nil {
 		group.AccountErrorFailoverEnabled = *input.AccountErrorFailoverEnabled

@@ -256,6 +256,34 @@ describe("GroupsView OpenAI forced service tier", () => {
     wrapper.unmount();
   });
 
+  it("saves cache miss limits without a business maximum", async () => {
+    const wrapper = await openEditDialog(sourceGroup);
+    expect(wrapper.find("#edit-cache-miss-input").exists()).toBe(false);
+    await wrapper.get('[data-testid="edit-group-cache-miss-isolation"]').trigger("click");
+    for (const id of ["input", "requests"]) {
+      const input = wrapper.get("#edit-cache-miss-" + id);
+      expect(input.attributes("max")).toBeUndefined();
+      expect(input.attributes("min")).toBe("1");
+      await input.setValue("5000000000");
+    }
+    expect(await submit(wrapper)).toMatchObject({
+      cache_miss_isolation_enabled: true,
+      cache_miss_isolation_input_tokens: 5000000000,
+      cache_miss_isolation_requests: 5000000000,
+    });
+    wrapper.unmount();
+  });
+
+  it("loads the cache miss settings and allows disabling isolation", async () => {
+    const wrapper = await openEditDialog({ ...sourceGroup, cache_miss_isolation_enabled: true,
+      cache_miss_isolation_input_tokens: 1000, cache_miss_isolation_requests: 3 });
+    expect((wrapper.get("#edit-cache-miss-input").element as HTMLInputElement).value).toBe("1000");
+    expect((wrapper.get("#edit-cache-miss-requests").element as HTMLInputElement).value).toBe("3");
+    await wrapper.get('[data-testid="edit-group-cache-miss-isolation"]').trigger("click");
+    expect(await submit(wrapper)).toMatchObject({ cache_miss_isolation_enabled: false });
+    wrapper.unmount();
+  });
+
   it("shows both switches off for a group that follows the client", async () => {
     const wrapper = await openEditDialog(sourceGroup);
 

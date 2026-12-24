@@ -104,7 +104,11 @@ func createGroupRecord(ctx context.Context, client *dbent.Client, groupIn *servi
 		SetGroupBillingUnit(cmp.Or(groupIn.GroupBillingUnit, group.DefaultGroupBillingUnit)).
 		SetBlockedUserAgents(groupIn.BlockedUserAgents).
 		SetSyncIsolationEnabled(groupIn.SyncIsolationEnabled).
+		SetCacheMissIsolationEnabled(groupIn.CacheMissIsolationEnabled).
+		SetCacheMissIsolationInputTokens(groupIn.CacheMissIsolationInputTokens).
+		SetCacheMissIsolationRequests(groupIn.CacheMissIsolationRequests).
 		SetSyncIsolationSourceGroupID(groupIn.SyncIsolationSourceGroupID).
+		SetCacheMissIsolationChild(groupIn.CacheMissIsolationChild).
 		SetRateSyncGroupIds(append([]int64{}, groupIn.RateSyncGroupIDs...)).
 		SetRateMultiplier(groupIn.RateMultiplier).
 		SetSortOrder(groupIn.SortOrder).
@@ -321,6 +325,9 @@ func updateGroupRecord(ctx context.Context, client *dbent.Client, groupIn *servi
 		SetGroupBillingUnit(cmp.Or(groupIn.GroupBillingUnit, group.DefaultGroupBillingUnit)).
 		SetBlockedUserAgents(groupIn.BlockedUserAgents).
 		SetSyncIsolationEnabled(groupIn.SyncIsolationEnabled).
+		SetCacheMissIsolationEnabled(groupIn.CacheMissIsolationEnabled).
+		SetCacheMissIsolationInputTokens(groupIn.CacheMissIsolationInputTokens).
+		SetCacheMissIsolationRequests(groupIn.CacheMissIsolationRequests).
 		SetSyncIsolationSourceGroupID(groupIn.SyncIsolationSourceGroupID).
 		SetRateSyncGroupIds(append([]int64{}, groupIn.RateSyncGroupIDs...)).
 		SetRateMultiplier(groupIn.RateMultiplier).

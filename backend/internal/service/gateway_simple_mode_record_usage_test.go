@@ -8,6 +8,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/stretchr/testify/require"
 	"testing"
+	"time"
 )
 
 func TestSimpleModeRecordUsageWindowOptIn(t *testing.T) {
@@ -56,6 +57,58 @@ func TestSimpleModeRecordUsageWindowOptIn(t *testing.T) {
 					require.Zero(t, billing.lastCmd.APIKeyQuotaCost)
 					require.Zero(t, billing.lastCmd.AccountQuotaCost)
 				})
+			}
+		}
+	}
+}
+
+type cacheMissUsageRepo struct {
+	syncIsolationBackgroundRepo
+	events chan [2]int64
+}
+
+func (r *cacheMissUsageRepo) ObserveCacheMissIsolation(_ context.Context, _, _, groupID, input, read int64) (int64, bool, error) {
+	r.events <- [2]int64{input, read}
+	return groupID, false, nil
+}
+func TestCacheMissIsolationUsage(t *testing.T) {
+	for _, simple := range []bool{false, true} {
+		repo := &cacheMissUsageRepo{events: make(chan [2]int64, 5)}
+		api := &APIKeyService{groupRepo: repo}
+		t.Cleanup(api.StopSyncIsolation)
+		key := &APIKey{ID: 1, UserID: 2, Group: &Group{ID: 4, RateMultiplier: 1, CacheMissIsolationEnabled: true}}
+		user := &User{ID: 2}
+		account := &Account{ID: 3, Type: AccountTypeAPIKey}
+		logs := &openAIRecordUsageLogRepoStub{}
+		billing := &openAIRecordUsageBillingRepoStub{result: &UsageBillingApplyResult{Applied: false}}
+		users := &openAIRecordUsageUserRepoStub{}
+		subs := &openAIRecordUsageSubRepoStub{}
+		gateway := newGatewayRecordUsageServiceWithBillingRepoForTest(logs, billing, users, subs)
+		openai := newOpenAIRecordUsageServiceWithBillingRepoForTest(logs, billing, users, subs, nil)
+		if simple {
+			gateway.cfg.RunMode = config.RunModeSimple
+			openai.cfg.RunMode = config.RunModeSimple
+		}
+		record := func(input int) {
+			require.NoError(t, gateway.RecordUsage(t.Context(), &RecordUsageInput{
+				Result: &ForwardResult{RequestID: "request", Model: "claude-sonnet-4", Usage: ClaudeUsage{InputTokens: input, OutputTokens: 1}},
+				APIKey: key, User: user, Account: account, APIKeyService: api, ForceCacheBilling: true,
+			}))
+		}
+		record(99) // duplicate
+		logs.inserted = true
+		billing.result.Applied = true
+		record(120)
+		require.NoError(t, openai.RecordUsage(t.Context(), &OpenAIRecordUsageInput{
+			Result: &OpenAIForwardResult{RequestID: "hit", Model: "gpt-5.1", Usage: OpenAIUsage{InputTokens: 105, CacheReadInputTokens: 100, OutputTokens: 1}},
+			APIKey: key, User: user, Account: account, APIKeyService: api,
+		}))
+		for _, want := range [][2]int64{{120, 0}, {5, 100}} {
+			select {
+			case got := <-repo.events:
+				require.Equal(t, want, got)
+			case <-time.After(2 * time.Second):
+				t.Fatal("missing usage observation")
 			}
 		}
 	}

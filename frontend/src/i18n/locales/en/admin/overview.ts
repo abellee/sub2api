@@ -889,6 +889,10 @@ export default {
 
     // Groups
     groups: {
+      cacheMissIsolation: 'Cache miss isolation',
+      cacheMissIsolationHint: 'Move a user to a private group after more than the specified number of consecutive cache misses with at least the minimum input tokens each time. The first cache hit ends this isolation. Pricing and settings follow the source group.',
+      cacheMissIsolationInputTokens: 'Minimum input tokens',
+      cacheMissIsolationRequests: 'Consecutive requests (trigger when exceeded)',
       syncIsolation: 'Non-streaming isolation',
       syncIsolationHint: 'Move a user to a private sync group after more than 10 consecutive non-streaming requests within 60 seconds. Return when over 90% of requests within 60 seconds are streaming. Pricing and settings follow the source group.',
       accountErrorFailover: 'Retry and switch accounts on errors',

@@ -46,6 +46,14 @@ type Group struct {
 	PeakRateMultiplier float64 `json:"peak_rate_multiplier,omitempty"`
 	// SyncIsolationEnabled holds the value of the "sync_isolation_enabled" field.
 	SyncIsolationEnabled bool `json:"sync_isolation_enabled,omitempty"`
+	// CacheMissIsolationEnabled holds the value of the "cache_miss_isolation_enabled" field.
+	CacheMissIsolationEnabled bool `json:"cache_miss_isolation_enabled,omitempty"`
+	// CacheMissIsolationInputTokens holds the value of the "cache_miss_isolation_input_tokens" field.
+	CacheMissIsolationInputTokens int64 `json:"cache_miss_isolation_input_tokens,omitempty"`
+	// CacheMissIsolationRequests holds the value of the "cache_miss_isolation_requests" field.
+	CacheMissIsolationRequests int64 `json:"cache_miss_isolation_requests,omitempty"`
+	// CacheMissIsolationChild holds the value of the "cache_miss_isolation_child" field.
+	CacheMissIsolationChild bool `json:"cache_miss_isolation_child,omitempty"`
 	// SyncIsolationSourceGroupID holds the value of the "sync_isolation_source_group_id" field.
 	SyncIsolationSourceGroupID int64 `json:"sync_isolation_source_group_id,omitempty"`
 	// IsExclusive holds the value of the "is_exclusive" field.
@@ -292,11 +300,11 @@ func (*Group) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case group.FieldI18n, group.FieldRateSyncGroupIds, group.FieldVideoModelPrices, group.FieldModelPricing, group.FieldModelRouting, group.FieldSupportedModelScopes, group.FieldMessagesDispatchModelConfig, group.FieldModelAllowlist, group.FieldAnthropicTemperatureCompat, group.FieldAnthropicThinkingCompat, group.FieldCodexModelsManifestConfig, group.FieldReasoningEffortMappings:
 			values[i] = new([]byte)
-		case group.FieldPeakRateEnabled, group.FieldSyncIsolationEnabled, group.FieldIsExclusive, group.FieldAccountErrorFailoverEnabled, group.FieldAllowImageGeneration, group.FieldAllowBatchImageGeneration, group.FieldImageAutoSizeFromReference, group.FieldImageCountBilling, group.FieldImageRateIndependent, group.FieldVideoRateIndependent, group.FieldLongContextPricingEnabled, group.FieldClaudeCodeOnly, group.FieldModelRoutingEnabled, group.FieldMcpXMLInject, group.FieldAllowMessagesDispatch, group.FieldAllowLive, group.FieldForceOpenaiFast, group.FieldForceOpenaiUltrafast, group.FieldFreeOpenaiFast, group.FieldRequireOauthOnly, group.FieldRequirePrivacySet, group.FieldProfitControlEnabled:
+		case group.FieldPeakRateEnabled, group.FieldSyncIsolationEnabled, group.FieldCacheMissIsolationEnabled, group.FieldCacheMissIsolationChild, group.FieldIsExclusive, group.FieldAccountErrorFailoverEnabled, group.FieldAllowImageGeneration, group.FieldAllowBatchImageGeneration, group.FieldImageAutoSizeFromReference, group.FieldImageCountBilling, group.FieldImageRateIndependent, group.FieldVideoRateIndependent, group.FieldLongContextPricingEnabled, group.FieldClaudeCodeOnly, group.FieldModelRoutingEnabled, group.FieldMcpXMLInject, group.FieldAllowMessagesDispatch, group.FieldAllowLive, group.FieldForceOpenaiFast, group.FieldForceOpenaiUltrafast, group.FieldFreeOpenaiFast, group.FieldRequireOauthOnly, group.FieldRequirePrivacySet, group.FieldProfitControlEnabled:
 			values[i] = new(sql.NullBool)
 		case group.FieldRateMultiplier, group.FieldPeakRateMultiplier, group.FieldDailyLimitUsd, group.FieldWeeklyLimitUsd, group.FieldMonthlyLimitUsd, group.FieldImageRateMultiplier, group.FieldImagePrice1k, group.FieldImagePrice2k, group.FieldImagePrice4k, group.FieldImagePrice8k, group.FieldBatchImageDiscountMultiplier, group.FieldBatchImageHoldMultiplier, group.FieldVideoRateMultiplier, group.FieldVideoPrice480p, group.FieldVideoPrice720p, group.FieldVideoPrice1080p, group.FieldVideoPrice8k, group.FieldWebSearchPricePerCall, group.FieldSearchPricePer1k, group.FieldAudioRealtimePricePerMin, group.FieldAudioTtsPricePerMillionChars, group.FieldAudioSttPricePerHour, group.FieldProfitMinMargin, group.FieldProfitSafetyBuffer:
 			values[i] = new(sql.NullFloat64)
-		case group.FieldID, group.FieldSyncIsolationSourceGroupID, group.FieldDefaultValidityDays, group.FieldFallbackGroupID, group.FieldFallbackGroupIDOnInvalidRequest, group.FieldSortOrder, group.FieldRpmLimit:
+		case group.FieldID, group.FieldCacheMissIsolationInputTokens, group.FieldCacheMissIsolationRequests, group.FieldSyncIsolationSourceGroupID, group.FieldDefaultValidityDays, group.FieldFallbackGroupID, group.FieldFallbackGroupIDOnInvalidRequest, group.FieldSortOrder, group.FieldRpmLimit:
 			values[i] = new(sql.NullInt64)
 		case group.FieldName, group.FieldDescription, group.FieldPeakStart, group.FieldPeakEnd, group.FieldStatus, group.FieldDuplicateOperationID, group.FieldPlatform, group.FieldBlockedUserAgents, group.FieldRequiredProtocol, group.FieldSubscriptionType, group.FieldGroupType, group.FieldGroupBillingUnit, group.FieldDefaultMappedModel, group.FieldMaxReasoningEffort, group.FieldMaxReasoningEffortOverLimit:
 			values[i] = new(sql.NullString)
@@ -406,6 +414,30 @@ func (_m *Group) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field sync_isolation_enabled", values[i])
 			} else if value.Valid {
 				_m.SyncIsolationEnabled = value.Bool
+			}
+		case group.FieldCacheMissIsolationEnabled:
+			if value, ok := values[i].(*sql.NullBool); !ok {
+				return fmt.Errorf("unexpected type %T for field cache_miss_isolation_enabled", values[i])
+			} else if value.Valid {
+				_m.CacheMissIsolationEnabled = value.Bool
+			}
+		case group.FieldCacheMissIsolationInputTokens:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field cache_miss_isolation_input_tokens", values[i])
+			} else if value.Valid {
+				_m.CacheMissIsolationInputTokens = value.Int64
+			}
+		case group.FieldCacheMissIsolationRequests:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field cache_miss_isolation_requests", values[i])
+			} else if value.Valid {
+				_m.CacheMissIsolationRequests = value.Int64
+			}
+		case group.FieldCacheMissIsolationChild:
+			if value, ok := values[i].(*sql.NullBool); !ok {
+				return fmt.Errorf("unexpected type %T for field cache_miss_isolation_child", values[i])
+			} else if value.Valid {
+				_m.CacheMissIsolationChild = value.Bool
 			}
 		case group.FieldSyncIsolationSourceGroupID:
 			if value, ok := values[i].(*sql.NullInt64); !ok {
@@ -978,6 +1010,18 @@ func (_m *Group) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("sync_isolation_enabled=")
 	builder.WriteString(fmt.Sprintf("%v", _m.SyncIsolationEnabled))
+	builder.WriteString(", ")
+	builder.WriteString("cache_miss_isolation_enabled=")
+	builder.WriteString(fmt.Sprintf("%v", _m.CacheMissIsolationEnabled))
+	builder.WriteString(", ")
+	builder.WriteString("cache_miss_isolation_input_tokens=")
+	builder.WriteString(fmt.Sprintf("%v", _m.CacheMissIsolationInputTokens))
+	builder.WriteString(", ")
+	builder.WriteString("cache_miss_isolation_requests=")
+	builder.WriteString(fmt.Sprintf("%v", _m.CacheMissIsolationRequests))
+	builder.WriteString(", ")
+	builder.WriteString("cache_miss_isolation_child=")
+	builder.WriteString(fmt.Sprintf("%v", _m.CacheMissIsolationChild))
 	builder.WriteString(", ")
 	builder.WriteString("sync_isolation_source_group_id=")
 	builder.WriteString(fmt.Sprintf("%v", _m.SyncIsolationSourceGroupID))

@@ -75,6 +75,7 @@ func TestSyncIsolationEffectiveStreamUsesEndpoint(t *testing.T) {
 }
 
 type syncIsolationObservationRepo struct {
+	service.SyncIsolationRepository
 	service.GroupRepository
 	streams chan bool
 }

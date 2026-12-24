@@ -72,6 +72,10 @@ func (Group) Fields() []ent.Field {
 			Default(1.0).
 			Comment("高峰时段叠加倍率，仅在 peak_rate_enabled 且处于 [peak_start, peak_end) 时乘入文本倍率"),
 		field.Bool("sync_isolation_enabled").Default(false),
+		field.Bool("cache_miss_isolation_enabled").Default(false),
+		field.Int64("cache_miss_isolation_input_tokens").Default(0),
+		field.Int64("cache_miss_isolation_requests").Default(0),
+		field.Bool("cache_miss_isolation_child").Default(false),
 		field.Int64("sync_isolation_source_group_id").Default(0),
 		field.Bool("is_exclusive").
 			Default(false),

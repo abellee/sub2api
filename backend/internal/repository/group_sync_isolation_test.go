@@ -228,6 +228,67 @@ func TestSyncIsolationPostgresLifecycle(t *testing.T) {
 	_, err = db.Exec(`DELETE FROM sync_isolation_windows WHERE group_id=$1`, source.ID)
 	require.NoError(t, err)
 
+	t.Run("cache misses across keys and independent recovery", func(t *testing.T) {
+		set := func(sql string) {
+			t.Helper()
+			_, err := db.Exec("UPDATE groups SET "+sql+" WHERE id=$1", source.ID)
+			require.NoError(t, err)
+		}
+		check := func(want int64) {
+			t.Helper()
+			for _, key := range keys {
+				got, err := keyRepo.GetByKeyForAuth(ctx, key.Key)
+				require.NoError(t, err)
+				require.Equal(t, want, *got.GroupID)
+			}
+		}
+		observe := func(k int, input, read int64) int64 {
+			t.Helper()
+			target, _, err := repo.ObserveCacheMissIsolation(ctx, keys[k].ID, user.ID, source.ID, input, read)
+			require.NoError(t, err)
+			check(target)
+			return target
+		}
+		set("cache_miss_isolation_enabled=true, cache_miss_isolation_input_tokens=99, cache_miss_isolation_requests=1")
+		auth, err := keyRepo.GetByKeyForAuth(ctx, keys[0].Key)
+		require.NoError(t, err)
+		require.True(t, auth.Group.CacheMissIsolationEnabled)
+		require.Equal(t, source.ID, observe(0, 100, 0))
+		set("cache_miss_isolation_input_tokens=100")
+		require.Equal(t, source.ID, observe(0, 100, 0))
+		missID := observe(1, 100, 0)
+		miss, err := repo.GetByIDLite(ctx, missID)
+		require.NoError(t, err)
+		require.Equal(t, "Isolation test [无缓]", miss.Name)
+		require.True(t, miss.IsExclusive)
+		require.True(t, miss.CacheMissIsolationChild)
+		require.False(t, miss.CacheMissIsolationEnabled)
+		require.Equal(t, source.ID, miss.PolicyGroupID())
+		require.Equal(t, 0.18, miss.RateMultiplier)
+		require.Equal(t, missID, observe(0, 1, 0))
+		require.Equal(t, source.ID, observe(1, 0, 1))
+		observe(0, 100, 0)
+		require.Equal(t, missID, observe(1, 100, 0))
+		for range 11 {
+			target, _, err := repo.ObserveSyncIsolation(ctx, keys[0].ID, user.ID, missID, false, time.Now())
+			require.NoError(t, err)
+			require.Equal(t, missID, target)
+		}
+		require.Equal(t, childID, observe(1, 500, 1))
+		observe(0, 100, 0)
+		require.Equal(t, missID, observe(1, 100, 0))
+		set("cache_miss_isolation_enabled=false")
+		check(childID)
+		set("cache_miss_isolation_enabled=true")
+		observe(0, 100, 0)
+		require.Equal(t, missID, observe(1, 100, 0))
+		set("sync_isolation_enabled=false")
+		check(missID)
+		set("cache_miss_isolation_enabled=false")
+		check(source.ID)
+		set("sync_isolation_enabled=true")
+	})
+
 	// Hold creation in the database while requests continue using their source group.
 	lock, err := db.Conn(ctx)
 	require.NoError(t, err)

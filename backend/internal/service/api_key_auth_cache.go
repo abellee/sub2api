@@ -62,6 +62,7 @@ type APIKeyAuthUserSnapshot struct {
 type APIKeyAuthGroupSnapshot struct {
 	BlockedUserAgents               string                        `json:"blocked_user_agents"`
 	SyncIsolationEnabled            bool                          `json:"sync_isolation_enabled"`
+	CacheMissIsolationEnabled       bool                          `json:"cache_miss_isolation_enabled"`
 	SyncIsolationSourceGroupID      int64                         `json:"sync_isolation_source_group_id"`
 	RequiredProtocol                string                        `json:"required_protocol"`
 	GroupType                       string                        `json:"group_type"`

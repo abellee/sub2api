@@ -9,8 +9,28 @@ import (
 
 // SyncIsolationWindow is persisted per user/source group, shared by all keys and servers.
 type SyncIsolationWindow struct {
-	Isolated bool                 `json:"isolated"`
-	Events   []SyncIsolationEvent `json:"events"`
+	CacheMissCount    int64                `json:"cache_miss_count,omitempty"`
+	CacheMissIsolated bool                 `json:"cache_miss_isolated,omitempty"`
+	Isolated          bool                 `json:"isolated"`
+	Events            []SyncIsolationEvent `json:"events"`
+}
+
+// A hit releases the user even when the ordinary input is below the threshold.
+func (w *SyncIsolationWindow) ObserveCacheMiss(input, read, threshold, requests int64) {
+	switch {
+	case read > 0:
+		w.CacheMissCount = 0
+		w.CacheMissIsolated = false
+	case w.CacheMissIsolated:
+		return
+	case input < threshold:
+		w.CacheMissCount = 0
+	case w.CacheMissCount >= requests:
+		w.CacheMissIsolated = true
+		w.CacheMissCount = 0
+	default:
+		w.CacheMissCount++
+	}
 }
 
 type SyncIsolationEvent struct {
@@ -64,12 +84,15 @@ func (g *Group) PolicyGroupID() int64 {
 }
 
 type SyncIsolationRepository interface {
+	ObserveCacheMissIsolation(ctx context.Context, keyID, userID, groupID, input, read int64) (int64, bool, error)
 	ObserveSyncIsolation(ctx context.Context, keyID, userID, groupID int64, stream bool, observedAt time.Time) (int64, bool, error)
 }
 
 const syncIsolationWorkerCount = 16
 
 type syncIsolationObservation struct {
+	usage                  bool
+	input, read            int64
 	keyID, userID, groupID int64
 	stream                 bool
 	at                     time.Time
@@ -94,6 +117,24 @@ func (s *APIKeyService) QueueSyncIsolation(key *APIKey, stream bool) {
 	if s == nil || key == nil || key.Group == nil || (!key.Group.SyncIsolationEnabled && key.Group.SyncIsolationSourceGroupID == 0) {
 		return
 	}
+	s.queueIsolation(key, syncIsolationObservation{stream: stream})
+}
+
+func tracksCacheMissIsolation(key *APIKey) bool {
+	return key != nil && key.Group != nil && (key.Group.CacheMissIsolationEnabled || key.Group.SyncIsolationSourceGroupID != 0)
+}
+
+func observeCacheMissUsage(updater APIKeyQuotaUpdater, key *APIKey, usage *UsageLog, input, read int) {
+	svc, ok := updater.(*APIKeyService)
+	if !ok || svc == nil || !tracksCacheMissIsolation(key) || usage.ImageCount > 0 || usage.VideoCount > 0 ||
+		(usage.BillingMode != nil && *usage.BillingMode != string(BillingModeToken) && *usage.BillingMode != string(BillingModePerRequest)) ||
+		input < 0 || read < 0 || input+read+usage.CacheCreationTokens+usage.OutputTokens == 0 {
+		return
+	}
+	svc.queueIsolation(key, syncIsolationObservation{usage: true, input: int64(input), read: int64(read)})
+}
+
+func (s *APIKeyService) queueIsolation(key *APIKey, event syncIsolationObservation) {
 	repo, ok := s.groupRepo.(SyncIsolationRepository)
 	if !ok {
 		return
@@ -132,11 +173,11 @@ func (s *APIKeyService) QueueSyncIsolation(key *APIKey, stream bool) {
 			}(&w.queues[i])
 		}
 	}
-	event := syncIsolationObservation{keyID: key.ID, userID: key.UserID, groupID: key.Group.ID, stream: stream, at: time.Now()}
+	event.keyID, event.userID, event.groupID, event.at = key.ID, key.UserID, key.Group.ID, time.Now()
 	queue := &w.queues[uint64(key.UserID)%syncIsolationWorkerCount]
-	// Only a rolling minute is relevant, including when database work stalls.
+	// Only the stream rule has a one-minute window.
 	first := 0
-	for first < len(queue.pending) && event.at.Sub(queue.pending[first].at) >= time.Minute {
+	for first < len(queue.pending) && !queue.pending[first].usage && event.at.Sub(queue.pending[first].at) >= time.Minute {
 		first++
 	}
 	queue.pending = append(queue.pending[first:], event)
@@ -154,10 +195,17 @@ func (s *APIKeyService) processSyncIsolation(parent context.Context, repo SyncIs
 			slog.Error("sync isolation background panic", "user_id", event.userID, "group_id", event.groupID, "panic", recovered)
 		}
 	}()
-	if time.Since(event.at) >= time.Minute {
+	if !event.usage && time.Since(event.at) >= time.Minute {
 		return
 	}
-	groupID, changed, err := repo.ObserveSyncIsolation(ctx, event.keyID, event.userID, event.groupID, event.stream, event.at)
+	var groupID int64
+	var changed bool
+	var err error
+	if event.usage {
+		groupID, changed, err = repo.ObserveCacheMissIsolation(ctx, event.keyID, event.userID, event.groupID, event.input, event.read)
+	} else {
+		groupID, changed, err = repo.ObserveSyncIsolation(ctx, event.keyID, event.userID, event.groupID, event.stream, event.at)
+	}
 	if err != nil {
 		if parent.Err() == nil {
 			slog.Warn("sync isolation background update failed", "user_id", event.userID, "group_id", event.groupID, "error", err)

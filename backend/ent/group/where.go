@@ -110,6 +110,26 @@ func SyncIsolationEnabled(v bool) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldSyncIsolationEnabled, v))
 }
 
+// CacheMissIsolationEnabled applies equality check predicate on the "cache_miss_isolation_enabled" field. It's identical to CacheMissIsolationEnabledEQ.
+func CacheMissIsolationEnabled(v bool) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldCacheMissIsolationEnabled, v))
+}
+
+// CacheMissIsolationInputTokens applies equality check predicate on the "cache_miss_isolation_input_tokens" field. It's identical to CacheMissIsolationInputTokensEQ.
+func CacheMissIsolationInputTokens(v int64) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldCacheMissIsolationInputTokens, v))
+}
+
+// CacheMissIsolationRequests applies equality check predicate on the "cache_miss_isolation_requests" field. It's identical to CacheMissIsolationRequestsEQ.
+func CacheMissIsolationRequests(v int64) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldCacheMissIsolationRequests, v))
+}
+
+// CacheMissIsolationChild applies equality check predicate on the "cache_miss_isolation_child" field. It's identical to CacheMissIsolationChildEQ.
+func CacheMissIsolationChild(v bool) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldCacheMissIsolationChild, v))
+}
+
 // SyncIsolationSourceGroupID applies equality check predicate on the "sync_isolation_source_group_id" field. It's identical to SyncIsolationSourceGroupIDEQ.
 func SyncIsolationSourceGroupID(v int64) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldSyncIsolationSourceGroupID, v))
@@ -903,6 +923,106 @@ func SyncIsolationEnabledEQ(v bool) predicate.Group {
 // SyncIsolationEnabledNEQ applies the NEQ predicate on the "sync_isolation_enabled" field.
 func SyncIsolationEnabledNEQ(v bool) predicate.Group {
 	return predicate.Group(sql.FieldNEQ(FieldSyncIsolationEnabled, v))
+}
+
+// CacheMissIsolationEnabledEQ applies the EQ predicate on the "cache_miss_isolation_enabled" field.
+func CacheMissIsolationEnabledEQ(v bool) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldCacheMissIsolationEnabled, v))
+}
+
+// CacheMissIsolationEnabledNEQ applies the NEQ predicate on the "cache_miss_isolation_enabled" field.
+func CacheMissIsolationEnabledNEQ(v bool) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldCacheMissIsolationEnabled, v))
+}
+
+// CacheMissIsolationInputTokensEQ applies the EQ predicate on the "cache_miss_isolation_input_tokens" field.
+func CacheMissIsolationInputTokensEQ(v int64) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldCacheMissIsolationInputTokens, v))
+}
+
+// CacheMissIsolationInputTokensNEQ applies the NEQ predicate on the "cache_miss_isolation_input_tokens" field.
+func CacheMissIsolationInputTokensNEQ(v int64) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldCacheMissIsolationInputTokens, v))
+}
+
+// CacheMissIsolationInputTokensIn applies the In predicate on the "cache_miss_isolation_input_tokens" field.
+func CacheMissIsolationInputTokensIn(vs ...int64) predicate.Group {
+	return predicate.Group(sql.FieldIn(FieldCacheMissIsolationInputTokens, vs...))
+}
+
+// CacheMissIsolationInputTokensNotIn applies the NotIn predicate on the "cache_miss_isolation_input_tokens" field.
+func CacheMissIsolationInputTokensNotIn(vs ...int64) predicate.Group {
+	return predicate.Group(sql.FieldNotIn(FieldCacheMissIsolationInputTokens, vs...))
+}
+
+// CacheMissIsolationInputTokensGT applies the GT predicate on the "cache_miss_isolation_input_tokens" field.
+func CacheMissIsolationInputTokensGT(v int64) predicate.Group {
+	return predicate.Group(sql.FieldGT(FieldCacheMissIsolationInputTokens, v))
+}
+
+// CacheMissIsolationInputTokensGTE applies the GTE predicate on the "cache_miss_isolation_input_tokens" field.
+func CacheMissIsolationInputTokensGTE(v int64) predicate.Group {
+	return predicate.Group(sql.FieldGTE(FieldCacheMissIsolationInputTokens, v))
+}
+
+// CacheMissIsolationInputTokensLT applies the LT predicate on the "cache_miss_isolation_input_tokens" field.
+func CacheMissIsolationInputTokensLT(v int64) predicate.Group {
+	return predicate.Group(sql.FieldLT(FieldCacheMissIsolationInputTokens, v))
+}
+
+// CacheMissIsolationInputTokensLTE applies the LTE predicate on the "cache_miss_isolation_input_tokens" field.
+func CacheMissIsolationInputTokensLTE(v int64) predicate.Group {
+	return predicate.Group(sql.FieldLTE(FieldCacheMissIsolationInputTokens, v))
+}
+
+// CacheMissIsolationRequestsEQ applies the EQ predicate on the "cache_miss_isolation_requests" field.
+func CacheMissIsolationRequestsEQ(v int64) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldCacheMissIsolationRequests, v))
+}
+
+// CacheMissIsolationRequestsNEQ applies the NEQ predicate on the "cache_miss_isolation_requests" field.
+func CacheMissIsolationRequestsNEQ(v int64) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldCacheMissIsolationRequests, v))
+}
+
+// CacheMissIsolationRequestsIn applies the In predicate on the "cache_miss_isolation_requests" field.
+func CacheMissIsolationRequestsIn(vs ...int64) predicate.Group {
+	return predicate.Group(sql.FieldIn(FieldCacheMissIsolationRequests, vs...))
+}
+
+// CacheMissIsolationRequestsNotIn applies the NotIn predicate on the "cache_miss_isolation_requests" field.
+func CacheMissIsolationRequestsNotIn(vs ...int64) predicate.Group {
+	return predicate.Group(sql.FieldNotIn(FieldCacheMissIsolationRequests, vs...))
+}
+
+// CacheMissIsolationRequestsGT applies the GT predicate on the "cache_miss_isolation_requests" field.
+func CacheMissIsolationRequestsGT(v int64) predicate.Group {
+	return predicate.Group(sql.FieldGT(FieldCacheMissIsolationRequests, v))
+}
+
+// CacheMissIsolationRequestsGTE applies the GTE predicate on the "cache_miss_isolation_requests" field.
+func CacheMissIsolationRequestsGTE(v int64) predicate.Group {
+	return predicate.Group(sql.FieldGTE(FieldCacheMissIsolationRequests, v))
+}
+
+// CacheMissIsolationRequestsLT applies the LT predicate on the "cache_miss_isolation_requests" field.
+func CacheMissIsolationRequestsLT(v int64) predicate.Group {
+	return predicate.Group(sql.FieldLT(FieldCacheMissIsolationRequests, v))
+}
+
+// CacheMissIsolationRequestsLTE applies the LTE predicate on the "cache_miss_isolation_requests" field.
+func CacheMissIsolationRequestsLTE(v int64) predicate.Group {
+	return predicate.Group(sql.FieldLTE(FieldCacheMissIsolationRequests, v))
+}
+
+// CacheMissIsolationChildEQ applies the EQ predicate on the "cache_miss_isolation_child" field.
+func CacheMissIsolationChildEQ(v bool) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldCacheMissIsolationChild, v))
+}
+
+// CacheMissIsolationChildNEQ applies the NEQ predicate on the "cache_miss_isolation_child" field.
+func CacheMissIsolationChildNEQ(v bool) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldCacheMissIsolationChild, v))
 }
 
 // SyncIsolationSourceGroupIDEQ applies the EQ predicate on the "sync_isolation_source_group_id" field.

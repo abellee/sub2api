@@ -886,6 +886,10 @@ export default {
 
     // Groups Management
     groups: {
+      cacheMissIsolation: '无缓隔离',
+      cacheMissIsolationHint: '同一用户在本组连续超过指定次数未命中缓存，且每次输入 Token 数都达到门槛时，转入专属无缓组。首次命中缓存即解除无缓隔离。倍率和其他设置跟随原组。',
+      cacheMissIsolationInputTokens: '最低输入 Token 数',
+      cacheMissIsolationRequests: '连续次数（超过后触发）',
       syncIsolation: '同步隔离',
       syncIsolationHint: '同一用户在 60 秒内连续超过 10 次非流式请求，自动转入专属同步分组；隔离后 60 秒内流式占比超过 90% 时切回。倍率和其他设置跟随原分组。',
       accountErrorFailover: '账号报错自动重试换号',

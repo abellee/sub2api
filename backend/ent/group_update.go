@@ -213,6 +213,76 @@ func (_u *GroupUpdate) SetNillableSyncIsolationEnabled(v *bool) *GroupUpdate {
 	return _u
 }
 
+// SetCacheMissIsolationEnabled sets the "cache_miss_isolation_enabled" field.
+func (_u *GroupUpdate) SetCacheMissIsolationEnabled(v bool) *GroupUpdate {
+	_u.mutation.SetCacheMissIsolationEnabled(v)
+	return _u
+}
+
+// SetNillableCacheMissIsolationEnabled sets the "cache_miss_isolation_enabled" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableCacheMissIsolationEnabled(v *bool) *GroupUpdate {
+	if v != nil {
+		_u.SetCacheMissIsolationEnabled(*v)
+	}
+	return _u
+}
+
+// SetCacheMissIsolationInputTokens sets the "cache_miss_isolation_input_tokens" field.
+func (_u *GroupUpdate) SetCacheMissIsolationInputTokens(v int64) *GroupUpdate {
+	_u.mutation.ResetCacheMissIsolationInputTokens()
+	_u.mutation.SetCacheMissIsolationInputTokens(v)
+	return _u
+}
+
+// SetNillableCacheMissIsolationInputTokens sets the "cache_miss_isolation_input_tokens" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableCacheMissIsolationInputTokens(v *int64) *GroupUpdate {
+	if v != nil {
+		_u.SetCacheMissIsolationInputTokens(*v)
+	}
+	return _u
+}
+
+// AddCacheMissIsolationInputTokens adds value to the "cache_miss_isolation_input_tokens" field.
+func (_u *GroupUpdate) AddCacheMissIsolationInputTokens(v int64) *GroupUpdate {
+	_u.mutation.AddCacheMissIsolationInputTokens(v)
+	return _u
+}
+
+// SetCacheMissIsolationRequests sets the "cache_miss_isolation_requests" field.
+func (_u *GroupUpdate) SetCacheMissIsolationRequests(v int64) *GroupUpdate {
+	_u.mutation.ResetCacheMissIsolationRequests()
+	_u.mutation.SetCacheMissIsolationRequests(v)
+	return _u
+}
+
+// SetNillableCacheMissIsolationRequests sets the "cache_miss_isolation_requests" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableCacheMissIsolationRequests(v *int64) *GroupUpdate {
+	if v != nil {
+		_u.SetCacheMissIsolationRequests(*v)
+	}
+	return _u
+}
+
+// AddCacheMissIsolationRequests adds value to the "cache_miss_isolation_requests" field.
+func (_u *GroupUpdate) AddCacheMissIsolationRequests(v int64) *GroupUpdate {
+	_u.mutation.AddCacheMissIsolationRequests(v)
+	return _u
+}
+
+// SetCacheMissIsolationChild sets the "cache_miss_isolation_child" field.
+func (_u *GroupUpdate) SetCacheMissIsolationChild(v bool) *GroupUpdate {
+	_u.mutation.SetCacheMissIsolationChild(v)
+	return _u
+}
+
+// SetNillableCacheMissIsolationChild sets the "cache_miss_isolation_child" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableCacheMissIsolationChild(v *bool) *GroupUpdate {
+	if v != nil {
+		_u.SetCacheMissIsolationChild(*v)
+	}
+	return _u
+}
+
 // SetSyncIsolationSourceGroupID sets the "sync_isolation_source_group_id" field.
 func (_u *GroupUpdate) SetSyncIsolationSourceGroupID(v int64) *GroupUpdate {
 	_u.mutation.ResetSyncIsolationSourceGroupID()
@@ -1878,6 +1948,24 @@ func (_u *GroupUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if value, ok := _u.mutation.SyncIsolationEnabled(); ok {
 		_spec.SetField(group.FieldSyncIsolationEnabled, field.TypeBool, value)
 	}
+	if value, ok := _u.mutation.CacheMissIsolationEnabled(); ok {
+		_spec.SetField(group.FieldCacheMissIsolationEnabled, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.CacheMissIsolationInputTokens(); ok {
+		_spec.SetField(group.FieldCacheMissIsolationInputTokens, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedCacheMissIsolationInputTokens(); ok {
+		_spec.AddField(group.FieldCacheMissIsolationInputTokens, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.CacheMissIsolationRequests(); ok {
+		_spec.SetField(group.FieldCacheMissIsolationRequests, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedCacheMissIsolationRequests(); ok {
+		_spec.AddField(group.FieldCacheMissIsolationRequests, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.CacheMissIsolationChild(); ok {
+		_spec.SetField(group.FieldCacheMissIsolationChild, field.TypeBool, value)
+	}
 	if value, ok := _u.mutation.SyncIsolationSourceGroupID(); ok {
 		_spec.SetField(group.FieldSyncIsolationSourceGroupID, field.TypeInt64, value)
 	}
@@ -2733,6 +2821,76 @@ func (_u *GroupUpdateOne) SetSyncIsolationEnabled(v bool) *GroupUpdateOne {
 func (_u *GroupUpdateOne) SetNillableSyncIsolationEnabled(v *bool) *GroupUpdateOne {
 	if v != nil {
 		_u.SetSyncIsolationEnabled(*v)
+	}
+	return _u
+}
+
+// SetCacheMissIsolationEnabled sets the "cache_miss_isolation_enabled" field.
+func (_u *GroupUpdateOne) SetCacheMissIsolationEnabled(v bool) *GroupUpdateOne {
+	_u.mutation.SetCacheMissIsolationEnabled(v)
+	return _u
+}
+
+// SetNillableCacheMissIsolationEnabled sets the "cache_miss_isolation_enabled" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableCacheMissIsolationEnabled(v *bool) *GroupUpdateOne {
+	if v != nil {
+		_u.SetCacheMissIsolationEnabled(*v)
+	}
+	return _u
+}
+
+// SetCacheMissIsolationInputTokens sets the "cache_miss_isolation_input_tokens" field.
+func (_u *GroupUpdateOne) SetCacheMissIsolationInputTokens(v int64) *GroupUpdateOne {
+	_u.mutation.ResetCacheMissIsolationInputTokens()
+	_u.mutation.SetCacheMissIsolationInputTokens(v)
+	return _u
+}
+
+// SetNillableCacheMissIsolationInputTokens sets the "cache_miss_isolation_input_tokens" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableCacheMissIsolationInputTokens(v *int64) *GroupUpdateOne {
+	if v != nil {
+		_u.SetCacheMissIsolationInputTokens(*v)
+	}
+	return _u
+}
+
+// AddCacheMissIsolationInputTokens adds value to the "cache_miss_isolation_input_tokens" field.
+func (_u *GroupUpdateOne) AddCacheMissIsolationInputTokens(v int64) *GroupUpdateOne {
+	_u.mutation.AddCacheMissIsolationInputTokens(v)
+	return _u
+}
+
+// SetCacheMissIsolationRequests sets the "cache_miss_isolation_requests" field.
+func (_u *GroupUpdateOne) SetCacheMissIsolationRequests(v int64) *GroupUpdateOne {
+	_u.mutation.ResetCacheMissIsolationRequests()
+	_u.mutation.SetCacheMissIsolationRequests(v)
+	return _u
+}
+
+// SetNillableCacheMissIsolationRequests sets the "cache_miss_isolation_requests" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableCacheMissIsolationRequests(v *int64) *GroupUpdateOne {
+	if v != nil {
+		_u.SetCacheMissIsolationRequests(*v)
+	}
+	return _u
+}
+
+// AddCacheMissIsolationRequests adds value to the "cache_miss_isolation_requests" field.
+func (_u *GroupUpdateOne) AddCacheMissIsolationRequests(v int64) *GroupUpdateOne {
+	_u.mutation.AddCacheMissIsolationRequests(v)
+	return _u
+}
+
+// SetCacheMissIsolationChild sets the "cache_miss_isolation_child" field.
+func (_u *GroupUpdateOne) SetCacheMissIsolationChild(v bool) *GroupUpdateOne {
+	_u.mutation.SetCacheMissIsolationChild(v)
+	return _u
+}
+
+// SetNillableCacheMissIsolationChild sets the "cache_miss_isolation_child" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableCacheMissIsolationChild(v *bool) *GroupUpdateOne {
+	if v != nil {
+		_u.SetCacheMissIsolationChild(*v)
 	}
 	return _u
 }
@@ -4431,6 +4589,24 @@ func (_u *GroupUpdateOne) sqlSave(ctx context.Context) (_node *Group, err error)
 	}
 	if value, ok := _u.mutation.SyncIsolationEnabled(); ok {
 		_spec.SetField(group.FieldSyncIsolationEnabled, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.CacheMissIsolationEnabled(); ok {
+		_spec.SetField(group.FieldCacheMissIsolationEnabled, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.CacheMissIsolationInputTokens(); ok {
+		_spec.SetField(group.FieldCacheMissIsolationInputTokens, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedCacheMissIsolationInputTokens(); ok {
+		_spec.AddField(group.FieldCacheMissIsolationInputTokens, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.CacheMissIsolationRequests(); ok {
+		_spec.SetField(group.FieldCacheMissIsolationRequests, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedCacheMissIsolationRequests(); ok {
+		_spec.AddField(group.FieldCacheMissIsolationRequests, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.CacheMissIsolationChild(); ok {
+		_spec.SetField(group.FieldCacheMissIsolationChild, field.TypeBool, value)
 	}
 	if value, ok := _u.mutation.SyncIsolationSourceGroupID(); ok {
 		_spec.SetField(group.FieldSyncIsolationSourceGroupID, field.TypeInt64, value)

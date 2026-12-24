@@ -188,6 +188,62 @@ func (_c *GroupCreate) SetNillableSyncIsolationEnabled(v *bool) *GroupCreate {
 	return _c
 }
 
+// SetCacheMissIsolationEnabled sets the "cache_miss_isolation_enabled" field.
+func (_c *GroupCreate) SetCacheMissIsolationEnabled(v bool) *GroupCreate {
+	_c.mutation.SetCacheMissIsolationEnabled(v)
+	return _c
+}
+
+// SetNillableCacheMissIsolationEnabled sets the "cache_miss_isolation_enabled" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableCacheMissIsolationEnabled(v *bool) *GroupCreate {
+	if v != nil {
+		_c.SetCacheMissIsolationEnabled(*v)
+	}
+	return _c
+}
+
+// SetCacheMissIsolationInputTokens sets the "cache_miss_isolation_input_tokens" field.
+func (_c *GroupCreate) SetCacheMissIsolationInputTokens(v int64) *GroupCreate {
+	_c.mutation.SetCacheMissIsolationInputTokens(v)
+	return _c
+}
+
+// SetNillableCacheMissIsolationInputTokens sets the "cache_miss_isolation_input_tokens" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableCacheMissIsolationInputTokens(v *int64) *GroupCreate {
+	if v != nil {
+		_c.SetCacheMissIsolationInputTokens(*v)
+	}
+	return _c
+}
+
+// SetCacheMissIsolationRequests sets the "cache_miss_isolation_requests" field.
+func (_c *GroupCreate) SetCacheMissIsolationRequests(v int64) *GroupCreate {
+	_c.mutation.SetCacheMissIsolationRequests(v)
+	return _c
+}
+
+// SetNillableCacheMissIsolationRequests sets the "cache_miss_isolation_requests" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableCacheMissIsolationRequests(v *int64) *GroupCreate {
+	if v != nil {
+		_c.SetCacheMissIsolationRequests(*v)
+	}
+	return _c
+}
+
+// SetCacheMissIsolationChild sets the "cache_miss_isolation_child" field.
+func (_c *GroupCreate) SetCacheMissIsolationChild(v bool) *GroupCreate {
+	_c.mutation.SetCacheMissIsolationChild(v)
+	return _c
+}
+
+// SetNillableCacheMissIsolationChild sets the "cache_miss_isolation_child" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableCacheMissIsolationChild(v *bool) *GroupCreate {
+	if v != nil {
+		_c.SetCacheMissIsolationChild(*v)
+	}
+	return _c
+}
+
 // SetSyncIsolationSourceGroupID sets the "sync_isolation_source_group_id" field.
 func (_c *GroupCreate) SetSyncIsolationSourceGroupID(v int64) *GroupCreate {
 	_c.mutation.SetSyncIsolationSourceGroupID(v)
@@ -1287,6 +1343,22 @@ func (_c *GroupCreate) defaults() error {
 		v := group.DefaultSyncIsolationEnabled
 		_c.mutation.SetSyncIsolationEnabled(v)
 	}
+	if _, ok := _c.mutation.CacheMissIsolationEnabled(); !ok {
+		v := group.DefaultCacheMissIsolationEnabled
+		_c.mutation.SetCacheMissIsolationEnabled(v)
+	}
+	if _, ok := _c.mutation.CacheMissIsolationInputTokens(); !ok {
+		v := group.DefaultCacheMissIsolationInputTokens
+		_c.mutation.SetCacheMissIsolationInputTokens(v)
+	}
+	if _, ok := _c.mutation.CacheMissIsolationRequests(); !ok {
+		v := group.DefaultCacheMissIsolationRequests
+		_c.mutation.SetCacheMissIsolationRequests(v)
+	}
+	if _, ok := _c.mutation.CacheMissIsolationChild(); !ok {
+		v := group.DefaultCacheMissIsolationChild
+		_c.mutation.SetCacheMissIsolationChild(v)
+	}
 	if _, ok := _c.mutation.SyncIsolationSourceGroupID(); !ok {
 		v := group.DefaultSyncIsolationSourceGroupID
 		_c.mutation.SetSyncIsolationSourceGroupID(v)
@@ -1527,6 +1599,18 @@ func (_c *GroupCreate) check() error {
 	}
 	if _, ok := _c.mutation.SyncIsolationEnabled(); !ok {
 		return &ValidationError{Name: "sync_isolation_enabled", err: errors.New(`ent: missing required field "Group.sync_isolation_enabled"`)}
+	}
+	if _, ok := _c.mutation.CacheMissIsolationEnabled(); !ok {
+		return &ValidationError{Name: "cache_miss_isolation_enabled", err: errors.New(`ent: missing required field "Group.cache_miss_isolation_enabled"`)}
+	}
+	if _, ok := _c.mutation.CacheMissIsolationInputTokens(); !ok {
+		return &ValidationError{Name: "cache_miss_isolation_input_tokens", err: errors.New(`ent: missing required field "Group.cache_miss_isolation_input_tokens"`)}
+	}
+	if _, ok := _c.mutation.CacheMissIsolationRequests(); !ok {
+		return &ValidationError{Name: "cache_miss_isolation_requests", err: errors.New(`ent: missing required field "Group.cache_miss_isolation_requests"`)}
+	}
+	if _, ok := _c.mutation.CacheMissIsolationChild(); !ok {
+		return &ValidationError{Name: "cache_miss_isolation_child", err: errors.New(`ent: missing required field "Group.cache_miss_isolation_child"`)}
 	}
 	if _, ok := _c.mutation.SyncIsolationSourceGroupID(); !ok {
 		return &ValidationError{Name: "sync_isolation_source_group_id", err: errors.New(`ent: missing required field "Group.sync_isolation_source_group_id"`)}
@@ -1817,6 +1901,22 @@ func (_c *GroupCreate) createSpec() (*Group, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.SyncIsolationEnabled(); ok {
 		_spec.SetField(group.FieldSyncIsolationEnabled, field.TypeBool, value)
 		_node.SyncIsolationEnabled = value
+	}
+	if value, ok := _c.mutation.CacheMissIsolationEnabled(); ok {
+		_spec.SetField(group.FieldCacheMissIsolationEnabled, field.TypeBool, value)
+		_node.CacheMissIsolationEnabled = value
+	}
+	if value, ok := _c.mutation.CacheMissIsolationInputTokens(); ok {
+		_spec.SetField(group.FieldCacheMissIsolationInputTokens, field.TypeInt64, value)
+		_node.CacheMissIsolationInputTokens = value
+	}
+	if value, ok := _c.mutation.CacheMissIsolationRequests(); ok {
+		_spec.SetField(group.FieldCacheMissIsolationRequests, field.TypeInt64, value)
+		_node.CacheMissIsolationRequests = value
+	}
+	if value, ok := _c.mutation.CacheMissIsolationChild(); ok {
+		_spec.SetField(group.FieldCacheMissIsolationChild, field.TypeBool, value)
+		_node.CacheMissIsolationChild = value
 	}
 	if value, ok := _c.mutation.SyncIsolationSourceGroupID(); ok {
 		_spec.SetField(group.FieldSyncIsolationSourceGroupID, field.TypeInt64, value)
@@ -2415,6 +2515,66 @@ func (u *GroupUpsert) SetSyncIsolationEnabled(v bool) *GroupUpsert {
 // UpdateSyncIsolationEnabled sets the "sync_isolation_enabled" field to the value that was provided on create.
 func (u *GroupUpsert) UpdateSyncIsolationEnabled() *GroupUpsert {
 	u.SetExcluded(group.FieldSyncIsolationEnabled)
+	return u
+}
+
+// SetCacheMissIsolationEnabled sets the "cache_miss_isolation_enabled" field.
+func (u *GroupUpsert) SetCacheMissIsolationEnabled(v bool) *GroupUpsert {
+	u.Set(group.FieldCacheMissIsolationEnabled, v)
+	return u
+}
+
+// UpdateCacheMissIsolationEnabled sets the "cache_miss_isolation_enabled" field to the value that was provided on create.
+func (u *GroupUpsert) UpdateCacheMissIsolationEnabled() *GroupUpsert {
+	u.SetExcluded(group.FieldCacheMissIsolationEnabled)
+	return u
+}
+
+// SetCacheMissIsolationInputTokens sets the "cache_miss_isolation_input_tokens" field.
+func (u *GroupUpsert) SetCacheMissIsolationInputTokens(v int64) *GroupUpsert {
+	u.Set(group.FieldCacheMissIsolationInputTokens, v)
+	return u
+}
+
+// UpdateCacheMissIsolationInputTokens sets the "cache_miss_isolation_input_tokens" field to the value that was provided on create.
+func (u *GroupUpsert) UpdateCacheMissIsolationInputTokens() *GroupUpsert {
+	u.SetExcluded(group.FieldCacheMissIsolationInputTokens)
+	return u
+}
+
+// AddCacheMissIsolationInputTokens adds v to the "cache_miss_isolation_input_tokens" field.
+func (u *GroupUpsert) AddCacheMissIsolationInputTokens(v int64) *GroupUpsert {
+	u.Add(group.FieldCacheMissIsolationInputTokens, v)
+	return u
+}
+
+// SetCacheMissIsolationRequests sets the "cache_miss_isolation_requests" field.
+func (u *GroupUpsert) SetCacheMissIsolationRequests(v int64) *GroupUpsert {
+	u.Set(group.FieldCacheMissIsolationRequests, v)
+	return u
+}
+
+// UpdateCacheMissIsolationRequests sets the "cache_miss_isolation_requests" field to the value that was provided on create.
+func (u *GroupUpsert) UpdateCacheMissIsolationRequests() *GroupUpsert {
+	u.SetExcluded(group.FieldCacheMissIsolationRequests)
+	return u
+}
+
+// AddCacheMissIsolationRequests adds v to the "cache_miss_isolation_requests" field.
+func (u *GroupUpsert) AddCacheMissIsolationRequests(v int64) *GroupUpsert {
+	u.Add(group.FieldCacheMissIsolationRequests, v)
+	return u
+}
+
+// SetCacheMissIsolationChild sets the "cache_miss_isolation_child" field.
+func (u *GroupUpsert) SetCacheMissIsolationChild(v bool) *GroupUpsert {
+	u.Set(group.FieldCacheMissIsolationChild, v)
+	return u
+}
+
+// UpdateCacheMissIsolationChild sets the "cache_miss_isolation_child" field to the value that was provided on create.
+func (u *GroupUpsert) UpdateCacheMissIsolationChild() *GroupUpsert {
+	u.SetExcluded(group.FieldCacheMissIsolationChild)
 	return u
 }
 
@@ -3769,6 +3929,76 @@ func (u *GroupUpsertOne) SetSyncIsolationEnabled(v bool) *GroupUpsertOne {
 func (u *GroupUpsertOne) UpdateSyncIsolationEnabled() *GroupUpsertOne {
 	return u.Update(func(s *GroupUpsert) {
 		s.UpdateSyncIsolationEnabled()
+	})
+}
+
+// SetCacheMissIsolationEnabled sets the "cache_miss_isolation_enabled" field.
+func (u *GroupUpsertOne) SetCacheMissIsolationEnabled(v bool) *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetCacheMissIsolationEnabled(v)
+	})
+}
+
+// UpdateCacheMissIsolationEnabled sets the "cache_miss_isolation_enabled" field to the value that was provided on create.
+func (u *GroupUpsertOne) UpdateCacheMissIsolationEnabled() *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateCacheMissIsolationEnabled()
+	})
+}
+
+// SetCacheMissIsolationInputTokens sets the "cache_miss_isolation_input_tokens" field.
+func (u *GroupUpsertOne) SetCacheMissIsolationInputTokens(v int64) *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetCacheMissIsolationInputTokens(v)
+	})
+}
+
+// AddCacheMissIsolationInputTokens adds v to the "cache_miss_isolation_input_tokens" field.
+func (u *GroupUpsertOne) AddCacheMissIsolationInputTokens(v int64) *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.AddCacheMissIsolationInputTokens(v)
+	})
+}
+
+// UpdateCacheMissIsolationInputTokens sets the "cache_miss_isolation_input_tokens" field to the value that was provided on create.
+func (u *GroupUpsertOne) UpdateCacheMissIsolationInputTokens() *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateCacheMissIsolationInputTokens()
+	})
+}
+
+// SetCacheMissIsolationRequests sets the "cache_miss_isolation_requests" field.
+func (u *GroupUpsertOne) SetCacheMissIsolationRequests(v int64) *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetCacheMissIsolationRequests(v)
+	})
+}
+
+// AddCacheMissIsolationRequests adds v to the "cache_miss_isolation_requests" field.
+func (u *GroupUpsertOne) AddCacheMissIsolationRequests(v int64) *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.AddCacheMissIsolationRequests(v)
+	})
+}
+
+// UpdateCacheMissIsolationRequests sets the "cache_miss_isolation_requests" field to the value that was provided on create.
+func (u *GroupUpsertOne) UpdateCacheMissIsolationRequests() *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateCacheMissIsolationRequests()
+	})
+}
+
+// SetCacheMissIsolationChild sets the "cache_miss_isolation_child" field.
+func (u *GroupUpsertOne) SetCacheMissIsolationChild(v bool) *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetCacheMissIsolationChild(v)
+	})
+}
+
+// UpdateCacheMissIsolationChild sets the "cache_miss_isolation_child" field to the value that was provided on create.
+func (u *GroupUpsertOne) UpdateCacheMissIsolationChild() *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateCacheMissIsolationChild()
 	})
 }
 
@@ -5474,6 +5704,76 @@ func (u *GroupUpsertBulk) SetSyncIsolationEnabled(v bool) *GroupUpsertBulk {
 func (u *GroupUpsertBulk) UpdateSyncIsolationEnabled() *GroupUpsertBulk {
 	return u.Update(func(s *GroupUpsert) {
 		s.UpdateSyncIsolationEnabled()
+	})
+}
+
+// SetCacheMissIsolationEnabled sets the "cache_miss_isolation_enabled" field.
+func (u *GroupUpsertBulk) SetCacheMissIsolationEnabled(v bool) *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetCacheMissIsolationEnabled(v)
+	})
+}
+
+// UpdateCacheMissIsolationEnabled sets the "cache_miss_isolation_enabled" field to the value that was provided on create.
+func (u *GroupUpsertBulk) UpdateCacheMissIsolationEnabled() *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateCacheMissIsolationEnabled()
+	})
+}
+
+// SetCacheMissIsolationInputTokens sets the "cache_miss_isolation_input_tokens" field.
+func (u *GroupUpsertBulk) SetCacheMissIsolationInputTokens(v int64) *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetCacheMissIsolationInputTokens(v)
+	})
+}
+
+// AddCacheMissIsolationInputTokens adds v to the "cache_miss_isolation_input_tokens" field.
+func (u *GroupUpsertBulk) AddCacheMissIsolationInputTokens(v int64) *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.AddCacheMissIsolationInputTokens(v)
+	})
+}
+
+// UpdateCacheMissIsolationInputTokens sets the "cache_miss_isolation_input_tokens" field to the value that was provided on create.
+func (u *GroupUpsertBulk) UpdateCacheMissIsolationInputTokens() *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateCacheMissIsolationInputTokens()
+	})
+}
+
+// SetCacheMissIsolationRequests sets the "cache_miss_isolation_requests" field.
+func (u *GroupUpsertBulk) SetCacheMissIsolationRequests(v int64) *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetCacheMissIsolationRequests(v)
+	})
+}
+
+// AddCacheMissIsolationRequests adds v to the "cache_miss_isolation_requests" field.
+func (u *GroupUpsertBulk) AddCacheMissIsolationRequests(v int64) *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.AddCacheMissIsolationRequests(v)
+	})
+}
+
+// UpdateCacheMissIsolationRequests sets the "cache_miss_isolation_requests" field to the value that was provided on create.
+func (u *GroupUpsertBulk) UpdateCacheMissIsolationRequests() *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateCacheMissIsolationRequests()
+	})
+}
+
+// SetCacheMissIsolationChild sets the "cache_miss_isolation_child" field.
+func (u *GroupUpsertBulk) SetCacheMissIsolationChild(v bool) *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetCacheMissIsolationChild(v)
+	})
+}
+
+// UpdateCacheMissIsolationChild sets the "cache_miss_isolation_child" field to the value that was provided on create.
+func (u *GroupUpsertBulk) UpdateCacheMissIsolationChild() *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateCacheMissIsolationChild()
 	})
 }
 

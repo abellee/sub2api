@@ -42,6 +42,14 @@ const (
 	FieldPeakRateMultiplier = "peak_rate_multiplier"
 	// FieldSyncIsolationEnabled holds the string denoting the sync_isolation_enabled field in the database.
 	FieldSyncIsolationEnabled = "sync_isolation_enabled"
+	// FieldCacheMissIsolationEnabled holds the string denoting the cache_miss_isolation_enabled field in the database.
+	FieldCacheMissIsolationEnabled = "cache_miss_isolation_enabled"
+	// FieldCacheMissIsolationInputTokens holds the string denoting the cache_miss_isolation_input_tokens field in the database.
+	FieldCacheMissIsolationInputTokens = "cache_miss_isolation_input_tokens"
+	// FieldCacheMissIsolationRequests holds the string denoting the cache_miss_isolation_requests field in the database.
+	FieldCacheMissIsolationRequests = "cache_miss_isolation_requests"
+	// FieldCacheMissIsolationChild holds the string denoting the cache_miss_isolation_child field in the database.
+	FieldCacheMissIsolationChild = "cache_miss_isolation_child"
 	// FieldSyncIsolationSourceGroupID holds the string denoting the sync_isolation_source_group_id field in the database.
 	FieldSyncIsolationSourceGroupID = "sync_isolation_source_group_id"
 	// FieldIsExclusive holds the string denoting the is_exclusive field in the database.
@@ -268,6 +276,10 @@ var Columns = []string{
 	FieldPeakEnd,
 	FieldPeakRateMultiplier,
 	FieldSyncIsolationEnabled,
+	FieldCacheMissIsolationEnabled,
+	FieldCacheMissIsolationInputTokens,
+	FieldCacheMissIsolationRequests,
+	FieldCacheMissIsolationChild,
 	FieldSyncIsolationSourceGroupID,
 	FieldIsExclusive,
 	FieldStatus,
@@ -394,6 +406,14 @@ var (
 	DefaultPeakRateMultiplier float64
 	// DefaultSyncIsolationEnabled holds the default value on creation for the "sync_isolation_enabled" field.
 	DefaultSyncIsolationEnabled bool
+	// DefaultCacheMissIsolationEnabled holds the default value on creation for the "cache_miss_isolation_enabled" field.
+	DefaultCacheMissIsolationEnabled bool
+	// DefaultCacheMissIsolationInputTokens holds the default value on creation for the "cache_miss_isolation_input_tokens" field.
+	DefaultCacheMissIsolationInputTokens int64
+	// DefaultCacheMissIsolationRequests holds the default value on creation for the "cache_miss_isolation_requests" field.
+	DefaultCacheMissIsolationRequests int64
+	// DefaultCacheMissIsolationChild holds the default value on creation for the "cache_miss_isolation_child" field.
+	DefaultCacheMissIsolationChild bool
 	// DefaultSyncIsolationSourceGroupID holds the default value on creation for the "sync_isolation_source_group_id" field.
 	DefaultSyncIsolationSourceGroupID int64
 	// DefaultIsExclusive holds the default value on creation for the "is_exclusive" field.
@@ -579,6 +599,26 @@ func ByPeakRateMultiplier(opts ...sql.OrderTermOption) OrderOption {
 // BySyncIsolationEnabled orders the results by the sync_isolation_enabled field.
 func BySyncIsolationEnabled(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldSyncIsolationEnabled, opts...).ToFunc()
+}
+
+// ByCacheMissIsolationEnabled orders the results by the cache_miss_isolation_enabled field.
+func ByCacheMissIsolationEnabled(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldCacheMissIsolationEnabled, opts...).ToFunc()
+}
+
+// ByCacheMissIsolationInputTokens orders the results by the cache_miss_isolation_input_tokens field.
+func ByCacheMissIsolationInputTokens(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldCacheMissIsolationInputTokens, opts...).ToFunc()
+}
+
+// ByCacheMissIsolationRequests orders the results by the cache_miss_isolation_requests field.
+func ByCacheMissIsolationRequests(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldCacheMissIsolationRequests, opts...).ToFunc()
+}
+
+// ByCacheMissIsolationChild orders the results by the cache_miss_isolation_child field.
+func ByCacheMissIsolationChild(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldCacheMissIsolationChild, opts...).ToFunc()
 }
 
 // BySyncIsolationSourceGroupID orders the results by the sync_isolation_source_group_id field.

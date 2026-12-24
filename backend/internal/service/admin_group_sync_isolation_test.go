@@ -41,3 +41,29 @@ func TestSyncIsolationSubscriptionBindingRequiresGrant(t *testing.T) {
 	require.True(t, svc.canUserBindGroupInternal(user, group, map[int64]bool{3: true}))
 	require.False(t, svc.canUserBindGroupInternal(user, group, nil), "a grant cannot replace an active subscription")
 }
+
+func TestAdminGroupCacheMissIsolation(t *testing.T) {
+	for _, simple := range []bool{false, true} {
+		repo := &groupRepoStubForAdmin{createID: 1}
+		svc := &adminServiceImpl{groupRepo: repo}
+		if simple {
+			svc.cfg = &config.Config{RunMode: config.RunModeSimple}
+		}
+		in := CreateGroupInput{Name: "cache", Platform: PlatformOpenAI, RateMultiplier: 1, CacheMissIsolationEnabled: true, CacheMissIsolationRequests: 1 << 35}
+		_, err := svc.CreateGroup(t.Context(), &in)
+		require.Error(t, err)
+		in.CacheMissIsolationInputTokens = 1 << 36
+		g, err := svc.CreateGroup(t.Context(), &in)
+		require.NoError(t, err)
+		require.True(t, repo.created.CacheMissIsolationEnabled)
+		require.Equal(t, int64(1<<35), cloneGroupForDuplicate(g, "fixture").CacheMissIsolationRequests)
+		repo.getByID = g
+		_, err = svc.UpdateGroup(t.Context(), g.ID, &UpdateGroupInput{Name: "renamed"})
+		require.NoError(t, err)
+		require.True(t, repo.updated.CacheMissIsolationEnabled)
+		require.Equal(t, int64(1<<36), repo.updated.CacheMissIsolationInputTokens)
+		zero := int64(0)
+		_, err = svc.UpdateGroup(t.Context(), g.ID, &UpdateGroupInput{CacheMissIsolationRequests: &zero})
+		require.Error(t, err)
+	}
+}

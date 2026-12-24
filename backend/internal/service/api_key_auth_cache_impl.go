@@ -14,7 +14,7 @@ import (
 	"github.com/dgraph-io/ristretto"
 )
 
-const apiKeyAuthSnapshotVersion = 31 // group classification and 8K prices
+const apiKeyAuthSnapshotVersion = 32 // cache miss isolation
 
 type apiKeyAuthCacheConfig struct {
 	l1Size        int
@@ -388,6 +388,7 @@ func (s *APIKeyService) snapshotFromAPIKey(ctx context.Context, apiKey *APIKey) 
 			GroupBillingUnit:                apiKey.Group.GroupBillingUnit,
 			BlockedUserAgents:               apiKey.Group.BlockedUserAgents,
 			SyncIsolationEnabled:            apiKey.Group.SyncIsolationEnabled,
+			CacheMissIsolationEnabled:       apiKey.Group.CacheMissIsolationEnabled,
 			SyncIsolationSourceGroupID:      apiKey.Group.SyncIsolationSourceGroupID,
 			IsExclusive:                     apiKey.Group.IsExclusive,
 			Status:                          apiKey.Group.Status,
@@ -505,6 +506,7 @@ func (s *APIKeyService) snapshotToAPIKey(key string, snapshot *APIKeyAuthSnapsho
 			GroupBillingUnit:                snapshot.Group.GroupBillingUnit,
 			BlockedUserAgents:               snapshot.Group.BlockedUserAgents,
 			SyncIsolationEnabled:            snapshot.Group.SyncIsolationEnabled,
+			CacheMissIsolationEnabled:       snapshot.Group.CacheMissIsolationEnabled,
 			SyncIsolationSourceGroupID:      snapshot.Group.SyncIsolationSourceGroupID,
 			IsExclusive:                     snapshot.Group.IsExclusive,
 			Status:                          snapshot.Group.Status,

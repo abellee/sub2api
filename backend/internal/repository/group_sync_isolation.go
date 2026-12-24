@@ -12,6 +12,18 @@ import (
 )
 
 func (r *groupRepository) ObserveSyncIsolation(ctx context.Context, keyID, userID, groupID int64, stream bool, observedAt time.Time) (int64, bool, error) {
+	return r.observeIsolation(ctx, keyID, userID, groupID, false, func(window *service.SyncIsolationWindow, source *dbent.Group) {
+		window.Observe(observedAt, stream, true)
+	})
+}
+
+func (r *groupRepository) ObserveCacheMissIsolation(ctx context.Context, keyID, userID, groupID, input, read int64) (int64, bool, error) {
+	return r.observeIsolation(ctx, keyID, userID, groupID, true, func(window *service.SyncIsolationWindow, source *dbent.Group) {
+		window.ObserveCacheMiss(input, read, source.CacheMissIsolationInputTokens, source.CacheMissIsolationRequests)
+	})
+}
+
+func (r *groupRepository) observeIsolation(ctx context.Context, keyID, userID, groupID int64, usage bool, observe func(*service.SyncIsolationWindow, *dbent.Group)) (int64, bool, error) {
 	tx, err := r.client.Tx(ctx)
 	if err != nil {
 		return 0, false, err
@@ -30,6 +42,9 @@ func (r *groupRepository) ObserveSyncIsolation(ctx context.Context, keyID, userI
 	source, err := client.Group.Query().Where(group.IDEQ(sourceID)).ForUpdate().Only(ctx)
 	if err != nil {
 		return 0, false, err
+	}
+	if (usage && !source.CacheMissIsolationEnabled) || (!usage && !source.SyncIsolationEnabled) {
+		return groupID, false, tx.Commit()
 	}
 	// A per-user/source row serializes requests from different keys and replicas.
 	if _, err = client.ExecContext(ctx, `INSERT INTO sync_isolation_windows (user_id, group_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, userID, sourceID); err != nil {
@@ -72,65 +87,19 @@ func (r *groupRepository) ObserveSyncIsolation(ctx context.Context, keyID, userI
 	if err = json.Unmarshal(raw, &window); err != nil {
 		return 0, false, err
 	}
-	window.Observe(observedAt, stream, source.SyncIsolationEnabled)
+	wasSync := window.Isolated
+	observe(&window, source)
 	targetID := sourceID
-	if window.Isolated {
-		child, findErr := client.Group.Query().Where(group.SyncIsolationSourceGroupIDEQ(sourceID)).Only(ctx)
-		if findErr != nil && !dbent.IsNotFound(findErr) {
-			return 0, false, findErr
+	// Keep the sync destination ready if both rules apply and cache isolation is turned off.
+	if window.Isolated && (!window.CacheMissIsolated || !wasSync) {
+		targetID, err = ensureIsolationGroup(ctx, client, source, userID, false)
+		if err != nil {
+			return 0, false, err
 		}
-		if child == nil {
-			// Different users may cross the threshold together; serialize creation.
-			if _, err = client.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, -sourceID); err != nil {
-				return 0, false, err
-			}
-			child, findErr = client.Group.Query().Where(group.SyncIsolationSourceGroupIDEQ(sourceID)).Only(ctx)
-			if findErr != nil && !dbent.IsNotFound(findErr) {
-				return 0, false, findErr
-			}
-		}
-		if child == nil {
-			copy := *groupEntityToService(source)
-			copy.ID = 0
-			copy.DuplicateOperationID = ""
-			copy.SyncIsolationSourceGroupID = sourceID
-			copy.SyncIsolationEnabled = false
-			copy.IsExclusive = true
-			copy.Status = service.StatusActive
-			copy.RateSyncGroupIDs = nil
-			if err = scanSingleRow(ctx, client, `SELECT sync_isolation_group_name($1)`, []any{source.Name}, &copy.Name); err != nil {
-				return 0, false, err
-			}
-			copy.I18n = make(service.GroupI18n, len(source.I18n))
-			for locale, text := range source.I18n {
-				text.Name = ""
-				copy.I18n[locale] = text
-			}
-			if err = createGroupRecord(ctx, client, &copy); err != nil {
-				return 0, false, err
-			}
-			targetID = copy.ID
-			if _, err = client.ExecContext(ctx, `UPDATE groups SET rate_sync_group_ids=rate_sync_group_ids || jsonb_build_array($2::bigint), updated_at=NOW() WHERE id=$1`, sourceID, targetID); err != nil {
-				return 0, false, err
-			}
-			if err = enqueueSchedulerOutbox(ctx, client, service.SchedulerOutboxEventGroupChanged, nil, &sourceID, nil); err != nil {
-				return 0, false, err
-			}
-			if _, err = client.ExecContext(ctx, `SELECT sync_isolation_bindings($1,$2)`, sourceID, targetID); err != nil {
-				return 0, false, err
-			}
-			if err = enqueueSchedulerOutbox(ctx, client, service.SchedulerOutboxEventGroupChanged, nil, &targetID, nil); err != nil {
-				return 0, false, err
-			}
-		} else {
-			targetID = child.ID
-			if child.Status != service.StatusActive {
-				if err = client.Group.UpdateOneID(child.ID).SetStatus(service.StatusActive).Exec(ctx); err != nil {
-					return 0, false, err
-				}
-			}
-		}
-		if _, err = client.ExecContext(ctx, `INSERT INTO user_allowed_groups (user_id,group_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, userID, targetID); err != nil {
+	}
+	if window.CacheMissIsolated {
+		targetID, err = ensureIsolationGroup(ctx, client, source, userID, true)
+		if err != nil {
 			return 0, false, err
 		}
 	}
@@ -153,4 +122,71 @@ func (r *groupRepository) ObserveSyncIsolation(ctx context.Context, keyID, userI
 		return 0, false, err
 	}
 	return targetID, count > 0, tx.Commit()
+}
+
+func ensureIsolationGroup(ctx context.Context, client *dbent.Client, source *dbent.Group, userID int64, cacheMiss bool) (int64, error) {
+	sourceID := source.ID
+	var targetID int64
+	var err error
+	child, findErr := client.Group.Query().Where(group.SyncIsolationSourceGroupIDEQ(sourceID), group.CacheMissIsolationChildEQ(cacheMiss)).Only(ctx)
+	if findErr != nil && !dbent.IsNotFound(findErr) {
+		return 0, findErr
+	}
+	if child == nil {
+		// Different users may cross the threshold together; serialize creation.
+		if _, err = client.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, -sourceID); err != nil {
+			return 0, err
+		}
+		child, findErr = client.Group.Query().Where(group.SyncIsolationSourceGroupIDEQ(sourceID), group.CacheMissIsolationChildEQ(cacheMiss)).Only(ctx)
+		if findErr != nil && !dbent.IsNotFound(findErr) {
+			return 0, findErr
+		}
+	}
+	if child == nil {
+		copy := *groupEntityToService(source)
+		copy.ID = 0
+		copy.DuplicateOperationID = ""
+		copy.SyncIsolationSourceGroupID = sourceID
+		copy.SyncIsolationEnabled = false
+		copy.CacheMissIsolationEnabled = false
+		copy.CacheMissIsolationChild = cacheMiss
+		copy.IsExclusive = true
+		copy.Status = service.StatusActive
+		copy.RateSyncGroupIDs = nil
+		if err = scanSingleRow(ctx, client, `SELECT isolation_group_name($1,$2)`, []any{source.Name, cacheMiss}, &copy.Name); err != nil {
+			return 0, err
+		}
+		copy.I18n = make(service.GroupI18n, len(source.I18n))
+		for locale, text := range source.I18n {
+			text.Name = ""
+			copy.I18n[locale] = text
+		}
+		if err = createGroupRecord(ctx, client, &copy); err != nil {
+			return 0, err
+		}
+		targetID = copy.ID
+		if _, err = client.ExecContext(ctx, `UPDATE groups SET rate_sync_group_ids=rate_sync_group_ids || jsonb_build_array($2::bigint), updated_at=NOW() WHERE id=$1`, sourceID, targetID); err != nil {
+			return 0, err
+		}
+		if err = enqueueSchedulerOutbox(ctx, client, service.SchedulerOutboxEventGroupChanged, nil, &sourceID, nil); err != nil {
+			return 0, err
+		}
+		if _, err = client.ExecContext(ctx, `SELECT sync_isolation_bindings($1,$2)`, sourceID, targetID); err != nil {
+			return 0, err
+		}
+		if err = enqueueSchedulerOutbox(ctx, client, service.SchedulerOutboxEventGroupChanged, nil, &targetID, nil); err != nil {
+			return 0, err
+		}
+	} else {
+		targetID = child.ID
+		if child.Status != service.StatusActive {
+			if err = client.Group.UpdateOneID(child.ID).SetStatus(service.StatusActive).Exec(ctx); err != nil {
+				return 0, err
+			}
+		}
+	}
+	if _, err = client.ExecContext(ctx, `INSERT INTO user_allowed_groups (user_id,group_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, userID, targetID); err != nil {
+		return 0, err
+	}
+	return targetID, nil
 }
