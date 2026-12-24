@@ -52,6 +52,13 @@ function remove() {
   config.Monitors = plans.value.filter((p) => p.Group !== selected.value)
 }
 const time = (ms?: number) => (ms != null && ms > 0 ? (ms / 1000).toFixed(2) + ' 秒' : '—')
+function windows(r: MonitorRow) {
+  const p = r.Plan
+  return [
+    { name: '续轮缓存率', data: r.CacheWindow, low: p.CacheMin, stop: p.CacheStop, lowPct: p.CacheLowPercent, stopPct: p.CacheStopPercent },
+    { name: '平均首字', data: r.FirstWindow, low: p.FirstMaxSeconds, stop: p.FirstStopSeconds, lowPct: p.FirstLowPercent, stopPct: p.FirstStopPercent },
+  ].filter((item) => item.low || item.stop).map((item) => ({ ...item, size: item.data?.Values?.length ?? 0 }))
+}
 function label(r: MonitorRow) {
   if (r.Paused) return '本组已停调'
   if (r.Demoted) return '最低优先级'
@@ -59,7 +66,7 @@ function label(r: MonitorRow) {
   if (r.ObserveSince) return '恢复观察中'
   if (r.Running) return '检测中'
   if (!r.Last) return '待检测'
-  if (r.CacheLowCount || r.FirstLowCount || r.CacheStopCount || r.FirstStopCount) return '观察中'
+  if (windows(r).some((item) => item.size < 20)) return '观察中'
   return r.Last.Candy === 'pass' && r.Last.Data.dubias === 100 ? '监测通过' : '待复测'
 }
 function nextCheck(r: MonitorRow) {
@@ -127,14 +134,14 @@ function nextCheck(r: MonitorRow) {
           <label>续轮缓存率低于（%）
             <input class="input" type="number" aria-label="降级缓存率" v-model.number="plan.CacheMin" min="0" max="100" step="0.1" />
           </label>
-          <label>缓存降级连续次数
-            <input class="input" type="number" aria-label="缓存降级连续次数" v-model.number="plan.CacheLowRounds" min="2" step="1" />
+          <label>缓存降级异常占比（%）
+            <input class="input" type="number" aria-label="缓存降级异常占比（%）" v-model.number="plan.CacheLowPercent" min="1" max="100" step="1" />
           </label>
           <label>平均首字高于（秒）
             <input class="input" type="number" aria-label="降级首字耗时" v-model.number="plan.FirstMaxSeconds" min="0" step="0.1" />
           </label>
-          <label>首字降级连续次数
-            <input class="input" type="number" aria-label="首字降级连续次数" v-model.number="plan.FirstLowRounds" min="2" step="1" />
+          <label>首字降级异常占比（%）
+            <input class="input" type="number" aria-label="首字降级异常占比（%）" v-model.number="plan.FirstLowPercent" min="1" max="100" step="1" />
           </label>
           <label class="sm:col-span-2">降级后多久恢复原优先级（分钟）
             <input class="input" type="number" aria-label="试恢复间隔" v-model.number="plan.RestoreMinutes" min="1" max="10080" step="1" />
@@ -148,14 +155,14 @@ function nextCheck(r: MonitorRow) {
           <label>续轮缓存率低于（%）
             <input class="input" type="number" aria-label="停调缓存率" v-model.number="plan.CacheStop" min="0" max="100" step="0.1" />
           </label>
-          <label>缓存停调连续次数
-            <input class="input" type="number" aria-label="缓存停调连续次数" v-model.number="plan.CacheStopRounds" min="2" step="1" />
+          <label>缓存停调异常占比（%）
+            <input class="input" type="number" aria-label="缓存停调异常占比（%）" v-model.number="plan.CacheStopPercent" min="1" max="100" step="1" />
           </label>
           <label>平均首字高于（秒）
             <input class="input" type="number" aria-label="停调首字耗时" v-model.number="plan.FirstStopSeconds" min="0" step="0.1" />
           </label>
-          <label>首字停调连续次数
-            <input class="input" type="number" aria-label="首字停调连续次数" v-model.number="plan.FirstStopRounds" min="2" step="1" />
+          <label>首字停调异常占比（%）
+            <input class="input" type="number" aria-label="首字停调异常占比（%）" v-model.number="plan.FirstStopPercent" min="1" max="100" step="1" />
           </label>
           <label class="sm:col-span-2">停调后全套复检间隔（分钟）
             <input class="input" type="number" aria-label="停调复检间隔" v-model.number="plan.RetestMinutes" min="1" max="10080" step="1" />
@@ -165,7 +172,7 @@ function nextCheck(r: MonitorRow) {
       </fieldset>
     </div>
     <div class="q-note space-y-1">
-      <p>阈值填 0 表示关闭该项。每轮监测最多记一次。各项单独计数，达标或无数据时清零。连续异常达到设定次数才执行，停调优先。恢复后只观察新请求。</p>
+      <p>缓存率或首字阈值填 0 关闭该项。两项各自收满 20 轮有效数据后，按最近 20 轮的异常占比判断。达到设定占比时执行，停调优先。无数据的轮次跳过，恢复后重新收集。</p>
       <p>糖果题答错或指纹明确不匹配会立即停调。同地址、同 Key 的账号共用结果，只影响本组。常规检测最多 5 次上游请求，全套复检最多 6 次，单独计费。</p>
     </div>
   </section>
@@ -243,10 +250,13 @@ function nextCheck(r: MonitorRow) {
         </div>
       </div>
       <small v-if="r.Last?.Error" class="bad">{{ r.Last.Error }}</small>
-      <small v-if="r.CacheStopCount">缓存率低于停调阈值 {{ r.Plan.CacheStop }}% · 连续 {{ r.CacheStopCount }}/{{ r.Plan.CacheStopRounds }} 次</small>
-      <small v-if="r.CacheLowCount && !r.Demoted">缓存率低于降级阈值 {{ r.Plan.CacheMin }}% · 连续 {{ r.CacheLowCount }}/{{ r.Plan.CacheLowRounds }} 次</small>
-      <small v-if="r.FirstStopCount">首字高于停调阈值 {{ r.Plan.FirstStopSeconds }} 秒 · 连续 {{ r.FirstStopCount }}/{{ r.Plan.FirstStopRounds }} 次</small>
-      <small v-if="r.FirstLowCount && !r.Demoted">首字高于降级阈值 {{ r.Plan.FirstMaxSeconds }} 秒 · 连续 {{ r.FirstLowCount }}/{{ r.Plan.FirstLowRounds }} 次</small>
+      <small v-for="item in windows(r)" :key="item.name">
+        {{ item.name }} · <template v-if="item.size < 20">已收集 {{ item.size }}/20 轮有效数据</template>
+        <template v-else>近 20 轮异常占比
+          <span v-if="item.low" :class="{ bad: item.data.Low >= item.lowPct }"> · 降级 {{ item.data.Low }}%（阈值 {{ item.lowPct }}%）</span>
+          <span v-if="item.stop" :class="{ bad: item.data.Stop >= item.stopPct }"> · 停调 {{ item.data.Stop }}%（阈值 {{ item.stopPct }}%）</span>
+        </template>
+      </small>
       <details>
         <summary>查看关联账号与指纹详情</summary>
         <div v-for="a in r.Members" :key="a.ID">

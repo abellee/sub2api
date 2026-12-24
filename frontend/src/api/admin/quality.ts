@@ -123,10 +123,10 @@ export interface MonitorPlan {
   Model: string
   Protocol: 'chat' | 'responses'
   Minutes: number
-  CacheLowRounds: number
-  CacheStopRounds: number
-  FirstLowRounds: number
-  FirstStopRounds: number
+  CacheLowPercent: number
+  CacheStopPercent: number
+  FirstLowPercent: number
+  FirstStopPercent: number
   CacheMin: number
   CacheStop: number
   FirstMaxSeconds: number
@@ -135,15 +135,15 @@ export interface MonitorPlan {
   RetestMinutes: number
 }
 export const monitorDefaults = {
-  CacheLowRounds: 3, CacheStopRounds: 3, FirstLowRounds: 3, FirstStopRounds: 3,
+  CacheLowPercent: 80, CacheStopPercent: 80, FirstLowPercent: 80, FirstStopPercent: 80,
   CacheStop: 0, FirstMaxSeconds: 0, FirstStopSeconds: 0, RestoreMinutes: 30, RetestMinutes: 5,
 }
 export function monitorPlanError(p: MonitorPlan) {
   if (!p.Model.trim()) return '请填写监测模型'
   if ([p.Minutes, p.RestoreMinutes, p.RetestMinutes].some((v) => !Number.isInteger(v) || v < 1 || v > 10080))
     return '监测、恢复和复检间隔须为 1～10080 的整数分钟'
-  if ([p.CacheLowRounds, p.CacheStopRounds, p.FirstLowRounds, p.FirstStopRounds].some((v) => !Number.isSafeInteger(v) || v < 2))
-    return '连续异常次数须为至少 2 次的整数'
+  if ([p.CacheLowPercent, p.CacheStopPercent, p.FirstLowPercent, p.FirstStopPercent].some((v) => !Number.isInteger(v) || v < 1 || v > 100))
+    return '异常占比须为 1～100 的整数'
   if ([p.CacheMin, p.CacheStop].some((v) => !Number.isFinite(v) || v < 0 || v > 100))
     return '缓存率须为 0～100%'
   if (p.CacheMin > 0 && p.CacheStop >= p.CacheMin) return '缓存率的停调阈值须低于降级阈值'
@@ -151,6 +151,11 @@ export function monitorPlanError(p: MonitorPlan) {
     return '首字耗时须为非负数'
   if (p.FirstStopSeconds > 0 && p.FirstStopSeconds <= p.FirstMaxSeconds) return '首字耗时的停调阈值须高于降级阈值'
   return ''
+}
+interface MonitorWindow {
+  Values: number[] | null
+  Low: number
+  Stop: number
 }
 export interface MonitorRow extends Point {
   Name: string
@@ -164,10 +169,8 @@ export interface MonitorRow extends Point {
     FirstMS: number; FirstSamples: number; FirstMinutes: number; BestFirstMS: number
   } | null
   Next: number
-  CacheLowCount: number
-  CacheStopCount: number
-  FirstLowCount: number
-  FirstStopCount: number
+  CacheWindow: MonitorWindow
+  FirstWindow: MonitorWindow
   ObserveSince: number
   RestoreAt: number
   Reason: string

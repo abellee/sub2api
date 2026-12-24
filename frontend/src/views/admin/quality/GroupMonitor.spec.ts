@@ -20,11 +20,11 @@ describe('分组监测', () => {
     expect(config.Monitors?.[0]).toMatchObject({ Group: 8, Model: 'gpt-5', Protocol: 'chat', Minutes: 30 })
     await w.findAll('input[type=number]')[0].setValue('7')
     expect(config.Monitors?.[0].Minutes).toBe(7)
-    for (const [label, value] of Object.entries({ 缓存降级连续次数: 4, 首字降级连续次数: 2, 缓存停调连续次数: 5, 首字停调连续次数: 6, 降级缓存率: 75, 停调缓存率: 45, 降级首字耗时: 2.5, 停调首字耗时: 5, 试恢复间隔: 20, 停调复检间隔: 15 })) {
+    for (const [label, value] of Object.entries({ '缓存降级异常占比（%）': 70, '首字降级异常占比（%）': 75, '缓存停调异常占比（%）': 90, '首字停调异常占比（%）': 95, 降级缓存率: 75, 停调缓存率: 45, 降级首字耗时: 2.5, 停调首字耗时: 5, 试恢复间隔: 20, 停调复检间隔: 15 })) {
       await w.get(`[aria-label="${label}"]`).setValue(String(value))
     }
     expect(config.Monitors?.[0]).toMatchObject({
-      CacheLowRounds: 4, FirstLowRounds: 2, CacheStopRounds: 5, FirstStopRounds: 6,
+      CacheLowPercent: 70, FirstLowPercent: 75, CacheStopPercent: 90, FirstStopPercent: 95,
       CacheMin: 75, CacheStop: 45, FirstMaxSeconds: 2.5, FirstStopSeconds: 5, RestoreMinutes: 20, RetestMinutes: 15,
     })
     expect(w.text()).not.toContain('监测结果')
@@ -32,17 +32,17 @@ describe('分组监测', () => {
     expect(w.text()).toContain('添加监测')
     await w.get('button').trigger('click')
     expect(config.Monitors).toHaveLength(2)
-    expect(config.Monitors?.[1]).toMatchObject({ CacheLowRounds: 3, FirstLowRounds: 3, CacheStopRounds: 3, FirstStopRounds: 3, CacheMin: 70, CacheStop: 0, FirstMaxSeconds: 0, FirstStopSeconds: 0, RestoreMinutes: 30, RetestMinutes: 5 })
+    expect(config.Monitors?.[1]).toMatchObject({ CacheLowPercent: 80, FirstLowPercent: 80, CacheStopPercent: 80, FirstStopPercent: 80, CacheMin: 70, CacheStop: 0, FirstMaxSeconds: 0, FirstStopSeconds: 0, RestoreMinutes: 30, RetestMinutes: 5 })
     await w.get('button').trigger('click')
     expect(config.Monitors).toHaveLength(1)
   })
   it('旧配置维持缓存降级设置，新阈值默认关闭，启用两档时校验顺序', () => {
     const c = editable({ Monitors: [plan], Schemes: [], Digest: {} } as unknown as Config)
     const p = c.Monitors![0]
-    expect(p).toMatchObject({ CacheLowRounds: 3, FirstLowRounds: 3, CacheStopRounds: 3, FirstStopRounds: 3, CacheMin: 70, CacheStop: 0, FirstMaxSeconds: 0, FirstStopSeconds: 0, RestoreMinutes: 30, RetestMinutes: 5 })
+    expect(p).toMatchObject({ CacheLowPercent: 80, FirstLowPercent: 80, CacheStopPercent: 80, FirstStopPercent: 80, CacheMin: 70, CacheStop: 0, FirstMaxSeconds: 0, FirstStopSeconds: 0, RestoreMinutes: 30, RetestMinutes: 5 })
     expect(monitorPlanError(p)).toBe('')
-    expect(monitorPlanError({ ...p, CacheLowRounds: 1 })).toContain('至少 2 次')
-    expect(monitorPlanError({ ...p, FirstStopRounds: 2.5 })).toContain('整数')
+    expect(monitorPlanError({ ...p, CacheLowPercent: 101 })).toContain('1～100')
+    expect(monitorPlanError({ ...p, FirstStopPercent: 75.5 })).toContain('整数')
     expect(monitorPlanError({ ...p, CacheStop: 70 })).toContain('低于')
     expect(monitorPlanError({ ...p, FirstMaxSeconds: 4, FirstStopSeconds: 3 })).toContain('高于')
     expect(monitorPlanError({ ...p, CacheMin: 0, CacheStop: 50, FirstStopSeconds: 3 })).toBe('')
@@ -55,7 +55,7 @@ describe('分组监测', () => {
     const state = { Config: config, Monitors: [
       { ...row, Paused: true, Reason: '续轮缓存率 20.00% 低于 40%', Note: '复检未通过，两轮对话未完成' },
       { ...row, Members: [{ ID: 2, Name: '乙' }], Demoted: true, RestoreAt: 700, Reason: '平均首字 3.200 秒高于 2 秒' },
-      { ...row, Members: [{ ID: 3, Name: '丙' }], Plan: { ...plan, CacheLowRounds: 4, FirstStopRounds: 3, FirstStopSeconds: 5 }, CacheLowCount: 2, FirstStopCount: 1, ObserveSince: 600, Reason: '糖果题答错' },
+      { ...row, Members: [{ ID: 3, Name: '丙' }], Plan: { ...plan, CacheLowPercent: 70, FirstStopPercent: 80, FirstStopSeconds: 5 }, CacheWindow: { Values: [50, 60] }, FirstWindow: { Values: Array(20).fill(6), Stop: 85 }, ObserveSince: 600, Reason: '糖果题答错' },
     ] } as unknown as State
     const w = mount(GroupMonitor, { props: { config, state, groups, name } })
     const [paused, low, observing] = w.findAll('article').map((article) => article.text())
@@ -64,8 +64,8 @@ describe('分组监测', () => {
     expect(paused).toContain('下次全套复检')
     expect(low).toContain('降级原因 · 平均首字 3.200 秒高于 2 秒')
     expect(low).toContain('预计恢复优先级')
-    expect(observing).toContain('缓存率低于降级阈值 70% · 连续 2/4 次')
-    expect(observing).toContain('首字高于停调阈值 5 秒 · 连续 1/3 次')
+    expect(observing).toContain('已收集 2/20 轮有效数据')
+    expect(observing).toContain('停调 85%（阈值 80%）')
     expect(observing).toContain('恢复观察中')
     expect(observing).toContain('恢复观察始于')
   })
