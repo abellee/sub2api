@@ -11,6 +11,15 @@ export default {
     userId: '用户 ID', queryRecords: '查询下载记录', recordsHint: '主站只保存下载链接、用户归属和文件信息。输入用户 ID 查看最近 200 条已完成记录；文件由中转服务直接提供。', fileInfo: '文件信息', downloadLink: '下载链接', openDownload: '打开下载', noRecords: '该用户暂无已完成下载记录。',
     title: '媒体服务', description: '文件由中转服务保存，主站只记录用户下载链接并处理扣费。',
     preview: '本地测试环境：配置保存到本地，连接与通知检查会真实请求本地微服务。此环境不处理真实用户扣费。',
+    upstreamFields: {
+      hint: '按完整域名匹配上游生成请求。字段写入请求体，覆盖同名值。接口留空时匹配全部路径，指定路径的同名字段优先。',
+      scope: '保存后立即用于新任务，已提交任务继续使用原配置。',
+      domain: '上游域名', path: '接口路径', all: '全部接口', field: '字段名称', type: '值类型', value: '字段值',
+      variable: '系统变量', string: '固定字符串', number: '数字', boolean: '布尔值', task: '本站任务 ID', model: '上游模型名称',
+      lookup: '允许使用本站任务 ID 查询上游任务', lookupHint: '仅在上游支持按此编号查询时开启。异步任务丢失回执后，使用原账号查单，不自动重发。',
+      add: '添加字段', remove: '删除', enabled: '启用', save: '保存规则', empty: '暂无特殊字段，生成请求按原规则发送。',
+      unsupported: '当前媒体服务不支持上游特殊字段，请先升级媒体服务。', confirm: '删除这条字段规则？保存后生效。',
+    },
     upstreamLinks: {
       indexing: '正在整理历史链接，当前仅显示已收录的记录。稍后可点击刷新。',
       incomplete: '部分历史链接未能收录，列表可能不完整。请检查媒体服务日志。',
@@ -29,7 +38,7 @@ export default {
       copied: '链接已复制',
       unavailable: '上游链接列表暂不可用，请确认主站与媒体服务已更新。',
     },
-    tabsLabel: '配置分类', tabs: { issues: '视频异常', creative: '创作 MCP', main: '主站连接与记录', runtime: '微服务运行参数', rules: '生成规则', bindings: '分组绑定', callback: '结果通知', tasks: '待处理任务', records: '下载记录', upstreamLinks: '上游链接白名单' },
+    tabsLabel: '配置分类', tabs: { upstreamFields: '上游特殊字段', issues: '视频异常', creative: '创作 MCP', main: '主站连接与记录', runtime: '微服务运行参数', rules: '生成规则', bindings: '分组绑定', callback: '结果通知', tasks: '待处理任务', records: '下载记录', upstreamLinks: '上游链接白名单' },
     issues: {
       notSaved: '尚未保存',
       copyFailed: '复制失败，请手动复制链接。',

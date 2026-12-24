@@ -11,6 +11,15 @@ export default {
     userId: 'User ID', queryRecords: 'Query download records', recordsHint: 'The main site stores links, owners and metadata only. Enter a user ID to view up to 200 completed records. Downloads come directly from the media service.', fileInfo: 'File information', downloadLink: 'Download link', openDownload: 'Open download', noRecords: 'No completed download records for this user.',
     title: 'Media Service', description: 'The media service stores files. The main site records user download links and handles billing.',
     preview: 'Local preview: settings are saved locally. Connection and callback checks call the local service. Real user billing is unavailable here.',
+    upstreamFields: {
+      hint: 'Match the exact host of a generation request. Fields overwrite existing body values. Leave the path blank for all endpoints. A matching path takes precedence.',
+      scope: 'Changes apply immediately to new tasks. Existing tasks keep their original settings.',
+      domain: 'Upstream host', path: 'Endpoint path', all: 'All endpoints', field: 'Field name', type: 'Value type', value: 'Value',
+      variable: 'System variable', string: 'Text', number: 'Number', boolean: 'Boolean', task: 'Local task ID', model: 'Upstream model',
+      lookup: 'Allow lookup by local task ID', lookupHint: 'Enable only if the provider supports this lookup. Lost receipts for asynchronous tasks are checked with the original account without resubmitting.',
+      add: 'Add field', remove: 'Remove', enabled: 'Enabled', save: 'Save rules', empty: 'No additional fields. Generation requests use the original rules.',
+      unsupported: 'Update the media service to support upstream fields.', confirm: 'Remove this field rule when you save?',
+    },
     upstreamLinks: {
       indexing: 'Historical links are being indexed. Refresh later to see more results.',
       incomplete: 'Some links could not be indexed. Check the media service logs for details.',
@@ -29,7 +38,7 @@ export default {
       copied: 'Link copied',
       unavailable: 'Upstream links are unavailable. Check that both the main site and media service have been updated.',
     },
-    tabsLabel: 'Configuration sections', tabs: { issues: 'Video issues', creative: 'Creative MCP', main: 'Main site & records', runtime: 'Service settings', rules: 'Generation rules', bindings: 'Group bindings', callback: 'Result notifications', tasks: 'Pending tasks', records: 'Download records', upstreamLinks: 'Upstream link whitelist' },
+    tabsLabel: 'Configuration sections', tabs: { upstreamFields: 'Upstream fields', issues: 'Video issues', creative: 'Creative MCP', main: 'Main site & records', runtime: 'Service settings', rules: 'Generation rules', bindings: 'Group bindings', callback: 'Result notifications', tasks: 'Pending tasks', records: 'Download records', upstreamLinks: 'Upstream link whitelist' },
     issues: {
       notSaved: 'Not saved yet',
       copyFailed: 'Copy failed. Copy the link manually.',

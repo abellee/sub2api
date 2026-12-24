@@ -43,6 +43,7 @@ type Task struct {
 	Fingerprint       string           `json:"fingerprint,omitempty"`
 	PollStartedAt     time.Time        `json:"poll_started_at,omitempty"`
 	ID                string           `json:"id"`
+	QueryByTaskID     bool             `json:"query_by_task_id,omitempty"`
 	UpstreamTaskID    string           `json:"upstream_task_id"`
 	SchemaID          string           `json:"schema_id"`
 	SchemaVersion     int              `json:"schema_version"`

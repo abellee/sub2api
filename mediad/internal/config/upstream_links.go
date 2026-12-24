@@ -9,6 +9,14 @@ import (
 
 // Whitelisted domains cover the registrable domain and all its subdomains.
 func NormalizeUpstreamDomain(domain string) (string, error) {
+	host, err := normalizeHost(domain)
+	if err != nil {
+		return "", err
+	}
+	return UpstreamMainDomain(host), nil
+}
+
+func normalizeHost(domain string) (string, error) {
 	domain = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(domain)), ".")
 	if domain == "" || len(domain) > 253 {
 		return "", fmt.Errorf("请输入完整域名，不包含协议、端口或路径")
@@ -23,7 +31,7 @@ func NormalizeUpstreamDomain(domain string) (string, error) {
 			}
 		}
 	}
-	return UpstreamMainDomain(domain), nil
+	return domain, nil
 }
 
 func UpstreamMainDomain(host string) string {

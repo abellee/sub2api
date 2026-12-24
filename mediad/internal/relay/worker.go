@@ -92,7 +92,9 @@ func (t *Tracker) run(id string) {
 			t.consumeResponse(task, schema)
 			break
 		}
-		if schema.Request.IdempotencyHeader != "" {
+		if task.QueryByTaskID {
+			t.lostReceipt(task, "upstream response lost")
+		} else if schema.Request.IdempotencyHeader != "" {
 			t.submit(task, schema)
 		} else {
 			t.recovery(task, "upstream response lost; attach upstream task ID or response; unsafe to submit again")
@@ -153,7 +155,7 @@ func (t *Tracker) submit(task *Task, schema *Schema) {
 		// 不把断线当成生成失败：上游可能已接受并产生费用。
 		if t.ctx.Err() == nil {
 			task.PrivateCause = "submitting upstream request: " + upstreamCause(err)
-			t.recovery(task, "upstream response unavailable; verify upstream before retry")
+			t.lostReceipt(task, "upstream response unavailable; verify upstream before retry")
 		}
 		return
 	}
@@ -165,12 +167,29 @@ func (t *Tracker) submit(task *Task, schema *Schema) {
 			if err != nil {
 				task.PrivateCause = "reading upstream response: " + upstreamCause(err)
 			}
-			t.recovery(task, "upstream response incomplete; verify upstream before retry")
+			t.lostReceipt(task, "upstream response incomplete; verify upstream before retry")
 		}
 		return
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		if task.Request.Creative != nil {
+		if task.QueryByTaskID {
+			task.ResponseStatus = resp.StatusCode
+			if resp.StatusCode == http.StatusConflict {
+				task.Response = body
+				// Fetch the original once for comparison. Never settle conflicting input.
+				task.ErrorCode = "lookup_conflict"
+				t.lostReceipt(task, "conflicting upstream task")
+				return
+			}
+			state := lookupState(task, body, resp.StatusCode)
+			if t.handleLookupState(task, schema, body, state) {
+				return
+			}
+			if state == errSubmitting {
+				t.lostReceipt(task, "still submitting")
+				return
+			}
+		} else if task.Request.Creative != nil {
 			if mode := creativeRejection(schema, resp.StatusCode, body); mode != "" {
 				if err := t.prepareCreativeRetry(ctx, task, mode); err == nil {
 					// The saved retry has no fallback marker. Reuse this task and
@@ -186,7 +205,7 @@ func (t *Tracker) submit(task *Task, schema *Schema) {
 		task.ResponseStatus = resp.StatusCode
 		task.Response = body
 		if resp.StatusCode >= 500 || resp.StatusCode == 408 {
-			t.recovery(task, fmt.Sprintf("upstream HTTP %d; acceptance unknown", resp.StatusCode))
+			t.lostReceipt(task, fmt.Sprintf("upstream HTTP %d; acceptance unknown", resp.StatusCode))
 		} else {
 			// Retain the reason for callback retries after response cleanup.
 			if task.CreativeOperation != "" {
@@ -214,7 +233,7 @@ func (t *Tracker) consumeResponse(task *Task, schema *Schema) {
 	}
 	defer release()
 	if err := t.loadSavedResults(t.ctx, task, true, false); err != nil {
-		t.recovery(task, "saved response unavailable")
+		t.lostReceipt(task, "saved response unavailable")
 		return
 	}
 	t.processResponse(task, schema, release)
@@ -259,16 +278,28 @@ func (t *Tracker) processResponse(task *Task, schema *Schema, release func()) {
 		t.complete(task, StatusSucceeded, usage, nil, "")
 		return
 	}
-	id, err := ExtractTaskID(schema, body)
-	if err != nil {
-		t.recovery(task, "cannot extract upstream task ID; saved response needs recovery")
+	var id string
+	if task.QueryByTaskID {
+		state := lookupState(task, body, task.ResponseStatus)
+		if t.handleLookupState(task, schema, body, state) {
+			return
+		}
+		if state != errSubmitting {
+			id = lookupProviderID(schema, body)
+		}
+		if id == task.ID {
+			id = ""
+		}
+	} else {
+		id, _ = ExtractTaskID(schema, body)
+	}
+	if id == "" {
+		t.lostReceipt(task, "cannot extract upstream task ID; saved response needs recovery")
 		return
 	}
-	task.UpstreamTaskID = id
+	task.acceptProviderID(id)
 	task.Status = StatusProcessing
 	task.PollStartedAt = time.Now()
-	task.Request = nil
-	task.RequestData = nil
 	if !t.saveResult(task) {
 		return
 	}
