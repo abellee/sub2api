@@ -26,6 +26,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/Wei-Shaw/sub2api/internal/mediahub"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	middleware2 "github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -308,7 +309,7 @@ func (h *MediaHubRelayHandler) Relay(c *gin.Context) {
 
 	// 先按用户请求的模型选择账号，再匹配这个账号的分辨率档位。
 	routeSize := mediaModelSize(binding, protocol, metadata, imageSize)
-	selection := context.Background()
+	selection := context.WithValue(context.Background(), ctxkey.Group, apiKey.Group)
 	if routeSize == "8K" && c.Request.Context().Value(creativeAttemptKey{}) != nil {
 		selection = service.WithRequiredImageVariant(selection, routeSize)
 	}

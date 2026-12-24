@@ -38,6 +38,7 @@ describe('分组监测', () => {
     await w.get('button').trigger('click')
     expect(config.Monitors?.[0]).toMatchObject({ Group: 8, Model: 'gpt-5', Protocol: 'chat', Minutes: 30 })
     expect(config.Monitors?.[0].RetryDubias).toBe(false)
+    expect(w.text()).toContain('停调、降级和恢复会同步到派生的隔离组和无缓组')
     expect(w.text()).toContain('常规检测最多 5 次上游请求，全套复检最多 6 次')
     await w.get('[aria-label="指纹失败补试"]').setValue(true)
     expect(config.Monitors?.[0].RetryDubias).toBe(true)

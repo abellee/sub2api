@@ -117,13 +117,35 @@ func routing(ctx context.Context) errorRouting {
 	return r
 }
 func (g *OpenAIGatewayService) withErrorRouting(ctx context.Context, group *int64) context.Context {
+	source := g.monitorSourceGroup(ctx, group)
+	r := g.groupErrorRouting(ctx, group)
+	if source != 0 {
+		parent := g.groupErrorRouting(ctx, &source)
+		if len(r.rank) == 0 {
+			r = parent
+		} else {
+			for id, rank := range parent.rank {
+				if local, ok := r.rank[id]; !ok || rank > local {
+					r.rank[id] = rank
+				}
+			}
+			r.trial = r.trial || parent.trial
+		}
+	}
+	if len(r.rank) == 0 {
+		return ctx
+	}
+	return context.WithValue(ctx, errorRoutingKey{}, r)
+}
+
+func (g *OpenAIGatewayService) groupErrorRouting(ctx context.Context, group *int64) errorRouting {
 	m, v := g.errorGroup(group)
 	if m == nil {
-		return ctx
+		return errorRouting{}
 	}
 	data, err := m.cache.HGetAll(ctx, routeKey(*group)).Result()
 	if err != nil || len(data) == 0 {
-		return ctx
+		return errorRouting{}
 	}
 	r := errorRouting{rank: map[int64]int{}}
 	now := time.Now().Unix()
@@ -171,7 +193,7 @@ func (g *OpenAIGatewayService) withErrorRouting(ctx context.Context, group *int6
 	} else if r.last != 0 {
 		r.rank[r.last] = 100
 	}
-	return context.WithValue(ctx, errorRoutingKey{}, r)
+	return r
 }
 func (r errorRouting) skipSticky(id int64) bool { return r.trial || r.rank[id] > 0 }
 func (r errorRouting) stopped(id int64) bool    { return r.rank[id] > 100 }
@@ -184,37 +206,61 @@ func (r errorRouting) priority(id int64, low bool) int {
 
 // Each attempt owns a unique lease. An old attempt cannot change a new stage.
 type ErrorAttempt struct {
-	m         *errorMonitor
-	group, id int64
-	token     string
+	m                 *errorMonitor
+	group, source, id int64
+	token             string
 }
 
 func (g *OpenAIGatewayService) BeginErrorAttempt(ctx context.Context, group *int64, a *Account, token string) (*ErrorAttempt, bool) {
-	m, v := g.errorGroup(group)
-	if m == nil {
+	if g == nil || group == nil {
 		return nil, true
 	}
+	source := g.monitorSourceGroup(ctx, group)
 	if g.monitorStopped(group, a.ID) {
 		return nil, false
 	}
-	if _, ok := v.Members[a.ID]; !ok {
+	m := g.errorMonitor.Load()
+	if m == nil {
 		return nil, true
 	}
-	if token == "" {
-		token = uuid.NewString()
+	var attempt *ErrorAttempt
+	for _, gid := range [2]int64{*group, source} {
+		v := m.groups[gid]
+		if _, ok := v.Members[a.ID]; !ok {
+			continue
+		}
+		if token == "" {
+			token = uuid.NewString()
+		}
+		op := "start"
+		if gid == source {
+			op = "inherit"
+		}
+		n, err := m.call(ctx, gid, a.ID, op, token, "", a.Concurrency, "").Int()
+		if n == -1 && v.Policy.KeepLast && g.groupErrorRouting(ctx, &gid).last == a.ID {
+			n, err = m.call(ctx, gid, a.ID, op, token, "", a.Concurrency, "last").Int()
+		}
+		if err != nil {
+			slog.Warn("group error monitor admission unavailable", "error", err)
+			continue
+		}
+		if n <= 0 {
+			attempt.finish("") // Release the local slot if the source refused admission.
+			return nil, false
+		}
+		if n == 2 { // Healthy source, keep normal traffic statistics local.
+			continue
+		}
+		if attempt == nil {
+			attempt = &ErrorAttempt{m: m, id: a.ID, token: token}
+		}
+		if gid == source {
+			attempt.source = gid
+		} else {
+			attempt.group = gid
+		}
 	}
-	n, err := m.call(ctx, *group, a.ID, "start", token, "", a.Concurrency, "").Int()
-	if n == -1 && v.Policy.KeepLast && routing(g.withErrorRouting(ctx, group)).last == a.ID {
-		n, err = m.call(ctx, *group, a.ID, "start", token, "", a.Concurrency, "last").Int()
-	}
-	if err != nil {
-		slog.Warn("group error monitor admission unavailable", "error", err)
-		return nil, true
-	}
-	if n <= 0 {
-		return nil, false
-	}
-	return &ErrorAttempt{m, *group, a.ID, token}, true
+	return attempt, true
 }
 func (a *ErrorAttempt) Managed(account *Account) *Account {
 	if a == nil {
@@ -228,6 +274,10 @@ func (a *ErrorAttempt) Token() string {
 	if a == nil {
 		return ""
 	}
+	// Settlement may run on another gateway before it knows the new isolation group.
+	if a.source != 0 {
+		return a.token + "." + strconv.FormatInt(a.source, 10)
+	}
 	return a.token
 }
 func (a *ErrorAttempt) finish(outcome string) {
@@ -236,8 +286,13 @@ func (a *ErrorAttempt) finish(outcome string) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	if err := a.m.call(ctx, a.group, a.id, "finish", a.token, outcome, 0, "").Err(); err != nil {
-		slog.Warn("group error result unavailable", "error", err)
+	for _, gid := range [2]int64{a.group, a.source} {
+		if gid == 0 {
+			continue
+		}
+		if err := a.m.call(ctx, gid, a.id, "finish", a.token, outcome, 0, "").Err(); err != nil {
+			slog.Warn("group error result unavailable", "error", err)
+		}
 	}
 }
 func (a *ErrorAttempt) Finish(ctx context.Context, result *OpenAIForwardResult, err error) {
@@ -287,15 +342,26 @@ func errorOutcome(err error) string {
 	return ""
 }
 func (g *OpenAIGatewayService) FinishMediaAttempt(group, id int64, token string, success bool, code int) {
-	if m, v := g.errorGroup(&group); m != nil && token != "" {
-		if _, ok := v.Members[id]; ok {
-			outcome := errorStatus(code)
-			if success {
-				outcome = "ok"
-			}
-			(&ErrorAttempt{m, group, id, token}).finish(outcome)
-		}
+	if g == nil || token == "" {
+		return
 	}
+	m := g.errorMonitor.Load()
+	if m == nil {
+		return
+	}
+	raw, inherited, _ := strings.Cut(token, ".")
+	source, _ := strconv.ParseInt(inherited, 10, 64)
+	if _, ok := m.groups[group].Members[id]; !ok {
+		group = 0
+	}
+	if _, ok := m.groups[source].Members[id]; !ok {
+		source = 0
+	}
+	outcome := errorStatus(code)
+	if success {
+		outcome = "ok"
+	}
+	(&ErrorAttempt{m: m, group: group, source: source, id: id, token: raw}).finish(outcome)
 }
 func (b *QualityBridge) ErrorStats(ctx context.Context, group, reset int64) (map[int64]json.RawMessage, error) {
 	m, v := b.gateway.errorGroup(&group)
@@ -311,7 +377,7 @@ func (b *QualityBridge) ErrorStats(ctx context.Context, group, reset int64) (map
 	if m == nil {
 		return rows, nil
 	}
-	r := routing(b.gateway.withErrorRouting(ctx, &group))
+	r := b.gateway.groupErrorRouting(ctx, &group)
 	for id := range v.Members {
 		last := ""
 		if id == r.last {

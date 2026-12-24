@@ -48,13 +48,13 @@ func TestQualityMonitorGroupIsolationAndFallback(t *testing.T) {
 	g := s.service
 	one, two := int64(8), int64(9)
 	a, b := &Account{ID: 1, Priority: 1, Schedulable: true}, &Account{ID: 2, Priority: 12, Schedulable: true}
-	g.installMonitorActions(q.MonitorActions{one: {1: q.MonitorStop}})
+	g.installMonitorActions((q.MonitorActions{one: {1: q.MonitorStop}}), nil)
 	require.True(t, g.monitorStopped(&one, 1))
 	require.False(t, g.monitorStopped(&two, 1))
 	require.False(t, g.monitorStopped(nil, 1))
 	_, reason := s.isAccountRequestCompatibleReason(context.Background(), a, OpenAIAccountScheduleRequest{GroupID: &one})
 	require.Equal(t, "runtime_blocked", reason)
-	g.installMonitorActions(q.MonitorActions{one: {1: q.MonitorLow}})
+	g.installMonitorActions((q.MonitorActions{one: {1: q.MonitorLow}}), nil)
 	req := OpenAIAccountScheduleRequest{GroupID: &one, StickyWeighted: true, StickyAccountID: 1}
 	plan := openAIAccountLoadPlan{topK: 1, candidates: []openAIAccountCandidateScore{{account: a, score: 99}, {account: b, score: 1}}}
 	order := s.buildOpenAISelectionOrder(req, plan)
@@ -68,7 +68,7 @@ func TestQualityMonitorGroupIsolationAndFallback(t *testing.T) {
 	require.Same(t, b, legacy[0])
 	a.Priority = 4
 	a.Schedulable = false
-	g.installMonitorActions(nil)
+	g.installMonitorActions((nil), nil)
 	require.False(t, g.monitorLow(&one, 1))
 	require.Equal(t, 4, a.Priority)
 	require.False(t, a.Schedulable)
@@ -80,7 +80,7 @@ func TestQualityMonitorAccountListAndSelection(t *testing.T) {
 	a := Account{ID: 1, GroupIDs: []int64{one, two}, Status: StatusActive, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Schedulable: true, Concurrency: 1}
 	g.accountRepo = schedulerTestOpenAIAccountRepo{accounts: []Account{a}}
 	g.cache = &schedulerTestGatewayCache{sessionBindings: map[string]int64{"bound": a.ID}}
-	g.installMonitorActions(q.MonitorActions{one: {1: q.MonitorStop}, two: {1: q.MonitorLow}, 10: {1: q.MonitorStop}})
+	g.installMonitorActions((q.MonitorActions{one: {1: q.MonitorStop}, two: {1: q.MonitorLow}, 10: {1: q.MonitorStop}}), nil)
 	require.Equal(t, map[int64]string{one: "stop", two: "low"}, g.AccountMonitorActions(a.ID, a.GroupIDs))
 	require.Empty(t, g.AccountMonitorActions(2, a.GroupIDs))
 	for _, session := range []string{"bound", ""} {
@@ -91,7 +91,7 @@ func TestQualityMonitorAccountListAndSelection(t *testing.T) {
 	got, err := g.SelectAccountForModel(ctx, &two, "", "gpt-5.1")
 	require.NoError(t, err)
 	require.Equal(t, a.ID, got.ID)
-	g.installMonitorActions(nil)
+	g.installMonitorActions((nil), nil)
 	require.Empty(t, g.AccountMonitorActions(a.ID, a.GroupIDs))
 	got, err = g.SelectAccountForModel(ctx, &one, "", "gpt-5.1")
 	require.NoError(t, err)

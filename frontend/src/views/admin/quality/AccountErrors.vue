@@ -8,7 +8,7 @@ const now = ref(Math.floor(Date.now()/1000))
 const failed = ref(false)
 const busy = ref(false)
 async function load(id?:number){
-  if (busy.value || (id && !window.confirm('只解除账号 #'+id+' 在本组的报错限制？'))) return
+  if (busy.value || (id && !window.confirm('解除本组对账号 #'+id+' 的报错限制？派生组会同步解除这条限制，其他限制保留。'))) return
   busy.value=true
   try {
     data.value=await quality.errorStats(props.group,id)
@@ -34,7 +34,7 @@ onUnmounted(()=>clearInterval(timer))
 </script>
 <template>
   <div class="min-w-0 space-y-2">
-    <h3>账号报错 · 近 {{ policy.WindowSeconds }} 秒</h3>
+    <h3>本组账号报错 · 近 {{ policy.WindowSeconds }} 秒</h3>
     <small v-if="failed" class="bad" role="alert">状态更新失败，稍后自动刷新。</small>
     <small v-else-if="!members.length || !Object.keys(data).length">等待网关同步报错设置</small>
     <div v-for="a in members" :key="a.ID" class="rounded-lg border border-gray-200 px-4 py-3 dark:border-dark-700">

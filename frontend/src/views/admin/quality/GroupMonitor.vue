@@ -72,8 +72,8 @@ async function saveGroup() {
   failed.value = !!issue
   message.value = issue || ''
   if (issue) return
-  const action = !value ? '移除监测' : value.Enabled ? '启用监测，可能产生上游费用并调整本组调度' : '关闭监测'
-  if (!window.confirm(props.name(group) + ' · ' + action + '。只保存本组？')) return
+  const action = !value ? '移除监测' : value.Enabled ? '启用监测，可能产生上游费用，调度限制会同步到派生的隔离组和无缓组' : '关闭监测'
+  if (!window.confirm(props.name(group) + ' · ' + action + '。确认保存本组设置？')) return
   saving.value = true
   try {
     const saved = await quality.saveMonitor(group, find(baseline.value, group), value)
@@ -187,6 +187,7 @@ function nextCheck(r: MonitorRow) {
           <nav class="flex flex-wrap gap-1 rounded-xl bg-gray-100 p-1 dark:bg-dark-800" aria-label="监测设置分类">
             <button v-for="(title,i) in tabs" :key="title" class="btn btn-sm flex-1 whitespace-nowrap" :class="tab===i?'tab-active':'text-gray-500'" :aria-pressed="tab===i" @click="tab=i">{{ title }}</button>
           </nav>
+          <p class="q-note">本组的停调、降级和恢复会同步到派生的隔离组和无缓组。子组单独设置的限制仍然有效。</p>
           <fieldset class="q-stack" :disabled="saving">
             <div
               v-show="tab===0"
@@ -269,7 +270,7 @@ function nextCheck(r: MonitorRow) {
             <button v-if="tab===0" class="self-start text-red-600" @click="remove">移除监测</button>
           </fieldset>
         </template>
-        <p v-else>移除后将停止本组监测并解除对应的调度限制。</p>
+        <p v-else>移除后将停止本组监测，并解除本组及派生组受此监测影响的调度限制。</p>
       </div>
       <template #footer>
         <div class="flex w-full flex-wrap items-center justify-between gap-3 text-sm">

@@ -33,7 +33,9 @@ if stage>0 and not p.Gradual then change(0,'已关闭分阶段恢复') end
 if stage==-1 and now>=untilAt then
     if p.Gradual then change(1,'冷却结束，进入阶段 1') else change(0,'冷却结束，恢复正常') end
 end
-if op=='start' then
+-- A derived group only shares the source's cooldown and recovery leases.
+if op=='inherit' and stage==0 then return 2 end
+if op=='start' or op=='inherit' then
     redis.call('ZREMRANGEBYSCORE',active,'-inf',now)
     local cap=tonumber(ARGV[7])
     if stage==-1 then
