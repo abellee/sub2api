@@ -3,6 +3,7 @@ import { expect, it, vi } from 'vitest'
 import type { LotteryClient } from '@/api/lotteryClient'
 import EmberAdminPanel from '../EmberAdminPanel.vue'
 
+vi.mock('@/composables/useTheme', () => ({ useTheme: () => ({ isDark: { value: false } }) }))
 vi.mock('@/api/pointsShop', () => ({ fetchManagedItems: async () => [] }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 2 } }) }))
 
@@ -10,7 +11,7 @@ function server() {
   const rows: {id:number; enabled:boolean}[] = []
   const ok = (data: unknown) => Promise.resolve({ data: { code: 0, data: JSON.parse(JSON.stringify(data)) } })
   const http = {
-    get: vi.fn(() => ok({ embers: [...rows] })),
+    get: vi.fn(() => ok({ embers: rows.map(row => ({ ...row, participant_count: row.enabled ? 7 : 0, status: row.enabled ? 'active' : 'disabled', stock_summary: { awarded: 0 } })) })),
     post: vi.fn((url, value) => { rows.unshift({ ...value, id: rows.length + 1 }); return ok(rows[0]) }),
     put: vi.fn((url, value) => { rows[rows.findIndex(r => r.id === value.id)] = value; return ok(value) }),
     delete: vi.fn((url: string) => { rows.splice(rows.findIndex(r => url.endsWith(`/${r.id}`)), 1); return ok({}) })
@@ -18,14 +19,15 @@ function server() {
   return { client: { http } as unknown as LotteryClient, http, rows }
 }
 
-it('弹窗保存到服务端，支持单独启停、取消编辑和删除', async () => {
+it('保存余烬回响预告，启停和编辑时排除列表统计字段，支持取消和删除', async () => {
   sessionStorage.clear()
   const { client, http, rows } = server()
   const view = mount(EmberAdminPanel, {
     props: { client },
     global: { stubs: {
       BaseDialog: { props: ['show'], template: '<div v-if="show" role="dialog"><slot/><slot name="footer"/></div>' },
-      CampaignFields: { props: ['modelValue'], template: '<input v-model="modelValue.name" />' }
+      AConfigProvider: { template: '<div><slot/></div>' }, ATimePicker: true, ADatePicker: true,
+      LotteryConditionsEditor: true, AirdropEntryCostEditor: true
     } }
   })
   await flushPromises()
@@ -43,8 +45,30 @@ it('弹窗保存到服务端，支持单独启停、取消编辑和删除', asyn
   await click('启用')
   await flushPromises()
   expect(rows[0].enabled).toBe(true)
+  expect(view.text()).toContain('参与人数 7')
+  await click('编辑')
+  expect(view.text()).toContain('余烬回响预告')
+  const browser = view.get<HTMLInputElement>('[aria-label="预告浏览器通知"]')
+  const group = view.get<HTMLInputElement>('[aria-label="预告群通知"]')
+  expect(browser.element.checked).toBe(false)
+  expect(group.element.checked).toBe(false)
+  await browser.setValue(true)
+  await group.setValue(true)
+  const visibility = view.get('[aria-label="余烬回响可见范围"]')
+  await visibility.setValue('eligible')
+  expect(group.element).toMatchObject({ checked: false, disabled: true })
+  await visibility.setValue('all')
+  await group.setValue(true)
+  await view.get('form').trigger('submit')
+  await flushPromises()
   await click('停用')
   await flushPromises()
+  expect(http.put).toHaveBeenCalledTimes(3)
+  for (const [url, payload] of http.put.mock.calls) {
+    expect(url).toBe('/v1/admin/embers/2')
+    for (const key of ['participant_count', 'status', 'stock_summary']) expect(payload).not.toHaveProperty(key)
+  }
+  expect(http.put.mock.calls[2][1]).toMatchObject({ enabled: false, effect: 'ember-echo', rewards: { budget: 100 }, notify_preview: ['browser', 'group'] })
   expect(rows[0].enabled).toBe(false)
   await click('编辑')
   await view.get('input').setValue('取消修改')

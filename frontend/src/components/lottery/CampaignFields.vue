@@ -18,7 +18,7 @@ const antTheme = computed(() => ({ algorithm: isDark.value ? theme.darkAlgorithm
 const visibilityEmails = computed({ get: () => form.value.visibility?.allowed_emails?.join('\n') || '', set: (value: string) => { form.value.visibility = { mode: form.value.visibility?.mode || 'all', allowed_emails: value.split(/[\n,，]/).map(email => email.trim()).filter(Boolean) } } })
 const blacklist = computed({ get: () => form.value.blacklist?.join('\n') || '', set: (value: string) => { form.value.blacklist = value.split(/[\n,，]/).map(email => email.trim()).filter(Boolean) } })
 const notificationStages = computed(() => [
-  ...(form.value.effect === 'ember-echo' ? [] : [{ key: 'notify_preview' as const, name: '预告', label: '空投预告' }]),
+  { key: 'notify_preview' as const, name: '预告', label: props.label + '预告' },
   { key: 'notify_start' as const, name: '开始', label: props.label + '开始时' },
   { key: 'notify_end' as const, name: '消失', label: props.label + '消失时' }
 ])
@@ -83,7 +83,7 @@ function changeVisibility() {
       <span class="w-24">{{ stage.label }}</span>
       <label class="flex items-center gap-2"><input v-model="form[stage.key]" type="checkbox" value="browser" :aria-label="stage.name + '浏览器通知'" :disabled="busy" />浏览器通知</label>
       <label class="flex items-center gap-2"><input v-model="form[stage.key]" type="checkbox" value="group" :aria-label="stage.name + '群通知'" :disabled="busy || !allowGroup" />群通知</label>
-      <p v-if="stage.key === 'notify_preview'" class="w-full text-xs text-gray-500">启用后立即预告下一次空投还有多久抵达，并注明北京时间。随机开启也会公布抵达时间。</p>
+      <p v-if="stage.key === 'notify_preview'" class="w-full text-xs text-gray-500">启用后立即预告下一次{{ label }}还有多久{{ form.effect === 'ember-echo' ? '开启' : '抵达' }}，并注明北京时间。随机开启也会公布具体时间。</p>
     </div>
   </fieldset>
 </template>

@@ -42,11 +42,15 @@ export interface EmberParticipantPage { items: EmberParticipant[]; total: number
 export function listEmberParticipants(client: LotteryClient, id: number, page = 1) {
   return unwrap<EmberParticipantPage>(client.http.get(`/v1/admin/embers/${id}/participants`, { params: { page } }))
 }
-export function saveAirdrop(client: LotteryClient, value: AdminAirdrop) {
+export function campaignPayload<T extends Omit<AdminAirdrop, 'prizes'>>(value: T) {
   const payload = { ...value }
   delete payload.stock_summary
   delete payload.participant_count
   delete payload.status
+  return payload
+}
+export function saveAirdrop(client: LotteryClient, value: AdminAirdrop) {
+  const payload = campaignPayload(value)
   return unwrap<AirdropConfig>(value.id ? client.http.put(`/v1/admin/airdrops/${value.id}`, payload) : client.http.post('/v1/admin/airdrops', payload))
 }
 export function deleteAirdrop(client: LotteryClient, id: number) { return unwrap(client.http.delete(`/v1/admin/airdrops/${id}`)) }

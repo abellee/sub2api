@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-func airdropPreviewBody(name string, arrival time.Time, remaining time.Duration) string {
+func airdropPreview(c lottery.AirdropConfig, arrival time.Time, remaining time.Duration) (string, string) {
 	var parts []string
 	if remaining < time.Minute {
 		parts = append(parts, fmt.Sprintf("%d 秒", max(1, (remaining+time.Second-1)/time.Second)))
@@ -26,7 +26,12 @@ func airdropPreviewBody(name string, arrival time.Time, remaining time.Duration)
 			parts = append(parts, fmt.Sprintf("%d 分钟", minutes%60))
 		}
 	}
-	return fmt.Sprintf("空投预告｜「%s」约 %s后抵达（北京时间 %s）。", name, strings.Join(parts, " "), arrival.In(lottery.Beijing()).Format("1月2日 15:04:05"))
+	wait := strings.Join(parts, " ")
+	at := arrival.In(lottery.Beijing()).Format("1月2日 15:04:05")
+	if c.IsEmber() {
+		return "余烬回响预告", fmt.Sprintf("余烬回响预告｜「%s」约 %s后开启（北京时间 %s）。", c.Name, wait, at)
+	}
+	return "TokenFree 空投预告", fmt.Sprintf("空投预告｜「%s」约 %s后抵达（北京时间 %s）。", c.Name, wait, at)
 }
 
 func (ap *App) NotifyDueAirdrops(ctx context.Context, now time.Time) error {
@@ -77,18 +82,15 @@ func (ap *App) NotifyDueAirdrops(ctx context.Context, now time.Time) error {
 			continue
 		}
 		title, body := "TokenFree 资源空投已抵达", n.Run.Name+" 已抵达，进入网站打开补给箱领取资源。"
-		if n.Stage == "preview" {
-			title = "TokenFree 空投预告"
-			body = airdropPreviewBody(n.Run.Name, n.Run.StartsAt, time.Until(n.Run.StartsAt))
-		} else if n.Stage == "ended" {
-			title = "TokenFree 空投资源已撤离"
-			body = n.Run.Name + " 已撤离，请留意下一次资源补给。"
-		}
-		if c.IsEmber() {
+		switch {
+		case n.Stage == "preview":
+			title, body = airdropPreview(c, n.Run.StartsAt, time.Until(n.Run.StartsAt))
+		case c.IsEmber() && n.Stage == "ended":
+			title, body = "余烬回响已结束", n.Run.Name+" 已结束。"
+		case c.IsEmber():
 			title, body = "余烬回响已开启", n.Run.Name+" 已开启，前往星域唤醒余烬。"
-			if n.Stage == "ended" {
-				title, body = "余烬回响已结束", n.Run.Name+" 已结束。"
-			}
+		case n.Stage == "ended":
+			title, body = "TokenFree 空投资源已撤离", n.Run.Name+" 已撤离，请留意下一次资源补给。"
 		}
 		browser := n.Channel == "browser"
 		var group *push.GroupNotification

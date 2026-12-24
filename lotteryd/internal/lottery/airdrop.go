@@ -136,9 +136,6 @@ func (c AirdropConfig) Validate() error {
 	if c.Name == "" || len([]rune(c.Name)) > 100 || !c.IsEmber() && len(c.Prizes) < 1 || len(c.Prizes) > 20 || c.StaySeconds < 1 || c.StaySeconds > 604800 {
 		return invalid
 	}
-	if c.IsEmber() && len(c.NotifyPreview) != 0 {
-		return errors.New("预告通知仅用于空投")
-	}
 	for _, channels := range [][]string{c.NotifyPreview, c.NotifyStart, c.NotifyEnd} {
 		seen := map[string]bool{}
 		for _, ch := range channels {

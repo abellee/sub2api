@@ -19,10 +19,71 @@ func TestAirdropPreviewBody(t *testing.T) {
 		100 * time.Millisecond: "1 秒", 23 * time.Second: "23 秒", 30 * time.Minute: "30 分钟",
 		90 * time.Minute: "1 小时 30 分钟", 24 * time.Hour: "1 天", 25 * time.Hour: "1 天 1 小时",
 	} {
-		body := airdropPreviewBody("冬日补给", arrival, remaining)
+		_, body := airdropPreview(lottery.AirdropConfig{Name: "冬日补给"}, arrival, remaining)
 		require.Contains(t, body, "「冬日补给」约 "+want+"后抵达")
 		require.Contains(t, body, "北京时间 12月25日 00:30:00")
 	}
+}
+
+func TestEmberPreviewChannelsAndDisable(t *testing.T) {
+	s := storetest.Open(t)
+	ctx := context.Background()
+	arrival := time.Now().In(lottery.Beijing()).Add(30 * time.Minute).Truncate(time.Minute)
+	c := lottery.AirdropConfig{
+		Name: "冬日星域", Effect: "ember-echo", Enabled: true, Mode: "once", Timing: "fixed",
+		Date: arrival.Format("2006-01-02"), StartTime: arrival.Format("15:04"), EndTime: arrival.Add(time.Hour).Format("15:04"), StaySeconds: 60,
+		Rewards:       &lottery.EmberRewards{Budget: 1, Ranges: []lottery.EmberRange{{Min: 1, Max: 1, Probability: 100}}},
+		NotifyPreview: []string{"browser", "group"}, Audience: "users", UserIDs: []int64{2},
+	}
+	require.Error(t, c.Validate(), "targeted previews must not be public")
+	c.Audience, c.UserIDs = "all", nil
+	var err error
+	save := func() { t.Helper(); c, err = s.SaveAirdrop(ctx, c); require.NoError(t, err) }
+	save()
+	messages := make(chan push.Message, 4)
+	notifier := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var msg push.Message
+		if err := json.NewDecoder(r.Body).Decode(&msg); err != nil {
+			t.Error(err)
+			return
+		}
+		messages <- msg
+		json.NewEncoder(w).Encode(push.Result{Notified: 1})
+	}))
+	defer notifier.Close()
+	ap := New(s, nil, Config{})
+	ap.Push = push.New(notifier.URL, "test")
+	require.NoError(t, ap.NotifyDueAirdrops(ctx, time.Now()))
+	require.Len(t, messages, 2)
+	var channels []string
+	for range 2 {
+		msg := <-messages
+		require.Equal(t, "余烬回响预告", msg.Title)
+		require.Contains(t, msg.Body, "余烬回响预告｜「冬日星域」约 ")
+		require.Contains(t, msg.Body, "分钟后开启（北京时间 "+arrival.Format("1月2日 15:04:05")+"）")
+		require.NotNil(t, msg.BrowserNotification)
+		if *msg.BrowserNotification {
+			require.Nil(t, msg.GroupNotification)
+			channels = append(channels, "browser")
+		} else {
+			require.Equal(t, &push.GroupNotification{Body: msg.Body}, msg.GroupNotification)
+			channels = append(channels, "group")
+		}
+	}
+	require.ElementsMatch(t, c.NotifyPreview, channels)
+	c.Name = "新名称"
+	save()
+	require.NoError(t, ap.NotifyDueAirdrops(ctx, time.Now()))
+	require.Empty(t, messages)
+	c.EndTime = arrival.Add(2 * time.Hour).Format("15:04")
+	save()
+	pending, err := s.DueAirdropNotifications(ctx, time.Now())
+	require.NoError(t, err)
+	require.Len(t, pending, 2)
+	c.Enabled = false
+	save()
+	require.NoError(t, ap.NotifyDueAirdrops(ctx, time.Now()))
+	require.Empty(t, messages)
 }
 
 func TestAirdropSendsSelectedStartAndEndChannelsOnce(t *testing.T) {

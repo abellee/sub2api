@@ -3,7 +3,7 @@ import { computed, defineAsyncComponent, onMounted, ref, shallowRef, toRaw, watc
 import { useAuthStore } from '@/stores/auth'
 import { beijingToday } from '@/utils/beijingTime'
 import { fetchManagedItems, type ManagedItem } from '@/api/pointsShop'
-import { entryCostText, validCampaignFields, type AirdropConfig } from '@/api/airdrop'
+import { campaignPayload, entryCostText, validCampaignFields, type AdminAirdrop } from '@/api/airdrop'
 import { unwrap, type LotteryClient } from '@/api/lotteryClient'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import EmberArrival from './EmberArrival.vue'
@@ -16,7 +16,7 @@ import EmberParticipants from './EmberParticipants.vue'
 const EmberEchoLayout = defineAsyncComponent(() => import('./EmberEchoLayout.vue'))
 const props = defineProps<{ client: LotteryClient }>()
 const auth = useAuthStore()
-type Draft = Omit<AirdropConfig, 'prizes'> & { rewards: EmberRewards; participant_count?: number; status?: string; stock_summary?: unknown }
+type Draft = Omit<AdminAirdrop, 'prizes'> & { rewards: EmberRewards }
 const preview = shallowRef<{ draft: Draft; pool: PreviewPool } | null>(null)
 const participantsFor = ref<Draft | null>(null)
 const pools = new WeakMap<EmberRewards, PreviewPool>()
@@ -37,7 +37,7 @@ const blank = (): Draft => ({
   condition_match: 'all', auto_bonus_percent: 0, conditions: [], blacklist: [],
   audience: 'all', user_ids: [], visibility: { mode: 'all', allowed_emails: [] },
   mode: 'daily', timing: 'fixed', date: beijingToday(), start_time: '09:00', end_time: '18:00',
-  stay_seconds: 60, notify_start: [], notify_end: []
+  stay_seconds: 60, notify_preview: [], notify_start: [], notify_end: []
 })
 const example = blank()
 const countdown = ref<number>()
@@ -105,9 +105,9 @@ function removeLocal(id: number) {
 }
 function save(draft: Draft) {
   return run(async () => {
-    const payload = { ...draft, id: Math.max(0, draft.id), name: draft.name.trim() }
-    delete payload.status
-    delete payload.stock_summary
+    const payload = campaignPayload(draft)
+    payload.id = Math.max(0, draft.id)
+    payload.name = draft.name.trim()
     const http = props.client.http
     await unwrap(payload.id ? http.put(`${endpoint}/${payload.id}`, payload) : http.post(endpoint, payload))
     open.value = false
