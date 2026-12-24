@@ -160,10 +160,22 @@ func (b *QualityBridge) call(ctx context.Context, path string, in, out any) erro
 	return nil
 }
 
+func (g *OpenAIGatewayService) loadMonitorActions(ctx context.Context, cache *redis.Client) {
+	raw, err := cache.Get(ctx, monitorKey).Bytes()
+	var actions q.MonitorActions
+	if err == nil && json.Unmarshal(raw, &actions) == nil {
+		g.installMonitorActions(actions)
+	}
+}
+
 // FollowQualityRanks consumes the main process's snapshot without submitting probes or duplicating observations.
 func (g *OpenAIGatewayService) FollowQualityRanks(ctx context.Context, cache *redis.Client) {
 	subscription := cache.Subscribe(ctx, monitorKey)
-	defer subscription.Close()
+	defer func() {
+		if err := subscription.Close(); err != nil {
+			slog.Warn("quality monitor unsubscribe failed", "error", err)
+		}
+	}()
 	changes := subscription.Channel()
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()

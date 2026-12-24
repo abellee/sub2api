@@ -76,7 +76,7 @@ func TestQualityMonitorPostgres(t *testing.T) {
 	}
 	db, err := sql.Open("postgres", dsn)
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { require.NoError(t, db.Close()) }()
 	db.SetMaxOpenConns(1)
 	_, err = db.Exec(`CREATE TEMP TABLE usage_logs(id serial,account_id bigint,group_id bigint,session_id text,api_key_id bigint default 2,model text default 'm',inbound_endpoint text default '/v1/responses',first_token_ms int default 100,output_tokens int default 20,created_at timestamptz,input_tokens int,cache_read_tokens int,cache_creation_tokens int default 0,image_count int,video_count int);
  INSERT INTO usage_logs(account_id,group_id,session_id,created_at,input_tokens,cache_read_tokens) VALUES

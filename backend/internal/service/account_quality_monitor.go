@@ -18,7 +18,6 @@ import (
 
 	q "github.com/Wei-Shaw/sub2api/internal/qualityd"
 	"github.com/lib/pq"
-	"github.com/redis/go-redis/v9"
 )
 
 const monitorKey = "account-quality:v1:monitors"
@@ -60,13 +59,6 @@ func (g *OpenAIGatewayService) installMonitorActions(actions q.MonitorActions) {
 		g.monitors.Store(&actions)
 	}
 }
-func (g *OpenAIGatewayService) loadMonitorActions(ctx context.Context, cache *redis.Client) {
-	raw, err := cache.Get(ctx, monitorKey).Bytes()
-	var actions q.MonitorActions
-	if err == nil && json.Unmarshal(raw, &actions) == nil {
-		g.installMonitorActions(actions)
-	}
-}
 
 // Lowercase only the host. A path or API key may be case-sensitive.
 func monitorSource(token, base, key string) string {
@@ -80,7 +72,7 @@ func monitorSource(token, base, key string) string {
 	}
 	base = strings.TrimSuffix(strings.TrimRight(u.String(), "/"), "/v1")
 	mac := hmac.New(sha256.New, []byte(token))
-	mac.Write([]byte(base + "\x00" + key))
+	_, _ = mac.Write([]byte(base + "\x00" + key))
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
