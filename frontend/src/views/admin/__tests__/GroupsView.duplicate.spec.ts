@@ -459,6 +459,28 @@ describe('GroupsView duplicate action', () => {
     wrapper.unmount()
   })
 
+  it('loads and saves the requested models for temperature removal', async () => {
+    const config = { enabled: true, temperature: 1, remove: true, models: ['client-*'] }
+    const group: AdminGroup = { ...sourceGroup, platform: 'anthropic', anthropic_temperature_compat: config }
+    listGroups.mockResolvedValue({ items: [group], total: 1, page: 1, page_size: 20, pages: 1 })
+    updateGroup.mockResolvedValue(group)
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.findAll('button').find(button => button.text() === 'common.edit')!.trigger('click')
+    await flushPromises()
+    const field = wrapper.findComponent(AnthropicTemperatureCompatField)
+    expect((field.get('select').element as HTMLSelectElement).value).toBe('remove')
+    expect((field.get('textarea').element as HTMLTextAreaElement).value).toBe('client-*')
+    await field.get('textarea').setValue('claude-haiku-*, claude-sonnet-*')
+    await wrapper.get('#edit-group-form').trigger('submit')
+    await flushPromises()
+    expect(updateGroup).toHaveBeenCalledWith(42, expect.objectContaining({
+      anthropic_temperature_compat: { ...config, models: ['claude-haiku-*', 'claude-sonnet-*'] },
+    }))
+    expect(config.models).toEqual(['client-*'])
+    wrapper.unmount()
+  })
+
   it('validates temperature before creating an Anthropic group', async () => {
     vi.mocked(adminAPI.groups.create).mockResolvedValue({ ...sourceGroup, platform: 'anthropic' })
     const wrapper = mountView()

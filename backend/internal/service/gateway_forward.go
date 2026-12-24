@@ -155,8 +155,11 @@ func (s *GatewayService) forwardWithGameplayObservation(ctx context.Context, c *
 			}
 		}
 	}
+	var omitTemperature bool
 	if account != nil && account.Platform == PlatformAnthropic {
-		if err := applyParsedGroupAnthropicTemperatureCompat(c, parsed); err != nil {
+		var err error
+		omitTemperature, err = applyParsedGroupAnthropicTemperatureCompat(c, parsed)
+		if err != nil {
 			return nil, err
 		}
 		if err := applyParsedGroupAnthropicThinkingCompat(c, parsed, validationModel); err != nil {
@@ -283,7 +286,7 @@ func (s *GatewayService) forwardWithGameplayObservation(ctx context.Context, c *
 			}
 		}
 
-		normalizeOpts := claudeOAuthNormalizeOptions{}
+		normalizeOpts := claudeOAuthNormalizeOptions{omitTemperature: omitTemperature}
 		if s.identityService != nil && c != nil {
 			fp, err := s.identityService.GetOrCreateFingerprint(ctx, account.ID, c.Request.Header)
 			if err == nil && fp != nil {

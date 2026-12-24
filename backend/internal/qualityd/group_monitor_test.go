@@ -331,3 +331,178 @@ func TestGroupMonitorProbeOrder(t *testing.T) {
 		})
 	}
 }
+
+func TestMonitorIndependentTrafficAndLastSource(t *testing.T) {
+	s, err := Open(context.Background(), filepath.Join(t.TempDir(), "q.db"), "", "")
+	require.NoError(t, err)
+	defer s.Close()
+	p := monitorTestPlan()
+	p.Minutes = 2
+	p.CacheStop = 40
+	c, err := s.saveMonitor(MonitorEdit{Group: 8, Plan: &p})
+	require.NoError(t, err)
+	b := MonitorBatch{IndependentTraffic: true, Revision: c.Revision, Slots: 0, Targets: map[string]MonitorTarget{}}
+	for i, key := range []string{"a", "b"} {
+		id := int64(i + 1)
+		b.Targets[key] = MonitorTarget{Plan: p, Available: true, Target: Target{Point: Point{Account: id, Group: 8, Model: p.Model, Protocol: p.Protocol}}, Members: []MonitorMember{{ID: id}, {ID: id + 10}}}
+	}
+	syncAt := func(at int64) MonitorUpdate { u, e := s.syncMonitors(b, at); require.NoError(t, e); return u }
+	require.Empty(t, syncAt(600).Traffic)
+	require.Empty(t, syncAt(719).Traffic)
+	u := syncAt(3000)
+	require.Len(t, u.Traffic, 2)
+	require.Empty(t, u.Jobs)
+	readings := TrafficBatch{Revision: c.Revision}
+	for _, req := range u.Traffic {
+		require.Equal(t, int64(600), req.From)
+		require.Equal(t, int64(3000), req.Through)
+		values := make([]MonitorCache, 20)
+		for i := range values {
+			values[i] = MonitorCache{Samples: 2, Rate: 1}
+		}
+		readings.Readings = append(readings.Readings, TrafficReading{TrafficRequest: req, Rounds: values})
+	}
+	b.Slots = 4
+	u = syncAt(3001)
+	require.Len(t, u.Jobs, 2)
+	u, err = s.recordTraffic(readings, 3002)
+	require.NoError(t, err)
+	require.Empty(t, u.Running)
+	require.Len(t, u.Actions[8], 2)
+	require.Equal(t, MonitorStop, u.Actions[8][b.Targets[readings.Readings[0].Source].Account])
+	rows, err := s.monitorView()
+	require.NoError(t, err)
+	require.NotEqual(t, rows[0].Warning, rows[1].Warning)
+	for _, r := range rows {
+		require.NotEqual(t, r.Warning, r.Paused)
+		require.Len(t, r.CacheWindow.Values, 20)
+	}
+	require.Empty(t, syncAt(3100).Traffic)
+	u = syncAt(3302)
+	require.Len(t, u.Jobs, 2)
+	require.True(t, u.Jobs[0].Recovery)
+	u, err = s.completeMonitor(MonitorResult{Source: u.Jobs[0].Source, Result: fullMonitorPass(u.Jobs[0].ID)}, 3320)
+	require.NoError(t, err)
+	require.Len(t, u.Actions[8], 2)
+	require.Equal(t, MonitorStop, u.Actions[8][2])
+	u, err = s.recordTraffic(readings, 3321)
+	require.NoError(t, err)
+	require.Empty(t, u.Actions[8][1])
+	rows, err = s.monitorView()
+	require.NoError(t, err)
+	require.Empty(t, rows[0].CacheWindow.Values)
+	require.False(t, rows[1].Warning)
+}
+
+func TestMonitorStaggerAndTrafficIdempotency(t *testing.T) {
+	s, err := Open(context.Background(), filepath.Join(t.TempDir(), "q.db"), "", "")
+	require.NoError(t, err)
+	defer s.Close()
+	p := monitorTestPlan()
+	p.Minutes = 1
+	c, err := s.saveMonitor(MonitorEdit{Group: 8, Plan: &p})
+	require.NoError(t, err)
+	b := MonitorBatch{IndependentTraffic: true, Revision: c.Revision, Slots: 8, Targets: map[string]MonitorTarget{}}
+	for i, key := range []string{"a", "b", "c", "d", "e"} {
+		id := int64(i + 1)
+		b.Targets[key] = MonitorTarget{Plan: p, Available: true, Target: Target{Point: Point{Account: id, Group: 8, Model: p.Model, Protocol: p.Protocol}}, Members: []MonitorMember{{ID: id}}}
+	}
+	u, err := s.syncMonitors(b, 600)
+	require.NoError(t, err)
+	require.Len(t, u.Jobs, 4)
+	for i, j := range u.Jobs {
+		require.Equal(t, 8*i, j.DelaySeconds)
+	}
+	job := u.Jobs[0]
+	u, err = s.syncMonitors(b, 720)
+	require.NoError(t, err)
+	require.Empty(t, u.Jobs)
+	require.Len(t, u.Traffic, 5)
+	batch := TrafficBatch{Revision: c.Revision, Readings: []TrafficReading{{TrafficRequest: TrafficRequest{Source: job.Source, From: 600, Through: 720, Step: 60}, Rounds: []MonitorCache{{}, {Samples: 1, Rate: 30}}}}}
+	for range 2 {
+		_, err = s.recordTraffic(batch, 720)
+		require.NoError(t, err)
+	}
+	_, err = s.completeMonitor(MonitorResult{Source: job.Source, Result: Result{ID: job.ID, Candy: "unknown"}}, 721)
+	require.NoError(t, err)
+	rows, err := s.monitorView()
+	require.NoError(t, err)
+	require.Equal(t, []float64{30}, rows[0].CacheWindow.Values)
+	require.Equal(t, int64(720), rows[0].TrafficThrough)
+	u, err = s.syncMonitors(b, 780)
+	require.NoError(t, err)
+	for _, req := range u.Traffic {
+		if req.Source == job.Source {
+			require.Equal(t, int64(720), req.From)
+		}
+	}
+}
+
+func TestMonitorGroupSaveIsolation(t *testing.T) {
+	s, err := Open(context.Background(), filepath.Join(t.TempDir(), "q.db"), "", "")
+	require.NoError(t, err)
+	defer s.Close()
+	a := monitorTestPlan()
+	b := a
+	b.Group = 9
+	for _, p := range []MonitorPlan{a, b} {
+		_, err = s.saveMonitor(MonitorEdit{Group: p.Group, Plan: &p})
+		require.NoError(t, err)
+	}
+	next := a
+	next.Minutes = 7
+	c, err := s.saveMonitor(MonitorEdit{Group: 8, Before: &a, Plan: &next})
+	require.NoError(t, err)
+	require.Equal(t, []MonitorPlan{next, b}, c.Monitors)
+	_, err = s.saveMonitor(MonitorEdit{Group: 8, Before: &a})
+	require.Error(t, err)
+	c, err = s.saveMonitor(MonitorEdit{Group: 9, Before: &b})
+	require.NoError(t, err)
+	require.Equal(t, []MonitorPlan{next}, c.Monitors)
+}
+
+func TestMonitorLastSourceCandyAndAvailability(t *testing.T) {
+	s, err := Open(context.Background(), filepath.Join(t.TempDir(), "q.db"), "", "")
+	require.NoError(t, err)
+	defer s.Close()
+	p := monitorTestPlan()
+	c, err := s.saveMonitor(MonitorEdit{Group: p.Group, Plan: &p})
+	require.NoError(t, err)
+	a := MonitorTarget{Plan: p, Available: true, Target: Target{Point: Point{Account: 1, Group: 8, Model: p.Model, Protocol: p.Protocol}}, Members: []MonitorMember{{ID: 1}, {ID: 2}}}
+	other := a
+	other.Account = 3
+	other.Members = []MonitorMember{{ID: 3}}
+	other.Available = false
+	b := MonitorBatch{Revision: c.Revision, Slots: 1, Targets: map[string]MonitorTarget{"a": a, "b": other}}
+	u, err := s.syncMonitors(b, 600)
+	require.NoError(t, err)
+	require.Len(t, u.Jobs, 1)
+	bad := MonitorResult{Source: "a", Partial: true, Result: Result{ID: u.Jobs[0].ID, Candy: "wrong"}}
+	u, err = s.completeMonitor(bad, 605)
+	require.NoError(t, err)
+	require.Empty(t, u.Actions)
+	rows, err := s.monitorView()
+	require.NoError(t, err)
+	require.True(t, rows[0].Warning)
+	require.False(t, rows[0].Paused)
+	bad.Partial = false
+	_, err = s.completeMonitor(bad, 610)
+	require.NoError(t, err)
+	other.Available = true
+	b.Targets["b"] = other
+	u, err = s.syncMonitors(b, 630)
+	require.NoError(t, err)
+	require.Equal(t, map[int64]string{1: MonitorStop, 2: MonitorStop}, u.Actions[8])
+	delete(b.Targets, "b")
+	u, err = s.syncMonitors(b, 905)
+	require.NoError(t, err)
+	require.Empty(t, u.Actions)
+	require.Len(t, u.Jobs, 1)
+	require.True(t, u.Jobs[0].Recovery)
+	_, err = s.completeMonitor(MonitorResult{Source: "a", Result: fullMonitorPass(u.Jobs[0].ID)}, 910)
+	require.NoError(t, err)
+	rows, err = s.monitorView()
+	require.NoError(t, err)
+	require.False(t, rows[0].Warning)
+	require.False(t, rows[0].Paused)
+}

@@ -49,7 +49,7 @@ func (s *GatewayService) forwardResponsesWithGameplayObservation(
 		body = normalizedBody
 	}
 
-	body = applyGroupAnthropicTemperatureCompat(c, body)
+	body, omitTemperature := applyGroupAnthropicTemperatureCompat(c, body)
 
 	// 1. Lower Codex client-side tools to function tools understood by Anthropic.
 	adaptedBody, clientToolMapping, err := adaptResponsesClientToolsForAnthropic(body)
@@ -132,7 +132,7 @@ func (s *GatewayService) forwardResponsesWithGameplayObservation(
 	shouldMimicClaudeCode := account.IsOAuth() && !isClaudeCode
 
 	if shouldMimicClaudeCode {
-		anthropicBody = s.applyClaudeCodeOAuthMimicryToBody(ctx, c, account, anthropicBody, anthropicReq.System, mappedModel)
+		anthropicBody = s.applyClaudeCodeOAuthMimicryToBody(ctx, c, account, anthropicBody, anthropicReq.System, mappedModel, omitTemperature)
 	}
 
 	// 7. Enforce cache_control block limit

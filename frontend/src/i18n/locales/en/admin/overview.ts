@@ -1287,19 +1287,24 @@ export default {
       },
       temperatureCompat: {
         title: 'Temperature compatibility',
-        hint: 'Replace an explicit numeric temperature before model validation. Omitted temperatures keep the upstream default.',
+        hint: 'Replace or remove the temperature parameter before model validation.',
+        action: 'Action',
+        replace: 'Replace with a fixed value',
+        remove: 'Remove temperature',
         value: 'Replacement value',
         valueHint: 'Range: 0–1. Use 1 for Sonnet 5.5; other values must meet model requirements. Independent of thinking conversion.',
         invalidValue: 'Enter a number between 0 and 1',
       },
-      thinkingCompat: {
-        title: 'Legacy thinking conversion',
-        hint: 'Convert enabled to adaptive, and Sonnet 5.5 disabled to between_tools, removing the legacy thinking budget.',
+      compatScope: {
         allModels: 'All models',
         selectedModels: 'Selected models',
         models: 'Models',
         modelsHint: 'Enter requested model names, one per line or comma-separated. Supports * wildcards.',
         selectAtLeastOne: 'Enter at least one model',
+      },
+      thinkingCompat: {
+        title: 'Legacy thinking conversion',
+        hint: 'Convert enabled to adaptive, and Sonnet 5.5 disabled to between_tools, removing the legacy thinking budget.',
         limitHint: 'Only models requiring the new thinking format are converted. Older models keep their format. Other incompatible settings, such as between_tools with xhigh/max, are still rejected.',
       },
       modelAllowlist: {

@@ -9,7 +9,7 @@ function mountField() {
   return mount(defineComponent({
     components: { AnthropicTemperatureCompatField },
     setup: () => ({ config: ref({ enabled: false, temperature: 1 }) }),
-    template: '<AnthropicTemperatureCompatField v-model="config" id-prefix="temperature" />',
+    template: '<AnthropicTemperatureCompatField ref="field" v-model="config" id-prefix="temperature" />',
   }))
 }
 
@@ -47,6 +47,28 @@ describe('AnthropicTemperatureCompatField', () => {
     await wrapper.get('button[role=switch]').trigger('click')
     expect(wrapper.vm.config).toEqual({ enabled: false, temperature: 1 })
     expect(field.vm.validate()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('removes temperature for all or manually selected models', async () => {
+    const wrapper = mountField()
+    const field = wrapper.findComponent(AnthropicTemperatureCompatField)
+    await wrapper.get('button[role=switch]').trigger('click')
+    await wrapper.get('input[type=number]').setValue('')
+    await wrapper.get('select').setValue('remove')
+    expect(wrapper.vm.config).toEqual({ enabled: true, temperature: 1, remove: true, all_models: true })
+    expect(field.vm.validate()).toBe(true)
+    expect(wrapper.find('input[type=number]').exists()).toBe(false)
+    await wrapper.findAll('input[type=radio]')[1].setValue()
+    await wrapper.get('textarea').setValue(' , ， ')
+    expect(field.vm.validate()).toBe(false)
+    await flushPromises()
+    expect(wrapper.find('[role=alert]').exists()).toBe(true)
+    await wrapper.get('textarea').setValue('claude-opus-*，client-a,client-a')
+    expect(field.vm.validate()).toBe(true)
+    expect(wrapper.vm.config).toMatchObject({ all_models: false, models: ['claude-opus-*', 'client-a'] })
+    await wrapper.get('select').setValue('replace')
+    expect(wrapper.vm.config).toEqual({ enabled: true, temperature: 1 })
     wrapper.unmount()
   })
 })

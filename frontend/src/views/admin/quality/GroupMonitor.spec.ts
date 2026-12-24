@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { mount, flushPromises } from '@vue/test-utils'
 import { reactive } from 'vue'
-import { editable, monitorPlanError, type Config, type State } from '@/api/admin/quality'
+import { quality, editable, monitorPlanError, type Config, type State } from '@/api/admin/quality'
 import GroupMonitor from './GroupMonitor.vue'
 vi.mock('@/api/client', () => ({ apiClient: {} }))
 
@@ -40,6 +40,35 @@ describe('分组监测', () => {
     expect(config.Monitors?.[1]).toMatchObject({ CacheLowPercent: 80, FirstLowPercent: 80, CacheStopPercent: 80, FirstStopPercent: 80, CacheMin: 70, CacheStop: 0, FirstMaxSeconds: 0, FirstStopSeconds: 0, RestoreMinutes: 30, RetestMinutes: 5 })
     await w.get('button').trigger('click')
     expect(config.Monitors).toHaveLength(1)
+  })
+  it('只提交选中的组，切换和保存后保留其他组草稿', async () => {
+    const config = editable({ Monitors: [plan, { ...plan, Group: 9 }], Schemes: [], Digest: {} } as unknown as Config)
+    const state = { Config: editable(config) } as State
+    const w = mount(GroupMonitor, { props: { config: reactive(config), state, groups, name } })
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const save = vi.spyOn(quality, 'saveMonitor').mockResolvedValue(editable(config))
+    const minutes = () => w.findAll('input[type=number]')[0]
+    await minutes().setValue('3')
+    await w.get('select').setValue('9')
+    await minutes().setValue('7')
+    await w.findAll('button').find((b) => b.text() === '保存本组')!.trigger('click')
+    await flushPromises()
+    expect(save).toHaveBeenCalledWith(9, state.Config.Monitors![1], { ...state.Config.Monitors![1], Minutes: 7 })
+    await w.get('select').setValue('8')
+    expect((minutes().element as HTMLInputElement).value).toBe('3')
+    await w.findAll('button').find((b) => b.text() === '撤销本组修改')!.trigger('click')
+    expect((minutes().element as HTMLInputElement).value).toBe('10')
+    confirm.mockRestore()
+    save.mockRestore()
+  })
+  it('最后一个来源只提醒，未完成主动检测也显示真实用量', () => {
+    const config = { Plans: [], Monitors: [plan] } as unknown as Config
+    const state = { Config: config, Monitors: [{ Group: 8, Plan: plan, Warning: true, Members: [{ ID: 1 }], Cache: { Samples: 1, Rate: 20, Peak: 20 }, TrafficThrough: 600 }] } as unknown as State
+    const w = mount(GroupMonitor, { props: { config, state, groups, name } })
+    expect(w.text()).toContain('仅提醒，继续调度')
+    expect(w.text()).toContain('用量统计至')
+    expect(w.text()).toContain('20.0%')
+    expect(w.text()).not.toContain('本组已停调')
   })
   it('旧配置维持缓存降级设置，新阈值默认关闭，启用两档时校验顺序', () => {
     const c = editable({ Monitors: [plan], Schemes: [], Digest: {} } as unknown as Config)

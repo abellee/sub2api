@@ -21,7 +21,9 @@ func TestGroupTemperatureCompatPersistenceAndAuthProjection(t *testing.T) {
 	user := mustCreateAPIKeyRepoUser(t, ctx, client, "temperature@test.invalid")
 	key := &service.APIKey{UserID: user.ID, GroupID: &group.ID, Key: "sk-temperature-fixture", Name: "temperature", Status: service.StatusActive}
 	require.NoError(t, keyRepo.Create(ctx, key))
-	for _, cfg := range []service.GroupAnthropicTemperatureCompat{{Enabled: true, Temperature: 0}, {Enabled: true, Temperature: 0.25}, {Enabled: false, Temperature: 1}} {
+	for _, cfg := range []service.GroupAnthropicTemperatureCompat{{Enabled: true, Temperature: 0}, {Enabled: true, Temperature: 0.25}, {Enabled: false, Temperature: 1},
+		{Enabled: true, Remove: true, AllModels: true}, {Enabled: true, Remove: true, Models: []string{"client-*"}},
+	} {
 		group.AnthropicTemperatureCompat = cfg
 		require.NoError(t, groupRepo.Update(ctx, group))
 		auth, err := keyRepo.GetByKeyForAuth(ctx, key.Key)

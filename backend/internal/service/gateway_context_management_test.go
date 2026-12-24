@@ -396,7 +396,7 @@ func TestApplyClaudeCodeOAuthMimicryToBody_HaikuRewritesSystem(t *testing.T) {
 	svc := &GatewayService{cfg: &config.Config{}}
 
 	out := svc.applyClaudeCodeOAuthMimicryToBody(
-		context.Background(), nil, account, body, "Pi project instructions", "claude-haiku-4-5",
+		context.Background(), nil, account, body, "Pi project instructions", "claude-haiku-4-5", false,
 	)
 
 	system := gjson.GetBytes(out, "system").Array()
@@ -413,7 +413,7 @@ func TestApplyClaudeCodeOAuthMimicryToBody_FableOmitsRefusedExpansion(t *testing
 	svc := &GatewayService{cfg: &config.Config{}}
 
 	out := svc.applyClaudeCodeOAuthMimicryToBody(
-		context.Background(), nil, account, body, "Project instructions", "claude-fable-5",
+		context.Background(), nil, account, body, "Project instructions", "claude-fable-5", false,
 	)
 
 	system := gjson.GetBytes(out, "system").Array()

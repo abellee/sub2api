@@ -7,6 +7,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -77,13 +78,16 @@ type MonitorTarget struct {
 	Members         []MonitorMember
 	Plan            MonitorPlan
 	Upstream, Issue string
+	Available       bool
 }
 type MonitorBatch struct {
-	Revision int64
-	Targets  map[string]MonitorTarget
-	Slots    int
+	IndependentTraffic bool
+	Revision           int64
+	Targets            map[string]MonitorTarget
+	Slots              int
 }
 type MonitorJob struct {
+	DelaySeconds int
 	Source, ID   string
 	Recovery     bool
 	Minutes      int
@@ -109,11 +113,14 @@ type MonitorRow struct {
 	CacheWindow, FirstWindow      MonitorWindow
 	Paused, Demoted, Running      bool
 	Reason, Note                  string
+	Warning                       bool
+	TrafficThrough                int64
 }
 type monitorState struct {
-	Row   MonitorRow
-	Lease string
-	Until int64
+	Row     MonitorRow
+	Lease   string
+	Until   int64
+	Started int64
 }
 type monitorStore map[string]*monitorState
 
@@ -125,6 +132,7 @@ const (
 )
 
 type MonitorUpdate struct {
+	Traffic []TrafficRequest
 	Jobs    []MonitorJob
 	Running []string
 	Actions MonitorActions
@@ -133,6 +141,7 @@ type MonitorUpdate struct {
 func MonitorPassed(r Result) bool { return r.Candy == "pass" && r.Data["dubias"] == 100 }
 
 const monitorRounds = 20
+const MonitorConcurrency = 4
 
 // Each metric has its own last 20 valid readings. A missing reading does not
 // advance the window or dilute a prior result.
@@ -169,6 +178,9 @@ func (m *MonitorRow) observe(now int64, note string) {
 	m.Paused, m.Demoted = false, false
 	m.RestoreAt, m.ObserveSince = 0, now
 	m.Cache = nil
+	if m.TrafficThrough != 0 {
+		m.TrafficThrough = now / 60 * 60
+	}
 	m.Next = now + int64(m.Plan.Minutes)*60
 	m.Note = note
 }
@@ -219,7 +231,6 @@ func (m *MonitorRow) finish(v MonitorResult, now int64) {
 	if m.Paused {
 		m.Next = now + int64(m.Plan.RetestMinutes)*60
 	} else {
-		m.Cache = v.Cache
 		m.Next = now + interval
 	}
 	fingerprint, known := r.Data["dubias"]
@@ -250,7 +261,13 @@ func (m *MonitorRow) finish(v MonitorResult, now int64) {
 		m.observe(now, "全套复检通过，已恢复调度，等待新的真实请求")
 		return
 	}
-	m.evaluateTraffic(now)
+	// Older bridges sent a reading with each probe during rolling upgrades.
+	if v.Cache != nil && m.TrafficThrough == 0 {
+		m.Cache = v.Cache
+		m.evaluateTraffic(now)
+	} else if m.Note == "无法判定，保留当前调度状态" {
+		m.Note = ""
+	}
 }
 
 func (m *MonitorRow) evaluateTraffic(now int64) {
@@ -316,7 +333,11 @@ func (s *Server) monitorView() ([]MonitorRow, error) {
 	rows := make([]MonitorRow, 0, len(states))
 	for _, v := range states {
 		if slices.Contains(s.cfg.Monitors, v.Row.Plan) {
-			rows = append(rows, v.Row)
+			row := v.Row
+			if row.Warning {
+				row.Paused = false
+			}
+			rows = append(rows, row)
 		}
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].Members[0].ID < rows[j].Members[0].ID })
@@ -329,7 +350,7 @@ func (states monitorStore) update() MonitorUpdate {
 			u.Running = append(u.Running, v.Lease)
 		}
 		r := v.Row
-		if !r.Paused && !r.Demoted {
+		if r.Warning || !r.Paused && !r.Demoted {
 			continue
 		}
 		action := MonitorLow
@@ -358,6 +379,9 @@ func (s *Server) syncMonitors(b MonitorBatch, now int64) (MonitorUpdate, error) 
 	}
 	states := monitorStore{}
 	var due []string
+	var traffic []TrafficRequest
+	var active int
+	var lastStart int64
 	for source, t := range b.Targets {
 		if len(t.Members) == 0 || t.Group != t.Plan.Group || !t.Plan.Enabled || !slices.Contains(s.cfg.Monitors, t.Plan) {
 			continue
@@ -374,7 +398,7 @@ func (s *Server) syncMonitors(b MonitorBatch, now int64) (MonitorUpdate, error) 
 		if v.Row.Plan != t.Plan || v.Row.Upstream != t.Upstream || v.Row.Protocol != t.Protocol || v.Row.Account != t.Account {
 			// A new representative must not silently clear an existing quarantine.
 			oldRow := v.Row
-			v = &monitorState{Row: MonitorRow{Paused: oldRow.Paused, Demoted: oldRow.Demoted, Reason: oldRow.Reason, ObserveSince: oldRow.ObserveSince}}
+			v = &monitorState{Row: MonitorRow{Paused: oldRow.Paused, Warning: oldRow.Warning, Demoted: oldRow.Demoted, Reason: oldRow.Reason, ObserveSince: oldRow.ObserveSince}}
 			if oldRow.Paused {
 				v.Row.Next = oldRow.Next + int64(t.Plan.RetestMinutes-oldRow.Plan.RetestMinutes)*60
 			} else if oldRow.RestoreAt != 0 {
@@ -390,11 +414,20 @@ func (s *Server) syncMonitors(b MonitorBatch, now int64) (MonitorUpdate, error) 
 			if v.Row.RestoreAt == 0 { // Existing demotions predate timed trials.
 				v.Row.RestoreAt = now + int64(t.Plan.RestoreMinutes)*60
 			}
-			if v.Row.RestoreAt <= now && v.Lease == "" {
+			if v.Row.RestoreAt <= now {
 				v.Row.observe(now, "已恢复原优先级，等待新的真实请求")
 			}
 		}
 		states[source] = v
+		if v.Lease != "" {
+			active++
+		}
+		lastStart = max(lastStart, v.Started)
+		if b.IndependentTraffic {
+			if request, ok := v.Row.trafficRequest(source, now); ok {
+				traffic = append(traffic, request)
+			}
+		}
 		if t.Issue == "" && v.Lease == "" && v.Row.Next <= now {
 			due = append(due, source)
 		}
@@ -407,22 +440,29 @@ func (s *Server) syncMonitors(b MonitorBatch, now int64) (MonitorUpdate, error) 
 		if a.Next != b.Next {
 			return a.Next < b.Next
 		}
+		if a.Group != b.Group {
+			return a.Group < b.Group
+		}
 		return a.Account < b.Account
 	})
 	jobs := []MonitorJob{}
-	for _, k := range due[:min(len(due), max(0, b.Slots))] {
+	for _, k := range due[:max(0, min(len(due), b.Slots, MonitorConcurrency-active))] {
 		v := states[k]
 		v.Lease = uuid.NewString()
-		v.Until = now + 20*60
+		v.Started = max(now, lastStart+8)
+		lastStart = v.Started
+		v.Until = v.Started + 20*60
 		v.Row.Running = true
 		minutes := v.Row.Plan.Minutes
-		jobs = append(jobs, MonitorJob{Source: k, ID: v.Lease, Recovery: v.Row.Paused, Minutes: minutes, ObserveSince: v.Row.ObserveSince})
+		jobs = append(jobs, MonitorJob{DelaySeconds: int(v.Started - now), Source: k, ID: v.Lease, Recovery: v.Row.Paused, Minutes: minutes, ObserveSince: v.Row.ObserveSince})
 	}
+	states.protectLastSource(nil)
 	if err := put(s.db, "monitor", "current", now, states); err != nil {
 		return MonitorUpdate{}, err
 	}
 	u := states.update()
 	u.Jobs = jobs
+	u.Traffic = traffic
 	return u, nil
 }
 func (s *Server) completeMonitor(result MonitorResult, now int64) (MonitorUpdate, error) {
@@ -442,8 +482,43 @@ func (s *Server) completeMonitor(result MonitorResult, now int64) (MonitorUpdate
 		v.Row.Running = false
 	}
 	v.Row.finish(result, now)
+	states.protectLastSource(v)
 	if err = put(s.db, "monitor", "current", now, states); err != nil {
 		return MonitorUpdate{}, err
 	}
 	return states.update(), nil
+}
+
+// Compare just the edited group so unrelated saves can proceed concurrently.
+type MonitorEdit struct {
+	Group        int64
+	Before, Plan *MonitorPlan
+}
+
+func (s *Server) saveMonitor(edit MonitorEdit) (Config, error) {
+	c := s.cfg
+	i := slices.IndexFunc(c.Monitors, func(p MonitorPlan) bool { return p.Group == edit.Group })
+	if (i < 0) != (edit.Before == nil) || i >= 0 && c.Monitors[i] != *edit.Before {
+		return Config{}, errors.New("本组配置已更新，请重新载入本组后再保存")
+	}
+	c.Monitors = slices.Clone(c.Monitors)
+	switch {
+	case edit.Plan == nil && i >= 0:
+		c.Monitors = slices.Delete(c.Monitors, i, i+1)
+	case edit.Plan == nil || edit.Plan.Group != edit.Group:
+		return Config{}, errors.New("请选择有效分组")
+	case i < 0:
+		c.Monitors = append(c.Monitors, *edit.Plan)
+	default:
+		c.Monitors[i] = *edit.Plan
+	}
+	if err := validateMonitors(c.Monitors); err != nil {
+		return Config{}, err
+	}
+	c.Revision++
+	if err := put(s.db, "config", "current", time.Now().Unix(), c); err != nil {
+		return Config{}, err
+	}
+	s.cfg = c
+	return s.cfg, nil
 }

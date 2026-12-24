@@ -79,6 +79,18 @@ func (s *Server) dispatch(r *http.Request) (any, error) {
 			return nil, err
 		}
 		return s.syncMonitors(b, now)
+	case "POST /internal/monitor-traffic":
+		var batch TrafficBatch
+		if err := decode(&batch); err != nil {
+			return nil, err
+		}
+		return s.recordTraffic(batch, now)
+	case "PUT " + Prefix + "monitor":
+		var edit MonitorEdit
+		if err := decode(&edit); err != nil {
+			return nil, err
+		}
+		return s.saveMonitor(edit)
 	case "POST /internal/monitor-result":
 		var result MonitorResult
 		if err := decode(&result); err != nil {

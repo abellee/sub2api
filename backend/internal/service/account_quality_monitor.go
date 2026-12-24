@@ -26,6 +26,7 @@ type monitorActions = atomic.Pointer[q.MonitorActions]
 type groupMonitoring struct {
 	mu      sync.Mutex
 	workers map[string]context.CancelFunc
+	reading atomic.Bool
 }
 
 // The gateway only needs the effective decision. Never overwrite an account's
@@ -95,7 +96,7 @@ func monitorSource(token, base, key string) string {
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
-func monitorTargets(token string, plans []q.MonitorPlan, accounts []*Account) (map[string]q.MonitorTarget, map[string]*Account) {
+func monitorTargets(gateway *OpenAIGatewayService, token string, plans []q.MonitorPlan, accounts []*Account) (map[string]q.MonitorTarget, map[string]*Account) {
 	targets := map[string]q.MonitorTarget{}
 	representatives := map[string]*Account{}
 	sort.Slice(accounts, func(i, j int) bool { return accounts[i].ID < accounts[j].ID })
@@ -113,6 +114,10 @@ func monitorTargets(token string, plans []q.MonitorPlan, accounts []*Account) (m
 			t := targets[source]
 			t.Group = p.Group
 			t.Plan = p
+			if !t.Available && a.IsSchedulable() && (a.Type != AccountTypeAPIKey || key != "") && a.IsOpenAICompatible() &&
+				a.IsModelSupported(p.Model) && a.GetModelRateLimitRemainingTime(p.Model) == 0 && !gateway.isOpenAIAccountModelRuntimeBlocked(a, p.Model) {
+				t.Available = true
+			}
 			m := q.MonitorMember{ID: a.ID, Name: a.Name}
 			switch {
 			case !a.IsActive():
@@ -183,46 +188,8 @@ func (b *QualityBridge) monitorPool(ctx context.Context, plans []q.MonitorPlan) 
 			enabled = append(enabled, p)
 		}
 	}
-	targets, reps := monitorTargets(b.token, enabled, accounts)
+	targets, reps := monitorTargets(b.gateway, b.token, enabled, accounts)
 	return targets, reps, nil
-}
-
-// Aggregate by minute so a single good minute breaks a continuous low window.
-// Real cache is compared on follow-ups, using the same session scope as qualityUsage.
-const monitorUsage = `WITH traffic AS (
- SELECT created_at,first_token_ms, input_tokens+cache_read_tokens+cache_creation_tokens AS tokens,cache_read_tokens AS hit,
- nullif(session_id,'') IS NOT NULL AND lag(created_at) OVER (PARTITION BY account_id,api_key_id,group_id,model,inbound_endpoint,session_id ORDER BY created_at,id)>=created_at-interval '30 minutes' AS followup
- FROM usage_logs WHERE account_id=ANY($1::bigint[]) AND group_id=$2 AND created_at>=to_timestamp($3)-interval '30 minutes' AND created_at<to_timestamp($4)
- AND inbound_endpoint IN ('/v1/responses','/v1/chat/completions') AND output_tokens>0 AND coalesce(image_count,0)=0 AND coalesce(video_count,0)=0
-), minutes AS (
- SELECT sum(tokens) total,sum(hit) cached,count(*) n FROM traffic WHERE followup AND created_at>=to_timestamp($3) AND tokens>0 AND hit BETWEEN 0 AND tokens GROUP BY date_trunc('minute',created_at)
-), latency AS (
- SELECT sum(first_token_ms) total,count(*) n FROM traffic WHERE created_at>=to_timestamp($3) AND first_token_ms>0 GROUP BY date_trunc('minute',created_at)
-) SELECT * FROM (
- SELECT coalesce(sum(n),0),count(*),coalesce(100.0*sum(cached)/sum(total),0),coalesce(max(100.0*cached/total),0) FROM minutes
-) cache_stats CROSS JOIN (
- SELECT coalesce(sum(n),0),count(*),coalesce(sum(total)/sum(n),0),coalesce(min(total::numeric/n),0) FROM latency
-) first_stats`
-
-func (b *QualityBridge) monitorCache(ctx context.Context, t q.MonitorTarget, r q.Result, job q.MonitorJob) *q.MonitorCache {
-	var ids []int64
-	for _, a := range t.Members {
-		ids = append(ids, a.ID)
-	}
-	var c q.MonitorCache
-	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
-	defer cancel()
-	end := r.At / 60 * 60
-	start := end - int64(job.Minutes)*60
-	if job.ObserveSince > start {
-		start = job.ObserveSince
-	}
-	if err := b.db.QueryRowContext(ctx, monitorUsage, pq.Array(ids), t.Group, start, end).Scan(
-		&c.Samples, &c.Minutes, &c.Rate, &c.Peak, &c.FirstSamples, &c.FirstMinutes, &c.FirstMS, &c.BestFirstMS); err != nil {
-		slog.Warn("quality monitor cache unavailable", "account", t.Account, "error", err)
-		return nil
-	}
-	return &c
 }
 
 // Serialize result and sync responses so a late refresh cannot undo a new stop.
@@ -238,11 +205,11 @@ func (b *QualityBridge) exchangeMonitors(ctx context.Context, path string, paylo
 		raw, _ := json.Marshal(u.Actions)
 		if err := b.cache.Set(ctx, monitorKey, raw, 0).Err(); err != nil {
 			slog.Warn("quality actions sync failed", "error", err)
-		} else if path == "monitor-result" {
+		} else if path == "monitor-result" || path == "monitor-traffic" {
 			_ = b.cache.Publish(ctx, monitorKey, "refresh").Err()
 		}
 	}
-	if path == "monitors" {
+	if path == "monitors" || path == "monitor-traffic" {
 		for id, cancel := range b.watch.workers {
 			if !slices.Contains(u.Running, id) {
 				cancel()
@@ -260,9 +227,9 @@ func (b *QualityBridge) syncGroupMonitors(ctx context.Context, c q.Config) error
 	if b.watch.workers == nil {
 		b.watch.workers = map[string]context.CancelFunc{}
 	}
-	slots := 4 - len(b.watch.workers)
+	slots := q.MonitorConcurrency - len(b.watch.workers)
 	b.watch.mu.Unlock()
-	update, err := b.exchangeMonitors(ctx, "monitors", q.MonitorBatch{Targets: targets, Slots: slots, Revision: c.Revision})
+	update, err := b.exchangeMonitors(ctx, "monitors", q.MonitorBatch{IndependentTraffic: true, Targets: targets, Slots: slots, Revision: c.Revision})
 	if err != nil {
 		return err
 	}
@@ -280,6 +247,13 @@ func (b *QualityBridge) syncGroupMonitors(ctx context.Context, c q.Config) error
 			defer b.wg.Done()
 			defer cancel()
 			defer func() { b.watch.mu.Lock(); delete(b.watch.workers, job.ID); b.watch.mu.Unlock() }()
+			if job.DelaySeconds > 0 {
+				select {
+				case <-run.Done():
+					return
+				case <-time.After(time.Duration(job.DelaySeconds) * time.Second):
+				}
+			}
 			p := q.Plan{Group: t.Group, Model: t.Model, Protocol: t.Protocol, Tokens: 2048, Rounds: 1, Candy: "score", Dubias: true}
 			in := q.Input{RetryDubias: t.Plan.RetryDubias, Job: q.Job{Target: t.Target, Plan: p, ID: job.ID}, Upstream: t.Upstream, URL: a.GetOpenAIBaseURL(), Key: a.GetOpenAIProtocolAPIKey()}
 			if d, e := b.iq.GetDetectionModels(run); e == nil && len(d.CandyPrompt) <= 32768 {
@@ -288,15 +262,20 @@ func (b *QualityBridge) syncGroupMonitors(ctx context.Context, c q.Config) error
 			}
 			send := func(r q.Result, partial bool) {
 				v := q.MonitorResult{Source: job.Source, Result: r, Partial: partial}
-				if !partial && !job.Recovery && q.MonitorPassed(r) {
-					v.Cache = b.monitorCache(run, t, r, job)
-				}
 				if _, e := b.exchangeMonitors(ctx, "monitor-result", v); e != nil && ctx.Err() == nil {
 					slog.Warn("quality monitor result failed", "account", a.ID, "error", e)
 				}
 			}
 			r := q.MonitorProbe(run, in, job.Recovery, func(r q.Result) { send(r, true) })
 			send(r, false)
+		}()
+	}
+	if len(update.Traffic) > 0 && b.watch.reading.CompareAndSwap(false, true) {
+		b.wg.Add(1)
+		go func() {
+			defer b.wg.Done()
+			defer b.watch.reading.Store(false)
+			b.collectTraffic(ctx, c.Revision, update.Traffic, targets)
 		}()
 	}
 	return nil
