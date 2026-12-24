@@ -9,7 +9,7 @@ import groupsAPI from '@/api/admin/groups'
 import {
   quality,
   editable,
-  monitorPlanError,
+  copy,
   date,
   score,
   same,
@@ -48,6 +48,7 @@ const app = useAppStore(),
   error = ref(''),
   busy = ref(false),
   saving = ref(false)
+const monitorDraft = ref<Config>()
 const groups = ref<{ id: number; name: string }[]>([]),
   tab = ref(0),
   preview = ref<Row[]>()
@@ -149,7 +150,10 @@ async function refresh() {
       end.value = false
     }
     if (!state.value) overviewFilters.value.gid = data.Config.Plans?.find((p) => p.Enabled)?.Group || 0
+    if (state.value && data.Config.Revision < state.value.Config.Revision) return
     state.value = data
+    if (!monitorDraft.value) monitorDraft.value = editable(data.Config)
+    else monitorDraft.value.Plans = copy(data.Config.Plans ?? [])
     if (!draft.value || (!dirty.value && draft.value.Revision !== data.Config.Revision)) reset(data.Config)
     error.value = ''
   } catch (e) {
@@ -361,6 +365,24 @@ const summary = computed(() => {
     ],
   ] as const
 })
+function monitorSaved(c: Config) {
+  if (!state.value || !draft.value || c.Revision < state.value.Config.Revision) return
+  state.value.Config = c
+  if (!dirty.value) reset(c)
+  else {
+    // Advance the shared revision only if the other settings have not changed.
+    const previous = JSON.parse(original.value) as Config
+    const current = editable(c)
+    previous.Revision = current.Revision
+    previous.Monitors = current.Monitors
+    if (JSON.stringify(previous) === JSON.stringify(current)) {
+      draft.value.Revision = current.Revision
+      draft.value.Monitors = current.Monitors
+      original.value = JSON.stringify(current)
+    }
+  }
+  void refresh()
+}
 async function change(save: boolean) {
   if (!draft.value) return
   saving.value = true
@@ -369,13 +391,6 @@ async function change(save: boolean) {
     if (c.Plans.some((p) => !p.PassiveOnly && !probeEstimate(p))) {
       app.showError('对话轮次应为正整数')
       return
-    }
-    for (const p of c.Monitors ?? []) {
-      const issue = monitorPlanError(p)
-      if (issue) {
-        app.showError(name(p.Group) + ' · ' + issue)
-        return
-      }
     }
     const trial = await quality.post<Row[]>('preview', c)
     preview.value = trial
@@ -402,13 +417,13 @@ async function change(save: boolean) {
           : '') +
           (state.value?.Local
             ? '保存到本地预览？'
-            : (c.Monitors?.some((p) => p.Enabled)
-                ? '分组监测只在所选分组内对同地址、同 Key 账号自动停调或降级。'
-                : '') + '主动检测会产生上游费用。关闭检测后，下次同步时停止。启用调度会影响选路。保存全部设置？'),
+            : '主动检测会产生上游费用。启用调度会影响选路。保存当前设置？分组监测单独保存。'),
       )
     )
       return
-    reset(await quality.save(c))
+    const saved = await quality.save(c)
+    reset(saved)
+    if (state.value) state.value.Config = saved
     app.showSuccess('配置已保存')
     await refresh()
   } catch (e) {
@@ -477,7 +492,7 @@ function clearFilters() {
             <Icon :name="icon" size="sm" class="hidden xl:block" />{{ t }}
           </button>
         </nav>
-        <div v-if="dirty" class="q-note warn">配置尚未保存。新账号检测使用已保存的方案。</div>
+        <div v-if="dirty && tab !== 8" class="q-note warn">配置尚未保存。新账号检测使用已保存的方案。</div>
         <div v-if="tab === 7" class="tabs w-fit">
           <button class="tab" :class="{ 'tab-active': !showDailyAdvice }" @click="viewAdvice('')">
             实时建议
@@ -729,7 +744,9 @@ function clearFilters() {
           />
           <Candidate v-show="independent" :state="state" :groups="groups" @refresh="refresh" />
         </div>
-        <GroupMonitor v-if="tab === 8" :config="draft" :state="state" :groups="groups" :name="name" />
+        <div v-if="monitorDraft" v-show="tab === 8" class="q-stack">
+          <GroupMonitor :config="monitorDraft" :state="state" :groups="groups" :name="name" @saved="monitorSaved" />
+        </div>
         <Strategies
           v-if="tab >= 2 && tab <= 4"
           v-model:index="index"
@@ -829,17 +846,17 @@ function clearFilters() {
           </div>
         </section>
         <footer
-          v-if="tab === 2 || tab === 3 || tab === 4 || tab === 6 || tab === 8"
+          v-if="tab === 2 || tab === 3 || tab === 4 || tab === 6"
           class="card q-between px-4 py-3 sm:sticky sm:bottom-2 sm:z-10"
         >
           <small>配置版本 {{ draft.Revision }} · {{ dirty ? '待保存' : '已同步' }}</small>
           <div class="q-line">
             <button class="btn btn-secondary" @click="reset(state.Config)">撤销修改</button>
-            <button v-if="tab !== 8" class="btn btn-secondary" :disabled="saving" @click="change(false)">
+            <button class="btn btn-secondary" :disabled="saving" @click="change(false)">
               试算排名
             </button>
             <button class="btn btn-primary" :disabled="saving || !dirty" @click="change(true)">
-              保存全部设置
+              保存设置（不含分组监测）
             </button>
           </div>
         </footer>

@@ -171,6 +171,8 @@ export interface MonitorRow extends Point {
     FirstMS: number; FirstSamples: number; FirstMinutes: number; BestFirstMS: number
   } | null
   Next: number
+  Warning?: boolean
+  TrafficThrough?: number
   CacheWindow: MonitorWindow
   FirstWindow: MonitorWindow
   ObserveSince: number
@@ -476,6 +478,9 @@ export const quality = {
   },
   async read() {
     return (await apiClient.get<State>('/admin/quality/state')).data
+  },
+  async saveMonitor(Group: number, Before?: MonitorPlan, Plan?: MonitorPlan) {
+    return (await apiClient.put<Config>('/admin/quality/monitor', { Group, Before, Plan })).data
   },
   async save(c: Config) {
     return (await apiClient.put<Config>('/admin/quality/config', c)).data

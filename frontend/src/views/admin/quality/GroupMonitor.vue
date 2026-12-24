@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { date, monitorDefaults, verdict, type Config, type MonitorRow, type State } from '@/api/admin/quality'
+import { copy, date, monitorDefaults, monitorPlanError, quality, verdict, type MonitorPlan, type Config, type MonitorRow, type State } from '@/api/admin/quality'
+import { extractApiErrorMessage } from '@/utils/apiError'
 import DubiasReport from './DubiasReport.vue'
 
 const props = defineProps<{
@@ -9,6 +10,10 @@ const props = defineProps<{
   groups: { id: number; name: string }[]
   name: (id: number) => string
 }>()
+const emit = defineEmits<{ saved: [config: Config] }>()
+const saving = ref(false)
+const message = ref('')
+const failed = ref(false)
 const plans = computed(() => props.config.Monitors ?? [])
 const selected = ref(plans.value[0]?.Group || props.groups[0]?.id || 0)
 watch(
@@ -18,9 +23,61 @@ watch(
   },
 )
 const plan = computed(() => plans.value.find((p) => p.Group === selected.value))
+const baseline = ref(copy(props.state.Config.Monitors ?? []))
+const find = (list: MonitorPlan[], group: number) => list.find((p) => p.Group === group)
+function changed(group: number) {
+  const a = find(plans.value, group)
+  const b = find(baseline.value, group)
+  if (!a || !b) return a !== b
+  return (Object.keys(a) as (keyof MonitorPlan)[]).some((key) => a[key] !== b[key])
+}
+function replaceGroup(list: MonitorPlan[], group: number, value?: MonitorPlan) {
+  const i = list.findIndex((p) => p.Group === group)
+  if (i < 0) {
+    if (value) list.push(copy(value))
+  } else if (!value) list.splice(i, 1)
+  else list[i] = copy(value)
+}
+function reloadGroup(group: number, saved = props.state.Config.Monitors ?? []) {
+  const value = find(saved, group)
+  const config = props.config
+  replaceGroup(config.Monitors ??= [], group, value)
+  replaceGroup(baseline.value, group, value)
+  if (selected.value === group) { message.value = ''; failed.value = false }
+}
+watch(() => props.state.Config.Monitors, (value) => {
+  const saved = value ?? []
+  for (const group of new Set([...baseline.value, ...saved].map((p) => p.Group))) {
+    if (!changed(group) && JSON.stringify(find(baseline.value, group)) !== JSON.stringify(find(saved, group))) reloadGroup(group, saved)
+  }
+})
+watch(selected, () => { message.value = ''; failed.value = false })
+async function saveGroup() {
+  const group = selected.value
+  const value = plan.value && copy(plan.value)
+  const issue = value && monitorPlanError(value)
+  failed.value = !!issue
+  message.value = issue || ''
+  if (issue) return
+  const action = !value ? '移除监测' : value.Enabled ? '启用监测，可能产生上游费用并调整本组调度' : '关闭监测'
+  if (!window.confirm(props.name(group) + ' · ' + action + '。只保存本组？')) return
+  saving.value = true
+  try {
+    const saved = await quality.saveMonitor(group, find(baseline.value, group), value)
+    replaceGroup(baseline.value, group, find(saved.Monitors ?? [], group))
+    emit('saved', saved)
+    if (selected.value === group) message.value = '本组已保存'
+  } catch (error) {
+    failed.value = true
+    message.value = extractApiErrorMessage(error, '本组保存失败')
+  } finally {
+    saving.value = false
+  }
+}
+const groupTabs = computed(() => [...new Set([...plans.value, ...baseline.value].map((p) => p.Group))])
 const options = computed(() => {
   const groups = new Map(props.groups.map((g) => [g.id, g.name]))
-  for (const p of plans.value) if (!groups.has(p.Group)) groups.set(p.Group, props.name(p.Group))
+  for (const id of groupTabs.value) if (!groups.has(id)) groups.set(id, props.name(id))
   return [...groups]
 })
 const enabled = computed(() =>
@@ -29,7 +86,7 @@ const enabled = computed(() =>
 const rows = computed(() =>
   (props.state.Monitors ?? [])
     .filter((r) => r.Group === selected.value)
-    .sort((a, b) => Number(b.Paused) - Number(a.Paused) || Number(b.Demoted) - Number(a.Demoted)),
+    .sort((a, b) => Number(!!b.Warning) - Number(!!a.Warning) || Number(b.Paused) - Number(a.Paused) || Number(b.Demoted) - Number(a.Demoted)),
 )
 const count = (items: MonitorRow[]) => items.reduce((sum, r) => sum + r.Members.length, 0)
 function add() {
@@ -60,6 +117,7 @@ function windows(r: MonitorRow) {
   ].filter((item) => item.low || item.stop).map((item) => ({ ...item, size: item.data?.Values?.length ?? 0 }))
 }
 function label(r: MonitorRow) {
+  if (r.Warning) return '仅提醒，继续调度'
   if (r.Paused) return '本组已停调'
   if (r.Demoted) return '最低优先级'
   if (r.Issue) return '无法检测'
@@ -67,14 +125,14 @@ function label(r: MonitorRow) {
   if (r.Running) return '检测中'
   if (!r.Last) return '待检测'
   if (windows(r).some((item) => item.size < 20)) return '观察中'
-  return r.Last.Candy === 'pass' && r.Last.Data.dubias === 100 ? '监测通过' : '待复测'
+  return r.Last.Candy === 'pass' && r.Last?.Data.dubias === 100 ? '监测通过' : '待复测'
 }
 function nextCheck(r: MonitorRow) {
   if (r.Issue) return '暂无下次检测'
-  if (r.Running) return r.Paused ? '正在全套复检' : '正在检测'
+  if (r.Running) return r.Paused || r.Warning ? '正在全套复检' : '正在检测'
   if (!r.Next) return '等待派发'
   if (r.Demoted && r.RestoreAt && r.RestoreAt <= r.Next) return ''
-  return (r.Paused ? '下次全套复检 ' : '下次监测 ') + date(r.Next)
+  return (r.Paused || r.Warning ? '下次全套复检 ' : '下次主动检测 ') + date(r.Next)
 }
 </script>
 <template>
@@ -92,15 +150,15 @@ function nextCheck(r: MonitorRow) {
         <button v-else class="btn btn-secondary" @click="remove">移除监测</button>
       </div>
     </div>
-    <div v-if="plans.length" class="q-line">
+    <div v-if="groupTabs.length" class="q-line">
       <button
-        v-for="p in plans"
-        :key="p.Group"
+        v-for="id in groupTabs"
+        :key="id"
         class="btn btn-sm max-w-full whitespace-normal break-all"
-        :class="p.Group === selected ? 'btn-primary' : 'btn-secondary'"
-        @click="selected = p.Group"
+        :class="id === selected ? 'btn-primary' : 'btn-secondary'"
+        @click="selected = id"
       >
-        {{ name(p.Group) }} · {{ p.Enabled ? '开启' : '关闭' }}
+        {{ name(id) }} · {{ changed(id) ? '待保存' : find(plans, id)?.Enabled ? '开启' : '关闭' }}
       </button>
     </div>
     <div
@@ -173,11 +231,19 @@ function nextCheck(r: MonitorRow) {
     </div>
     <div class="q-note space-y-1">
       <p>缓存率或首字阈值填 0 关闭该项。两项各自收满 20 轮有效数据后，按最近 20 轮的异常占比判断。达到设定占比时执行，停调优先。无数据的轮次跳过，恢复后重新收集。</p>
-      <p>糖果题答错或指纹明确不匹配会立即停调。同地址、同 Key 的账号共用结果，只影响本组。</p>
+      <p>真实用量按监测间隔独立统计。主动检测最多同时执行 4 项，错峰启动，繁忙时会排队。</p>
+      <p>糖果题答错或指纹明确不匹配会立即停调。同地址、同 Key 算一个来源。组内只剩最后一个可用来源时只提醒，不停调。</p>
       <template v-if="plan">
         <label><input v-model="plan.RetryDubias" type="checkbox" class="q-check" aria-label="指纹失败补试" />Dubias 遇到临时故障时，只补试失败的样本，每轮最多补试 1 次</label>
         <p>常规检测最多 {{ plan.RetryDubias ? 6 : 5 }} 次上游请求，全套复检最多 {{ plan.RetryDubias ? 7 : 6 }} 次。补试也可能产生费用。</p>
       </template>
+    </div>
+    <div v-if="selected && (plan || changed(selected) || message)" class="q-between">
+      <span :class="{ bad: failed }" role="status">{{ failed ? message : changed(selected) ? (plan ? '本组有未保存的修改' : '保存后移除本组监测') : message || '本组已同步' }}</span>
+      <div class="q-line">
+        <button class="btn btn-secondary" :disabled="saving || !changed(selected)" @click="reloadGroup(selected)">撤销本组修改</button>
+        <button class="btn btn-primary" :disabled="saving || !changed(selected)" @click="saveGroup">保存本组</button>
+      </div>
     </div>
   </section>
   <section v-if="enabled" class="card q-stack p-4 sm:p-6">
@@ -185,6 +251,7 @@ function nextCheck(r: MonitorRow) {
       <h2>监测结果 · {{ name(selected) }}</h2>
       <small>按已保存的设置运行 · 北京时间</small>
     </div>
+    <div v-if="rows.some((r) => r.Warning)" class="q-note warn" role="alert">本组仅剩一个可用来源，已保留调度并安排复检。</div>
     <div v-if="rows.length" class="q-stats">
       <div>
         组内账号<strong>{{ count(rows) }}</strong>
@@ -210,32 +277,33 @@ function nextCheck(r: MonitorRow) {
           {{ r.Members.length }} 个账号<small>{{ r.Upstream || r.Plan.Model }} · {{ r.Plan.Protocol }}</small>
         </div>
         <div>
-          <b :class="{ bad: r.Paused || r.Demoted }">{{ label(r) }}</b>
-          <small v-if="r.Reason" :class="{ bad: r.Paused || r.Demoted }">
-            {{ r.Paused ? '停调原因' : r.Demoted ? '降级原因' : '上次限制原因' }} · {{ r.Reason }}
+          <b :class="{ bad: r.Warning || r.Paused || r.Demoted }">{{ label(r) }}</b>
+          <small v-if="r.Reason" :class="{ bad: r.Warning || r.Paused || r.Demoted }">
+            {{ r.Warning ? '提醒原因' : r.Paused ? '停调原因' : r.Demoted ? '降级原因' : '上次限制原因' }} · {{ r.Reason }}
           </small>
           <small v-if="r.Note">{{ r.Note }}</small>
           <small v-if="r.Issue">{{ r.Issue }}</small>
         </div>
         <div>
-          <small>上次 {{ date(r.Last?.At || 0) }}</small>
+          <small>上次主动检测 {{ date(r.Last?.At || 0) }}</small>
+          <small v-if="r.TrafficThrough && r.Cache">用量统计至 {{ date(r.TrafficThrough) }}</small>
           <small v-if="r.Demoted && !r.Paused && r.RestoreAt">预计恢复优先级 {{ date(r.RestoreAt) }}</small>
           <small v-if="r.ObserveSince">恢复观察始于 {{ date(r.ObserveSince) }}</small>
           <small>{{ nextCheck(r) }}</small>
         </div>
       </div>
       <div
-        v-if="r.Last"
+        v-if="r.Last || r.Cache"
         class="my-3 grid grid-cols-2 gap-3 rounded-lg bg-gray-50 p-3 dark:bg-dark-800 lg:grid-cols-5"
       >
         <div>
           <small>Dubias 指纹</small
-          ><b :class="{ bad: r.Last.Data.dubias === 0 }">{{
-            r.Last.Dubias?.Status || (r.Running ? '检测中' : '—')
+          ><b :class="{ bad: r.Last?.Data.dubias === 0 }">{{
+            r.Last?.Dubias?.Status || (r.Running ? '检测中' : '—')
           }}</b>
         </div>
         <div>
-          <small>糖果题</small><b :class="{ bad: r.Last.Candy === 'wrong' }">{{ verdict[r.Last.Candy] }}</b>
+          <small>糖果题</small><b :class="{ bad: r.Last?.Candy === 'wrong' }">{{ r.Last ? verdict[r.Last.Candy] : '—' }}</b>
         </div>
         <div>
           <small>真实续轮缓存率</small><b>{{ r.Cache?.Samples ? r.Cache.Rate.toFixed(1) + '%' : '无数据' }}</b
@@ -249,8 +317,8 @@ function nextCheck(r: MonitorRow) {
           <small v-if="r.Cache?.FirstSamples">{{ r.Cache.FirstSamples }} 次 / {{ r.Cache.FirstMinutes }} 分钟 · 分钟最快 {{ time(r.Cache.BestFirstMS) }}</small>
         </div>
         <div>
-          <small>检测首字</small><b>{{ time(r.Last.Data.first) }}</b>
-          <small v-if="r.Last.Data.cache != null">复检续轮缓存率 {{ r.Last.Data.cache.toFixed(1) }}%</small>
+          <small>检测首字</small><b>{{ time(r.Last?.Data.first) }}</b>
+          <small v-if="r.Last?.Data.cache != null">复检续轮缓存率 {{ r.Last?.Data.cache.toFixed(1) }}%</small>
         </div>
       </div>
       <small v-if="r.Last?.Error" class="bad">{{ r.Last.Error }}</small>

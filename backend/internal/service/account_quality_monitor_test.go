@@ -18,20 +18,24 @@ func TestQualityMonitorDeduplicatesGroup(t *testing.T) {
 	}
 	a := makeAccount(1, "https://Provider.invalid:443/v1/", "test-private")
 	b := makeAccount(2, "https://provider.invalid", "test-private")
+	b.Schedulable = true
 	c := makeAccount(3, "https://provider.invalid", "other")
 	d := makeAccount(4, "https://provider.invalid/Path", "other")
 	unbound := makeAccount(5, "https://provider.invalid", "test-private")
 	unbound.GroupIDs = []int64{9}
 	e := makeAccount(6, "https://provider.invalid", "test-private")
 	e.Type = AccountTypeOAuth
-	targets, pool := monitorTargets("local", []q.MonitorPlan{p}, []*Account{b, c, d, a, unbound, e})
+	targets, pool := monitorTargets(nil, "local", []q.MonitorPlan{p}, []*Account{b, c, d, a, unbound, e})
 	require.Len(t, targets, 4)
 	require.Len(t, pool, 3)
 	for k, target := range targets {
 		if target.Account == 1 {
 			require.Same(t, a, pool[k])
+			require.True(t, target.Available)
 			require.Len(t, target.Members, 2)
 			require.Equal(t, int64(2), target.Members[1].ID)
+		} else {
+			require.False(t, target.Available)
 		}
 	}
 	raw, err := json.Marshal(targets)
@@ -113,14 +117,18 @@ func TestQualityMonitorPostgres(t *testing.T) {
 	target := q.MonitorTarget{Target: q.Target{Point: q.Point{Group: 8}}, Members: []q.MonitorMember{{ID: 1}, {ID: 2}}}
 	_, err = db.Exec(`UPDATE usage_logs SET first_token_ms=1000 WHERE account_id=2`)
 	require.NoError(t, err)
-	job := q.MonitorJob{Minutes: 2}
-	c := b.monitorCache(context.Background(), target, q.Result{At: 966}, job)
-	require.NotNil(t, c)
-	require.Equal(t, q.MonitorCache{Rate: 40, Peak: 80, Samples: 2, Minutes: 2, FirstMS: 325, BestFirstMS: 100, FirstSamples: 4, FirstMinutes: 2}, *c)
-	job.ObserveSince = 951
-	c = b.monitorCache(context.Background(), target, q.Result{At: 966}, job)
-	require.Equal(t, q.MonitorCache{FirstMS: 1000, BestFirstMS: 1000, FirstSamples: 1, FirstMinutes: 1}, *c, "after recovery only new requests count, even with no follow-ups")
-	c = b.monitorCache(context.Background(), target, q.Result{At: 2000, Data: map[string]float64{"cache": 90}}, job)
-	require.NotNil(t, c)
-	require.Zero(t, c.Samples)
+	targets := map[string]q.MonitorTarget{"a": target, "b": {Members: []q.MonitorMember{{ID: 3}}}}
+	job := q.TrafficRequest{Source: "a", From: 840, Through: 1080, Step: 120}
+	other := job
+	other.Source = "b"
+	readings, err := b.readTraffic(context.Background(), 8, []q.TrafficRequest{job, other}, targets)
+	require.NoError(t, err)
+	require.Equal(t, q.MonitorCache{Rate: 40, Peak: 80, Samples: 2, Minutes: 2, FirstMS: 325, BestFirstMS: 100, FirstSamples: 4, FirstMinutes: 2}, readings[0].Rounds[0])
+	require.Equal(t, 90., readings[0].Rounds[1].Rate)
+	require.Equal(t, 90., readings[1].Rounds[0].Rate)
+	require.Zero(t, readings[1].Rounds[1])
+	job.Since = 951
+	readings, err = b.readTraffic(context.Background(), 8, []q.TrafficRequest{job}, targets)
+	require.NoError(t, err)
+	require.Equal(t, q.MonitorCache{FirstMS: 1000, BestFirstMS: 1000, FirstSamples: 1, FirstMinutes: 1}, readings[0].Rounds[0])
 }
