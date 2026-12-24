@@ -192,6 +192,15 @@ func (h *OpenAIGatewayHandler) AlphaSearch(c *gin.Context) {
 		if slotResult != openAISlotAcquireOK {
 			return
 		}
+		attempt, allowed := h.gatewayService.BeginErrorAttempt(c.Request.Context(), apiKey.GroupID, selection.Account, "")
+		if !allowed {
+			if accountRelease != nil {
+				accountRelease()
+			}
+			failedAccountIDs[account.ID] = struct{}{}
+			continue
+		}
+		account = attempt.Managed(account)
 		service.SetOpsLatencyMs(c, service.OpsRoutingLatencyMsKey, time.Since(routingStart).Milliseconds())
 		writerSizeBeforeForward := c.Writer.Size()
 		forwardStart := time.Now()
@@ -204,6 +213,7 @@ func (h *OpenAIGatewayHandler) AlphaSearch(c *gin.Context) {
 				return h.gatewayService.ForwardAlphaSearch(c.Request.Context(), c, account, forwardBody)
 			})
 		}()
+		finishErrorAttempt(c, attempt, result, err)
 		service.SetOpsLatencyMs(c, service.OpsResponseLatencyMsKey, time.Since(forwardStart).Milliseconds())
 
 		if err == nil {

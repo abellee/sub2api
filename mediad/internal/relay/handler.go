@@ -188,6 +188,7 @@ func (h *RelayHandler) handleCreate(w http.ResponseWriter, r *http.Request) {
 	task.QueryByTaskID = assembled.queryByTaskID
 	task.AccountID = accountID
 	task.ReservationID = r.Header.Get(HeaderReservationID)
+	task.MonitorAttempt = r.Header.Get("X-Media-Monitor-Attempt")
 	task.UpstreamEndpoint = endpointPath(assembled.URL)
 	task.Parameters = map[string]any{}
 	for _, k := range []string{"resolution", "size", "n"} {

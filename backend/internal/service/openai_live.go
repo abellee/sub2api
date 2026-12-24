@@ -205,7 +205,15 @@ func (s *OpenAIGatewayService) CreateLiveCall(
 			return nil, ErrLiveConcurrencyFull
 		}
 
+		attemptMonitor, ok := s.BeginErrorAttempt(ctx, identity.GroupID, account, "")
+		if !ok {
+			selection.ReleaseFunc()
+			s.releaseLiveLease(account.ID, identity.UserID, identity.APIKeyID, leaseID)
+			excluded[account.ID] = struct{}{}
+			continue
+		}
 		created, createErr := s.createUpstreamLiveCall(ctx, account, request, attestation)
+		attemptMonitor.Finish(ctx, &OpenAIForwardResult{}, createErr)
 		selection.ReleaseFunc()
 		if createErr != nil {
 			s.releaseLiveLease(account.ID, identity.UserID, identity.APIKeyID, leaseID)

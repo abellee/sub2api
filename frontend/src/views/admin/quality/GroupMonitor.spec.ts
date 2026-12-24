@@ -12,10 +12,29 @@ const groups = [
 const name = (id: number) => groups.find((g) => g.id === id)!.name
 const plan = { Group: 8, Model: 'gpt-5', Protocol: 'chat', Enabled: true, Minutes: 10, CacheMin: 70 }
 describe('分组监测', () => {
+  it('同一来源的账号单独展示报错，手动解除只提交选中的账号', async () => {
+    const config = editable({ Monitors: [plan], Schemes: [], Digest: {} } as unknown as Config)
+    config.Monitors![0].Errors.Enabled = true
+    const state = { Config: config, Monitors: [{ Group: 8, Plan: config.Monitors![0], Members: [{ID:1, Name:'主号'}, {ID:2, Name:'副号'}] }] } as unknown as State
+    const normal = { Stage:0, Until:0, Total:8, Failed:0, Samples:0, Wins:0, History:[] }
+    const stats = vi.spyOn(quality, 'errorStats').mockResolvedValueOnce({1:normal,2:{ ...normal,Stage:-1, Failed:4, Until:Math.floor(Date.now()/1000)+60, History:['100 上游 HTTP 503'] }}).mockResolvedValue({1:normal,2:normal})
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const w = mount(GroupMonitor, { props:{config,state,groups,name} })
+    await flushPromises()
+    expect(w.text()).toContain('4 次报错 (50.0%)')
+    expect(w.text()).toContain('上游 HTTP 503')
+    await w.findAll('button').find(b=>b.text()==='解除报错限制')!.trigger('click')
+    await flushPromises()
+    expect(stats).toHaveBeenLastCalledWith(8,2)
+    expect(w.text()).not.toContain('冷却中')
+    w.unmount()
+    stats.mockRestore()
+    confirm.mockRestore()
+  })
   it('每组独立配置，保存前不启动监测', async () => {
     const config = reactive({ Plans: [plan], Monitors: [] }) as unknown as Config
     const state = { Config: {} } as State
-    const w = mount(GroupMonitor, { props: { config, state, groups, name } })
+    const w = mount(GroupMonitor, { global: { stubs: { teleport: true } }, props: { config, state, groups, name } })
     await w.get('button').trigger('click')
     expect(config.Monitors?.[0]).toMatchObject({ Group: 8, Model: 'gpt-5', Protocol: 'chat', Minutes: 30 })
     expect(config.Monitors?.[0].RetryDubias).toBe(false)
@@ -32,29 +51,44 @@ describe('分组监测', () => {
       CacheLowPercent: 70, FirstLowPercent: 75, CacheStopPercent: 90, FirstStopPercent: 95,
       CacheMin: 75, CacheStop: 45, FirstMaxSeconds: 2.5, FirstStopSeconds: 5, RestoreMinutes: 20, RetestMinutes: 15,
     })
+    await w.findAll('button').find(b=>b.text()==='报错停调')!.trigger('click')
+    await w.get('[aria-label=连续报错次数]').setValue('4')
+    await w.findAll('button').find(b=>b.text()==='分阶段恢复')!.trigger('click')
+    await w.get('[aria-label=阶段2晋级请求数]').setValue('15')
+    expect(config.Monitors?.[0].Errors.Steps[0].Samples).toBe(15)
+    expect(config.Monitors?.[0].Errors.Consecutive).toBe(4)
     expect(w.text()).not.toContain('监测结果')
+    await w.get('[aria-label="Close modal"]').trigger('click')
     await w.get('select').setValue('9')
     expect(w.text()).toContain('添加监测')
     await w.get('button').trigger('click')
     expect(config.Monitors).toHaveLength(2)
+    expect(config.Monitors?.[1].Errors.Steps[0].Samples).toBe(10)
     expect(config.Monitors?.[1]).toMatchObject({ CacheLowPercent: 80, FirstLowPercent: 80, CacheStopPercent: 80, FirstStopPercent: 80, CacheMin: 70, CacheStop: 0, FirstMaxSeconds: 0, FirstStopSeconds: 0, RestoreMinutes: 30, RetestMinutes: 5 })
-    await w.get('button').trigger('click')
+    await w.findAll('button').find(b=>b.text()==='移除监测')!.trigger('click')
     expect(config.Monitors).toHaveLength(1)
   })
   it('只提交选中的组，切换和保存后保留其他组草稿', async () => {
     const config = editable({ Monitors: [plan, { ...plan, Group: 9 }], Schemes: [], Digest: {} } as unknown as Config)
     const state = { Config: editable(config) } as State
-    const w = mount(GroupMonitor, { props: { config: reactive(config), state, groups, name } })
+    const w = mount(GroupMonitor, { global: { stubs: { teleport: true } }, props: { config: reactive(config), state, groups, name } })
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
-    const save = vi.spyOn(quality, 'saveMonitor').mockResolvedValue(editable(config))
+    const saved = editable(config)
+    saved.Monitors![1].Minutes=7
+    const save = vi.spyOn(quality, 'saveMonitor').mockResolvedValue(saved)
     const minutes = () => w.findAll('input[type=number]')[0]
+    expect(w.find('[role=dialog]').exists()).toBe(false)
+    expect(w.text()).not.toContain('降到最低优先级')
+    await w.get('[aria-label=甲组设置]').trigger('click')
     await minutes().setValue('3')
-    await w.get('select').setValue('9')
+    await w.get('[aria-label="Close modal"]').trigger('click')
+    await w.get('[aria-label=乙组设置]').trigger('click')
     await minutes().setValue('7')
     await w.findAll('button').find((b) => b.text() === '保存本组')!.trigger('click')
     await flushPromises()
+    expect(w.text()).not.toContain('乙组 · 待保存')
     expect(save).toHaveBeenCalledWith(9, state.Config.Monitors![1], { ...state.Config.Monitors![1], Minutes: 7 })
-    await w.get('select').setValue('8')
+    await w.get('[aria-label=甲组设置]').trigger('click')
     expect((minutes().element as HTMLInputElement).value).toBe('3')
     await w.findAll('button').find((b) => b.text() === '撤销本组修改')!.trigger('click')
     expect((minutes().element as HTMLInputElement).value).toBe('10')
@@ -64,7 +98,7 @@ describe('分组监测', () => {
   it('最后一个来源只提醒，未完成主动检测也显示真实用量', () => {
     const config = { Plans: [], Monitors: [plan] } as unknown as Config
     const state = { Config: config, Monitors: [{ Group: 8, Plan: plan, Warning: true, Members: [{ ID: 1 }], Cache: { Samples: 1, Rate: 20, Peak: 20 }, TrafficThrough: 600 }] } as unknown as State
-    const w = mount(GroupMonitor, { props: { config, state, groups, name } })
+    const w = mount(GroupMonitor, { global: { stubs: { teleport: true } }, props: { config, state, groups, name } })
     expect(w.text()).toContain('仅提醒，继续调度')
     expect(w.text()).toContain('用量统计至')
     expect(w.text()).toContain('20.0%')
@@ -76,6 +110,9 @@ describe('分组监测', () => {
     expect(p).toMatchObject({ CacheLowPercent: 80, FirstLowPercent: 80, CacheStopPercent: 80, FirstStopPercent: 80, CacheMin: 70, CacheStop: 0, FirstMaxSeconds: 0, FirstStopSeconds: 0, RestoreMinutes: 30, RetestMinutes: 5 })
     expect(p.RetryDubias).toBe(false)
     expect(monitorPlanError(p)).toBe('')
+    expect(p.Errors.Enabled).toBe(false)
+    expect(monitorPlanError({...p,Errors:{...p.Errors,CooldownSeconds:0}})).toContain('冷却')
+    expect(monitorPlanError({...p,Errors:{...p.Errors,BackoffSamples:20}})).toContain('晋级')
     expect(monitorPlanError({ ...p, CacheLowPercent: 101 })).toContain('1～100')
     expect(monitorPlanError({ ...p, FirstStopPercent: 75.5 })).toContain('整数')
     expect(monitorPlanError({ ...p, CacheStop: 70 })).toContain('低于')
@@ -92,7 +129,7 @@ describe('分组监测', () => {
       { ...row, Members: [{ ID: 2, Name: '乙' }], Demoted: true, RestoreAt: 700, Reason: '平均首字 3.200 秒高于 2 秒' },
       { ...row, Members: [{ ID: 3, Name: '丙' }], Plan: { ...plan, CacheLowPercent: 70, FirstStopPercent: 80, FirstStopSeconds: 5 }, CacheWindow: { Values: [50, 60] }, FirstWindow: { Values: Array(20).fill(6), Stop: 85 }, ObserveSince: 600, Reason: '糖果题答错' },
     ] } as unknown as State
-    const w = mount(GroupMonitor, { props: { config, state, groups, name } })
+    const w = mount(GroupMonitor, { global: { stubs: { teleport: true } }, props: { config, state, groups, name } })
     const [paused, low, observing] = w.findAll('article').map((article) => article.text())
     expect(paused).toContain('停调原因 · 续轮缓存率 20.00% 低于 40%')
     expect(paused).toContain('复检未通过，两轮对话未完成')
@@ -138,7 +175,7 @@ describe('分组监测', () => {
         { ...row, Group: 9, Name: '别组' },
       ],
     } as unknown as State
-    const w = mount(GroupMonitor, { props: { config, state, groups, name } })
+    const w = mount(GroupMonitor, { global: { stubs: { teleport: true } }, props: { config, state, groups, name } })
     const text = w.text()
     for (const label of [
       '关联号',

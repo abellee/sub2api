@@ -270,6 +270,7 @@ func (s *OpenAIGatewayService) SelectGrokMediaAccount(ctx context.Context, group
 // SelectAccountForModelWithExclusions selects an account supporting the requested model while excluding specified accounts.
 // SelectAccountForModelWithExclusions 选择支持指定模型的账号，同时排除指定的账号。
 func (s *OpenAIGatewayService) SelectAccountForModelWithExclusions(ctx context.Context, groupID *int64, sessionHash string, requestedModel string, excludedIDs map[int64]struct{}) (*Account, error) {
+	ctx = s.withErrorRouting(ctx, groupID)
 	selection, err := selectAccountByFailoverUpstream(ctx, excludedIDs, func(ctx context.Context, excluded map[int64]struct{}) (*AccountSelectionResult, error) {
 		account, err := s.selectAccountForModelWithExclusions(s.withOpenAIQuotaAutoPauseContext(ctx), groupID, PlatformOpenAI, sessionHash, requestedModel, excluded, false, 0, "", false)
 		return &AccountSelectionResult{Account: account}, err
@@ -291,6 +292,7 @@ func (s *OpenAIGatewayService) SelectAccountForTokenCount(
 	requiredCapability OpenAIEndpointCapability,
 	platform string,
 ) (*Account, error) {
+	ctx = s.withErrorRouting(ctx, groupID)
 	ctx = WithOpenAIProfitControlSuppressed(ctx)
 	ctx = s.withOpenAIQuotaAutoPauseContext(ctx)
 	return s.selectAccountForModelWithExclusions(
@@ -1097,7 +1099,7 @@ func (s *OpenAIGatewayService) tryStickySessionHit(ctx context.Context, groupID 
 		}
 	}
 
-	if _, excluded := excludedIDs[accountID]; excluded {
+	if _, excluded := excludedIDs[accountID]; excluded || routing(ctx).skipSticky(accountID) {
 		return nil
 	}
 	ctx = withOpenAIImageSizeStickyAccount(ctx, accountID)
@@ -1227,7 +1229,7 @@ func (s *OpenAIGatewayService) selectBestAccount(ctx context.Context, groupID *i
 		}
 		return s.isBetterAccount(a, b)
 	})
-	monitorOrder(s.groupActions(groupID), eligible, func(a *Account) int64 { return a.ID })
+	monitorOrder(s.groupActions(groupID), eligible, func(a *Account) int64 { return a.ID }, routing(ctx))
 	return eligible[0], compactBlocked, filterStats
 }
 
@@ -1266,6 +1268,7 @@ func (s *OpenAIGatewayService) isBetterAccount(candidate, current *Account) bool
 
 // SelectAccountWithLoadAwareness selects an account with load-awareness and wait plan.
 func (s *OpenAIGatewayService) SelectAccountWithLoadAwareness(ctx context.Context, groupID *int64, sessionHash string, requestedModel string, excludedIDs map[int64]struct{}) (*AccountSelectionResult, error) {
+	ctx = s.withErrorRouting(ctx, groupID)
 	ctx = s.withOpenAIQuotaAutoPauseContext(ctx)
 	ctx = s.withOpenAIGroupPrivacyRequirement(ctx, groupID)
 	// 分组利润控制：legacy 公共入口同样装门，保证不经
@@ -1355,7 +1358,7 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 	stickySpillover := false
 	if sessionHash != "" {
 		accountID := stickyAccountID
-		if accountID > 0 && !isExcluded(accountID) {
+		if accountID > 0 && !isExcluded(accountID) && !routing(ctx).skipSticky(accountID) {
 			account, err := s.getSchedulableAccount(ctx, accountID)
 			// 保持旧 nil 降级语义：(nil, nil) 与 sticky miss 等价，直接落 Layer 2。
 			if err == nil && account != nil && !compositePoolPlatformDenied(ctx, account.Platform) {
@@ -1535,7 +1538,7 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 			selectionOrder = append(selectionOrder, available...)
 		}
 
-		monitorOrder(s.groupActions(groupID), selectionOrder, func(a accountWithLoad) int64 { return a.account.ID })
+		monitorOrder(s.groupActions(groupID), selectionOrder, func(a accountWithLoad) int64 { return a.account.ID }, routing(ctx))
 		for _, item := range selectionOrder {
 			fresh := s.resolveFreshSchedulableOpenAIAccount(ctx, item.account, platform, requestedModel, false, requiredCapability)
 			if fresh == nil {
@@ -1575,7 +1578,7 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 		if requireCompact {
 			ordered = prioritizeOpenAICompactAccounts(ordered)
 		}
-		monitorOrder(s.groupActions(groupID), ordered, func(a *Account) int64 { return a.ID })
+		monitorOrder(s.groupActions(groupID), ordered, func(a *Account) int64 { return a.ID }, routing(ctx))
 		for _, acc := range ordered {
 			fresh := s.resolveFreshSchedulableOpenAIAccount(ctx, acc, platform, requestedModel, false, requiredCapability)
 			if fresh == nil {
@@ -1626,7 +1629,7 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 	if requireCompact {
 		candidates = prioritizeOpenAICompactAccounts(candidates)
 	}
-	monitorOrder(s.groupActions(groupID), candidates, func(a *Account) int64 { return a.ID })
+	monitorOrder(s.groupActions(groupID), candidates, func(a *Account) int64 { return a.ID }, routing(ctx))
 	for _, acc := range candidates {
 		fresh := s.resolveFreshSchedulableOpenAIAccount(ctx, acc, platform, requestedModel, false, requiredCapability)
 		if fresh == nil {
@@ -1661,10 +1664,11 @@ func (s *OpenAIGatewayService) listSchedulableAccounts(ctx context.Context, grou
 	} else {
 		accounts, err = s.listSchedulableAccountsSinglePlatform(ctx, groupID, platform)
 	}
-	if len(s.groupActions(groupID)) > 0 {
+	r := routing(ctx)
+	if len(s.groupActions(groupID)) > 0 || len(r.rank) > 0 {
 		allowed := make([]Account, 0, len(accounts))
 		for i := range accounts {
-			if !s.monitorStopped(groupID, accounts[i].ID) {
+			if !s.monitorStopped(groupID, accounts[i].ID) && !r.stopped(accounts[i].ID) {
 				allowed = append(allowed, accounts[i])
 			}
 		}
@@ -1829,7 +1833,7 @@ func (s *OpenAIGatewayService) recheckSelectedOpenAIAccountFromDBBeforeProfit(ct
 	if account == nil {
 		return nil
 	}
-	if s.monitorStopped(groupID, account.ID) {
+	if s.monitorStopped(groupID, account.ID) || routing(ctx).stopped(account.ID) {
 		return nil
 	}
 	ctx = s.withOpenAIVideoSchedulingChannelContext(ctx, groupID)

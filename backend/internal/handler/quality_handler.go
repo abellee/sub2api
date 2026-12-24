@@ -70,3 +70,24 @@ func (h *QualityHandler) Diagnose(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
 	response.Success(c, report)
 }
+
+func (h *QualityHandler) ErrorStats(c *gin.Context) {
+	var in struct {
+		Group   int64 `form:"group" binding:"required,gt=0"`
+		Account int64 `form:"account"`
+	}
+	if err := c.ShouldBindQuery(&in); err != nil || c.Request.Method == http.MethodPost && in.Account <= 0 {
+		response.BadRequest(c, "请选择分组和账号")
+		return
+	}
+	if c.Request.Method == http.MethodGet {
+		in.Account = 0
+	}
+	rows, err := h.bridge.ErrorStats(c.Request.Context(), in.Group, in.Account)
+	if err != nil {
+		response.Error(c, 503, "无法读取或更新报错状态")
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	response.Success(c, rows)
+}

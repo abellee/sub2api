@@ -725,11 +725,14 @@ func BuildCallbackPayload(task *Task) ([]byte, error) {
 		// Older tasks have no ID. Match their original account without sending the key.
 		payload["legacy_account_fingerprint"] = fmt.Sprintf("%x", sha256.Sum256([]byte(task.ID+"\x00"+task.UpstreamURL+"\x00"+task.Credential)))
 	}
+	if task.MonitorAttempt != "" {
+		payload["monitor_attempt"] = task.MonitorAttempt
+	}
+	if task.Status == StatusFailed && task.ResponseStatus >= 400 && (task.CreativeOperation != "" || task.MonitorAttempt != "") {
+		payload["response_status"] = task.ResponseStatus
+	}
 	if task.Status == StatusFailed && task.CreativeOperation != "" {
 		payload["creative_operation"] = task.CreativeOperation
-		if task.ResponseStatus >= 400 {
-			payload["response_status"] = task.ResponseStatus
-		}
 		message := firstNonEmpty(task.PrivateCause, task.ErrorMessage)
 		payload["error_message"] = message[:min(len(message), 4096)]
 	}

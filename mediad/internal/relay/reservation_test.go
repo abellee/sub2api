@@ -10,7 +10,7 @@ func TestMediaReservationSurvivesPersistenceDuplicateAndCallback(t *testing.T) {
 	fx := newFixture(t)
 	submit := func(id, account string) *httptest.ResponseRecorder {
 		r := signedRequest(t, "POST", "/relay/mj-proxy-v1/x", []byte(`{"prompt":"a","generationConfig":{"candidateCount":3}}`), map[string]string{
-			HeaderUpstreamURL: fx.upstreamURL, HeaderIdempotencyKey: "same", HeaderUserID: "2", HeaderReservationID: id, HeaderAccountID: account,
+			HeaderUpstreamURL: fx.upstreamURL, HeaderIdempotencyKey: "same", HeaderUserID: "2", HeaderReservationID: id, "X-Media-Monitor-Attempt": id + "-monitor", HeaderAccountID: account,
 		})
 		w := httptest.NewRecorder()
 		fx.mux.ServeHTTP(w, r)
@@ -42,6 +42,8 @@ func TestMediaReservationSurvivesPersistenceDuplicateAndCallback(t *testing.T) {
 	if err := json.Unmarshal(encoded, &restored); err != nil {
 		t.Fatal(err)
 	}
+	restored.Status = StatusFailed
+	restored.ResponseStatus = 503
 	payload, err := BuildCallbackPayload(&restored)
 	if err != nil {
 		t.Fatal(err)
@@ -56,11 +58,14 @@ func TestMediaReservationSurvivesPersistenceDuplicateAndCallback(t *testing.T) {
 	if callback["account_id"] != float64(1159) || callback["legacy_account_fingerprint"] != nil {
 		t.Fatal("duplicate or restart changed the upstream account")
 	}
+	if callback["monitor_attempt"] != "original-hold-monitor" || callback["response_status"] != float64(503) {
+		t.Fatal("missing group error outcome")
+	}
 	if callback["reservation_id"] != "original-hold" {
 		t.Fatal("callback lost saved hold")
 	}
 	public, ok := fx.handler.store.PublicTask(accepted.TaskID)
-	if !ok || public.AccountID != 0 || public.ReservationID != "" {
+	if !ok || public.AccountID != 0 || public.ReservationID != "" || public.MonitorAttempt != "" {
 		t.Fatal("internal hold leaked to public task")
 	}
 }

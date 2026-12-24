@@ -74,6 +74,7 @@ type VideoArchiveRequest struct {
 
 // SettleRequest 是结算请求:由同步 usage 头或异步回调触发。
 type SettleRequest struct {
+	MonitorAttempt    string
 	VideoSources      map[string]string
 	Manual            bool
 	CreativeOperation string

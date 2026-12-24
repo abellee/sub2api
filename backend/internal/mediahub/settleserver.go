@@ -31,6 +31,7 @@ func (NoopSink) Settle(SettleRequest) error { return nil }
 
 // settleEvent 是 mediad 终态回调的 body(契约见 mediad/README.md)。
 type settleEvent struct {
+	MonitorAttempt    string            `json:"monitor_attempt,omitempty"`
 	VideoSources      map[string]string `json:"video_sources"`
 	Manual            bool              `json:"manual"`
 	CreativeOperation string            `json:"creative_operation"`
@@ -205,6 +206,7 @@ func (s *SettleServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer func() { s.mu.Lock(); delete(s.processing, ev.TaskID); s.mu.Unlock() }()
 
 	req := SettleRequest{
+		MonitorAttempt:    ev.MonitorAttempt,
 		VideoSources:      ev.VideoSources,
 		Manual:            ev.Manual,
 		CreativeOperation: ev.CreativeOperation,

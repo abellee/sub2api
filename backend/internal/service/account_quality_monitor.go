@@ -58,12 +58,17 @@ func (g *OpenAIGatewayService) AccountMonitorActions(accountID int64, groupIDs [
 	return result
 }
 
-func monitorOrder[T any](actions map[int64]string, accounts []T, id func(T) int64) {
-	if len(actions) == 0 {
+func monitorOrder[T any](actions map[int64]string, accounts []T, id func(T) int64, recovery ...errorRouting) {
+	var r errorRouting
+	if len(recovery) > 0 {
+		r = recovery[0]
+	}
+	if len(actions) == 0 && len(r.rank) == 0 {
 		return
 	}
 	sort.SliceStable(accounts, func(i, j int) bool {
-		return actions[id(accounts[i])] != q.MonitorLow && actions[id(accounts[j])] == q.MonitorLow
+		a, b := id(accounts[i]), id(accounts[j])
+		return r.priority(a, actions[a] == q.MonitorLow) < r.priority(b, actions[b] == q.MonitorLow)
 	})
 }
 func (g *OpenAIGatewayService) monitorStopped(group *int64, id int64) bool {
@@ -114,11 +119,10 @@ func monitorTargets(gateway *OpenAIGatewayService, token string, plans []q.Monit
 			t := targets[source]
 			t.Group = p.Group
 			t.Plan = p
-			if !t.Available && a.IsSchedulable() && (a.Type != AccountTypeAPIKey || key != "") && a.IsOpenAICompatible() &&
-				a.IsModelSupported(p.Model) && a.GetModelRateLimitRemainingTime(p.Model) == 0 && !gateway.isOpenAIAccountModelRuntimeBlocked(a, p.Model) {
-				t.Available = true
-			}
-			m := q.MonitorMember{ID: a.ID, Name: a.Name}
+			available := a.IsSchedulable() && (a.Type != AccountTypeAPIKey || key != "") && a.IsOpenAICompatible() &&
+				a.IsModelSupported(p.Model) && a.GetModelRateLimitRemainingTime(p.Model) == 0 && !gateway.isOpenAIAccountModelRuntimeBlocked(a, p.Model)
+			t.Available = t.Available || available
+			m := q.MonitorMember{ID: a.ID, Name: a.Name, Available: available}
 			switch {
 			case !a.IsActive():
 				m.Note = "账号未启用"
@@ -231,6 +235,9 @@ func (b *QualityBridge) syncGroupMonitors(ctx context.Context, c q.Config) error
 	b.watch.mu.Unlock()
 	update, err := b.exchangeMonitors(ctx, "monitors", q.MonitorBatch{IndependentTraffic: true, Targets: targets, Slots: slots, Revision: c.Revision})
 	if err != nil {
+		return err
+	}
+	if err := b.syncErrorPolicies(ctx, targets); err != nil {
 		return err
 	}
 	for _, job := range update.Jobs {

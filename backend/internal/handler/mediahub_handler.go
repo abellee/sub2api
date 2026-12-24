@@ -89,6 +89,9 @@ type MediaHubRelayHandler struct {
 type mediaHubSettleChain struct{ h *MediaHubRelayHandler }
 
 func (c *mediaHubSettleChain) Settle(req mediahub.SettleRequest) error {
+	if c.h.oai != nil && req.MonitorAttempt != "" {
+		c.h.oai.gatewayService.FinishMediaAttempt(req.GroupID, req.AccountID, req.MonitorAttempt, req.Status == "succeeded", req.ResponseStatus)
+	}
 	if err := c.settle(req); err != nil {
 		return err
 	}
@@ -309,8 +312,21 @@ func (h *MediaHubRelayHandler) Relay(c *gin.Context) {
 	if routeSize == "8K" && c.Request.Context().Value(creativeAttemptKey{}) != nil {
 		selection = service.WithRequiredImageVariant(selection, routeSize)
 	}
-	accountID, upstreamURL, credential, upstreamModel := h.resolveUpstream(selection, gid, model, routeSize)
+	var monitored *service.ErrorAttempt
+	account := h.accountResolver(selection, gid, model)
+	excluded := map[int64]struct{}{}
+	for account != nil && h.oai != nil {
+		var allowed bool
+		monitored, allowed = h.oai.gatewayService.BeginErrorAttempt(c.Request.Context(), &gid, account, "")
+		if allowed {
+			break
+		}
+		excluded[account.ID] = struct{}{}
+		account, _ = h.oai.gatewayService.SelectAccountForModelWithExclusions(selection, &gid, "", model, excluded)
+	}
+	accountID, upstreamURL, credential, upstreamModel := mediaAccountTarget(account, model, routeSize)
 	if accountID <= 0 || upstreamURL == "" || credential == "" {
+		monitored.Finish(c.Request.Context(), nil, nil)
 		if attempt, _ := c.Request.Context().Value(creativeAttemptKey{}).(*creativeAttempt); attempt != nil {
 			attempt.unavailable = true
 		}
@@ -333,6 +349,7 @@ func (h *MediaHubRelayHandler) Relay(c *gin.Context) {
 		attempt.sent = true
 	}
 	resp, err := mediahub.Forward(ctx, h.client, mediahub.ForwardInput{
+		MonitorAttempt:  monitored.Token(),
 		MediadBaseURL:   h.cfg.MediadBaseURL,
 		RelaySecret:     h.cfg.RelaySecret,
 		SchemaID:        binding.SchemaID,
@@ -356,6 +373,14 @@ func (h *MediaHubRelayHandler) Relay(c *gin.Context) {
 		CreativeReferences: references,
 		CreativeOperation:  operation,
 	})
+	if monitored != nil {
+		switch {
+		case err != nil || resp.StatusCode >= 400 || gjson.GetBytes(resp.Body, "duplicated").Bool():
+			monitored.Finish(ctx, nil, nil)
+		case resp.StatusCode != http.StatusAccepted:
+			monitored.Finish(ctx, &service.OpenAIForwardResult{}, nil)
+		}
+	}
 	if err != nil {
 		h.transportFailure(c, "submitting media request", "", err)
 		return
@@ -643,7 +668,9 @@ func (h *MediaHubRelayHandler) resolveAccount(ctx context.Context, groupID int64
 }
 
 func (h *MediaHubRelayHandler) resolveUpstream(ctx context.Context, groupID int64, model, imageSize string) (int64, string, string, string) {
-	account := h.accountResolver(ctx, groupID, model)
+	return mediaAccountTarget(h.accountResolver(ctx, groupID, model), model, imageSize)
+}
+func mediaAccountTarget(account *service.Account, model, imageSize string) (int64, string, string, string) {
 	if account == nil {
 		return 0, "", "", ""
 	}

@@ -117,7 +117,28 @@ export interface Plan {
   Prices: number[]
   Budget: number
 }
+export interface ErrorStats {
+ Stage: number
+ Until: number
+ Total: number
+ Failed: number
+ Samples: number
+ Wins: number
+ History: string[]
+ Last?: boolean
+}
+export const errorDefaults = {
+ Enabled: false, Gradual: true, KeepLast: true,
+ WindowSeconds: 60, Consecutive: 3, MinSamples: 10, ErrorPercent: 50, CooldownSeconds: 60,
+ TrialSeconds: 10, FirstConcurrency: 1, FirstSuccesses: 3, BackoffSamples: 5, BackoffPercent: 80,
+ Steps: [
+  { Samples: 10, SuccessPercent: 90, ConcurrencyPercent: 10, PriorityPercent: 25 },
+  { Samples: 20, SuccessPercent: 95, ConcurrencyPercent: 30, PriorityPercent: 50 },
+  { Samples: 20, SuccessPercent: 95, ConcurrencyPercent: 60, PriorityPercent: 75 },
+ ],
+}
 export interface MonitorPlan {
+ Errors: typeof errorDefaults
   RetryDubias?: boolean
   Group: number
   Enabled: boolean
@@ -136,11 +157,22 @@ export interface MonitorPlan {
   RetestMinutes: number
 }
 export const monitorDefaults = {
+  Errors: errorDefaults,
   RetryDubias: false,
   CacheLowPercent: 80, CacheStopPercent: 80, FirstLowPercent: 80, FirstStopPercent: 80,
   CacheStop: 0, FirstMaxSeconds: 0, FirstStopSeconds: 0, RestoreMinutes: 30, RetestMinutes: 5,
 }
 export function monitorPlanError(p: MonitorPlan) {
+  const e = p.Errors
+  const invalid = (n: number, max: number, min=1) => !Number.isInteger(n) || n < min || n > max
+  if ([e.WindowSeconds,e.CooldownSeconds,e.TrialSeconds].some(n=>invalid(n,86400))) return '统计、冷却和试运行间隔须为 1～86400 秒'
+  if ([e.Consecutive,e.MinSamples,e.FirstConcurrency,e.FirstSuccesses,e.BackoffSamples].some(n=>invalid(n,10000))) return '次数和并发须为 1～10000 的整数'
+  if ([e.ErrorPercent,e.BackoffPercent].some(n=>invalid(n,100))) return '报错率和回退成功率须为 1～100 的整数'
+  for (const [i,step] of e.Steps.entries()) {
+    const prev=e.Steps[i-1]
+    if (invalid(step.Samples,10000,e.BackoffSamples) || invalid(step.SuccessPercent,100,e.BackoffPercent)) return '晋级样本数和成功率不能低于回退条件，最多 10000 次、100%'
+    if (invalid(step.PriorityPercent,100,(prev?.PriorityPercent ?? 0)+1) || invalid(step.ConcurrencyPercent,100,prev?.ConcurrencyPercent ?? 1)) return '优先级恢复比例须递增，并发比例不能降低，范围为 1～100%'
+  }
   if (!p.Model.trim()) return '请填写监测模型'
   if ([p.Minutes, p.RestoreMinutes, p.RetestMinutes].some((v) => !Number.isInteger(v) || v < 1 || v > 10080))
     return '监测、恢复和复检间隔须为 1～10080 的整数分钟'
@@ -460,6 +492,11 @@ export interface Measurements {
 }
 const pointParams = (p: Point) => ({ group: p.Group, account: p.Account, model: p.Model, protocol: p.Protocol })
 export const quality = {
+  async errorStats(group:number,account?:number) {
+    const path='/admin/quality/monitor-errors'
+    type Rows = Record<number,ErrorStats>
+    return account ? (await apiClient.post<Rows>(path+'/reset',null,{params:{group,account}})).data : (await apiClient.get<Rows>(path,{params:{group}})).data
+  },
   async measurements(point: Point, minutes: number, signal: AbortSignal) {
     return (
       await apiClient.get<Measurements>('/admin/quality/measurements', {
@@ -534,7 +571,7 @@ export const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v))
 export function editable(c: Config) {
   const v = copy(c)
   v.Plans ??= []
-  v.Monitors = (v.Monitors ?? []).map((p) => Object.assign({}, monitorDefaults, p))
+  v.Monitors = (v.Monitors ?? []).map((p) => Object.assign(copy(monitorDefaults), p))
   v.Digest.Groups ??= []
   for (const p of v.Plans) {
     p.Accounts ??= []

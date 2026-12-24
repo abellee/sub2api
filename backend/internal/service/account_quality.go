@@ -161,6 +161,7 @@ func (b *QualityBridge) call(ctx context.Context, path string, in, out any) erro
 }
 
 func (g *OpenAIGatewayService) loadMonitorActions(ctx context.Context, cache *redis.Client) {
+	g.loadErrorPolicies(ctx, cache)
 	raw, err := cache.Get(ctx, monitorKey).Bytes()
 	var actions q.MonitorActions
 	if err == nil && json.Unmarshal(raw, &actions) == nil {

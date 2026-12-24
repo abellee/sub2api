@@ -14,7 +14,7 @@ import (
 )
 
 func monitorTestPlan() MonitorPlan {
-	return MonitorPlan{Group: 8, Enabled: true, Model: "m", Protocol: "responses", Minutes: 10, CacheMin: 70, RestoreMinutes: 30, RetestMinutes: 5, CacheLowPercent: 80, CacheStopPercent: 80, FirstLowPercent: 80, FirstStopPercent: 80}
+	return MonitorPlan{Errors: DefaultErrorPolicy(), Group: 8, Enabled: true, Model: "m", Protocol: "responses", Minutes: 10, CacheMin: 70, RestoreMinutes: 30, RetestMinutes: 5, CacheLowPercent: 80, CacheStopPercent: 80, FirstLowPercent: 80, FirstStopPercent: 80}
 }
 func fullMonitorPass(id string) Result {
 	return Result{ID: id, Candy: "pass", Turns: []Turn{{First: 500}, {First: 700}}, Data: map[string]float64{"dubias": 100, "success": 100, "cache": 80, "first": 600}}
@@ -30,6 +30,7 @@ func TestGroupMonitorSettings(t *testing.T) {
 	c.Monitors = append(c.Monitors, p)
 	require.Error(t, c.Validate())
 	for _, edit := range []func(*MonitorPlan){
+		func(v *MonitorPlan) { v.Errors.FirstSuccesses = 0 }, func(v *MonitorPlan) { v.Errors.Steps[1].PriorityPercent = 5 }, func(v *MonitorPlan) { v.Errors.BackoffSamples = 100 }, func(v *MonitorPlan) { v.Errors.CooldownSeconds = -1 },
 		func(v *MonitorPlan) { v.CacheLowPercent = 101 }, func(v *MonitorPlan) { v.FirstStopPercent = 0 },
 		func(v *MonitorPlan) { v.Minutes = 0 }, func(v *MonitorPlan) { v.CacheMin = 101 }, func(v *MonitorPlan) { v.Model = "*" }, func(v *MonitorPlan) { v.Protocol = "bad" },
 		func(v *MonitorPlan) { v.RestoreMinutes = 0 }, func(v *MonitorPlan) { v.RetestMinutes = 10081 },
@@ -451,6 +452,8 @@ func TestMonitorGroupSaveIsolation(t *testing.T) {
 	}
 	next := a
 	next.Minutes = 7
+	next.Errors.Enabled = true
+	next.Errors.Steps[1].Samples = 23
 	c, err := s.saveMonitor(MonitorEdit{Group: 8, Before: &a, Plan: &next})
 	require.NoError(t, err)
 	require.Equal(t, []MonitorPlan{next, b}, c.Monitors)

@@ -14,6 +14,7 @@ import (
 
 // Group monitors are independent of the scoring plans and their routing weights.
 type MonitorPlan struct {
+	Errors                                                               ErrorPolicy
 	RetryDubias                                                          bool
 	Group                                                                int64
 	Enabled                                                              bool
@@ -28,7 +29,7 @@ type MonitorPlan struct {
 // Older plans and saved monitor rows have no recovery intervals or percentage settings.
 func (p *MonitorPlan) UnmarshalJSON(data []byte) error {
 	type plan MonitorPlan
-	v := plan{RestoreMinutes: 30, RetestMinutes: 5, CacheLowPercent: 80, CacheStopPercent: 80, FirstLowPercent: 80, FirstStopPercent: 80}
+	v := plan{Errors: DefaultErrorPolicy(), RestoreMinutes: 30, RetestMinutes: 5, CacheLowPercent: 80, CacheStopPercent: 80, FirstLowPercent: 80, FirstStopPercent: 80}
 	if err := json.Unmarshal(data, &v); err != nil {
 		return err
 	}
@@ -43,6 +44,9 @@ func validateMonitors(plans []MonitorPlan) error {
 			return errors.New("请选择分组，每组只能配置一次监测")
 		}
 		seen[p.Group] = true
+		if err := p.Errors.Validate(); err != nil {
+			return err
+		}
 		for _, minutes := range []int{p.Minutes, p.RestoreMinutes, p.RetestMinutes} {
 			if minutes < 1 || minutes > 10080 {
 				return errors.New("监测、恢复和复检间隔须为 1～10080 分钟")
@@ -67,9 +71,10 @@ func validateMonitors(plans []MonitorPlan) error {
 }
 
 type MonitorMember struct {
-	ID   int64
-	Name string
-	Note string
+	Available bool
+	ID        int64
+	Name      string
+	Note      string
 }
 
 // Source and lease identifiers are only exchanged on the private API.
@@ -395,6 +400,7 @@ func (s *Server) syncMonitors(b MonitorBatch, now int64) (MonitorUpdate, error) 
 		}
 		// Changing the retry preference does not invalidate prior measurements.
 		v.Row.Plan.RetryDubias = t.Plan.RetryDubias
+		v.Row.Plan.Errors = t.Plan.Errors
 		if v.Row.Plan != t.Plan || v.Row.Upstream != t.Upstream || v.Row.Protocol != t.Protocol || v.Row.Account != t.Account {
 			// A new representative must not silently clear an existing quarantine.
 			oldRow := v.Row

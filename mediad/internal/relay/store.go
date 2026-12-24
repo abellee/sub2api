@@ -16,6 +16,7 @@ import (
 // → 回调 sub2api(confirmed)→ TTL 回收。
 // interrupted 表示持久化恢复时缺少凭证、无法继续轮询的任务。
 type Task struct {
+	MonitorAttempt    string                  `json:"monitor_attempt,omitempty"`
 	VideoArchives     map[string]videoArchive `json:"video_archives,omitempty"`
 	ArchiveError      string                  `json:"archive_error,omitempty"`
 	ManualSettlement  *manualSettlement       `json:"manual_settlement,omitempty"`

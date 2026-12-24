@@ -2,15 +2,28 @@
 import { computed, ref, watch } from 'vue'
 import { copy, date, monitorDefaults, monitorPlanError, quality, verdict, type MonitorPlan, type Config, type MonitorRow, type State } from '@/api/admin/quality'
 import { extractApiErrorMessage } from '@/utils/apiError'
+import BaseDialog from '@/components/common/BaseDialog.vue'
+import Icon from '@/components/icons/Icon.vue'
+import ErrorSettings from './ErrorSettings.vue'
+import AccountErrors from './AccountErrors.vue'
 import DubiasReport from './DubiasReport.vue'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
+  active?: boolean
   config: Config
   state: State
   groups: { id: number; name: string }[]
   name: (id: number) => string
-}>()
+}>(),{active:true})
 const emit = defineEmits<{ saved: [config: Config] }>()
+const tabs = ['基础监测','性能降级','质量停调','报错停调','分阶段恢复']
+const opened = ref(false)
+const tab = ref(0)
+function settings(id: number) {
+  selected.value = id
+  tab.value = 0
+  opened.value = true
+}
 const saving = ref(false)
 const message = ref('')
 const failed = ref(false)
@@ -29,7 +42,7 @@ function changed(group: number) {
   const a = find(plans.value, group)
   const b = find(baseline.value, group)
   if (!a || !b) return a !== b
-  return (Object.keys(a) as (keyof MonitorPlan)[]).some((key) => a[key] !== b[key])
+  return (Object.keys(a) as (keyof MonitorPlan)[]).some((key) => JSON.stringify(a[key]) !== JSON.stringify(b[key]))
 }
 function replaceGroup(list: MonitorPlan[], group: number, value?: MonitorPlan) {
   const i = list.findIndex((p) => p.Group === group)
@@ -64,8 +77,9 @@ async function saveGroup() {
   saving.value = true
   try {
     const saved = await quality.saveMonitor(group, find(baseline.value, group), value)
-    replaceGroup(baseline.value, group, find(saved.Monitors ?? [], group))
+    reloadGroup(group, saved.Monitors ?? [])
     emit('saved', saved)
+    opened.value = false
     if (selected.value === group) message.value = '本组已保存'
   } catch (error) {
     failed.value = true
@@ -80,6 +94,7 @@ const options = computed(() => {
   for (const id of groupTabs.value) if (!groups.has(id)) groups.set(id, props.name(id))
   return [...groups]
 })
+const savedPolicy = computed(() => props.state.Config.Monitors?.find(p=>p.Group===selected.value)?.Errors)
 const enabled = computed(() =>
   props.state.Config.Monitors?.some((p) => p.Group === selected.value && p.Enabled),
 )
@@ -101,12 +116,18 @@ function add() {
     Protocol: p?.Protocol === 'chat' ? 'chat' : 'responses',
     Minutes: 30,
     CacheMin: 70,
-    ...monitorDefaults,
+    ...copy(monitorDefaults),
   })
+  settings(group)
+}
+function undo() {
+  reloadGroup(selected.value)
+  if (!plan.value) opened.value=false
 }
 function remove() {
   const config = props.config
   config.Monitors = plans.value.filter((p) => p.Group !== selected.value)
+  if (!changed(selected.value)) opened.value=false
 }
 const time = (ms?: number) => (ms != null && ms > 0 ? (ms / 1000).toFixed(2) + ' 秒' : '—')
 function windows(r: MonitorRow) {
@@ -146,111 +167,127 @@ function nextCheck(r: MonitorRow) {
             {{ title }}{{ plans.some((p) => p.Group === id) ? ' · 已配置' : '' }}
           </option>
         </select>
-        <button v-if="!plan" class="btn btn-primary" :disabled="!selected" @click="add">添加监测</button>
-        <button v-else class="btn btn-secondary" @click="remove">移除监测</button>
+        <button v-if="!groupTabs.includes(selected)" class="btn btn-primary" :disabled="!selected" @click="add">添加监测</button>
       </div>
     </div>
+    <span v-if="message && !opened && !failed" role="status" class="text-sm text-green-600">{{ message }}</span>
     <div v-if="groupTabs.length" class="q-line">
-      <button
-        v-for="id in groupTabs"
-        :key="id"
-        class="btn btn-sm max-w-full whitespace-normal break-all"
-        :class="id === selected ? 'btn-primary' : 'btn-secondary'"
-        @click="selected = id"
-      >
-        {{ name(id) }} · {{ changed(id) ? '待保存' : find(plans, id)?.Enabled ? '开启' : '关闭' }}
-      </button>
-    </div>
-    <div
-      v-if="plan"
-      class="grid min-w-0 items-end gap-3 sm:grid-cols-2 xl:grid-cols-[auto_2fr_1.4fr_1fr]"
-    >
-      <label class="pb-2"><input type="checkbox" v-model="plan.Enabled" class="q-check" />启用监测</label>
-      <label
-        >检测模型<input class="input" v-model.trim="plan.Model" maxlength="160" placeholder="填写本组模型名"
-      /></label>
-      <label
-        >检测接口<select class="input pr-8" v-model="plan.Protocol">
-          <option value="responses">Responses</option>
-          <option value="chat">Chat Completions</option>
-        </select></label
-      >
-      <label
-        >监测间隔（分钟）<input
-          type="number"
-          class="input"
-          v-model.number="plan.Minutes"
-          min="1"
-          max="10080"
-          step="1"
-      /></label>
-    </div>
-    <div v-if="plan" class="grid gap-4 xl:grid-cols-2">
-      <fieldset class="min-w-0 rounded-xl border border-gray-200 p-4 dark:border-dark-700">
-        <legend class="px-1 font-semibold">降到最低优先级</legend>
-        <div class="grid gap-3 sm:grid-cols-2">
-          <label>续轮缓存率低于（%）
-            <input class="input" type="number" aria-label="降级缓存率" v-model.number="plan.CacheMin" min="0" max="100" step="0.1" />
-          </label>
-          <label>缓存降级异常占比（%）
-            <input class="input" type="number" aria-label="缓存降级异常占比（%）" v-model.number="plan.CacheLowPercent" min="1" max="100" step="1" />
-          </label>
-          <label>平均首字高于（秒）
-            <input class="input" type="number" aria-label="降级首字耗时" v-model.number="plan.FirstMaxSeconds" min="0" step="0.1" />
-          </label>
-          <label>首字降级异常占比（%）
-            <input class="input" type="number" aria-label="首字降级异常占比（%）" v-model.number="plan.FirstLowPercent" min="1" max="100" step="1" />
-          </label>
-          <label class="sm:col-span-2">降级后多久恢复原优先级（分钟）
-            <input class="input" type="number" aria-label="试恢复间隔" v-model.number="plan.RestoreMinutes" min="1" max="10080" step="1" />
-          </label>
-        </div>
-        <small class="mt-2">指标达标可提前恢复。到期即使没有新请求，也会恢复原优先级并重新观察。</small>
-      </fieldset>
-      <fieldset class="min-w-0 rounded-xl border border-gray-200 p-4 dark:border-dark-700">
-        <legend class="px-1 font-semibold">停止本组调度</legend>
-        <div class="grid gap-3 sm:grid-cols-2">
-          <label>续轮缓存率低于（%）
-            <input class="input" type="number" aria-label="停调缓存率" v-model.number="plan.CacheStop" min="0" max="100" step="0.1" />
-          </label>
-          <label>缓存停调异常占比（%）
-            <input class="input" type="number" aria-label="缓存停调异常占比（%）" v-model.number="plan.CacheStopPercent" min="1" max="100" step="1" />
-          </label>
-          <label>平均首字高于（秒）
-            <input class="input" type="number" aria-label="停调首字耗时" v-model.number="plan.FirstStopSeconds" min="0" step="0.1" />
-          </label>
-          <label>首字停调异常占比（%）
-            <input class="input" type="number" aria-label="首字停调异常占比（%）" v-model.number="plan.FirstStopPercent" min="1" max="100" step="1" />
-          </label>
-          <label class="sm:col-span-2">停调后全套复检间隔（分钟）
-            <input class="input" type="number" aria-label="停调复检间隔" v-model.number="plan.RetestMinutes" min="1" max="10080" step="1" />
-          </label>
-        </div>
-        <small class="mt-2">糖果题、Dubias 指纹和两轮对话都要通过。已开启的停调指标须有实测值且达标，才恢复调度。</small>
-      </fieldset>
-    </div>
-    <div class="q-note space-y-1">
-      <p>缓存率或首字阈值填 0 关闭该项。两项各自收满 20 轮有效数据后，按最近 20 轮的异常占比判断。达到设定占比时执行，停调优先。无数据的轮次跳过，恢复后重新收集。</p>
-      <p>真实用量按监测间隔独立统计。主动检测最多同时执行 4 项，错峰启动，繁忙时会排队。</p>
-      <p>糖果题答错或指纹明确不匹配会立即停调。同地址、同 Key 算一个来源。组内只剩最后一个可用来源时只提醒，不停调。</p>
-      <template v-if="plan">
-        <label><input v-model="plan.RetryDubias" type="checkbox" class="q-check" aria-label="指纹失败补试" />Dubias 遇到临时故障时，只补试失败的样本，每轮最多补试 1 次</label>
-        <p>常规检测最多 {{ plan.RetryDubias ? 6 : 5 }} 次上游请求，全套复检最多 {{ plan.RetryDubias ? 7 : 6 }} 次。补试也可能产生费用。</p>
-      </template>
-    </div>
-    <div v-if="selected && (plan || changed(selected) || message)" class="q-between">
-      <span :class="{ bad: failed }" role="status">{{ failed ? message : changed(selected) ? (plan ? '本组有未保存的修改' : '保存后移除本组监测') : message || '本组已同步' }}</span>
-      <div class="q-line">
-        <button class="btn btn-secondary" :disabled="saving || !changed(selected)" @click="reloadGroup(selected)">撤销本组修改</button>
-        <button class="btn btn-primary" :disabled="saving || !changed(selected)" @click="saveGroup">保存本组</button>
+      <div v-for="id in groupTabs" :key="id" class="inline-flex max-w-full items-stretch">
+        <button class="btn btn-sm min-w-0 rounded-r-none whitespace-normal break-all" :class="id===selected?'btn-primary':'btn-secondary'" :aria-pressed="id===selected" @click="selected=id">
+          {{ name(id) }} · {{ changed(id) ? '待保存' : find(plans,id)?.Enabled ? '开启' : '关闭' }}
+        </button>
+        <button class="btn btn-sm shrink-0 gap-1 rounded-l-none border-l border-gray-300/40" :class="id===selected?'btn-primary':'btn-secondary'" :aria-label="name(id)+'设置'" @click="settings(id)">
+          <Icon name="cog" size="sm"/>设置
+        </button>
       </div>
     </div>
+    <BaseDialog v-if="opened" :show="opened" :title="name(selected)+' · 监测设置'" width="wide" @close="!saving && (opened=false)">
+      <div class="quality-page q-stack text-sm">
+        <template v-if="plan">
+          <nav class="flex flex-wrap gap-1 rounded-xl bg-gray-100 p-1 dark:bg-dark-800" aria-label="监测设置分类">
+            <button v-for="(title,i) in tabs" :key="title" class="btn btn-sm flex-1 whitespace-nowrap" :class="tab===i?'tab-active':'text-gray-500'" :aria-pressed="tab===i" @click="tab=i">{{ title }}</button>
+          </nav>
+          <fieldset class="q-stack" :disabled="saving">
+            <div
+              v-show="tab===0"
+              class="grid min-w-0 items-end gap-3 sm:grid-cols-2 "
+            >
+              <label class="pb-2"><input type="checkbox" v-model="plan.Enabled" class="q-check" />启用监测</label>
+              <label
+                >检测模型<input class="input" v-model.trim="plan.Model" maxlength="160" placeholder="填写本组模型名"
+              /></label>
+              <label
+                >检测接口<select class="input pr-8" v-model="plan.Protocol">
+                  <option value="responses">Responses</option>
+                  <option value="chat">Chat Completions</option>
+                </select></label
+              >
+              <label
+                >监测间隔（分钟）<input
+                  type="number"
+                  class="input"
+                  v-model.number="plan.Minutes"
+                  min="1"
+                  max="10080"
+                  step="1"
+              /></label>
+            </div>
+            <div v-show="tab===1 || tab===2" class="grid gap-4">
+              <fieldset v-show="tab===1" class="min-w-0 rounded-xl border border-gray-200 p-4 dark:border-dark-700">
+                <legend class="px-1 font-semibold">降到最低优先级</legend>
+                <div class="grid gap-3 sm:grid-cols-2">
+                  <label>续轮缓存率低于（%）
+                    <input class="input" type="number" aria-label="降级缓存率" v-model.number="plan.CacheMin" min="0" max="100" step="0.1" />
+                  </label>
+                  <label>缓存降级异常占比（%）
+                    <input class="input" type="number" aria-label="缓存降级异常占比（%）" v-model.number="plan.CacheLowPercent" min="1" max="100" step="1" />
+                  </label>
+                  <label>平均首字高于（秒）
+                    <input class="input" type="number" aria-label="降级首字耗时" v-model.number="plan.FirstMaxSeconds" min="0" step="0.1" />
+                  </label>
+                  <label>首字降级异常占比（%）
+                    <input class="input" type="number" aria-label="首字降级异常占比（%）" v-model.number="plan.FirstLowPercent" min="1" max="100" step="1" />
+                  </label>
+                  <label class="sm:col-span-2">降级后多久恢复原优先级（分钟）
+                    <input class="input" type="number" aria-label="试恢复间隔" v-model.number="plan.RestoreMinutes" min="1" max="10080" step="1" />
+                  </label>
+                </div>
+                <small class="mt-2">指标达标可提前恢复。到期即使没有新请求，也会恢复原优先级并重新观察。</small>
+              </fieldset>
+              <fieldset v-show="tab===2" class="min-w-0 rounded-xl border border-gray-200 p-4 dark:border-dark-700">
+                <legend class="px-1 font-semibold">停止本组调度</legend>
+                <div class="grid gap-3 sm:grid-cols-2">
+                  <label>续轮缓存率低于（%）
+                    <input class="input" type="number" aria-label="停调缓存率" v-model.number="plan.CacheStop" min="0" max="100" step="0.1" />
+                  </label>
+                  <label>缓存停调异常占比（%）
+                    <input class="input" type="number" aria-label="缓存停调异常占比（%）" v-model.number="plan.CacheStopPercent" min="1" max="100" step="1" />
+                  </label>
+                  <label>平均首字高于（秒）
+                    <input class="input" type="number" aria-label="停调首字耗时" v-model.number="plan.FirstStopSeconds" min="0" step="0.1" />
+                  </label>
+                  <label>首字停调异常占比（%）
+                    <input class="input" type="number" aria-label="首字停调异常占比（%）" v-model.number="plan.FirstStopPercent" min="1" max="100" step="1" />
+                  </label>
+                  <label class="sm:col-span-2">停调后全套复检间隔（分钟）
+                    <input class="input" type="number" aria-label="停调复检间隔" v-model.number="plan.RetestMinutes" min="1" max="10080" step="1" />
+                  </label>
+                </div>
+                <small class="mt-2">糖果题、Dubias 指纹和两轮对话都要通过。已开启的停调指标须有实测值且达标，才恢复调度。</small>
+              </fieldset>
+            </div>
+            <div v-show="tab<3" class="q-note space-y-1">
+              <p v-if="tab!==0">缓存率或首字阈值填 0 关闭该项。两项各自收满 20 轮有效数据后，按最近 20 轮的异常占比判断。达到设定占比时执行，停调优先。无数据的轮次跳过，恢复后重新收集。</p>
+              <p v-if="tab===0">真实用量按监测间隔独立统计。主动检测最多同时执行 4 项，错峰启动，繁忙时会排队。</p>
+              <p v-if="tab!==1">糖果题答错或指纹明确不匹配会立即停调。同地址、同 Key 算一个来源。组内只剩最后一个可用来源时只提醒，不停调。</p>
+              <template v-if="tab===0">
+                <label><input v-model="plan.RetryDubias" type="checkbox" class="q-check" aria-label="指纹失败补试" />Dubias 遇到临时故障时，只补试失败的样本，每轮最多补试 1 次</label>
+                <p>常规检测最多 {{ plan.RetryDubias ? 6 : 5 }} 次上游请求，全套复检最多 {{ plan.RetryDubias ? 7 : 6 }} 次。补试也可能产生费用。</p>
+              </template>
+            </div>
+            <ErrorSettings v-if="tab>=3" v-model="plan.Errors" :recovery="tab===4" />
+            <button v-if="tab===0" class="self-start text-red-600" @click="remove">移除监测</button>
+          </fieldset>
+        </template>
+        <p v-else>移除后将停止本组监测并解除对应的调度限制。</p>
+      </div>
+      <template #footer>
+        <div class="flex w-full flex-wrap items-center justify-between gap-3 text-sm">
+          <span :class="{ 'text-red-600': failed }" role="status">{{ failed ? message : changed(selected) ? (plan ? '本组有未保存的修改' : '保存后移除本组监测') : message || '本组已同步' }}</span>
+          <div class="flex flex-wrap gap-2">
+            <button class="btn btn-secondary" :disabled="saving || !changed(selected)" @click="undo">撤销本组修改</button>
+            <button class="btn btn-primary" :disabled="saving || !changed(selected)" @click="saveGroup">保存本组</button>
+          </div>
+        </div>
+      </template>
+    </BaseDialog>
   </section>
   <section v-if="enabled" class="card q-stack p-4 sm:p-6">
     <div class="q-between">
       <h2>监测结果 · {{ name(selected) }}</h2>
       <small>按已保存的设置运行 · 北京时间</small>
     </div>
+    <AccountErrors v-if="active!==false && savedPolicy?.Enabled" :key="selected" :group="selected" :policy="savedPolicy" :rows="rows" />
     <div v-if="rows.some((r) => r.Warning)" class="q-note warn" role="alert">本组仅剩一个可用来源，已保留调度并安排复检。</div>
     <div v-if="rows.length" class="q-stats">
       <div>
@@ -260,10 +297,10 @@ function nextCheck(r: MonitorRow) {
         去重后可检测<strong>{{ rows.filter((r) => !r.Issue).length }}</strong>
       </div>
       <div>
-        停调账号<strong>{{ count(rows.filter((r) => r.Paused)) }}</strong>
+        质量停调账号<strong>{{ count(rows.filter((r) => r.Paused)) }}</strong>
       </div>
       <div>
-        最低优先级<strong>{{ count(rows.filter((r) => r.Demoted && !r.Paused)) }}</strong>
+        性能降级账号<strong>{{ count(rows.filter((r) => r.Demoted && !r.Paused)) }}</strong>
       </div>
     </div>
     <article
