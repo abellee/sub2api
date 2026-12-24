@@ -12,8 +12,10 @@ import PlanFields from './PlanFields.vue'
 import HistoryItem from './HistoryItem.vue'
 const props = defineProps<{ state: State; groups: { id: number; name: string }[] }>(),
   emit = defineEmits<{ refresh: [] }>()
+const schemeNames = computed(() => props.state.Config.Schemes.map((s) => s.Name))
+const initialScheme = ['新账号筛选', props.state.Plan.Scheme].find((name) => schemeNames.value.includes(name))
 const app = useAppStore(),
-  plan = ref({ ...copy(props.state.Plan), Scheme: '新账号筛选', Dubias: true }),
+  plan = ref({ ...copy(props.state.Plan), Scheme: initialScheme ?? schemeNames.value[0] ?? '', Dubias: true }),
   url = ref(''),
   keys = shallowRef(''),
   name = ref(''),
@@ -84,10 +86,35 @@ function failedCheck(r: Result, job: CandidateJob) {
 function usePlan(i: number) {
   plan.value = { ...copy(props.state.Config.Plans[i]), PassiveOnly: false, Dubias: plan.value.Dubias }
 }
+function candidateEndpoint(raw: string) {
+  const address = raw.replace(/^[\s\u200b\u2060]+|[\s\u200b\u2060]+$/gu, '')
+  if (!/^https:\/\/[^/]/i.test(address) || /[\s\\?#\u200b\u2060]/u.test(address)) return
+  try {
+    const parsed = new URL(address)
+    if (parsed.username || parsed.password) return
+    const path = parsed.pathname.replace(/\/+$/, '').replace(/\/v1\/(?:responses|chat\/completions)$/, '/v1')
+    return parsed.origin + path
+  } catch {
+    return
+  }
+}
 async function start() {
   const list = [...new Set(keys.value.trim().split(/\s+/).filter(Boolean))]
-  if (!list.length || list.length > 3 || !name.value || !url.value || !plan.value.Model) {
-    app.showError('请填写名称、地址、模型和 1 至 3 个密钥')
+  if (!name.value || !plan.value.Model) {
+    app.showError('请填写账号名称和模型')
+    return
+  }
+  const endpoint = candidateEndpoint(url.value)
+  if (!endpoint) {
+    app.showError('请填写完整的 HTTPS 接口地址，不要包含账号密码、空格、查询参数或 # 片段')
+    return
+  }
+  if (!list.length || list.length > 3) {
+    app.showError('请填写 1 至 3 个上游 API Key')
+    return
+  }
+  if (!schemeNames.value.includes(plan.value.Scheme)) {
+    app.showError('评分方案已失效，请重新选择评分方案')
     return
   }
   const p = copy(plan.value)
@@ -116,8 +143,7 @@ async function start() {
   p.Accounts = []
   p.Enabled = false
   p.Route = false
-  const endpoint = url.value,
-    base = name.value
+  const base = name.value
   if (
     !window.confirm(
       '将直接调用 ' +
@@ -218,7 +244,8 @@ function clear() {
         </label>
         <label>
           接口地址
-          <input class="input" type="url" placeholder="https://…/v1" v-model.trim="url" />
+          <input class="input" type="url" placeholder="https://api.example.com/v1" v-model.trim="url" />
+          <small>支持 HTTPS 域名或以 /v1 结尾的地址，按所选接口补全路径。</small>
         </label>
         <label>
           参考计划

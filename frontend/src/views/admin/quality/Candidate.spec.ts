@@ -19,12 +19,18 @@ const sample: Variation = {
   Cache: { N: 2, Min: 80, Max: 93 },
 }
 
-async function prepare(variation?: Variation, rounds = 3, minimum?: number, samples = 0) {
+async function prepare(
+  variation?: Variation,
+  rounds = 3,
+  minimum?: number,
+  samples = 0,
+  schemes = ['综合均衡', '新账号筛选'],
+) {
   vi.spyOn(window, 'confirm').mockReturnValue(true)
   const post = vi.spyOn(quality, 'post').mockResolvedValue('job')
   const state = {
-    Plan: { Rounds: rounds, Protocol: 'responses', Candy: 'off', Pass: 70, High: 90, Model: 'm', Prices: [0, 0, 0] },
-    Config: { Plans: [], Schemes: [] },
+    Plan: { Scheme: '综合均衡', Rounds: rounds, Protocol: 'responses', Candy: 'off', Pass: 70, High: 90, Model: 'm', Prices: [0, 0, 0] },
+    Config: { Plans: [], Schemes: schemes.map((Name) => ({ Name })) },
     Rows: [],
     Results: [{
       ID: 'job', Known: true, Score: 95, Cost: 0,
@@ -49,6 +55,71 @@ it.each([true, false])('独立检测默认勾选 Dubias，确认次数与提交�
   await flushPromises()
   expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining(enabled ? '最多 6 次' : '最多 3 次'))
   expect(post.mock.calls[0][1]).toMatchObject({ Job: { Plan: { Dubias: enabled } } })
+})
+
+describe('独立检测提交', () => {
+  it.each([
+    ['https://example.invalid', 'https://example.invalid'],
+    ['https://example.invalid/v1', 'https://example.invalid/v1'],
+    ['\u200bhttps://example.invalid/v1/\u2060', 'https://example.invalid/v1'],
+    ['https://example.invalid/api/v1/responses', 'https://example.invalid/api/v1'],
+    ['https://example.invalid:8443/v1/chat/completions/', 'https://example.invalid:8443/v1'],
+  ])('确认和检测使用同一地址 %s', async (raw, endpoint) => {
+    const { w, post } = await prepare()
+    await w.get('input[type=url]').setValue(raw)
+    await w.get('button.btn-primary').trigger('click')
+    expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('将直接调用 ' + endpoint + '，'))
+    expect(post).toHaveBeenCalledWith('instant', expect.objectContaining({
+      URL: endpoint, Key: 'fixture', Job: { Name: 'test', Plan: expect.objectContaining({ Scheme: '新账号筛选' }) },
+    }))
+  })
+
+  it.each([
+    'http://example.invalid',
+    'https://user:secret@example.invalid',
+    'https://example.invalid/v1?key=secret',
+    'https://example.invalid/v1#secret',
+    'https://exa mple.invalid',
+  ])('拒绝无效地址且不回显内容 %s', async (address) => {
+    const { w, post } = await prepare()
+    await w.get('input[type=url]').setValue(address)
+    await w.get('button.btn-primary').trigger('click')
+    expect(window.confirm).not.toHaveBeenCalled()
+    expect(post).not.toHaveBeenCalled()
+    expect(showError).toHaveBeenLastCalledWith(expect.stringContaining('HTTPS 接口地址'))
+    expect(showError.mock.lastCall?.[0]).not.toContain('secret')
+  })
+
+  it.each([
+    { schemes: ['自定义', '综合均衡'], selected: '综合均衡' },
+    { schemes: ['自定义'], selected: '自定义' },
+  ])('缺少预置方案时选用 $selected', async ({ schemes, selected }) => {
+    const { w, post } = await prepare(undefined, 3, undefined, 0, schemes)
+    await w.get('button.btn-primary').trigger('click')
+    expect(post.mock.calls[0][1]).toMatchObject({ Job: { Plan: { Scheme: selected } } })
+  })
+
+  it('已选方案被删除后先提示，重新选择后可提交', async () => {
+    const { w, post } = await prepare()
+    const state = w.props('state')
+    const Config = { ...state.Config, Schemes: state.Config.Schemes.slice(0, 1) }
+    await w.setProps({ state: { ...state, Config } })
+    await w.get('button.btn-primary').trigger('click')
+    expect(post).not.toHaveBeenCalled()
+    expect(showError).toHaveBeenLastCalledWith(expect.stringContaining('重新选择评分方案'))
+    await w.findAll('label').find((l) => l.text().startsWith('评分方案'))!.get('select').setValue('综合均衡')
+    await w.get('button.btn-primary').trigger('click')
+    expect(post.mock.calls[0][1]).toMatchObject({ Job: { Plan: { Scheme: '综合均衡' } } })
+  })
+
+  it('提交失败显示具体原因，保留未提交的密钥', async () => {
+    const { w, post } = await prepare()
+    post.mockRejectedValueOnce({ status: 400, message: '糖果题目超过 32768 字节' })
+    await w.get('button.btn-primary').trigger('click')
+    await flushPromises()
+    expect(showError).toHaveBeenLastCalledWith('糖果题目超过 32768 字节')
+    expect(w.get('textarea').element.value).toBe('fixture')
+  })
 })
 
 describe('即时检测历史复用筛选', () => {

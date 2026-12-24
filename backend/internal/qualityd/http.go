@@ -277,11 +277,24 @@ func (s *Server) dispatch(r *http.Request) (any, error) {
 			return nil, e
 		}
 		scheme := s.cfg.Scheme(p.Scheme)
-		if scheme.Name == "" || CheckURL(in.URL) != nil || strings.TrimSpace(in.Key) == "" || len(in.Prompt) > 32768 {
-			return nil, errors.New("请检查接口地址、密钥、题目及评分方案")
+		if scheme.Name == "" {
+			return nil, errors.New("评分方案不存在，请重新选择评分方案")
 		}
-		if p.Candy != "off" && (in.Prompt == "" || in.Answer == "") {
-			return nil, errors.New("请先在智商检测配置糖果题目及答案")
+		in.URL = strings.TrimSpace(in.URL)
+		if err := CheckURL(in.URL); err != nil {
+			return nil, err
+		}
+		in.Key = strings.TrimSpace(in.Key)
+		if in.Key == "" {
+			return nil, errors.New("请填写上游 API Key")
+		}
+		if p.Candy != "off" {
+			if len(in.Prompt) > 32768 {
+				return nil, errors.New("糖果题目超过 32768 字节，请在智商检测中缩短题目")
+			}
+			if strings.TrimSpace(in.Prompt) == "" || strings.TrimSpace(in.Answer) == "" {
+				return nil, errors.New("请先在智商检测配置糖果题目及答案")
+			}
 		}
 		select {
 		case s.slots <- struct{}{}:

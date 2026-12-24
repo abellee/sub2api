@@ -32,8 +32,11 @@ var codec = sync.OnceValues(func() (tokenizer.Codec, error) { return tokenizer.G
 
 func CheckURL(raw string) error {
 	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return errors.New("请使用不含密钥、查询参数的 HTTPS 地址")
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" {
+		return errors.New("接口地址无效，请填写完整的 HTTPS 地址，例如 https://api.example.com/v1")
+	}
+	if u.User != nil || strings.ContainsAny(raw, "?#") {
+		return errors.New("接口地址不能包含账号密码、查询参数或 # 片段，请将密钥单独填写")
 	}
 	return nil
 }

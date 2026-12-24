@@ -26,7 +26,7 @@ defineProps<{ schemes: Scheme[] }>()
     <label>
       评分方案
       <select class="input pr-9" v-model="plan.Scheme">
-        <option v-for="s in schemes" :key="s.Name">{{ s.Name }}</option>
+        <option v-for="s in schemes" :key="s.Name" :value="s.Name">{{ s.Name }}</option>
       </select>
     </label>
     <label v-if="!plan.PassiveOnly">
