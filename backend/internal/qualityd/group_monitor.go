@@ -1,7 +1,9 @@
 package qualityd
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"sort"
 	"strings"
@@ -11,11 +13,24 @@ import (
 
 // Group monitors are independent of the scoring plans and their routing weights.
 type MonitorPlan struct {
-	Group           int64
-	Enabled         bool
-	Model, Protocol string
-	Minutes         int
-	CacheMin        float64
+	Group                             int64
+	Enabled                           bool
+	Model, Protocol                   string
+	Minutes                           int
+	CacheMin, CacheStop               float64
+	FirstMaxSeconds, FirstStopSeconds float64
+	RestoreMinutes, RetestMinutes     int
+}
+
+// Older plans and saved monitor rows have no recovery intervals.
+func (p *MonitorPlan) UnmarshalJSON(data []byte) error {
+	type plan MonitorPlan
+	v := plan{RestoreMinutes: 30, RetestMinutes: 5}
+	if err := json.Unmarshal(data, &v); err != nil {
+		return err
+	}
+	*p = MonitorPlan(v)
+	return nil
 }
 
 func validateMonitors(plans []MonitorPlan) error {
@@ -25,8 +40,16 @@ func validateMonitors(plans []MonitorPlan) error {
 			return errors.New("请选择分组，每组只能配置一次监测")
 		}
 		seen[p.Group] = true
-		if p.Minutes < 1 || p.Minutes > 10080 || p.CacheMin < 0 || p.CacheMin > 100 {
-			return errors.New("监测间隔为 1～10080 分钟，缓存率为 0～100%")
+		for _, minutes := range []int{p.Minutes, p.RestoreMinutes, p.RetestMinutes} {
+			if minutes < 1 || minutes > 10080 {
+				return errors.New("监测、恢复和复检间隔须为 1～10080 分钟")
+			}
+		}
+		if p.CacheMin < 0 || p.CacheMin > 100 || p.CacheStop < 0 || p.CacheStop > 100 || p.CacheMin > 0 && p.CacheStop >= p.CacheMin {
+			return errors.New("缓存率须为 0～100%，停调阈值须低于降级阈值，0 表示关闭该项")
+		}
+		if p.FirstMaxSeconds < 0 || p.FirstStopSeconds < 0 || p.FirstStopSeconds > 0 && p.FirstStopSeconds <= p.FirstMaxSeconds {
+			return errors.New("首字耗时不能为负，停调阈值须高于降级阈值，0 表示关闭该项")
 		}
 		if strings.TrimSpace(p.Model) == "" || strings.TrimSpace(p.Model) != p.Model || len(p.Model) > 160 || strings.ContainsAny(p.Model, "*\r\n") || (p.Protocol != "chat" && p.Protocol != "responses") {
 			return errors.New("请指定监测模型和接口")
@@ -54,14 +77,16 @@ type MonitorBatch struct {
 	Slots    int
 }
 type MonitorJob struct {
-	Source, ID string
-	Recovery   bool
-	Minutes    int
+	Source, ID   string
+	Recovery     bool
+	Minutes      int
+	ObserveSince int64
 }
 type MonitorCache struct {
-	Samples, Minutes int
-	Rate, Peak       float64
-	FirstMS          float64
+	Samples, Minutes           int
+	Rate, Peak                 float64
+	FirstMS, BestFirstMS       float64
+	FirstSamples, FirstMinutes int
 }
 type MonitorResult struct {
 	Source  string
@@ -71,11 +96,12 @@ type MonitorResult struct {
 }
 type MonitorRow struct {
 	MonitorTarget
-	Last                     *Result
-	Cache                    *MonitorCache
-	Next, LowSince           int64
-	Paused, Demoted, Running bool
-	Note                     string
+	Last                                                *Result
+	Cache                                               *MonitorCache
+	Next, RestoreAt, ObserveSince                       int64
+	LowSince, CacheStopSince, SlowSince, FirstStopSince int64
+	Paused, Demoted, Running                            bool
+	Reason, Note                                        string
 }
 type monitorState struct {
 	Row   MonitorRow
@@ -98,71 +124,174 @@ type MonitorUpdate struct {
 }
 
 func MonitorPassed(r Result) bool { return r.Candy == "pass" && r.Data["dubias"] == 100 }
+
+func (m *MonitorRow) resetWindows() {
+	m.LowSince, m.CacheStopSince, m.SlowSince, m.FirstStopSince = 0, 0, 0, 0
+}
+
+func (m *MonitorRow) observe(now int64, note string) {
+	m.resetWindows()
+	m.Paused, m.Demoted = false, false
+	m.RestoreAt, m.ObserveSince = 0, now
+	m.Cache = nil
+	m.Next = now + int64(m.Plan.Minutes)*60
+	m.Note = note
+}
+
+func (m *MonitorRow) stop(now int64, reason string) {
+	m.resetWindows()
+	m.Paused, m.Demoted = true, false
+	m.RestoreAt, m.ObserveSince = 0, 0
+	m.Next = now + int64(m.Plan.RetestMinutes)*60
+	m.Reason, m.Note = reason, ""
+}
+
+// The identity checks have passed. Recovery additionally requires a complete
+// conversation and measured values for every enabled stop threshold.
+func (p MonitorPlan) recoveryFailure(r Result) string {
+	if r.Error != "" || len(r.Turns) != 2 || r.Data["success"] != 100 {
+		return "两轮对话未完成"
+	}
+	if p.CacheStop > 0 {
+		rate, ok := r.Data["cache"]
+		if !ok {
+			return "未测到续轮缓存率"
+		}
+		if rate < p.CacheStop {
+			return fmt.Sprintf("续轮缓存率 %.2f%% 低于 %g%%", rate, p.CacheStop)
+		}
+	}
+	if p.FirstStopSeconds > 0 {
+		first := r.Data["first"] / 1000
+		if first <= 0 {
+			return "未测到首字耗时"
+		}
+		if first > p.FirstStopSeconds {
+			return fmt.Sprintf("首字 %.3f 秒高于 %g 秒", first, p.FirstStopSeconds)
+		}
+	}
+	return ""
+}
+
 func (m *MonitorRow) finish(v MonitorResult, now int64) {
 	r := v.Result
 	alreadyReported := m.Last != nil && m.Last.ID == r.ID && m.Paused
-	previousNext := m.Next
 	m.Last = &r
-	minutes, threshold := m.Plan.Minutes, m.Plan.CacheMin
-	interval := int64(minutes) * 60
-	m.Next = now + interval
-	fingerprint, known := r.Data["dubias"]
-	switch {
-	case r.Candy == "wrong" || known && fingerprint == 0:
-		m.Paused = true
-		m.Note = "指纹不匹配"
-		if r.Candy == "wrong" {
-			m.Note = "糖果题答错"
-		}
-	case !MonitorPassed(r):
-		m.Note = "无法判定，保留当前调度状态"
-	case m.Paused:
-		m.Paused = false
-		m.Note = "两项复测通过，已解除停调"
-		m.Cache = v.Cache
-		if v.Cache != nil && v.Cache.Samples > 0 && v.Cache.Rate >= threshold {
-			m.Demoted = false
-		}
+	// The early candy result already started the retry timer.
+	if alreadyReported && r.Candy == "wrong" {
 		return
-	default:
+	}
+	interval := int64(m.Plan.Minutes) * 60
+	if m.Paused {
+		m.Next = now + int64(m.Plan.RetestMinutes)*60
+	} else {
 		m.Cache = v.Cache
-		c := v.Cache
-		switch {
-		case c == nil || c.Samples == 0:
-			m.LowSince = 0
-			m.Note = "缺少缓存数据，保留当前优先级"
-		case c.Rate >= threshold:
-			m.LowSince = 0
-			m.Demoted = false
-			m.Note = "检测通过"
-		case c.Peak >= threshold:
-			m.LowSince = 0
-			m.Note = "期间有达标读数，继续观察"
-		default:
-			if c.Minutes >= minutes {
-				m.LowSince = now - interval
-			}
-			if m.LowSince == 0 {
-				m.LowSince = now
-			}
-			if now-m.LowSince >= interval {
-				m.Demoted = true
-			}
-			m.Note = "缓存率偏低，继续观察"
-			if m.Demoted {
-				m.Note = "缓存率持续偏低"
-			}
+		m.Next = now + interval
+	}
+	fingerprint, known := r.Data["dubias"]
+	if r.Candy == "wrong" || known && fingerprint == 0 {
+		reason := "指纹不匹配"
+		if r.Candy == "wrong" {
+			reason = "糖果题答错"
+		}
+		if m.Paused {
+			m.Note = "复检未通过，" + reason
+		} else {
+			m.stop(now, reason)
 		}
 		return
 	}
-	m.LowSince = 0
-	m.Cache = nil
-	if alreadyReported {
-		m.Next = previousNext
-	} else if m.Paused {
-		m.Next = now + 300
-	} else {
-		m.Next = now + min(interval, 300)
+	if !MonitorPassed(r) {
+		m.resetWindows()
+		m.Note = "无法判定，保留当前调度状态"
+		if !m.Paused {
+			m.Next = now + min(interval, 300)
+		}
+		return
+	}
+	if m.Paused {
+		if why := m.Plan.recoveryFailure(r); why != "" {
+			m.Note = "复检未通过，" + why
+			return
+		}
+		m.observe(now, "全套复检通过，已恢复调度，等待新的真实请求")
+		return
+	}
+	m.evaluateTraffic(now, interval)
+}
+
+func (m *MonitorRow) evaluateTraffic(now, interval int64) {
+	p := m.Plan
+	var c MonitorCache
+	if m.Cache != nil {
+		c = *m.Cache
+	}
+	// Each threshold has its own window. One good minute interrupts only that
+	// threshold. A complete window can be decided on the first reading.
+	sustained := func(since *int64, bad bool, minutes int) bool {
+		if !bad {
+			*since = 0
+			return false
+		}
+		if *since == 0 {
+			*since = now
+		}
+		if minutes >= p.Minutes {
+			*since = min(*since, now-interval)
+		}
+		return now-*since >= interval
+	}
+	var stop, low []string
+	cacheBad := func(limit float64) bool { return limit > 0 && c.Samples > 0 && c.Rate < limit && c.Peak < limit }
+	slow := func(limit float64) bool {
+		return limit > 0 && c.FirstMS > limit*1000 && (c.BestFirstMS == 0 || c.BestFirstMS > limit*1000)
+	}
+	cacheReason := func(limit float64) string { return fmt.Sprintf("续轮缓存率 %.2f%% 低于 %g%%", c.Rate, limit) }
+	firstReason := func(limit float64) string {
+		return fmt.Sprintf("平均首字 %.3f 秒高于 %g 秒", c.FirstMS/1000, limit)
+	}
+	if sustained(&m.CacheStopSince, cacheBad(p.CacheStop), c.Minutes) {
+		stop = append(stop, cacheReason(p.CacheStop))
+	}
+	if sustained(&m.FirstStopSince, slow(p.FirstStopSeconds), c.FirstMinutes) {
+		stop = append(stop, firstReason(p.FirstStopSeconds))
+	}
+	if len(stop) > 0 {
+		m.stop(now, strings.Join(stop, "，"))
+		return
+	}
+	if sustained(&m.LowSince, cacheBad(p.CacheMin), c.Minutes) {
+		low = append(low, cacheReason(p.CacheMin))
+	}
+	if sustained(&m.SlowSince, slow(p.FirstMaxSeconds), c.FirstMinutes) {
+		low = append(low, firstReason(p.FirstMaxSeconds))
+	}
+	if len(low) > 0 {
+		if !m.Demoted {
+			m.RestoreAt = now + int64(p.RestoreMinutes)*60
+		}
+		m.Demoted = true
+		m.ObserveSince = 0
+		m.Reason, m.Note = strings.Join(low, "，"), ""
+		return
+	}
+	cacheLimit := max(p.CacheMin, p.CacheStop)
+	firstLimit := p.FirstMaxSeconds
+	if firstLimit == 0 {
+		firstLimit = p.FirstStopSeconds
+	}
+	switch {
+	case m.LowSince > 0 || m.SlowSince > 0 || m.CacheStopSince > 0 || m.FirstStopSince > 0:
+		m.Note = "指标超出阈值，继续观察"
+	case cacheLimit > 0 && c.Samples == 0, firstLimit > 0 && c.FirstMS <= 0:
+		m.Note = "真实请求数据不足，维持当前调度状态"
+	case c.Rate < cacheLimit, firstLimit > 0 && c.FirstMS > firstLimit*1000:
+		m.Note = "期间有达标读数，继续观察"
+	case m.Demoted:
+		m.observe(now, "真实指标已达标，已恢复优先级，继续观察")
+	default:
+		m.ObserveSince = 0
+		m.Reason, m.Note = "", "检测通过"
 	}
 }
 
@@ -229,14 +358,31 @@ func (s *Server) syncMonitors(b MonitorBatch, now int64) (MonitorUpdate, error) 
 		if v == nil {
 			v = &monitorState{}
 		}
+		if (v.Row.Paused || v.Row.Demoted) && v.Row.Reason == "" {
+			v.Row.Reason, v.Row.Note = v.Row.Note, ""
+		}
 		if v.Row.Plan != t.Plan || v.Row.Upstream != t.Upstream || v.Row.Protocol != t.Protocol || v.Row.Account != t.Account {
 			// A new representative must not silently clear an existing quarantine.
-			v = &monitorState{Row: MonitorRow{Paused: v.Row.Paused, Demoted: v.Row.Demoted}}
+			oldRow := v.Row
+			v = &monitorState{Row: MonitorRow{Paused: oldRow.Paused, Demoted: oldRow.Demoted, Reason: oldRow.Reason, ObserveSince: oldRow.ObserveSince}}
+			if oldRow.Paused {
+				v.Row.Next = oldRow.Next + int64(t.Plan.RetestMinutes-oldRow.Plan.RetestMinutes)*60
+			} else if oldRow.RestoreAt != 0 {
+				v.Row.RestoreAt = oldRow.RestoreAt + int64(t.Plan.RestoreMinutes-oldRow.Plan.RestoreMinutes)*60
+			}
 		}
 		v.Row.MonitorTarget = t
 		if v.Until <= now || t.Issue != "" {
 			v.Lease = ""
 			v.Row.Running = false
+		}
+		if v.Row.Demoted && !v.Row.Paused {
+			if v.Row.RestoreAt == 0 { // Existing demotions predate timed trials.
+				v.Row.RestoreAt = now + int64(t.Plan.RestoreMinutes)*60
+			}
+			if v.Row.RestoreAt <= now && v.Lease == "" {
+				v.Row.observe(now, "已恢复原优先级，等待新的真实请求")
+			}
 		}
 		states[source] = v
 		if t.Issue == "" && v.Lease == "" && v.Row.Next <= now {
@@ -260,7 +406,7 @@ func (s *Server) syncMonitors(b MonitorBatch, now int64) (MonitorUpdate, error) 
 		v.Until = now + 20*60
 		v.Row.Running = true
 		minutes := v.Row.Plan.Minutes
-		jobs = append(jobs, MonitorJob{Source: k, ID: v.Lease, Recovery: v.Row.Paused, Minutes: minutes})
+		jobs = append(jobs, MonitorJob{Source: k, ID: v.Lease, Recovery: v.Row.Paused, Minutes: minutes, ObserveSince: v.Row.ObserveSince})
 	}
 	if err := put(s.db, "monitor", "current", now, states); err != nil {
 		return MonitorUpdate{}, err

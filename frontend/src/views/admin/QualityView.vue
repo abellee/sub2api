@@ -9,6 +9,7 @@ import groupsAPI from '@/api/admin/groups'
 import {
   quality,
   editable,
+  monitorPlanError,
   date,
   score,
   same,
@@ -369,20 +370,12 @@ async function change(save: boolean) {
       app.showError('对话轮次应为正整数')
       return
     }
-    if (
-      c.Monitors?.some(
-        (p) =>
-          !Number.isInteger(p.Minutes) ||
-          p.Minutes < 1 ||
-          p.Minutes > 10080 ||
-          !Number.isFinite(p.CacheMin) ||
-          p.CacheMin < 0 ||
-          p.CacheMin > 100 ||
-          !p.Model.trim(),
-      )
-    ) {
-      app.showError('请填写监测模型、整数分钟和 0～100 的缓存率')
-      return
+    for (const p of c.Monitors ?? []) {
+      const issue = monitorPlanError(p)
+      if (issue) {
+        app.showError(name(p.Group) + ' · ' + issue)
+        return
+      }
     }
     const trial = await quality.post<Row[]>('preview', c)
     preview.value = trial

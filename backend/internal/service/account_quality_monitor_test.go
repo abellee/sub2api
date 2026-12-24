@@ -111,10 +111,16 @@ func TestQualityMonitorPostgres(t *testing.T) {
 	require.NoError(t, err)
 	b := QualityBridge{db: db}
 	target := q.MonitorTarget{Target: q.Target{Point: q.Point{Group: 8}}, Members: []q.MonitorMember{{ID: 1}, {ID: 2}}}
-	c := b.monitorCache(context.Background(), target, q.Result{At: 966}, 2)
+	_, err = db.Exec(`UPDATE usage_logs SET first_token_ms=1000 WHERE account_id=2`)
+	require.NoError(t, err)
+	job := q.MonitorJob{Minutes: 2}
+	c := b.monitorCache(context.Background(), target, q.Result{At: 966}, job)
 	require.NotNil(t, c)
-	require.Equal(t, q.MonitorCache{Rate: 40, Peak: 80, Samples: 2, Minutes: 2, FirstMS: 100}, *c)
-	c = b.monitorCache(context.Background(), target, q.Result{At: 2000, Data: map[string]float64{"cache": 90}}, 2)
+	require.Equal(t, q.MonitorCache{Rate: 40, Peak: 80, Samples: 2, Minutes: 2, FirstMS: 325, BestFirstMS: 100, FirstSamples: 4, FirstMinutes: 2}, *c)
+	job.ObserveSince = 951
+	c = b.monitorCache(context.Background(), target, q.Result{At: 966}, job)
+	require.Equal(t, q.MonitorCache{FirstMS: 1000, BestFirstMS: 1000, FirstSamples: 1, FirstMinutes: 1}, *c, "after recovery only new requests count, even with no follow-ups")
+	c = b.monitorCache(context.Background(), target, q.Result{At: 2000, Data: map[string]float64{"cache": 90}}, job)
 	require.NotNil(t, c)
 	require.Zero(t, c.Samples)
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { reactive } from 'vue'
-import { type Config, type State } from '@/api/admin/quality'
+import { editable, monitorPlanError, type Config, type State } from '@/api/admin/quality'
 import GroupMonitor from './GroupMonitor.vue'
 vi.mock('@/api/client', () => ({ apiClient: {} }))
 
@@ -20,13 +20,49 @@ describe('分组监测', () => {
     expect(config.Monitors?.[0]).toMatchObject({ Group: 8, Model: 'gpt-5', Protocol: 'chat', Minutes: 30 })
     await w.findAll('input[type=number]')[0].setValue('7')
     expect(config.Monitors?.[0].Minutes).toBe(7)
+    for (const [label, value] of Object.entries({ 降级缓存率: 75, 停调缓存率: 45, 降级首字耗时: 2.5, 停调首字耗时: 5, 试恢复间隔: 20, 停调复检间隔: 15 })) {
+      await w.get(`[aria-label="${label}"]`).setValue(String(value))
+    }
+    expect(config.Monitors?.[0]).toMatchObject({
+      CacheMin: 75, CacheStop: 45, FirstMaxSeconds: 2.5, FirstStopSeconds: 5, RestoreMinutes: 20, RetestMinutes: 15,
+    })
     expect(w.text()).not.toContain('监测结果')
     await w.get('select').setValue('9')
     expect(w.text()).toContain('添加监测')
     await w.get('button').trigger('click')
     expect(config.Monitors).toHaveLength(2)
+    expect(config.Monitors?.[1]).toMatchObject({ CacheMin: 70, CacheStop: 0, FirstMaxSeconds: 0, FirstStopSeconds: 0, RestoreMinutes: 30, RetestMinutes: 5 })
     await w.get('button').trigger('click')
     expect(config.Monitors).toHaveLength(1)
+  })
+  it('旧配置维持缓存降级设置，新阈值默认关闭，启用两档时校验顺序', () => {
+    const c = editable({ Monitors: [plan], Schemes: [], Digest: {} } as unknown as Config)
+    const p = c.Monitors![0]
+    expect(p).toMatchObject({ CacheMin: 70, CacheStop: 0, FirstMaxSeconds: 0, FirstStopSeconds: 0, RestoreMinutes: 30, RetestMinutes: 5 })
+    expect(monitorPlanError(p)).toBe('')
+    expect(monitorPlanError({ ...p, CacheStop: 70 })).toContain('低于')
+    expect(monitorPlanError({ ...p, FirstMaxSeconds: 4, FirstStopSeconds: 3 })).toContain('高于')
+    expect(monitorPlanError({ ...p, CacheMin: 0, CacheStop: 50, FirstStopSeconds: 3 })).toBe('')
+    expect(monitorPlanError({ ...p, RestoreMinutes: 0 })).toContain('整数分钟')
+    expect(monitorPlanError({ ...p, RetestMinutes: 1.5 })).toContain('整数分钟')
+  })
+  it('保留限制原因，并分别显示试恢复、全套复检和恢复观察时间', () => {
+    const config = { Plans: [], Monitors: [plan] } as unknown as Config
+    const row = { Group: 8, Plan: plan, Next: 800, Members: [{ ID: 1, Name: '甲' }] }
+    const state = { Config: config, Monitors: [
+      { ...row, Paused: true, Reason: '续轮缓存率 20.00% 低于 40%', Note: '复检未通过，两轮对话未完成' },
+      { ...row, Members: [{ ID: 2, Name: '乙' }], Demoted: true, RestoreAt: 700, Reason: '平均首字 3.200 秒高于 2 秒' },
+      { ...row, Members: [{ ID: 3, Name: '丙' }], ObserveSince: 600, Reason: '糖果题答错' },
+    ] } as unknown as State
+    const w = mount(GroupMonitor, { props: { config, state, groups, name } })
+    const [paused, low, observing] = w.findAll('article').map((article) => article.text())
+    expect(paused).toContain('停调原因 · 续轮缓存率 20.00% 低于 40%')
+    expect(paused).toContain('复检未通过，两轮对话未完成')
+    expect(paused).toContain('下次全套复检')
+    expect(low).toContain('降级原因 · 平均首字 3.200 秒高于 2 秒')
+    expect(low).toContain('预计恢复优先级')
+    expect(observing).toContain('恢复观察中')
+    expect(observing).toContain('恢复观察始于')
   })
   it('显示组内关联账号、停调原因，区分真实零命中和无数据', () => {
     const config = { Plans: [], Monitors: [plan] } as unknown as Config

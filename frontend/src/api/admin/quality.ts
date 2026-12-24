@@ -124,6 +124,26 @@ export interface MonitorPlan {
   Protocol: 'chat' | 'responses'
   Minutes: number
   CacheMin: number
+  CacheStop: number
+  FirstMaxSeconds: number
+  FirstStopSeconds: number
+  RestoreMinutes: number
+  RetestMinutes: number
+}
+export const monitorDefaults = {
+  CacheStop: 0, FirstMaxSeconds: 0, FirstStopSeconds: 0, RestoreMinutes: 30, RetestMinutes: 5,
+}
+export function monitorPlanError(p: MonitorPlan) {
+  if (!p.Model.trim()) return '请填写监测模型'
+  if ([p.Minutes, p.RestoreMinutes, p.RetestMinutes].some((v) => !Number.isInteger(v) || v < 1 || v > 10080))
+    return '监测、恢复和复检间隔须为 1～10080 的整数分钟'
+  if ([p.CacheMin, p.CacheStop].some((v) => !Number.isFinite(v) || v < 0 || v > 100))
+    return '缓存率须为 0～100%'
+  if (p.CacheMin > 0 && p.CacheStop >= p.CacheMin) return '缓存率的停调阈值须低于降级阈值'
+  if ([p.FirstMaxSeconds, p.FirstStopSeconds].some((v) => !Number.isFinite(v) || v < 0))
+    return '首字耗时须为非负数'
+  if (p.FirstStopSeconds > 0 && p.FirstStopSeconds <= p.FirstMaxSeconds) return '首字耗时的停调阈值须高于降级阈值'
+  return ''
 }
 export interface MonitorRow extends Point {
   Name: string
@@ -132,9 +152,18 @@ export interface MonitorRow extends Point {
   Upstream: string
   Issue: string
   Last?: Result | null
-  Cache?: { Samples: number; Minutes: number; Rate: number; Peak: number; FirstMS: number } | null
+  Cache?: {
+    Samples: number; Minutes: number; Rate: number; Peak: number
+    FirstMS: number; FirstSamples: number; FirstMinutes: number; BestFirstMS: number
+  } | null
   Next: number
   LowSince: number
+  CacheStopSince: number
+  SlowSince: number
+  FirstStopSince: number
+  ObserveSince: number
+  RestoreAt: number
+  Reason: string
   Paused: boolean
   Demoted: boolean
   Running: boolean
@@ -487,7 +516,7 @@ export const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v))
 export function editable(c: Config) {
   const v = copy(c)
   v.Plans ??= []
-  v.Monitors ??= []
+  v.Monitors = (v.Monitors ?? []).map((p) => Object.assign({}, monitorDefaults, p))
   v.Digest.Groups ??= []
   for (const p of v.Plans) {
     p.Accounts ??= []

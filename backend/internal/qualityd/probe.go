@@ -389,7 +389,11 @@ func MonitorProbe(ctx context.Context, in Input, recovery bool, wrong func(Resul
 		return
 	}
 	r.detectDubias(ctx, in)
-	if !recovery && MonitorPassed(r) {
+	if MonitorPassed(r) {
+		if recovery {
+			// A stopped source has no live traffic. Use a follow-up to measure cache reuse.
+			in.Job.Plan.Rounds = 2
+		}
 		r.conversation(ctx, in)
 	}
 	return

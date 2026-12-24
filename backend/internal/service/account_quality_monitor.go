@@ -196,9 +196,15 @@ const monitorUsage = `WITH traffic AS (
  AND inbound_endpoint IN ('/v1/responses','/v1/chat/completions') AND output_tokens>0 AND coalesce(image_count,0)=0 AND coalesce(video_count,0)=0
 ), minutes AS (
  SELECT sum(tokens) total,sum(hit) cached,count(*) n FROM traffic WHERE followup AND created_at>=to_timestamp($3) AND tokens>0 AND hit BETWEEN 0 AND tokens GROUP BY date_trunc('minute',created_at)
-) SELECT coalesce(sum(n),0),count(*),coalesce(100.0*sum(cached)/sum(total),0),coalesce(max(100.0*cached/total),0),coalesce((SELECT avg(first_token_ms) FROM traffic WHERE created_at>=to_timestamp($3) AND first_token_ms>0),0) FROM minutes`
+), latency AS (
+ SELECT sum(first_token_ms) total,count(*) n FROM traffic WHERE created_at>=to_timestamp($3) AND first_token_ms>0 GROUP BY date_trunc('minute',created_at)
+) SELECT * FROM (
+ SELECT coalesce(sum(n),0),count(*),coalesce(100.0*sum(cached)/sum(total),0),coalesce(max(100.0*cached/total),0) FROM minutes
+) cache_stats CROSS JOIN (
+ SELECT coalesce(sum(n),0),count(*),coalesce(sum(total)/sum(n),0),coalesce(min(total::numeric/n),0) FROM latency
+) first_stats`
 
-func (b *QualityBridge) monitorCache(ctx context.Context, t q.MonitorTarget, r q.Result, minutes int) *q.MonitorCache {
+func (b *QualityBridge) monitorCache(ctx context.Context, t q.MonitorTarget, r q.Result, job q.MonitorJob) *q.MonitorCache {
 	var ids []int64
 	for _, a := range t.Members {
 		ids = append(ids, a.ID)
@@ -207,7 +213,12 @@ func (b *QualityBridge) monitorCache(ctx context.Context, t q.MonitorTarget, r q
 	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
 	end := r.At / 60 * 60
-	if err := b.db.QueryRowContext(ctx, monitorUsage, pq.Array(ids), t.Group, end-int64(minutes)*60, end).Scan(&c.Samples, &c.Minutes, &c.Rate, &c.Peak, &c.FirstMS); err != nil {
+	start := end - int64(job.Minutes)*60
+	if job.ObserveSince > start {
+		start = job.ObserveSince
+	}
+	if err := b.db.QueryRowContext(ctx, monitorUsage, pq.Array(ids), t.Group, start, end).Scan(
+		&c.Samples, &c.Minutes, &c.Rate, &c.Peak, &c.FirstSamples, &c.FirstMinutes, &c.FirstMS, &c.BestFirstMS); err != nil {
 		slog.Warn("quality monitor cache unavailable", "account", t.Account, "error", err)
 		return nil
 	}
@@ -277,8 +288,8 @@ func (b *QualityBridge) syncGroupMonitors(ctx context.Context, c q.Config) error
 			}
 			send := func(r q.Result, partial bool) {
 				v := q.MonitorResult{Source: job.Source, Result: r, Partial: partial}
-				if !partial && q.MonitorPassed(r) {
-					v.Cache = b.monitorCache(run, t, r, job.Minutes)
+				if !partial && !job.Recovery && q.MonitorPassed(r) {
+					v.Cache = b.monitorCache(run, t, r, job)
 				}
 				if _, e := b.exchangeMonitors(ctx, "monitor-result", v); e != nil && ctx.Err() == nil {
 					slog.Warn("quality monitor result failed", "account", a.ID, "error", e)
