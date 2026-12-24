@@ -66,7 +66,7 @@ describe('分组监测', () => {
     const text = w.text()
     for (const label of [
       '关联号',
-      '已停调',
+      '本组已停调',
       '指纹不匹配',
       '通过',
       '疑似不匹配',

@@ -452,6 +452,31 @@ describe('admin AccountsView lite account list', () => {
     wrapper.unmount()
   })
 
+  it('shows group restrictions and clears them on refresh without touching the global switch', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    localStorage.setItem('account-auto-refresh', JSON.stringify({ enabled: true, interval_seconds: 5 }))
+    const row = { ...listRow, group_ids: [7, 8] }
+    listAccounts.mockResolvedValue({ items: [row], total: 1, pages: 1 })
+    const wrapper = mountView()
+    await flushPromises()
+    const paused = { ...row, group_monitor_actions: { 7: 'stop', 8: 'low' } }
+    listWithEtag.mockResolvedValue({ notModified: false, etag: 'paused', data: { items: [paused], total: 1, pages: 1 } })
+    await vi.advanceTimersByTimeAsync(6000)
+    await flushPromises()
+    expect(wrapper.get('.badge-danger').text()).toContain('admin.accounts.monitorStopped')
+    expect(wrapper.get('.badge-danger').text()).toContain('codex')
+    expect(wrapper.get('.badge-warning').text()).toContain('#8')
+    expect(wrapper.get('[role="switch"]').attributes('aria-checked')).toBe('true')
+    listWithEtag.mockResolvedValue({ notModified: false, etag: 'restored', data: { items: [row], total: 1, pages: 1 } })
+    await vi.advanceTimersByTimeAsync(6000)
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('admin.accounts.monitorStopped')
+    expect(wrapper.text()).not.toContain('admin.accounts.monitorLow')
+    expect(wrapper.get('[role="switch"]').attributes('aria-checked')).toBe('true')
+    wrapper.unmount()
+  })
+
   it('keeps lite=1 on automatic ETag refreshes', async () => {
     vi.useFakeTimers()
     vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)

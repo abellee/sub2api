@@ -38,6 +38,25 @@ func (g *OpenAIGatewayService) groupActions(group *int64) map[int64]string {
 	}
 	return nil
 }
+
+// AccountMonitorActions returns only restrictions for the account's current groups.
+func (g *OpenAIGatewayService) AccountMonitorActions(accountID int64, groupIDs []int64) map[int64]string {
+	actions := g.monitors.Load()
+	if actions == nil {
+		return nil
+	}
+	var result map[int64]string
+	for _, groupID := range groupIDs {
+		if action := (*actions)[groupID][accountID]; action != "" {
+			if result == nil {
+				result = make(map[int64]string)
+			}
+			result[groupID] = action
+		}
+	}
+	return result
+}
+
 func monitorOrder[T any](actions map[int64]string, accounts []T, id func(T) int64) {
 	if len(actions) == 0 {
 		return

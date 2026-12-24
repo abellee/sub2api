@@ -53,7 +53,7 @@ function remove() {
 const time = (ms?: number) => (ms != null && ms > 0 ? (ms / 1000).toFixed(2) + ' 秒' : '—')
 const label = (r: MonitorRow) =>
   r.Paused
-    ? '已停调'
+    ? '本组已停调'
     : r.Demoted
       ? '最低优先级'
       : r.Issue
@@ -65,7 +65,7 @@ const label = (r: MonitorRow) =>
             : r.LowSince
               ? '观察中'
               : r.Last.Candy === 'pass' && r.Last.Data.dubias === 100
-                ? '正常调度'
+                ? '监测通过'
                 : '待复测'
 </script>
 <template>
@@ -129,7 +129,7 @@ const label = (r: MonitorRow) =>
     </div>
     <div class="q-note space-y-1">
       <p>
-        覆盖本组全部账号。同地址、同 Key 只测一个，调度变化仅对本组生效。每轮最多 5 次上游请求，单独产生费用。
+        覆盖本组全部账号。同地址、同 Key 只测一个，停调和降级仅对本组生效，不改变账号的全局调度开关。每轮最多 5 次上游请求，单独产生费用。
       </p>
       <p>
         Dubias 明确不匹配或糖果题答错，立即停调，每 5

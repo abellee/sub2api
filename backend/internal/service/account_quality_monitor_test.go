@@ -69,6 +69,31 @@ func TestQualityMonitorGroupIsolationAndFallback(t *testing.T) {
 	require.Equal(t, 4, a.Priority)
 	require.False(t, a.Schedulable)
 }
+func TestQualityMonitorAccountListAndSelection(t *testing.T) {
+	g := openAIResetTestScheduler(0).service
+	ctx := context.Background()
+	one, two := int64(8), int64(9)
+	a := Account{ID: 1, GroupIDs: []int64{one, two}, Status: StatusActive, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Schedulable: true, Concurrency: 1}
+	g.accountRepo = schedulerTestOpenAIAccountRepo{accounts: []Account{a}}
+	g.cache = &schedulerTestGatewayCache{sessionBindings: map[string]int64{"bound": a.ID}}
+	g.installMonitorActions(q.MonitorActions{one: {1: q.MonitorStop}, two: {1: q.MonitorLow}, 10: {1: q.MonitorStop}})
+	require.Equal(t, map[int64]string{one: "stop", two: "low"}, g.AccountMonitorActions(a.ID, a.GroupIDs))
+	require.Empty(t, g.AccountMonitorActions(2, a.GroupIDs))
+	for _, session := range []string{"bound", ""} {
+		got, err := g.SelectAccountForModel(ctx, &one, session, "gpt-5.1")
+		require.ErrorIs(t, err, ErrNoAvailableAccounts)
+		require.Nil(t, got)
+	}
+	got, err := g.SelectAccountForModel(ctx, &two, "", "gpt-5.1")
+	require.NoError(t, err)
+	require.Equal(t, a.ID, got.ID)
+	g.installMonitorActions(nil)
+	require.Empty(t, g.AccountMonitorActions(a.ID, a.GroupIDs))
+	got, err = g.SelectAccountForModel(ctx, &one, "", "gpt-5.1")
+	require.NoError(t, err)
+	require.True(t, got.Schedulable)
+}
+
 func TestQualityMonitorPostgres(t *testing.T) {
 	dsn := os.Getenv("TEST_POSTGRES_DSN")
 	if dsn == "" {

@@ -49,6 +49,7 @@ func NewOAuthHandler(oauthService *service.OAuthService) *OAuthHandler {
 
 // AccountHandler handles admin account management
 type AccountHandler struct {
+	monitorActions          func(int64, []int64) map[int64]string
 	claudeResetCredits      claudeResetReader
 	adminService            service.AdminService
 	oauthService            *service.OAuthService
@@ -69,6 +70,10 @@ type AccountHandler struct {
 	ollamaCloudUsage        *service.OllamaCloudUsageService
 	cfg                     *config.Config
 	opencodeGoUsage         *service.OpenCodeGoUsageService
+}
+
+func (h *AccountHandler) SetMonitorActionsReader(read func(int64, []int64) map[int64]string) {
+	h.monitorActions = read
 }
 
 // SetUpstreamBillingProbeService attaches the optional remote billing probe service.
@@ -206,6 +211,7 @@ type AccountWithConcurrency struct {
 	CurrentConcurrency int                          `json:"current_concurrency"`
 	SchedulerScore     *AccountSchedulerScore       `json:"scheduler_score,omitempty"`
 	SchedulerScores    []AccountSchedulerGroupScore `json:"scheduler_scores,omitempty"`
+	MonitorActions     map[int64]string             `json:"group_monitor_actions,omitempty"`
 	// 以下字段仅对 Anthropic OAuth/SetupToken 账号有效，且仅在启用相应功能时返回
 	CurrentWindowCost *float64 `json:"current_window_cost,omitempty"` // 当前窗口费用
 	ActiveSessions    *int     `json:"active_sessions,omitempty"`     // 当前活跃会话数
@@ -220,6 +226,7 @@ type AccountListItemWithConcurrency struct {
 	CurrentConcurrency int                          `json:"current_concurrency"`
 	SchedulerScore     *AccountSchedulerScore       `json:"scheduler_score,omitempty"`
 	SchedulerScores    []AccountSchedulerGroupScore `json:"scheduler_scores,omitempty"`
+	MonitorActions     map[int64]string             `json:"group_monitor_actions,omitempty"`
 	CurrentWindowCost  *float64                     `json:"current_window_cost,omitempty"`
 	ActiveSessions     *int                         `json:"active_sessions,omitempty"`
 	CurrentRPM         *int                         `json:"current_rpm,omitempty"`
@@ -378,6 +385,9 @@ func (h *AccountHandler) buildAccountResponseWithRuntime(ctx context.Context, ac
 		return item
 	}
 
+	if h.monitorActions != nil {
+		item.MonitorActions = h.monitorActions(account.ID, item.GroupIDs)
+	}
 	if h.concurrencyService != nil {
 		if counts, err := h.concurrencyService.GetAccountConcurrencyBatch(ctx, []int64{account.ID}); err == nil {
 			item.CurrentConcurrency = counts[account.ID]
@@ -820,6 +830,9 @@ func (h *AccountHandler) List(c *gin.Context) {
 			SchedulerScore:     schedulerScores[acc.ID],
 			SchedulerScores:    schedulerGroupScores[acc.ID],
 		}
+		if h.monitorActions != nil {
+			item.MonitorActions = h.monitorActions(acc.ID, accountResponse.GroupIDs)
+		}
 
 		// 添加窗口费用（仅当启用时）
 		if windowCosts != nil {
@@ -856,6 +869,7 @@ func (h *AccountHandler) List(c *gin.Context) {
 				CurrentConcurrency: item.CurrentConcurrency,
 				SchedulerScore:     item.SchedulerScore,
 				SchedulerScores:    item.SchedulerScores,
+				MonitorActions:     item.MonitorActions,
 				CurrentWindowCost:  item.CurrentWindowCost,
 				ActiveSessions:     item.ActiveSessions,
 				CurrentRPM:         item.CurrentRPM,

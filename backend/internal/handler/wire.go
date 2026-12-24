@@ -64,6 +64,7 @@ func ProvideAdminHandlers(
 ) *AdminHandlers {
 	settingHandler.SetContentSafetyBilling(contentSafetyBilling)
 	openAIGateway.SetContentSafetyBilling(contentSafetyBilling)
+	accountHandler.SetMonitorActionsReader(openAIGateway.AccountMonitorActions)
 	accountHandler.SetUpstreamBillingProbeService(upstreamBillingProbe)
 	accountHandler.SetOllamaCloudUsageService(ollamaCloudUsage)
 	accountHandler.SetOpenCodeGoUsageService(opencodeGoUsage)

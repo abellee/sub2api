@@ -79,6 +79,39 @@ func TestAccountHandlerListLiteUsesCompactDTOAndETag(t *testing.T) {
 	require.Contains(t, fullPayload.Data.Items[0], "account_groups")
 }
 
+func TestAccountHandlerListMonitorActionsChangeETag(t *testing.T) {
+	for _, lite := range []string{"0", "1"} {
+		t.Run("lite="+lite, func(t *testing.T) {
+			svc := newStubAdminService()
+			svc.accounts = []service.Account{{ID: 1, Schedulable: true, GroupIDs: []int64{8, 9}}}
+			h := NewAccountHandler(svc, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+			actions := map[int64]string{8: "stop", 9: "low"}
+			h.SetMonitorActionsReader(func(id int64, groups []int64) map[int64]string {
+				require.Equal(t, int64(1), id)
+				require.Equal(t, []int64{8, 9}, groups)
+				return actions
+			})
+			router := gin.New()
+			router.GET("/accounts", h.List)
+			fetch := func(tag string) *httptest.ResponseRecorder {
+				rec := httptest.NewRecorder()
+				req := httptest.NewRequest(http.MethodGet, "/accounts?lite="+lite, nil)
+				req.Header.Set("If-None-Match", tag)
+				router.ServeHTTP(rec, req)
+				require.Equal(t, http.StatusOK, rec.Code)
+				require.Contains(t, rec.Body.String(), `"schedulable":true`)
+				return rec
+			}
+			first := fetch("")
+			require.Contains(t, first.Body.String(), `"group_monitor_actions":{"8":"stop","9":"low"}`)
+			actions = nil
+			next := fetch(first.Header().Get("ETag"))
+			require.NotContains(t, next.Body.String(), "group_monitor_actions")
+			require.NotEqual(t, first.Header().Get("ETag"), next.Header().Get("ETag"))
+		})
+	}
+}
+
 func TestAccountHandlerListLiteStaysBelowResponseBudget(t *testing.T) {
 	router, adminSvc := setupAccountListRouter()
 	now := time.Now().UTC()

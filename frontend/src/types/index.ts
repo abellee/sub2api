@@ -1431,6 +1431,7 @@ export interface Account {
 
   // Rate limit & scheduling fields
   schedulable: boolean
+  group_monitor_actions?: Record<number, 'stop' | 'low'>
   rate_limited_at: string | null
   rate_limit_reset_at: string | null
   overload_until: string | null

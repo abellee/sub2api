@@ -169,6 +169,7 @@ const { t } = useI18n()
 
 const props = defineProps<{
   account: Account
+  groupId?: number
 }>()
 
 const emit = defineEmits<{
@@ -320,6 +321,20 @@ const tempUnschedRecoveryText = computed(() => {
   })
 })
 
+const monitorStatus = computed(() => {
+  const actions = props.account.group_monitor_actions
+  if (!actions) return null
+  if (props.groupId) {
+    const action = actions[props.groupId]
+    if (action === 'stop') return 'groupStopped'
+    return action === 'low' ? 'groupLow' : null
+  }
+  const groups = props.account.group_ids ?? []
+  const stopped = groups.filter(id => actions[id] === 'stop').length
+  if (!stopped) return null
+  return stopped === groups.length ? 'allGroupsStopped' : 'someGroupsStopped'
+})
+
 // Computed: status badge class
 const statusClass = computed(() => {
   if (hasError.value) {
@@ -336,6 +351,9 @@ const statusClass = computed(() => {
   }
   if (!props.account.schedulable) {
     return 'badge-gray'
+  }
+  if (monitorStatus.value) {
+    return monitorStatus.value === 'groupStopped' || monitorStatus.value === 'allGroupsStopped' ? 'badge-danger' : 'badge-warning'
   }
   return 'badge-success'
 })
@@ -357,6 +375,7 @@ const statusText = computed(() => {
   if (!props.account.schedulable) {
     return t('admin.accounts.status.paused')
   }
+  if (monitorStatus.value) return t('admin.accounts.' + monitorStatus.value)
   return t(`admin.accounts.status.${props.account.status}`)
 })
 
