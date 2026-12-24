@@ -91,14 +91,18 @@ func (in Input) call(ctx context.Context, messages []message, session string, li
 		path = "/chat/completions"
 		body["messages"] = messages
 		body["stream_options"] = map[string]bool{"include_usage": true}
-		body["max_completion_tokens"] = limit
+		if limit > 0 {
+			body["max_completion_tokens"] = limit
+		}
 		if p.Effort != "" {
 			body["reasoning_effort"] = p.Effort
 		}
 	} else {
 		body["input"] = messages
 		body["store"] = false
-		body["max_output_tokens"] = limit
+		if limit > 0 {
+			body["max_output_tokens"] = limit
+		}
 		body["prompt_cache_key"] = session
 		if p.Effort != "" {
 			body["reasoning"] = map[string]string{"effort": p.Effort}

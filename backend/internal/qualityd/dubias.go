@@ -88,7 +88,10 @@ func (r *Result) detectDubias(ctx context.Context, in Input) {
 			d.Status = "检测已停止"
 			return
 		}
-		turn, text := in.call(ctx, []message{{"user", challenge.Prompt}}, uuid.NewString(), dubiasOutputLimit)
+		// Responses' max_output_tokens also counts hidden reasoning tokens. A fixed
+		// cap can make a valid number sequence end with response.incomplete before
+		// any visible text is returned, so Dubias requests leave the cap unset.
+		turn, text := in.call(ctx, []message{{"user", challenge.Prompt}}, uuid.NewString(), 0)
 		r.charge(turn, in.Job.Plan)
 		d.Calls++
 		if turn.Error != "" {

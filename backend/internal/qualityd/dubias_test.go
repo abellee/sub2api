@@ -64,7 +64,7 @@ func TestDubiasProbe(t *testing.T) {
 				}
 				require.Len(t, body.Get(content).Array(), 1)
 				if len(sessions) > 1 {
-					require.Equal(t, int64(8192), body.Get(limit).Int())
+					require.False(t, body.Get(limit).Exists(), "Dubias requests must not impose an output-token cap")
 					prompt = body.Get(content + ".0.content").String()
 					require.NotEmpty(t, prompt)
 					require.NotContains(t, prompt, "private reply")
