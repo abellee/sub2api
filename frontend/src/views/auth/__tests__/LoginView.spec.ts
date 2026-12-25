@@ -1,8 +1,11 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import LoginCanvasPanel from '@/components/auth/canvas/LoginCanvasPanel.vue'
 import LoginView from '@/views/auth/LoginView.vue'
 
-const { getPublicSettingsMock, pushMock } = vi.hoisted(() => ({
+const { getPublicSettingsMock, pushMock, login, showError } = vi.hoisted(() => ({
+  login: vi.fn(),
+  showError: vi.fn(),
   getPublicSettingsMock: vi.fn(),
   pushMock: vi.fn()
 }))
@@ -44,18 +47,18 @@ vi.mock('vue-i18n', () => ({
     }
   }),
   useI18n: () => ({
-    t: (key: string) => key
+    t: (key: string) => key === 'auth.errors.INVALID_CREDENTIALS' ? '邮箱或密码错误' : key
   })
 }))
 
 vi.mock('@/stores', () => ({
   useAuthStore: () => ({
-    login: vi.fn(),
+    login,
     loginWithPasskey: vi.fn(),
     login2FA: vi.fn()
   }),
   useAppStore: () => ({
-    showError: vi.fn(),
+    showError,
     showSuccess: vi.fn(),
     showWarning: vi.fn()
   })
@@ -69,8 +72,8 @@ vi.mock('@/api/auth', () => ({
   startOAuthLogin: vi.fn()
 }))
 
-function mountLogin() {
-  return mount(LoginView, {
+function mountLogin(component: typeof LoginView | typeof LoginCanvasPanel = LoginView) {
+  return mount(component, {
     global: {
       stubs: {
         AuthLayout: { template: '<div><slot /><slot name="footer" /></div>' },
@@ -95,6 +98,19 @@ describe('LoginView registration entry', () => {
     getPublicSettingsMock.mockReset()
     pushMock.mockReset()
     getPublicSettingsMock.mockResolvedValue(publicSettings)
+  })
+
+  it('shows a readable credential error in the live login panel', async () => {
+    login.mockRejectedValueOnce({ status: 401, code: 401, reason: 'INVALID_CREDENTIALS', message: 'invalid email or password' })
+    const wrapper = mountLogin(LoginCanvasPanel)
+    await flushPromises()
+    await wrapper.get('#email').setValue('user2@example.com')
+    await wrapper.get('#password').setValue('sample-only')
+    await wrapper.get('form').trigger('submit.prevent')
+    await flushPromises()
+    expect(showError).toHaveBeenCalledWith('邮箱或密码错误')
+    expect(pushMock).not.toHaveBeenCalled()
+    wrapper.unmount()
   })
 
   it('shows the registration entry when registration is enabled', async () => {

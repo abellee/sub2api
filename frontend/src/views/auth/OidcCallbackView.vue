@@ -246,6 +246,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { buildAuthErrorMessage, isCreateAccountRecoveryError } from '@/utils/authError'
 import { AuthLayout } from '@/components/layout'
 import PendingOAuthCreateAccountForm, {
   type PendingOAuthCreateAccountPayload
@@ -564,35 +565,6 @@ function switchToCreateAccountMode() {
   accountActionError.value = ''
 }
 
-function getRequestErrorMessage(error: unknown, fallback: string): string {
-  const err = error as { message?: string; response?: { data?: { detail?: string; message?: string } } }
-  return err.response?.data?.detail || err.response?.data?.message || err.message || fallback
-}
-
-function isCreateAccountRecoveryError(error: unknown): boolean {
-  const data = (error as {
-    response?: {
-      data?: {
-        reason?: string
-        error?: string
-        code?: string
-        step?: string
-        intent?: string
-      }
-    }
-  }).response?.data
-  const states = [data?.reason, data?.error, data?.code, data?.step, data?.intent]
-    .map(value => value?.trim().toLowerCase())
-    .filter((value): value is string => Boolean(value))
-
-  return states.includes('email_exists') ||
-    states.includes('bind_login_required') ||
-    states.includes('bind_login') ||
-    states.includes('adopt_existing_user_by_email') ||
-    states.includes('existing_account_required') ||
-    states.includes('existing_account_binding_required')
-}
-
 async function finalizeCompletion(completion: PendingOAuthExchangeResponse, redirect: string) {
   if (getOAuthCompletionKind(completion) === 'bind') {
     const bindRedirect = sanitizeRedirectPath(completion.redirect || '/profile')
@@ -674,9 +646,7 @@ async function handleSubmitInvitation() {
         : await completeOIDCOAuthRegistration(invitationCode.value.trim(), decision)
     await finalizePendingAccountResponse(completion)
   } catch (e: unknown) {
-    const err = e as { message?: string; response?: { data?: { message?: string } } }
-    invitationError.value =
-      err.response?.data?.message || err.message || t('auth.oidc.completeRegistrationFailed')
+    invitationError.value = buildAuthErrorMessage(e, t, t('auth.oidc.completeRegistrationFailed'))
   } finally {
     isSubmitting.value = false
   }
@@ -688,7 +658,7 @@ async function handleContinueLogin() {
     const completion = await exchangePendingOAuthCompletion(currentAdoptionDecision()) as PendingOidcCompletion
     await finalizePendingAccountResponse(completion)
   } catch (e: unknown) {
-    errorMessage.value = getRequestErrorMessage(e, t('auth.loginFailed'))
+    errorMessage.value = buildAuthErrorMessage(e, t, t('auth.loginFailed'))
     needsAdoptionConfirmation.value = false
   } finally {
     isSubmitting.value = false
@@ -722,7 +692,7 @@ async function handleCreateAccount(payload: PendingOAuthCreateAccountPayload) {
       switchToBindLoginMode(payload.email.trim())
       return
     }
-    accountActionError.value = getRequestErrorMessage(e, t('auth.loginFailed'))
+    accountActionError.value = buildAuthErrorMessage(e, t, t('auth.loginFailed'))
   } finally {
     isSubmitting.value = false
   }
@@ -743,7 +713,7 @@ async function handleBindLogin() {
     })
     await finalizePendingAccountResponse(data)
   } catch (e: unknown) {
-    accountActionError.value = getRequestErrorMessage(e, t('auth.loginFailed'))
+    accountActionError.value = buildAuthErrorMessage(e, t, t('auth.loginFailed'))
   } finally {
     isSubmitting.value = false
   }
@@ -765,7 +735,7 @@ async function handleSubmitTotpChallenge() {
     appStore.showSuccess(t('auth.loginSuccess'))
     await router.replace(redirectTo.value)
   } catch (e: unknown) {
-    totpError.value = getRequestErrorMessage(e, t('auth.loginFailed'))
+    totpError.value = buildAuthErrorMessage(e, t, t('auth.loginFailed'))
   } finally {
     isSubmitting.value = false
   }
@@ -843,7 +813,7 @@ onMounted(async () => {
     await finalizeCompletion(completion, completionRedirect)
   } catch (e: unknown) {
     clearPendingAuthSession()
-    errorMessage.value = getRequestErrorMessage(e, t('auth.loginFailed'))
+    errorMessage.value = buildAuthErrorMessage(e, t, t('auth.loginFailed'))
     isProcessing.value = false
   }
 })

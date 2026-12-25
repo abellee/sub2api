@@ -26,6 +26,8 @@
 import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { extractApiErrorCode } from '@/utils/apiError'
+import { buildAuthErrorMessage } from '@/utils/authError'
 import { AuthLayout } from '@/components/layout'
 import PendingOAuthCreateAccountForm, {
   type PendingOAuthCreateAccountPayload
@@ -59,10 +61,6 @@ function sanitizeRedirectPath(path: string | null | undefined): string {
   return path
 }
 
-function getRequestErrorMessage(error: unknown, fallback: string): string {
-  const err = error as { message?: string; response?: { data?: { detail?: string; message?: string } } }
-  return err.response?.data?.detail || err.response?.data?.message || err.message || fallback
-}
 
 async function handleCreateAccount(payload: PendingOAuthCreateAccountPayload) {
   accountActionError.value = ''
@@ -113,13 +111,12 @@ async function handleCreateAccount(payload: PendingOAuthCreateAccountPayload) {
     accountActionError.value = t('auth.loginFailed')
   } catch (e: unknown) {
     // 全局"开放注册"关闭且未开启钉钉企业模式豁免时，引导用户去绑定已有账户而非死路
-    const err = e as { response?: { data?: { reason?: string } } }
-    if (err.response?.data?.reason === 'REGISTRATION_DISABLED') {
+    if (extractApiErrorCode(e) === 'REGISTRATION_DISABLED') {
       appStore.showInfo(t('auth.dingtalk.registrationDisabledRedirectToBind'))
       navigateToBindLogin(payload.email)
       return
     }
-    accountActionError.value = getRequestErrorMessage(e, t('auth.loginFailed'))
+    accountActionError.value = buildAuthErrorMessage(e, t, t('auth.loginFailed'))
   } finally {
     isSubmitting.value = false
   }

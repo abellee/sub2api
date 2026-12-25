@@ -178,13 +178,15 @@ apiClient.interceptors.response.use(
       // The upstream account can lose authorization while the admin session is valid.
       const quotaAuthFailure = apiData.reason === 'OPENAI_QUOTA_UPSTREAM_ERROR' ||
         apiData.reason === 'OPENAI_QUOTA_RESET_UPSTREAM_ERROR'
-      if (status === 401 && !quotaAuthFailure && !originalRequest._retry) {
+      // A failed sign-in belongs to the form, even during an OAuth account link.
+      const signInRequest = status === 401 &&
+        /^\/auth\/(?:login|register|passkey\/login|oauth\/[^/]+\/(?:bind-login|create-account|complete-registration))(?:[/?]|$)/.test(url)
+      if (status === 401 && !signInRequest && !quotaAuthFailure && !originalRequest._retry) {
         const refreshToken = localStorage.getItem('refresh_token')
-        const isAuthEndpoint =
-          url.includes('/auth/login') || url.includes('/auth/register') || url.includes('/auth/refresh')
+        const isRefreshRequest = url.includes('/auth/refresh')
 
-        // If we have a refresh token and this is not an auth endpoint, try to refresh
-        if (refreshToken && !isAuthEndpoint) {
+        // Refresh an expired session only once.
+        if (refreshToken && !isRefreshRequest) {
           const refreshSessionUser = localStorage.getItem('auth_user')
           originalRequest._retry = true
 
@@ -246,7 +248,7 @@ apiClient.interceptors.response.use(
           }
         }
 
-        // No refresh token or is auth endpoint - clear auth and redirect
+        // No refresh token or refresh request - clear auth and redirect
         const hasToken = !!localStorage.getItem('auth_token')
         const headers = error.config?.headers as Record<string, unknown> | undefined
         const authHeader = headers?.Authorization ?? headers?.authorization
@@ -261,7 +263,7 @@ apiClient.interceptors.response.use(
         localStorage.removeItem('refresh_token')
         localStorage.removeItem('auth_user')
         localStorage.removeItem('token_expires_at')
-        if ((hasToken || sentAuth) && !isAuthEndpoint) {
+        if ((hasToken || sentAuth) && !isRefreshRequest) {
           sessionStorage.setItem('auth_expired', '1')
         }
         // Only redirect if not already on login page

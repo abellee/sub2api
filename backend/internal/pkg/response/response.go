@@ -6,6 +6,7 @@ import (
 	"math"
 	"net/http"
 	"strconv"
+	"strings"
 
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/util/logredact"
@@ -71,6 +72,10 @@ func Error(c *gin.Context, statusCode int, message string) {
 // ErrorWithDetails returns an error response compatible with the existing envelope while
 // optionally providing structured error fields (reason/metadata).
 func ErrorWithDetails(c *gin.Context, statusCode int, message, reason string, metadata map[string]string) {
+	// 认证接口的业务错误供页面翻译，避免被入口代理改写成统一的上游报错。
+	if statusCode >= 400 && statusCode < 500 && reason != "" && strings.HasPrefix(c.FullPath(), "/api/v1/auth/") {
+		c.Header("X-Sub2api-Error-Handled", "1")
+	}
 	c.JSON(statusCode, Response{
 		Code:     statusCode,
 		Message:  message,

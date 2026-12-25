@@ -346,6 +346,25 @@ describe('API Client', () => {
   // --- 401 Token 刷新 ---
 
   describe('401 Token 刷新', () => {
+    it.each(['/auth/login', '/auth/login/2fa', '/auth/passkey/login/finish', '/auth/oauth/pending/bind-login'])(
+      'returns the form error without refreshing or redirecting for %s', async (url) => {
+        window.history.replaceState({}, '', '/login')
+        localStorage.setItem('refresh_token', 'existing-refresh')
+        const refresh = vi.spyOn(axios, 'post').mockRejectedValue(new Error('unexpected refresh'))
+        const data = { code: 401, reason: 'INVALID_CREDENTIALS', message: 'invalid email or password' }
+        const adapter = vi.fn().mockRejectedValue({
+          response: { status: 401, data }, config: { url, headers: {} }
+        })
+        apiClient.defaults.adapter = adapter
+        await expect(apiClient.post(url)).rejects.toMatchObject({ status: 401, ...data })
+        expect(adapter).toHaveBeenCalledTimes(1)
+        expect(refresh).not.toHaveBeenCalled()
+        expect(localStorage.getItem('refresh_token')).toBe('existing-refresh')
+        expect(sessionStorage.getItem('auth_expired')).toBeNull()
+      }
+    )
+
+
     it.each(['OPENAI_QUOTA_UPSTREAM_ERROR', 'OPENAI_QUOTA_RESET_UPSTREAM_ERROR'])(
       '上游额度 401 (%s) 不刷新管理员会话，也不重试请求',
       async (reason) => {

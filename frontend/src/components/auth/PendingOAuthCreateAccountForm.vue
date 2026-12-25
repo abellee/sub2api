@@ -104,6 +104,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { buildAuthErrorMessage } from '@/utils/authError'
 import TurnstileWidget from '@/components/CaptchaChallenge.vue'
 import { getPublicSettings, sendPendingOAuthVerifyCode } from '@/api/auth'
 import { useAppStore } from '@/stores'
@@ -226,11 +227,6 @@ function startCountdown(seconds: number) {
   }, 1000)
 }
 
-function getRequestErrorMessage(error: unknown, fallback: string): string {
-  const err = error as { message?: string; response?: { data?: { detail?: string; message?: string } } }
-  return err.response?.data?.detail || err.response?.data?.message || err.message || fallback
-}
-
 function resetTurnstile() {
   turnstileToken.value = ''
   tencentCaptchaRandstr.value = ''
@@ -297,7 +293,7 @@ async function handleSendCode() {
     sendCodeSuccess.value = true
     startCountdown(response.countdown)
   } catch (error: unknown) {
-    sendCodeError.value = getRequestErrorMessage(error, t('auth.sendCodeFailed'))
+    sendCodeError.value = buildAuthErrorMessage(error, t, t('auth.sendCodeFailed'))
   } finally {
     if (captchaEnabled.value) {
       resetTurnstile()

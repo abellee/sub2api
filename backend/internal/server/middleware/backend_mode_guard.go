@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"net/http"
 	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
@@ -88,7 +89,7 @@ func BackendModeAuthGuard(settingService *service.SettingService) gin.HandlerFun
 			c.Next()
 			return
 		}
-		response.Forbidden(c, "Backend mode is active. Registration and self-service auth flows are disabled.")
+		response.ErrorWithDetails(c, http.StatusForbidden, "Backend mode is active. Registration and self-service auth flows are disabled.", "BACKEND_MODE_ADMIN_ONLY", nil)
 		c.Abort()
 	}
 }
