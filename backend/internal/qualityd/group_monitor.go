@@ -130,6 +130,8 @@ type MonitorRow struct {
 	Warning                       bool
 	TrafficThrough                int64
 	TimedCache                    TimedCacheReading
+	Trial                         *CacheTrial
+	RetryTrial                    bool
 }
 type monitorState struct {
 	Row     MonitorRow
@@ -142,8 +144,9 @@ type monitorStore map[string]*monitorState
 type MonitorActions map[int64]map[int64]string
 
 const (
-	MonitorStop = "stop"
-	MonitorLow  = "low"
+	MonitorStop  = "stop"
+	MonitorLow   = "low"
+	MonitorTrial = "trial"
 )
 
 type MonitorUpdate struct {
@@ -190,6 +193,7 @@ func (w *MonitorWindow) record(value, low, stop float64, below bool) {
 }
 
 func (m *MonitorRow) observe(now int64, note string) {
+	needsTrial := (m.Paused || m.RetryTrial) && m.Plan.cacheThreshold() > 0
 	m.CacheWindow, m.FirstWindow = MonitorWindow{}, MonitorWindow{}
 	m.Paused, m.Demoted = false, false
 	m.RestoreAt, m.ObserveSince = 0, now
@@ -200,10 +204,17 @@ func (m *MonitorRow) observe(now int64, note string) {
 	}
 	m.Next = now + int64(m.Plan.Minutes)*60
 	m.Note = note
+	m.Trial = nil
+	if needsTrial {
+		m.Trial = &CacheTrial{Through: now}
+		m.Note = "等待真实续轮请求验证缓存率"
+	}
+	m.RetryTrial = false
 }
 
 func (m *MonitorRow) stop(now int64, reason string) {
 	m.Paused, m.Demoted = true, false
+	m.Trial, m.RetryTrial = nil, false
 	m.RestoreAt, m.ObserveSince = 0, 0
 	m.Next = now + int64(m.Plan.RetestMinutes)*60
 	m.Reason, m.Note = reason, ""
@@ -279,7 +290,7 @@ func (m *MonitorRow) finish(v MonitorResult, now int64) {
 		return
 	}
 	// Older bridges sent a reading with each probe during rolling upgrades.
-	if v.Cache != nil && m.TrafficThrough == 0 {
+	if v.Cache != nil && m.TrafficThrough == 0 && m.Trial == nil {
 		m.Cache = v.Cache
 		m.evaluateTraffic(now, true)
 	} else if m.Note == "无法判定，保留当前调度状态" {
@@ -385,12 +396,16 @@ func (states monitorStore) update() MonitorUpdate {
 			u.Running = append(u.Running, v.Lease)
 		}
 		r := v.Row
-		if r.Warning || !r.Paused && !r.Demoted {
-			continue
-		}
-		action := MonitorLow
-		if r.Paused {
+		var action string
+		switch {
+		case r.Paused && !r.Warning:
 			action = MonitorStop
+		case r.Demoted:
+			action = MonitorLow
+		case r.Trial != nil && !r.Trial.Unrestricted:
+			action = MonitorTrial
+		default:
+			continue
 		}
 		if u.Actions[r.Group] == nil {
 			u.Actions[r.Group] = map[int64]string{}
@@ -437,18 +452,31 @@ func (s *Server) syncMonitors(b MonitorBatch, now int64) (MonitorUpdate, error) 
 			v.Row.Plan.TimedCache = t.Plan.TimedCache
 			v.Row.TimedCache = TimedCacheReading{Since: v.Row.TimedCache.Since, Demoted: v.Row.TimedCache.Demoted && t.Plan.TimedCache.Low > 0}
 		}
-		if v.Row.Plan != t.Plan || v.Row.Upstream != t.Upstream || v.Row.Protocol != t.Protocol || v.Row.Account != t.Account {
+		targetChanged := v.Row.Upstream != t.Upstream || v.Row.Protocol != t.Protocol || v.Row.Account != t.Account || v.Row.Model != t.Model
+		if v.Row.Plan != t.Plan || targetChanged {
 			// A new representative must not silently clear an existing quarantine.
 			oldRow := v.Row
-			v = &monitorState{Row: MonitorRow{Paused: oldRow.Paused, Warning: oldRow.Warning, Demoted: oldRow.Demoted, Reason: oldRow.Reason, ObserveSince: oldRow.ObserveSince}}
+			v = &monitorState{Row: MonitorRow{Paused: oldRow.Paused, Warning: oldRow.Warning, Demoted: oldRow.Demoted, Reason: oldRow.Reason, ObserveSince: oldRow.ObserveSince, RetryTrial: oldRow.RetryTrial}}
 			v.Row.TimedCache.Since = oldRow.TimedCache.Since
-			if oldRow.Paused {
+			if oldRow.Trial != nil {
+				// A different representative or model needs its own direct retest.
+				if targetChanged {
+					v.Row.stop(now, "检测目标已变更，等待重新复检")
+					v.Row.Next = now
+				} else {
+					v.Row.Trial, v.Row.Last = oldRow.Trial, oldRow.Last
+					v.Row.Next = oldRow.Next
+				}
+			} else if oldRow.Paused {
 				v.Row.Next = oldRow.Next + int64(t.Plan.RetestMinutes-oldRow.Plan.RetestMinutes)*60
 			} else if oldRow.RestoreAt != 0 {
 				v.Row.RestoreAt = oldRow.RestoreAt + int64(t.Plan.RestoreMinutes-oldRow.Plan.RestoreMinutes)*60
 			}
 		}
 		v.Row.MonitorTarget = t
+		if v.Row.Trial != nil && t.Plan.cacheThreshold() == 0 {
+			v.Row.observe(now, "缓存阈值已关闭，已恢复调度")
+		}
 		if v.Until <= now || t.Issue != "" {
 			v.Lease = ""
 			v.Row.Running = false

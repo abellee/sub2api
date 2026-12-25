@@ -10,17 +10,19 @@ import (
 	"github.com/lib/pq"
 )
 
-// A single group query reads the 30 minute session history once for all due
-// sources. Both policies share the same follow-up classification. Bucket -1
-// is the rolling window, weighted by input tokens across all its minutes.
+// Classify follow-ups across the whole group before selecting due accounts.
+// A previous turn on a different (even no longer monitored) account counts.
+// Attribute the tokens only to the account that served the current turn.
 const monitorUsage = `WITH targets AS (
  SELECT *, CASE WHEN start_at=end_at THEN window_from WHEN window_end=0 THEN start_at ELSE least(start_at, window_from) END AS read_from
  FROM unnest($1::bigint[],$2::int[],$3::bigint[],$4::bigint[],$5::bigint[],$6::bigint[],$8::bigint[],$9::bigint[])
  AS t(account_id,idx,start_at,end_at,since,step,window_from,window_end)
-), traffic AS (
- SELECT idx,start_at,end_at,since,step,window_from,window_end,read_from,created_at,first_token_ms,input_tokens+cache_read_tokens+cache_creation_tokens AS tokens,cache_read_tokens AS hit,
- nullif(session_id,'') IS NOT NULL AND lag(created_at) OVER (PARTITION BY account_id,api_key_id,group_id,model,inbound_endpoint,session_id ORDER BY created_at,id)>=created_at-interval '30 minutes' AS followup
- FROM usage_logs JOIN targets USING(account_id) WHERE group_id=$7 AND created_at>=to_timestamp(read_from)-interval '30 minutes' AND created_at<to_timestamp(greatest(end_at,window_end))
+), history AS (
+ SELECT account_id,created_at,first_token_ms,input_tokens+cache_read_tokens+cache_creation_tokens AS tokens,cache_read_tokens AS hit,
+ nullif(session_id,'') IS NOT NULL AND lag(created_at) OVER (PARTITION BY api_key_id,model,inbound_endpoint,session_id ORDER BY created_at,id)>=created_at-interval '30 minutes' AS followup
+ FROM usage_logs WHERE group_id=$7
+ AND created_at>=to_timestamp((SELECT min(read_from) FROM targets))-interval '30 minutes'
+ AND created_at<to_timestamp((SELECT max(greatest(end_at,window_end)) FROM targets))
  AND inbound_endpoint IN ('/v1/responses','/v1/chat/completions') AND output_tokens>0 AND coalesce(image_count,0)=0 AND coalesce(video_count,0)=0
 ), minutes AS (
  SELECT idx, CASE WHEN created_at>=to_timestamp(greatest(start_at,since)) AND created_at<to_timestamp(end_at)
@@ -30,12 +32,12 @@ const monitorUsage = `WITH targets AS (
  sum(hit) FILTER(WHERE followup AND tokens>0 AND hit BETWEEN 0 AND tokens) cached,
  count(*) FILTER(WHERE followup AND tokens>0 AND hit BETWEEN 0 AND tokens) n,
  sum(first_token_ms) FILTER(WHERE first_token_ms>0) latency, count(*) FILTER(WHERE first_token_ms>0) first_n
- FROM traffic WHERE created_at>=to_timestamp(read_from) GROUP BY idx,bucket,in_window,date_trunc('minute',created_at)
+ FROM history JOIN targets USING(account_id) WHERE created_at>=to_timestamp(read_from) AND created_at<to_timestamp(greatest(end_at,window_end)) GROUP BY idx,bucket,in_window,date_trunc('minute',created_at)
 ) SELECT idx,bucket,sum(n),count(total),coalesce(100.0*sum(cached)/sum(total),0),coalesce(max(100.0*cached/total),0),
- sum(first_n),count(latency),coalesce(sum(latency)/nullif(sum(first_n),0),0),coalesce(min(latency::numeric/nullif(first_n,0)),0)
+ sum(first_n),count(latency),coalesce(sum(latency)/nullif(sum(first_n),0),0),coalesce(min(latency::numeric/nullif(first_n,0)),0),0,0
  FROM minutes WHERE bucket IS NOT NULL GROUP BY idx,bucket
  UNION ALL
- SELECT idx,-1,sum(n),0,coalesce(100.0*sum(cached)/sum(total),0),0,0,0,0,0
+ SELECT idx,-1,sum(n),0,coalesce(100.0*sum(cached)/sum(total),0),0,0,0,0,0,coalesce(sum(total),0),coalesce(sum(cached),0)
  FROM minutes WHERE in_window GROUP BY idx`
 
 func (b *QualityBridge) readTraffic(ctx context.Context, group int64, requests []q.TrafficRequest, targets map[string]q.MonitorTarget) ([]q.TrafficReading, error) {
@@ -66,12 +68,14 @@ func (b *QualityBridge) readTraffic(ctx context.Context, group int64, requests [
 	defer rows.Close()
 	for rows.Next() {
 		var i, j int
+		var tokens, hits int64
 		var c q.MonitorCache
-		if err := rows.Scan(&i, &j, &c.Samples, &c.Minutes, &c.Rate, &c.Peak, &c.FirstSamples, &c.FirstMinutes, &c.FirstMS, &c.BestFirstMS); err != nil {
+		if err := rows.Scan(&i, &j, &c.Samples, &c.Minutes, &c.Rate, &c.Peak, &c.FirstSamples, &c.FirstMinutes, &c.FirstMS, &c.BestFirstMS, &tokens, &hits); err != nil {
 			return nil, err
 		}
 		if j == -1 {
 			readings[i].Window = &c
+			readings[i].WindowTokens, readings[i].WindowHits = tokens, hits
 		} else {
 			readings[i].Rounds[j] = c
 		}

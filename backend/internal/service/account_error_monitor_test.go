@@ -90,7 +90,7 @@ func TestGroupErrorMonitor(t *testing.T) {
 	advance()
 	old.Finish(ctx, &OpenAIForwardResult{}, nil)
 	require.Zero(t, read(1).Samples)
-	require.True(t, routing(g.withErrorRouting(ctx, &group)).trial)
+	require.True(t, routing(g.withMonitorRouting(ctx, &group, "")).trial)
 	trial := begin(account)
 	_, ok = other.BeginErrorAttempt(ctx, &group, account, "")
 	require.False(t, ok)
@@ -131,7 +131,7 @@ func TestGroupErrorMonitor(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		begin(&a2).finish("上游 HTTP 503")
 	}
-	last := routing(g.withErrorRouting(ctx, &group)).last
+	last := routing(g.withMonitorRouting(ctx, &group, "")).last
 	require.Equal(t, int64(1), last)
 	require.True(t, read(1).Last)
 	only := begin(account)

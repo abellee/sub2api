@@ -327,6 +327,7 @@ const monitorStatus = computed(() => {
   if (props.groupId) {
     const action = actions[props.groupId]
     if (action === 'stop') return 'groupStopped'
+    if (action === 'trial') return 'monitorTrial'
     return action === 'low' ? 'groupLow' : null
   }
   const groups = props.account.group_ids ?? []
