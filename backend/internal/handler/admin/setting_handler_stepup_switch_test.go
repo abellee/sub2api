@@ -231,3 +231,45 @@ func TestUpdateSettingsRejectsInvalidForwardedClientIPHeader(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, rec.Code)
 	require.JSONEq(t, `["X-Existing-IP"]`, repo.values[service.SettingKeyForwardedClientIPHeaders])
 }
+
+func TestUpdateSettingsMonitorOAuth(t *testing.T) {
+	h, repo := newStepUpSwitchTestHandler(t, map[string]string{service.SettingKeyFrontendURL: "https://tokenfree.dev"})
+	ctx := t.Context()
+	require.Empty(t, h.settingService.MonitorOAuthResource(ctx))
+	for _, tc := range []struct {
+		body    map[string]any
+		enabled bool
+	}{
+		{map[string]any{"monitor_oauth_enabled": true}, true},
+		{map[string]any{"site_name": "Another name"}, true},
+		{map[string]any{"monitor_oauth_enabled": false}, false},
+	} {
+		rec := doUpdateSettings(t, h, tc.body, nil)
+		require.Equal(t, 200, rec.Code, rec.Body.String())
+		var result struct {
+			Data struct {
+				Enabled *bool `json:"monitor_oauth_enabled"`
+			}
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &result))
+		require.NotNil(t, result.Data.Enabled)
+		require.Equal(t, tc.enabled, *result.Data.Enabled)
+		require.Equal(t, tc.enabled, repo.values[service.SettingKeyMonitorOAuthEnabled] == "true")
+		expected := ""
+		if tc.enabled {
+			expected = "https://tokenfree.dev/api/v1/monitor"
+		}
+		require.Equal(t, expected, h.settingService.MonitorOAuthResource(ctx))
+		restarted := service.NewSettingService(repo, &config.Config{})
+		require.Equal(t, expected, restarted.MonitorOAuthResource(ctx))
+		read := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(read)
+		c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/admin/settings", nil)
+		h.GetSettings(c)
+		require.Equal(t, 200, read.Code)
+		result.Data.Enabled = nil
+		require.NoError(t, json.Unmarshal(read.Body.Bytes(), &result))
+		require.NotNil(t, result.Data.Enabled)
+		require.Equal(t, tc.enabled, *result.Data.Enabled)
+	}
+}

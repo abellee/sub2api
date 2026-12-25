@@ -240,13 +240,14 @@ type mcpOAuthHTTPFixture struct {
 	resource string
 	cfg      *config.Config
 	settings *service.SettingService
+	peer     *service.SettingService
 	handlers *handler.Handlers
 	oauth    *service.MCPOAuthService
 	repo     *mcpOAuthRouteRepo
 	users    *mcpOAuthRouteUsers
 }
 
-func newMCPOAuthHTTPFixture(t *testing.T, role string) *mcpOAuthHTTPFixture {
+func newMCPOAuthHTTPFixture(t *testing.T, role string, setup ...func(*handler.Handlers, *config.Config, map[string]string)) *mcpOAuthHTTPFixture {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
@@ -255,7 +256,9 @@ func newMCPOAuthHTTPFixture(t *testing.T, role string) *mcpOAuthHTTPFixture {
 	cfg := &config.Config{MCP: config.MCPConfig{PublicURL: base + "/api/v1/mcp"}}
 	cfg.Server.FrontendURL = base
 	cfg.JWT.Secret = "test-jwt-secret-at-least-thirty-two-bytes"
-	settings := service.NewSettingService(&mcpRouteSettingsRepo{values: map[string]string{service.SettingKeyStepUpEnabled: "false"}}, cfg)
+	values := map[string]string{service.SettingKeyStepUpEnabled: "false"}
+	settingsRepo := &mcpRouteSettingsRepo{values: values}
+	settings := service.NewSettingService(settingsRepo, cfg)
 	oauth, repo, users := newMCPRouteOAuthService(role)
 	// Administrator write grants always pass the real step-up gate.
 	users.user.TotpEnabled = true
@@ -263,6 +266,9 @@ func newMCPOAuthHTTPFixture(t *testing.T, role string) *mcpOAuthHTTPFixture {
 	h := mcpRouteHandlers()
 	h.MCPOAuth = handler.NewMCPOAuthHandler(oauth, totp, service.NewUserService(users, nil, nil, nil), settings, cfg)
 	h.APIKey = handler.NewAPIKeyHandler(service.NewAPIKeyService(&mcpRouteAPIKeyRepo{}, nil, nil, nil, nil, nil, nil))
+	for _, configure := range setup {
+		configure(h, cfg, values)
+	}
 	mr := miniredis.RunT(t)
 	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
 	t.Cleanup(func() { _ = rdb.Close() })
@@ -279,10 +285,20 @@ func newMCPOAuthHTTPFixture(t *testing.T, role string) *mcpOAuthHTTPFixture {
 	v1 := router.Group("/api/v1")
 	RegisterUserRoutes(v1, h, browserAuth, middleware.AuditLogMiddleware(mcpRouteNext), settings, nil, nil)
 	RegisterMCPOAuthRoutes(router, v1, h, rdb)
-	RegisterMCPRoutes(v1, h, middleware.AuditLogMiddleware(mcpRouteNext), middleware.StepUpAuthMiddleware(mcpRouteNext), settings, nil, nil, rdb)
+	audit := middleware.AuditLogMiddleware(func(c *gin.Context) {
+		if strings.HasPrefix(c.FullPath(), service.MonitorResourcePath+"/") {
+			if c.GetString("auth_method") != service.AuditAuthMethodMCPOAuth || c.GetStringMap("audit_extra")["mcp_grant_id"] == nil {
+				t.Error("monitor request missing OAuth audit identity")
+			}
+		}
+		c.Next()
+	})
+	RegisterMCPRoutes(v1, h, audit, middleware.StepUpAuthMiddleware(mcpRouteNext), settings, middleware.NewPanelRateLimiter(rdb, settings), nil, rdb)
 	server.Start()
 	t.Cleanup(server.Close)
-	return &mcpOAuthHTTPFixture{server: server, router: router, resource: cfg.MCP.PublicURL, cfg: cfg, settings: settings, handlers: h, oauth: oauth, repo: repo, users: users}
+	peer := service.NewSettingService(settingsRepo, cfg)
+	peer.SetMonitorOAuthRedis(rdb)
+	return &mcpOAuthHTTPFixture{peer: peer, server: server, router: router, resource: cfg.MCP.PublicURL, cfg: cfg, settings: settings, handlers: h, oauth: oauth, repo: repo, users: users}
 }
 
 type mcpOAuthHTTPResult struct {
@@ -343,6 +359,7 @@ func (f *mcpOAuthHTTPFixture) authorize(t *testing.T, scope string, readOnly boo
 	var client service.MCPOAuthClient
 	require.NoError(t, json.Unmarshal(registration.body, &client))
 	authorization := mcpOAuthRouteAuthorization(client.ClientID, f.resource)
+	authorization.Scope = service.OAuthScopeForResource(f.resource)
 	query := url.Values{"response_type": {authorization.ResponseType}, "client_id": {authorization.ClientID}, "redirect_uri": {authorization.RedirectURI}, "scope": {authorization.Scope}, "state": {authorization.State}, "code_challenge": {authorization.CodeChallenge}, "code_challenge_method": {authorization.CodeChallengeMethod}, "resource": {authorization.Resource}}
 	before, err := f.oauth.ListGrants(context.Background(), 7)
 	require.NoError(t, err)
@@ -375,6 +392,30 @@ func (f *mcpOAuthHTTPFixture) authorize(t *testing.T, scope string, readOnly boo
 	require.NotEmpty(t, tokens.AccessToken)
 	require.NotEmpty(t, tokens.RefreshToken)
 	return client, tokens
+}
+
+func TestMCPOAuthHTTPMonitor(t *testing.T) {
+	f := newMCPOAuthHTTPFixture(t, service.RoleAdmin)
+	require.Empty(t, f.settings.MonitorOAuthResource(t.Context()))
+	require.NoError(t, f.peer.UpdateSettings(t.Context(), &service.SystemSettings{MonitorOAuthEnabled: true}))
+	_, ordinary := f.authorize(t, service.MCPScopeAdmin, true)
+	path := service.MonitorResourcePath + "/usage/stats?user_id=4&group_id=oops"
+	fetch := func(token string) mcpOAuthHTTPResult { return f.request(t, "GET", path, token, "", nil, false) }
+	require.Equal(t, http.StatusUnauthorized, fetch(ordinary.AccessToken).status)
+	f.resource = f.server.URL + service.MonitorResourcePath
+	client, tokens := f.authorize(t, service.MCPScopeAdmin, true)
+	require.Equal(t, service.MonitorOAuthScope, tokens.Scope)
+	require.Equal(t, http.StatusUnauthorized, f.rpc(t, tokens.AccessToken, "tools/list", map[string]any{}).status)
+	// The fixture has not acknowledged the administrator compliance terms.
+	res := fetch(tokens.AccessToken)
+	require.Equal(t, http.StatusLocked, res.status, string(res.body))
+	require.Contains(t, string(res.body), "ADMIN_COMPLIANCE_ACK_REQUIRED")
+	refresh := f.form(t, "/api/v1/mcp/oauth/token", url.Values{"grant_type": {"refresh_token"}, "client_id": {client.ClientID}, "refresh_token": {tokens.RefreshToken}, "resource": {f.resource}, "scope": {service.MonitorOAuthScope}})
+	require.Equal(t, http.StatusOK, refresh.status, string(refresh.body))
+	require.NoError(t, json.Unmarshal(refresh.body, &tokens))
+	require.Equal(t, service.MonitorOAuthScope, tokens.Scope)
+	f.form(t, "/api/v1/mcp/oauth/revoke", url.Values{"client_id": {client.ClientID}, "token": {tokens.RefreshToken}})
+	require.Equal(t, http.StatusUnauthorized, fetch(tokens.AccessToken).status)
 }
 
 func TestMCPOAuthHTTPFlowDiscoveryConsentRefreshAndRevocation(t *testing.T) {

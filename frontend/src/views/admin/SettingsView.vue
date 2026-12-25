@@ -1682,6 +1682,27 @@
                 <Toggle v-model="form.step_up_enabled" data-testid="step-up-toggle" />
               </div>
 
+              <div
+                class="flex items-center justify-between gap-4 border-t border-gray-100 pt-4 dark:border-dark-700"
+              >
+                <div>
+                  <label class="font-medium text-gray-900 dark:text-white">{{
+                    t("admin.settings.security.monitorOAuth")
+                  }}</label>
+                  <p class="text-sm text-gray-500 dark:text-gray-400">
+                    {{ t("admin.settings.security.monitorOAuthHint") }}
+                  </p>
+                  <a href="/settings/mcp?tab=grants" class="text-sm text-primary-600 hover:underline dark:text-primary-400">
+                    {{ t("mcp.tabGrants") }}
+                  </a>
+                </div>
+                <Toggle
+                  v-model="form.monitor_oauth_enabled"
+                  :aria-label="t('admin.settings.security.monitorOAuthEnable')"
+                  data-testid="monitor-oauth-toggle"
+                />
+              </div>
+
               <!-- 会话 IP/UA 绑定 -->
               <div
                 class="flex items-center justify-between border-t border-gray-100 pt-4 dark:border-dark-700"
@@ -9852,6 +9873,7 @@ const form = reactive<SettingsForm>({
   passkey_rp_origins: [],
   session_binding_enabled: false,
   step_up_enabled: false,
+  monitor_oauth_enabled: false,
   audit_log_retention_days: 180,
   login_agreement_enabled: false,
   login_agreement_mode: "modal",
@@ -11123,6 +11145,7 @@ const securitySwitchKeys = [
   "passkey_enabled",
   "session_binding_enabled",
   "step_up_enabled",
+  "monitor_oauth_enabled",
 ] as const;
 const savedSecuritySwitches = new Map<(typeof securitySwitchKeys)[number], boolean>();
 

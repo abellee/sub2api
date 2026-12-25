@@ -823,6 +823,28 @@ func (h *GroupHandler) GetAll(c *gin.Context) {
 	response.Success(c, outGroups)
 }
 
+// MonitorGroups returns only the fields used by the desktop group selector.
+func (h *GroupHandler) MonitorGroups(c *gin.Context) {
+	if h.rejectUnsupportedSimpleModeOperation(c, simpleModeGroupGetAll) {
+		return
+	}
+	groups, err := h.adminService.GetAllGroupsIncludingInactive(c.Request.Context())
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	simple := h.isSimpleMode()
+	out := make([]gin.H, 0, len(groups))
+	for i := range groups {
+		g := &groups[i]
+		if simple && !service.IsGroupBindableInSimpleMode(g) {
+			continue
+		}
+		out = append(out, gin.H{"id": g.ID, "name": g.Name})
+	}
+	response.Success(c, out)
+}
+
 // ListPublicModelPlazaGroups returns the active, non-exclusive groups used by the public model plaza.
 // GET /api/v1/model-plaza/groups
 func (h *GroupHandler) ListPublicModelPlazaGroups(c *gin.Context) {

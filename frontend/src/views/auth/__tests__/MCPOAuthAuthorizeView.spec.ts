@@ -81,6 +81,24 @@ describe('MCP OAuth consent', () => {
   const uri = 'http://127.0.0.1:8877/callback'
   const destination = uri + '?code=temporary&state=state'
 
+  it('limits desktop monitoring to read-only administrator consent', async () => {
+    auth.isAdmin = true
+    const resource = 'https://api.example.com/api/v1/monitor'
+    const scope = 'monitor:read'
+    routeState.current.query = { ...request, resource, scope, redirect_uri: uri }
+    previewAuthorization.mockResolvedValueOnce({ ...consent, resource, scope, redirect_uri: uri })
+    authorize.mockResolvedValueOnce({ redirect_url: destination })
+    const wrapper = render()
+    await flushPromises()
+    expect(wrapper.text()).toContain('mcp.monitorAccess')
+    expect(wrapper.find('#mcp-consent-scope').exists()).toBe(false)
+    expect(wrapper.find('#mcp-consent-permissions').exists()).toBe(false)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(authorize).toHaveBeenCalledWith(expect.objectContaining({ scope: 'admin', read_only: true }))
+    expect(assign).toHaveBeenCalledWith(destination)
+  })
+
   async function connectLocal(client = 'Codex') {
     routeState.current.query = { ...request, redirect_uri: uri }
     previewAuthorization.mockResolvedValueOnce({ ...consent, client_name: client, redirect_uri: uri })

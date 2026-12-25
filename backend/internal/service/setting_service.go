@@ -12,6 +12,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/xai"
+	"github.com/redis/go-redis/v9"
 	"golang.org/x/sync/singleflight"
 	"sync"
 )
@@ -125,6 +126,8 @@ type SettingService struct {
 	accountErrorFailoverExpiresAt time.Time
 
 	balanceReservationTimeoutMinutes atomic.Int64
+	monitorOAuthCache                atomic.Pointer[cachedMonitorOAuth]
+	monitorOAuthRedis                *redis.Client
 
 	costGuardEnabled            atomic.Bool
 	costGuardErrorResponse      atomic.Pointer[costGuardErrorResponse]

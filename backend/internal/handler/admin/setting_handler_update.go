@@ -38,10 +38,11 @@ type UpdateSettingsRequest struct {
 	PasswordResetEnabled                bool                         `json:"password_reset_enabled"`
 	FrontendURL                         string                       `json:"frontend_url"`
 	InvitationCodeEnabled               bool                         `json:"invitation_code_enabled"`
-	TotpEnabled                         bool                         `json:"totp_enabled"`             // TOTP 双因素认证
-	PasskeyEnabled                      *bool                        `json:"passkey_enabled"`          // Passkey 登录（省略=保持现值）
-	SessionBindingEnabled               *bool                        `json:"session_binding_enabled"`  // 会话 IP/UA 绑定（省略=保持现值）
-	StepUpEnabled                       *bool                        `json:"step_up_enabled"`          // 敏感操作 step-up 2FA（省略=保持现值）
+	TotpEnabled                         bool                         `json:"totp_enabled"`            // TOTP 双因素认证
+	PasskeyEnabled                      *bool                        `json:"passkey_enabled"`         // Passkey 登录（省略=保持现值）
+	SessionBindingEnabled               *bool                        `json:"session_binding_enabled"` // 会话 IP/UA 绑定（省略=保持现值）
+	StepUpEnabled                       *bool                        `json:"step_up_enabled"`         // 敏感操作 step-up 2FA（省略=保持现值）
+	MonitorOAuthEnabled                 bool                         `json:"monitor_oauth_enabled"`
 	AuditLogRetentionDays               int                          `json:"audit_log_retention_days"` // 审计日志保留天数
 	LoginAgreementEnabled               bool                         `json:"login_agreement_enabled"`
 	LoginAgreementMode                  string                       `json:"login_agreement_mode"`
@@ -531,6 +532,9 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 	// 避免将未提交的零值误报为关闭 TOTP。
 	if _, keep := omitted[service.SettingKeyTotpEnabled]; keep {
 		req.TotpEnabled = previousSettings.TotpEnabled
+	}
+	if _, keep := omitted[service.SettingKeyMonitorOAuthEnabled]; keep {
+		req.MonitorOAuthEnabled = previousSettings.MonitorOAuthEnabled
 	}
 
 	// 其余安全开关的请求字段为指针：省略字段=保持现值，避免旧客户端/脚本
@@ -1556,6 +1560,7 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		PasskeyEnabled:                      passkeyEnabled,
 		SessionBindingEnabled:               sessionBindingEnabled,
 		StepUpEnabled:                       stepUpEnabled,
+		MonitorOAuthEnabled:                 req.MonitorOAuthEnabled,
 		AuditLogRetentionDays:               req.AuditLogRetentionDays,
 		LoginAgreementEnabled:               req.LoginAgreementEnabled,
 		LoginAgreementMode:                  loginAgreementMode,
@@ -2292,6 +2297,7 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		PasskeyRPOrigins:                                       passkeyRPOrigins,
 		SessionBindingEnabled:                                  updatedSettings.SessionBindingEnabled,
 		StepUpEnabled:                                          updatedSettings.StepUpEnabled,
+		MonitorOAuthEnabled:                                    updatedSettings.MonitorOAuthEnabled,
 		AuditLogRetentionDays:                                  updatedSettings.AuditLogRetentionDays,
 		LoginAgreementEnabled:                                  updatedSettings.LoginAgreementEnabled,
 		LoginAgreementMode:                                     updatedSettings.LoginAgreementMode,

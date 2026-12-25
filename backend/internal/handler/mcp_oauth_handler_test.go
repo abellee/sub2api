@@ -52,11 +52,15 @@ func (r *handlerMCPUsers) GetUserAvatar(context.Context, int64) (*service.UserAv
 }
 
 type handlerMCPSettings struct {
+	monitorReads int
 	service.SettingRepository
 	values map[string]string
 }
 
 func (r *handlerMCPSettings) GetValue(_ context.Context, key string) (string, error) {
+	if key == service.SettingKeyMonitorOAuthEnabled {
+		r.monitorReads++
+	}
 	return r.values[key], nil
 }
 
@@ -175,8 +179,8 @@ func TestMCPOAuthHandlerMetadataRawAndHostIndependent(t *testing.T) {
 		require.NotContains(t, body, "data")
 		require.NotContains(t, body, "code")
 		require.NotContains(t, rec.Body.String(), "attacker")
-		require.Equal(t, []any{"mcp"}, body["scopes_supported"])
 		if auth {
+			require.Equal(t, []any{"mcp"}, body["scopes_supported"])
 			require.Equal(t, "https://api.example.com", body["issuer"])
 			require.Equal(t, "https://platform.example.com/oauth/mcp/authorize", body["authorization_endpoint"])
 			require.Equal(t, "https://api.example.com/api/v1/mcp/oauth/token", body["token_endpoint"])
@@ -185,6 +189,7 @@ func TestMCPOAuthHandlerMetadataRawAndHostIndependent(t *testing.T) {
 			require.Equal(t, []any{"S256"}, body["code_challenge_methods_supported"])
 			require.Equal(t, []any{"none"}, body["token_endpoint_auth_methods_supported"])
 		} else {
+			require.Equal(t, []any{"mcp"}, body["scopes_supported"])
 			require.Equal(t, handlerMCPResource, body["resource"])
 			require.Equal(t, []any{"https://api.example.com"}, body["authorization_servers"])
 			require.Equal(t, []any{"header"}, body["bearer_methods_supported"])
@@ -514,4 +519,55 @@ func TestMCPOAuthHandlerCreativeOnlyMetadata(t *testing.T) {
 	handlerMCPSubject(c, service.RoleUser)
 	h.ConnectionConfig(c)
 	require.Equal(t, map[string]any{"resource": ""}, handlerMCPJSON(t, rec)["data"])
+}
+
+func TestMCPOAuthMonitorConsentStepUp(t *testing.T) {
+	h, repo, _, cache := newHandlerMCPFixture(t)
+	h.cfg.MCP.ManagementDisabled = true
+	h.settings = service.NewSettingService(&handlerMCPSettings{values: map[string]string{
+		service.SettingKeyMonitorOAuthEnabled: "true", service.SettingKeyStepUpEnabled: "true",
+	}}, h.cfg)
+	uri := "http://127.0.0.1:58179/callback"
+	client, err := h.oauth.Register(t.Context(), service.MCPOAuthRegisterInput{RedirectURIs: []string{uri}})
+	require.NoError(t, err)
+	request := handlerMCPAuthorization(client.ClientID)
+	request.RedirectURI, request.Resource, request.Scope = uri, "https://api.example.com/api/v1/monitor", "monitor:read"
+	readOnly := true
+	input := service.MCPOAuthConsentInput{Authorization: request, Approved: true, Scope: service.MCPScopeAdmin, ReadOnly: &readOnly}
+	approve := func() *httptest.ResponseRecorder {
+		c, rec := handlerMCPContext(t, http.MethodPost, "/user/mcp/authorize", handlerMCPBody(t, input), "application/json")
+		handlerMCPSubject(c, service.RoleAdmin)
+		h.Decide(c)
+		return rec
+	}
+	denied := approve()
+	require.Contains(t, denied.Body.String(), "STEP_UP_REQUIRED")
+	require.Zero(t, repo.writes)
+	cache.granted = true
+	ok := approve()
+	require.Equal(t, 200, ok.Code, ok.Body.String())
+	require.Equal(t, "browser-session-7", cache.session)
+	require.Equal(t, 1, repo.writes)
+	require.True(t, repo.grant.ReadOnly)
+	require.Equal(t, request.Resource, repo.grant.Resource)
+}
+
+func TestMCPOAuthMonitorOnlyConfiguredSite(t *testing.T) {
+	cfg := &config.Config{}
+	settings := &handlerMCPSettings{values: map[string]string{service.SettingKeyMonitorOAuthEnabled: "true", service.SettingKeyFrontendURL: "https://tokenfree.dev"}}
+	h := NewMCPOAuthHandler(nil, nil, nil, service.NewSettingService(settings, cfg), cfg)
+	c, rec := handlerMCPContext(t, "GET", "https://other.example/.well-known/oauth-authorization-server", "", "")
+	h.AuthorizationMetadata(c)
+	metadata := handlerMCPJSON(t, rec)
+	require.Equal(t, []any{"monitor:read"}, metadata["scopes_supported"])
+	require.Equal(t, "https://tokenfree.dev/oauth/mcp/authorize", metadata["authorization_endpoint"])
+	require.Equal(t, "https://tokenfree.dev/api/v1/mcp/oauth/token", metadata["token_endpoint"])
+	for range 5 {
+		resource, err := h.MonitorResourceURL(t.Context())
+		require.NoError(t, err)
+		require.Equal(t, "https://tokenfree.dev/api/v1/monitor", resource)
+	}
+	require.Equal(t, 1, settings.monitorReads)
+	_, err := h.ResourceURL(t.Context())
+	require.Error(t, err)
 }

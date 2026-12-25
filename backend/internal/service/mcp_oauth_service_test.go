@@ -236,6 +236,42 @@ func requireMCPOAuthError(t *testing.T, err error, code string) {
 	require.Equal(t, code, oauthErr.Code)
 }
 
+func TestMCPOAuthMonitorRestrictions(t *testing.T) {
+	f := newMCPOAuthFixture(t)
+	ctx := context.Background()
+	client, err := f.s.Register(ctx, MCPOAuthRegisterInput{RedirectURIs: []string{"http://127.0.0.1:32345/callback", "https://example.org/callback"}})
+	require.NoError(t, err)
+	a := f.authorize
+	a.Resource = "https://platform.example" + MonitorResourcePath
+	a.Scope = MonitorOAuthScope
+	a.ClientID = client.ClientID
+	a.RedirectURI = client.RedirectURIs[0]
+	_, err = f.s.Preview(ctx, 7, a, a.Resource)
+	requireMCPOAuthError(t, err, "access_denied")
+	f.u.user.Role = RoleAdmin
+	for _, update := range []func(*MCPOAuthAuthorizeInput){
+		func(v *MCPOAuthAuthorizeInput) { v.Scope = MCPOAuthScope },
+		func(v *MCPOAuthAuthorizeInput) { v.Scope = "" },
+		func(v *MCPOAuthAuthorizeInput) { v.State = "" },
+		func(v *MCPOAuthAuthorizeInput) { v.CodeChallengeMethod = "plain" },
+	} {
+		invalid := a
+		update(&invalid)
+		_, err = f.s.Preview(ctx, 7, invalid, a.Resource)
+		require.Error(t, err)
+	}
+	write := false
+	for _, in := range []MCPOAuthConsentInput{{Scope: MCPScopeAdmin, ReadOnly: &write}, {Scope: MCPScopeUser}} {
+		in.Approved = true
+		in.Authorization = a
+		_, err = f.s.Decide(ctx, 7, in, a.Resource)
+		requireMCPOAuthError(t, err, "invalid_scope")
+	}
+	a.RedirectURI = client.RedirectURIs[1]
+	_, err = f.s.Preview(ctx, 7, a, a.Resource)
+	requireMCPOAuthError(t, err, "invalid_request")
+}
+
 func TestMCPOAuthRegistrationValidatesRedirectsAndPublicClientMetadata(t *testing.T) {
 	f := newMCPOAuthFixture(t)
 	require.Equal(t, "none", f.client.TokenEndpointAuthMethod)

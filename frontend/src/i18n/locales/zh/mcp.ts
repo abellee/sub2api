@@ -1,4 +1,7 @@
 export default {
+  monitorTitle: '运营监控台',
+  monitorConsent: '仅管理员可授权。确认后，此应用可以读取全站和各分组的监控数据。',
+  monitorAccess: '只读权限，包含分组名称、用量、费用、成本、趋势和服务性能。',
   mediaTitle: '创作 MCP',
   mediaConsent: '允许此应用生成、修改图片和生成视频，查看本次授权的作品。每次生成会直接使用你的账户余额，不再逐次确认。',
   mediaAccess: '允许生成并按实际用量扣费',

@@ -67,6 +67,9 @@ func diffSettings(before *service.SystemSettings, after *service.SystemSettings,
 	if before.SessionBindingEnabled != after.SessionBindingEnabled {
 		changed = append(changed, "session_binding_enabled")
 	}
+	if before.MonitorOAuthEnabled != after.MonitorOAuthEnabled {
+		changed = append(changed, "monitor_oauth_enabled")
+	}
 	if before.StepUpEnabled != after.StepUpEnabled {
 		changed = append(changed, "step_up_enabled")
 	}
