@@ -11,7 +11,7 @@ require (
 	github.com/DATA-DOG/go-sqlmock v1.5.2
 	github.com/Ikaleio/dubias/sdk/go v0.4.0
 	github.com/MoeForge/moego v0.1.0-alpha.1
-	github.com/Wei-Shaw/sub2api/audit-sdk v0.0.0-20261211093343-327a6714464d
+	github.com/Wei-Shaw/sub2api/audit-sdk v0.0.0-20261224074400-40595fa9f53e
 	github.com/Wei-Shaw/sub2api/cost-guard-sdk v0.0.0
 	github.com/alibabacloud-go/captcha-20230305 v1.1.3
 	github.com/alibabacloud-go/darabonba-openapi/v2 v2.1.13

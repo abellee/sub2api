@@ -1,16 +1,16 @@
 # Audit SDK ordered asynchronous handoff
 
-The main-site source pins SDK `2026.12.11.1`, commit
-`327a6714464dcc24fc8cb44622f175a48f985bc2`. This updates the source dependency;
+The main-site source pins SDK `2026.12.24.1`, commit
+`40595fa9f53e4ccd83af1a56d5b38bd3f35ad187`. This updates the source dependency;
 running services adopt it only after rebuilding and deploying the main site.
 The SDK reuses existing Relay connection settings and collection policies.
 Upgrading the main-site image does not update Relay or Console.
 
-Accepted capture frames enter the SDK's dedicated PostgreSQL queue before delivery.
+A durable Relay acknowledgement can arrive before the local write window closes.
+Frames still awaiting confirmation use the SDK's dedicated PostgreSQL queue.
 Payloads, ordering indexes and per-frame retry counts live on disk, rather
-than retaining a Go index for every pending frame. Memory intake follows the
-Relay's `sdk_intake_bytes` exactly, including values above 256 MiB; the default
-is 68 MiB only when neither the live nor cached policy supplies a value.
+than retaining a Go index for every pending frame. The Relay's `sdk_intake_bytes` sets an upper bound (default 68 MiB).
+On Linux the SDK also limits intake based on host and cgroup memory headroom.
 Lowering the limit preserves accepted data and rejects new frames while over
 the limit. Legacy `allow` settings do not bypass this protection. Upload
 payload budgets remain independently bounded.
@@ -29,6 +29,11 @@ New writes also check physical spool usage and filesystem free space. Background
 maintenance reclaims dead files and compacts fragmented payloads every five
 seconds within bounded work budgets, preserving unconfirmed data. See
 [disk admission and reclamation](../audit-sdk/docs/releases/sdk-2026.12.11.1.md).
+
+The [current SDK](../audit-sdk/docs/releases/sdk-2026.12.24.1.md) reads existing
+uncompressed queues. Once the SDK writes S2 blocks, the previous main-site SDK
+cannot reopen the queue directly. Follow the [rollback procedure](../audit-sdk/docs/releases/sdk-2026.12.22.2.md)
+to drain compressed records and restore the V1 marker before downgrading.
 
 The gateway calls `CaptureRequest`, `Part`, `ObserveUpstream` and `Complete`.
 Those calls copy mutable bytes/headers, establish context and assign request
