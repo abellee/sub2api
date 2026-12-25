@@ -22,8 +22,6 @@ import (
 func TestMediaArchiveLinksAdminOnly(t *testing.T) {
 	ctx := context.Background()
 	links, db := mediaLinkFixture(t)
-	_, err := db.Exec("INSERT INTO users(id) VALUES(2)")
-	require.NoError(t, err)
 	req := mediahub.SettleRequest{UserID: 2, APIKeyID: 2, TaskID: "mtask_late", Files: []mediahub.ResultFile{{ID: "f0000", Remote: true, ContentType: "video/mp4", DownloadURL: "https://media.example/before"}}}
 	require.NoError(t, links.Prepare(ctx, req, "https://media.example"))
 	req.VideoSources = map[string]string{"f0000": "https://up.example/video?original=true"}
