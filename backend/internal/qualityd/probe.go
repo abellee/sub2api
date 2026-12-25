@@ -464,7 +464,7 @@ func (r *Result) checkCandy(ctx context.Context, in Input) {
 }
 
 // Report a wrong answer immediately, without waiting for the fingerprint calls.
-func MonitorProbe(ctx context.Context, in Input, recovery bool, wrong func(Result)) (r Result) {
+func MonitorProbe(ctx context.Context, in Input, wrong func(Result)) (r Result) {
 	r = Result{Target: in.Job.Target, ID: in.Job.ID, Data: map[string]float64{}, Candy: "unknown"}
 	defer func() { r.At = time.Now().Unix() }()
 	if CheckURL(in.URL) != nil || strings.TrimSpace(in.Key) == "" {
@@ -481,10 +481,6 @@ func MonitorProbe(ctx context.Context, in Input, recovery bool, wrong func(Resul
 	}
 	r.detectDubias(ctx, in)
 	if MonitorPassed(r) {
-		if recovery {
-			// A stopped source has no live traffic. Use a follow-up to measure cache reuse.
-			in.Job.Plan.Rounds = 2
-		}
 		r.conversation(ctx, in)
 	}
 	return

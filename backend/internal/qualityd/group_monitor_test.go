@@ -17,7 +17,7 @@ func monitorTestPlan() MonitorPlan {
 	return MonitorPlan{Loss: LossPolicy{Minutes: 60, Interval: 5}, TimedCache: TimedCachePolicy{Minutes: 10, MinSamples: 20}, Errors: DefaultErrorPolicy(), Group: 8, Enabled: true, Model: "m", Protocol: "responses", Minutes: 10, CacheMin: 70, RestoreMinutes: 30, RetestMinutes: 5, CacheLowPercent: 80, CacheStopPercent: 80, FirstLowPercent: 80, FirstStopPercent: 80}
 }
 func fullMonitorPass(id string) Result {
-	return Result{ID: id, Candy: "pass", Turns: []Turn{{First: 500}, {First: 700}}, Data: map[string]float64{"dubias": 100, "success": 100, "cache": 80, "first": 600}}
+	return Result{ID: id, Candy: "pass", Turns: []Turn{{First: 600}}, Data: map[string]float64{"dubias": 100, "success": 100, "first": 600}}
 }
 func TestGroupMonitorSettings(t *testing.T) {
 	c := Defaults()
@@ -260,7 +260,7 @@ func TestGroupMonitorTimedRestorationAndFullRetest(t *testing.T) {
 	next := int64(4340)
 	for _, change := range []func(*Result){
 		func(r *Result) { r.Turns = nil }, func(r *Result) { r.Error = "timeout" },
-		func(r *Result) { delete(r.Data, "cache") }, func(r *Result) { r.Data["cache"] = 39 },
+		func(r *Result) { r.Data["success"] = 0 },
 		func(r *Result) { delete(r.Data, "first") }, func(r *Result) { r.Data["first"] = 4001 },
 		func(r *Result) { r.Candy = "wrong" }, func(r *Result) { delete(r.Data, "dubias") },
 	} {
@@ -310,10 +310,10 @@ func TestGroupMonitorTimedRestorationAndFullRetest(t *testing.T) {
 
 func TestGroupMonitorProbeOrder(t *testing.T) {
 	for _, tc := range []struct {
-		name            string
-		wrong, recovery bool
-		calls           int
-	}{{"normal", false, false, 5}, {"fail", true, false, 4}, {"recovery", false, true, 6}, {"failed recovery", true, true, 4}} {
+		name  string
+		wrong bool
+		calls int
+	}{{"pass", false, 5}, {"fail", true, 4}} {
 		t.Run(tc.name, func(t *testing.T) {
 			calls, early := 0, 0
 			mockDubias(t, func(outputs []lmfpd.Output, strict bool) (*lmfpd.Analysis, error) {
@@ -331,19 +331,17 @@ func TestGroupMonitorProbeOrder(t *testing.T) {
 				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"choices":[{"message":{"content":"` + answer + `"}}],"usage":{"prompt_tokens":2000,"completion_tokens":10,"prompt_tokens_details":{"cached_tokens":1600}}}`))}, nil
 			})
 			in := Input{URL: "https://example.invalid", Key: "test", Prompt: "candy?", Answer: "1", Job: Job{Plan: Plan{Protocol: "chat", Model: "m", Tokens: 2048, Rounds: 1}}}
-			r := MonitorProbe(context.Background(), in, tc.recovery, func(v Result) { early = calls; require.Equal(t, "wrong", v.Candy) })
+			r := MonitorProbe(context.Background(), in, func(v Result) { early = calls; require.Equal(t, "wrong", v.Candy) })
 			require.Equal(t, tc.calls, calls)
 			require.Equal(t, tc.calls, r.Calls)
 			require.Equal(t, 100., r.Data["dubias"])
 			require.Len(t, r.Turns, tc.calls-4)
-			if tc.recovery && !tc.wrong {
-				require.Equal(t, 80., r.Data["cache"])
-				require.Empty(t, monitorTestPlan().recoveryFailure(r))
-			}
+			require.NotContains(t, r.Data, "cache")
 			if tc.wrong {
 				require.Equal(t, 1, early)
 			} else {
 				require.Zero(t, early)
+				require.Empty(t, monitorTestPlan().recoveryFailure(r))
 			}
 		})
 	}
@@ -477,14 +475,19 @@ func TestMonitorTimedCache(t *testing.T) {
 	require.Len(t, u.Jobs, 1)
 	job := u.Jobs[0]
 	require.True(t, job.Recovery)
-	fail := fullMonitorPass(job.ID)
-	fail.Data["cache"] = 39.99
-	u, err = s.completeMonitor(MonitorResult{Source: job.Source, Result: fail}, 1804)
+	// An older bridge can still report a second direct turn during an upgrade.
+	probe := fullMonitorPass(job.ID)
+	probe.Turns = append(probe.Turns, Turn{First: 600})
+	probe.Data["cache"] = 0
+	u, err = s.completeMonitor(MonitorResult{Source: job.Source, Result: probe}, 1804)
 	require.NoError(t, err)
-	require.Equal(t, MonitorStop, u.Actions[8][1])
+	require.Equal(t, MonitorStop, u.Actions[8][2])
 	rows, err = s.monitorView()
 	require.NoError(t, err)
-	require.Contains(t, rows[0].Note, "低于 40%")
+	require.NotNil(t, rows[0].Trial)
+	require.True(t, rows[0].Trial.Unrestricted)
+	require.Zero(t, rows[0].Trial.Samples)
+	require.Equal(t, "等待真实续轮请求验证缓存率", rows[0].Note)
 }
 
 func TestMonitorTimedCacheAndRounds(t *testing.T) {

@@ -373,7 +373,7 @@ func (b *QualityBridge) syncGroupMonitors(ctx context.Context, c q.Config) error
 					slog.Warn("quality monitor result failed", "account", a.ID, "error", e)
 				}
 			}
-			r := q.MonitorProbe(run, in, job.Recovery, func(r q.Result) { send(r, true) })
+			r := q.MonitorProbe(run, in, func(r q.Result) { send(r, true) })
 			send(r, false)
 		}()
 	}

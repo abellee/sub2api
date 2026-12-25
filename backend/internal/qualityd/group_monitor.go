@@ -220,20 +220,10 @@ func (m *MonitorRow) stop(now int64, reason string) {
 	m.Reason, m.Note = reason, ""
 }
 
-// The identity checks have passed. Recovery additionally requires a complete
-// conversation and measured values for every enabled stop threshold.
+// Cache recovery is evaluated only on live follow-ups after the probe passes.
 func (p MonitorPlan) recoveryFailure(r Result) string {
-	if r.Error != "" || len(r.Turns) != 2 || r.Data["success"] != 100 {
-		return "两轮对话未完成"
-	}
-	if threshold := max(p.CacheStop, p.TimedCache.Stop); threshold > 0 {
-		rate, ok := r.Data["cache"]
-		if !ok {
-			return "未测到续轮缓存率"
-		}
-		if rate < threshold {
-			return fmt.Sprintf("续轮缓存率 %.2f%% 低于 %g%%", rate, threshold)
-		}
+	if r.Error != "" || len(r.Turns) == 0 || r.Data["success"] != 100 {
+		return "检测请求未成功"
 	}
 	if p.FirstStopSeconds > 0 {
 		first := r.Data["first"] / 1000
