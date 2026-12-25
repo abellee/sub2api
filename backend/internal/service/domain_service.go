@@ -30,14 +30,16 @@ func NewDomainService(db *sql.DB, secrets SecretEncryptor, users *UserService) *
 }
 
 type DomainSettings struct {
-	Visibility string          `json:"visibility"`
-	UserIDs    []int64         `json:"user_ids"`
-	AccountID  string          `json:"account_id"`
-	Configured bool            `json:"configured"`
-	Multiplier decimal.Decimal `json:"multiplier"`
-	Fee        decimal.Decimal `json:"fee"`
-	Suffixes   []string        `json:"suffixes"`
-	encrypted  string
+	Visibility   string          `json:"visibility"`
+	UserIDs      []int64         `json:"user_ids"`
+	AccountID    string          `json:"account_id"`
+	Configured   bool            `json:"configured"`
+	Multiplier   decimal.Decimal `json:"multiplier"`
+	Fee          decimal.Decimal `json:"fee"`
+	USDToCNYRate decimal.Decimal `json:"usd_to_cny_rate"`
+	RoundUp      bool            `json:"round_up"`
+	Suffixes     []string        `json:"suffixes"`
+	encrypted    string
 }
 
 func (cfg DomainSettings) Visible(id int64, admin bool) bool {
@@ -46,8 +48,8 @@ func (cfg DomainSettings) Visible(id int64, admin bool) bool {
 
 func (s *DomainService) Settings(ctx context.Context) (DomainSettings, error) {
 	var cfg DomainSettings
-	err := s.db.QueryRowContext(ctx, `SELECT visibility,user_ids,account_id,token_encrypted,multiplier,fee,suffixes FROM domain_service_settings WHERE id=1`).
-		Scan(&cfg.Visibility, pq.Array(&cfg.UserIDs), &cfg.AccountID, &cfg.encrypted, &cfg.Multiplier, &cfg.Fee, pq.Array(&cfg.Suffixes))
+	err := s.db.QueryRowContext(ctx, `SELECT visibility,user_ids,account_id,token_encrypted,multiplier,fee,suffixes,usd_to_cny_rate,round_up FROM domain_service_settings WHERE id=1`).
+		Scan(&cfg.Visibility, pq.Array(&cfg.UserIDs), &cfg.AccountID, &cfg.encrypted, &cfg.Multiplier, &cfg.Fee, pq.Array(&cfg.Suffixes), &cfg.USDToCNYRate, &cfg.RoundUp)
 	cfg.Configured = cfg.AccountID != "" && cfg.encrypted != ""
 	return cfg, err
 }
@@ -63,6 +65,11 @@ func (s *DomainService) SaveSettings(ctx context.Context, cfg DomainSettings, to
 		!cfg.Multiplier.IsPositive() || cfg.Multiplier.GreaterThan(decimal.NewFromInt(10000)) || !cfg.Multiplier.Equal(cfg.Multiplier.Round(4)) ||
 		cfg.Fee.IsNegative() || cfg.Fee.GreaterThan(decimal.NewFromInt(1000000)) || !cfg.Fee.Equal(cfg.Fee.Round(2)) {
 		return invalid
+	}
+	rate := cfg.USDToCNYRate
+	if rate.Exponent() < -12 || rate.Exponent() > 8 || rate.IsNegative() || rate.GreaterThan(decimal.NewFromInt(10000)) ||
+		!rate.Equal(rate.Round(6)) || (cfg.RoundUp && rate.IsZero()) {
+		return infraerrors.BadRequest("DOMAIN_RATE", "请检查人民币汇率，向上取整需要设置正汇率")
 	}
 	ids := append([]int64{}, cfg.UserIDs...)
 	slices.Sort(ids)
@@ -102,8 +109,8 @@ func (s *DomainService) SaveSettings(ctx context.Context, cfg DomainSettings, to
 	// Leaving the token blank preserves it only for the same account.
 	res, err := s.db.ExecContext(ctx, `UPDATE domain_service_settings SET visibility=$1,user_ids=$2,
  account_id=$3,token_encrypted=CASE WHEN $4 OR $5<>'' THEN $5 ELSE token_encrypted END,
- multiplier=$6,fee=$7,suffixes=$8 WHERE id=1 AND ($4 OR $5<>'' OR account_id=$3)`,
-		cfg.Visibility, pq.Array(ids), cfg.AccountID, clear, encrypted, cfg.Multiplier, cfg.Fee, pq.Array(suffixes))
+ multiplier=$6,fee=$7,suffixes=$8,usd_to_cny_rate=$9,round_up=$10 WHERE id=1 AND ($4 OR $5<>'' OR account_id=$3)`,
+		cfg.Visibility, pq.Array(ids), cfg.AccountID, clear, encrypted, cfg.Multiplier, cfg.Fee, pq.Array(suffixes), rate, cfg.RoundUp)
 	if err != nil {
 		return err
 	}
@@ -116,19 +123,21 @@ func (s *DomainService) SaveSettings(ctx context.Context, cfg DomainSettings, to
 }
 
 type DomainApplication struct {
-	ID           int64      `json:"id"`
-	UserID       int64      `json:"user_id"`
-	Email        string     `json:"email,omitempty"`
-	Domain       string     `json:"domain"`
-	Registration string     `json:"registration"`
-	Renewal      string     `json:"renewal"`
-	Status       string     `json:"status"`
-	CreatedAt    time.Time  `json:"created_at"`
-	ReviewedAt   *time.Time `json:"reviewed_at"`
-	ReviewedBy   *int64     `json:"reviewed_by,omitempty"`
-	Note         string     `json:"note"`
-	BalanceAfter *string    `json:"balance_after,omitempty"`
-	CanPay       bool       `json:"can_pay"`
+	ID           int64           `json:"id"`
+	UserID       int64           `json:"user_id"`
+	Email        string          `json:"email,omitempty"`
+	Domain       string          `json:"domain"`
+	Registration string          `json:"registration"`
+	Renewal      string          `json:"renewal"`
+	USDToCNYRate decimal.Decimal `json:"usd_to_cny_rate"`
+	RoundUp      bool            `json:"round_up"`
+	Status       string          `json:"status"`
+	CreatedAt    time.Time       `json:"created_at"`
+	ReviewedAt   *time.Time      `json:"reviewed_at"`
+	ReviewedBy   *int64          `json:"reviewed_by,omitempty"`
+	Note         string          `json:"note"`
+	BalanceAfter *string         `json:"balance_after,omitempty"`
+	CanPay       bool            `json:"can_pay"`
 }
 
 var errDomainFunds = infraerrors.Conflict("DOMAIN_FUNDS", "余额不足，请充值后再处理")
@@ -146,16 +155,17 @@ func (s *DomainService) Apply(ctx context.Context, cfg DomainSettings, userID in
 	if !q.Available {
 		return 0, infraerrors.Conflict("DOMAIN_TAKEN", "该域名当前不可申请")
 	}
-	if input.Registration != q.Registration || input.Renewal != q.Renewal {
+	if input.Registration != q.Registration || input.Renewal != q.Renewal ||
+		input.USDToCNYRate != q.USDToCNYRate || input.RoundUp != q.RoundUp {
 		return 0, infraerrors.Conflict("DOMAIN_REQUOTE", "报价已变化，请重新查询并确认")
 	}
 	var id int64
 	err = s.db.QueryRowContext(ctx, `WITH eligible AS (
  SELECT id FROM users WHERE id=$1 AND deleted_at IS NULL AND balance >= $3::numeric
  ), inserted AS (
- INSERT INTO domain_applications(user_id,domain,registration,renewal)
- SELECT id,$2,$3,$4 FROM eligible ON CONFLICT DO NOTHING RETURNING id
- ) SELECT CASE WHEN EXISTS(SELECT FROM eligible) THEN COALESCE((SELECT id FROM inserted),0) ELSE -1 END`, userID, name, q.Registration, q.Renewal).Scan(&id)
+ INSERT INTO domain_applications(user_id,domain,registration,renewal,usd_to_cny_rate,round_up)
+ SELECT id,$2,$3,$4,$5,$6 FROM eligible ON CONFLICT DO NOTHING RETURNING id
+ ) SELECT CASE WHEN EXISTS(SELECT FROM eligible) THEN COALESCE((SELECT id FROM inserted),0) ELSE -1 END`, userID, name, q.Registration, q.Renewal, cfg.USDToCNYRate, cfg.RoundUp).Scan(&id)
 	if err != nil {
 		return 0, err
 	}
@@ -181,7 +191,7 @@ func (s *DomainService) Applications(ctx context.Context, userID int64, status s
 		// Keep each status together across page boundaries in the user's grouped view.
 		order = " ORDER BY a.status, a.id DESC"
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT a.id,a.user_id,a.domain,a.registration,a.renewal,a.status,a.created_at,a.reviewed_at,a.review_note,
+	rows, err := s.db.QueryContext(ctx, `SELECT a.id,a.user_id,a.domain,a.registration,a.renewal,a.usd_to_cny_rate,a.round_up,a.status,a.created_at,a.reviewed_at,a.review_note,
  CASE WHEN $1::bigint=0 THEN u.email ELSE '' END,CASE WHEN $1::bigint=0 THEN a.reviewed_by END,a.balance_after,
  u.deleted_at IS NULL AND u.balance>=a.registration`+where+order+` LIMIT $3 OFFSET $4`, userID, status, size, (page-1)*size)
 	if err != nil {
@@ -191,7 +201,7 @@ func (s *DomainService) Applications(ctx context.Context, userID int64, status s
 	items := []DomainApplication{}
 	for rows.Next() {
 		var a DomainApplication
-		if err = rows.Scan(&a.ID, &a.UserID, &a.Domain, &a.Registration, &a.Renewal, &a.Status, &a.CreatedAt, &a.ReviewedAt, &a.Note, &a.Email, &a.ReviewedBy, &a.BalanceAfter, &a.CanPay); err != nil {
+		if err = rows.Scan(&a.ID, &a.UserID, &a.Domain, &a.Registration, &a.Renewal, &a.USDToCNYRate, &a.RoundUp, &a.Status, &a.CreatedAt, &a.ReviewedAt, &a.Note, &a.Email, &a.ReviewedBy, &a.BalanceAfter, &a.CanPay); err != nil {
 			return nil, 0, err
 		}
 		items = append(items, a)

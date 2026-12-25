@@ -21,6 +21,9 @@ function populate(data: DomainSettings) {
   clear.value = false
   suffixes.value = data.suffixes.join(', ')
 }
+function onRateInput(event: Event) {
+  if (config.value && (event.target as HTMLInputElement).valueAsNumber === 0) config.value.round_up = false
+}
 async function load() {
   busy.value = true
   try {
@@ -106,10 +109,19 @@ onMounted(load)
                 <label>{{ t('domains.fee') }}
                   <input v-model="config.fee" class="input mt-1" type="number" required min="0" max="1000000" step="0.01" />
                 </label>
-                <label class="sm:col-span-2">{{ t('domains.suffixes') }}
-                  <input v-model="suffixes" class="input mt-1" :placeholder="t('domains.suffixHint')" />
+                <label>{{ t('domains.rate') }}
+                  <input v-model="config.usd_to_cny_rate" name="usd_to_cny_rate" class="input mt-1" type="number"
+                    required min="0" max="10000" step="0.000001" @input="onRateInput" />
+                </label>
+                <label class="flex items-center gap-2 sm:pt-5">
+                  <input v-model="config.round_up" name="round_up" type="checkbox" :disabled="!(Number(config.usd_to_cny_rate) > 0)" />
+                  {{ t('domains.roundUp') }}
                 </label>
               </div>
+              <p class="text-xs leading-relaxed text-gray-500 dark:text-gray-400">{{ t('domains.rateHint') }}</p>
+              <label class="block">{{ t('domains.suffixes') }}
+                <input v-model="suffixes" class="input mt-1" :placeholder="t('domains.suffixHint')" />
+              </label>
             </div>
             <div class="flex justify-end">
               <button class="btn btn-primary" :disabled="busy">{{ t(busy ? 'common.submitting' : 'common.save') }}</button>

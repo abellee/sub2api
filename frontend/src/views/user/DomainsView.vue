@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { domainPrice } from '@/utils/domainPrice'
 import StudioLayout from '@/components/user/dashboard/studio/DashboardStudioLayout.vue'
 import DomainApplications from '@/components/domains/DomainApplications.vue'
 import DomainLoadMore from '@/components/domains/DomainLoadMore.vue'
@@ -131,8 +132,8 @@ async function submit() {
                     <span class="min-w-0 flex-1 basis-44 break-all font-semibold">{{ quote.name }}</span>
                     <template v-if="quote.available">
                       <div class="text-sm tabular-nums">
-                        {{ t('domains.first') }} <strong class="text-primary-600 dark:text-primary-400">${{ quote.registration }}</strong>
-                        <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('domains.annual') }} ${{ quote.renewal }}</p>
+                        {{ t('domains.first') }} <strong class="text-primary-600 dark:text-primary-400">{{ domainPrice(quote, quote.registration) }}</strong>
+                        <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('domains.annual') }} {{ domainPrice(quote, quote.renewal) }}</p>
                       </div>
                       <button class="btn btn-secondary btn-sm" @click="selected = quote">{{ t('domains.apply') }}</button>
                     </template>
@@ -151,8 +152,8 @@ async function submit() {
     <BaseDialog :show="!!selected" :title="t('domains.apply')" width="narrow" @close="!applying && (selected = null)">
       <div v-if="selected" class="space-y-3 text-sm">
         <p class="break-all text-lg font-semibold">{{ selected.name }}</p>
-        <p>{{ t('domains.first') }} <strong>${{ selected.registration }}</strong> · {{ t('domains.annual') }} ${{ selected.renewal }}</p>
-        <p>{{ t('domains.consent', { amount: selected.registration }) }}</p>
+        <p>{{ t('domains.first') }} <strong>{{ domainPrice(selected, selected.registration) }}</strong> · {{ t('domains.annual') }} {{ domainPrice(selected, selected.renewal) }}</p>
+        <p>{{ t('domains.consent', { amount: domainPrice(selected, selected.registration) }) }}</p>
       </div>
       <template #footer>
         <div class="flex justify-end gap-2">

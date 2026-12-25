@@ -8,9 +8,15 @@ export type DomainSettings = {
   configured: boolean
   multiplier: string
   fee: string
+  usd_to_cny_rate: string
+  round_up: boolean
   suffixes: string[]
 }
-export type DomainQuote = {
+export type DomainPricing = {
+  usd_to_cny_rate?: string
+  round_up?: boolean
+}
+export type DomainQuote = DomainPricing & {
   name: string
   available: boolean
   registration?: string
@@ -18,7 +24,7 @@ export type DomainQuote = {
   reason?: string
 }
 export type Decision = 'purchased' | 'rejected'
-export type DomainApplication = {
+export type DomainApplication = DomainPricing & {
   id: number
   user_id: number
   email?: string
@@ -47,8 +53,10 @@ export const domains = {
   async check(names: string[]) {
     return (await apiClient.post<DomainQuote[]>('/domains/check', { names })).data
   },
-  async apply({ name, registration, renewal }: DomainQuote) {
-    return (await apiClient.post<{ id: number }>('/domains/applications', { name, registration, renewal })).data
+  async apply({ name, registration, renewal, usd_to_cny_rate, round_up }: DomainQuote) {
+    return (await apiClient.post<{ id: number }>('/domains/applications', {
+      name, registration, renewal, usd_to_cny_rate, round_up
+    })).data
   },
   async list(admin: boolean, page: number, status: string) {
     const path = admin ? '/admin/domains/applications' : '/domains/applications'

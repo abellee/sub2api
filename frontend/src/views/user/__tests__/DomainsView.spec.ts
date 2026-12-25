@@ -48,6 +48,10 @@ function watchScroll() {
   return { scroll: () => trigger(), disconnect }
 }
 
+const settings = {
+  configured: false, user_ids: [], visibility: 'selected', account_id: '', suffixes: [],
+  fee: '0', multiplier: '1', usd_to_cny_rate: '0', round_up: false
+}
 const requests = Array.from({ length: 20 }, (_, i) => ({ ...pending, id: 30 - i, domain: 'demo' + i + '.com' }))
 
 describe('domain service', () => {
@@ -68,6 +72,54 @@ describe('domain service', () => {
     expect(mocks.list).toHaveBeenLastCalledWith(false, 1, '')
     wrapper.unmount()
   })
+  it('saves the rate and clears rounding when USD pricing is restored', async () => {
+    mocks.settings.mockResolvedValue({ ...settings, visibility: 'all' })
+    mocks.save.mockImplementation(async config => config)
+    const wrapper = mount(DomainsAdminView, { global })
+    await flushPromises()
+    const rate = wrapper.get('input[name=usd_to_cny_rate]')
+    const round = wrapper.get('input[name=round_up]')
+    expect(round.attributes('disabled')).toBeDefined()
+    await rate.setValue('7.2')
+    await round.setValue(true)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(mocks.save).toHaveBeenCalledWith(expect.objectContaining({ usd_to_cny_rate: 7.2, round_up: true }), '', false)
+    await wrapper.get('button[aria-expanded]').trigger('click')
+    await rate.setValue('0')
+    expect(round.attributes('disabled')).toBeDefined()
+    expect((round.element as HTMLInputElement).checked).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('shows the quoted CNY deduction in search, confirmation, history and admin review', async () => {
+    const prices = { registration: '76.00', renewal: '87.00', usd_to_cny_rate: '7.2', round_up: true }
+    const cnyQuote = { ...quote, ...prices }
+    mocks.search.mockResolvedValue({ items: [cnyQuote], remaining: [] })
+    mocks.apply.mockResolvedValue({ id: 15 })
+    mocks.list.mockResolvedValue({ items: [{ ...pending, ...prices }], total: 1 })
+    const wrapper = mount(DomainsView, { global })
+    await wrapper.get('input').setValue('test')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('article').text()).toContain('¥76')
+    expect(wrapper.get('[aria-live=polite] strong').text()).toBe('¥76')
+    expect(wrapper.text()).toContain('¥87')
+    await wrapper.get('section button.btn-secondary').trigger('click')
+    expect(wrapper.get('aside').text()).toContain('扣除 ¥76')
+    expect(wrapper.text()).not.toContain('$')
+    await wrapper.get('aside .btn-primary').trigger('click')
+    await flushPromises()
+    expect(mocks.apply).toHaveBeenCalledWith(cnyQuote)
+    wrapper.unmount()
+
+    const admin = mount(DomainApplications, { global, props: { admin: true } })
+    await flushPromises()
+    await admin.get('article .btn-primary').trigger('click')
+    expect(admin.get('aside').text()).toContain('扣除 ¥76')
+    admin.unmount()
+  })
+
   it('groups complete extensions and only fetches missing prices when the end is visible', async () => {
     const { scroll, disconnect } = watchScroll()
     const uk = { ...quote, name: 'demo.co.uk' }
@@ -176,7 +228,7 @@ describe('domain service', () => {
 
   it('searches by account, adds a user, saves selected visibility and switches to all', async () => {
     vi.useFakeTimers()
-    mocks.settings.mockResolvedValue({ configured: false, user_ids: [], visibility: 'selected', account_id: '', suffixes: [], fee: '0', multiplier: '1' })
+    mocks.settings.mockResolvedValue({ ...settings })
     mocks.users.mockResolvedValue({ items: [{ id: 2, username: 'demo', email: 'demo@example.org' }] })
     mocks.save.mockImplementation(async config => config)
     const wrapper = mount(DomainsAdminView, { global })

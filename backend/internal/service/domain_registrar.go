@@ -23,6 +23,8 @@ type DomainQuote struct {
 	Registration string `json:"registration,omitempty"`
 	Renewal      string `json:"renewal,omitempty"`
 	Reason       string `json:"reason,omitempty"`
+	USDToCNYRate string `json:"usd_to_cny_rate,omitempty"`
+	RoundUp      bool   `json:"round_up,omitempty"`
 }
 
 type registrarDomain struct {
@@ -71,7 +73,15 @@ func (cfg DomainSettings) price(cost string) string {
 	if err != nil || !amount.IsPositive() {
 		return ""
 	}
-	charge := amount.Mul(cfg.Multiplier).Add(cfg.Fee).Round(2)
+	charge := amount.Mul(cfg.Multiplier).Add(cfg.Fee)
+	if cfg.USDToCNYRate.IsPositive() {
+		charge = charge.Mul(cfg.USDToCNYRate)
+	}
+	if cfg.RoundUp {
+		charge = charge.Ceil()
+	} else {
+		charge = charge.Round(2)
+	}
 	if !charge.IsPositive() || charge.GreaterThanOrEqual(decimal.New(1, 10)) {
 		return ""
 	}
@@ -90,6 +100,9 @@ func (cfg DomainSettings) quote(d registrarDomain) DomainQuote {
 		first, renew := cfg.price(d.Pricing.Registration), cfg.price(d.Pricing.Renewal)
 		if d.Pricing.Currency == "USD" && first != "" && renew != "" {
 			q.Registration, q.Renewal, q.Available, q.Reason = first, renew, true, ""
+			if cfg.USDToCNYRate.IsPositive() {
+				q.USDToCNYRate, q.RoundUp = cfg.USDToCNYRate.String(), cfg.RoundUp
+			}
 		}
 	}
 	return q

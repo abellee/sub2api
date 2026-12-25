@@ -91,6 +91,31 @@ func TestDomainRegistrar(t *testing.T) {
 	require.NotContains(t, err.Error(), "example-token")
 }
 
+func TestDomainCNYPrice(t *testing.T) {
+	cfg := DomainSettings{Multiplier: decimal.NewFromInt(1), USDToCNYRate: decimal.RequireFromString("7.2")}
+	require.Equal(t, "75.60", cfg.price("10.50"))
+	require.Equal(t, "76.00", cfg.price("10.556"))
+	cfg.RoundUp = true
+	require.Equal(t, "76.00", cfg.price("10.50"))
+	require.Equal(t, "72.00", cfg.price("10"))
+	require.Equal(t, "73.00", cfg.price("10.0001"))
+	cfg.RoundUp = false
+	cfg.Multiplier = decimal.RequireFromString("1.5")
+	cfg.Fee = decimal.RequireFromString("0.2")
+	require.Equal(t, "94.00", cfg.price("8.57")) // 13.055 × 7.2, without rounding USD first
+	cfg.USDToCNYRate = decimal.NewFromInt(10000)
+	require.Empty(t, cfg.price("99999999"))
+
+	s := fakeDomainService(t)
+	for _, rate := range []string{"-1", "10000.01", "0.0000001", "0"} {
+		cfg.Visibility = "all"
+		cfg.USDToCNYRate = decimal.RequireFromString(rate)
+		cfg.RoundUp = rate == "0"
+		err := s.SaveSettings(t.Context(), cfg, "", false)
+		require.Equal(t, "DOMAIN_RATE", infraerrors.FromError(err).Reason)
+	}
+}
+
 func TestDomainSearchBatches(t *testing.T) {
 	s := fakeDomainService(t)
 	cfg := DomainSettings{Configured: true, Suffixes: []string{"com", "co.uk"}, Multiplier: decimal.NewFromInt(1)}
@@ -160,10 +185,12 @@ func TestDomainApplicationsPostgres(t *testing.T) {
  CREATE TABLE redeem_codes(code varchar(32) UNIQUE,type text,value numeric(20,8),status text,used_by bigint,used_at timestamptz,notes text);
  INSERT INTO users VALUES(2,'test@example.org',20),(7,'reviewer@example.org',0);`)
 	require.NoError(t, err)
-	migration, err := os.ReadFile("../../migrations/306_domain_service.sql")
-	require.NoError(t, err)
-	_, err = db.Exec(string(migration))
-	require.NoError(t, err)
+	for _, file := range []string{"306_domain_service.sql", "311_domain_cny_pricing.sql"} {
+		migration, err := os.ReadFile("../../migrations/" + file)
+		require.NoError(t, err)
+		_, err = db.Exec(string(migration))
+		require.NoError(t, err)
+	}
 	s := fakeDomainService(t)
 	s.db = db
 	var calls atomic.Int32
@@ -259,6 +286,59 @@ func TestDomainApplicationsPostgres(t *testing.T) {
 	require.Equal(t, "test1.com", lastPage[0].Domain)
 	require.Equal(t, "purchased", lastPage[1].Status)
 	require.Equal(t, "rejected", lastPage[2].Status)
+	t.Run("CNY purchase charges the accepted quote after a rate change", func(t *testing.T) {
+		s.client.Transport = registrarTransport(func(*http.Request) (*http.Response, error) {
+			body := `{"success":true,"result":{"domains":[{"name":"sample.com","registrable":true,
+				"pricing":{"currency":"USD","registration_cost":"10.50","renewal_cost":"12.00"}}]}}`
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+		})
+		cfg.USDToCNYRate = decimal.RequireFromString("7.2")
+		cfg.RoundUp = true
+		require.NoError(t, s.SaveSettings(ctx, cfg, "", false))
+		saved, err := s.Settings(ctx)
+		require.NoError(t, err)
+		page, err := s.SearchPage(ctx, saved, "sample.com")
+		require.NoError(t, err)
+		require.Len(t, page.Items, 1)
+		quote := page.Items[0]
+		require.Equal(t, "7.2", quote.USDToCNYRate)
+		require.True(t, quote.RoundUp)
+		require.Equal(t, "76.00", quote.Registration)
+		require.Equal(t, "87.00", quote.Renewal)
+		_, err = s.Apply(ctx, saved, 2, quote)
+		require.ErrorIs(t, err, errDomainFunds)
+		_, err = db.Exec("UPDATE users SET balance=100 WHERE id=2")
+		require.NoError(t, err)
+		stale := saved
+		stale.USDToCNYRate = decimal.RequireFromString("7.21") // same rounded amounts
+		_, err = s.Apply(ctx, stale, 2, quote)
+		require.Equal(t, "DOMAIN_REQUOTE", infraerrors.FromError(err).Reason)
+		requestID, err := s.Apply(ctx, saved, 2, quote)
+		require.NoError(t, err)
+		check("100.00000000", 1)
+
+		saved.USDToCNYRate = decimal.NewFromInt(8)
+		saved.RoundUp = false
+		require.NoError(t, s.SaveSettings(ctx, saved, "", false))
+		admin, _, err := s.Applications(ctx, 0, "pending", 1, 20)
+		require.NoError(t, err)
+		require.Equal(t, requestID, admin[0].ID)
+		require.True(t, admin[0].CanPay)
+		require.Equal(t, "76.00", admin[0].Registration)
+		require.NoError(t, s.Review(ctx, requestID, 7, "purchased", ""))
+		check("24.00000000", 2)
+		require.NoError(t, db.QueryRow("SELECT notes FROM redeem_codes WHERE used_by=2 AND value=-76 AND type='admin_balance'").Scan(&note))
+		require.Contains(t, note, "sample.com")
+		history, _, err := s.Applications(ctx, 2, "purchased", 1, 20)
+		require.NoError(t, err)
+		require.Len(t, history, 2)
+		require.Equal(t, "24.00000000", *history[0].BalanceAfter)
+		require.Equal(t, "7.2", history[0].USDToCNYRate.String())
+		require.True(t, history[0].RoundUp)
+		require.Equal(t, "87.00", history[0].Renewal)
+		require.True(t, history[1].USDToCNYRate.IsZero())
+		require.Equal(t, "8.57", history[1].Registration)
+	})
 	require.NoError(t, s.SaveSettings(ctx, cfg, "", true))
 	cfg, err = s.Settings(ctx)
 	require.NoError(t, err)

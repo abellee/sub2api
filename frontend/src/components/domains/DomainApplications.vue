@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { domainPrice } from '@/utils/domainPrice'
 import { domains, type DomainApplication, type Decision } from '@/api/domains'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import DomainLoadMore from './DomainLoadMore.vue'
@@ -139,9 +140,9 @@ onMounted(() => load())
               <p v-if="row.note" class="break-words text-sm">{{ row.note }}</p>
             </div>
             <div class="space-y-1 text-sm tabular-nums">
-              <p>{{ t(row.status === 'purchased' ? 'domains.charged' : 'domains.first') }} <strong>${{ row.registration }}</strong></p>
-              <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('domains.annual') }} ${{ row.renewal }}</p>
-              <p v-if="row.balance_after" class="text-xs text-gray-500 dark:text-gray-400">{{ t('domains.after') }} ${{ row.balance_after }}</p>
+              <p>{{ t(row.status === 'purchased' ? 'domains.charged' : 'domains.first') }} <strong>{{ domainPrice(row, row.registration) }}</strong></p>
+              <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('domains.annual') }} {{ domainPrice(row, row.renewal) }}</p>
+              <p v-if="row.balance_after" class="text-xs text-gray-500 dark:text-gray-400">{{ t('domains.after') }} {{ row.balance_after }}</p>
               <p v-if="row.status === 'pending' && !row.can_pay" class="text-xs text-red-500">{{ t('domains.low') }}</p>
             </div>
             <div v-if="admin && row.status === 'pending'" class="flex gap-2">
@@ -158,7 +159,7 @@ onMounted(() => load())
     <BaseDialog v-if="admin" :show="!!target" :title="t(decision === 'purchased' ? 'domains.purchase' : 'domains.reject')" width="narrow" @close="!saving && (target = null)">
       <div v-if="target" class="space-y-4 text-sm">
         <p class="break-all font-medium">{{ target.domain }} · {{ target.email }} (#{{ target.user_id }})</p>
-        <p>{{ decision === 'purchased' ? t('domains.confirmCharge', { amount: target.registration }) : t('domains.noCharge') }}</p>
+        <p>{{ decision === 'purchased' ? t('domains.confirmCharge', { amount: domainPrice(target, target.registration) }) : t('domains.noCharge') }}</p>
         <label class="block">{{ t(decision === 'purchased' ? 'domains.note' : 'domains.reason') }}
           <textarea v-model="note" maxlength="500" class="input mt-2 w-full" rows="3"></textarea>
         </label>
