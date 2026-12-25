@@ -80,8 +80,8 @@ error_base AS (
     is_sla_sample AS is_sla_sample,
     error_owner AS error_owner,
     status_code AS client_status_code,
-    COALESCE(upstream_status_code, status_code, 0) AS effective_status_code
-  FROM ops_error_log_metrics
+    ` + opsErrorStatusSQL + ` AS effective_status_code
+  FROM ops_error_log_metrics e
   -- Exclude count_tokens requests from error metrics as they are informational probes
   WHERE created_at >= $1 AND created_at < $2
     AND is_count_tokens = FALSE

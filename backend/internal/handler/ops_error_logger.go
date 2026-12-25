@@ -1350,7 +1350,10 @@ func GatewayOpsErrorLogger(ops *service.OpsService, trial *gatewaytrial.Runtime)
 		if balanceType == "" {
 			applyOpsUpstreamFieldsFromContext(c, entry)
 		}
-		if parsed.StreamFailure && normalizedType != costGuardErrorType && balanceType == "" {
+		// A media task can be rejected inside a successful HTTP response.
+		mappedTask := service.IsOpsRequestScopedError(c) && entry.UpstreamStatusCode != nil &&
+			*entry.UpstreamStatusCode >= 200 && *entry.UpstreamStatusCode < 300
+		if parsed.StreamFailure && !mappedTask && normalizedType != costGuardErrorType && balanceType == "" {
 			if message := strings.TrimSpace(parsed.Message); message != "" {
 				entry.UpstreamErrorMessage = &message
 			}

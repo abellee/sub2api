@@ -53,7 +53,7 @@ func (h *MediaHubRelayHandler) taskFailureContext(c *gin.Context, ctx context.Co
 				matchBody = []byte(fmt.Sprintf("upstream HTTP %d (empty response body)", code))
 			}
 		} else {
-			if code := int(gjson.GetBytes(details.Body, "status_code").Int()); code >= 400 && code <= 599 {
+			if code := int(gjson.GetBytes(details.Body, "status_code").Int()); (code >= 400 && code <= 599) || code == http.StatusOK {
 				upstreamStatus = code
 			}
 			if raw := gjson.GetBytes(details.Body, "body").String(); raw != "" {
@@ -118,9 +118,26 @@ func (h *MediaHubRelayHandler) applyTaskFailureRule(c *gin.Context, upstreamStat
 	return h.resolveTaskFailure(c, platform, upstreamStatus, mediaTaskErrorMessage(matchBody), status, message)
 }
 
+// A completed status query can carry a rejected generation. A generic
+// video_generation_failed alone does not identify a content rejection.
+const mediaSafetyMessage = "生成内容未通过安全审核，请调整提示词或更换参考素材。"
+
+func mediaSafetyRejection(upstreamStatus int, message string) bool {
+	if upstreamStatus < 200 || upstreamStatus >= 300 {
+		return false
+	}
+	return strings.Contains(message, "未通过内容安全审核") ||
+		strings.Contains(message, "内容安全审核未通过") ||
+		strings.Contains(message, "内容安全审核不通过")
+}
+
 // MCP has no gateway response to mark. Both paths use the same rules for public messages.
 func (h *MediaHubRelayHandler) resolveTaskFailure(c *gin.Context, platform string, upstreamStatus int, original string, status int, message string) (int, string, bool) {
 	changed := false
+	rejected := mediaSafetyRejection(upstreamStatus, original)
+	if rejected {
+		status, message, changed = http.StatusBadRequest, mediaSafetyMessage, true
+	}
 	switch upstreamStatus {
 	case 400, 413, 415, 422:
 		if strings.TrimSpace(original) != "" {
@@ -149,8 +166,11 @@ func (h *MediaHubRelayHandler) resolveTaskFailure(c *gin.Context, platform strin
 			if c != nil && rule.SkipMonitoring {
 				c.Set(service.OpsSkipPassthroughKey, true)
 			}
-			return status, message, true
+			changed = true
 		}
+	}
+	if rejected && status == http.StatusBadRequest {
+		service.MarkOpsRequestScopedError(c, "invalid_request_error")
 	}
 	return status, message, changed
 }

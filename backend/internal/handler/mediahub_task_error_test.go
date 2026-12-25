@@ -38,6 +38,7 @@ func TestMediaTaskFailureRulesAndPrivacy(t *testing.T) {
 		{name: "plain parameter error", status: "failed", raw: "expected 16 pixel multiples", upstream: 422, passthrough: true, wantCode: 502, wantMessage: "expected 16 pixel multiples"},
 		{name: "platform restriction", status: "failed", raw: "invalid size", platform: service.PlatformGemini, upstream: 400, wantCode: 400, wantMessage: "invalid size"},
 		{name: "legacy service", status: "failed", legacy: true, upstream: 400, wantCode: 502, wantMessage: custom},
+		{name: "legacy safety rejection", status: "failed", upstream: 200, raw: `{"error":{"message":"内容安全审核未通过"}}`, wantCode: 400, wantMessage: mediaSafetyMessage},
 		{name: "unknown failure", status: "failed", wantCode: 502, wantMessage: "Generation failed. Please contact support with the task ID."},
 		{name: "rate limited", status: "failed", raw: "too many requests", upstream: 429, wantCode: 429, wantMessage: "Generation service is busy. Please try again later."},
 		{name: "recovery required", status: "recovery_required", wantCode: 502, wantMessage: "The media task needs verification before it can be retried."},

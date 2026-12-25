@@ -49,12 +49,12 @@ func (r *opsRepository) queryErrorSummary(ctx context.Context, filter *service.O
 	return querycache.Load(ctx, &r.statisticsCache, "errors:"+opsStatisticsKey(&f), 30*time.Second, func(ctx context.Context) ([]opsErrorSummaryRow, error) {
 		where, args, _ := buildErrorWhere(&f, f.StartTime, f.EndTime, 1)
 		rows, err := r.db.QueryContext(ctx, `
-SELECT COALESCE(upstream_status_code,status_code,0), COALESCE(error_owner,''),
+SELECT `+opsErrorStatusSQL+`, COALESCE(error_owner,''),
  COUNT(*) FILTER (WHERE COALESCE(status_code,0) >= 400),
  COUNT(*) FILTER (WHERE COALESCE(status_code,0) >= 400 AND NOT is_business_limited AND is_sla_sample),
  COUNT(*) FILTER (WHERE COALESCE(status_code,0) >= 400 AND is_business_limited),
  COUNT(*) FILTER (WHERE NOT is_business_limited AND is_sla_sample)
-FROM ops_error_log_metrics
+FROM ops_error_log_metrics e
 `+where+` GROUP BY 1,2`, args...)
 		if err != nil {
 			return nil, err
