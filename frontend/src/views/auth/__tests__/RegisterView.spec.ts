@@ -53,10 +53,14 @@ vi.mock('vue-i18n', () => ({
     }
   }),
   useI18n: () => ({
-    t: (key: string, params?: Record<string, string>) =>
-      key === 'auth.emailVerificationSupport' ? params?.contact : key === 'auth.emailDomainRegistrationLimit'
-        ? '该邮箱域名无法注册新账户。请使用主流邮箱注册；如需使用企业邮箱，请联系客服添加域名白名单。'
-        : key,
+    t: (key: string, params?: Record<string, string>) => {
+      if (key === 'auth.emailVerificationSupport') return params?.contact
+      if (key === 'auth.errors.EMAIL_EXISTS') return '该邮箱已注册'
+      if (key === 'auth.emailDomainRegistrationLimit') {
+        return '该邮箱域名无法注册新账户。请使用主流邮箱注册；如需使用企业邮箱，请联系客服添加域名白名单。'
+      }
+      return key
+    },
     locale: { value: 'en' }
   })
 }))
@@ -271,6 +275,21 @@ describe('RegisterView', () => {
       expect.objectContaining({ email: 'first@custom.example' })
     )
     expect(showErrorMock).not.toHaveBeenCalled()
+  })
+
+  it('shows the email conflict returned to the live registration panel', async () => {
+    getPublicSettingsMock.mockResolvedValueOnce({ ...publicSettings, turnstile_enabled: false })
+    registerMock.mockRejectedValueOnce({ status: 409, code: 409, reason: 'EMAIL_EXISTS', message: 'email already exists' })
+    const wrapper = mountRegister(RegisterCanvasPanel)
+    await flushPromises()
+    await wrapper.get('#email').setValue('user2@example.com')
+    await wrapper.get('#password').setValue('sample-only')
+    await wrapper.get('#confirmPassword').setValue('sample-only')
+    await wrapper.get('form').trigger('submit.prevent')
+    await flushPromises()
+    expect(showErrorMock).toHaveBeenCalledWith('该邮箱已注册')
+    expect(pushMock).not.toHaveBeenCalled()
+    wrapper.unmount()
   })
 
   it('shows the localized registration domain quota message returned by the backend', async () => {

@@ -291,7 +291,7 @@ data: {"response":{"output":[{"type":"reasoning","content":[{"text":"secret"}]},
 `), nil
 			})
 			in := Input{URL: "https://example.invalid", Key: "secret", Prompt: "candy?", Answer: "1", RetryDubias: tc.retry, Job: Job{Plan: Plan{Model: "m", Protocol: "responses", Tokens: 2048, Rounds: 1}}}
-			r := MonitorProbe(context.Background(), in, false, nil)
+			r := MonitorProbe(context.Background(), in, nil)
 			require.Equal(t, tc.status, r.Dubias.Status)
 			require.Equal(t, tc.calls, r.Dubias.Calls)
 			require.Equal(t, tc.calls+1+len(r.Turns), r.Calls)

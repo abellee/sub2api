@@ -55,6 +55,35 @@ func newContextWithQuery(query string) (*httptest.ResponseRecorder, *gin.Context
 
 // ---------- 现有测试 ----------
 
+func TestAuthBusinessErrorAtEdge(t *testing.T) {
+	for _, tc := range []struct {
+		path, reason string
+		status       int
+		handled      string
+	}{
+		{"/api/v1/auth/login", "INVALID_CREDENTIALS", 401, "1"},
+		{"/api/v1/auth/register", "REGISTRATION_DISABLED", 403, "1"},
+		{"/api/v1/auth/send-verify-code", "EMAIL_EXISTS", 409, "1"},
+		{"/api/v1/auth/login/2fa", "TOTP_TOO_MANY_ATTEMPTS", 429, "1"},
+		{"/api/v1/auth/login", "SERVICE_UNAVAILABLE", 503, ""},
+		{"/api/v1/auth/login", "", 403, ""},
+		{"/v1/chat/completions", "UPSTREAM_ERROR", 401, ""},
+		{"/api/v1/authentication", "OTHER", 409, ""},
+	} {
+		t.Run(tc.path+"/"+tc.reason, func(t *testing.T) {
+			router := gin.New()
+			router.POST(tc.path, func(c *gin.Context) {
+				ErrorFrom(c, errors2.New(tc.status, tc.reason, "message"))
+			})
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, tc.path, nil))
+			require.Equal(t, tc.status, rec.Code)
+			require.Equal(t, tc.handled, rec.Header().Get("X-Sub2api-Error-Handled"))
+			require.Equal(t, tc.reason, parseResponseBody(t, rec).Reason)
+		})
+	}
+}
+
 func TestErrorWithDetails(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 

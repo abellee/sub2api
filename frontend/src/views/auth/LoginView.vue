@@ -226,6 +226,7 @@
 import { computed, ref, reactive, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { buildAuthErrorMessage } from '@/utils/authError'
 import { AuthLayout } from '@/components/layout'
 import LinuxDoOAuthSection from '@/components/auth/LinuxDoOAuthSection.vue'
 import DingTalkOAuthSection from '@/components/auth/DingTalkOAuthSection.vue'
@@ -249,7 +250,6 @@ import type {
   LoginAgreementDocument,
   TotpLoginResponse
 } from '@/types'
-import { extractI18nErrorMessage } from '@/utils/apiError'
 import { clearAllAffiliateReferralCodes } from '@/utils/oauthAffiliate'
 import { isAdminAuthMockEnabled } from '@/mocks/adminAuth'
 
@@ -615,7 +615,7 @@ async function handleLogin(): Promise<void> {
       (authStore.isAdmin ? '/admin/dashboard' : '/dashboard')
     await router.push(redirectTo)
   } catch (error: unknown) {
-    errorMessage.value = extractI18nErrorMessage(error, t, 'auth.errors', t('auth.loginFailed'))
+    errorMessage.value = buildAuthErrorMessage(error, t, t('auth.loginFailed'))
 
     // Also show error toast
     appStore.showError(errorMessage.value)
@@ -659,7 +659,7 @@ async function handlePasskeyLogin(): Promise<void> {
     const fallback = error instanceof DOMException && error.name === 'NotAllowedError'
       ? t('auth.passkeyCancelled')
       : t('auth.passkeyFailed')
-    errorMessage.value = extractI18nErrorMessage(error, t, 'auth.errors', fallback)
+    errorMessage.value = buildAuthErrorMessage(error, t, fallback)
     appStore.showError(errorMessage.value)
   } finally {
     if (actionCaptchaEnabled.value) {
@@ -694,12 +694,7 @@ async function handleOAuthStart(request: OAuthLoginStart): Promise<void> {
     )
     window.location.href = result.authorize_url
   } catch (error: unknown) {
-    errorMessage.value = extractI18nErrorMessage(
-      error,
-      t,
-      'auth.errors',
-      t('auth.turnstileFailed')
-    )
+    errorMessage.value = buildAuthErrorMessage(error, t, t('auth.turnstileFailed'))
     appStore.showError(errorMessage.value)
   } finally {
     resetCaptchaProof()
@@ -728,8 +723,7 @@ async function handle2FAVerify(code: string): Promise<void> {
       (authStore.isAdmin ? '/admin/dashboard' : '/dashboard')
     await router.push(redirectTo)
   } catch (error: unknown) {
-    const err = error as { message?: string; response?: { data?: { message?: string } } }
-    const message = err.response?.data?.message || err.message || t('profile.totp.loginFailed')
+    const message = buildAuthErrorMessage(error, t, t('profile.totp.loginFailed'))
 
     if (totpModalRef.value) {
       totpModalRef.value.setError(message)

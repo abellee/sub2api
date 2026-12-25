@@ -135,8 +135,11 @@ const time = (ms?: number) => (ms != null && ms > 0 ? (ms / 1000).toFixed(2) + '
 function trialThreshold(p: MonitorPlan) {
   return Math.max(p.CacheMin, p.CacheStop, p.TimedCache.Low, p.TimedCache.Stop)
 }
+function showTraffic(r: MonitorRow) {
+  return !r.Paused && !(r.Warning && r.Running)
+}
 function windows(r: MonitorRow) {
-  if (r.Trial) return []
+  if (r.Trial || !showTraffic(r)) return []
   const p = r.Plan
   return [
     { name: '续轮缓存率', data: r.CacheWindow, low: p.CacheMin, stop: p.CacheStop, lowPct: p.CacheLowPercent, stopPct: p.CacheStopPercent },
@@ -277,7 +280,7 @@ function nextCheck(r: MonitorRow) {
                     <input class="input" type="number" aria-label="停调复检间隔" v-model.number="plan.RetestMinutes" min="1" max="10080" step="1" />
                   </label>
                 </div>
-                <small class="mt-2">糖果题、Dubias 指纹和两轮对话都要通过。已开启的停调指标须有实测值且达标。</small>
+                <small class="mt-2">复检要求糖果题和 Dubias 指纹通过，且检测请求成功。开启首字停调阈值后，首字耗时也须达标。缓存率只看试运行期间的真实续轮。</small>
               </fieldset>
             </div>
             <div v-show="tab<3" class="q-note space-y-1">
@@ -286,7 +289,7 @@ function nextCheck(r: MonitorRow) {
               <p v-if="tab!==1">糖果题答错或指纹明确不匹配会立即停调。同地址、同 Key 算一个来源。组内只剩最后一个可用来源时只提醒，不停调。</p>
               <template v-if="tab===0">
                 <label><input v-model="plan.RetryDubias" type="checkbox" class="q-check" aria-label="指纹失败补试" />Dubias 遇到临时故障时，只补试失败的样本，每轮最多补试 1 次</label>
-                <p>常规检测最多 {{ plan.RetryDubias ? 6 : 5 }} 次上游请求，全套复检最多 {{ plan.RetryDubias ? 7 : 6 }} 次。补试也可能产生费用。</p>
+                <p>常规检测和全套复检每次最多发起 {{ plan.RetryDubias ? 6 : 5 }} 次上游请求。补试也可能产生费用。</p>
               </template>
             </div>
             <div v-if="tab===2 || tab===4 || tab===5" class="q-note space-y-1">
@@ -383,7 +386,7 @@ function nextCheck(r: MonitorRow) {
         </div>
         <div>
           <small>上次主动检测 {{ date(r.Last?.At || 0) }}</small>
-          <small v-if="r.TrafficThrough && r.Cache">用量统计至 {{ date(r.TrafficThrough) }}</small>
+          <small v-if="showTraffic(r) && r.TrafficThrough && r.Cache">用量统计至 {{ date(r.TrafficThrough) }}</small>
           <small v-if="r.Demoted && !r.Paused && r.RestoreAt">{{ r.RetryTrial ? '预计重新试运行' : '预计恢复优先级' }} {{ date(r.RestoreAt) }}</small>
           <small v-if="r.ObserveSince">{{ r.Trial ? '试运行始于' : '恢复观察始于' }} {{ date(r.ObserveSince) }}</small>
           <small>{{ nextCheck(r) }}</small>
@@ -392,7 +395,7 @@ function nextCheck(r: MonitorRow) {
       <div
         v-if="r.Last || r.Cache || r.Trial || errors"
         class="my-3 grid grid-cols-2 gap-3 rounded-lg bg-gray-50 p-3 dark:bg-dark-800"
-        :class="errors ? 'lg:grid-cols-6' : 'lg:grid-cols-5'"
+        :class="showTraffic(r) ? (errors ? 'lg:grid-cols-6' : 'lg:grid-cols-5') : (errors ? 'lg:grid-cols-4' : 'lg:grid-cols-3')"
       >
         <div>
           <small>Dubias 指纹</small
@@ -410,7 +413,7 @@ function nextCheck(r: MonitorRow) {
           <b>{{ r.Trial.Samples ? r.Trial.Rate.toFixed(2) + '%' : '无数据' }}</b>
           <small>已收集 {{ r.Trial.Samples }}/{{ r.Plan.TimedCache.MinSamples }} 次续轮请求</small>
         </div>
-        <div v-else>
+        <div v-else-if="showTraffic(r)">
           <small>真实续轮缓存率</small>
           <b>{{ r.Cache?.Samples ? r.Cache.Rate.toFixed(1) + '%' : '无数据' }}</b
           ><small v-if="r.Cache?.Samples"
@@ -418,13 +421,12 @@ function nextCheck(r: MonitorRow) {
             {{ r.Cache.Peak.toFixed(1) }}%</small
           >
         </div>
-        <div>
+        <div v-if="showTraffic(r)">
           <small>真实平均首字</small><b>{{ time(r.Cache?.FirstMS) }}</b>
           <small v-if="r.Cache?.FirstSamples">{{ r.Cache.FirstSamples }} 次 / {{ r.Cache.FirstMinutes }} 分钟 · 分钟最快 {{ time(r.Cache.BestFirstMS) }}</small>
         </div>
         <div>
           <small>检测首字</small><b>{{ time(r.Last?.Data.first) }}</b>
-          <small v-if="r.Last?.Data.cache != null">直连复检续轮缓存率 {{ r.Last?.Data.cache.toFixed(1) }}%</small>
         </div>
       </div>
       <div v-if="r.Trial" class="q-note my-3">
@@ -434,7 +436,7 @@ function nextCheck(r: MonitorRow) {
           <template v-if="r.Trial.Through > r.ObserveSince"> · 统计至 {{ date(r.Trial.Through) }}</template>
         </small>
       </div>
-      <div v-else-if="timedEnabled(r)" class="my-3 rounded-lg bg-gray-50 p-3 text-sm dark:bg-dark-800">
+      <div v-else-if="showTraffic(r) && timedEnabled(r)" class="my-3 rounded-lg bg-gray-50 p-3 text-sm dark:bg-dark-800">
         <div class="q-between">
           <span>近 {{ r.Plan.TimedCache.Minutes }} 分钟续轮缓存率
             <b :class="{ bad: r.TimedCache && r.TimedCache.Samples >= r.Plan.TimedCache.MinSamples && r.TimedCache.Rate < Math.max(r.Plan.TimedCache.Low, r.Plan.TimedCache.Stop) }">

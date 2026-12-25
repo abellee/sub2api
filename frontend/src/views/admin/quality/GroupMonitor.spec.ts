@@ -80,10 +80,10 @@ describe('分组监测', () => {
     expect(config.Monitors?.[0]).toMatchObject({ Group: 8, Model: 'gpt-5', Protocol: 'chat', Minutes: 30 })
     expect(config.Monitors?.[0].RetryDubias).toBe(false)
     expect(w.text()).toContain('停调、降级和恢复会同步到派生的隔离组和无缓组')
-    expect(w.text()).toContain('常规检测最多 5 次上游请求，全套复检最多 6 次')
+    expect(w.text()).toContain('常规检测和全套复检每次最多发起 5 次上游请求')
     await w.get('[aria-label="指纹失败补试"]').setValue(true)
     expect(config.Monitors?.[0].RetryDubias).toBe(true)
-    expect(w.text()).toContain('常规检测最多 6 次上游请求，全套复检最多 7 次')
+    expect(w.text()).toContain('常规检测和全套复检每次最多发起 6 次上游请求')
     await w.findAll('input[type=number]')[0].setValue('7')
     expect(config.Monitors?.[0].Minutes).toBe(7)
     for (const [label, value] of Object.entries({ '缓存降级异常占比（%）': 70, '首字降级异常占比（%）': 75, '缓存停调异常占比（%）': 90, '首字停调异常占比（%）': 95, 降级缓存率: 75, 停调缓存率: 45, 降级首字耗时: 2.5, 停调首字耗时: 5, 试恢复间隔: 20, 停调复检间隔: 15 })) {
@@ -172,7 +172,7 @@ describe('分组监测', () => {
     save.mockRestore()
     confirm.mockRestore()
   })
-  it('区分直连复检和试运行，按真实续轮显示累计进度及最后来源保护', async () => {
+  it('复检时隐藏直连缓存率和旧统计，试运行只显示真实续轮', async () => {
     const config = editable({ Monitors: [plan], Schemes: [], Digest: {} } as unknown as Config)
     const p = config.Monitors![0]
     p.TimedCache = { Minutes: 5, MinSamples: 15, Low: 75, Stop: 40 }
@@ -180,8 +180,19 @@ describe('分组监测', () => {
       Last: { Candy: 'pass', Data: { cache: 95 } }, Trial: { Samples: 7, Rate: 0, Through: 720, Unrestricted: false } }
     const state = { Config: config, Monitors: [row] } as unknown as State
     const w = mount(GroupMonitor, { props: { config, state, groups, name } })
+    for (const warning of [false, true]) {
+      const retest = { ...row, Trial: null, Running: true, Paused: !warning, Warning: warning,
+        Cache: { Samples: 7, Rate: 32, Peak: 40 }, TimedCache: { Samples: 20, Rate: 25 } }
+      await w.setProps({ state: { ...state, Monitors: [retest] } as unknown as State })
+      const card = w.get('article').text()
+      expect(card).toContain('正在全套复检')
+      expect(card).toContain('检测首字')
+      expect(card).not.toContain('续轮缓存率')
+    }
+    await w.setProps({ state })
     const text = w.get('article').text()
-    for (const label of ['缓存试运行中', '直连复检续轮缓存率 95.0%', '试运行真实续轮缓存率', '0.00%', '7/15 次续轮请求', '约 5%', '达到 75%']) {
+    expect(text).not.toContain('95.0%')
+    for (const label of ['缓存试运行中', '试运行真实续轮缓存率', '0.00%', '7/15 次续轮请求', '约 5%', '达到 75%']) {
       expect(text).toContain(label)
     }
     expect(text).not.toContain('近 5 分钟续轮缓存率')
@@ -231,14 +242,14 @@ describe('分组监测', () => {
     const config = { Plans: [], Monitors: [plan] } as unknown as Config
     const row = { Group: 8, Plan: plan, Next: 800, Members: [{ ID: 1, Name: '甲' }] }
     const state = { Config: config, Monitors: [
-      { ...row, Paused: true, Reason: '续轮缓存率 20.00% 低于 40%', Note: '复检未通过，两轮对话未完成' },
+      { ...row, Paused: true, Reason: '续轮缓存率 20.00% 低于 40%', Note: '复检未通过，检测请求未成功' },
       { ...row, Members: [{ ID: 2, Name: '乙' }], Demoted: true, RestoreAt: 700, Reason: '平均首字 3.200 秒高于 2 秒' },
       { ...row, Members: [{ ID: 3, Name: '丙' }], Plan: { ...plan, CacheLowPercent: 70, FirstStopPercent: 80, FirstStopSeconds: 5 }, CacheWindow: { Values: [50, 60] }, FirstWindow: { Values: Array(20).fill(6), Stop: 85 }, ObserveSince: 600, Reason: '糖果题答错' },
     ] } as unknown as State
     const w = mount(GroupMonitor, { global: { stubs: { teleport: true } }, props: { config, state, groups, name } })
     const [paused, low, observing] = w.findAll('article').map((article) => article.text())
     expect(paused).toContain('停调原因 · 续轮缓存率 20.00% 低于 40%')
-    expect(paused).toContain('复检未通过，两轮对话未完成')
+    expect(paused).toContain('复检未通过，检测请求未成功')
     expect(paused).toContain('下次全套复检')
     expect(low).toContain('降级原因 · 平均首字 3.200 秒高于 2 秒')
     expect(low).toContain('预计恢复优先级')
@@ -279,6 +290,7 @@ describe('分组监测', () => {
           Cache: { Rate: 0, Samples: 8, Peak: 0, Minutes: 3 },
         },
         { ...row, Group: 9, Name: '别组' },
+        { ...row, Account: 4, Members: [{ ID: 4, Name: '新来源' }], Paused: false },
       ],
     } as unknown as State
     const w = mount(GroupMonitor, { global: { stubs: { teleport: true } }, props: { config, state, groups, name } })
