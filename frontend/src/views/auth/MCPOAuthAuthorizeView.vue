@@ -5,8 +5,8 @@
       <div class="mb-6 flex items-start gap-3">
         <div class="rounded-xl bg-primary-50 p-3 text-primary-600 dark:bg-primary-900/20 dark:text-primary-400"><Icon name="mcp" size="lg" /></div>
         <div>
-          <h1 id="mcp-consent-title" class="text-xl font-semibold text-gray-900 dark:text-white">{{ t(media ? 'mcp.mediaTitle' : 'mcp.consentTitle') }}</h1>
-          <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ t(media ? 'mcp.mediaConsent' : 'mcp.consentDescription') }}</p>
+          <h1 id="mcp-consent-title" class="text-xl font-semibold text-gray-900 dark:text-white">{{ t(monitor ? 'mcp.monitorTitle' : media ? 'mcp.mediaTitle' : 'mcp.consentTitle') }}</h1>
+          <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ t(monitor ? 'mcp.monitorConsent' : media ? 'mcp.mediaConsent' : 'mcp.consentDescription') }}</p>
         </div>
       </div>
       <p v-if="loading" role="status" class="py-8 text-center text-sm text-gray-500 dark:text-gray-400">{{ t('mcp.consentLoading') }}</p>
@@ -33,19 +33,19 @@
             </div>
             <div>
               <dt class="text-gray-500 dark:text-gray-400">{{ t('mcp.requestedAccess') }}</dt>
-              <dd class="mt-1 text-gray-700 dark:text-gray-200">{{ t(media ? 'mcp.mediaAccess' : 'mcp.requestedAccessDescription') }}</dd>
+              <dd class="mt-1 text-gray-700 dark:text-gray-200">{{ t(monitor ? 'mcp.monitorAccess' : media ? 'mcp.mediaAccess' : 'mcp.requestedAccessDescription') }}</dd>
               <dd class="mt-1 break-all font-mono text-xs text-gray-600 dark:text-gray-300">{{ consent.resource }}</dd>
             </div>
           </dl>
           <p class="mt-4 border-t border-gray-200 pt-4 text-sm text-amber-800 dark:border-dark-700 dark:text-amber-300">{{ t('mcp.untrustedApplicationHint') }}</p>
         </div>
         <p v-if="authStore.user?.email" class="break-all text-sm text-gray-600 dark:text-gray-300">{{ t('mcp.signedInAs', { email: authStore.user.email }) }}</p>
-        <div v-if="!media">
+        <div v-if="!media && !monitor">
           <label for="mcp-consent-scope" class="input-label">{{ t('mcp.scope') }}</label>
           <Select id="mcp-consent-scope" :model-value="scope" :options="scopeOptions" :disabled="submitting" aria-describedby="mcp-scope-hint" @update:model-value="setScope" />
           <p id="mcp-scope-hint" class="mt-2 text-xs text-gray-500 dark:text-gray-400">{{ scope === 'admin' ? t('mcp.adminScopeHint') : t('mcp.userScopeHint') }}</p>
         </div>
-        <div v-if="!media">
+        <div v-if="!media && !monitor">
           <label for="mcp-consent-permissions" class="input-label">{{ t('mcp.permissions') }}</label>
           <Select id="mcp-consent-permissions" :model-value="readOnly" :options="permissionOptions" :disabled="submitting" aria-describedby="mcp-permissions-hint" @update:model-value="setReadOnly" />
           <p id="mcp-permissions-hint" class="mt-2 text-xs" :class="readOnly ? 'text-gray-500 dark:text-gray-400' : 'text-amber-700 dark:text-amber-400'">{{ readOnly ? t('mcp.readOnlyHint') : t('mcp.readWriteHint') }}</p>
@@ -89,6 +89,7 @@ const submitting = ref(false)
 const previewError = ref('')
 const submitError = ref('')
 const consent = ref<MCPConsent | null>(null)
+const monitor = computed(() => consent.value?.scope === 'monitor:read')
 const media = computed(() => consent.value?.resource.endsWith('/mcp/media') === true)
 const scope = ref<MCPAccessScope>('user')
 const readOnly = ref(true)
@@ -131,7 +132,7 @@ function parseAuthorization(): MCPAuthorization {
   }
   if (required.some(key => !values[key]) || values.response_type !== 'code' ||
     values.code_challenge_method !== 'S256' || !/^[A-Za-z0-9_-]{43}$/.test(values.code_challenge) ||
-    (values.scope !== undefined && values.scope !== '' && values.scope !== 'mcp')) {
+    (values.scope !== undefined && values.scope !== '' && values.scope !== 'mcp' && values.scope !== 'monitor:read')) {
     throw new Error(t('mcp.invalidRequest'))
   }
   return values as unknown as MCPAuthorization
@@ -139,7 +140,7 @@ function parseAuthorization(): MCPAuthorization {
 
 function validatePreview(result: MCPConsent, request: MCPAuthorization): void {
   if (result.client_id !== request.client_id || result.redirect_uri !== request.redirect_uri ||
-    result.resource !== request.resource || result.scope !== 'mcp' || typeof result.client_name !== 'string') {
+    result.resource !== request.resource || result.scope !== (request.scope || 'mcp') || typeof result.client_name !== 'string') {
     throw new Error(t('mcp.invalidRequest'))
   }
   const redirect = new URL(result.redirect_uri)
@@ -172,6 +173,7 @@ async function loadConsent(): Promise<void> {
     validatePreview(result, request)
     authorization = Object.freeze({ ...request })
     consent.value = result
+    if (monitor.value) scope.value = 'admin'
   } catch (error) {
     if (current === generation) previewError.value = errorMessage(error, t('mcp.consentLoadFailed'))
   } finally {

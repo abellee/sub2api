@@ -14,6 +14,7 @@ import (
 
 // Group monitors are independent of the scoring plans and their routing weights.
 type MonitorPlan struct {
+	Loss                                                                 LossPolicy
 	Errors                                                               ErrorPolicy
 	TimedCache                                                           TimedCachePolicy
 	RetryDubias                                                          bool
@@ -30,7 +31,7 @@ type MonitorPlan struct {
 // Older plans and saved monitor rows have no recovery intervals or percentage settings.
 func (p *MonitorPlan) UnmarshalJSON(data []byte) error {
 	type plan MonitorPlan
-	v := plan{TimedCache: TimedCachePolicy{Minutes: 10, MinSamples: 20}, Errors: DefaultErrorPolicy(), RestoreMinutes: 30, RetestMinutes: 5, CacheLowPercent: 80, CacheStopPercent: 80, FirstLowPercent: 80, FirstStopPercent: 80}
+	v := plan{Loss: LossPolicy{Minutes: 60, Interval: 5}, TimedCache: TimedCachePolicy{Minutes: 10, MinSamples: 20}, Errors: DefaultErrorPolicy(), RestoreMinutes: 30, RetestMinutes: 5, CacheLowPercent: 80, CacheStopPercent: 80, FirstLowPercent: 80, FirstStopPercent: 80}
 	if err := json.Unmarshal(data, &v); err != nil {
 		return err
 	}
@@ -45,6 +46,9 @@ func validateMonitors(plans []MonitorPlan) error {
 			return errors.New("请选择分组，每组只能配置一次监测")
 		}
 		seen[p.Group] = true
+		if p.Loss.Minutes < 1 || p.Loss.Minutes > 10080 || p.Loss.Interval < 0 || p.Loss.Interval > 10080 {
+			return errors.New("倒挂统计窗口须为 1～10080 分钟，检测间隔须为 0～10080 分钟")
+		}
 		if err := p.TimedCache.validate(); err != nil {
 			return err
 		}
@@ -90,6 +94,7 @@ type MonitorTarget struct {
 	Available       bool
 }
 type MonitorBatch struct {
+	CheckLosses        bool
 	IndependentTraffic bool
 	Revision           int64
 	Targets            map[string]MonitorTarget
@@ -142,6 +147,7 @@ const (
 )
 
 type MonitorUpdate struct {
+	Losses  []LossRequest
 	Traffic []TrafficRequest
 	Jobs    []MonitorJob
 	Running []string
@@ -425,6 +431,7 @@ func (s *Server) syncMonitors(b MonitorBatch, now int64) (MonitorUpdate, error) 
 		// Changing the retry preference does not invalidate prior measurements.
 		v.Row.Plan.RetryDubias = t.Plan.RetryDubias
 		v.Row.Plan.Errors = t.Plan.Errors
+		v.Row.Plan.Loss = t.Plan.Loss
 		// Editing the time window leaves the 20-round history and probe schedule intact.
 		if v.Row.Plan.TimedCache != t.Plan.TimedCache {
 			v.Row.Plan.TimedCache = t.Plan.TimedCache
@@ -499,6 +506,9 @@ func (s *Server) syncMonitors(b MonitorBatch, now int64) (MonitorUpdate, error) 
 	u := states.update()
 	u.Jobs = jobs
 	u.Traffic = traffic
+	if b.CheckLosses {
+		u.Losses = s.scheduleLosses(states, now)
+	}
 	return u, nil
 }
 func (s *Server) completeMonitor(result MonitorResult, now int64) (MonitorUpdate, error) {

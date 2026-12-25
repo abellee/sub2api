@@ -4,7 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"net/http/httptest"
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	q "github.com/Wei-Shaw/sub2api/internal/qualityd"
@@ -150,4 +153,68 @@ func TestQualityMonitorPostgres(t *testing.T) {
 	readings, err = b.readTraffic(t.Context(), 8, []q.TrafficRequest{job}, targets)
 	require.NoError(t, err)
 	require.Equal(t, &q.MonitorCache{Samples: 1, Rate: 30}, readings[0].Window)
+	t.Run("actual income and account costs", func(t *testing.T) {
+		_, err := db.Exec(`CREATE TEMP TABLE account_groups(group_id bigint, account_id bigint, created_at timestamptz);
+        INSERT INTO account_groups VALUES (8,1),(8,2),(8,3),(8,4),(8,5),(9,1),(10,2);
+        ALTER TABLE usage_logs ADD COLUMN actual_cost numeric(20,10), ADD COLUMN account_stats_cost numeric(20,10),
+            ADD COLUMN total_cost numeric(20,10), ADD COLUMN account_rate_multiplier numeric(10,4);
+        INSERT INTO usage_logs(group_id, account_id, created_at, actual_cost, account_stats_cost, total_cost, account_rate_multiplier) VALUES
+        (8,1,to_timestamp(3600),1,4,100,1.5),
+        (8,1,to_timestamp(3800),4,null,1,null),
+        (8,1,to_timestamp(3599),100,null,0,null),
+        (8,1,to_timestamp(7200),100,null,0,null),
+        (8,2,to_timestamp(4000),0,null,1,null),
+        (8,2,to_timestamp(4500),10,null,1,null),
+        (8,3,to_timestamp(5000),0,null,3,null),
+        (8,4,to_timestamp(5000),0.3,0.1,100,3),
+        (8,5,to_timestamp(5000),0.3,null,0.3000000001,null),
+        (8,6,to_timestamp(5000),0,null,20,null),
+        (9,1,to_timestamp(5000),100,null,1,null),
+        (9,1,to_timestamp(7199),2,null,3,null);`)
+		require.NoError(t, err)
+		requests := []q.LossRequest{
+			{Group: 8, Through: 7200, Policy: q.LossPolicy{Minutes: 60, Interval: 5}},
+			{Group: 9, Through: 7200, Policy: q.LossPolicy{Minutes: 1, Interval: 5}},
+			{Group: 10, Through: 7200, Policy: q.LossPolicy{Minutes: 60, Interval: 5}},
+		}
+		reports, err := b.readLosses(t.Context(), requests)
+		require.NoError(t, err)
+		require.Equal(t, []q.AccountLoss{
+			{Account: 3, Requests: 1, Revenue: 0, Cost: 3, Difference: 3},
+			{Account: 1, Requests: 2, Revenue: 5, Cost: 7, Difference: 2},
+			{Account: 5, Requests: 1, Revenue: 0.3, Cost: 0.3000000001, Difference: 0.0000000001},
+		}, reports[0].Accounts)
+		require.Equal(t, []q.AccountLoss{{Account: 1, Requests: 1, Revenue: 2, Cost: 3, Difference: 1}}, reports[1].Accounts)
+		require.Empty(t, reports[2].Accounts)
+
+		// Exercise the same internal requests and admin state used by the running bridge.
+		b.token = strings.Repeat("t", 32)
+		server, err := q.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"), b.token, "")
+		require.NoError(t, err)
+		defer server.Close()
+		api := httptest.NewServer(server)
+		defer api.Close()
+		b.url = api.URL
+		admin := func(method, path, body string, out any) {
+			t.Helper()
+			res, err := b.Do(t.Context(), method, q.Prefix+path, strings.NewReader(body))
+			require.NoError(t, err)
+			defer res.Body.Close()
+			require.Equal(t, 200, res.StatusCode)
+			require.NoError(t, json.NewDecoder(res.Body).Decode(&struct{ Data any }{out}))
+		}
+		var config q.Config
+		admin("PUT", "monitor", `{"Group":8,"Plan":{"Group":8,"Enabled":true,"Minutes":10,"Model":"m","Protocol":"responses"}}`, &config)
+		target := q.MonitorTarget{Plan: config.Monitors[0], Target: q.Target{Point: q.Point{Group: 8, Account: 1}}, Members: []q.MonitorMember{{ID: 1}, {ID: 2}}}
+		batch := q.MonitorBatch{CheckLosses: true, Revision: config.Revision, Targets: map[string]q.MonitorTarget{"a": target}}
+		var update q.MonitorUpdate
+		require.NoError(t, b.call(t.Context(), "monitors", batch, &update))
+		require.Len(t, update.Losses, 1)
+		_, err = db.Exec(`INSERT INTO usage_logs(group_id, account_id, created_at, actual_cost, total_cost) VALUES (8,1,to_timestamp($1),2,3),(8,2,to_timestamp($1),10,1)`, update.Losses[0].Through-30)
+		require.NoError(t, err)
+		b.collectLosses(t.Context(), update.Losses)
+		var state struct{ Losses map[int64]q.LossReport }
+		admin("GET", "state", "", &state)
+		require.Equal(t, []q.AccountLoss{{Account: 1, Requests: 1, Revenue: 2, Cost: 3, Difference: 1}}, state.Losses[8].Accounts)
+	})
 }

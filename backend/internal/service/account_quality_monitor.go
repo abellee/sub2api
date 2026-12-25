@@ -306,9 +306,16 @@ func (b *QualityBridge) syncGroupMonitors(ctx context.Context, c q.Config) error
 	}
 	slots := q.MonitorConcurrency - len(b.watch.workers)
 	b.watch.mu.Unlock()
-	update, err := b.exchangeMonitors(ctx, "monitors", q.MonitorBatch{IndependentTraffic: true, Targets: targets, Slots: slots, Revision: c.Revision})
+	update, err := b.exchangeMonitors(ctx, "monitors", q.MonitorBatch{CheckLosses: true, IndependentTraffic: true, Targets: targets, Slots: slots, Revision: c.Revision})
 	if err != nil {
 		return err
+	}
+	if len(update.Losses) > 0 {
+		b.wg.Add(1)
+		go func() {
+			defer b.wg.Done()
+			b.collectLosses(ctx, update.Losses)
+		}()
 	}
 	if err := b.syncErrorPolicies(ctx, targets); err != nil {
 		return err

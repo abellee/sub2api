@@ -225,11 +225,13 @@ describe('MCP OAuth connections', () => {
     expect(wrapper.find('[data-grant-id="grant-1"]').exists()).toBe(true)
   })
 
-  it('revokes only after confirmation and updates the application state', async () => {
-    listGrants.mockResolvedValue([item])
+  it('labels read-only monitor grants and revokes only after confirmation', async () => {
+    listGrants.mockResolvedValue([{ ...item, monitor: true, scope: 'admin', read_only: true }])
     const wrapper = render()
     await flushPromises()
     await wrapper.get('[data-grant-id="grant-1"] button').trigger('click')
+    expect(wrapper.get('[data-grant-id="grant-1"]').text()).toContain('mcp.monitorTitle')
+    expect(wrapper.get('[data-grant-id="grant-1"]').text()).toContain('mcp.readOnly')
     expect(revokeGrant).not.toHaveBeenCalled()
     await wrapper.get('[data-testid="confirm-revoke"]').trigger('click')
     await flushPromises()

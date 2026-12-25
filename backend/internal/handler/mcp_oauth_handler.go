@@ -33,14 +33,20 @@ func NewMCPOAuthHandler(oauth *service.MCPOAuthService, totp *service.TotpServic
 
 func (h *MCPOAuthHandler) Service() *service.MCPOAuthService { return h.oauth }
 
-// ResourceURL is anchored to operator configuration, never the request Host or
-// forwarded headers. MCP stays disabled until MCP_PUBLIC_URL is set explicitly,
-// so upgrading never exposes client registration or management tools.
+// Management tools require an explicit public URL, independent of desktop authorization.
 func (h *MCPOAuthHandler) ResourceURL(_ context.Context) (string, error) {
 	if h.managementDisabled() {
 		return "", errors.New("Management MCP is disabled")
 	}
 	return h.oauthBaseURL()
+}
+
+func (h *MCPOAuthHandler) MonitorResourceURL(ctx context.Context) (string, error) {
+	resource := h.settings.MonitorOAuthResource(ctx)
+	if resource == "" {
+		return "", errors.New("Desktop monitor authorization is disabled or not configured")
+	}
+	return resource, nil
 }
 
 func (h *MCPOAuthHandler) managementDisabled() bool {
@@ -59,21 +65,32 @@ func (h *MCPOAuthHandler) oauthBaseURL() (string, error) {
 }
 
 func (h *MCPOAuthHandler) oauthRequestResource(ctx context.Context, requested string) (string, error) {
-	base, err := h.oauthBaseURL()
-	if err != nil {
-		return "", err
-	}
-	media := requested == base+"/media" || (h.managementDisabled() && h.creative != nil && h.creative.enabled(ctx))
-	if media {
-		if h.creative == nil || !h.creative.enabled(ctx) {
+	switch {
+	case strings.HasSuffix(requested, service.MonitorResourcePath):
+		return h.MonitorResourceURL(ctx)
+	case strings.HasSuffix(requested, "/mcp/media"):
+		if !h.creative.enabled(ctx) {
 			return "", errors.New("Creative MCP is not enabled")
 		}
-		return base + "/media", nil
+		return h.creative.Resource(ctx)
+	default:
+		return h.ResourceURL(ctx)
 	}
-	if h.managementDisabled() {
-		return "", errors.New("Management MCP is disabled")
+}
+
+// Discovery and registration are shared by all currently available audiences.
+func (h *MCPOAuthHandler) authorizationServer(ctx context.Context) (string, []string) {
+	var resource string
+	var scopes []string
+	if base, err := h.oauthBaseURL(); err == nil && (!h.managementDisabled() || h.creative.enabled(ctx)) {
+		resource = base
+		scopes = append(scopes, service.MCPOAuthScope)
 	}
-	return base, nil
+	if monitor := h.settings.MonitorOAuthResource(ctx); monitor != "" {
+		resource = monitor
+		scopes = append(scopes, service.MonitorOAuthScope)
+	}
+	return resource, scopes
 }
 
 func (h *MCPOAuthHandler) frontendURL(ctx context.Context) string {
@@ -87,54 +104,47 @@ func (h *MCPOAuthHandler) frontendURL(ctx context.Context) string {
 }
 
 func (h *MCPOAuthHandler) ResourceMetadata(c *gin.Context) {
+	mcpOAuthNoStore(c)
+	ctx := c.Request.Context()
 	name := "Sub2API management"
 	var resource string
-	if strings.HasSuffix(c.Request.URL.Path, "/mcp/media") {
-		if h.creative == nil || !h.creative.enabled(c.Request.Context()) {
-			c.Status(http.StatusNotFound)
-			return
-		}
-		var err error
-		resource, err = h.oauthBaseURL()
-		if err != nil {
-			mcpOAuthErrorResponse(c, http.StatusServiceUnavailable, "server_error", err.Error())
-			return
-		}
-		resource += "/media"
+	var err error
+	switch {
+	case strings.HasSuffix(c.Request.URL.Path, service.MonitorResourcePath):
+		name = "TokenFree Monitor"
+		resource = h.settings.MonitorOAuthResource(ctx)
+	case strings.HasSuffix(c.Request.URL.Path, "/mcp/media"):
 		name = "TokenFree Creative"
-	} else if h.managementDisabled() {
+		if h.creative.enabled(ctx) {
+			resource, err = h.creative.Resource(ctx)
+		}
+	default:
+		if !h.managementDisabled() {
+			resource, err = h.oauthBaseURL()
+		}
+	}
+	if err != nil {
+		mcpOAuthErrorResponse(c, http.StatusServiceUnavailable, "server_error", err.Error())
+		return
+	}
+	if resource == "" {
 		c.Status(http.StatusNotFound)
 		return
-	} else {
-		var ok bool
-		resource, ok = h.resource(c, true)
-		if !ok {
-			return
-		}
 	}
 	u, _ := url.Parse(resource)
 	issuer := u.Scheme + "://" + u.Host
 	c.JSON(http.StatusOK, oauthex.ProtectedResourceMetadata{
 		Resource: resource, AuthorizationServers: []string{issuer},
-		ScopesSupported: []string{service.MCPOAuthScope}, BearerMethodsSupported: []string{"header"},
+		ScopesSupported: []string{service.OAuthScopeForResource(resource)}, BearerMethodsSupported: []string{"header"},
 		ResourceName: name,
 	})
 }
 
 func (h *MCPOAuthHandler) AuthorizationMetadata(c *gin.Context) {
-	var resource string
-	var err error
-	if h.managementDisabled() {
-		if h.creative == nil || !h.creative.enabled(c.Request.Context()) {
-			mcpOAuthErrorResponse(c, http.StatusServiceUnavailable, "server_error", "Creative MCP is not enabled")
-			return
-		}
-		resource, err = h.oauthBaseURL()
-	} else {
-		resource, err = h.ResourceURL(c.Request.Context())
-	}
-	if err != nil {
-		mcpOAuthErrorResponse(c, http.StatusServiceUnavailable, "server_error", err.Error())
+	mcpOAuthNoStore(c)
+	resource, scopes := h.authorizationServer(c.Request.Context())
+	if resource == "" {
+		mcpOAuthErrorResponse(c, http.StatusServiceUnavailable, "server_error", "No OAuth resource is enabled")
 		return
 	}
 	u, _ := url.Parse(resource)
@@ -156,7 +166,7 @@ func (h *MCPOAuthHandler) AuthorizationMetadata(c *gin.Context) {
 		"revocation_endpoint":      issuer + "/api/v1/mcp/oauth/revoke",
 		"response_types_supported": []string{"code"}, "grant_types_supported": []string{"authorization_code", "refresh_token"},
 		"code_challenge_methods_supported": []string{"S256"}, "token_endpoint_auth_methods_supported": []string{"none"},
-		"revocation_endpoint_auth_methods_supported": []string{"none"}, "scopes_supported": []string{service.MCPOAuthScope},
+		"revocation_endpoint_auth_methods_supported": []string{"none"}, "scopes_supported": scopes,
 	})
 }
 
@@ -176,12 +186,8 @@ func mcpAuthorizationURL(frontend string) (string, error) {
 
 func (h *MCPOAuthHandler) Register(c *gin.Context) {
 	mcpOAuthNoStore(c)
-	if h.managementDisabled() {
-		if h.creative == nil || !h.creative.enabled(c.Request.Context()) {
-			mcpOAuthErrorResponse(c, http.StatusServiceUnavailable, "server_error", "Creative MCP is not enabled")
-			return
-		}
-	} else if _, ok := h.resource(c, true); !ok {
+	if resource, _ := h.authorizationServer(c.Request.Context()); resource == "" {
+		mcpOAuthErrorResponse(c, http.StatusServiceUnavailable, "server_error", "No OAuth resource is enabled")
 		return
 	}
 	var input service.MCPOAuthRegisterInput
@@ -210,24 +216,30 @@ func (h *MCPOAuthHandler) Token(c *gin.Context) {
 		RedirectURI: form.Get("redirect_uri"), CodeVerifier: form.Get("code_verifier"),
 		RefreshToken: form.Get("refresh_token"), Resource: form.Get("resource"), Scope: form.Get("scope"),
 	}
-	var resource string
-	var err error
+	ctx := c.Request.Context()
+	var resources []string
 	if input.GrantType == "refresh_token" {
-		resource, err = h.oauthBaseURL()
-		if err == nil && (input.Resource == resource+"/media" || (input.Resource == "" && h.managementDisabled())) {
-			// Keep existing creative grants usable for task queries while generation is disabled.
-			resource += "/media"
-		} else if err == nil && h.managementDisabled() {
-			err = errors.New("Management MCP is disabled")
+		// A refresh may omit resource. Resolve it from the original grant, never
+		// by guessing which application is enabled.
+		if base, err := h.oauthBaseURL(); err == nil {
+			if !h.managementDisabled() {
+				resources = append(resources, base)
+			}
+			// Existing creative grants can still query tasks when generation is disabled.
+			resources = append(resources, base+"/media")
+		}
+		if monitor := h.settings.MonitorOAuthResource(ctx); monitor != "" {
+			resources = append(resources, monitor)
 		}
 	} else {
-		resource, err = h.oauthRequestResource(c.Request.Context(), input.Resource)
+		resource, err := h.oauthRequestResource(ctx, input.Resource)
+		if err != nil {
+			mcpOAuthErrorResponse(c, http.StatusServiceUnavailable, "server_error", err.Error())
+			return
+		}
+		resources = []string{resource}
 	}
-	if err != nil {
-		mcpOAuthErrorResponse(c, http.StatusServiceUnavailable, "server_error", err.Error())
-		return
-	}
-	result, err := h.oauth.Token(c.Request.Context(), input, resource)
+	result, err := h.oauth.Token(ctx, input, resources...)
 	if mcpOAuthHandleError(c, err, true) {
 		return
 	}
@@ -300,7 +312,7 @@ func (h *MCPOAuthHandler) Decide(c *gin.Context) {
 		return
 	}
 	if strings.HasSuffix(resource, "/media") {
-		if input.Approved && (input.Scope != service.MCPScopeUser || input.ReadOnly == nil || *input.ReadOnly || h.creative == nil || !h.creative.enabled(c.Request.Context())) {
+		if input.Approved && (input.Scope != service.MCPScopeUser || input.ReadOnly == nil || *input.ReadOnly) {
 			response.Forbidden(c, "Creative MCP requires active personal billing consent")
 			return
 		}
@@ -366,6 +378,12 @@ func (h *MCPOAuthHandler) ListGrants(c *gin.Context) {
 	if response.ErrorFrom(c, err) {
 		return
 	}
+	monitor := h.settings.MonitorOAuthResource(c.Request.Context())
+	for _, grant := range grants {
+		if grant.Monitor && grant.Resource != monitor {
+			grant.Invalidated = true
+		}
+	}
 	response.Success(c, grants)
 }
 
@@ -376,7 +394,7 @@ func (h *MCPOAuthHandler) ConnectionConfig(c *gin.Context) {
 		return
 	}
 	resource, err := h.oauthBaseURL()
-	if err != nil && !h.managementDisabled() {
+	if err != nil && !h.managementDisabled() && h.settings.MonitorOAuthResource(c.Request.Context()) == "" {
 		response.Error(c, http.StatusServiceUnavailable, err.Error())
 		return
 	}
@@ -384,7 +402,7 @@ func (h *MCPOAuthHandler) ConnectionConfig(c *gin.Context) {
 	if !h.managementDisabled() {
 		out["resource"] = resource
 	}
-	if h.creative != nil && h.creative.enabled(c.Request.Context()) {
+	if resource != "" && h.creative.enabled(c.Request.Context()) {
 		out["media_resource"] = resource + "/media"
 	}
 	response.Success(c, out)
@@ -402,19 +420,6 @@ func (h *MCPOAuthHandler) RevokeGrant(c *gin.Context) {
 	}
 	middleware.SetAuditAction(c, "user.mcp.revoke")
 	response.Success(c, gin.H{"revoked": true})
-}
-
-func (h *MCPOAuthHandler) resource(c *gin.Context, protocol bool) (string, bool) {
-	resource, err := h.oauthBaseURL()
-	if err != nil {
-		if protocol {
-			mcpOAuthErrorResponse(c, http.StatusServiceUnavailable, "server_error", err.Error())
-		} else {
-			response.Error(c, http.StatusServiceUnavailable, err.Error())
-		}
-		return "", false
-	}
-	return resource, true
 }
 
 func mcpOAuthNoStore(c *gin.Context) {

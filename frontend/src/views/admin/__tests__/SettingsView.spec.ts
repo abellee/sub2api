@@ -881,8 +881,27 @@ describe("admin SettingsView payment visible method controls", () => {
     for (const [payload] of updateSettings.mock.calls) {
       expect(payload).not.toHaveProperty("totp_enabled");
       expect(payload).not.toHaveProperty("step_up_enabled");
+      expect(payload).not.toHaveProperty("monitor_oauth_enabled");
       expect(payload).not.toHaveProperty("passkey_enabled");
       expect(payload).not.toHaveProperty("session_binding_enabled");
+    }
+  });
+
+  it("saves the desktop OAuth switch independently under security", async () => {
+    getSettings.mockResolvedValue({ ...baseSettingsResponse, monitor_oauth_enabled: false });
+    updateSettings.mockImplementation(async (payload) => ({ ...baseSettingsResponse, ...payload }));
+    const wrapper = mountView();
+    await flushPromises();
+    await openSecurityTab(wrapper);
+    const toggle = wrapper.get<HTMLInputElement>('[data-testid="monitor-oauth-toggle"]');
+    expect(toggle.element.checked).toBe(false);
+    expect(wrapper.find('a[href="/settings/mcp?tab=grants"]').exists()).toBe(true);
+    for (const enabled of [true, false]) {
+      await toggle.setValue(enabled);
+      await wrapper.get("form").trigger("submit.prevent");
+      await flushPromises();
+      expect(updateSettings).toHaveBeenLastCalledWith(expect.objectContaining({ monitor_oauth_enabled: enabled }));
+      expect(toggle.element.checked).toBe(enabled);
     }
   });
 

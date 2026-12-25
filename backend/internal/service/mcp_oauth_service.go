@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -23,6 +24,8 @@ const (
 	MCPScopeUser           = "user"
 	MCPScopeAdmin          = "admin"
 	MCPOAuthScope          = "mcp"
+	MonitorOAuthScope      = "monitor:read"
+	MonitorResourcePath    = "/api/v1/monitor"
 	MCPOAuthGrantLimit     = 20
 	MCPOAuthAccessLifetime = 10 * time.Minute
 	MCPOAuthCodeLifetime   = 5 * time.Minute
@@ -112,6 +115,7 @@ type MCPOAuthGrant struct {
 	TokenVersion int64      `json:"-"`
 	Resource     string     `json:"-"`
 	Creative     bool       `json:"creative,omitempty"`
+	Monitor      bool       `json:"monitor,omitempty"`
 }
 
 type MCPPrincipal struct {
@@ -366,9 +370,16 @@ func containsMCPString(values []string, want string) bool {
 	return false
 }
 
-func validMCPOAuthScope(scope string) bool {
+func OAuthScopeForResource(resource string) string {
+	if strings.HasSuffix(resource, MonitorResourcePath) {
+		return MonitorOAuthScope
+	}
+	return MCPOAuthScope
+}
+
+func validMCPOAuthScope(scope, resource string) bool {
 	fields := strings.Fields(scope)
-	return len(fields) == 0 || (len(fields) == 1 && fields[0] == MCPOAuthScope)
+	return len(fields) == 0 || (len(fields) == 1 && fields[0] == OAuthScopeForResource(resource))
 }
 
 func (s *MCPOAuthService) validateAuthorization(ctx context.Context, userID int64, input MCPOAuthAuthorizeInput, resource string) (*mcpOAuthClientClaims, *User, error) {
@@ -385,8 +396,8 @@ func (s *MCPOAuthService) validateAuthorization(ctx context.Context, userID int6
 	if input.ResponseType != "code" {
 		return nil, nil, mcpOAuthError("unsupported_response_type", "Only response_type=code is supported")
 	}
-	if !validMCPOAuthScope(input.Scope) {
-		return nil, nil, mcpOAuthError("invalid_scope", "Only the mcp OAuth scope is supported")
+	if !validMCPOAuthScope(input.Scope, resource) {
+		return nil, nil, mcpOAuthError("invalid_scope", "Scope does not match this resource")
 	}
 	if resource == "" || input.Resource != resource {
 		return nil, nil, mcpOAuthError("invalid_target", "resource must identify this MCP endpoint")
@@ -405,6 +416,19 @@ func (s *MCPOAuthService) validateAuthorization(ctx context.Context, userID int6
 	if err != nil {
 		return nil, nil, err
 	}
+	if OAuthScopeForResource(resource) == MonitorOAuthScope {
+		if input.Scope != MonitorOAuthScope || input.State == "" {
+			return nil, nil, mcpOAuthError("invalid_request", "Monitor scope and state are required")
+		}
+		if !user.IsAdmin() {
+			return nil, nil, mcpOAuthError("access_denied", "Only administrators can authorize monitoring")
+		}
+		callback, _ := url.Parse(input.RedirectURI)
+		port, err := strconv.ParseUint(callback.Port(), 10, 16)
+		if err != nil || port == 0 || input.RedirectURI != "http://127.0.0.1:"+callback.Port()+"/callback" {
+			return nil, nil, mcpOAuthError("invalid_request", "Monitor requires a local callback")
+		}
+	}
 	return client, user, nil
 }
 
@@ -413,7 +437,7 @@ func (s *MCPOAuthService) Preview(ctx context.Context, userID int64, input MCPOA
 	if err != nil {
 		return nil, err
 	}
-	return &MCPOAuthConsent{ClientID: input.ClientID, ClientName: client.Name, RedirectURI: input.RedirectURI, Resource: resource, Scope: MCPOAuthScope}, nil
+	return &MCPOAuthConsent{ClientID: input.ClientID, ClientName: client.Name, RedirectURI: input.RedirectURI, Resource: resource, Scope: OAuthScopeForResource(resource)}, nil
 }
 
 func (s *MCPOAuthService) Decide(ctx context.Context, userID int64, input MCPOAuthConsentInput, resource string) (string, error) {
@@ -465,6 +489,9 @@ func (s *MCPOAuthService) DecideWithReceipt(ctx context.Context, userID int64, i
 		redirect.RawQuery = query.Encode()
 		return MCPOAuthDecision{RedirectURL: redirect.String()}, nil
 	}
+	if OAuthScopeForResource(resource) == MonitorOAuthScope && (input.Scope != MCPScopeAdmin || input.ReadOnly == nil || !*input.ReadOnly) {
+		return MCPOAuthDecision{}, mcpOAuthError("invalid_scope", "Monitoring requires read-only administrator consent")
+	}
 	if input.Scope == "" {
 		input.Scope = MCPScopeUser
 	}
@@ -500,16 +527,13 @@ func (s *MCPOAuthService) DecideWithReceipt(ctx context.Context, userID int64, i
 	return MCPOAuthDecision{RedirectURL: redirect.String(), Receipt: code.Hash}, nil
 }
 
-func (s *MCPOAuthService) Token(ctx context.Context, input MCPOAuthTokenInput, resource string) (*MCPOAuthTokenResponse, error) {
+func (s *MCPOAuthService) Token(ctx context.Context, input MCPOAuthTokenInput, resources ...string) (*MCPOAuthTokenResponse, error) {
 	client, err := s.client(ctx, input.ClientID)
 	if errors.Is(err, ErrMCPOAuthNotFound) {
 		return nil, mcpOAuthError("invalid_client", "Unknown client")
 	}
 	if err != nil {
 		return nil, err
-	}
-	if !validMCPOAuthScope(input.Scope) {
-		return nil, mcpOAuthError("invalid_scope", "Only the mcp OAuth scope is supported")
 	}
 	if input.GrantType != "authorization_code" && input.GrantType != "refresh_token" {
 		return nil, mcpOAuthError("unsupported_grant_type", "Unsupported grant type")
@@ -532,7 +556,7 @@ func (s *MCPOAuthService) Token(ctx context.Context, input MCPOAuthTokenInput, r
 		}
 		sum := sha256.Sum256([]byte(input.CodeVerifier))
 		challenge := base64.RawURLEncoding.EncodeToString(sum[:])
-		if code.ClientID != input.ClientID || code.RedirectURI != input.RedirectURI || resource == "" || input.Resource != resource || code.Resource != resource || subtle.ConstantTimeCompare([]byte(challenge), []byte(code.CodeChallenge)) != 1 {
+		if code.ClientID != input.ClientID || code.RedirectURI != input.RedirectURI || input.Resource == "" || code.Resource != input.Resource || subtle.ConstantTimeCompare([]byte(challenge), []byte(code.CodeChallenge)) != 1 {
 			return nil, mcpOAuthError("invalid_grant", "Authorization code binding or PKCE verification failed")
 		}
 		grantID = code.GrantID
@@ -557,11 +581,16 @@ func (s *MCPOAuthService) Token(ctx context.Context, input MCPOAuthTokenInput, r
 	if err != nil {
 		return nil, err
 	}
-	// Refresh may omit the resource, but can never move a grant to another resource.
-	if input.GrantType == "refresh_token" && input.Resource == "" && resource != "" && grant.Resource == resource+"/media" {
-		resource = grant.Resource
+	// Scope and audience always follow the original grant, including refreshes
+	// without an explicit resource parameter.
+	if !validMCPOAuthScope(input.Scope, grant.Resource) {
+		return nil, mcpOAuthError("invalid_scope", "Scope does not match this resource")
 	}
-	if grant.ClientID != input.ClientID || resource == "" || grant.Resource != resource || (input.Resource != "" && input.Resource != grant.Resource) {
+	allowed := containsMCPString(resources, grant.Resource)
+	if input.GrantType == "refresh_token" && input.Resource == "" && strings.HasSuffix(grant.Resource, "/mcp/media") {
+		allowed = allowed || containsMCPString(resources, strings.TrimSuffix(grant.Resource, "/media"))
+	}
+	if grant.ClientID != input.ClientID || grant.Resource == "" || !allowed || (input.Resource != "" && input.Resource != grant.Resource) {
 		return nil, mcpOAuthError("invalid_grant", "Token is not bound to this client and resource")
 	}
 	if _, err := s.validateGrant(ctx, grant); err != nil {
@@ -598,7 +627,7 @@ func newMCPOAuthTokens(grant *MCPOAuthGrant, now time.Time, includeRefresh bool)
 	if grant.ExpiresAt.Before(expiresAt) {
 		expiresAt = grant.ExpiresAt
 	}
-	result := &MCPOAuthTokenResponse{AccessToken: access, TokenType: "Bearer", ExpiresIn: int64(expiresAt.Sub(now) / time.Second), Scope: MCPOAuthScope}
+	result := &MCPOAuthTokenResponse{AccessToken: access, TokenType: "Bearer", ExpiresIn: int64(expiresAt.Sub(now) / time.Second), Scope: OAuthScopeForResource(grant.Resource)}
 	accessRecord := &MCPOAuthCredential{Hash: hashMCPOAuthSecret(access), GrantID: grant.ID, Kind: "access", ExpiresAt: expiresAt}
 	var refreshRecord *MCPOAuthCredential
 	if includeRefresh {
@@ -708,6 +737,7 @@ func (s *MCPOAuthService) ListGrants(ctx context.Context, userID int64) ([]*MCPO
 	for _, grant := range grants {
 		grant.Invalidated = mcpGrantInvalidated(grant, user)
 		grant.Creative = strings.HasSuffix(grant.Resource, "/mcp/media")
+		grant.Monitor = OAuthScopeForResource(grant.Resource) == MonitorOAuthScope
 	}
 	return grants, nil
 }

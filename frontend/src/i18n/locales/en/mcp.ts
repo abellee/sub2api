@@ -1,4 +1,7 @@
 export default {
+  monitorTitle: 'Operations monitor',
+  monitorConsent: 'Only administrators can grant access to platform and group metrics.',
+  monitorAccess: 'Read-only access to group names, usage, spending, costs, trends and service performance.',
   mediaTitle: 'Creative MCP',
   mediaConsent: 'Allow this app to create and edit images, generate videos and access works made under this grant. Generations charge your balance without further confirmation.',
   mediaAccess: 'Generate media and charge my balance',

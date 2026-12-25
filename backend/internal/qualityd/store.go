@@ -27,6 +27,7 @@ type Server struct {
 	slots         chan struct{}
 	synced        int64
 	runs          map[string]bool
+	losses        map[int64]lossCheck
 	ctx           context.Context
 }
 type lease struct {

@@ -137,7 +137,13 @@ export const errorDefaults = {
   { Samples: 20, SuccessPercent: 95, ConcurrencyPercent: 60, PriorityPercent: 75 },
  ],
 }
+export interface LossReport {
+  Through: number
+  Failed: boolean
+  Accounts: { Account: number; Requests: number; Revenue: number; Cost: number; Difference: number }[] | null
+}
 export interface MonitorPlan {
+  Loss: { Minutes: number; Interval: number }
   Errors: typeof errorDefaults
   TimedCache: { Minutes: number; MinSamples: number; Low: number; Stop: number }
   RetryDubias?: boolean
@@ -158,6 +164,7 @@ export interface MonitorPlan {
   RetestMinutes: number
 }
 export const monitorDefaults = {
+  Loss: { Minutes: 60, Interval: 5 },
   Errors: errorDefaults,
   TimedCache: { Minutes: 10, MinSamples: 20, Low: 0, Stop: 0 },
   RetryDubias: false,
@@ -176,6 +183,8 @@ export function monitorPlanError(p: MonitorPlan) {
     if (invalid(step.PriorityPercent,100,(prev?.PriorityPercent ?? 0)+1) || invalid(step.ConcurrencyPercent,100,prev?.ConcurrencyPercent ?? 1)) return '优先级恢复比例须递增，并发比例不能降低，范围为 1～100%'
   }
   if (!p.Model.trim()) return '请填写监测模型'
+  if (invalid(p.Loss.Minutes, 10080)) return '倒挂统计窗口须为 1～10080 的整数分钟'
+  if (invalid(p.Loss.Interval, 10080, 0)) return '倒挂检测间隔须为 0～10080 的整数分钟'
   const w = p.TimedCache
   if (invalid(w.Minutes, 1440)) return '缓存时间窗须为 1～1440 的整数分钟'
   if (invalid(w.MinSamples, 1000000)) return '最少续轮请求数须为 1～1000000 的整数'
@@ -420,6 +429,7 @@ export interface Report {
 }
 export interface State {
   Monitors?: MonitorRow[]
+  Losses?: Record<number, LossReport>
   Routing?: Record<string, RoutingDecision>
   Config: Config
   Defaults: Config

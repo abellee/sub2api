@@ -33,6 +33,7 @@ export type MCPAccessScope = 'user' | 'admin'
 
 export interface MCPGrant {
   creative?: boolean
+  monitor?: boolean
   id: string
   client_id: string
   client_name: string
@@ -61,7 +62,7 @@ export interface MCPConsent {
   client_name: string
   redirect_uri: string
   resource: string
-  scope: 'mcp'
+  scope: 'mcp' | 'monitor:read'
 }
 
 export interface MCPAuthorizationDecision {

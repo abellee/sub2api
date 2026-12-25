@@ -79,6 +79,13 @@ func (s *Server) dispatch(r *http.Request) (any, error) {
 			return nil, err
 		}
 		return s.syncMonitors(b, now)
+	case "POST /internal/monitor-losses":
+		var reports []LossReport
+		if err := decode(&reports); err != nil {
+			return nil, err
+		}
+		s.recordLosses(reports)
+		return true, nil
 	case "POST /internal/monitor-traffic":
 		var batch TrafficBatch
 		if err := decode(&batch); err != nil {
@@ -188,7 +195,7 @@ func (s *Server) dispatch(r *http.Request) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		return map[string]any{"Monitors": monitors, "Config": s.cfg, "Routing": s.routing, "Defaults": Defaults(), "Plan": DefaultPlan(), "Rows": rows, "Results": results, "Reports": days, "Actions": actions, "Synced": s.synced, "Local": s.Origin != "", "Running": maps.Clone(s.runs)}, nil
+		return map[string]any{"Monitors": monitors, "Losses": s.lossReports(), "Config": s.cfg, "Routing": s.routing, "Defaults": Defaults(), "Plan": DefaultPlan(), "Rows": rows, "Results": results, "Reports": days, "Actions": actions, "Synced": s.synced, "Local": s.Origin != "", "Running": maps.Clone(s.runs)}, nil
 	case "GET " + Prefix + "series", "GET " + Prefix + "measurements":
 		group, err := strconv.ParseInt(r.URL.Query().Get("group"), 10, 64)
 		if err != nil || group <= 0 {

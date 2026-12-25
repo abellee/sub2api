@@ -12,16 +12,25 @@ const groups = [
 const name = (id: number) => groups.find((g) => g.id === id)!.name
 const plan = { Group: 8, Model: 'gpt-5', Protocol: 'chat', Enabled: true, Minutes: 10, CacheMin: 70 }
 describe('分组监测', () => {
-  it('同一来源的账号单独展示报错，手动解除只提交选中的账号', async () => {
+  it('报错与糖果题同一行，整组只读一次，按来源汇总并只解除选中账号', async () => {
     const config = editable({ Monitors: [plan], Schemes: [], Digest: {} } as unknown as Config)
     config.Monitors![0].Errors.Enabled = true
-    const state = { Config: config, Monitors: [{ Group: 8, Plan: config.Monitors![0], Members: [{ID:1, Name:'主号'}, {ID:2, Name:'副号'}] }] } as unknown as State
+    const state = { Config: config, Monitors: [{ Group: 8, Plan: config.Monitors![0], Members: [{ID:1, Name:'主号'}, {ID:2, Name:'副号'}] }, { Group: 8, Plan: config.Monitors![0], Members: [{ID:3, Name:'其他来源'}] }] } as unknown as State
     const normal = { Stage:0, Until:0, Total:8, Failed:0, Samples:0, Wins:0, History:[] }
     const stats = vi.spyOn(quality, 'errorStats').mockResolvedValueOnce({1:normal,2:{ ...normal,Stage:-1, Failed:4, Until:Math.floor(Date.now()/1000)+60, History:['100 上游 HTTP 503'] }}).mockResolvedValue({1:normal,2:normal})
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
-    const w = mount(GroupMonitor, { props:{config,state,groups,name} })
+    const w = mount(GroupMonitor, { global: { stubs: { teleport: true } }, props:{config,state,groups,name} })
     await flushPromises()
-    expect(w.text()).toContain('4 次报错 (50.0%)')
+    expect(stats).toHaveBeenCalledTimes(1)
+    expect(w.text()).not.toContain('本组账号报错')
+    const grid = w.get('article .grid')
+    expect(grid.text()).toContain('糖果题')
+    expect(grid.text()).toContain('账号报错')
+    expect(grid.text()).toContain('4 次报错 (25.0%)')
+    expect(grid.text()).toContain('16 次请求')
+    expect(w.findAll('article')[1].text()).toContain('等待同步')
+    await grid.get('button').trigger('click')
+    expect(w.get('[role=dialog]').text()).toContain('4 次报错 (50.0%)')
     expect(w.text()).toContain('上游 HTTP 503')
     await w.findAll('button').find(b=>b.text()==='解除报错限制')!.trigger('click')
     await flushPromises()
@@ -30,6 +39,38 @@ describe('分组监测', () => {
     w.unmount()
     stats.mockRestore()
     confirm.mockRestore()
+  })
+  it('仅列本组当前倒挂的账号，弹窗按实际收支展示，切组不沿用旧结果', async () => {
+    const config = editable({ Monitors: [plan, { ...plan, Group: 9 }], Schemes: [], Digest: {} } as unknown as Config)
+    const state = { Config: config, Monitors: [
+      { Group: 8, Plan: config.Monitors![0], Members: [{ ID: 1, Name: '主号' }, { ID: 2, Name: '副号' }, { ID: 3, Name: '微小差额' }] },
+      { Group: 9, Plan: config.Monitors![1], Members: [{ ID: 1, Name: '主号' }] },
+    ], Losses: { 8: { Through: 7200, Failed: false, Accounts: [
+      { Account: 2, Requests: 5, Revenue: 2.5, Cost: 4, Difference: 1.5 },
+      { Account: 3, Requests: 1, Revenue: 0, Cost: 1e-10, Difference: 1e-10 },
+      { Account: 4, Requests: 3, Revenue: 0, Cost: 9, Difference: 9 },
+    ] } } } as unknown as State
+    const w = mount(GroupMonitor, { global: { stubs: { teleport: true } }, props: { config, state, groups, name } })
+    const losses = w.get('button[aria-haspopup=dialog]')
+    expect(losses.text()).toBe('倒挂账号 2')
+    await losses.trigger('click')
+    const detail = w.get('[role=dialog]').text()
+    for (const part of ['甲组 · 倒挂账号', '副号 #2', '用户实收$2.50', '账号成本$4.00', '倒挂金额$1.50', '倒挂金额$0.0000000001', '合计倒挂 $1.5000000001']) {
+      expect(detail).toContain(part)
+    }
+    expect(detail).not.toContain('主号')
+    expect(detail).not.toContain('#4')
+    await w.get('select').setValue('9')
+    expect(w.find('[role=dialog]').exists()).toBe(false)
+    expect(w.text()).toContain('倒挂待检测')
+    const report = { Through: 7800, Failed: true, Accounts: null }
+    await w.setProps({ state: { ...state, Losses: { 9: report } } })
+    expect(w.text()).toContain('倒挂检测失败')
+    expect(w.text()).not.toContain('暂无倒挂账号')
+    await w.setProps({ state: { ...state, Losses: { 9: { ...report, Failed: false } } } })
+    expect(w.text()).toContain('暂无倒挂账号')
+    expect(w.find('button[aria-haspopup=dialog]').exists()).toBe(false)
+    w.unmount()
   })
   it('每组独立配置，保存前不启动监测', async () => {
     const config = reactive({ Plans: [plan], Monitors: [] }) as unknown as Config
@@ -85,10 +126,13 @@ describe('分组监测', () => {
     await w.get('[aria-label="Close modal"]').trigger('click')
     await w.get('[aria-label=乙组设置]').trigger('click')
     await minutes().setValue('7')
+    await w.get('[aria-label=倒挂检测间隔]').setValue('12')
+    await w.get('[aria-label=倒挂统计窗口]').setValue('45')
+    saved.Monitors![1].Loss = { Interval: 12, Minutes: 45 }
     await w.findAll('button').find((b) => b.text() === '保存本组')!.trigger('click')
     await flushPromises()
     expect(w.text()).not.toContain('乙组 · 待保存')
-    expect(save).toHaveBeenCalledWith(9, state.Config.Monitors![1], { ...state.Config.Monitors![1], Minutes: 7 })
+    expect(save).toHaveBeenCalledWith(9, state.Config.Monitors![1], { ...state.Config.Monitors![1], Minutes: 7, Loss: { Interval: 12, Minutes: 45 } })
     await w.get('[aria-label=甲组设置]').trigger('click')
     expect((minutes().element as HTMLInputElement).value).toBe('3')
     await w.findAll('button').find((b) => b.text() === '撤销本组修改')!.trigger('click')
@@ -144,6 +188,10 @@ describe('分组监测', () => {
     expect(p.RetryDubias).toBe(false)
     expect(monitorPlanError(p)).toBe('')
     expect(p.Errors.Enabled).toBe(false)
+    expect(p.Loss).toEqual({ Interval: 5, Minutes: 60 })
+    expect(monitorPlanError({ ...p, Loss: { Interval: 0, Minutes: 60 } })).toBe('')
+    expect(monitorPlanError({ ...p, Loss: { Interval: 0.5, Minutes: 60 } })).toContain('倒挂检测间隔')
+    expect(monitorPlanError({ ...p, Loss: { Interval: 5, Minutes: 0 } })).toContain('倒挂统计窗口')
     expect(p.TimedCache).toEqual({ Minutes: 10, MinSamples: 20, Low: 0, Stop: 0 })
     const validate = (values: Partial<typeof p.TimedCache>) => monitorPlanError({ ...p, TimedCache: { ...p.TimedCache, ...values } })
     expect(validate({ Minutes: 0 })).toContain('整数分钟')

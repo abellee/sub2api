@@ -34,7 +34,7 @@ func Authenticate(tokens TokenAuthenticator, allowedOrigins []string, resourceUR
 		c.Header("Cache-Control", "no-store")
 		resource, err := resourceURL(c.Request.Context())
 		if err != nil {
-			middleware.AbortWithError(c, http.StatusServiceUnavailable, "MCP_OAUTH_NOT_CONFIGURED", "Configure the public MCP URL to enable OAuth")
+			middleware.AbortWithError(c, http.StatusServiceUnavailable, "MCP_OAUTH_NOT_CONFIGURED", "This OAuth resource is disabled or not configured")
 			return
 		}
 		u, err := url.Parse(resource)
@@ -42,7 +42,7 @@ func Authenticate(tokens TokenAuthenticator, allowedOrigins []string, resourceUR
 			middleware.AbortWithError(c, http.StatusServiceUnavailable, "MCP_OAUTH_NOT_CONFIGURED", "MCP public URL is invalid")
 			return
 		}
-		challenge := fmt.Sprintf(`Bearer resource_metadata="%s://%s/.well-known/oauth-protected-resource%s", scope="mcp"`, u.Scheme, u.Host, u.Path)
+		challenge := fmt.Sprintf(`Bearer resource_metadata="%s://%s/.well-known/oauth-protected-resource%s", scope="%s"`, u.Scheme, u.Host, u.Path, service.OAuthScopeForResource(resource))
 		if !originAllowed(c.Request, allowedOrigins) {
 			middleware.AbortWithError(c, http.StatusForbidden, "MCP_ORIGIN_DENIED", "Origin is not allowed for MCP")
 			return
