@@ -1,6 +1,8 @@
 package routes
 
 import (
+	"context"
+	"errors"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/handler"
@@ -16,14 +18,30 @@ import (
 // addresses within one allocation does not multiply the budget.
 var mcpRateLimitOptions = ratelimit.RateLimitOptions{FailureMode: ratelimit.RateLimitFailClose, IPv6PrefixBits: 64}
 
+const monitorOAuthRevisionKey = "settings:monitor_oauth:revision"
+
+type monitorOAuthRevisions struct{ client *redis.Client }
+
+func (r monitorOAuthRevisions) Current(ctx context.Context) (string, error) {
+	value, err := r.client.Get(ctx, monitorOAuthRevisionKey).Result()
+	if errors.Is(err, redis.Nil) {
+		return "", nil
+	}
+	return value, err
+}
+
+func (r monitorOAuthRevisions) Advance(ctx context.Context) error {
+	return r.client.Set(ctx, monitorOAuthRevisionKey, time.Now().UnixNano(), 2*time.Minute).Err()
+}
+
 // RegisterMCPRoutes exposes MCP over HTTP and reuses the normal management
 // routes in a private router, preserving ownership checks, guards and audit.
 func RegisterMCPRoutes(v1 *gin.RouterGroup, h *handler.Handlers, audit middleware.AuditLogMiddleware,
 	stepUp middleware.StepUpAuthMiddleware, settings *service.SettingService,
 	limiter *middleware.PanelRateLimiter, allowedOrigins []string, redisClient *redis.Client,
 ) {
-	if settings != nil {
-		settings.SetMonitorOAuthRedis(redisClient)
+	if settings != nil && redisClient != nil {
+		settings.SetMonitorOAuthRevisions(monitorOAuthRevisions{redisClient})
 	}
 	inner := gin.New()
 	inner.Use(gin.Recovery())

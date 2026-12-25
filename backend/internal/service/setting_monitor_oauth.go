@@ -6,11 +6,13 @@ import (
 	"log/slog"
 	"strings"
 	"time"
-
-	"github.com/redis/go-redis/v9"
 )
 
-const monitorOAuthRevisionKey = "settings:monitor_oauth:revision"
+// MonitorOAuthRevisions keeps local decisions in sync across serving instances.
+type MonitorOAuthRevisions interface {
+	Current(ctx context.Context) (string, error)
+	Advance(ctx context.Context) error
+}
 
 type cachedMonitorOAuth struct {
 	revision string
@@ -18,17 +20,16 @@ type cachedMonitorOAuth struct {
 	expires  time.Time
 }
 
-// SetMonitorOAuthRedis shares cache invalidations across servers during rolling deployments.
-func (s *SettingService) SetMonitorOAuthRedis(client *redis.Client) {
-	s.monitorOAuthRedis = client
+func (s *SettingService) SetMonitorOAuthRevisions(revisions MonitorOAuthRevisions) {
+	s.monitorOAuthRevisions = revisions
 }
 
 func (s *SettingService) invalidateMonitorOAuth(ctx context.Context) {
 	s.monitorOAuthCache.Store(&cachedMonitorOAuth{})
-	if s.monitorOAuthRedis != nil {
+	if s.monitorOAuthRevisions != nil {
 		writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
 		defer cancel()
-		if err := s.monitorOAuthRedis.Set(writeCtx, monitorOAuthRevisionKey, time.Now().UnixNano(), 2*time.Minute).Err(); err != nil {
+		if err := s.monitorOAuthRevisions.Advance(writeCtx); err != nil {
 			slog.Warn("could not invalidate monitor authorization cache on peer servers", "error", err)
 		}
 	}
@@ -42,10 +43,10 @@ func (s *SettingService) MonitorOAuthResource(ctx context.Context) string {
 	}
 	current := s.monitorOAuthCache.Load()
 	var revision string
-	if s.monitorOAuthRedis != nil {
+	if s.monitorOAuthRevisions != nil {
 		var err error
-		revision, err = s.monitorOAuthRedis.Get(ctx, monitorOAuthRevisionKey).Result()
-		if err != nil && !errors.Is(err, redis.Nil) {
+		revision, err = s.monitorOAuthRevisions.Current(ctx)
+		if err != nil {
 			return ""
 		}
 	}

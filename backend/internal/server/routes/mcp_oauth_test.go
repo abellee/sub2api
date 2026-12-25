@@ -297,7 +297,7 @@ func newMCPOAuthHTTPFixture(t *testing.T, role string, setup ...func(*handler.Ha
 	server.Start()
 	t.Cleanup(server.Close)
 	peer := service.NewSettingService(settingsRepo, cfg)
-	peer.SetMonitorOAuthRedis(rdb)
+	peer.SetMonitorOAuthRevisions(monitorOAuthRevisions{rdb})
 	return &mcpOAuthHTTPFixture{peer: peer, server: server, router: router, resource: cfg.MCP.PublicURL, cfg: cfg, settings: settings, handlers: h, oauth: oauth, repo: repo, users: users}
 }
 
