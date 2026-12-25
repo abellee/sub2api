@@ -172,6 +172,24 @@ describe('分组监测', () => {
     save.mockRestore()
     confirm.mockRestore()
   })
+  it('区分直连复检和试运行，按真实续轮显示累计进度及最后来源保护', async () => {
+    const config = editable({ Monitors: [plan], Schemes: [], Digest: {} } as unknown as Config)
+    const p = config.Monitors![0]
+    p.TimedCache = { Minutes: 5, MinSamples: 15, Low: 75, Stop: 40 }
+    const row = { Group: 8, Plan: p, Members: [{ ID: 1 }], ObserveSince: 610,
+      Last: { Candy: 'pass', Data: { cache: 95 } }, Trial: { Samples: 7, Rate: 0, Through: 720, Unrestricted: false } }
+    const state = { Config: config, Monitors: [row] } as unknown as State
+    const w = mount(GroupMonitor, { props: { config, state, groups, name } })
+    const text = w.get('article').text()
+    for (const label of ['缓存试运行中', '直连复检续轮缓存率 95.0%', '试运行真实续轮缓存率', '0.00%', '7/15 次续轮请求', '约 5%', '达到 75%']) {
+      expect(text).toContain(label)
+    }
+    expect(text).not.toContain('近 5 分钟续轮缓存率')
+    await w.setProps({ state: { ...state, Monitors: [{ ...row, Trial: { ...row.Trial, Unrestricted: true, Samples: 0 } }] } as unknown as State })
+    expect(w.text()).toContain('没有其他正常来源，保留调度')
+    expect(w.get('article .grid').text()).toMatch(/试运行真实续轮缓存率\s*无数据/)
+    w.unmount()
+  })
   it('最后一个来源只提醒，未完成主动检测也显示真实用量', () => {
     const config = { Plans: [], Monitors: [plan] } as unknown as Config
     const state = { Config: config, Monitors: [{ Group: 8, Plan: plan, Warning: true, Members: [{ ID: 1 }], Cache: { Samples: 1, Rate: 20, Peak: 20 }, TrafficThrough: 600 }] } as unknown as State

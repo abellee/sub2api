@@ -171,6 +171,7 @@ export default {
       schedulableEnabled: 'Global scheduling enabled',
       schedulableDisabled: 'Global scheduling disabled',
       monitorStopped: 'Paused',
+      monitorTrial: 'Cache trial',
       monitorLow: 'Lowest priority',
       groupStopped: 'Group paused',
       groupLow: 'Lowest group priority',

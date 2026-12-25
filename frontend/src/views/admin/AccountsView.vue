@@ -324,7 +324,7 @@
                 :class="action === 'stop' ? 'badge-danger' : 'badge-warning'"
                 :title="t('admin.accounts.monitorHint', { group: groupsByID.get(Number(groupID))?.name || '#' + groupID })"
               >
-                <span class="shrink-0">{{ t(action === 'stop' ? 'admin.accounts.monitorStopped' : 'admin.accounts.monitorLow') }}</span>
+                <span class="shrink-0">{{ t(action === 'stop' ? 'admin.accounts.monitorStopped' : action === 'trial' ? 'admin.accounts.monitorTrial' : 'admin.accounts.monitorLow') }}</span>
                 <span class="truncate">{{ groupsByID.get(Number(groupID))?.name || '#' + groupID }}</span>
               </span>
             </div>

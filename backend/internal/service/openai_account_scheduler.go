@@ -1123,6 +1123,11 @@ func (s *defaultOpenAIAccountScheduler) buildOpenAISelectionOrder(
 		})
 		return append(primary, overflow...)
 	}
+	// Sampling may prioritize new sessions. Keep existing weighted bindings
+	// subject to their normal score instead of moving them just for a trial.
+	if req.StickyWeighted && (req.StickyAccountID > 0 || req.StickyPreviousAccountID > 0) {
+		plan.recovery.preferCacheTrial = false
+	}
 	// Partition before top-K so a downgraded account remains a fallback even
 	// when a high weighted score or a sticky bonus would put it first.
 	buildSelectionOrder := func(pool []openAIAccountCandidateScore) []openAIAccountCandidateScore {
@@ -1133,7 +1138,7 @@ func (s *defaultOpenAIAccountScheduler) buildOpenAISelectionOrder(
 		var tiers []int
 		for _, v := range pool {
 			id := v.account.ID
-			level := plan.recovery.priority(id, s.service.monitorLow(req.GroupID, id))
+			level := plan.recovery.priority(id, s.service.groupActions(req.GroupID)[id])
 			if buckets[level] == nil {
 				tiers = append(tiers, level)
 			}
@@ -2270,7 +2275,7 @@ func (s *OpenAIGatewayService) selectAccountWithScheduler(
 	previousResponseCanMove bool,
 	useUpstreamTokenCost bool,
 ) (*AccountSelectionResult, OpenAIAccountScheduleDecision, error) {
-	ctx = s.withErrorRouting(ctx, groupID)
+	ctx = s.withMonitorRouting(ctx, groupID, sessionHash)
 	selection, decision, err := s.selectAccountWithSchedulerBySize(ctx, groupID, previousResponseID, sessionHash, requestedModel, excludedIDs, requiredTransport, requiredCapability, requiredImageCapability, requireCompact, platform, previousResponseCanMove, useUpstreamTokenCost)
 	if err == nil || openAIProxyStreamQuarantineBypassed(ctx) {
 		return selection, decision, err

@@ -89,11 +89,11 @@ func TestGroupMonitorLeaseFailureAndRecovery(t *testing.T) {
 	v.Result = fullMonitorPass(u.Jobs[0].ID)
 	u, err = s.completeMonitor(v, 1630)
 	require.NoError(t, err)
-	require.Empty(t, u.Actions)
+	require.Equal(t, map[int64]string{1: MonitorTrial, 2: MonitorTrial}, u.Actions[8])
 	v.Result.Candy = "wrong"
 	u, err = s.completeMonitor(v, 1632)
 	require.NoError(t, err)
-	require.Empty(t, u.Actions, "late result")
+	require.Equal(t, MonitorTrial, u.Actions[8][1], "late result")
 	rows, err := s.monitorView()
 	require.NoError(t, err)
 	raw, _ := json.Marshal(rows)
@@ -277,22 +277,33 @@ func TestGroupMonitorTimedRestorationAndFullRetest(t *testing.T) {
 	}
 	j = syncAt(next).Jobs[0]
 	u = complete(next+10, fullMonitorPass(j.ID), &MonitorCache{Samples: 20, Minutes: 10, Rate: 0})
-	require.Empty(t, u.Actions)
+	require.Equal(t, MonitorTrial, u.Actions[p.Group][1])
 	require.Equal(t, next+10, row().ObserveSince)
 	require.Nil(t, row().Cache)
-	j = syncAt(next + 610).Jobs[0]
-	require.False(t, j.Recovery)
-	require.Equal(t, next+10, j.ObserveSince)
-	complete(next+620, fullMonitorPass(j.ID), nil)
+	require.Zero(t, row().Trial.Samples)
+	b.IndependentTraffic = true
+	u = syncAt(next + 610)
+	require.False(t, u.Jobs[0].Recovery)
+	require.Equal(t, next+10, u.Jobs[0].ObserveSince)
+	complete(next+620, fullMonitorPass(u.Jobs[0].ID), nil)
 	require.NotZero(t, row().ObserveSince, "missing fresh traffic is not an improvement")
-	j = syncAt(next + 1220).Jobs[0]
-	complete(next+1230, fullMonitorPass(j.ID), &MonitorCache{Samples: 8, Rate: 80, Peak: 85, FirstMS: 200})
-	require.NotZero(t, row().ObserveSince)
-	for i := range 19 {
-		at := next + 1290 + int64(i*70)
-		j = syncAt(at).Jobs[0]
-		complete(at+10, fullMonitorPass(j.ID), &MonitorCache{Samples: 8, Rate: 80, FirstMS: 200})
+	require.Len(t, u.Traffic, 1)
+	r := TrafficReading{TrafficRequest: u.Traffic[0], Window: &MonitorCache{Samples: 20}, WindowTokens: 10000, WindowHits: 7000}
+	u, err = s.recordTraffic(TrafficBatch{Revision: b.Revision, Readings: []TrafficReading{r}}, next+621)
+	require.NoError(t, err)
+	require.Empty(t, u.Actions)
+	require.Nil(t, row().Trial)
+	require.Empty(t, row().CacheWindow.Values)
+	require.Equal(t, next+621, row().ObserveSince)
+	b.Slots = 0
+	u = syncAt(next + 1821)
+	require.Len(t, u.Traffic, 1)
+	r = TrafficReading{TrafficRequest: u.Traffic[0], Rounds: make([]MonitorCache, 20)}
+	for i := range r.Rounds {
+		r.Rounds[i] = MonitorCache{Samples: 8, Rate: 80, FirstMS: 200}
 	}
+	_, err = s.recordTraffic(TrafficBatch{Revision: b.Revision, Readings: []TrafficReading{r}}, next+1822)
+	require.NoError(t, err)
 	require.Zero(t, row().ObserveSince)
 	require.Empty(t, row().Reason)
 }
@@ -398,6 +409,7 @@ func TestMonitorIndependentTrafficAndLastSource(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, rows[0].CacheWindow.Values)
 	require.False(t, rows[1].Warning)
+	require.True(t, rows[0].Trial.Unrestricted)
 }
 
 func TestMonitorTimedCache(t *testing.T) {
@@ -681,4 +693,111 @@ func TestGroupMonitorLossSchedule(t *testing.T) {
 	save(&before)
 	require.Empty(t, syncAt(980).Losses)
 	require.Empty(t, s.losses)
+}
+
+func TestMonitorCacheTrial(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		hits int64
+		want string
+	}{
+		{"zero hits", 0, MonitorStop}, {"below stricter stop", 159, MonitorStop}, {"equal to stop", 160, MonitorLow}, {"below normal", 279, MonitorLow}, {"equal to normal", 280, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "trial.db")
+			s, err := Open(t.Context(), path, "", "")
+			require.NoError(t, err)
+			defer func() { _ = s.Close() }()
+			p := monitorTestPlan()
+			p.CacheStop = 30
+			p.TimedCache = TimedCachePolicy{Minutes: 1, MinSamples: 3, Low: 60, Stop: 40}
+			cfg, err := s.saveMonitor(MonitorEdit{Group: 8, Plan: &p})
+			require.NoError(t, err)
+			b := MonitorBatch{IndependentTraffic: true, Revision: cfg.Revision, Targets: map[string]MonitorTarget{}, Slots: 1}
+			for i, key := range []string{"a", "b"} {
+				id := int64(i + 1)
+				b.Targets[key] = MonitorTarget{Plan: p, Available: true, Target: Target{Point: Point{Group: 8, Account: id}}, Members: []MonitorMember{{ID: id}}}
+			}
+			syncAt := func(now int64) MonitorUpdate { u, e := s.syncMonitors(b, now); require.NoError(t, e); return u }
+			row := func() MonitorRow { rows, e := s.monitorView(); require.NoError(t, e); return rows[0] }
+			job := syncAt(600).Jobs[0]
+			_, err = s.completeMonitor(MonitorResult{Source: "a", Result: Result{ID: job.ID, Candy: "wrong"}}, 605)
+			require.NoError(t, err)
+			job = syncAt(905).Jobs[0]
+			require.True(t, job.Recovery)
+			u, err := s.completeMonitor(MonitorResult{Source: "a", Result: fullMonitorPass(job.ID)}, 917)
+			require.NoError(t, err)
+			require.Equal(t, MonitorTrial, u.Actions[8][1])
+			b.Slots = 0
+			request := func(now int64) TrafficRequest {
+				for _, req := range syncAt(now).Traffic {
+					if req.Source == "a" {
+						return req
+					}
+				}
+				t.Fatal("missing trial request")
+				return TrafficRequest{}
+			}
+			record := func(req TrafficRequest, n int, tokens, hits int64) MonitorUpdate {
+				r := TrafficReading{TrafficRequest: req, Window: &MonitorCache{Samples: n}, WindowTokens: tokens, WindowHits: hits}
+				u, e := s.recordTraffic(TrafficBatch{Revision: cfg.Revision, Readings: []TrafficReading{r}}, req.WindowThrough+1)
+				require.NoError(t, e)
+				return u
+			}
+			first := request(960)
+			require.Equal(t, int64(917), first.WindowFrom)
+			require.Equal(t, MonitorTrial, record(first, 1, 100, 0).Actions[8][1])
+			record(first, 3, 100, 100)
+			require.Equal(t, 1, row().Trial.Samples)
+			require.NoError(t, s.Close())
+			s, err = Open(t.Context(), path, "", "")
+			require.NoError(t, err)
+			second := request(1200)
+			require.Equal(t, int64(960), second.WindowFrom)
+			record(second, 0, 0, 0)
+			require.Equal(t, 1, row().Trial.Samples)
+			last := request(1260)
+			require.Equal(t, int64(1200), last.WindowFrom)
+			u = record(last, 2, 300, tc.hits)
+			require.Equal(t, tc.want, u.Actions[8][1])
+			require.Nil(t, row().Trial)
+			require.Empty(t, row().CacheWindow.Values)
+			switch tc.want {
+			case MonitorStop:
+				require.Equal(t, int64(1561), row().Next)
+				require.Contains(t, row().Reason, "试运行")
+			case MonitorLow:
+				require.True(t, row().RetryTrial)
+				require.Equal(t, MonitorTrial, syncAt(row().RestoreAt).Actions[8][1])
+				require.Zero(t, row().Trial.Samples)
+			default:
+				require.Contains(t, row().Note, "70.00%")
+			}
+		})
+	}
+}
+
+func TestMonitorCacheTrialDisabledAndLastSource(t *testing.T) {
+	p := monitorTestPlan()
+	p.CacheMin = 0
+	m := MonitorRow{MonitorTarget: MonitorTarget{Plan: p}, Paused: true}
+	m.finish(MonitorResult{Result: fullMonitorPass("a")}, 1000)
+	require.False(t, m.Paused)
+	require.Nil(t, m.Trial)
+	p.TimedCache.Stop = 40
+	states := monitorStore{}
+	for i, key := range []string{"a", "b"} {
+		id := int64(i + 1)
+		r := MonitorRow{MonitorTarget: MonitorTarget{Plan: p, Available: true, Target: Target{Point: Point{Group: 8, Account: id}}, Members: []MonitorMember{{ID: id}}}, Paused: true}
+		r.finish(MonitorResult{Result: fullMonitorPass(key)}, 1000)
+		states[key] = &monitorState{Row: r}
+	}
+	states.protectLastSource(nil)
+	require.Equal(t, map[int64]string{2: MonitorTrial}, states.update().Actions[8])
+	states["b"].Row.observe(1100, "passed")
+	states.protectLastSource(nil)
+	require.Equal(t, map[int64]string{1: MonitorTrial}, states.update().Actions[8])
+	states["a"].Row.finish(MonitorResult{Result: Result{ID: "next", Candy: "wrong"}}, 1110)
+	require.Nil(t, states["a"].Row.Trial)
+	require.Equal(t, MonitorStop, states.update().Actions[8][1])
 }

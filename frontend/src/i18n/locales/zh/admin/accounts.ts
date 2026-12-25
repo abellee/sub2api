@@ -169,6 +169,7 @@ export default {
       schedulableEnabled: '全局调度已开启',
       schedulableDisabled: '全局调度已关闭',
       monitorStopped: '已停调',
+      monitorTrial: '缓存试运行',
       monitorLow: '最低优先级',
       groupStopped: '本组已停调',
       groupLow: '本组最低优先级',

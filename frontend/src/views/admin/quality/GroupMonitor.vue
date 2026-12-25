@@ -103,7 +103,7 @@ const errors = useGroupErrors(() => props.active && enabled.value && savedPolicy
 const rows = computed(() =>
   (props.state.Monitors ?? [])
     .filter((r) => r.Group === selected.value)
-    .sort((a, b) => Number(!!b.Warning) - Number(!!a.Warning) || Number(b.Paused) - Number(a.Paused) || Number(b.Demoted) - Number(a.Demoted)),
+    .sort((a, b) => Number(!!b.Warning) - Number(!!a.Warning) || Number(b.Paused) - Number(a.Paused) || Number(!!b.Trial) - Number(!!a.Trial) || Number(b.Demoted) - Number(a.Demoted)),
 )
 const count = (items: MonitorRow[]) => items.reduce((sum, r) => sum + r.Members.length, 0)
 function add() {
@@ -132,7 +132,11 @@ function remove() {
   if (!changed(selected.value)) opened.value=false
 }
 const time = (ms?: number) => (ms != null && ms > 0 ? (ms / 1000).toFixed(2) + ' 秒' : '—')
+function trialThreshold(p: MonitorPlan) {
+  return Math.max(p.CacheMin, p.CacheStop, p.TimedCache.Low, p.TimedCache.Stop)
+}
 function windows(r: MonitorRow) {
+  if (r.Trial) return []
   const p = r.Plan
   return [
     { name: '续轮缓存率', data: r.CacheWindow, low: p.CacheMin, stop: p.CacheStop, lowPct: p.CacheLowPercent, stopPct: p.CacheStopPercent },
@@ -145,6 +149,7 @@ function timedEnabled(r: MonitorRow) {
 function label(r: MonitorRow) {
   if (r.Warning) return '仅提醒，继续调度'
   if (r.Paused) return '本组已停调'
+  if (r.Trial) return '缓存试运行中'
   if (r.Demoted) return '最低优先级'
   if (r.Issue) return '无法检测'
   if (r.ObserveSince) return '恢复观察中'
@@ -272,7 +277,7 @@ function nextCheck(r: MonitorRow) {
                     <input class="input" type="number" aria-label="停调复检间隔" v-model.number="plan.RetestMinutes" min="1" max="10080" step="1" />
                   </label>
                 </div>
-                <small class="mt-2">糖果题、Dubias 指纹和两轮对话都要通过。已开启的停调指标须有实测值且达标，才恢复调度。</small>
+                <small class="mt-2">糖果题、Dubias 指纹和两轮对话都要通过。已开启的停调指标须有实测值且达标。</small>
               </fieldset>
             </div>
             <div v-show="tab<3" class="q-note space-y-1">
@@ -282,6 +287,15 @@ function nextCheck(r: MonitorRow) {
               <template v-if="tab===0">
                 <label><input v-model="plan.RetryDubias" type="checkbox" class="q-check" aria-label="指纹失败补试" />Dubias 遇到临时故障时，只补试失败的样本，每轮最多补试 1 次</label>
                 <p>常规检测最多 {{ plan.RetryDubias ? 6 : 5 }} 次上游请求，全套复检最多 {{ plan.RetryDubias ? 7 : 6 }} 次。补试也可能产生费用。</p>
+              </template>
+            </div>
+            <div v-if="tab===2 || tab===4 || tab===5" class="q-note space-y-1">
+              <b>停调后的缓存试运行</b>
+              <p v-if="!trialThreshold(plan)">未开启缓存率阈值，全套复检通过后直接恢复调度。</p>
+              <template v-else>
+                <p>全套复检通过后，约 5% 的会话可调度到试运行来源。没有其他可用来源时保留正常流量。</p>
+                <p>每分钟累计真实续轮，换账号也计入接手的账号。收满「缓存时间窗」设置的 {{ plan.TimedCache.MinSamples }} 次后，缓存率达到 {{ trialThreshold(plan) }}% 恢复正常调度。</p>
+                <p>常规和时间窗的同类阈值取较高值。低于停调线重新停调，仅低于降级线则降级，待恢复时重新试运行。</p>
               </template>
             </div>
             <ErrorSettings v-if="tab===3 || tab===4" v-model="plan.Errors" :recovery="tab===4" />
@@ -370,13 +384,13 @@ function nextCheck(r: MonitorRow) {
         <div>
           <small>上次主动检测 {{ date(r.Last?.At || 0) }}</small>
           <small v-if="r.TrafficThrough && r.Cache">用量统计至 {{ date(r.TrafficThrough) }}</small>
-          <small v-if="r.Demoted && !r.Paused && r.RestoreAt">预计恢复优先级 {{ date(r.RestoreAt) }}</small>
-          <small v-if="r.ObserveSince">恢复观察始于 {{ date(r.ObserveSince) }}</small>
+          <small v-if="r.Demoted && !r.Paused && r.RestoreAt">{{ r.RetryTrial ? '预计重新试运行' : '预计恢复优先级' }} {{ date(r.RestoreAt) }}</small>
+          <small v-if="r.ObserveSince">{{ r.Trial ? '试运行始于' : '恢复观察始于' }} {{ date(r.ObserveSince) }}</small>
           <small>{{ nextCheck(r) }}</small>
         </div>
       </div>
       <div
-        v-if="r.Last || r.Cache || errors"
+        v-if="r.Last || r.Cache || r.Trial || errors"
         class="my-3 grid grid-cols-2 gap-3 rounded-lg bg-gray-50 p-3 dark:bg-dark-800"
         :class="errors ? 'lg:grid-cols-6' : 'lg:grid-cols-5'"
       >
@@ -391,8 +405,14 @@ function nextCheck(r: MonitorRow) {
         </div>
         <AccountErrors v-if="errors && savedPolicy" :key="selected" class="order-first lg:order-none"
           :policy="savedPolicy" :members="r.Members" :stats="errors" />
-        <div>
-          <small>真实续轮缓存率</small><b>{{ r.Cache?.Samples ? r.Cache.Rate.toFixed(1) + '%' : '无数据' }}</b
+        <div v-if="r.Trial">
+          <small>试运行真实续轮缓存率</small>
+          <b>{{ r.Trial.Samples ? r.Trial.Rate.toFixed(2) + '%' : '无数据' }}</b>
+          <small>已收集 {{ r.Trial.Samples }}/{{ r.Plan.TimedCache.MinSamples }} 次续轮请求</small>
+        </div>
+        <div v-else>
+          <small>真实续轮缓存率</small>
+          <b>{{ r.Cache?.Samples ? r.Cache.Rate.toFixed(1) + '%' : '无数据' }}</b
           ><small v-if="r.Cache?.Samples"
             >{{ r.Cache.Samples }} 次 / {{ r.Cache.Minutes }} 分钟 · 分钟最高
             {{ r.Cache.Peak.toFixed(1) }}%</small
@@ -404,10 +424,17 @@ function nextCheck(r: MonitorRow) {
         </div>
         <div>
           <small>检测首字</small><b>{{ time(r.Last?.Data.first) }}</b>
-          <small v-if="r.Last?.Data.cache != null">复检续轮缓存率 {{ r.Last?.Data.cache.toFixed(1) }}%</small>
+          <small v-if="r.Last?.Data.cache != null">直连复检续轮缓存率 {{ r.Last?.Data.cache.toFixed(1) }}%</small>
         </div>
       </div>
-      <div v-if="timedEnabled(r)" class="my-3 rounded-lg bg-gray-50 p-3 text-sm dark:bg-dark-800">
+      <div v-if="r.Trial" class="q-note my-3">
+        <small>
+          {{ r.Trial.Unrestricted ? '没有其他正常来源，保留调度' : '约 5% 的会话参与试运行' }}
+          · 收满后达到 {{ trialThreshold(r.Plan) }}% 恢复正常调度
+          <template v-if="r.Trial.Through > r.ObserveSince"> · 统计至 {{ date(r.Trial.Through) }}</template>
+        </small>
+      </div>
+      <div v-else-if="timedEnabled(r)" class="my-3 rounded-lg bg-gray-50 p-3 text-sm dark:bg-dark-800">
         <div class="q-between">
           <span>近 {{ r.Plan.TimedCache.Minutes }} 分钟续轮缓存率
             <b :class="{ bad: r.TimedCache && r.TimedCache.Samples >= r.Plan.TimedCache.MinSamples && r.TimedCache.Rate < Math.max(r.Plan.TimedCache.Low, r.Plan.TimedCache.Stop) }">

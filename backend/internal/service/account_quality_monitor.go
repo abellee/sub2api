@@ -19,6 +19,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	q "github.com/Wei-Shaw/sub2api/internal/qualityd"
+	"github.com/cespare/xxhash/v2"
 	"github.com/lib/pq"
 )
 
@@ -67,6 +68,25 @@ func (g *OpenAIGatewayService) AccountMonitorActions(accountID int64, groupIDs [
 	return result
 }
 
+// Share a single 5% cohort across all trial sources. A stable session stays
+// in the same cohort across turns, retries and gateway instances. Existing
+// sticky bindings get the first chance, and error cooldowns still win.
+func (r *errorRouting) applyCacheTrial(actions map[int64]string, sessionHash string) {
+	for id, action := range actions {
+		if action != q.MonitorTrial {
+			continue
+		}
+		if sessionHash != "" && xxhash.Sum64String(sessionHash)%100 < 5 {
+			r.preferCacheTrial = true
+			return
+		}
+		if r.rank == nil {
+			r.rank = make(map[int64]int)
+		}
+		r.rank[id] = 101
+	}
+}
+
 func monitorOrder[T any](actions map[int64]string, accounts []T, id func(T) int64, recovery ...errorRouting) {
 	var r errorRouting
 	if len(recovery) > 0 {
@@ -77,7 +97,7 @@ func monitorOrder[T any](actions map[int64]string, accounts []T, id func(T) int6
 	}
 	sort.SliceStable(accounts, func(i, j int) bool {
 		a, b := id(accounts[i]), id(accounts[j])
-		return r.priority(a, actions[a] == q.MonitorLow) < r.priority(b, actions[b] == q.MonitorLow)
+		return r.priority(a, actions[a]) < r.priority(b, actions[b])
 	})
 }
 func (g *OpenAIGatewayService) monitorStopped(group *int64, id int64) bool {
@@ -100,7 +120,7 @@ func monitorGroupSources(accounts []*Account) map[int64]int64 {
 	return sources
 }
 
-// Only propagate downwards. A stop always wins over a demotion from the other group.
+// Restrictions flow downwards. A stop takes precedence over a trial, then a demotion.
 func (s *monitorSnapshot) inherit(child, source int64) {
 	parent := s.actions[source]
 	if len(parent) == 0 {
@@ -113,7 +133,7 @@ func (s *monitorSnapshot) inherit(child, source int64) {
 	}
 	merged := maps.Clone(parent)
 	for id, action := range local {
-		if merged[id] != q.MonitorStop {
+		if merged[id] != q.MonitorStop && (merged[id] != q.MonitorTrial || action == q.MonitorStop) {
 			merged[id] = action
 		}
 	}

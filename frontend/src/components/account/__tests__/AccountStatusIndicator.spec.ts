@@ -52,13 +52,15 @@ function makeAccount(overrides: Partial<Account>): Account {
 
 describe('AccountStatusIndicator', () => {
   it('distinguishes partial, selected and global scheduling restrictions', async () => {
-    const account = makeAccount({ group_ids: [7, 8, 9], group_monitor_actions: { 7: 'stop', 8: 'low' } })
+    const account = makeAccount({ group_ids: [7, 8, 9, 10], group_monitor_actions: { 7: 'stop', 8: 'low', 10: 'trial' } })
     const wrapper = mount(AccountStatusIndicator, { props: { account } })
     expect(wrapper.text()).toContain('admin.accounts.someGroupsStopped')
     await wrapper.setProps({ groupId: 7 })
     expect(wrapper.text()).toContain('admin.accounts.groupStopped')
     await wrapper.setProps({ groupId: 8 })
     expect(wrapper.text()).toContain('admin.accounts.groupLow')
+    await wrapper.setProps({ groupId: 10 })
+    expect(wrapper.text()).toContain('admin.accounts.monitorTrial')
     await wrapper.setProps({ groupId: 9 })
     expect(wrapper.text()).toContain('admin.accounts.status.active')
     await wrapper.setProps({ groupId: undefined, account: { ...account, group_ids: [7] } })

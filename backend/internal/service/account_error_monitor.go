@@ -107,16 +107,17 @@ func (m *errorMonitor) call(ctx context.Context, group, id int64, op, token, out
 // admission script handles races with a stop while waiting for a slot.
 type errorRoutingKey struct{}
 type errorRouting struct {
-	rank  map[int64]int
-	last  int64
-	trial bool
+	rank             map[int64]int
+	last             int64
+	trial            bool
+	preferCacheTrial bool
 }
 
 func routing(ctx context.Context) errorRouting {
 	r, _ := ctx.Value(errorRoutingKey{}).(errorRouting)
 	return r
 }
-func (g *OpenAIGatewayService) withErrorRouting(ctx context.Context, group *int64) context.Context {
+func (g *OpenAIGatewayService) withMonitorRouting(ctx context.Context, group *int64, sessionHash string) context.Context {
 	source := g.monitorSourceGroup(ctx, group)
 	r := g.groupErrorRouting(ctx, group)
 	if source != 0 {
@@ -132,7 +133,8 @@ func (g *OpenAIGatewayService) withErrorRouting(ctx context.Context, group *int6
 			r.trial = r.trial || parent.trial
 		}
 	}
-	if len(r.rank) == 0 {
+	r.applyCacheTrial(g.groupActions(group), sessionHash)
+	if len(r.rank) == 0 && !r.preferCacheTrial {
 		return ctx
 	}
 	return context.WithValue(ctx, errorRoutingKey{}, r)
@@ -197,9 +199,12 @@ func (g *OpenAIGatewayService) groupErrorRouting(ctx context.Context, group *int
 }
 func (r errorRouting) skipSticky(id int64) bool { return r.trial || r.rank[id] > 0 }
 func (r errorRouting) stopped(id int64) bool    { return r.rank[id] > 100 }
-func (r errorRouting) priority(id int64, low bool) int {
-	if low {
+func (r errorRouting) priority(id int64, action string) int {
+	if action == q.MonitorLow {
 		return 100
+	}
+	if action == q.MonitorTrial && r.preferCacheTrial && r.rank[id] == 0 {
+		return -1
 	}
 	return r.rank[id]
 }
