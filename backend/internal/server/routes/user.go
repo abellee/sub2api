@@ -33,6 +33,7 @@ func RegisterUserRoutes(
 			domains := authenticated.Group("/domains")
 			domains.GET("/access", h.Domains.Access)
 			domains.GET("/search", panelRateLimiter.Heavy(), h.Domains.Search)
+			domains.POST("/check", panelRateLimiter.Heavy(), h.Domains.Check)
 			domains.GET("/applications", h.Domains.Mine)
 			domains.POST("/applications", panelRateLimiter.Heavy(), h.Domains.Apply)
 		}
