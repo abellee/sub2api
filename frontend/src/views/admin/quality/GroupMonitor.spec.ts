@@ -96,6 +96,38 @@ describe('分组监测', () => {
     confirm.mockRestore()
     save.mockRestore()
   })
+  it('按组保存时间窗及两档阈值，展示有效请求数和真实零命中', async () => {
+    const config = reactive(editable({ Monitors: [plan], Schemes: [], Digest: {} } as unknown as Config))
+    const saved = editable(config)
+    const state = { Config: editable(config) } as State
+    const w = mount(GroupMonitor, { global: { stubs: { teleport: true } }, props: { config, state, groups, name } })
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const save = vi.spyOn(quality, 'saveMonitor').mockResolvedValue(saved)
+    await w.get('[aria-label=甲组设置]').trigger('click')
+    await w.findAll('button').find(b => b.text() === '缓存时间窗')!.trigger('click')
+    for (const [label, value] of Object.entries({ 缓存时间窗口: 5, 最少续轮请求数: 8, 时间窗降级缓存率: 65.5, 时间窗停调缓存率: 70 })) {
+      await w.get('[aria-label=' + label + ']').setValue(String(value))
+    }
+    const submit = w.findAll('button').find(b => b.text() === '保存本组')!
+    await submit.trigger('click')
+    expect(w.text()).toContain('时间窗的停调阈值须低于降级阈值')
+    expect(save).not.toHaveBeenCalled()
+    await w.get('[aria-label=时间窗停调缓存率]').setValue('40')
+    const policy = { Minutes: 5, MinSamples: 8, Low: 65.5, Stop: 40 }
+    saved.Monitors![0].TimedCache = policy
+    await submit.trigger('click')
+    await flushPromises()
+    expect(save).toHaveBeenCalledWith(8, state.Config.Monitors![0], saved.Monitors![0])
+    const row = { Group: 8, Plan: saved.Monitors![0], Members: [{ ID: 1 }], TimedCache: { Samples: 7, Rate: 0, Through: 600 } }
+    await w.setProps({ state: { Config: saved, Monitors: [row] } as unknown as State })
+    const text = w.get('article').text()
+    for (const part of ['近 5 分钟续轮缓存率', '0.00%', '7 次续轮请求', '样本不足', '低于 65.5% 降级', '低于 40% 停调']) {
+      expect(text).toContain(part)
+    }
+    w.unmount()
+    save.mockRestore()
+    confirm.mockRestore()
+  })
   it('最后一个来源只提醒，未完成主动检测也显示真实用量', () => {
     const config = { Plans: [], Monitors: [plan] } as unknown as Config
     const state = { Config: config, Monitors: [{ Group: 8, Plan: plan, Warning: true, Members: [{ ID: 1 }], Cache: { Samples: 1, Rate: 20, Peak: 20 }, TrafficThrough: 600 }] } as unknown as State
@@ -112,6 +144,13 @@ describe('分组监测', () => {
     expect(p.RetryDubias).toBe(false)
     expect(monitorPlanError(p)).toBe('')
     expect(p.Errors.Enabled).toBe(false)
+    expect(p.TimedCache).toEqual({ Minutes: 10, MinSamples: 20, Low: 0, Stop: 0 })
+    const validate = (values: Partial<typeof p.TimedCache>) => monitorPlanError({ ...p, TimedCache: { ...p.TimedCache, ...values } })
+    expect(validate({ Minutes: 0 })).toContain('整数分钟')
+    expect(validate({ MinSamples: 1.5 })).toContain('请求数')
+    expect(validate({ Low: 101 })).toContain('0～100')
+    expect(validate({ Stop: 45 })).toBe('')
+    expect(validate({ Low: 70, Stop: 70 })).toContain('低于')
     expect(monitorPlanError({...p,Errors:{...p.Errors,CooldownSeconds:0}})).toContain('冷却')
     expect(monitorPlanError({...p,Errors:{...p.Errors,BackoffSamples:20}})).toContain('晋级')
     expect(monitorPlanError({ ...p, CacheLowPercent: 101 })).toContain('1～100')

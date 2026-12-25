@@ -16,7 +16,7 @@ const props = withDefaults(defineProps<{
   name: (id: number) => string
 }>(),{active:true})
 const emit = defineEmits<{ saved: [config: Config] }>()
-const tabs = ['基础监测','性能降级','质量停调','报错停调','分阶段恢复']
+const tabs = ['基础监测','性能降级','质量停调','报错停调','分阶段恢复','缓存时间窗']
 const opened = ref(false)
 const tab = ref(0)
 function settings(id: number) {
@@ -137,6 +137,9 @@ function windows(r: MonitorRow) {
     { name: '平均首字', data: r.FirstWindow, low: p.FirstMaxSeconds, stop: p.FirstStopSeconds, lowPct: p.FirstLowPercent, stopPct: p.FirstStopPercent },
   ].filter((item) => item.low || item.stop).map((item) => ({ ...item, size: item.data?.Values?.length ?? 0 }))
 }
+function timedEnabled(r: MonitorRow) {
+  return r.Plan.TimedCache?.Low > 0 || r.Plan.TimedCache?.Stop > 0
+}
 function label(r: MonitorRow) {
   if (r.Warning) return '仅提醒，继续调度'
   if (r.Paused) return '本组已停调'
@@ -144,6 +147,7 @@ function label(r: MonitorRow) {
   if (r.Issue) return '无法检测'
   if (r.ObserveSince) return '恢复观察中'
   if (r.Running) return '检测中'
+  if (timedEnabled(r) && (r.TimedCache?.Samples ?? 0) < r.Plan.TimedCache.MinSamples) return '观察中'
   if (!r.Last) return '待检测'
   if (windows(r).some((item) => item.size < 20)) return '观察中'
   return r.Last.Candy === 'pass' && r.Last?.Data.dubias === 100 ? '监测通过' : '待复测'
@@ -259,14 +263,38 @@ function nextCheck(r: MonitorRow) {
             </div>
             <div v-show="tab<3" class="q-note space-y-1">
               <p v-if="tab!==0">缓存率或首字阈值填 0 关闭该项。两项各自收满 20 轮有效数据后，按最近 20 轮的异常占比判断。达到设定占比时执行，停调优先。无数据的轮次跳过，恢复后重新收集。</p>
-              <p v-if="tab===0">真实用量按监测间隔独立统计。主动检测最多同时执行 4 项，错峰启动，繁忙时会排队。</p>
+              <p v-if="tab===0">常规指标按监测间隔统计，缓存时间窗每分钟更新。主动检测最多同时执行 4 项，错峰启动，繁忙时会排队。</p>
               <p v-if="tab!==1">糖果题答错或指纹明确不匹配会立即停调。同地址、同 Key 算一个来源。组内只剩最后一个可用来源时只提醒，不停调。</p>
               <template v-if="tab===0">
                 <label><input v-model="plan.RetryDubias" type="checkbox" class="q-check" aria-label="指纹失败补试" />Dubias 遇到临时故障时，只补试失败的样本，每轮最多补试 1 次</label>
                 <p>常规检测最多 {{ plan.RetryDubias ? 6 : 5 }} 次上游请求，全套复检最多 {{ plan.RetryDubias ? 7 : 6 }} 次。补试也可能产生费用。</p>
               </template>
             </div>
-            <ErrorSettings v-if="tab>=3" v-model="plan.Errors" :recovery="tab===4" />
+            <ErrorSettings v-if="tab===3 || tab===4" v-model="plan.Errors" :recovery="tab===4" />
+            <div v-if="tab===5" class="grid gap-4">
+              <fieldset class="min-w-0 rounded-xl border border-gray-200 p-4 dark:border-dark-700">
+                <legend class="px-1 font-semibold">按最近一段时间的续轮缓存率调度</legend>
+                <div class="grid gap-3 sm:grid-cols-2">
+                  <label>时间窗口（分钟）
+                    <input v-model.number="plan.TimedCache.Minutes" class="input" type="number" aria-label="缓存时间窗口" min="1" max="1440" step="1" />
+                  </label>
+                  <label>最少续轮请求数
+                    <input v-model.number="plan.TimedCache.MinSamples" class="input" type="number" aria-label="最少续轮请求数" min="1" max="1000000" step="1" />
+                  </label>
+                  <label>低于此值降至最低优先级（%）
+                    <input v-model.number="plan.TimedCache.Low" class="input" type="number" aria-label="时间窗降级缓存率" min="0" max="100" step="0.1" />
+                  </label>
+                  <label>低于此值停止调度（%）
+                    <input v-model.number="plan.TimedCache.Stop" class="input" type="number" aria-label="时间窗停调缓存率" min="0" max="100" step="0.1" />
+                  </label>
+                </div>
+                <small class="mt-3">阈值填 0 关闭该项。两项都开启时，停调阈值须低于降级阈值。</small>
+              </fieldset>
+              <div class="q-note space-y-1">
+                <p>每分钟按来源统计真实续轮请求，用命中缓存的输入 Token 总数除以输入 Token 总数。请求数不足时不触发，等于阈值时不触发该项。</p>
+                <p>与近 20 轮规则独立判断，停调优先。最后一个可用来源只提醒。恢复时间和复检间隔沿用「性能降级」和「质量停调」的设置。</p>
+              </div>
+            </div>
             <button v-if="tab===0" class="self-start text-red-600" @click="remove">移除监测</button>
           </fieldset>
         </template>
@@ -358,6 +386,22 @@ function nextCheck(r: MonitorRow) {
           <small>检测首字</small><b>{{ time(r.Last?.Data.first) }}</b>
           <small v-if="r.Last?.Data.cache != null">复检续轮缓存率 {{ r.Last?.Data.cache.toFixed(1) }}%</small>
         </div>
+      </div>
+      <div v-if="timedEnabled(r)" class="my-3 rounded-lg bg-gray-50 p-3 text-sm dark:bg-dark-800">
+        <div class="q-between">
+          <span>近 {{ r.Plan.TimedCache.Minutes }} 分钟续轮缓存率
+            <b :class="{ bad: r.TimedCache && r.TimedCache.Samples >= r.Plan.TimedCache.MinSamples && r.TimedCache.Rate < Math.max(r.Plan.TimedCache.Low, r.Plan.TimedCache.Stop) }">
+              {{ r.TimedCache?.Samples ? r.TimedCache.Rate.toFixed(2) + '%' : '无数据' }}
+            </b>
+          </span>
+          <small v-if="r.TimedCache?.Through">统计至 {{ date(r.TimedCache.Through) }}</small>
+        </div>
+        <small>
+          {{ r.TimedCache?.Samples ?? 0 }} 次续轮请求（至少 {{ r.Plan.TimedCache.MinSamples }} 次）
+          <span v-if="(r.TimedCache?.Samples ?? 0) < r.Plan.TimedCache.MinSamples"> · 样本不足</span>
+          <span v-if="r.Plan.TimedCache.Low"> · 低于 {{ r.Plan.TimedCache.Low }}% 降级</span>
+          <span v-if="r.Plan.TimedCache.Stop"> · 低于 {{ r.Plan.TimedCache.Stop }}% 停调</span>
+        </small>
       </div>
       <small v-if="r.Last?.Error" class="bad">{{ r.Last.Error }}</small>
       <small v-for="item in windows(r)" :key="item.name">

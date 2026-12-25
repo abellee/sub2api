@@ -15,6 +15,7 @@ import (
 // Group monitors are independent of the scoring plans and their routing weights.
 type MonitorPlan struct {
 	Errors                                                               ErrorPolicy
+	TimedCache                                                           TimedCachePolicy
 	RetryDubias                                                          bool
 	Group                                                                int64
 	Enabled                                                              bool
@@ -29,7 +30,7 @@ type MonitorPlan struct {
 // Older plans and saved monitor rows have no recovery intervals or percentage settings.
 func (p *MonitorPlan) UnmarshalJSON(data []byte) error {
 	type plan MonitorPlan
-	v := plan{Errors: DefaultErrorPolicy(), RestoreMinutes: 30, RetestMinutes: 5, CacheLowPercent: 80, CacheStopPercent: 80, FirstLowPercent: 80, FirstStopPercent: 80}
+	v := plan{TimedCache: TimedCachePolicy{Minutes: 10, MinSamples: 20}, Errors: DefaultErrorPolicy(), RestoreMinutes: 30, RetestMinutes: 5, CacheLowPercent: 80, CacheStopPercent: 80, FirstLowPercent: 80, FirstStopPercent: 80}
 	if err := json.Unmarshal(data, &v); err != nil {
 		return err
 	}
@@ -44,6 +45,9 @@ func validateMonitors(plans []MonitorPlan) error {
 			return errors.New("请选择分组，每组只能配置一次监测")
 		}
 		seen[p.Group] = true
+		if err := p.TimedCache.validate(); err != nil {
+			return err
+		}
 		if err := p.Errors.Validate(); err != nil {
 			return err
 		}
@@ -120,6 +124,7 @@ type MonitorRow struct {
 	Reason, Note                  string
 	Warning                       bool
 	TrafficThrough                int64
+	TimedCache                    TimedCacheReading
 }
 type monitorState struct {
 	Row     MonitorRow
@@ -183,6 +188,7 @@ func (m *MonitorRow) observe(now int64, note string) {
 	m.Paused, m.Demoted = false, false
 	m.RestoreAt, m.ObserveSince = 0, now
 	m.Cache = nil
+	m.TimedCache = TimedCacheReading{Since: now}
 	if m.TrafficThrough != 0 {
 		m.TrafficThrough = now / 60 * 60
 	}
@@ -203,13 +209,13 @@ func (p MonitorPlan) recoveryFailure(r Result) string {
 	if r.Error != "" || len(r.Turns) != 2 || r.Data["success"] != 100 {
 		return "两轮对话未完成"
 	}
-	if p.CacheStop > 0 {
+	if threshold := max(p.CacheStop, p.TimedCache.Stop); threshold > 0 {
 		rate, ok := r.Data["cache"]
 		if !ok {
 			return "未测到续轮缓存率"
 		}
-		if rate < p.CacheStop {
-			return fmt.Sprintf("续轮缓存率 %.2f%% 低于 %g%%", rate, p.CacheStop)
+		if rate < threshold {
+			return fmt.Sprintf("续轮缓存率 %.2f%% 低于 %g%%", rate, threshold)
 		}
 	}
 	if p.FirstStopSeconds > 0 {
@@ -269,13 +275,13 @@ func (m *MonitorRow) finish(v MonitorResult, now int64) {
 	// Older bridges sent a reading with each probe during rolling upgrades.
 	if v.Cache != nil && m.TrafficThrough == 0 {
 		m.Cache = v.Cache
-		m.evaluateTraffic(now)
+		m.evaluateTraffic(now, true)
 	} else if m.Note == "无法判定，保留当前调度状态" {
 		m.Note = ""
 	}
 }
 
-func (m *MonitorRow) evaluateTraffic(now int64) {
+func (m *MonitorRow) evaluateTraffic(now int64, round bool) {
 	p := m.Plan
 	var c MonitorCache
 	if m.Cache != nil {
@@ -283,13 +289,23 @@ func (m *MonitorRow) evaluateTraffic(now int64) {
 	}
 	cacheEnabled := p.CacheMin > 0 || p.CacheStop > 0
 	firstEnabled := p.FirstMaxSeconds > 0 || p.FirstStopSeconds > 0
-	if cacheEnabled && c.Samples > 0 {
+	if round && cacheEnabled && c.Samples > 0 {
 		m.CacheWindow.record(c.Rate, p.CacheMin, p.CacheStop, true)
 	}
-	if firstEnabled && c.FirstMS > 0 {
+	if round && firstEnabled && c.FirstMS > 0 {
 		m.FirstWindow.record(c.FirstMS/1000, p.FirstMaxSeconds, p.FirstStopSeconds, false)
 	}
 	var stop, low []string
+	w := &m.TimedCache
+	ready := w.Through > 0 && w.Samples >= p.TimedCache.MinSamples
+	if ready {
+		if w.Rate < p.TimedCache.Stop {
+			stop = append(stop, w.reason(p.TimedCache.Minutes, p.TimedCache.Stop))
+		} else if w.Rate < p.TimedCache.Low {
+			low = append(low, w.reason(p.TimedCache.Minutes, p.TimedCache.Low))
+		}
+	}
+	timeLow := len(low) > 0
 	check := func(reasons *[]string, metric string, limit float64, unit string, actual, required int) {
 		if limit > 0 && actual >= required {
 			*reasons = append(*reasons, fmt.Sprintf("近 20 轮%s %g%s的占比 %d%%（阈值 %d%%）", metric, limit, unit, actual, required))
@@ -304,6 +320,8 @@ func (m *MonitorRow) evaluateTraffic(now int64) {
 	check(&low, "续轮缓存率低于", p.CacheMin, "%", m.CacheWindow.Low, p.CacheLowPercent)
 	check(&low, "平均首字高于", p.FirstMaxSeconds, " 秒", m.FirstWindow.Low, p.FirstLowPercent)
 	if len(low) > 0 {
+		// A passing time window can only release a demotion caused by that window alone.
+		w.Demoted = timeLow && len(low) == 1 && (!m.Demoted || w.Demoted)
 		if !m.Demoted {
 			m.RestoreAt = now + int64(p.RestoreMinutes)*60
 		}
@@ -313,6 +331,12 @@ func (m *MonitorRow) evaluateTraffic(now int64) {
 		return
 	}
 	switch {
+	case m.Demoted && w.Demoted && ready:
+		m.observe(now, "时间窗缓存率已达标，已恢复优先级，继续观察")
+	case !round && (cacheEnabled || firstEnabled):
+		return
+	case !ready && (w.Demoted || !round):
+		m.Note = "时间窗内有效续轮请求不足，继续观察"
 	case cacheEnabled && c.Samples == 0, firstEnabled && c.FirstMS <= 0:
 		m.Note = "缺少有效数据，保留已有记录"
 	case cacheEnabled && len(m.CacheWindow.Values) < monitorRounds, firstEnabled && len(m.FirstWindow.Values) < monitorRounds:
@@ -401,10 +425,16 @@ func (s *Server) syncMonitors(b MonitorBatch, now int64) (MonitorUpdate, error) 
 		// Changing the retry preference does not invalidate prior measurements.
 		v.Row.Plan.RetryDubias = t.Plan.RetryDubias
 		v.Row.Plan.Errors = t.Plan.Errors
+		// Editing the time window leaves the 20-round history and probe schedule intact.
+		if v.Row.Plan.TimedCache != t.Plan.TimedCache {
+			v.Row.Plan.TimedCache = t.Plan.TimedCache
+			v.Row.TimedCache = TimedCacheReading{Since: v.Row.TimedCache.Since, Demoted: v.Row.TimedCache.Demoted && t.Plan.TimedCache.Low > 0}
+		}
 		if v.Row.Plan != t.Plan || v.Row.Upstream != t.Upstream || v.Row.Protocol != t.Protocol || v.Row.Account != t.Account {
 			// A new representative must not silently clear an existing quarantine.
 			oldRow := v.Row
 			v = &monitorState{Row: MonitorRow{Paused: oldRow.Paused, Warning: oldRow.Warning, Demoted: oldRow.Demoted, Reason: oldRow.Reason, ObserveSince: oldRow.ObserveSince}}
+			v.Row.TimedCache.Since = oldRow.TimedCache.Since
 			if oldRow.Paused {
 				v.Row.Next = oldRow.Next + int64(t.Plan.RetestMinutes-oldRow.Plan.RetestMinutes)*60
 			} else if oldRow.RestoreAt != 0 {

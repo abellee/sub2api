@@ -138,7 +138,8 @@ export const errorDefaults = {
  ],
 }
 export interface MonitorPlan {
- Errors: typeof errorDefaults
+  Errors: typeof errorDefaults
+  TimedCache: { Minutes: number; MinSamples: number; Low: number; Stop: number }
   RetryDubias?: boolean
   Group: number
   Enabled: boolean
@@ -158,6 +159,7 @@ export interface MonitorPlan {
 }
 export const monitorDefaults = {
   Errors: errorDefaults,
+  TimedCache: { Minutes: 10, MinSamples: 20, Low: 0, Stop: 0 },
   RetryDubias: false,
   CacheLowPercent: 80, CacheStopPercent: 80, FirstLowPercent: 80, FirstStopPercent: 80,
   CacheStop: 0, FirstMaxSeconds: 0, FirstStopSeconds: 0, RestoreMinutes: 30, RetestMinutes: 5,
@@ -174,6 +176,11 @@ export function monitorPlanError(p: MonitorPlan) {
     if (invalid(step.PriorityPercent,100,(prev?.PriorityPercent ?? 0)+1) || invalid(step.ConcurrencyPercent,100,prev?.ConcurrencyPercent ?? 1)) return '优先级恢复比例须递增，并发比例不能降低，范围为 1～100%'
   }
   if (!p.Model.trim()) return '请填写监测模型'
+  const w = p.TimedCache
+  if (invalid(w.Minutes, 1440)) return '缓存时间窗须为 1～1440 的整数分钟'
+  if (invalid(w.MinSamples, 1000000)) return '最少续轮请求数须为 1～1000000 的整数'
+  if ([w.Low, w.Stop].some((v) => !Number.isFinite(v) || v < 0 || v > 100)) return '时间窗缓存率须为 0～100%'
+  if (w.Low > 0 && w.Stop >= w.Low) return '时间窗的停调阈值须低于降级阈值'
   if ([p.Minutes, p.RestoreMinutes, p.RetestMinutes].some((v) => !Number.isInteger(v) || v < 1 || v > 10080))
     return '监测、恢复和复检间隔须为 1～10080 的整数分钟'
   if ([p.CacheLowPercent, p.CacheStopPercent, p.FirstLowPercent, p.FirstStopPercent].some((v) => !Number.isInteger(v) || v < 1 || v > 100))
@@ -205,6 +212,7 @@ export interface MonitorRow extends Point {
   Next: number
   Warning?: boolean
   TrafficThrough?: number
+  TimedCache?: { Through: number; Samples: number; Rate: number }
   CacheWindow: MonitorWindow
   FirstWindow: MonitorWindow
   ObserveSince: number

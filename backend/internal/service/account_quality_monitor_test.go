@@ -131,4 +131,23 @@ func TestQualityMonitorPostgres(t *testing.T) {
 	readings, err = b.readTraffic(context.Background(), 8, []q.TrafficRequest{job}, targets)
 	require.NoError(t, err)
 	require.Equal(t, q.MonitorCache{FirstMS: 1000, BestFirstMS: 1000, FirstSamples: 1, FirstMinutes: 1}, readings[0].Rounds[0])
+
+	// Unequal input lengths: 80 + 90 cache hits across 100 + 300 input tokens.
+	_, err = db.Exec(`UPDATE usage_logs SET input_tokens=210 WHERE account_id=1 AND created_at=to_timestamp(965)`)
+	require.NoError(t, err)
+	job.Since, job.WindowFrom, job.WindowThrough = 0, 900, 1020
+	other.WindowFrom, other.WindowThrough = 960, 1020
+	other.Through = other.From
+	readings, err = b.readTraffic(t.Context(), 8, []q.TrafficRequest{job, other}, targets)
+	require.NoError(t, err)
+	require.Equal(t, 40., readings[0].Rounds[0].Rate)
+	require.Equal(t, 30., readings[0].Rounds[1].Rate)
+	require.Equal(t, &q.MonitorCache{Samples: 2, Rate: 42.5}, readings[0].Window)
+	require.Empty(t, readings[1].Rounds)
+	require.Equal(t, &q.MonitorCache{}, readings[1].Window)
+	job.Through = job.From
+	job.WindowFrom, job.WindowThrough = 951, 1020
+	readings, err = b.readTraffic(t.Context(), 8, []q.TrafficRequest{job}, targets)
+	require.NoError(t, err)
+	require.Equal(t, &q.MonitorCache{Samples: 1, Rate: 30}, readings[0].Window)
 }

@@ -14,7 +14,7 @@ import (
 )
 
 func monitorTestPlan() MonitorPlan {
-	return MonitorPlan{Errors: DefaultErrorPolicy(), Group: 8, Enabled: true, Model: "m", Protocol: "responses", Minutes: 10, CacheMin: 70, RestoreMinutes: 30, RetestMinutes: 5, CacheLowPercent: 80, CacheStopPercent: 80, FirstLowPercent: 80, FirstStopPercent: 80}
+	return MonitorPlan{TimedCache: TimedCachePolicy{Minutes: 10, MinSamples: 20}, Errors: DefaultErrorPolicy(), Group: 8, Enabled: true, Model: "m", Protocol: "responses", Minutes: 10, CacheMin: 70, RestoreMinutes: 30, RetestMinutes: 5, CacheLowPercent: 80, CacheStopPercent: 80, FirstLowPercent: 80, FirstStopPercent: 80}
 }
 func fullMonitorPass(id string) Result {
 	return Result{ID: id, Candy: "pass", Turns: []Turn{{First: 500}, {First: 700}}, Data: map[string]float64{"dubias": 100, "success": 100, "cache": 80, "first": 600}}
@@ -34,6 +34,9 @@ func TestGroupMonitorSettings(t *testing.T) {
 		func(v *MonitorPlan) { v.CacheLowPercent = 101 }, func(v *MonitorPlan) { v.FirstStopPercent = 0 },
 		func(v *MonitorPlan) { v.Minutes = 0 }, func(v *MonitorPlan) { v.CacheMin = 101 }, func(v *MonitorPlan) { v.Model = "*" }, func(v *MonitorPlan) { v.Protocol = "bad" },
 		func(v *MonitorPlan) { v.RestoreMinutes = 0 }, func(v *MonitorPlan) { v.RetestMinutes = 10081 },
+		func(v *MonitorPlan) { v.TimedCache.Minutes = 0 }, func(v *MonitorPlan) { v.TimedCache.Minutes = 1441 },
+		func(v *MonitorPlan) { v.TimedCache.MinSamples = 0 }, func(v *MonitorPlan) { v.TimedCache.Low = 101 },
+		func(v *MonitorPlan) { v.TimedCache.Stop = -1 }, func(v *MonitorPlan) { v.TimedCache.Low, v.TimedCache.Stop = 60, 60 },
 		func(v *MonitorPlan) { v.CacheStop = 70 }, func(v *MonitorPlan) { v.CacheStop = -1 },
 		func(v *MonitorPlan) { v.FirstMaxSeconds = 3; v.FirstStopSeconds = 2 }, func(v *MonitorPlan) { v.FirstMaxSeconds = -1 },
 	} {
@@ -393,6 +396,117 @@ func TestMonitorIndependentTrafficAndLastSource(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, rows[0].CacheWindow.Values)
 	require.False(t, rows[1].Warning)
+}
+
+func TestMonitorTimedCache(t *testing.T) {
+	s, err := Open(t.Context(), filepath.Join(t.TempDir(), "q.db"), "", "")
+	require.NoError(t, err)
+	defer s.Close()
+	p := monitorTestPlan()
+	p.TimedCache = TimedCachePolicy{Minutes: 5, MinSamples: 3, Low: 70, Stop: 40}
+	c, err := s.saveMonitor(MonitorEdit{Group: 8, Plan: &p})
+	require.NoError(t, err)
+	b := MonitorBatch{IndependentTraffic: true, Revision: c.Revision, Targets: map[string]MonitorTarget{}}
+	for i, key := range []string{"a", "b"} {
+		id := int64(i + 1)
+		b.Targets[key] = MonitorTarget{Plan: p, Available: true, Target: Target{Point: Point{Group: 8, Account: id}}, Members: []MonitorMember{{ID: id}, {ID: id + 10}}}
+	}
+	syncAt := func(now int64) MonitorUpdate {
+		u, err := s.syncMonitors(b, now)
+		require.NoError(t, err)
+		return u
+	}
+	record := func(req TrafficRequest, samples int, rate float64) MonitorUpdate {
+		reading := TrafficReading{TrafficRequest: req, Window: &MonitorCache{Samples: samples, Rate: rate}}
+		u, err := s.recordTraffic(TrafficBatch{Revision: c.Revision, Readings: []TrafficReading{reading}}, req.WindowThrough+2)
+		require.NoError(t, err)
+		return u
+	}
+	request := func(now int64, source string) TrafficRequest {
+		for _, r := range syncAt(now).Traffic {
+			if r.Source == source {
+				return r
+			}
+		}
+		t.Fatalf("missing request for %s at %d", source, now)
+		return TrafficRequest{}
+	}
+	initial := request(1201, "a")
+	require.Equal(t, int64(900), initial.WindowFrom)
+	require.Equal(t, int64(1200), initial.WindowThrough)
+	require.Equal(t, initial.From, initial.Through)
+	require.Empty(t, record(initial, 2, 0).Actions)
+	require.Empty(t, record(initial, 3, 0).Actions, "duplicate window")
+	require.Len(t, syncAt(1259).Traffic, 1)
+	require.Empty(t, record(request(1260, "a"), 3, 70).Actions)
+	u := record(request(1320, "a"), 3, 40)
+	require.Equal(t, map[int64]string{1: MonitorLow, 11: MonitorLow}, u.Actions[8])
+	rows, err := s.monitorView()
+	require.NoError(t, err)
+	require.Empty(t, rows[0].CacheWindow.Values)
+	require.Contains(t, rows[0].Reason, "近 5 分钟续轮缓存率 40.00% 低于 70%")
+	require.Equal(t, int64(1322+30*60), rows[0].RestoreAt)
+	require.Equal(t, MonitorLow, record(request(1380, "a"), 0, 0).Actions[8][1])
+	require.Empty(t, record(request(1440, "a"), 3, 70).Actions)
+	next := request(1500, "a")
+	require.Equal(t, int64(1442), next.WindowFrom)
+	u = record(next, 3, 0)
+	require.Equal(t, map[int64]string{1: MonitorStop, 11: MonitorStop}, u.Actions[8])
+	u = record(request(1500, "b"), 3, 35)
+	require.Equal(t, map[int64]string{1: MonitorStop, 11: MonitorStop}, u.Actions[8])
+	rows, err = s.monitorView()
+	require.NoError(t, err)
+	require.True(t, rows[1].Warning)
+	require.Empty(t, syncAt(1560).Traffic)
+	b.Slots = 1
+	u = syncAt(1802)
+	require.Len(t, u.Jobs, 1)
+	job := u.Jobs[0]
+	require.True(t, job.Recovery)
+	fail := fullMonitorPass(job.ID)
+	fail.Data["cache"] = 39.99
+	u, err = s.completeMonitor(MonitorResult{Source: job.Source, Result: fail}, 1804)
+	require.NoError(t, err)
+	require.Equal(t, MonitorStop, u.Actions[8][1])
+	rows, err = s.monitorView()
+	require.NoError(t, err)
+	require.Contains(t, rows[0].Note, "低于 40%")
+}
+
+func TestMonitorTimedCacheAndRounds(t *testing.T) {
+	p := monitorTestPlan()
+	p.CacheMin = 0
+	p.TimedCache = TimedCachePolicy{Minutes: 2, MinSamples: 5, Stop: 40}
+	m := MonitorRow{MonitorTarget: MonitorTarget{Plan: p}}
+	r, ok := m.trafficRequest("only", 1200)
+	require.True(t, ok)
+	require.Equal(t, r.From, r.Through)
+	require.Equal(t, int64(1080), r.WindowFrom)
+	m.TimedCache = TimedCacheReading{Through: 1200, Samples: 5, Rate: 40}
+	m.evaluateTraffic(1205, false)
+	require.False(t, m.Paused || m.Demoted)
+	_, ok = m.trafficRequest("only", 1206)
+	require.False(t, ok)
+	m.Plan.CacheMin, m.Plan.CacheStop = 70, 30
+	m.Plan.TimedCache.Low = 80
+	m.Cache = &MonitorCache{Samples: 10, Rate: 20}
+	for range 19 {
+		m.evaluateTraffic(1210, true)
+	}
+	require.True(t, m.Demoted)
+	m.evaluateTraffic(1210, false)
+	require.Len(t, m.CacheWindow.Values, 19)
+	m.evaluateTraffic(1210, true)
+	require.True(t, m.Paused, "20-round stop overrides timed demotion")
+	require.False(t, m.Demoted)
+	require.Contains(t, m.Reason, "近 20 轮")
+	m.observe(1255, "")
+	require.Zero(t, m.TimedCache.Through)
+	_, ok = m.trafficRequest("only", 1258)
+	require.False(t, ok)
+	r, ok = m.trafficRequest("only", 1260)
+	require.True(t, ok)
+	require.Equal(t, int64(1255), r.WindowFrom)
 }
 
 func TestMonitorStaggerAndTrafficIdempotency(t *testing.T) {
