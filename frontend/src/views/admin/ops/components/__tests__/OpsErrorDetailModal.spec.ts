@@ -54,6 +54,22 @@ describe('OpsErrorDetailModal', () => {
     expect(wrapper.text()).toContain('invalid_image')
   })
 
+  it('separates the task failure, HTTP response and upstream error code', async () => {
+    mocks.getRequestErrorDetail.mockResolvedValue({
+      id: 7, phase: 'request', status_code: 400, upstream_status_code: 200,
+      upstream_error_detail: JSON.stringify({ status: 'failed', error: { code: 'video_generation_failed' } })
+    })
+    const wrapper = shallowMount(OpsErrorDetailModal, {
+      props: { show: true, errorId: 7, errorType: 'request' },
+      global: { stubs: { BaseDialog: { template: '<div><slot /></div>' }, Icon: true } }
+    })
+    await flushPromises()
+    const summary = wrapper.text().replace(/\s+/g, '')
+    expect(summary).toContain('admin.ops.errorDetail.status400')
+    expect(summary).toContain('admin.ops.errorDetail.upstreamStatus200')
+    expect(summary).toContain('admin.ops.errorDetail.upstreamErrorCodevideo_generation_failed')
+  })
+
   it('shows every attempted account and the final outcome', async () => {
     mocks.getRequestErrorDetail.mockResolvedValue({
       id: 19, phase: 'request', status_code: 200,
@@ -154,6 +170,7 @@ describe('OpsErrorDetailModal', () => {
     expect(wrapper.text()).toContain('provider rate limit exhausted')
     expect(wrapper.text()).toContain('admin.ops.errorDetail.upstreamStatus')
     expect(wrapper.text()).toContain('429')
+    expect(wrapper.text()).not.toContain('admin.ops.errorDetail.upstreamErrorCode')
     expect(wrapper.findAll('pre')).toHaveLength(2)
     expect(wrapper.text()).not.toContain('admin.ops.errorDetail.payloads.upstream_detail')
     expect(wrapper.find('[data-testid="error-detail-reported-headers"]').exists()).toBe(false)

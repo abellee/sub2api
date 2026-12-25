@@ -123,6 +123,11 @@ func TestCreativeSignedFailureReport(t *testing.T) {
 	require.NotContains(t, string(data), "secret")
 	require.NotContains(t, string(data), "cdn.example")
 	require.Nil(t, h.creativeTaskError(context.Background(), mediahub.SettleRequest{ResponseStatus: 202}).UpstreamStatusCode)
+	blocked := h.creativeTaskError(context.Background(), mediahub.SettleRequest{ResponseStatus: 200, ErrorMessage: "生成的视频未通过内容安全审核"})
+	require.Equal(t, 400, blocked.StatusCode)
+	require.Equal(t, "client", blocked.ErrorOwner)
+	require.Equal(t, 200, *blocked.UpstreamStatusCode)
+	require.Equal(t, mediaSafetyMessage, blocked.ErrorMessage)
 }
 
 func TestCreativeFailureMessage(t *testing.T) {
@@ -170,5 +175,6 @@ func TestCreativeFailureMessage(t *testing.T) {
 	check("failed", "", custom)
 	check("failed", reason, reason)
 	require.Equal(t, custom, relay.creativeTaskError(context.Background(), mediahub.SettleRequest{ResponseStatus: 400, ErrorMessage: reason}).ErrorMessage)
-	require.Equal(t, creativeFailureFallback, relay.creativeFailure(context.Background(), 4, 502, "dial internal service", ""))
+	_, fallback := relay.creativeFailure(context.Background(), 4, 502, "dial internal service", "")
+	require.Equal(t, creativeFailureFallback, fallback)
 }

@@ -18,9 +18,7 @@ import (
 )
 
 func TestMediaLibraryBusyDeletionKeepsRecordAndCanRetry(t *testing.T) {
-	links, db := mediaLinkFixture(t)
-	_, err := db.Exec(`INSERT INTO users(id) VALUES(2)`)
-	require.NoError(t, err)
+	links, _ := mediaLinkFixture(t)
 	ctx := context.Background()
 	request := mediahub.SettleRequest{UserID: 2, APIKeyID: 7, TaskID: "mtask_busy_library", Files: []mediahub.ResultFile{{ID: "f0000", DownloadURL: "https://media.example/download", Size: 1, SHA256: strings.Repeat("a", 64), ContentType: "image/png"}}}
 	require.NoError(t, links.Prepare(ctx, request, "https://media.example"))

@@ -155,17 +155,17 @@ func (h *MediaHubRelayHandler) creativeTaskError(ctx context.Context, req mediah
 		tool = "media_generate_video"
 	}
 	r := creation.ErrorReport{Code: "media_failed", Tool: tool, Task: req.TaskID, Operation: req.CreativeOperation, Model: req.Model}
-	status := req.ResponseStatus
-	if status < 400 || status > 599 {
-		status = 502
-	}
-	entry := creativeOpsEntry(req.UserID, r.Safe(), status, h.creativeFailure(ctx, req.APIKeyID, status, req.ErrorMessage, ""))
+	status, message := h.creativeFailure(ctx, req.APIKeyID, req.ResponseStatus, req.ErrorMessage, "")
+	entry := creativeOpsEntry(req.UserID, r.Safe(), status, message)
+	rejected := status == http.StatusBadRequest && req.ResponseStatus >= 200 && req.ResponseStatus < 300
 	entry.APIKeyID, entry.GroupID = &req.APIKeyID, &req.GroupID
 	entry.UpstreamEndpoint = req.UpstreamEndpoint
-	entry.ErrorPhase, entry.ErrorOwner, entry.ErrorType = "upstream", "provider", "upstream_error"
-	entry.IsBusinessLimited = false
-	entry.Severity = classifyOpsSeverity(entry.ErrorType, status)
-	if req.ResponseStatus >= 400 && req.ResponseStatus <= 599 {
+	if !rejected {
+		entry.ErrorPhase, entry.ErrorOwner, entry.ErrorType = "upstream", "provider", "upstream_error"
+		entry.IsBusinessLimited = false
+		entry.Severity = classifyOpsSeverity(entry.ErrorType, status)
+	}
+	if rejected || (req.ResponseStatus >= 400 && req.ResponseStatus <= 599) {
 		entry.UpstreamStatusCode = &req.ResponseStatus
 	}
 	if detail := creativeDiagnostic(req.ErrorMessage); detail != "" {

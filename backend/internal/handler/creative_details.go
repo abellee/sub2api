@@ -98,15 +98,20 @@ func (h *MediaHubRelayHandler) creativeTaskMessage(ctx context.Context, in media
 	if message == "" {
 		message = summary
 	}
-	return h.creativeFailure(ctx, in.KeyID, status, message, summary)
+	_, public := h.creativeFailure(ctx, in.KeyID, status, message, summary)
+	return public
 }
 
-func (h *MediaHubRelayHandler) creativeFailure(ctx context.Context, keyID int64, status int, message, summary string) string {
+func (h *MediaHubRelayHandler) creativeFailure(ctx context.Context, keyID int64, upstream int, message, summary string) (int, string) {
+	status := upstream
+	if status < 400 || status > 599 {
+		status = http.StatusBadGateway
+	}
 	platform := service.PlatformOpenAI
 	if h.oai != nil && h.oai.errorPassthroughService != nil && h.oai.apiKeyService != nil {
 		key, err := h.oai.apiKeyService.GetByID(ctx, keyID)
 		if err != nil || key == nil || key.Group == nil {
-			return creativeFailureFallback
+			return status, creativeFailureFallback
 		}
 		platform = key.Group.Platform
 	}
@@ -115,6 +120,6 @@ func (h *MediaHubRelayHandler) creativeFailure(ctx context.Context, keyID int64,
 	if strings.TrimSpace(summary) == "" || strings.HasPrefix(summary, "upstream HTTP ") {
 		summary = creativeFailureFallback
 	}
-	_, public, _ := h.resolveTaskFailure(nil, platform, status, message, http.StatusBadGateway, summary)
-	return creativeSensitive.ReplaceAllString(public, "[redacted]")
+	status, public, _ := h.resolveTaskFailure(nil, platform, upstream, message, status, summary)
+	return status, creativeSensitive.ReplaceAllString(public, "[redacted]")
 }

@@ -19,6 +19,7 @@ import (
 func TestMediaFailurePersistsPrivateUpstreamDiagnostics(t *testing.T) {
 	const invalidSize = "GPT 尺寸每边须为 480～3840 的 16 倍数"
 	const requestMessage = invalidSize
+	const rejection = `{"status":"failed","error":{"code":"video_generation_failed","message":"生成的视频未通过内容安全审核，请调整画面描述或更换参考素材。"}}`
 	const genericMessage = "Generation failed. Please contact support with the task ID."
 	for _, tc := range []struct {
 		name, method, path, protocol, state, raw, message string
@@ -31,6 +32,9 @@ func TestMediaFailurePersistsPrivateUpstreamDiagnostics(t *testing.T) {
 		{"image polling", "GET", "/v1/images/tasks/mtask_diagnostic", "", "failed", `{"error":{"message":"account forbidden"}}`, genericMessage, 403, 502},
 		{"media polling", "GET", "/media/tasks/mtask_diagnostic", "", "failed", `{"error":{"message":"` + invalidSize + `"}}`, requestMessage, 400, 400},
 		{"recovery polling", "GET", "/v1/images/tasks/mtask_diagnostic", "", "recovery_required", "provider unavailable", "The media task needs verification before it can be retried.", 503, 502},
+		{"video content rejected", "GET", "/v1/videos/mtask_diagnostic", "", "failed", rejection, mediaSafetyMessage, 200, 400},
+		{"video generation failed", "GET", "/v1/videos/mtask_diagnostic", "", "failed", `{"status":"failed","error":{"code":"video_generation_failed","message":"视频生成超时"},"description":"未通过内容安全审核"}`, genericMessage, 200, 502},
+		{"image content rejected", "GET", "/v1/images/tasks/mtask_diagnostic", "", "failed", rejection, mediaSafetyMessage, 200, 400},
 		{"video polling", "GET", "/v1/videos/mtask_diagnostic", "", "failed", `{"error":{"message":"upstream route missing"}}`, genericMessage, 404, 502},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -59,6 +63,11 @@ func TestMediaFailurePersistsPrivateUpstreamDiagnostics(t *testing.T) {
 				default:
 					if tc.protocol != "" {
 						require.Equal(t, "true", r.URL.Query().Get("wait"), "synchronous results must still wait")
+					}
+					if tc.upstream == 200 {
+						w.WriteHeader(http.StatusBadGateway)
+						_ = json.NewEncoder(w).Encode(gin.H{"error": gin.H{"message": genericMessage}})
+						return
 					}
 					w.WriteHeader(tc.clientStatus)
 					_ = json.NewEncoder(w).Encode(gin.H{"task_id": "mtask_diagnostic", "error": gin.H{"type": "generation_failed", "message": tc.message}})
@@ -102,6 +111,13 @@ func TestMediaFailurePersistsPrivateUpstreamDiagnostics(t *testing.T) {
 			require.Equal(t, int64(1), OpsErrorLogQueueLength())
 			job := <-opsErrorLogQueue
 			require.Equal(t, tc.clientStatus, job.entry.StatusCode)
+			if tc.raw == rejection {
+				require.Equal(t, "request", job.entry.ErrorPhase)
+				require.Equal(t, "client", job.entry.ErrorOwner)
+				require.Equal(t, "invalid_request_error", job.entry.ErrorType)
+				require.NotContains(t, w.Body.String(), "video_generation_failed")
+				require.Equal(t, "mtask_diagnostic", w.Header().Get("X-Task-Id"))
+			}
 			require.NotNil(t, job.entry.UpstreamStatusCode)
 			require.Equal(t, tc.upstream, *job.entry.UpstreamStatusCode)
 			require.NotNil(t, job.entry.UpstreamErrorMessage)
@@ -112,6 +128,34 @@ func TestMediaFailurePersistsPrivateUpstreamDiagnostics(t *testing.T) {
 			require.NotContains(t, *job.entry.UpstreamErrorDetail, "sk-private-token")
 		})
 	}
+}
+
+func TestMediaStreamSafetyRejectionRetainsUpstreamHTTP(t *testing.T) {
+	setupOpsErrorLogTestQueue(t, 2)
+	t.Cleanup(func() { resetOpsErrorLoggerStateForTest(t) })
+	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	router := gin.New()
+	router.Use(OpsErrorLoggerMiddleware(ops))
+	router.POST("/v1/images/generations", func(c *gin.Context) {
+		c.Header("Content-Type", "text/event-stream")
+		_, _ = c.Writer.WriteString(": keep-alive\n\n")
+		c.Writer.Flush()
+		raw := []byte(`{"error":{"code":"video_generation_failed","message":"生成的视频未通过内容安全审核"}}`)
+		recordMediaDiagnostic(c, 200, raw, raw)
+		h := &MediaHubRelayHandler{}
+		status, msg, _ := h.applyTaskFailureRule(c, 200, raw, 502, "Generation failed.")
+		require.NoError(t, writeMediaStreamError(c, c.Writer, "mtask_stream", status, msg, ""))
+	})
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, httptest.NewRequest("POST", "/v1/images/generations", nil))
+	require.Equal(t, 200, w.Code)
+	require.Contains(t, w.Body.String(), `"http_status":400`)
+	require.Equal(t, int64(1), OpsErrorLogQueueLength())
+	entry := (<-opsErrorLogQueue).entry
+	require.Equal(t, 400, entry.StatusCode)
+	require.Equal(t, 200, *entry.UpstreamStatusCode)
+	require.Equal(t, "client", entry.ErrorOwner)
+	require.Contains(t, *entry.UpstreamErrorDetail, "video_generation_failed")
 }
 
 func TestMediaFailureUnavailableDiagnosticsPreservesClientResponse(t *testing.T) {

@@ -455,10 +455,10 @@ SELECT
   COUNT(*) FILTER (WHERE COALESCE(status_code, 0) >= 400) AS error_total,
   COUNT(*) FILTER (WHERE COALESCE(status_code, 0) >= 400 AND is_business_limited) AS business_limited,
   COUNT(*) FILTER (WHERE COALESCE(status_code, 0) >= 400 AND NOT is_business_limited AND is_sla_sample) AS error_sla,
-  COUNT(*) FILTER (WHERE error_owner = 'provider' AND NOT is_business_limited AND is_sla_sample AND COALESCE(upstream_status_code, status_code, 0) NOT IN (429, 529)) AS upstream_excl,
-  COUNT(*) FILTER (WHERE error_owner = 'provider' AND NOT is_business_limited AND is_sla_sample AND COALESCE(upstream_status_code, status_code, 0) = 429) AS upstream_429,
-  COUNT(*) FILTER (WHERE error_owner = 'provider' AND NOT is_business_limited AND is_sla_sample AND COALESCE(upstream_status_code, status_code, 0) = 529) AS upstream_529
-FROM ops_error_log_metrics
+  COUNT(*) FILTER (WHERE error_owner = 'provider' AND NOT is_business_limited AND is_sla_sample AND ` + opsErrorStatusSQL + ` NOT IN (429, 529)) AS upstream_excl,
+  COUNT(*) FILTER (WHERE error_owner = 'provider' AND NOT is_business_limited AND is_sla_sample AND ` + opsErrorStatusSQL + ` = 429) AS upstream_429,
+  COUNT(*) FILTER (WHERE error_owner = 'provider' AND NOT is_business_limited AND is_sla_sample AND ` + opsErrorStatusSQL + ` = 529) AS upstream_529
+FROM ops_error_log_metrics e
 ` + where + `
 GROUP BY 1
 ORDER BY 1 ASC`

@@ -467,7 +467,11 @@ func (h *MediaHubRelayHandler) copyMediaEvents(c *gin.Context, ctx context.Conte
 	}
 }
 func writeMediaStreamError(c *gin.Context, w io.Writer, id string, status int, msg, code string) error {
-	service.MarkOpsStreamFailure(c, "api_error", code, msg, status)
+	errType := "api_error"
+	if service.IsOpsRequestScopedError(c) {
+		errType, _ = service.OpsLocalErrorType(c)
+	}
+	service.MarkOpsStreamFailure(c, errType, code, msg, status)
 	detail := gin.H{"message": msg}
 	if code != "" {
 		detail["code"] = code

@@ -191,6 +191,37 @@ VALUES (now(),NULL,'/media/tasks/mtask_null','{"status":"failed"}',502),
 	require.NoError(t, db.QueryRowContext(ctx, `SELECT count(*) FROM ops_error_log_metrics
 WHERE request_path='/media/tasks/mtask_null' AND is_sla_sample`).Scan(&samples))
 	require.Equal(t, 2, samples)
+	// A successful HTTP poll must not hide the task error. Recovered
+	// provider failures still use the upstream error for sorting and filtering.
+	t.Run("error status", func(t *testing.T) {
+		const source = ` FROM (SELECT *, 'upstream' AS error_phase FROM (VALUES
+ (1, 400, 200), (2, 502, 200), (3, 200, 429), (4, 504, NULL)
+ ) AS v(id,status_code,upstream_status_code)) AS e `
+		f := &service.OpsErrorLogFilter{View: "all", SortBy: "status_code", SortOrder: "asc",
+			IncludeRecoveredUpstream: true, Phase: "upstream"}
+		check := func(want ...int) {
+			t.Helper()
+			where, args := buildOpsErrorLogsWhere(f)
+			rows, err := db.QueryContext(ctx, "SELECT "+opsErrorStatusSQL+source+where+" ORDER BY "+opsErrorLogsOrderBy(f), args...)
+			require.NoError(t, err)
+			defer rows.Close()
+			var got []int
+			for rows.Next() {
+				var code int
+				require.NoError(t, rows.Scan(&code))
+				got = append(got, code)
+			}
+			require.NoError(t, rows.Err())
+			require.Equal(t, want, got)
+		}
+		check(400, 429, 502, 504)
+		f.StatusCodes = []int{400}
+		check(400)
+		f.StatusCodes = nil
+		f.StatusCodesOther = true
+		check()
+	})
+
 	// Earlier nonterminal polls must not be rescanned for each later terminal failure.
 	_, err = db.ExecContext(ctx, `INSERT INTO ops_error_logs(created_at,user_id,request_path,error_body,status_code)
 SELECT now()-interval '5 minutes',2,'/media/tasks/mtask_load_'||(n%100),'{"status":"pending"}',404
