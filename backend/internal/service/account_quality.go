@@ -161,11 +161,19 @@ func (b *QualityBridge) call(ctx context.Context, path string, in, out any) erro
 }
 
 func (g *OpenAIGatewayService) loadMonitorActions(ctx context.Context, cache *redis.Client) {
-	raw, err := cache.Get(ctx, monitorKey).Bytes()
-	var actions q.MonitorActions
-	if err == nil && json.Unmarshal(raw, &actions) == nil {
-		g.installMonitorActions(actions)
+	g.loadErrorPolicies(ctx, cache)
+	values, err := cache.MGet(ctx, monitorKey, monitorSourcesKey).Result()
+	if err != nil {
+		return
 	}
+	var snapshot monitorSnapshot
+	if raw, ok := values[0].(string); !ok || json.Unmarshal([]byte(raw), &snapshot.actions) != nil {
+		return
+	}
+	if raw, ok := values[1].(string); ok && json.Unmarshal([]byte(raw), &snapshot.sources) != nil {
+		return
+	}
+	g.monitors.Store(&snapshot)
 }
 
 // FollowQualityRanks consumes the main process's snapshot without submitting probes or duplicating observations.

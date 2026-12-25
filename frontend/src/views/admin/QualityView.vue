@@ -745,7 +745,7 @@ function clearFilters() {
           <Candidate v-show="independent" :state="state" :groups="groups" @refresh="refresh" />
         </div>
         <div v-if="monitorDraft" v-show="tab === 8" class="q-stack">
-          <GroupMonitor :config="monitorDraft" :state="state" :groups="groups" :name="name" @saved="monitorSaved" />
+          <GroupMonitor :active="tab === 8" :config="monitorDraft" :state="state" :groups="groups" :name="name" @saved="monitorSaved" />
         </div>
         <Strategies
           v-if="tab >= 2 && tab <= 4"

@@ -52,6 +52,7 @@
         <details v-if="runtimeView"><summary class="cursor-pointer text-sm">{{ t('mediaService.activeSettings') }}</summary><pre class="mt-3 overflow-auto rounded bg-gray-50 p-3 text-xs dark:bg-dark-900">{{ pretty(runtimeView.active) }}</pre></details>
       </section>
 
+      <MediaUpstreamFields v-else-if="tab === 'upstreamFields'" />
       <MediaUpstreamLinks v-else-if="tab === 'upstreamLinks'" />
 
       <section v-else-if="tab === 'rules'" class="card space-y-5 p-5">
@@ -120,6 +121,7 @@ import AppLayout from '@/components/layout/AppLayout.vue'
 import CreativeMCP from '@/components/admin/CreativeMCP.vue'
 import CreativeMCPStats from '@/components/admin/CreativeMCPStats.vue'
 import MediaSettingInfo from '@/components/admin/MediaSettingInfo.vue'
+import MediaUpstreamFields from '@/components/admin/MediaUpstreamFields.vue'
 import MediaUpstreamLinks from '@/components/admin/MediaUpstreamLinks.vue'
 import MediaTaskIssues from '@/components/admin/MediaTaskIssues.vue'
 import MediaVideoLinks from '@/components/admin/MediaVideoLinks.vue'
@@ -127,10 +129,10 @@ import { mediaServiceAPI as api, type Binding, type ConfigView, type Fields, typ
 
 const { t } = useI18n()
 const preview = import.meta.env.DEV && import.meta.env.VITE_MEDIA_SERVICE_PREVIEW === 'true'
-const tabs = ['main', 'runtime', 'rules', 'bindings', 'creative', 'callback', 'issues', 'tasks', 'records', 'upstreamLinks'] as const
+const tabs = ['main', 'runtime', 'rules', 'upstreamFields', 'bindings', 'creative', 'callback', 'issues', 'tasks', 'records', 'upstreamLinks'] as const
 type Tab = typeof tabs[number]
 const requestedTab = new URLSearchParams(window.location.search).get('tab')
-const initialTab = requestedTab === 'creative' || requestedTab === 'issues' ? requestedTab : 'main'
+const initialTab = requestedTab === 'creative' || requestedTab === 'issues' || requestedTab === 'upstreamFields' ? requestedTab : 'main'
 const tab = ref<Tab>(initialTab), busy = ref(false), error = ref(''), notice = ref(''), output = ref('')
 const main = ref<Fields>({}), runtime = ref<Fields>({})
 const mainView = ref<ConfigView>(), runtimeView = ref<ConfigView>()
@@ -159,7 +161,14 @@ async function action(fn: () => Promise<void>) {
 function clean(fields: Fields): Fields { return Object.fromEntries(Object.entries(fields).filter(([key]) => !key.endsWith('_configured'))) }
 function applyMain(view: ConfigView) { mainView.value = view; main.value = { ...view.settings, management_token: '', relay_secret: '', callback_secret: '' } }
 async function saveMain() { await action(async () => { applyMain(await api.saveConfig(clean(main.value))); notice.value = mainView.value?.restart_required ? t('mediaService.mainSavedRestart') : t('mediaService.saved') }) }
-async function saveRuntime() { await action(async () => { runtimeView.value = await api.agent<ConfigView>('PUT', '/config', clean(runtime.value)); runtime.value = { ...runtimeView.value.settings, relay_secret: '', management_token: '' }; notice.value = runtimeView.value.restart_required ? t('mediaService.runtimeSavedRestart') : t('mediaService.saved') }) }
+async function saveRuntime() {
+  await action(async () => {
+    const settings = Object.fromEntries(runtimeFields.map(({ key }) => [key, runtime.value[key]]))
+    runtimeView.value = await api.agent<ConfigView>('PUT', '/config', settings)
+    runtime.value = { ...runtimeView.value.settings, relay_secret: '', management_token: '' }
+    notice.value = runtimeView.value.restart_required ? t('mediaService.runtimeSavedRestart') : t('mediaService.saved')
+  })
+}
 async function checkConnection() { await action(async () => { const result = await api.agent<ConfigView>('GET', '/config'); output.value = pretty({ management_connected: true, restart_required: result.restart_required, capabilities: await api.agent('GET', '/capabilities') }); notice.value = t('mediaService.connected') }) }
 
 interface Rule {

@@ -8,47 +8,61 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 )
 
 // Settings covers all service settings. Location of this file is the only bootstrap setting.
 type Settings struct {
-	UpstreamLinkWhitelist       []string `json:"upstream_link_whitelist"`
-	Listen                      string   `json:"listen"`
-	DataDir                     string   `json:"data_dir"`
-	ResultDir                   string   `json:"result_dir"`
-	DownloadBaseURL             string   `json:"download_base_url"`
-	MaxFileMiB                  int      `json:"max_file_mib"`
-	MaxSyncSeconds              int      `json:"max_sync_seconds"`
-	MaxConcurrent               int      `json:"max_concurrent"`
-	MemoryLimitMiB              int64    `json:"memory_limit_mib"`
-	PollIntervalSeconds         int      `json:"poll_interval_seconds"`
-	RecoveryPollIntervalSeconds int      `json:"recovery_poll_interval_seconds"`
-	MaxPollSeconds              int      `json:"max_poll_seconds"`
-	DownloadTimeoutSeconds      int      `json:"download_timeout_seconds"`
-	DownloadAttempts            int      `json:"download_attempts"`
-	TaskRetentionHours          int      `json:"task_retention_hours"`
-	FileRetentionMinutes        int      `json:"file_retention_minutes"`
-	DiskUsageThresholdPercent   int      `json:"disk_usage_threshold_percent"`
-	GCMinutes                   int      `json:"gc_minutes"`
-	PersistCredentials          bool     `json:"persist_credentials"`
-	LogLevel                    string   `json:"log_level"`
-	RelaySecret                 string   `json:"relay_secret,omitempty"`
-	ManagementToken             string   `json:"management_token,omitempty"`
+	UpstreamFields              []UpstreamField `json:"upstream_fields"`
+	UpstreamLinkWhitelist       []string        `json:"upstream_link_whitelist"`
+	Listen                      string          `json:"listen"`
+	DataDir                     string          `json:"data_dir"`
+	ResultDir                   string          `json:"result_dir"`
+	DownloadBaseURL             string          `json:"download_base_url"`
+	MaxFileMiB                  int             `json:"max_file_mib"`
+	MaxSyncSeconds              int             `json:"max_sync_seconds"`
+	MaxConcurrent               int             `json:"max_concurrent"`
+	MemoryLimitMiB              int64           `json:"memory_limit_mib"`
+	PollIntervalSeconds         int             `json:"poll_interval_seconds"`
+	RecoveryPollIntervalSeconds int             `json:"recovery_poll_interval_seconds"`
+	MaxPollSeconds              int             `json:"max_poll_seconds"`
+	DownloadTimeoutSeconds      int             `json:"download_timeout_seconds"`
+	DownloadAttempts            int             `json:"download_attempts"`
+	TaskRetentionHours          int             `json:"task_retention_hours"`
+	FileRetentionMinutes        int             `json:"file_retention_minutes"`
+	DiskUsageThresholdPercent   int             `json:"disk_usage_threshold_percent"`
+	GCMinutes                   int             `json:"gc_minutes"`
+	PersistCredentials          bool            `json:"persist_credentials"`
+	LogLevel                    string          `json:"log_level"`
+	RelaySecret                 string          `json:"relay_secret,omitempty"`
+	ManagementToken             string          `json:"management_token,omitempty"`
 }
 
 // Accept saved hour-based settings without shortening existing retention periods.
 func (s *Settings) UnmarshalJSON(data []byte) error {
 	type plain Settings
 	next := plain(*s)
+	// Decode replacement rules into fresh structs, never inherit omitted fields
+	// (notably lookup permissions) from the previous rule at the same index.
+	next.UpstreamFields = nil
 	in := struct {
 		*plain
-		Minutes *int `json:"file_retention_minutes"`
-		Hours   *int `json:"file_retention_hours"`
+		Fields  json.RawMessage `json:"upstream_fields"`
+		Minutes *int            `json:"file_retention_minutes"`
+		Hours   *int            `json:"file_retention_hours"`
 	}{plain: &next}
 	if err := json.Unmarshal(data, &in); err != nil {
 		return err
+	}
+	if in.Fields == nil {
+		next.UpstreamFields = s.UpstreamFields
+	} else if err := json.Unmarshal(in.Fields, &next.UpstreamFields); err != nil {
+		return err
+	}
+	if next.UpstreamFields == nil {
+		next.UpstreamFields = []UpstreamField{}
 	}
 	if in.Minutes != nil {
 		next.FileRetentionMinutes = *in.Minutes
@@ -81,10 +95,18 @@ func DefaultSettings(cfg Config) Settings {
 	if maxSync <= 0 {
 		maxSync = 600
 	}
-	return Settings{Listen: cfg.Listen, DataDir: cfg.DataDir, ResultDir: root, DownloadBaseURL: cfg.DownloadBaseURL, MaxFileMiB: maxFile, MaxSyncSeconds: maxSync, MaxConcurrent: 8, PollIntervalSeconds: 5, MaxPollSeconds: 1800, DownloadTimeoutSeconds: 120, DownloadAttempts: 3, TaskRetentionHours: 24, FileRetentionMinutes: 60, GCMinutes: 30, PersistCredentials: cfg.PersistCredentials, LogLevel: cfg.LogLevel, RelaySecret: cfg.RelaySecret, ManagementToken: cfg.ManagementToken}
+	return Settings{
+		UpstreamFields: []UpstreamField{{
+			Domain: "shoulingai.du4s.com", Path: "/v1/videos", Field: "client_task_id",
+			Type: "variable", Value: "{task_id}", Enabled: true, QueryByTaskID: true,
+		}},
+		Listen: cfg.Listen, DataDir: cfg.DataDir, ResultDir: root, DownloadBaseURL: cfg.DownloadBaseURL, MaxFileMiB: maxFile, MaxSyncSeconds: maxSync, MaxConcurrent: 8, PollIntervalSeconds: 5, MaxPollSeconds: 1800, DownloadTimeoutSeconds: 120, DownloadAttempts: 3, TaskRetentionHours: 24, FileRetentionMinutes: 60, GCMinutes: 30, PersistCredentials: cfg.PersistCredentials, LogLevel: cfg.LogLevel, RelaySecret: cfg.RelaySecret, ManagementToken: cfg.ManagementToken}
 }
 
 func (s Settings) Validate() error {
+	if err := validateUpstreamFields(s.UpstreamFields); err != nil {
+		return err
+	}
 	if s.DownloadBaseURL != "" {
 		u, err := url.Parse(s.DownloadBaseURL)
 		if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
@@ -182,6 +204,7 @@ func (s *SettingsStore) Update(next Settings) error {
 	if next.ManagementToken == "" {
 		next.ManagementToken = s.desired.ManagementToken
 	}
+	next.UpstreamFields = slices.Clone(next.UpstreamFields)
 	if err := next.Validate(); err != nil {
 		return err
 	}

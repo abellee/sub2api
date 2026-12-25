@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"sort"
@@ -60,6 +61,7 @@ func (h *RelayHandler) streamRequest(w http.ResponseWriter, r *http.Request, in 
 		}
 	}
 	f.Seek(0, io.SeekStart)
+	maps.Copy(replace, assembled.overrides)
 	ref, err := h.store.savePayload(id, "request", func(w io.Writer) error {
 		if _, e := io.WriteString(w, "\""); e != nil {
 			return e
@@ -111,6 +113,9 @@ func rewriteRequestObject(reader io.Reader, w io.Writer, replace map[string]any)
 		var name string
 		if e = json.Unmarshal(key.Bytes(), &name); e != nil {
 			return e
+		}
+		if _, replaced := replace[name]; replaced && seen[name] {
+			return fmt.Errorf("duplicate request field %q", name)
 		}
 		if !first {
 			if e = put(w, ','); e != nil {

@@ -140,6 +140,7 @@ type openAIAccountSchedulerMetrics struct {
 }
 
 type openAIAccountLoadPlan struct {
+	recovery                  errorRouting
 	allCandidates             []openAIAccountCandidateScore
 	candidates                []openAIAccountCandidateScore
 	staleSnapshotCompactRetry []openAIAccountCandidateScore
@@ -540,6 +541,9 @@ func (s *defaultOpenAIAccountScheduler) selectBySessionHash(
 	if accountID <= 0 {
 		return nil, false, nil
 	}
+	if routing(ctx).skipSticky(accountID) {
+		return nil, false, nil
+	}
 	if req.ExcludedIDs != nil {
 		if _, excluded := req.ExcludedIDs[accountID]; excluded {
 			return nil, false, nil
@@ -907,6 +911,7 @@ func (s *defaultOpenAIAccountScheduler) buildOpenAIAccountLoadPlan(
 	}
 
 	plan := openAIAccountLoadPlan{
+		recovery:                  routing(ctx),
 		allCandidates:             allCandidates,
 		candidates:                candidates,
 		staleSnapshotCompactRetry: staleSnapshotCompactRetry,
@@ -1121,21 +1126,25 @@ func (s *defaultOpenAIAccountScheduler) buildOpenAISelectionOrder(
 	// Partition before top-K so a downgraded account remains a fallback even
 	// when a high weighted score or a sticky bonus would put it first.
 	buildSelectionOrder := func(pool []openAIAccountCandidateScore) []openAIAccountCandidateScore {
-		if s == nil || len(s.service.groupActions(req.GroupID)) == 0 {
+		if s == nil || len(s.service.groupActions(req.GroupID)) == 0 && len(plan.recovery.rank) == 0 {
 			return rankPool(pool)
 		}
-		var normal, low []openAIAccountCandidateScore
+		buckets := map[int][]openAIAccountCandidateScore{}
+		var tiers []int
 		for _, v := range pool {
-			if s.service.monitorLow(req.GroupID, v.account.ID) {
-				low = append(low, v)
-			} else {
-				normal = append(normal, v)
+			id := v.account.ID
+			level := plan.recovery.priority(id, s.service.monitorLow(req.GroupID, id))
+			if buckets[level] == nil {
+				tiers = append(tiers, level)
 			}
+			buckets[level] = append(buckets[level], v)
 		}
-		if len(low) == 0 {
-			return rankPool(pool)
+		sort.Ints(tiers)
+		var ordered []openAIAccountCandidateScore
+		for _, level := range tiers {
+			ordered = append(ordered, rankPool(buckets[level])...)
 		}
-		return append(rankPool(normal), rankPool(low)...)
+		return ordered
 	}
 
 	if req.RequireCompact {
@@ -1156,7 +1165,7 @@ func (s *defaultOpenAIAccountScheduler) buildOpenAISelectionOrder(
 			selectionOrder = append(selectionOrder, sortOpenAICompactRetryCandidates(plan.staleSnapshotCompactRetry)...)
 		}
 		if s != nil {
-			monitorOrder(s.service.groupActions(req.GroupID), selectionOrder, func(v openAIAccountCandidateScore) int64 { return v.account.ID })
+			monitorOrder(s.service.groupActions(req.GroupID), selectionOrder, func(v openAIAccountCandidateScore) int64 { return v.account.ID }, plan.recovery)
 		}
 		return selectionOrder
 	}
@@ -1306,7 +1315,7 @@ func (s *defaultOpenAIAccountScheduler) tryFallbackToWeightedSticky(
 	ctx context.Context,
 	req OpenAIAccountScheduleRequest,
 ) (*AccountSelectionResult, error) {
-	if !req.StickyWeighted {
+	if !req.StickyWeighted || len(routing(ctx).rank) > 0 {
 		return nil, nil
 	}
 	for _, accountID := range []int64{req.StickyPreviousAccountID, req.StickyAccountID} {
@@ -1554,7 +1563,7 @@ func (s *defaultOpenAIAccountScheduler) selectByLoadBalance(
 		}
 	}
 
-	if req.SubscriptionPriority {
+	if req.SubscriptionPriority && len(routing(ctx).rank) == 0 {
 		subscriptionAccounts, regularAccounts := partitionOpenAIChatGPTSubscriptionAccounts(filtered)
 		if len(subscriptionAccounts) > 0 {
 			attempt := s.trySelectByLoadBalancePool(ctx, req, subscriptionAccounts, loadMap, budget)
@@ -1853,7 +1862,7 @@ func (s *defaultOpenAIAccountScheduler) isAccountRequestCompatibleReason(ctx con
 	if openAICompositePoolActive(ctx) && !openAICompositePoolAllowsAccount(ctx, account) {
 		return false, "platform_mismatch"
 	}
-	if s != nil && s.service != nil && (s.service.monitorStopped(req.GroupID, account.ID) || s.service.isOpenAIAccountRequestRuntimeBlocked(account, req.RequestedModel)) {
+	if s != nil && s.service != nil && (routing(ctx).stopped(account.ID) || s.service.monitorStopped(req.GroupID, account.ID) || s.service.isOpenAIAccountRequestRuntimeBlocked(account, req.RequestedModel)) {
 		return false, "runtime_blocked"
 	}
 	if s != nil && s.service != nil && s.service.isOpenAIProxyStreamQuarantined(ctx, account) {
@@ -2261,6 +2270,7 @@ func (s *OpenAIGatewayService) selectAccountWithScheduler(
 	previousResponseCanMove bool,
 	useUpstreamTokenCost bool,
 ) (*AccountSelectionResult, OpenAIAccountScheduleDecision, error) {
+	ctx = s.withErrorRouting(ctx, groupID)
 	selection, decision, err := s.selectAccountWithSchedulerBySize(ctx, groupID, previousResponseID, sessionHash, requestedModel, excludedIDs, requiredTransport, requiredCapability, requiredImageCapability, requireCompact, platform, previousResponseCanMove, useUpstreamTokenCost)
 	if err == nil || openAIProxyStreamQuarantineBypassed(ctx) {
 		return selection, decision, err
@@ -2655,7 +2665,7 @@ func (s *OpenAIGatewayService) ReportOpenAIAccountScheduleResult(account *Accoun
 	}
 	accountID := account.ID
 	healthTripped := false
-	if s != nil && s.rateLimitService != nil {
+	if s != nil && s.rateLimitService != nil && !account.groupErrorManaged {
 		if success {
 			s.rateLimitService.ObserveOpenAIAPIKeyHealthSuccess(context.Background(), account)
 		} else if len(observedErr) > 0 && observedErr[0] != nil {
@@ -2677,7 +2687,7 @@ func (s *OpenAIGatewayService) ReportOpenAIAccountScheduleResult(account *Accoun
 // ObserveOpenAIAccountHealthFailure records failures that cannot reach the
 // scheduler-result path, for example after semantic response bytes were sent.
 func (s *OpenAIGatewayService) ObserveOpenAIAccountHealthFailure(ctx context.Context, account *Account, observedErr error) bool {
-	if s == nil || s.rateLimitService == nil || account == nil || observedErr == nil {
+	if s == nil || s.rateLimitService == nil || account == nil || account.groupErrorManaged || observedErr == nil {
 		return false
 	}
 	return s.rateLimitService.ObserveOpenAIAPIKeyHealthFailure(ctx, account, observedErr)

@@ -202,6 +202,15 @@ func (h *OpenAIGatewayHandler) Embeddings(c *gin.Context) {
 		if slotResult != openAISlotAcquireOK {
 			return
 		}
+		attempt, allowed := h.gatewayService.BeginErrorAttempt(c.Request.Context(), apiKey.GroupID, selection.Account, "")
+		if !allowed {
+			if accountReleaseFunc != nil {
+				accountReleaseFunc()
+			}
+			failedAccountIDs[account.ID] = struct{}{}
+			continue
+		}
+		account = attempt.Managed(account)
 
 		service.SetOpsLatencyMs(c, service.OpsRoutingLatencyMsKey, time.Since(routingStart).Milliseconds())
 		forwardStart := time.Now()
@@ -221,6 +230,7 @@ func (h *OpenAIGatewayHandler) Embeddings(c *gin.Context) {
 				return h.gatewayService.ForwardEmbeddings(c.Request.Context(), c, account, forwardBody, "")
 			})
 		}()
+		finishErrorAttempt(c, attempt, result, err)
 
 		forwardDurationMs := time.Since(forwardStart).Milliseconds()
 		upstreamLatencyMs, _ := getContextInt64(c, service.OpsUpstreamLatencyMsKey)

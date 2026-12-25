@@ -22,6 +22,7 @@ type CreativeReference struct {
 
 // ForwardInput 是发往 mediad 的一次中转请求的全部输入。
 type ForwardInput struct {
+	MonitorAttempt string
 	// MediadBaseURL 是 mediad 服务地址(如 http://127.0.0.1:8090)。
 	MediadBaseURL string
 	// RelaySecret 是与 mediad 共享的中转签名密钥。
@@ -112,6 +113,9 @@ func Forward(ctx context.Context, client *http.Client, in ForwardInput) (*Forwar
 		if in.CreativeOperation != "" {
 			req.Header.Set("X-Media-Creative-Operation", in.CreativeOperation)
 		}
+	}
+	if in.MonitorAttempt != "" {
+		req.Header.Set("X-Media-Monitor-Attempt", in.MonitorAttempt)
 	}
 	if in.ReservationID != "" {
 		req.Header.Set(HeaderReservationID, in.ReservationID)

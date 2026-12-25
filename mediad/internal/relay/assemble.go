@@ -6,15 +6,20 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"mime/multipart"
 	"net/http"
 	"net/url"
 	"strings"
+
+	"mediad/internal/config"
 )
 
 // AssembleInput 携带一次中转请求所需的全部输入。
-// 除 Body 外均为 sub2api 通过受信请求头传入(见 README 契约)。
+// 任务号与特殊字段来自媒体服务，账号和路由信息由主站指定。
 type AssembleInput struct {
+	TaskID      string
+	Fields      []config.UpstreamField
 	Schema      *Schema
 	UpstreamURL string // 账号的上游 API 地址(含 scheme),来自 sub2api 账号配置
 	Credential  string // 账号凭证,来自 sub2api 账号配置
@@ -32,12 +37,15 @@ type AssembleInput struct {
 
 // UpstreamRequest 是组装完成、即将发往上游的请求。
 type UpstreamRequest struct {
-	Creative    *creativeReferences `json:"creative_references,omitempty"`
-	Method      string
-	URL         string
-	Header      http.Header
-	Body        []byte
-	ContentType string
+	// Only needed during assembly. The saved body and task contain the snapshot.
+	overrides     map[string]any
+	queryByTaskID bool
+	Creative      *creativeReferences `json:"creative_references,omitempty"`
+	Method        string
+	URL           string
+	Header        http.Header
+	Body          []byte
+	ContentType   string
 }
 
 // Assemble 按 schema 把客户端请求组装为上游请求。
@@ -52,22 +60,6 @@ func Assemble(in AssembleInput) (*UpstreamRequest, error) {
 	}
 	create := in.Schema.Upstream.Create
 	method := strings.ToUpper(firstNonEmpty(in.Method, create.Method, http.MethodPost))
-
-	payload, ct, err := buildPayload(in)
-	if err != nil {
-		return nil, err
-	}
-
-	header := make(http.Header)
-	for name, tmpl := range in.Schema.Request.Credential {
-		header.Set(name, renderTemplate(tmpl, in))
-	}
-	for name, tmpl := range in.Schema.Request.HeaderParams {
-		header.Set(name, renderTemplate(tmpl, in))
-	}
-	if header.Get("Content-Type") == "" && payload != nil {
-		header.Set("Content-Type", ct)
-	}
 
 	path := strings.ReplaceAll(create.Path, "{model}", url.PathEscape(in.Model))
 	if create.Path == "/v1/images/generations" && strings.HasSuffix(in.ClientPath, "/images/edits") {
@@ -84,17 +76,64 @@ func Assemble(in AssembleInput) (*UpstreamRequest, error) {
 		return nil, fmt.Errorf("valid model is required for upstream path")
 	}
 	fullURL := joinURL(in.UpstreamURL, path)
+	overrides, lookup := in.upstreamFields(fullURL)
+	payload, ct, err := buildPayload(in, overrides)
+	if err != nil {
+		return nil, err
+	}
+
+	header := make(http.Header)
+	for name, tmpl := range in.Schema.Request.Credential {
+		header.Set(name, renderTemplate(tmpl, in))
+	}
+	for name, tmpl := range in.Schema.Request.HeaderParams {
+		header.Set(name, renderTemplate(tmpl, in))
+	}
+	if header.Get("Content-Type") == "" && payload != nil {
+		header.Set("Content-Type", ct)
+	}
+
 	return &UpstreamRequest{
-		Method:      method,
-		URL:         fullURL,
-		Header:      header,
-		Body:        payload,
-		ContentType: header.Get("Content-Type"),
+		overrides:     overrides,
+		queryByTaskID: lookup,
+		Method:        method,
+		URL:           fullURL,
+		Header:        header,
+		Body:          payload,
+		ContentType:   header.Get("Content-Type"),
 	}, nil
 }
 
+// A path-specific field wins over the same host-wide field, in either order.
+func (in AssembleInput) upstreamFields(raw string) (map[string]any, bool) {
+	if len(in.Fields) == 0 {
+		return nil, false
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return nil, false
+	}
+	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	selected := map[string]config.UpstreamField{}
+	for _, f := range in.Fields {
+		if !f.Enabled || host != f.Domain || (f.Path != "" && f.Path != u.EscapedPath()) {
+			continue
+		}
+		if f.Path != "" || selected[f.Field].Path == "" {
+			selected[f.Field] = f
+		}
+	}
+	values := make(map[string]any, len(selected))
+	lookup := false
+	for key, f := range selected {
+		values[key] = f.Resolve(in.TaskID, in.Model)
+		lookup = lookup || f.QueryByTaskID
+	}
+	return values, lookup && in.Schema.Mode == "async" && strings.EqualFold(in.Schema.Upstream.Create.Method, http.MethodPost)
+}
+
 // buildPayload 依据 body 模式与 multipart 规则产出上游 body。
-func buildPayload(in AssembleInput) ([]byte, string, error) {
+func buildPayload(in AssembleInput, overrides map[string]any) ([]byte, string, error) {
 	spec := in.Schema.Request
 
 	var clientFields map[string]any
@@ -178,6 +217,7 @@ func buildPayload(in AssembleInput) ([]byte, string, error) {
 		}
 	}
 
+	maps.Copy(upstream, overrides)
 	buf, err := json.Marshal(upstream)
 	if err != nil {
 		return nil, "", fmt.Errorf("encode upstream payload: %w", err)

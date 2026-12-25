@@ -268,6 +268,7 @@ func (h *ManagementHandler) handleDryRun(w http.ResponseWriter, r *http.Request)
 	}
 	defer release()
 	var in struct {
+		UpstreamURL      string            `json:"upstream_url"`
 		SchemaID         string            `json:"schema_id"`
 		Method           string            `json:"method"`
 		Path             string            `json:"path"`
@@ -298,9 +299,15 @@ func (h *ManagementHandler) handleDryRun(w http.ResponseWriter, r *http.Request)
 		}
 		return def
 	}
+	var fields []config.UpstreamField
+	if h.Settings != nil {
+		fields = h.Settings.Active().UpstreamFields
+	}
 	assembled, err := Assemble(AssembleInput{
+		TaskID:      "mtask_preview",
+		Fields:      fields,
 		Schema:      schema,
-		UpstreamURL: "https://upstream.example.com", // dry-run 展示拼接规则
+		UpstreamURL: firstNonEmpty(in.UpstreamURL, "https://upstream.example.com"), // dry-run 展示拼接规则
 		Credential:  in.Credential,
 		Method:      firstNonEmpty(in.Method, schema.Upstream.Create.Method),
 		ClientPath:  in.Path,
@@ -326,10 +333,11 @@ func (h *ManagementHandler) handleDryRun(w http.ResponseWriter, r *http.Request)
 	}
 	out := map[string]any{
 		"upstream_request": map[string]any{
-			"method":  assembled.Method,
-			"url":     assembled.URL,
-			"headers": headers,
-			"payload": payload,
+			"method":           assembled.Method,
+			"url":              assembled.URL,
+			"headers":          headers,
+			"payload":          payload,
+			"query_by_task_id": assembled.queryByTaskID,
 		},
 	}
 
@@ -430,7 +438,7 @@ func (h *ManagementHandler) handleRecover(w http.ResponseWriter, r *http.Request
 		task.Response = append([]byte(nil), in.Response...)
 		task.Status = StatusSubmitting
 	} else if task.Status == StatusRecoveryRequired {
-		if task.UpstreamTaskID != "" {
+		if task.queryID() != "" {
 			task.Status = StatusProcessing
 			task.PollStartedAt = time.Now()
 		} else if schema.Request.IdempotencyHeader != "" {

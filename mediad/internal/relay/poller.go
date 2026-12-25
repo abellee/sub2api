@@ -192,7 +192,7 @@ func (t *Tracker) trackLocked(id string) {
 func (t *Tracker) ResumeAll() int {
 	n := 0
 	for _, task := range t.store.ListAll() {
-		if task.Status == StatusRecoveryRequired && (t.recoveryPollInterval() == 0 || task.UpstreamTaskID == "") {
+		if task.Status == StatusRecoveryRequired && (t.recoveryPollInterval() == 0 || !task.autoQuery()) {
 			continue
 		}
 		if task.CallbackState == CallbackConfirmed || task.CallbackState == CallbackExhausted {
@@ -229,7 +229,7 @@ func (t *Tracker) trackLoop(taskID string) {
 		cancelQuery := func() {}
 		if recovering {
 			interval := t.recoveryPollInterval()
-			if interval == 0 || task.UpstreamTaskID == "" || schema.Upstream.Query == nil {
+			if interval == 0 || !task.autoQuery() || schema.Upstream.Query == nil {
 				return
 			}
 			since := task.CreatedAt
@@ -275,6 +275,43 @@ func (t *Tracker) trackLoop(taskID string) {
 		}
 		status, body, release, err := t.pollOnceContext(queryCtx, task, schema)
 		cancelQuery()
+		if task.QueryByTaskID {
+			if task.ErrorCode == "lookup_conflict" {
+				if err == nil {
+					task.Response = body
+					if id := lookupProviderID(schema, body); id != task.ID {
+						task.UpstreamTaskID = id
+					}
+				}
+				t.reviewLookup(task, "conflicting request; verify the original upstream task")
+				release()
+				return
+			}
+			if t.handleLookupState(task, schema, body, err) {
+				release()
+				return
+			}
+			if err == nil && task.UpstreamTaskID == "" {
+				id := lookupProviderID(schema, body)
+				if id != "" && id != task.ID {
+					task.acceptProviderID(id)
+					task.PrivateCause = ""
+					task.ResponseStatus = http.StatusOK
+					if recovering && ClassifyStatus(schema, status) == "processing" {
+						task.Status = StatusProcessing
+						task.PollStartedAt = t.now()
+						task.RecoveryAt = nil
+						task.ErrorMessage = ""
+						recovering = false
+						started = task.PollStartedAt
+					}
+					if !t.saveResult(task) {
+						release()
+						return
+					}
+				}
+			}
+		}
 		if err == nil {
 			switch ClassifyStatus(schema, status) {
 			case "succeeded":
@@ -353,7 +390,7 @@ func (t *Tracker) pollOnceContext(parent context.Context, task *Task, schema *Sc
 	if q == nil {
 		return "", nil, func() {}, fmt.Errorf("schema %q has no query spec", task.SchemaID)
 	}
-	endpoint := BuildQueryURL(task.UpstreamURL, q.Path, task.UpstreamTaskID)
+	endpoint := BuildQueryURL(task.UpstreamURL, q.Path, task.queryID())
 
 	req, err := http.NewRequestWithContext(parent, strings.ToUpper(firstNonEmpty(q.Method, http.MethodGet)), endpoint, nil)
 	if err != nil {
@@ -381,6 +418,16 @@ func (t *Tracker) pollOnceContext(parent context.Context, task *Task, schema *Sc
 	body, release, err := t.bufferedResponse(parent, task, "query", resp, 16<<20)
 	if err != nil {
 		return "", nil, release, err
+	}
+	if task.QueryByTaskID {
+		if resp.StatusCode == http.StatusConflict || resp.StatusCode == http.StatusBadRequest {
+			return "", body, release, errReviewLookup
+		}
+		if resp.StatusCode != http.StatusNotFound {
+			if state := lookupState(task, body, resp.StatusCode); state != nil {
+				return "", body, release, state
+			}
+		}
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return "", body, release, fmt.Errorf("upstream query status %d", resp.StatusCode)
@@ -678,11 +725,14 @@ func BuildCallbackPayload(task *Task) ([]byte, error) {
 		// Older tasks have no ID. Match their original account without sending the key.
 		payload["legacy_account_fingerprint"] = fmt.Sprintf("%x", sha256.Sum256([]byte(task.ID+"\x00"+task.UpstreamURL+"\x00"+task.Credential)))
 	}
+	if task.MonitorAttempt != "" {
+		payload["monitor_attempt"] = task.MonitorAttempt
+	}
+	if task.Status == StatusFailed && task.ResponseStatus >= 400 && (task.CreativeOperation != "" || task.MonitorAttempt != "") {
+		payload["response_status"] = task.ResponseStatus
+	}
 	if task.Status == StatusFailed && task.CreativeOperation != "" {
 		payload["creative_operation"] = task.CreativeOperation
-		if task.ResponseStatus >= 400 {
-			payload["response_status"] = task.ResponseStatus
-		}
 		message := firstNonEmpty(task.PrivateCause, task.ErrorMessage)
 		payload["error_message"] = message[:min(len(message), 4096)]
 	}

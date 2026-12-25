@@ -174,7 +174,7 @@ export default {
       groupLow: '本组最低优先级',
       someGroupsStopped: '部分分组已停调',
       allGroupsStopped: '全部分组已停调',
-      monitorHint: '分组监测仅限制「{group}」。切换全局开关不会解除限制。原因见账号质量 → 分组监测。',
+      monitorHint: '「{group}」受本组或原组的监测限制。切换全局开关不会解除限制。原因见账号质量 → 分组监测。',
       failedToToggleSchedulable: '切换调度状态失败',
       priorityQuick: {
         raise: '提高优先级（数值 -1）',

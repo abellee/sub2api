@@ -1031,6 +1031,15 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 		if slotResult != openAISlotAcquireOK {
 			return
 		}
+		attempt, allowed := h.gatewayService.BeginErrorAttempt(c.Request.Context(), apiKey.GroupID, selection.Account, "")
+		if !allowed {
+			if accountReleaseFunc != nil {
+				accountReleaseFunc()
+			}
+			failedAccountIDs[account.ID] = struct{}{}
+			continue
+		}
+		account = attempt.Managed(account)
 
 		// Forward request
 		service.SetOpsLatencyMs(c, service.OpsRoutingLatencyMsKey, time.Since(routingStart).Milliseconds())
@@ -1075,6 +1084,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 				return h.gatewayService.Forward(attemptCtx, c, account, attemptBody)
 			}, lateOpenAIConversationBilling(c, h.gatewayService, h.apiKeyService, apiKey, account, subscription, body, pricingAt, clientRequestedUsageFields(c, attemptPolicy.Mapping, reqModel, "")))
 		}()
+		finishErrorAttempt(c, attempt, result, err)
 		if videoSlotErr != nil {
 			h.handleStreamingAwareError(c, http.StatusServiceUnavailable, "server_error", videoSlotErr.Error(), streamStarted)
 			return
@@ -1323,6 +1333,17 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 		)
 		return
 	}
+}
+
+func finishErrorAttempt(c *gin.Context, attempt *service.ErrorAttempt, result *service.OpenAIForwardResult, err error) {
+	if attempt == nil {
+		return
+	}
+	if shouldSkipOpenAIAccountFailureReport(c, err) {
+		result = nil
+		err = nil
+	}
+	attempt.Finish(c.Request.Context(), result, err)
 }
 
 func shouldSkipOpenAIAccountFailureReport(c *gin.Context, err error) bool {
@@ -1765,6 +1786,15 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 		if slotResult != openAISlotAcquireOK {
 			return
 		}
+		attempt, allowed := h.gatewayService.BeginErrorAttempt(c.Request.Context(), apiKey.GroupID, selection.Account, "")
+		if !allowed {
+			if accountReleaseFunc != nil {
+				accountReleaseFunc()
+			}
+			failedAccountIDs[account.ID] = struct{}{}
+			continue
+		}
+		account = attempt.Managed(account)
 
 		service.SetOpsLatencyMs(c, service.OpsRoutingLatencyMsKey, time.Since(routingStart).Milliseconds())
 		forwardStart := time.Now()
@@ -1790,6 +1820,7 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 				return h.gatewayService.ForwardAsAnthropic(attemptCtx, c, account, forwardBody, promptCacheKey, defaultMappedModel)
 			}, lateOpenAIConversationBilling(c, h.gatewayService, h.apiKeyService, apiKey, account, subscription, body, pricingAt, clientRequestedUsageFields(c, attemptPolicyMsg.Mapping, reqModel, "")))
 		}()
+		finishErrorAttempt(c, attempt, result, err)
 		var cyberBlockBodyMsg []byte
 		if service.GetOpsCyberPolicy(c) != nil {
 			cyberBlockBodyMsg = body
@@ -3718,6 +3749,14 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 		// 已打开的连接生效。
 		var turnBillingAPIKeys openAIWSTurnBillingAPIKeys
 		var turnMatchingContexts sync.Map
+		var monitoredTurns sync.Map
+		startMonitoredTurn := func(turn int) bool {
+			attempt, ok := h.gatewayService.BeginErrorAttempt(ctx, apiKey.GroupID, account, "")
+			if attempt != nil {
+				monitoredTurns.Store(turn, attempt)
+			}
+			return ok
+		}
 		// Passthrough ingress does not invoke BeforeTurn for the first frame.
 		if err := checkSimpleModeTurnBilling(wsAttemptCtx); err != nil {
 			closeOpenAIClientWS(wsConn, coderws.StatusPolicyViolation, "billing check failed")
@@ -3865,9 +3904,19 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 				}
 				currentUserRelease = wrapReleaseOnDone(ctx, userReleaseFunc)
 				currentAccountRelease = wrapAccountReleaseOnDone(ctx, accountReleaseFunc)
-				return checkSimpleModeTurnBilling(wsAttemptCtx)
+				if err := checkSimpleModeTurnBilling(wsAttemptCtx); err != nil {
+					return err
+				}
+				if !startMonitoredTurn(turn) {
+					releaseTurnSlots()
+					return service.NewOpenAIWSClientCloseError(coderws.StatusTryAgainLater, "account is cooling down, please reconnect", nil)
+				}
+				return nil
 			},
 			AfterTurn: func(turn int, result *service.OpenAIForwardResult, turnErr error) {
+				if a, ok := monitoredTurns.LoadAndDelete(turn); ok {
+					a.(*service.ErrorAttempt).Finish(ctx, result, turnErr)
+				}
 				turnUsageCtx := ctx
 				if storedCtx, ok := turnMatchingContexts.LoadAndDelete(turn); ok {
 					if matchingCtx, ok := storedCtx.(context.Context); ok {
@@ -4002,7 +4051,21 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 			// Each proxy attempt starts at turn 1, and wsFirstMessage may carry
 			// a failover continuation payload rather than the initial frame.
 			resetCyberTurnBodies(wsFirstMessage)
+			if !startMonitoredTurn(1) {
+				releaseAccountSlot()
+				failedAccountIDs[account.ID] = struct{}{}
+				break
+			}
+			if a, ok := monitoredTurns.Load(1); ok {
+				account = a.(*service.ErrorAttempt).Managed(account)
+			}
 			err := h.gatewayService.ProxyResponsesWebSocketFromClient(wsAttemptCtx, c, wsConn, account, token, wsFirstMessage, hooks)
+			monitoredTurns.Range(func(k, v any) bool {
+				if a, ok := monitoredTurns.LoadAndDelete(k); ok {
+					a.(*service.ErrorAttempt).Finish(ctx, nil, err)
+				}
+				return true
+			})
 			if err == nil {
 				reqLog.Info("openai.websocket_ingress_closed", zap.Int64("account_id", account.ID))
 				return

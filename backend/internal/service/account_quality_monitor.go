@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/url"
 	"slices"
 	"sort"
@@ -16,15 +17,23 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	q "github.com/Wei-Shaw/sub2api/internal/qualityd"
 	"github.com/lib/pq"
 )
 
 const monitorKey = "account-quality:v1:monitors"
 
-type monitorActions = atomic.Pointer[q.MonitorActions]
+const monitorSourcesKey = monitorKey + ":sources"
+
+type monitorActions = atomic.Pointer[monitorSnapshot]
+type monitorSnapshot struct {
+	actions q.MonitorActions
+	sources map[int64]int64
+}
 type groupMonitoring struct {
 	mu      sync.Mutex
+	sources map[int64]int64
 	workers map[string]context.CancelFunc
 	reading atomic.Bool
 }
@@ -33,8 +42,8 @@ type groupMonitoring struct {
 // schedulable flag, cooldown, or an administrator's priority change.
 func (g *OpenAIGatewayService) groupActions(group *int64) map[int64]string {
 	if g != nil && group != nil {
-		if actions := g.monitors.Load(); actions != nil {
-			return (*actions)[*group]
+		if snapshot := g.monitors.Load(); snapshot != nil {
+			return snapshot.actions[*group]
 		}
 	}
 	return nil
@@ -42,13 +51,13 @@ func (g *OpenAIGatewayService) groupActions(group *int64) map[int64]string {
 
 // AccountMonitorActions returns only restrictions for the account's current groups.
 func (g *OpenAIGatewayService) AccountMonitorActions(accountID int64, groupIDs []int64) map[int64]string {
-	actions := g.monitors.Load()
-	if actions == nil {
+	snapshot := g.monitors.Load()
+	if snapshot == nil {
 		return nil
 	}
 	var result map[int64]string
 	for _, groupID := range groupIDs {
-		if action := (*actions)[groupID][accountID]; action != "" {
+		if action := snapshot.actions[groupID][accountID]; action != "" {
 			if result == nil {
 				result = make(map[int64]string)
 			}
@@ -58,12 +67,17 @@ func (g *OpenAIGatewayService) AccountMonitorActions(accountID int64, groupIDs [
 	return result
 }
 
-func monitorOrder[T any](actions map[int64]string, accounts []T, id func(T) int64) {
-	if len(actions) == 0 {
+func monitorOrder[T any](actions map[int64]string, accounts []T, id func(T) int64, recovery ...errorRouting) {
+	var r errorRouting
+	if len(recovery) > 0 {
+		r = recovery[0]
+	}
+	if len(actions) == 0 && len(r.rank) == 0 {
 		return
 	}
 	sort.SliceStable(accounts, func(i, j int) bool {
-		return actions[id(accounts[i])] != q.MonitorLow && actions[id(accounts[j])] == q.MonitorLow
+		a, b := id(accounts[i]), id(accounts[j])
+		return r.priority(a, actions[a] == q.MonitorLow) < r.priority(b, actions[b] == q.MonitorLow)
 	})
 }
 func (g *OpenAIGatewayService) monitorStopped(group *int64, id int64) bool {
@@ -72,11 +86,73 @@ func (g *OpenAIGatewayService) monitorStopped(group *int64, id int64) bool {
 func (g *OpenAIGatewayService) monitorLow(group *int64, id int64) bool {
 	return g.groupActions(group)[id] == q.MonitorLow
 }
-func (g *OpenAIGatewayService) installMonitorActions(actions q.MonitorActions) {
-	if len(actions) == 0 {
-		g.monitors.Store(nil)
-	} else {
-		g.monitors.Store(&actions)
+
+// Isolation groups copy account bindings, so the same account ID is valid in both groups.
+func monitorGroupSources(accounts []*Account) map[int64]int64 {
+	sources := make(map[int64]int64)
+	for _, a := range accounts {
+		for _, group := range a.Groups {
+			if group.SyncIsolationSourceGroupID > 0 {
+				sources[group.ID] = group.SyncIsolationSourceGroupID
+			}
+		}
+	}
+	return sources
+}
+
+// Only propagate downwards. A stop always wins over a demotion from the other group.
+func (s *monitorSnapshot) inherit(child, source int64) {
+	parent := s.actions[source]
+	if len(parent) == 0 {
+		return
+	}
+	local := s.actions[child]
+	if len(local) == 0 {
+		s.actions[child] = parent
+		return
+	}
+	merged := maps.Clone(parent)
+	for id, action := range local {
+		if merged[id] != q.MonitorStop {
+			merged[id] = action
+		}
+	}
+	s.actions[child] = merged
+}
+
+func (g *OpenAIGatewayService) installMonitorActions(actions q.MonitorActions, sources map[int64]int64) *monitorSnapshot {
+	s := &monitorSnapshot{actions: maps.Clone(actions), sources: sources}
+	for child, source := range sources {
+		s.inherit(child, source)
+	}
+	g.monitors.Store(s)
+	return s
+}
+
+// A newly created isolation group can receive requests before the next pool refresh.
+func (g *OpenAIGatewayService) monitorSourceGroup(ctx context.Context, group *int64) int64 {
+	if g == nil || group == nil {
+		return 0
+	}
+	for {
+		s := g.monitors.Load()
+		if s != nil && s.sources[*group] != 0 {
+			return s.sources[*group]
+		}
+		current, _ := ctx.Value(ctxkey.Group).(*Group)
+		if current == nil || current.ID != *group || current.SyncIsolationSourceGroupID == 0 {
+			return 0
+		}
+		source := current.SyncIsolationSourceGroupID
+		if s == nil || len(s.actions[source]) == 0 {
+			return source
+		}
+		next := &monitorSnapshot{actions: maps.Clone(s.actions), sources: map[int64]int64{*group: source}}
+		maps.Copy(next.sources, s.sources)
+		next.inherit(*group, source)
+		if g.monitors.CompareAndSwap(s, next) {
+			return source
+		}
 	}
 }
 
@@ -114,11 +190,10 @@ func monitorTargets(gateway *OpenAIGatewayService, token string, plans []q.Monit
 			t := targets[source]
 			t.Group = p.Group
 			t.Plan = p
-			if !t.Available && a.IsSchedulable() && (a.Type != AccountTypeAPIKey || key != "") && a.IsOpenAICompatible() &&
-				a.IsModelSupported(p.Model) && a.GetModelRateLimitRemainingTime(p.Model) == 0 && !gateway.isOpenAIAccountModelRuntimeBlocked(a, p.Model) {
-				t.Available = true
-			}
-			m := q.MonitorMember{ID: a.ID, Name: a.Name}
+			available := a.IsSchedulable() && (a.Type != AccountTypeAPIKey || key != "") && a.IsOpenAICompatible() &&
+				a.IsModelSupported(p.Model) && a.GetModelRateLimitRemainingTime(p.Model) == 0 && !gateway.isOpenAIAccountModelRuntimeBlocked(a, p.Model)
+			t.Available = t.Available || available
+			m := q.MonitorMember{ID: a.ID, Name: a.Name, Available: available}
 			switch {
 			case !a.IsActive():
 				m.Note = "账号未启用"
@@ -149,7 +224,7 @@ func monitorTargets(gateway *OpenAIGatewayService, token string, plans []q.Monit
 	return targets, representatives
 }
 
-func (b *QualityBridge) monitorPool(ctx context.Context, plans []q.MonitorPlan) (map[string]q.MonitorTarget, map[string]*Account, error) {
+func (b *QualityBridge) monitorPool(ctx context.Context, plans []q.MonitorPlan) (map[string]q.MonitorTarget, map[string]*Account, map[int64]int64, error) {
 	var groups []int64
 	for _, p := range plans {
 		if p.Enabled {
@@ -157,12 +232,12 @@ func (b *QualityBridge) monitorPool(ctx context.Context, plans []q.MonitorPlan) 
 		}
 	}
 	if len(groups) == 0 {
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	}
 	// Read membership independently of eligibility, so a stopped source still gets retested.
 	rows, err := b.db.QueryContext(ctx, `SELECT ag.group_id, ag.account_id FROM account_groups ag JOIN groups g ON g.id=ag.group_id WHERE ag.group_id=ANY($1::bigint[]) AND g.deleted_at IS NULL AND g.status='active' AND g.platform='openai'`, pq.Array(groups))
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	defer rows.Close()
 	var ids []int64
@@ -170,17 +245,17 @@ func (b *QualityBridge) monitorPool(ctx context.Context, plans []q.MonitorPlan) 
 	for rows.Next() {
 		var group, id int64
 		if err = rows.Scan(&group, &id); err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		ids = append(ids, id)
 		active[group] = true
 	}
 	if err = rows.Err(); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	accounts, err := b.repo.GetByIDs(ctx, ids)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	var enabled []q.MonitorPlan
 	for _, p := range plans {
@@ -189,7 +264,7 @@ func (b *QualityBridge) monitorPool(ctx context.Context, plans []q.MonitorPlan) 
 		}
 	}
 	targets, reps := monitorTargets(b.gateway, b.token, enabled, accounts)
-	return targets, reps, nil
+	return targets, reps, monitorGroupSources(accounts), nil
 }
 
 // Serialize result and sync responses so a late refresh cannot undo a new stop.
@@ -200,10 +275,11 @@ func (b *QualityBridge) exchangeMonitors(ctx context.Context, path string, paylo
 	if err := b.call(ctx, path, payload, &u); err != nil {
 		return u, err
 	}
-	b.gateway.installMonitorActions(u.Actions)
+	snapshot := b.gateway.installMonitorActions(u.Actions, b.watch.sources)
 	if b.cache != nil {
-		raw, _ := json.Marshal(u.Actions)
-		if err := b.cache.Set(ctx, monitorKey, raw, 0).Err(); err != nil {
+		raw, _ := json.Marshal(snapshot.actions)
+		sources, _ := json.Marshal(snapshot.sources)
+		if err := b.cache.MSet(ctx, monitorKey, raw, monitorSourcesKey, sources).Err(); err != nil {
 			slog.Warn("quality actions sync failed", "error", err)
 		} else if path == "monitor-result" || path == "monitor-traffic" {
 			_ = b.cache.Publish(ctx, monitorKey, "refresh").Err()
@@ -219,11 +295,12 @@ func (b *QualityBridge) exchangeMonitors(ctx context.Context, path string, paylo
 	return u, nil
 }
 func (b *QualityBridge) syncGroupMonitors(ctx context.Context, c q.Config) error {
-	targets, reps, err := b.monitorPool(ctx, c.Monitors)
+	targets, reps, sources, err := b.monitorPool(ctx, c.Monitors)
 	if err != nil {
 		return err
 	}
 	b.watch.mu.Lock()
+	b.watch.sources = sources
 	if b.watch.workers == nil {
 		b.watch.workers = map[string]context.CancelFunc{}
 	}
@@ -231,6 +308,9 @@ func (b *QualityBridge) syncGroupMonitors(ctx context.Context, c q.Config) error
 	b.watch.mu.Unlock()
 	update, err := b.exchangeMonitors(ctx, "monitors", q.MonitorBatch{IndependentTraffic: true, Targets: targets, Slots: slots, Revision: c.Revision})
 	if err != nil {
+		return err
+	}
+	if err := b.syncErrorPolicies(ctx, targets); err != nil {
 		return err
 	}
 	for _, job := range update.Jobs {

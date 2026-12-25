@@ -24,6 +24,7 @@ import (
 )
 
 type Account struct {
+	groupErrorManaged       bool // only set on a private copy for the selected request
 	ID                      int64
 	Name                    string
 	Notes                   *string

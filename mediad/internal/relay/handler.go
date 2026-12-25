@@ -128,6 +128,10 @@ func (h *RelayHandler) handleCreate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	id := newTaskID(h.now())
+	in.TaskID = id
+	if h.tracker.runtimeSettings != nil {
+		in.Fields = h.tracker.runtimeSettings.Active().UpstreamFields
+	}
 	var assembled *UpstreamRequest
 	var ref *payloadRef
 	var params map[string]any
@@ -181,8 +185,10 @@ func (h *RelayHandler) handleCreate(w http.ResponseWriter, r *http.Request) {
 		task.CreativeOperation = r.Header.Get("X-Media-Creative-Operation")
 	}
 	task.InboundEndpoint = endpointPath(firstNonEmpty(r.Header.Get("X-Media-Inbound-Endpoint"), in.ClientPath))
+	task.QueryByTaskID = assembled.queryByTaskID
 	task.AccountID = accountID
 	task.ReservationID = r.Header.Get(HeaderReservationID)
+	task.MonitorAttempt = r.Header.Get("X-Media-Monitor-Attempt")
 	task.UpstreamEndpoint = endpointPath(assembled.URL)
 	task.Parameters = map[string]any{}
 	for _, k := range []string{"resolution", "size", "n"} {

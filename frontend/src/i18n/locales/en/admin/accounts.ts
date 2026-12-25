@@ -176,7 +176,7 @@ export default {
       groupLow: 'Lowest group priority',
       someGroupsStopped: 'Paused in some groups',
       allGroupsStopped: 'Paused in all groups',
-      monitorHint: 'Monitoring restricts {group} only. The global switch does not clear this restriction. See Account Quality → Group Monitoring for details.',
+      monitorHint: 'Restrictions on {group} can come from this group or its source group. The global switch does not clear this restriction. See Account Quality → Group Monitoring for details.',
       failedToToggleSchedulable: 'Failed to toggle scheduling status',
       priorityQuick: {
         raise: 'Raise priority (value -1)',

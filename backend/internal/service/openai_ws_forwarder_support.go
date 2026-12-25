@@ -599,7 +599,7 @@ func (s *OpenAIGatewayService) resolveAccountByPreviousResponseIDForCapability(
 		s.getOpenAIWSProtocolResolver().Resolve(account).Transport != OpenAIUpstreamTransportResponsesWebsocketV2 {
 		return 0, nil, "", nil
 	}
-	if s.monitorStopped(groupID, account.ID) {
+	if s.monitorStopped(groupID, account.ID) || routing(ctx).stopped(account.ID) {
 		return 0, nil, "", nil
 	}
 	if previousResponseOwnerPermanentlyUnusable(ctx, account) {
