@@ -107,7 +107,7 @@ func (s *DomainService) registrar(ctx context.Context, cfg DomainSettings, query
 	base := "https://api.cloudflare.com/client/v4/accounts/" + cfg.AccountID + "/registrar/"
 	var req *http.Request
 	if names == nil {
-		req, err = http.NewRequestWithContext(ctx, http.MethodGet, base+"domain-search?limit=10&q="+url.QueryEscape(query), nil)
+		req, err = http.NewRequestWithContext(ctx, http.MethodGet, base+"domain-search?limit=50&q="+url.QueryEscape(query), nil)
 	} else {
 		body, _ := json.Marshal(map[string][]string{"domains": names})
 		req, err = http.NewRequestWithContext(ctx, http.MethodPost, base+"domain-check", bytes.NewReader(body))
@@ -163,7 +163,7 @@ func (s *DomainService) check(ctx context.Context, cfg DomainSettings, names []s
 	return quotes, nil
 }
 
-func (s *DomainService) Search(ctx context.Context, cfg DomainSettings, query string) ([]DomainQuote, error) {
+func (s *DomainService) candidates(ctx context.Context, cfg DomainSettings, query string) ([]string, error) {
 	query = strings.TrimSpace(query)
 	if query == "" || utf8.RuneCountInString(query) > 100 {
 		return nil, errDomainName
@@ -186,14 +186,58 @@ func (s *DomainService) Search(ctx context.Context, cfg DomainSettings, query st
 		for _, d := range suggestions {
 			if name := domainASCII(d.Name); cfg.allowed(name) && !slices.Contains(names, name) {
 				names = append(names, name)
-				if len(names) == 20 {
-					break
-				}
 			}
 		}
 	}
-	if len(names) == 0 {
-		return []DomainQuote{}, nil
+	return names, nil
+}
+
+type DomainSearchPage struct {
+	Items     []DomainQuote `json:"items"`
+	Remaining []string      `json:"remaining"`
+}
+
+// Group by the complete suffix, preserving Cloudflare's order within and between groups.
+func (s *DomainService) SearchPage(ctx context.Context, cfg DomainSettings, query string) (DomainSearchPage, error) {
+	names, err := s.candidates(ctx, cfg, query)
+	if err != nil {
+		return DomainSearchPage{}, err
+	}
+	groups := make(map[string][]string)
+	var order []string
+	for _, name := range names {
+		_, suffix, _ := strings.Cut(name, ".")
+		if groups[suffix] == nil {
+			order = append(order, suffix)
+		}
+		groups[suffix] = append(groups[suffix], name)
+	}
+	names = names[:0]
+	for _, suffix := range order {
+		names = append(names, groups[suffix]...)
+	}
+	first := min(10, len(names))
+	page := DomainSearchPage{Items: []DomainQuote{}, Remaining: names[first:]}
+	if first > 0 {
+		page.Items, err = s.check(ctx, cfg, names[:first])
+	}
+	return page, err
+}
+
+// Each subsequent batch comes from the browser and must respect the current suffix settings.
+func (s *DomainService) CheckDomains(ctx context.Context, cfg DomainSettings, names []string) ([]DomainQuote, error) {
+	if len(names) == 0 || len(names) > 20 {
+		return nil, errDomainName
+	}
+	for i, raw := range names {
+		name := domainASCII(raw)
+		if !strings.Contains(name, ".") || slices.Contains(names[:i], name) {
+			return nil, errDomainName
+		}
+		if !cfg.allowed(name) {
+			return nil, errDomainSuffix
+		}
+		names[i] = name
 	}
 	return s.check(ctx, cfg, names)
 }

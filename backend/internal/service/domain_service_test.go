@@ -63,11 +63,11 @@ func TestDomainRegistrar(t *testing.T) {
 	cfg.Visibility = "all"
 	require.True(t, cfg.Visible(10, false))
 	for _, q := range []string{"test business", "TEST.COM."} {
-		results, err := s.Search(t.Context(), cfg, q)
+		page, err := s.SearchPage(t.Context(), cfg, q)
 		require.NoError(t, err)
-		require.Equal(t, []DomainQuote{{Name: "test.com", Available: true, Registration: "13.06", Renewal: "15.20"}}, results)
+		require.Equal(t, []DomainQuote{{Name: "test.com", Available: true, Registration: "13.06", Renewal: "15.20"}}, page.Items)
 	}
-	_, err := s.Search(t.Context(), cfg, "test.net")
+	_, err := s.SearchPage(t.Context(), cfg, "test.net")
 	require.ErrorIs(t, err, errDomainSuffix)
 	require.False(t, cfg.allowed("a.test.com"))
 	require.Empty(t, domainASCII("https://test.com"))
@@ -86,9 +86,56 @@ func TestDomainRegistrar(t *testing.T) {
 	s.client.Transport = registrarTransport(func(*http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: 403, Body: io.NopCloser(strings.NewReader("example-token"))}, nil
 	})
-	_, err = s.Search(t.Context(), cfg, "test.com")
+	_, err = s.SearchPage(t.Context(), cfg, "test.com")
 	require.Equal(t, "DOMAIN_CREDENTIALS", infraerrors.FromError(err).Reason)
 	require.NotContains(t, err.Error(), "example-token")
+}
+
+func TestDomainSearchBatches(t *testing.T) {
+	s := fakeDomainService(t)
+	cfg := DomainSettings{Configured: true, Suffixes: []string{"com", "co.uk"}, Multiplier: decimal.NewFromInt(1)}
+	var batches [][]string
+	s.client.Transport = registrarTransport(func(r *http.Request) (*http.Response, error) {
+		var names []string
+		if r.Method == http.MethodGet {
+			require.Equal(t, "50", r.URL.Query().Get("limit"))
+			names = []string{"one.com", "two.co.uk", "ONE.com", "hidden.net"}
+			for i := range 10 {
+				names = append(names, fmt.Sprintf("test%d.com", i))
+			}
+		} else {
+			var input struct{ Domains []string }
+			require.NoError(t, json.NewDecoder(r.Body).Decode(&input))
+			names = input.Domains
+			batches = append(batches, names)
+		}
+		var data []registrarDomain
+		for _, name := range names {
+			data = append(data, registrarDomain{Name: name})
+		}
+		body, err := json.Marshal(data)
+		require.NoError(t, err)
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"success":true,"result":{"domains":` + string(body) + `}}`))}, nil
+	})
+	page, err := s.SearchPage(t.Context(), cfg, "test")
+	require.NoError(t, err)
+	require.Len(t, batches, 1)
+	require.Len(t, page.Items, 10)
+	require.Equal(t, "one.com", page.Items[0].Name)
+	require.Equal(t, "test8.com", page.Items[9].Name)
+	require.Equal(t, []string{"test9.com", "two.co.uk"}, page.Remaining)
+	more, err := s.CheckDomains(t.Context(), cfg, page.Remaining)
+	require.NoError(t, err)
+	require.Equal(t, page.Remaining, batches[1])
+	require.Equal(t, "two.co.uk", more[1].Name)
+	cfg.Suffixes = []string{"com"}
+	_, err = s.CheckDomains(t.Context(), cfg, page.Remaining)
+	require.ErrorIs(t, err, errDomainSuffix)
+	for _, names := range [][]string{nil, {"a.com", "A.com."}, {"invalid"}, make([]string, 21)} {
+		_, err = s.CheckDomains(t.Context(), cfg, names)
+		require.ErrorIs(t, err, errDomainName)
+	}
+	require.Len(t, batches, 2)
 }
 
 func TestDomainApplicationsPostgres(t *testing.T) {
@@ -198,6 +245,20 @@ func TestDomainApplicationsPostgres(t *testing.T) {
 	require.Empty(t, rows[0].Email)
 	require.Nil(t, rows[0].ReviewedBy)
 	require.Equal(t, "11.43000000", *rows[0].BalanceAfter)
+	_, err = db.Exec(`INSERT INTO domain_applications(user_id,domain,registration,renewal)
+ SELECT 2,'test'||n||'.com',1,2 FROM generate_series(1,21) n`)
+	require.NoError(t, err)
+	firstPage, total, err := s.Applications(ctx, 2, "", 1, 20)
+	require.NoError(t, err)
+	require.EqualValues(t, 23, total)
+	require.Len(t, firstPage, 20)
+	require.Equal(t, "test21.com", firstPage[0].Domain)
+	lastPage, _, err := s.Applications(ctx, 2, "", 2, 20)
+	require.NoError(t, err)
+	require.Len(t, lastPage, 3)
+	require.Equal(t, "test1.com", lastPage[0].Domain)
+	require.Equal(t, "purchased", lastPage[1].Status)
+	require.Equal(t, "rejected", lastPage[2].Status)
 	require.NoError(t, s.SaveSettings(ctx, cfg, "", true))
 	cfg, err = s.Settings(ctx)
 	require.NoError(t, err)

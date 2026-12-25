@@ -176,9 +176,14 @@ func (s *DomainService) Applications(ctx context.Context, userID int64, status s
 	if err := s.db.QueryRowContext(ctx, "SELECT count(*)"+where, userID, status).Scan(&total); err != nil {
 		return nil, 0, err
 	}
+	order := " ORDER BY a.id DESC"
+	if userID != 0 && status == "" {
+		// Keep each status together across page boundaries in the user's grouped view.
+		order = " ORDER BY a.status, a.id DESC"
+	}
 	rows, err := s.db.QueryContext(ctx, `SELECT a.id,a.user_id,a.domain,a.registration,a.renewal,a.status,a.created_at,a.reviewed_at,a.review_note,
  CASE WHEN $1::bigint=0 THEN u.email ELSE '' END,CASE WHEN $1::bigint=0 THEN a.reviewed_by END,a.balance_after,
- u.deleted_at IS NULL AND u.balance>=a.registration`+where+` ORDER BY a.id DESC LIMIT $3 OFFSET $4`, userID, status, size, (page-1)*size)
+ u.deleted_at IS NULL AND u.balance>=a.registration`+where+order+` LIMIT $3 OFFSET $4`, userID, status, size, (page-1)*size)
 	if err != nil {
 		return nil, 0, err
 	}

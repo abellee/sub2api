@@ -39,7 +39,13 @@ export const domains = {
     return (await apiClient.get<{ visible: boolean; configured: boolean }>('/domains/access')).data
   },
   async search(q: string) {
-    return (await apiClient.get<DomainQuote[]>('/domains/search', { params: { q } })).data
+    const { data } = await apiClient.get<{ items: DomainQuote[]; remaining: string[] } | DomainQuote[]>(
+      '/domains/search', { params: { q, expand: 1 } }
+    )
+    return Array.isArray(data) ? { items: data, remaining: [] } : data
+  },
+  async check(names: string[]) {
+    return (await apiClient.post<DomainQuote[]>('/domains/check', { names })).data
   },
   async apply({ name, registration, renewal }: DomainQuote) {
     return (await apiClient.post<{ id: number }>('/domains/applications', { name, registration, renewal })).data

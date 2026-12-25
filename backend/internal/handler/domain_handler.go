@@ -48,7 +48,32 @@ func (h *DomainHandler) Search(c *gin.Context) {
 		return
 	}
 	c.Header("Cache-Control", "private, no-store")
-	quotes, err := h.Service.Search(c.Request.Context(), cfg, c.Query("q"))
+	page, err := h.Service.SearchPage(c.Request.Context(), cfg, c.Query("q"))
+	if response.ErrorFrom(c, err) {
+		return
+	}
+	if c.Query("expand") == "1" {
+		response.Success(c, page)
+	} else {
+		response.Success(c, page.Items)
+	}
+}
+
+func (h *DomainHandler) Check(c *gin.Context) {
+	_, cfg, ok := h.authorized(c)
+	if !ok {
+		return
+	}
+	c.Header("Cache-Control", "private, no-store")
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16<<10)
+	var input struct {
+		Names []string `json:"names"`
+	}
+	if c.ShouldBindJSON(&input) != nil {
+		response.BadRequest(c, "请检查域名列表")
+		return
+	}
+	quotes, err := h.Service.CheckDomains(c.Request.Context(), cfg, input.Names)
 	if !response.ErrorFrom(c, err) {
 		response.Success(c, quotes)
 	}

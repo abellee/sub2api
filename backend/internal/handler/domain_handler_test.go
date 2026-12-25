@@ -22,7 +22,7 @@ func TestDomainAccessGate(t *testing.T) {
 		role string
 		code int
 	}{
-		{h.Access, "user", 200}, {h.Apply, "user", 403}, {h.Search, "user", 403}, {h.Mine, "user", 403}, {h.Access, "admin", 200}, {h.Search, "admin", 503},
+		{h.Access, "user", 200}, {h.Apply, "user", 403}, {h.Search, "user", 403}, {h.Check, "user", 403}, {h.Mine, "user", 403}, {h.Access, "admin", 200}, {h.Search, "admin", 503},
 	} {
 		mock.ExpectQuery("SELECT visibility").WillReturnRows(sqlmock.NewRows([]string{"visibility", "user_ids", "account_id", "token_encrypted", "multiplier", "fee", "suffixes"}).AddRow("selected", "{}", "", "", "1", "0", "{}"))
 		w := httptest.NewRecorder()
