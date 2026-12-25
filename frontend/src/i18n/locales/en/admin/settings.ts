@@ -81,7 +81,7 @@ export default {
         },
         riskControl: {
           costGuardTitle: 'Cost precheck',
-          costGuardHint: 'Check available balance and reserve fixed fees using the price, quantity and user multiplier before submission, including per-request, per-image and per-second video charges. Async media holds end when settlement succeeds or the task fails. If no callback arrives, the timeout below releases the hold. Reservations for token-billed text are controlled separately. With no pending charges, the estimate may exceed the balance by up to 1 credit. Concurrent requests need at least 1 available credit and enough to cover the new hold.',
+          costGuardHint: 'Check available balance and reserve fixed fees using the price, quantity and user multiplier before submission, including per-request, per-image and per-second video charges. Async media holds end when settlement succeeds or the task fails. If no callback arrives, the timeout below releases the hold. Reservations for token-billed text are controlled separately. With no pending charges, the estimate may exceed the balance by up to 1 credit. For concurrent requests, the balance left after existing holds must cover the new estimate.',
           costGuardEnabled: 'Enable cost precheck',
           balanceReservationTimeout: 'Balance reservation timeout (minutes)',
           balanceReservationTimeoutHint: 'Set 1–1440 minutes. The default is 30. Applies to new requests only. Expiry releases the hold without cancelling the task. Successful tasks are still billed.',
