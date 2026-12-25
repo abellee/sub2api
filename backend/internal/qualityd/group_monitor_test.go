@@ -14,7 +14,7 @@ import (
 )
 
 func monitorTestPlan() MonitorPlan {
-	return MonitorPlan{TimedCache: TimedCachePolicy{Minutes: 10, MinSamples: 20}, Errors: DefaultErrorPolicy(), Group: 8, Enabled: true, Model: "m", Protocol: "responses", Minutes: 10, CacheMin: 70, RestoreMinutes: 30, RetestMinutes: 5, CacheLowPercent: 80, CacheStopPercent: 80, FirstLowPercent: 80, FirstStopPercent: 80}
+	return MonitorPlan{Loss: LossPolicy{Minutes: 60, Interval: 5}, TimedCache: TimedCachePolicy{Minutes: 10, MinSamples: 20}, Errors: DefaultErrorPolicy(), Group: 8, Enabled: true, Model: "m", Protocol: "responses", Minutes: 10, CacheMin: 70, RestoreMinutes: 30, RetestMinutes: 5, CacheLowPercent: 80, CacheStopPercent: 80, FirstLowPercent: 80, FirstStopPercent: 80}
 }
 func fullMonitorPass(id string) Result {
 	return Result{ID: id, Candy: "pass", Turns: []Turn{{First: 500}, {First: 700}}, Data: map[string]float64{"dubias": 100, "success": 100, "cache": 80, "first": 600}}
@@ -34,6 +34,8 @@ func TestGroupMonitorSettings(t *testing.T) {
 		func(v *MonitorPlan) { v.CacheLowPercent = 101 }, func(v *MonitorPlan) { v.FirstStopPercent = 0 },
 		func(v *MonitorPlan) { v.Minutes = 0 }, func(v *MonitorPlan) { v.CacheMin = 101 }, func(v *MonitorPlan) { v.Model = "*" }, func(v *MonitorPlan) { v.Protocol = "bad" },
 		func(v *MonitorPlan) { v.RestoreMinutes = 0 }, func(v *MonitorPlan) { v.RetestMinutes = 10081 },
+		func(v *MonitorPlan) { v.Loss.Minutes = 0 }, func(v *MonitorPlan) { v.Loss.Minutes = 10081 },
+		func(v *MonitorPlan) { v.Loss.Interval = -1 }, func(v *MonitorPlan) { v.Loss.Interval = 10081 },
 		func(v *MonitorPlan) { v.TimedCache.Minutes = 0 }, func(v *MonitorPlan) { v.TimedCache.Minutes = 1441 },
 		func(v *MonitorPlan) { v.TimedCache.MinSamples = 0 }, func(v *MonitorPlan) { v.TimedCache.Low = 101 },
 		func(v *MonitorPlan) { v.TimedCache.Stop = -1 }, func(v *MonitorPlan) { v.TimedCache.Low, v.TimedCache.Stop = 60, 60 },
@@ -622,4 +624,61 @@ func TestMonitorLastSourceCandyAndAvailability(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, rows[0].Warning)
 	require.False(t, rows[0].Paused)
+}
+
+func TestGroupMonitorLossSchedule(t *testing.T) {
+	s, err := Open(t.Context(), filepath.Join(t.TempDir(), "q.db"), "", "")
+	require.NoError(t, err)
+	defer s.Close()
+	p := monitorTestPlan()
+	batch := MonitorBatch{Slots: 1, Targets: map[string]MonitorTarget{}}
+	save := func(before *MonitorPlan) {
+		c, err := s.saveMonitor(MonitorEdit{Group: p.Group, Before: before, Plan: &p})
+		require.NoError(t, err)
+		batch.Revision = c.Revision
+		for i, k := range []string{"a", "b"} {
+			id := int64(i + 1)
+			batch.Targets[k] = MonitorTarget{Plan: p, Target: Target{Point: Point{Group: p.Group, Account: id}}, Members: []MonitorMember{{ID: id}}}
+		}
+	}
+	syncAt := func(now int64) MonitorUpdate {
+		u, err := s.syncMonitors(batch, now)
+		require.NoError(t, err)
+		require.Empty(t, u.Actions)
+		return u
+	}
+	save(nil)
+	old := syncAt(590)
+	require.Empty(t, old.Losses)
+	require.Len(t, old.Jobs, 1)
+	batch.Slots = 0 // No probe capacity remains. The group must still get its loss check.
+	batch.CheckLosses = true
+	first := syncAt(600)
+	require.Len(t, first.Losses, 1)
+	require.Empty(t, syncAt(601).Losses)
+	report := LossReport{LossRequest: first.Losses[0], Accounts: []AccountLoss{{Account: 2, Cost: 2, Revenue: 1, Difference: 1}}}
+	s.recordLosses([]LossReport{report})
+	require.Equal(t, &report, s.lossReports()[8])
+	require.Empty(t, syncAt(899).Losses)
+	refresh := syncAt(900)
+	require.Len(t, refresh.Losses, 1)
+	require.Equal(t, &report, s.lossReports()[8])
+	s.recordLosses([]LossReport{{LossRequest: refresh.Losses[0], Failed: true}, report})
+	require.True(t, s.lossReports()[8].Failed)
+	require.Empty(t, syncAt(930).Losses)
+	require.Len(t, syncAt(960).Losses, 1)
+	before := p
+	p.Loss.Minutes = 10
+	save(&before)
+	require.Empty(t, s.lossReports())
+	changed := syncAt(970)
+	require.Equal(t, []LossRequest{{Group: 8, Through: 970, Policy: p.Loss}}, changed.Losses)
+	require.Equal(t, []string{old.Jobs[0].ID}, changed.Running)
+	s.recordLosses([]LossReport{report})
+	require.Empty(t, s.lossReports())
+	before = p
+	p.Loss.Interval = 0
+	save(&before)
+	require.Empty(t, syncAt(980).Losses)
+	require.Empty(t, s.losses)
 }

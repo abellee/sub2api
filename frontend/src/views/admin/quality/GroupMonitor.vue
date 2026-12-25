@@ -6,6 +6,8 @@ import BaseDialog from '@/components/common/BaseDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
 import ErrorSettings from './ErrorSettings.vue'
 import AccountErrors from './AccountErrors.vue'
+import AccountLosses from './AccountLosses.vue'
+import { useGroupErrors } from './useGroupErrors'
 import DubiasReport from './DubiasReport.vue'
 
 const props = withDefaults(defineProps<{
@@ -94,10 +96,10 @@ const options = computed(() => {
   for (const id of groupTabs.value) if (!groups.has(id)) groups.set(id, props.name(id))
   return [...groups]
 })
-const savedPolicy = computed(() => props.state.Config.Monitors?.find(p=>p.Group===selected.value)?.Errors)
-const enabled = computed(() =>
-  props.state.Config.Monitors?.some((p) => p.Group === selected.value && p.Enabled),
-)
+const savedPlan = computed(() => props.state.Config.Monitors?.find(p => p.Group === selected.value))
+const enabled = computed(() => savedPlan.value?.Enabled)
+const savedPolicy = computed(() => savedPlan.value?.Errors)
+const errors = useGroupErrors(() => props.active && enabled.value && savedPolicy.value?.Enabled ? selected.value : 0)
 const rows = computed(() =>
   (props.state.Monitors ?? [])
     .filter((r) => r.Group === selected.value)
@@ -217,6 +219,18 @@ function nextCheck(r: MonitorRow) {
                   step="1"
               /></label>
             </div>
+            <fieldset v-if="tab===0" class="min-w-0 rounded-xl border border-gray-200 p-4 dark:border-dark-700">
+              <legend class="px-1 font-semibold">账号倒挂提醒</legend>
+              <div class="grid gap-3 sm:grid-cols-2">
+                <label>检测间隔（分钟）
+                  <input v-model.number="plan.Loss.Interval" class="input" type="number" aria-label="倒挂检测间隔" min="0" max="10080" step="1" />
+                </label>
+                <label>统计窗口（分钟）
+                  <input v-model.number="plan.Loss.Minutes" class="input" type="number" aria-label="倒挂统计窗口" min="1" max="10080" step="1" />
+                </label>
+              </div>
+              <small class="mt-2">逐个账号统计本组最近一段时间的收支。总成本高于用户实收时提醒，不影响调度。间隔填 0 关闭。</small>
+            </fieldset>
             <div v-show="tab===1 || tab===2" class="grid gap-4">
               <fieldset v-show="tab===1" class="min-w-0 rounded-xl border border-gray-200 p-4 dark:border-dark-700">
                 <legend class="px-1 font-semibold">降到最低优先级</legend>
@@ -313,10 +327,13 @@ function nextCheck(r: MonitorRow) {
   </section>
   <section v-if="enabled" class="card q-stack p-4 sm:p-6">
     <div class="q-between">
-      <h2>监测结果 · {{ name(selected) }}</h2>
+      <div class="q-line">
+        <h2>监测结果 · {{ name(selected) }}</h2>
+        <AccountLosses v-if="active && savedPlan?.Loss?.Interval && rows.length" :key="selected" :group="name(selected)"
+          :minutes="savedPlan.Loss.Minutes" :rows="rows" :report="state.Losses?.[selected]" />
+      </div>
       <small>按已保存的设置运行 · 北京时间</small>
     </div>
-    <AccountErrors v-if="active!==false && savedPolicy?.Enabled" :key="selected" :group="selected" :policy="savedPolicy" :rows="rows" />
     <div v-if="rows.some((r) => r.Warning)" class="q-note warn" role="alert">本组仅剩一个可用来源，已保留调度并安排复检。</div>
     <div v-if="rows.length" class="q-stats">
       <div>
@@ -359,8 +376,9 @@ function nextCheck(r: MonitorRow) {
         </div>
       </div>
       <div
-        v-if="r.Last || r.Cache"
-        class="my-3 grid grid-cols-2 gap-3 rounded-lg bg-gray-50 p-3 dark:bg-dark-800 lg:grid-cols-5"
+        v-if="r.Last || r.Cache || errors"
+        class="my-3 grid grid-cols-2 gap-3 rounded-lg bg-gray-50 p-3 dark:bg-dark-800"
+        :class="errors ? 'lg:grid-cols-6' : 'lg:grid-cols-5'"
       >
         <div>
           <small>Dubias 指纹</small
@@ -368,9 +386,11 @@ function nextCheck(r: MonitorRow) {
             r.Last?.Dubias?.Status || (r.Running ? '检测中' : '—')
           }}</b>
         </div>
-        <div>
+        <div :class="{ 'order-first lg:order-none': errors }">
           <small>糖果题</small><b :class="{ bad: r.Last?.Candy === 'wrong' }">{{ r.Last ? verdict[r.Last.Candy] : '—' }}</b>
         </div>
+        <AccountErrors v-if="errors && savedPolicy" :key="selected" class="order-first lg:order-none"
+          :policy="savedPolicy" :members="r.Members" :stats="errors" />
         <div>
           <small>真实续轮缓存率</small><b>{{ r.Cache?.Samples ? r.Cache.Rate.toFixed(1) + '%' : '无数据' }}</b
           ><small v-if="r.Cache?.Samples"
