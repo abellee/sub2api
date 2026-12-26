@@ -47,7 +47,7 @@ func newManualFixture(t *testing.T) *manualFixture {
 	f.response.Store(`{"id":"original","status":"completed","url":"/file"}`)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method + " " + r.URL.Path {
-		case "GET /v1/videos/original":
+		case "GET /v1/videos/original", "GET /v1/videos/mtask_client_only":
 			f.queries.Add(1)
 			if r.Header.Get("Authorization") != "Bearer provider-private" {
 				t.Error("wrong credentials")
@@ -528,5 +528,31 @@ func TestManualExpiredLinkDoesNotBill(t *testing.T) {
 		if ev := <-f.callbacks; ev.Status != StatusFailed || ev.Usage != nil {
 			t.Fatal(ev)
 		}
+	}
+}
+
+func TestManualLookupWithOnlyClientIDRequiresEcho(t *testing.T) {
+	f := newManualFixture(t)
+	task := f.task("mtask_client_only")
+	task.QueryByTaskID = true
+	task.UpstreamTaskID, task.Credential, task.UpstreamURL = "", "", ""
+	task.ErrorCode = "recovery_expired"
+	if err := f.tr.store.Create(task); err != nil {
+		t.Fatal(err)
+	}
+	input := fmt.Sprintf(`{"base":%q,"credential":"provider-private","admin_id":2}`, f.base)
+	f.response.Store(`{"submission_status":"submit_unknown"}`)
+	f.settle(t, task.ID, input, "pending")
+	f.response.Store(`{"id":"other","status":"completed","url":"/file"}`)
+	f.settle(t, task.ID, input, "mismatch")
+	if f.reads.Load() != 0 || len(f.callbacks) != 0 {
+		t.Fatal("unverified video was processed")
+	}
+	f.response.Store(`{"client_task_id":"mtask_client_only","id":"original","status":"completed","url":"/file","video":{"duration":5}}`)
+	f.settle(t, task.ID, input, "started")
+	awaitRecoveryWorkerExit(t, f.tr)
+	got, _ := f.tr.store.Get(task.ID)
+	if got.UpstreamTaskID != "original" || got.Status != StatusSucceeded || len(f.callbacks) != 1 {
+		t.Fatal(got.UpstreamTaskID, got.Status, len(f.callbacks))
 	}
 }

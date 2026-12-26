@@ -5,9 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"os"
+	"sync/atomic"
 	"time"
 )
 
@@ -150,11 +153,24 @@ func (t *Tracker) submit(task *Task, schema *Schema) {
 	if name := schema.Request.IdempotencyHeader; name != "" {
 		r.Header.Set(name, task.ID)
 	}
+	// A DNS failure after a redirect does not rule out acceptance of the first POST.
+	var connected atomic.Bool
+	if task.QueryByTaskID {
+		r = r.WithContext(httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+			GotConn: func(httptrace.GotConnInfo) { connected.Store(true) },
+		}))
+	}
 	resp, err := t.client.Do(r)
 	if err != nil {
 		// 不把断线当成生成失败：上游可能已接受并产生费用。
 		if t.ctx.Err() == nil {
 			task.PrivateCause = "submitting upstream request: " + upstreamCause(err)
+			var dns *net.DNSError
+			if task.QueryByTaskID && !connected.Load() && errors.As(err, &dns) {
+				task.ErrorCode = "upstream_dns_failed"
+				t.complete(task, StatusFailed, nil, nil, "Upstream DNS lookup failed before submission.")
+				return
+			}
 			t.lostReceipt(task, "upstream response unavailable; verify upstream before retry")
 		}
 		return
@@ -181,12 +197,17 @@ func (t *Tracker) submit(task *Task, schema *Schema) {
 				t.lostReceipt(task, "conflicting upstream task")
 				return
 			}
-			state := lookupState(task, body, resp.StatusCode)
+			state := lookupState(task, schema, body, resp.StatusCode, "create")
 			if t.handleLookupState(task, schema, body, state) {
 				return
 			}
-			if state == errSubmitting {
-				t.lostReceipt(task, "still submitting")
+			if state == errSubmitting || state == errSubmissionUnknown {
+				t.lostReceipt(task, "submission pending")
+				return
+			}
+			if resp.StatusCode == http.StatusServiceUnavailable && lookupErrorCode(body) == "system_cpu_overloaded" && lookupProviderID(schema, body) == "" {
+				task.Response = body
+				t.complete(task, StatusFailed, nil, nil, "Upstream rejected the request due to overload.")
 				return
 			}
 		} else if task.Request.Creative != nil {
@@ -280,13 +301,15 @@ func (t *Tracker) processResponse(task *Task, schema *Schema, release func()) {
 	}
 	var id string
 	if task.QueryByTaskID {
-		state := lookupState(task, body, task.ResponseStatus)
+		state := lookupState(task, schema, body, task.ResponseStatus, "create")
 		if t.handleLookupState(task, schema, body, state) {
 			return
 		}
-		if state != errSubmitting {
-			id = lookupProviderID(schema, body)
+		if state == errSubmitting || state == errSubmissionUnknown {
+			t.lostReceipt(task, "submission pending")
+			return
 		}
+		id = lookupProviderID(schema, body)
 		if id == task.ID {
 			id = ""
 		}

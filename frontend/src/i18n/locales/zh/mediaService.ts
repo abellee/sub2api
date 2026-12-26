@@ -16,7 +16,7 @@ export default {
       scope: '保存后立即用于新任务，已提交任务继续使用原配置。',
       domain: '上游域名', path: '接口路径', all: '全部接口', field: '字段名称', type: '值类型', value: '字段值',
       variable: '系统变量', string: '固定字符串', number: '数字', boolean: '布尔值', task: '本站任务 ID', model: '上游模型名称',
-      lookup: '允许使用本站任务 ID 查询上游任务', lookupHint: '仅在上游支持按此编号查询时开启。异步任务丢失回执后，使用原账号查单，不自动重发。',
+      lookup: '允许使用本站任务 ID 查询上游任务', lookupHint: '仅在上游支持时开启。使用原账号优先查本站编号，查不到或受理状态未知时再查已有的上游编号，不重复提交。',
       add: '添加字段', remove: '删除', enabled: '启用', save: '保存规则', empty: '暂无特殊字段，生成请求按原规则发送。',
       unsupported: '当前媒体服务不支持上游特殊字段，请先升级媒体服务。', confirm: '删除这条字段规则？保存后生效。',
     },

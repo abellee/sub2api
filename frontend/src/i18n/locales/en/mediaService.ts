@@ -16,7 +16,7 @@ export default {
       scope: 'Changes apply immediately to new tasks. Existing tasks keep their original settings.',
       domain: 'Upstream host', path: 'Endpoint path', all: 'All endpoints', field: 'Field name', type: 'Value type', value: 'Value',
       variable: 'System variable', string: 'Text', number: 'Number', boolean: 'Boolean', task: 'Local task ID', model: 'Upstream model',
-      lookup: 'Allow lookup by local task ID', lookupHint: 'Enable only if the provider supports this lookup. Lost receipts for asynchronous tasks are checked with the original account without resubmitting.',
+      lookup: 'Allow lookup by local task ID', lookupHint: 'Enable only if supported. The original account checks the local ID first, then the provider ID if available when the task is missing or submission is uncertain. No generation is resubmitted.',
       add: 'Add field', remove: 'Remove', enabled: 'Enabled', save: 'Save rules', empty: 'No additional fields. Generation requests use the original rules.',
       unsupported: 'Update the media service to support upstream fields.', confirm: 'Remove this field rule when you save?',
     },
