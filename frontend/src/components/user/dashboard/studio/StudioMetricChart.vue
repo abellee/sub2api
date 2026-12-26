@@ -1,9 +1,15 @@
 <template>
-  <div class="metric-chart" :class="kind">
+  <div class="metric-chart" :class="[kind, { adaptive: adaptiveConcurrency }]">
     <template v-if="kind === 'balance'">
       <div class="balance-detail balance-points"><span class="balance-label"><img :src="pointsIcon" alt="" />{{ t('common.points') }}</span><button type="button" class="balance-resource-button" data-item-animation-target="points_overview" :aria-label="`${t('common.points')}: ${pointsBalance}`" :title="t('common.points')" aria-haspopup="dialog" @click="openUserResource('points')"><strong>{{ pointsBalance }}</strong></button></div>
       <div class="balance-detail balance-items"><span class="balance-label"><img :src="itemsIcon" alt="" />{{ t('common.items') }}</span><button type="button" class="balance-resource-button" data-item-animation-target="items_overview" :aria-label="`${t('common.items')}: ${itemsCount}`" :title="t('common.items')" aria-haspopup="dialog" @click="openUserResource('items')"><strong>{{ itemsCount }}</strong></button></div>
-      <div class="balance-detail balance-concurrency"><span class="balance-label">{{ t('profile.concurrencyLimit') }}</span><strong>{{ concurrencyLimit == null ? '—' : concurrencyLimit.toLocaleString() }}</strong></div>
+      <div class="balance-detail balance-concurrency">
+        <span class="balance-label">{{ t(adaptiveConcurrency ? 'profile.adaptiveConcurrencyLimit' : 'profile.concurrencyLimit') }}</span>
+        <strong>{{ concurrencyLimit == null ? '—' : concurrencyLimit.toLocaleString() }}</strong>
+        <span v-if="adaptiveConcurrency" class="concurrency-range">
+          <span class="range-label">{{ t('profile.concurrencyRange') }}</span>{{ adaptiveConcurrency.min.toLocaleString() }}–{{ adaptiveConcurrency.max.toLocaleString() }}
+        </span>
+      </div>
     </template>
     <template v-else-if="kind === 'cost'">
       <div class="cost-bars" role="img" :aria-label="`${t('dashboard.actual')}: ${value}, ${t('dashboard.standard')}: ${reference}`"><span><i :style="{ width: `${maximum ? value / maximum * 100 : 0}%` }"></i></span><span><i :style="{ width: `${maximum ? reference / maximum * 100 : 0}%` }"></i></span></div>
@@ -24,7 +30,17 @@ import itemsIcon from '@/assets/icons/props-icon.svg'
 import { openUserResource } from '@/composables/userResourceEvents'
 import { useUserItems } from '@/composables/useUserItems'
 import { useUserPoints } from '@/composables/useUserPoints'
-const props = withDefaults(defineProps<{ kind: 'balance' | 'requests' | 'cost'; value: number; reference?: number; concurrencyLimit?: number | null; points?: number[]; labels?: string[]; caption?: string }>(), { reference: 0, points: () => [], labels: () => [], caption: '' })
+import type { User } from '@/types'
+const props = withDefaults(defineProps<{
+  kind: 'balance' | 'requests' | 'cost'
+  value: number
+  reference?: number
+  concurrencyLimit?: number | null
+  adaptiveConcurrency?: User['adaptive_concurrency']
+  points?: number[]
+  labels?: string[]
+  caption?: string
+}>(), { reference: 0, points: () => [], labels: () => [], caption: '' })
 const { t } = useI18n()
 const { balance: pointsBalance } = useUserPoints()
 const { count: itemsCount } = useUserItems()
@@ -42,4 +58,29 @@ const barHeight = (point: number) => Math.max(0, point) / (peak.value || 1) * 44
 .cost-bars{display:flex;flex-direction:column;gap:10px;justify-content:center}.cost-bars>span{height:6px;border-radius:8px;background:var(--studio-haze);overflow:hidden}.cost-bars i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#ff874e,#ffb36b)}.cost-bars>span+span i{background:linear-gradient(90deg,#6992fc,#a9bcfa)}
 .request-spark{height:44px;width:100%;overflow:visible}.request-track{fill:var(--studio-haze)}.request-bar{fill:currentColor}.request-spark g:nth-child(3n+2) .request-bar{fill:#ff9657}.request-spark g:nth-child(3n) .request-bar{fill:#35bfd0}.chart-caption{font-size:12px;color:var(--studio-muted);display:block;margin-top:0;line-height:20px}.spark-empty{font-size:12px;color:var(--studio-muted);height:44px;display:flex;align-items:center}
 @media(max-width:700px){.balance-detail{gap:6px}.balance-detail strong{font-size:18px}.chart-caption{font-size:12px;white-space:nowrap}}
+.metric-chart.balance.adaptive{grid-template-columns:1fr 1fr minmax(86px,1.4fr);gap:8px;align-items:start}
+.adaptive .balance-detail{gap:4px}
+.adaptive .balance-label{line-height:14px}
+.concurrency-range{font-size:11px;line-height:14px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.range-label{margin-inline-end:4px}
+.adaptive:lang(en) .balance-label{min-height:28px}
+@container (195px < width < 240px){
+  .adaptive:lang(en) .balance-label img{display:none}
+}
+@container (max-width:195px){
+  .metric-chart.balance.adaptive{grid-template-columns:1fr 1fr;grid-template-rows:26px 40px;gap:6px}
+  .adaptive .balance-detail{flex-direction:row;align-items:center}
+  .adaptive .balance-items{justify-content:flex-end}
+  .adaptive .balance-resource-button strong{font-size:16px}
+  .adaptive .balance-resource-button{margin:0;padding:0}
+  .adaptive .balance-detail:not(.balance-concurrency) .balance-label{font-size:0;gap:0}
+  .adaptive .balance-concurrency{grid-column:1/-1;display:grid;grid-template-columns:1fr auto;grid-template-rows:22px 14px;gap:2px 4px}
+  .balance-concurrency .balance-label{grid-row:span 2;text-align:left;text-wrap:balance;overflow-wrap:anywhere}
+  .balance-concurrency strong{font-size:18px}
+  .range-label{display:none}
+}
+@container (max-width:135px){
+  .adaptive:lang(en) .balance-concurrency{font-family:Arial,sans-serif}
+  .adaptive:lang(en) .balance-concurrency .balance-label{font-size:11px}
+}
 </style>
