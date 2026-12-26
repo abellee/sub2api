@@ -318,6 +318,34 @@ func (b *QualityBridge) exchangeMonitors(ctx context.Context, path string, paylo
 	if err := b.call(ctx, path, payload, &u); err != nil {
 		return u, err
 	}
+	b.applyMonitorUpdate(ctx, u, path != "monitor-result")
+	return u, nil
+}
+
+func (b *QualityBridge) refreshMonitorState(ctx context.Context) error {
+	b.watch.mu.Lock()
+	defer b.watch.mu.Unlock()
+	var state q.MonitorSnapshot
+	if err := b.call(ctx, "monitor-state", nil, &state); err != nil {
+		return err
+	}
+	b.applyMonitorUpdate(ctx, state.MonitorUpdate, true)
+	old := b.gateway.errorMonitor.Load()
+	if old == nil {
+		return nil
+	}
+	groups := maps.Clone(old.groups)
+	maps.DeleteFunc(groups, func(group int64, _ errorGroup) bool {
+		return !slices.Contains(state.ErrorGroups, group)
+	})
+	if len(groups) == len(old.groups) {
+		return nil
+	}
+	return b.installErrorPolicies(ctx, groups)
+}
+
+// Caller holds watch.mu until the matching policies and workers are in place.
+func (b *QualityBridge) applyMonitorUpdate(ctx context.Context, u q.MonitorUpdate, cancelMissing bool) {
 	snapshot := b.gateway.installMonitorActions(u.Actions, b.watch.sources, u.Trials)
 	if b.cache != nil {
 		raw, _ := json.Marshal(snapshot.actions)
@@ -325,18 +353,17 @@ func (b *QualityBridge) exchangeMonitors(ctx context.Context, path string, paylo
 		trials, _ := json.Marshal(snapshot.trials)
 		if err := b.cache.MSet(ctx, monitorKey, raw, monitorSourcesKey, sources, monitorTrialsKey, trials).Err(); err != nil {
 			slog.Warn("quality actions sync failed", "error", err)
-		} else if path == "monitor-result" || path == "monitor-traffic" {
+		} else {
 			_ = b.cache.Publish(ctx, monitorKey, "refresh").Err()
 		}
 	}
-	if path == "monitors" || path == "monitor-traffic" {
+	if cancelMissing {
 		for id, cancel := range b.watch.workers {
 			if !slices.Contains(u.Running, id) {
 				cancel()
 			}
 		}
 	}
-	return u, nil
 }
 func (b *QualityBridge) syncGroupMonitors(ctx context.Context, c q.Config) error {
 	targets, reps, sources, err := b.monitorPool(ctx, c.Monitors)
@@ -345,16 +372,18 @@ func (b *QualityBridge) syncGroupMonitors(ctx context.Context, c q.Config) error
 	}
 	b.attachMonitorHistory(ctx, targets)
 	b.watch.mu.Lock()
-	b.watch.sources = sources
+	defer b.watch.mu.Unlock()
 	if b.watch.workers == nil {
 		b.watch.workers = map[string]context.CancelFunc{}
 	}
 	slots := q.MonitorConcurrency - len(b.watch.workers)
-	b.watch.mu.Unlock()
-	update, err := b.exchangeMonitors(ctx, "monitors", q.MonitorBatch{CheckLosses: true, IndependentTraffic: true, SameSource: true, Targets: targets, Slots: slots, Revision: c.Revision})
-	if err != nil {
+	var update q.MonitorUpdate
+	batch := q.MonitorBatch{CheckLosses: true, IndependentTraffic: true, SameSource: true, Targets: targets, Slots: slots, Revision: c.Revision}
+	if err := b.call(ctx, "monitors", batch, &update); err != nil {
 		return err
 	}
+	b.watch.sources = sources
+	b.applyMonitorUpdate(ctx, update, true)
 	if len(update.Losses) > 0 {
 		b.wg.Add(1)
 		go func() {
@@ -371,9 +400,7 @@ func (b *QualityBridge) syncGroupMonitors(ctx context.Context, c q.Config) error
 			continue
 		}
 		run, cancel := context.WithTimeout(ctx, 18*time.Minute)
-		b.watch.mu.Lock()
 		b.watch.workers[job.ID] = cancel
-		b.watch.mu.Unlock()
 		b.wg.Add(1)
 		go func() {
 			defer b.wg.Done()

@@ -886,3 +886,116 @@ func TestMonitorRecountsLegacyTrialAndIgnoresLateBridge(t *testing.T) {
 	require.Equal(t, 1, rows[0].Trial.Switched)
 	require.Equal(t, 95., rows[0].Trial.Rate)
 }
+
+func TestMonitorStopClearsOnlyOwnedState(t *testing.T) {
+	for _, mode := range []string{"disable", "remove", "config", "upgrade"} {
+		t.Run(mode, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "quality.db")
+			s, err := Open(t.Context(), path, "", "")
+			require.NoError(t, err)
+			defer func() { _ = s.Close() }()
+			p := monitorTestPlan()
+			p.Errors.Enabled = true
+			other := p
+			other.Group = 9
+			c := s.cfg
+			c.Monitors = []MonitorPlan{p, other}
+			require.NoError(t, s.save(c))
+			revision := s.cfg.Revision
+			makeTarget := func(plan MonitorPlan, id int64) MonitorTarget {
+				return MonitorTarget{Plan: plan, Target: Target{Point: Point{Group: plan.Group, Account: id, Model: plan.Model, Protocol: plan.Protocol}},
+					Available: true, Members: []MonitorMember{{ID: id, Available: true}}}
+			}
+			rows := monitorStore{
+				"stopped": {Lease: "old", Row: MonitorRow{MonitorTarget: makeTarget(p, 1), Paused: true, Running: true}},
+				"low":     {Row: MonitorRow{MonitorTarget: makeTarget(p, 2), Demoted: true, RestoreAt: 2000, RetryTrial: true}},
+				"trial":   {Row: MonitorRow{MonitorTarget: makeTarget(p, 3), Trial: &CacheTrial{Samples: 9}}},
+				"warning": {Row: MonitorRow{MonitorTarget: makeTarget(p, 4), Paused: true, Warning: true}},
+				"other":   {Lease: "keep", Until: 2000, Row: MonitorRow{MonitorTarget: makeTarget(other, 1), Demoted: true, RestoreAt: 2000, Running: true}},
+			}
+			require.NoError(t, put(s.db, "monitor", "current", 500, rows))
+			losses := s.scheduleLosses(rows, 501)
+			off := p
+			off.Enabled = false
+			switch mode {
+			case "disable":
+				_, err = s.saveMonitor(MonitorEdit{Group: p.Group, Before: &p, Plan: &off})
+			case "remove":
+				_, err = s.saveMonitor(MonitorEdit{Group: p.Group, Before: &p})
+			case "config":
+				c = s.cfg
+				c.Monitors = []MonitorPlan{other}
+				err = s.save(c)
+			case "upgrade":
+				c = s.cfg
+				c.Monitors = []MonitorPlan{off, other}
+				require.NoError(t, put(s.db, "config", "current", 502, c))
+				require.NoError(t, s.Close())
+				s, err = Open(t.Context(), path, "", "")
+			}
+			require.NoError(t, err)
+			stored, err := s.monitorStore()
+			require.NoError(t, err)
+			require.Equal(t, monitorStore{"other": rows["other"]}, stored)
+			state, err := s.monitorSnapshot()
+			require.NoError(t, err)
+			require.Equal(t, []int64{other.Group}, state.ErrorGroups)
+			require.Empty(t, state.Trials)
+			require.Equal(t, []string{"keep"}, state.Running)
+			require.Equal(t, MonitorActions{other.Group: {1: MonitorLow}}, state.Actions)
+			for _, r := range losses {
+				s.recordLosses([]LossReport{{LossRequest: r}})
+			}
+			require.NotContains(t, s.losses, p.Group)
+			if mode != "upgrade" {
+				require.NotNil(t, s.lossReports()[other.Group])
+			}
+			late := MonitorResult{Source: "stopped", Result: Result{ID: "old", Candy: "wrong"}}
+			u, err := s.completeMonitor(late, 505)
+			require.NoError(t, err)
+			require.Equal(t, state.MonitorUpdate, u)
+			u, err = s.recordTraffic(TrafficBatch{Revision: revision}, 506)
+			require.NoError(t, err)
+			require.Equal(t, state.MonitorUpdate, u)
+			var before *MonitorPlan
+			if mode == "disable" || mode == "upgrade" {
+				before = &off
+			}
+			c, err = s.saveMonitor(MonitorEdit{Group: p.Group, Before: before, Plan: &p})
+			require.NoError(t, err)
+			batch := MonitorBatch{Revision: c.Revision, Slots: 1, Targets: map[string]MonitorTarget{
+				"stopped": makeTarget(p, 1), "other": makeTarget(other, 1),
+			}}
+			u, err = s.syncMonitors(batch, 510)
+			require.NoError(t, err)
+			require.Len(t, u.Jobs, 1)
+			require.False(t, u.Jobs[0].Recovery)
+			require.NotEqual(t, "old", u.Jobs[0].ID)
+			u, err = s.completeMonitor(late, 512)
+			require.NoError(t, err)
+			require.Equal(t, state.Actions, u.Actions)
+			require.Len(t, u.Running, 2)
+		})
+	}
+}
+
+func TestMonitorStopRollsBackWithFailedSave(t *testing.T) {
+	s, err := Open(t.Context(), filepath.Join(t.TempDir(), "q.db"), "", "")
+	require.NoError(t, err)
+	defer s.Close()
+	p := monitorTestPlan()
+	cfg, err := s.saveMonitor(MonitorEdit{Group: p.Group, Plan: &p})
+	require.NoError(t, err)
+	rows := monitorStore{"a": {Row: MonitorRow{MonitorTarget: MonitorTarget{Target: Target{Point: Point{Group: p.Group}}, Plan: p}, Paused: true}}}
+	require.NoError(t, put(s.db, "monitor", "current", 100, rows))
+	s.scheduleLosses(rows, 100)
+	_, err = s.db.Exec("CREATE TRIGGER fail_config BEFORE INSERT ON items WHEN NEW.kind='config' BEGIN SELECT RAISE(ABORT,'save failed'); END")
+	require.NoError(t, err)
+	_, err = s.saveMonitor(MonitorEdit{Group: p.Group, Before: &p})
+	require.ErrorContains(t, err, "save failed")
+	require.Equal(t, cfg, s.cfg)
+	require.Contains(t, s.losses, p.Group)
+	stored, err := s.monitorStore()
+	require.NoError(t, err)
+	require.Equal(t, rows, stored)
+}

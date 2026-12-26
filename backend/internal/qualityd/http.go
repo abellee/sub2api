@@ -73,6 +73,8 @@ func (s *Server) dispatch(r *http.Request) (any, error) {
 			Config
 			Pending []PendingEnrollment
 		}{s.cfg, pending}, err
+	case "GET /internal/monitor-state":
+		return s.monitorSnapshot()
 	case "POST /internal/monitors":
 		var b MonitorBatch
 		if err := decode(&b); err != nil {

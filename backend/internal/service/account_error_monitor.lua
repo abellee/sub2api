@@ -1,7 +1,12 @@
 -- One account's admission and outcome are serialized with its group routing state.
--- KEYS: routing hash, account metadata, attempts, errors, active leases, stage results, history, recovery concurrency
-local routes,meta,total,errors,active,results,history,recovering=unpack(KEYS)
+-- KEYS: routing hash, account metadata, attempts, errors, active leases, stage results, history, recovery concurrency, monitored members
+local routes,meta,total,errors,active,results,history,recovering,members=unpack(KEYS)
 local op,id,token,outcome=ARGV[1],ARGV[2],ARGV[3],ARGV[4]
+-- A follower may still be using the previous policy while a stop propagates.
+if redis.call('SISMEMBER',members,id)==0 then
+    if op=='read' then return '{}' end
+    return 2
+end
 local p=cjson.decode(ARGV[5])
 local now=tonumber(ARGV[6])
 local function get(k) return tonumber(redis.call('HGET',meta,k)) or 0 end
@@ -27,7 +32,6 @@ local function change(value,why)
     route()
     log(why)
 end
-if op=='disable' then redis.call('HDEL',routes,id) redis.call('DEL',meta,total,errors,active,results,history,recovering) return 1 end
 if op=='reset' then change(0,'手动解除报错限制') return 1 end
 if stage>0 and not p.Gradual then change(0,'已关闭分阶段恢复') end
 if stage==-1 and now>=untilAt then

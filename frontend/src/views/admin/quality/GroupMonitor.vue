@@ -74,7 +74,9 @@ async function saveGroup() {
   failed.value = !!issue
   message.value = issue || ''
   if (issue) return
-  const action = !value ? '移除监测' : value.Enabled ? '启用监测，可能产生上游费用，调度限制会同步到派生的隔离组和无缓组' : '关闭监测'
+  const action = value?.Enabled
+    ? '启用监测，可能产生上游费用，调度限制会同步到派生的隔离组和无缓组'
+    : (value ? '关闭监测' : '移除监测') + '后，将解除本组监测对本组和派生组的全部限制。手动关闭的账号和其他分组的限制保持不变'
   if (!window.confirm(props.name(group) + ' · ' + action + '。确认保存本组设置？')) return
   saving.value = true
   try {

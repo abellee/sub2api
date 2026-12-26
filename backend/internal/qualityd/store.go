@@ -65,6 +65,11 @@ func Open(ctx context.Context, path, token, origin string) (*Server, error) {
 		s.cfg.upgradeSchemes()
 	}
 	s.cfg.fillMix()
+	// Older versions could leave disabled or removed groups on disk until the next sync.
+	if e = s.cfg.pruneMonitors(db, time.Now().Unix()); e != nil {
+		_ = db.Close()
+		return nil, e
+	}
 	if e = fetch(db, "routing", "current", &s.routing); e != nil {
 		_ = db.Close()
 		return nil, e
@@ -168,14 +173,32 @@ func (s *Server) save(c Config) error {
 	if e = put(tx, "routing", "current", now, routing); e != nil {
 		return e
 	}
-	if e = put(tx, "config", "current", now, c); e != nil {
+	if e = s.commitConfig(tx, c, now); e != nil {
 		return e
 	}
-	if e = tx.Commit(); e == nil {
-		s.cfg = c
-		s.routing = routing
+	s.routing = routing
+	return nil
+}
+
+func (s *Server) commitConfig(tx *sql.Tx, c Config, now int64) error {
+	if !slices.Equal(c.Monitors, s.cfg.Monitors) {
+		if err := c.pruneMonitors(tx, now); err != nil {
+			return err
+		}
 	}
-	return e
+	if err := put(tx, "config", "current", now, c); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.cfg = c
+	for group := range s.losses {
+		if !c.monitorsGroup(group) {
+			delete(s.losses, group)
+		}
+	}
+	return nil
 }
 func refresh(r *Row, p Plan, c Config) {
 	p.PassiveOnly = p.PassiveOnly || r.ObserveOnly

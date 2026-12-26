@@ -99,7 +99,12 @@ func StartQualityBridge(db *sql.DB, repo AccountRepository, iq *IQDetectService,
 	go func() {
 		defer close(b.done)
 		if cache != nil && gateway != nil {
+			b.watch.mu.Lock()
 			gateway.loadMonitorActions(ctx, cache)
+			if snapshot := gateway.monitors.Load(); snapshot != nil {
+				b.watch.sources = snapshot.sources
+			}
+			b.watch.mu.Unlock()
 		}
 		ticker := time.NewTicker(30 * time.Second)
 		defer ticker.Stop()
@@ -127,7 +132,17 @@ func (b *QualityBridge) Do(ctx context.Context, method, path string, body io.Rea
 	}
 	req.Header.Set("Authorization", "Bearer "+b.token)
 	req.Header.Set("Content-Type", "application/json")
-	return qualityHTTP.Do(req)
+	res, err := qualityHTTP.Do(req)
+	if b.gateway != nil && method == http.MethodPut && err == nil && res.StatusCode == http.StatusOK &&
+		(req.URL.Path == q.Prefix+"monitor" || req.URL.Path == q.Prefix+"config") {
+		// The edit has committed even if the browser has already disconnected.
+		refresh, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if e := b.refreshMonitorState(refresh); e != nil {
+			slog.Warn("quality monitor refresh after save failed, retrying on next sync", "error", e)
+		}
+	}
+	return res, err
 }
 func (b *QualityBridge) call(ctx context.Context, path string, in, out any) error {
 	var buf bytes.Buffer

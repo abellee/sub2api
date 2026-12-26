@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -370,6 +371,47 @@ func (m *MonitorRow) evaluateTraffic(now int64, round bool) {
 	}
 }
 
+// A stopped group owns no live rows or probe leases. Prune in the same
+// transaction as the config change, including when the whole config is saved.
+func (c Config) pruneMonitors(db storage, now int64) error {
+	var states monitorStore
+	if err := fetch(db, "monitor", "current", &states); err != nil {
+		return err
+	}
+	before := len(states)
+	maps.DeleteFunc(states, func(_ string, v *monitorState) bool {
+		return !c.monitorsGroup(v.Row.Group)
+	})
+	if len(states) == before {
+		return nil
+	}
+	return put(db, "monitor", "current", now, states)
+}
+
+func (c Config) monitorsGroup(group int64) bool {
+	return slices.ContainsFunc(c.Monitors, func(p MonitorPlan) bool { return p.Group == group && p.Enabled })
+}
+
+// Refresh routing after an edit without scheduling probes or advancing traffic windows.
+type MonitorSnapshot struct {
+	MonitorUpdate
+	ErrorGroups []int64
+}
+
+func (s *Server) monitorSnapshot() (MonitorSnapshot, error) {
+	states, err := s.monitorStore()
+	if err != nil {
+		return MonitorSnapshot{}, err
+	}
+	snapshot := MonitorSnapshot{MonitorUpdate: states.update()}
+	for _, p := range s.cfg.Monitors {
+		if p.Enabled && p.Errors.Enabled {
+			snapshot.ErrorGroups = append(snapshot.ErrorGroups, p.Group)
+		}
+	}
+	return snapshot, nil
+}
+
 func (s *Server) monitorStore() (monitorStore, error) {
 	states := monitorStore{}
 	err := fetch(s.db, "monitor", "current", &states)
@@ -630,9 +672,13 @@ func (s *Server) saveMonitor(edit MonitorEdit) (Config, error) {
 		return Config{}, err
 	}
 	c.Revision++
-	if err := put(s.db, "config", "current", time.Now().Unix(), c); err != nil {
+	tx, err := s.db.Begin()
+	if err != nil {
 		return Config{}, err
 	}
-	s.cfg = c
+	defer func() { _ = tx.Rollback() }()
+	if err := s.commitConfig(tx, c, time.Now().Unix()); err != nil {
+		return Config{}, err
+	}
 	return s.cfg, nil
 }
