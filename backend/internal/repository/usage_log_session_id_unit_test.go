@@ -121,3 +121,15 @@ func TestUsageLogInsertQueries_IncludeSessionID(t *testing.T) {
 	require.Contains(t, bestEffortQuery, "session_id")
 	require.Len(t, bestEffortArgs, len(prepared.args))
 }
+
+func TestUsageLogQualitySessionHash(t *testing.T) {
+	log := newSessionIDUsageLog(nil)
+	log.QualitySessionHash = new("1234567890abcdef")
+	prepared := prepareUsageLogInsert(log)
+	require.Equal(t, sql.NullString{Valid: true, String: *log.QualitySessionHash}, prepared.args[len(prepared.args)-10])
+	require.Equal(t, sql.NullString{}, prepared.args[len(prepared.args)-8])
+	require.Contains(t, usageLogSelectColumns, "quality_session_hash")
+	key := usageLogBatchKey(log.RequestID, log.APIKeyID)
+	batch, _ := buildUsageLogBatchInsertQuery([]string{key}, map[string]usageLogInsertPrepared{key: prepared})
+	require.Equal(t, 3, strings.Count(batch, "quality_session_hash"))
+}

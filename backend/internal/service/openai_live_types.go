@@ -87,6 +87,12 @@ type LiveCallStore interface {
 	MarkLiveCallClosed(ctx context.Context, callHash string, ttl time.Duration) (bool, error)
 }
 
+// LiveSlotReplacement identifies the regular slots held during call setup.
+type LiveSlotReplacement struct {
+	Account bool
+	User    bool
+}
+
 type LiveConcurrencyCache interface {
 	AcquireLiveLease(
 		ctx context.Context,
@@ -96,7 +102,7 @@ type LiveConcurrencyCache interface {
 		userMax int,
 		apiKeyID int64,
 		leaseID string,
-		replacingRegularSlots bool,
+		replacing LiveSlotReplacement,
 	) (bool, error)
 	RefreshLiveLease(ctx context.Context, accountID, userID, apiKeyID int64, leaseID string) (bool, error)
 	ReleaseLiveLease(ctx context.Context, accountID, userID, apiKeyID int64, leaseID string) error

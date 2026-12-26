@@ -206,7 +206,7 @@ func (c *liveTestConcurrencyCache) AcquireLiveLease(
 	int,
 	int64,
 	string,
-	bool,
+	LiveSlotReplacement,
 ) (bool, error) {
 	return true, nil
 }

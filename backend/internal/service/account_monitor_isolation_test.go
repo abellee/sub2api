@@ -1,10 +1,12 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -31,7 +33,12 @@ func TestQualityMonitorIsolationGroups(t *testing.T) {
 		if r.URL.Path == "/internal/monitor-result" {
 			actions[source] = map[int64]string{1: q.MonitorStop, 2: q.MonitorLow}
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"Data": q.MonitorUpdate{Actions: actions}})
+		trials := q.TrialGroups{}
+		if r.URL.Path == "/internal/monitors" {
+			actions[source] = map[int64]string{1: q.MonitorTrial}
+			trials[source] = []q.TrialSource{{Accounts: []int64{1}, Weight: 4}}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"Data": q.MonitorUpdate{Actions: actions, Trials: trials}})
 	}))
 	defer server.Close()
 	b := QualityBridge{url: server.URL, token: "local-monitor-test-token-000000000000", gateway: openAIResetTestScheduler(0).service, cache: cache}
@@ -62,8 +69,13 @@ func TestQualityMonitorIsolationGroups(t *testing.T) {
 	g.loadMonitorActions(ctx, cache)
 	require.Equal(t, map[int64]string{isolated: q.MonitorLow}, g.AccountMonitorActions(1, a.GroupIDs))
 	require.True(t, g.monitorStopped(&isolated, 2))
+	_, err = b.exchangeMonitors(ctx, "monitors", q.MonitorBatch{})
+	require.NoError(t, err)
+	g.loadMonitorActions(ctx, cache)
+	require.Equal(t, []q.TrialSource{{Accounts: []int64{1}, Weight: 4}}, g.monitors.Load().trials[source])
+	require.Equal(t, q.MonitorTrial, g.groupActions(&isolated)[1])
 	// First request after automatic creation, before the next membership refresh.
-	g.installMonitorActions(q.MonitorActions{source: {1: q.MonitorStop}}, nil)
+	g.installMonitorActions(q.MonitorActions{source: {1: q.MonitorStop}}, nil, nil)
 	auth := context.WithValue(ctx, ctxkey.Group, a.Groups[2])
 	_, err = g.SelectAccountForModel(auth, &other, "", "gpt-5")
 	require.NoError(t, err)
@@ -87,7 +99,7 @@ func TestGroupErrorIsolationGroups(t *testing.T) {
 	require.NoError(t, b.syncErrorPolicies(ctx, map[string]q.MonitorTarget{"source": target(source), "local": target(isolated)}))
 	gateway := openAIResetTestScheduler(0).service
 	gateway.loadErrorPolicies(ctx, cache)
-	gateway.installMonitorActions(nil, map[int64]int64{isolated: source, miss: source})
+	gateway.installMonitorActions(nil, map[int64]int64{isolated: source, miss: source}, nil)
 	a := &Account{ID: 1, GroupIDs: []int64{source, isolated, miss, other}, Status: StatusActive, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Schedulable: true, Concurrency: 10}
 	gateway.accountRepo = schedulerTestOpenAIAccountRepo{accounts: []Account{*a}}
 	gateway.cache = &schedulerTestGatewayCache{sessionBindings: map[string]int64{"bound": 1}}
@@ -145,4 +157,107 @@ func TestGroupErrorIsolationGroups(t *testing.T) {
 	reset(source)
 	block(isolated)
 	require.Nil(t, begin(miss))
+}
+
+func TestQualityMonitorSaveRestoresGroupAndFollowers(t *testing.T) {
+	ctx := t.Context()
+	const token = "local-monitor-test-token-000000000000"
+	owner, err := q.Open(ctx, filepath.Join(t.TempDir(), "quality.db"), token, "")
+	require.NoError(t, err)
+	defer owner.Close()
+	api := httptest.NewServer(owner)
+	defer api.Close()
+	cache := redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
+	defer cache.Close()
+	g := openAIResetTestScheduler(0).service
+	b := QualityBridge{url: api.URL, token: token, gateway: g, cache: cache}
+	group, child, miss := int64(8), int64(9), int64(10)
+	b.watch.sources = map[int64]int64{child: group, miss: group}
+	save := func(path string, body any) q.Config {
+		t.Helper()
+		raw, err := json.Marshal(body)
+		require.NoError(t, err)
+		res, err := b.Do(ctx, http.MethodPut, q.Prefix+path, bytes.NewReader(raw))
+		require.NoError(t, err)
+		defer res.Body.Close()
+		var result struct {
+			Data    q.Config
+			Message string
+		}
+		require.NoError(t, json.NewDecoder(res.Body).Decode(&result))
+		require.Equal(t, http.StatusOK, res.StatusCode, result.Message)
+		return result.Data
+	}
+	var p q.MonitorPlan
+	require.NoError(t, json.Unmarshal([]byte(`{"Group":8,"Enabled":true,"Model":"m","Protocol":"responses","Minutes":10}`), &p))
+	p.Errors.Enabled = true
+	p.Errors.Consecutive = 1
+	p.Errors.KeepLast = false
+	local := p
+	local.Group = child
+	cfg := q.Defaults()
+	cfg.Monitors = []q.MonitorPlan{p, local}
+	cfg = save("config", cfg)
+	target := func(plan q.MonitorPlan, id int64) q.MonitorTarget {
+		return q.MonitorTarget{Plan: plan, Target: q.Target{Point: q.Point{Group: plan.Group, Account: id, Model: plan.Model, Protocol: plan.Protocol}},
+			Available: true, Members: []q.MonitorMember{{ID: id, Available: true}}}
+	}
+	targets := map[string]q.MonitorTarget{"a": target(p, 1), "b": target(p, 2), "c": target(p, 3), "local": target(local, 1)}
+	u, err := b.exchangeMonitors(ctx, "monitors", q.MonitorBatch{Revision: cfg.Revision, Targets: targets, Slots: 4})
+	require.NoError(t, err)
+	require.Len(t, u.Jobs, 4)
+	require.NoError(t, b.syncErrorPolicies(ctx, targets))
+	begin := func(gid, id int64) *ErrorAttempt {
+		t.Helper()
+		a, ok := g.BeginErrorAttempt(ctx, &gid, &Account{ID: id, Concurrency: 2}, "")
+		require.True(t, ok)
+		require.NotNil(t, a)
+		return a
+	}
+	pending := begin(group, 1)
+	begin(child, 1).finish("503")
+	begin(group, 2).finish("503")
+	begin(group, 3).finish("503")
+	require.NoError(t, cache.HSet(ctx, routeKey(group)+":3", "until", time.Now().Unix()-1).Err())
+	trial := begin(group, 3)
+	require.Equal(t, "1", cache.HGet(ctx, routeKey(group)+":3", "stage").Val())
+	stop, cancel := context.WithCancel(ctx)
+	defer cancel()
+	keep, keepCancel := context.WithCancel(ctx)
+	defer keepCancel()
+	b.watch.workers = map[string]context.CancelFunc{u.Jobs[0].ID: cancel, u.Jobs[3].ID: keepCancel}
+	bad := q.MonitorResult{Source: "a", Partial: true, Result: q.Result{ID: u.Jobs[0].ID, Candy: "wrong"}}
+	_, err = b.exchangeMonitors(ctx, "monitor-result", bad)
+	require.NoError(t, err)
+	require.True(t, g.monitorStopped(&miss, 1))
+	follower := openAIResetTestScheduler(0).service
+	follower.loadMonitorActions(ctx, cache)
+	require.True(t, follower.monitorStopped(&child, 1))
+	off := p
+	off.Enabled = false
+	cfg = save("monitor", q.MonitorEdit{Group: group, Before: &p, Plan: &off})
+	require.ErrorIs(t, stop.Err(), context.Canceled)
+	require.NoError(t, keep.Err())
+	// Late callbacks and a follower with an out-of-date policy cannot restart monitoring.
+	pending.finish("503")
+	trial.finish("503")
+	a, allowed := follower.BeginErrorAttempt(ctx, &group, &Account{ID: 2, Concurrency: 2}, "")
+	require.True(t, allowed)
+	require.Nil(t, a)
+	require.Empty(t, cache.Keys(ctx, routeKey(group)+"*").Val())
+	follower.loadMonitorActions(ctx, cache)
+	for _, gateway := range []*OpenAIGatewayService{g, follower} {
+		require.Empty(t, gateway.AccountMonitorActions(1, []int64{group, child, miss}))
+		require.Empty(t, gateway.groupErrorRouting(ctx, &group).rank)
+		require.True(t, gateway.groupErrorRouting(ctx, &child).stopped(1))
+	}
+	_, err = b.exchangeMonitors(ctx, "monitor-result", bad)
+	require.NoError(t, err)
+	require.False(t, g.monitorStopped(&miss, 1))
+	cfg.Monitors = nil
+	save("config", cfg)
+	require.ErrorIs(t, keep.Err(), context.Canceled)
+	require.Empty(t, cache.Keys(ctx, routeKey(child)+"*").Val())
+	follower.loadMonitorActions(ctx, cache)
+	require.Empty(t, follower.groupErrorRouting(ctx, &child).rank)
 }

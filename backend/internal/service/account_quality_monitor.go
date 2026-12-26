@@ -26,17 +26,21 @@ import (
 const monitorKey = "account-quality:v1:monitors"
 
 const monitorSourcesKey = monitorKey + ":sources"
+const monitorTrialsKey = monitorKey + ":trials"
 
 type monitorActions = atomic.Pointer[monitorSnapshot]
 type monitorSnapshot struct {
+	trials  q.TrialGroups
 	actions q.MonitorActions
 	sources map[int64]int64
 }
 type groupMonitoring struct {
-	mu      sync.Mutex
-	sources map[int64]int64
-	workers map[string]context.CancelFunc
-	reading atomic.Bool
+	mu         sync.Mutex
+	sources    map[int64]int64
+	workers    map[string]context.CancelFunc
+	reading    atomic.Bool
+	refreshing atomic.Bool
+	history    atomic.Pointer[monitorHistory]
 }
 
 // The gateway only needs the effective decision. Never overwrite an account's
@@ -71,13 +75,30 @@ func (g *OpenAIGatewayService) AccountMonitorActions(accountID int64, groupIDs [
 // Share a single 5% cohort across all trial sources. A stable session stays
 // in the same cohort across turns, retries and gateway instances. Existing
 // sticky bindings get the first chance, and error cooldowns still win.
-func (r *errorRouting) applyCacheTrial(actions map[int64]string, sessionHash string) {
+func (r *errorRouting) applyCacheTrial(actions map[int64]string, sessionHash string, trials []q.TrialSource) {
+	if len(actions) == 0 {
+		return
+	}
+	hash := xxhash.Sum64String(sessionHash)
 	for id, action := range actions {
 		if action != q.MonitorTrial {
 			continue
 		}
-		if sessionHash != "" && xxhash.Sum64String(sessionHash)%100 < 5 {
+		if sessionHash != "" && hash%100 < 5 {
 			r.preferCacheTrial = true
+			// Use different bits from the cohort draw and stable source order on all gateways.
+			total := 0.0
+			for _, t := range trials {
+				total += t.Weight
+			}
+			draw := (float64(hash/100) / (float64(^uint64(0)) / 100)) * total
+			for _, t := range trials {
+				draw -= t.Weight
+				if draw < 0 {
+					r.trialAccounts = t.Accounts
+					break
+				}
+			}
 			return
 		}
 		if r.rank == nil {
@@ -140,8 +161,8 @@ func (s *monitorSnapshot) inherit(child, source int64) {
 	s.actions[child] = merged
 }
 
-func (g *OpenAIGatewayService) installMonitorActions(actions q.MonitorActions, sources map[int64]int64) *monitorSnapshot {
-	s := &monitorSnapshot{actions: maps.Clone(actions), sources: sources}
+func (g *OpenAIGatewayService) installMonitorActions(actions q.MonitorActions, sources map[int64]int64, trials q.TrialGroups) *monitorSnapshot {
+	s := &monitorSnapshot{actions: maps.Clone(actions), sources: sources, trials: trials}
 	for child, source := range sources {
 		s.inherit(child, source)
 	}
@@ -167,7 +188,7 @@ func (g *OpenAIGatewayService) monitorSourceGroup(ctx context.Context, group *in
 		if s == nil || len(s.actions[source]) == 0 {
 			return source
 		}
-		next := &monitorSnapshot{actions: maps.Clone(s.actions), sources: map[int64]int64{*group: source}}
+		next := &monitorSnapshot{actions: maps.Clone(s.actions), trials: s.trials, sources: map[int64]int64{*group: source}}
 		maps.Copy(next.sources, s.sources)
 		next.inherit(*group, source)
 		if g.monitors.CompareAndSwap(s, next) {
@@ -197,6 +218,10 @@ func monitorTargets(gateway *OpenAIGatewayService, token string, plans []q.Monit
 	representatives := map[string]*Account{}
 	sort.Slice(accounts, func(i, j int) bool { return accounts[i].ID < accounts[j].ID })
 	for _, a := range accounts {
+		// Group restrictions are separate from the administrator's global switch.
+		if !a.Schedulable || !a.IsActive() {
+			continue
+		}
 		for _, p := range plans {
 			if !p.Enabled || !slices.Contains(a.GroupIDs, p.Group) {
 				continue
@@ -215,8 +240,6 @@ func monitorTargets(gateway *OpenAIGatewayService, token string, plans []q.Monit
 			t.Available = t.Available || available
 			m := q.MonitorMember{ID: a.ID, Name: a.Name, Available: available}
 			switch {
-			case !a.IsActive():
-				m.Note = "账号未启用"
 			case a.Type != AccountTypeAPIKey || !a.IsOpenAICompatible() || key == "":
 				m.Note = "需要 OpenAI 兼容 API Key"
 			case a.ProxyID != nil:
@@ -254,7 +277,7 @@ func (b *QualityBridge) monitorPool(ctx context.Context, plans []q.MonitorPlan) 
 	if len(groups) == 0 {
 		return nil, nil, nil, nil
 	}
-	// Read membership independently of eligibility, so a stopped source still gets retested.
+	// Keep group-level stops eligible for retesting. monitorTargets excludes global disables.
 	rows, err := b.db.QueryContext(ctx, `SELECT ag.group_id, ag.account_id FROM account_groups ag JOIN groups g ON g.id=ag.group_id WHERE ag.group_id=ANY($1::bigint[]) AND g.deleted_at IS NULL AND g.status='active' AND g.platform='openai'`, pq.Array(groups))
 	if err != nil {
 		return nil, nil, nil, err
@@ -295,41 +318,72 @@ func (b *QualityBridge) exchangeMonitors(ctx context.Context, path string, paylo
 	if err := b.call(ctx, path, payload, &u); err != nil {
 		return u, err
 	}
-	snapshot := b.gateway.installMonitorActions(u.Actions, b.watch.sources)
+	b.applyMonitorUpdate(ctx, u, path != "monitor-result")
+	return u, nil
+}
+
+func (b *QualityBridge) refreshMonitorState(ctx context.Context) error {
+	b.watch.mu.Lock()
+	defer b.watch.mu.Unlock()
+	var state q.MonitorSnapshot
+	if err := b.call(ctx, "monitor-state", nil, &state); err != nil {
+		return err
+	}
+	b.applyMonitorUpdate(ctx, state.MonitorUpdate, true)
+	old := b.gateway.errorMonitor.Load()
+	if old == nil {
+		return nil
+	}
+	groups := maps.Clone(old.groups)
+	maps.DeleteFunc(groups, func(group int64, _ errorGroup) bool {
+		return !slices.Contains(state.ErrorGroups, group)
+	})
+	if len(groups) == len(old.groups) {
+		return nil
+	}
+	return b.installErrorPolicies(ctx, groups)
+}
+
+// Caller holds watch.mu until the matching policies and workers are in place.
+func (b *QualityBridge) applyMonitorUpdate(ctx context.Context, u q.MonitorUpdate, cancelMissing bool) {
+	snapshot := b.gateway.installMonitorActions(u.Actions, b.watch.sources, u.Trials)
 	if b.cache != nil {
 		raw, _ := json.Marshal(snapshot.actions)
 		sources, _ := json.Marshal(snapshot.sources)
-		if err := b.cache.MSet(ctx, monitorKey, raw, monitorSourcesKey, sources).Err(); err != nil {
+		trials, _ := json.Marshal(snapshot.trials)
+		if err := b.cache.MSet(ctx, monitorKey, raw, monitorSourcesKey, sources, monitorTrialsKey, trials).Err(); err != nil {
 			slog.Warn("quality actions sync failed", "error", err)
-		} else if path == "monitor-result" || path == "monitor-traffic" {
+		} else {
 			_ = b.cache.Publish(ctx, monitorKey, "refresh").Err()
 		}
 	}
-	if path == "monitors" || path == "monitor-traffic" {
+	if cancelMissing {
 		for id, cancel := range b.watch.workers {
 			if !slices.Contains(u.Running, id) {
 				cancel()
 			}
 		}
 	}
-	return u, nil
 }
 func (b *QualityBridge) syncGroupMonitors(ctx context.Context, c q.Config) error {
 	targets, reps, sources, err := b.monitorPool(ctx, c.Monitors)
 	if err != nil {
 		return err
 	}
+	b.attachMonitorHistory(ctx, targets)
 	b.watch.mu.Lock()
-	b.watch.sources = sources
+	defer b.watch.mu.Unlock()
 	if b.watch.workers == nil {
 		b.watch.workers = map[string]context.CancelFunc{}
 	}
 	slots := q.MonitorConcurrency - len(b.watch.workers)
-	b.watch.mu.Unlock()
-	update, err := b.exchangeMonitors(ctx, "monitors", q.MonitorBatch{CheckLosses: true, IndependentTraffic: true, Targets: targets, Slots: slots, Revision: c.Revision})
-	if err != nil {
+	var update q.MonitorUpdate
+	batch := q.MonitorBatch{CheckLosses: true, IndependentTraffic: true, SameSource: true, Targets: targets, Slots: slots, Revision: c.Revision}
+	if err := b.call(ctx, "monitors", batch, &update); err != nil {
 		return err
 	}
+	b.watch.sources = sources
+	b.applyMonitorUpdate(ctx, update, true)
 	if len(update.Losses) > 0 {
 		b.wg.Add(1)
 		go func() {
@@ -346,9 +400,7 @@ func (b *QualityBridge) syncGroupMonitors(ctx context.Context, c q.Config) error
 			continue
 		}
 		run, cancel := context.WithTimeout(ctx, 18*time.Minute)
-		b.watch.mu.Lock()
 		b.watch.workers[job.ID] = cancel
-		b.watch.mu.Unlock()
 		b.wg.Add(1)
 		go func() {
 			defer b.wg.Done()
@@ -359,6 +411,11 @@ func (b *QualityBridge) syncGroupMonitors(ctx context.Context, c q.Config) error
 				case <-run.Done():
 					return
 				case <-time.After(time.Duration(job.DelaySeconds) * time.Second):
+				}
+				// The operator may have switched the account off while this job was queued.
+				current, err := b.repo.GetByID(run, a.ID)
+				if err != nil || current == nil || !current.Schedulable || !current.IsActive() {
+					return
 				}
 			}
 			p := q.Plan{Group: t.Group, Model: t.Model, Protocol: t.Protocol, Tokens: 2048, Rounds: 1, Candy: "score", Dubias: true}

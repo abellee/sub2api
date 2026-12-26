@@ -16,6 +16,7 @@ import (
 
 // UserHandler handles user-related requests
 type UserHandler struct {
+	concurrency           *service.ConcurrencyService
 	userService           *service.UserService
 	authService           *service.AuthService
 	emailService          *service.EmailService
@@ -535,7 +536,7 @@ func (h *UserHandler) buildUserProfileResponse(ctx context.Context, userID int64
 	if err != nil {
 		return userProfileResponse{}, err
 	}
-	return userProfileResponseFromService(user, identities), nil
+	return userProfileResponseFromService(h.concurrency.UserWithCurrentLimit(ctx, user), identities), nil
 }
 
 func userProfileResponseFromService(user *service.User, identities service.UserIdentitySummarySet) userProfileResponse {

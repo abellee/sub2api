@@ -11,6 +11,7 @@ import (
 	"math/rand/v2"
 	"net"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -38,7 +39,7 @@ type errorMonitor struct {
 func (b *QualityBridge) syncErrorPolicies(ctx context.Context, targets map[string]q.MonitorTarget) error {
 	groups := map[int64]errorGroup{}
 	for _, t := range targets {
-		if !t.Plan.Errors.Enabled {
+		if !t.Plan.Enabled || !t.Plan.Errors.Enabled {
 			continue
 		}
 		v := groups[t.Group]
@@ -50,6 +51,10 @@ func (b *QualityBridge) syncErrorPolicies(ctx context.Context, targets map[strin
 		}
 		groups[t.Group] = v
 	}
+	return b.installErrorPolicies(ctx, groups)
+}
+
+func (b *QualityBridge) installErrorPolicies(ctx context.Context, groups map[int64]errorGroup) error {
 	if b.cache == nil {
 		if len(groups) > 0 {
 			return errors.New("报错监测需要 Redis")
@@ -58,25 +63,42 @@ func (b *QualityBridge) syncErrorPolicies(ctx context.Context, targets map[strin
 	}
 	raw, _ := json.Marshal(groups)
 	old := b.gateway.errorMonitor.Load()
-	b.gateway.errorMonitor.Store(&errorMonitor{b.cache, groups})
-	if err := b.cache.Set(ctx, policyKey, raw, 0).Err(); err != nil {
-		return err
-	}
-	if old == nil || !reflect.DeepEqual(old.groups, groups) {
-		if old != nil {
-			for gid, v := range old.groups {
-				for id := range v.Members {
-					if _, ok := groups[gid].Members[id]; !ok {
-						if err := old.call(ctx, gid, id, "disable", "", "", 0, "").Err(); err != nil {
-							return err
-						}
+	changed := old == nil || !reflect.DeepEqual(old.groups, groups)
+	// Remove leases, recovery stages and membership together. A gateway that
+	// has not received the refresh yet cannot create a new lease after this.
+	_, err := b.cache.TxPipelined(ctx, func(pipe redis.Pipeliner) error {
+		if changed && old != nil {
+			for group, prev := range old.groups {
+				for id := range prev.Members {
+					if _, ok := groups[group].Members[id]; ok {
+						continue
 					}
+					keys := errorKeys(group, id)
+					pipe.HDel(ctx, keys[0], strconv.FormatInt(id, 10))
+					pipe.Del(ctx, keys[1:len(keys)-1]...)
+					pipe.SRem(ctx, keys[len(keys)-1], id)
 				}
 			}
 		}
-		return b.cache.Publish(ctx, monitorKey, "refresh").Err()
+		for group, v := range groups {
+			ids := make([]any, 0, len(v.Members))
+			for id := range v.Members {
+				ids = append(ids, id)
+			}
+			if len(ids) > 0 {
+				pipe.SAdd(ctx, routeKey(group)+":members", ids...)
+			}
+		}
+		pipe.Set(ctx, policyKey, raw, 0)
+		if changed {
+			pipe.Publish(ctx, monitorKey, "refresh")
+		}
+		return nil
+	})
+	if err == nil {
+		b.gateway.errorMonitor.Store(&errorMonitor{b.cache, groups})
 	}
-	return nil
+	return err
 }
 func (g *OpenAIGatewayService) loadErrorPolicies(ctx context.Context, cache *redis.Client) {
 	var groups map[int64]errorGroup
@@ -95,10 +117,13 @@ func (g *OpenAIGatewayService) errorGroup(group *int64) (*errorMonitor, errorGro
 	return nil, errorGroup{}
 }
 func routeKey(group int64) string { return fmt.Sprintf("%s:{%d}", policyKey, group) }
-func (m *errorMonitor) call(ctx context.Context, group, id int64, op, token, outcome string, limit int, last string) *redis.Cmd {
+func errorKeys(group, id int64) []string {
 	prefix := routeKey(group)
 	key := prefix + ":" + strconv.FormatInt(id, 10)
-	keys := []string{prefix, key, key + ":total", key + ":errors", key + ":active", key + ":results", key + ":history", key + ":recovering"}
+	return []string{prefix, key, key + ":total", key + ":errors", key + ":active", key + ":results", key + ":history", key + ":recovering", prefix + ":members"}
+}
+func (m *errorMonitor) call(ctx context.Context, group, id int64, op, token, outcome string, limit int, last string) *redis.Cmd {
+	keys := errorKeys(group, id)
 	p, _ := json.Marshal(m.groups[group].Policy)
 	return errorScript.Run(ctx, m.cache, keys, op, id, token, outcome, p, time.Now().Unix(), limit, last)
 }
@@ -111,6 +136,7 @@ type errorRouting struct {
 	last             int64
 	trial            bool
 	preferCacheTrial bool
+	trialAccounts    []int64
 }
 
 func routing(ctx context.Context) errorRouting {
@@ -133,7 +159,15 @@ func (g *OpenAIGatewayService) withMonitorRouting(ctx context.Context, group *in
 			r.trial = r.trial || parent.trial
 		}
 	}
-	r.applyCacheTrial(g.groupActions(group), sessionHash)
+	if group != nil {
+		if snapshot := g.monitors.Load(); snapshot != nil {
+			trials := snapshot.trials[*group]
+			if source != 0 && len(snapshot.trials[source]) > 0 {
+				trials = snapshot.trials[source]
+			}
+			r.applyCacheTrial(snapshot.actions[*group], sessionHash, trials)
+		}
+	}
 	if len(r.rank) == 0 && !r.preferCacheTrial {
 		return ctx
 	}
@@ -204,6 +238,9 @@ func (r errorRouting) priority(id int64, action string) int {
 		return 100
 	}
 	if action == q.MonitorTrial && r.preferCacheTrial && r.rank[id] == 0 {
+		if slices.Contains(r.trialAccounts, id) {
+			return -2
+		}
 		return -1
 	}
 	return r.rank[id]

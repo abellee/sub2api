@@ -74,7 +74,9 @@ async function saveGroup() {
   failed.value = !!issue
   message.value = issue || ''
   if (issue) return
-  const action = !value ? '移除监测' : value.Enabled ? '启用监测，可能产生上游费用，调度限制会同步到派生的隔离组和无缓组' : '关闭监测'
+  const action = value?.Enabled
+    ? '启用监测，可能产生上游费用，调度限制会同步到派生的隔离组和无缓组'
+    : (value ? '关闭监测' : '移除监测') + '后，将解除本组监测对本组和派生组的全部限制。手动关闭的账号和其他分组的限制保持不变'
   if (!window.confirm(props.name(group) + ' · ' + action + '。确认保存本组设置？')) return
   saving.value = true
   try {
@@ -201,7 +203,7 @@ function nextCheck(r: MonitorRow) {
           <nav class="flex flex-wrap gap-1 rounded-xl bg-gray-100 p-1 dark:bg-dark-800" aria-label="监测设置分类">
             <button v-for="(title,i) in tabs" :key="title" class="btn btn-sm flex-1 whitespace-nowrap" :class="tab===i?'tab-active':'text-gray-500'" :aria-pressed="tab===i" @click="tab=i">{{ title }}</button>
           </nav>
-          <p class="q-note">本组的停调、降级和恢复会同步到派生的隔离组和无缓组。子组单独设置的限制仍然有效。</p>
+          <p class="q-note">账号管理中关闭调度的账号不参与监测，也不会自动开启。本组的停调、降级和恢复会同步到派生的隔离组和无缓组。子组单独设置的限制仍然有效。</p>
           <fieldset class="q-stack" :disabled="saving">
             <div
               v-show="tab===0"
@@ -255,11 +257,11 @@ function nextCheck(r: MonitorRow) {
                   <label>首字降级异常占比（%）
                     <input class="input" type="number" aria-label="首字降级异常占比（%）" v-model.number="plan.FirstLowPercent" min="1" max="100" step="1" />
                   </label>
-                  <label class="sm:col-span-2">降级后多久恢复原优先级（分钟）
+                  <label class="sm:col-span-2">降级后多久尝试恢复（分钟）
                     <input class="input" type="number" aria-label="试恢复间隔" v-model.number="plan.RestoreMinutes" min="1" max="10080" step="1" />
                   </label>
                 </div>
-                <small class="mt-2">指标达标可提前恢复。到期即使没有新请求，也会恢复原优先级并重新观察。</small>
+                <small class="mt-2">指标达标可提前恢复。到期时，开启缓存阈值的来源进入试运行，其他来源恢复原优先级。</small>
               </fieldset>
               <fieldset v-show="tab===2" class="min-w-0 rounded-xl border border-gray-200 p-4 dark:border-dark-700">
                 <legend class="px-1 font-semibold">停止本组调度</legend>
@@ -293,11 +295,12 @@ function nextCheck(r: MonitorRow) {
               </template>
             </div>
             <div v-if="tab===2 || tab===4 || tab===5" class="q-note space-y-1">
-              <b>停调后的缓存试运行</b>
+              <b>降级或停调后的缓存试运行</b>
               <p v-if="!trialThreshold(plan)">未开启缓存率阈值，全套复检通过后直接恢复调度。</p>
               <template v-else>
-                <p>全套复检通过后，约 5% 的会话可调度到试运行来源。没有其他可用来源时保留正常流量。</p>
-                <p>每分钟累计真实续轮，换账号也计入接手的账号。收满「缓存时间窗」设置的 {{ plan.TimedCache.MinSamples }} 次后，缓存率达到 {{ trialThreshold(plan) }}% 恢复正常调度。</p>
+                <p>停调复检通过或降级到期后，各试运行来源共享约 5% 的新会话。没有正常来源时，保留一个来源接收正常流量。</p>
+                <p>按来源分配，近 24 小时续轮缓存率越高、样本越充分，越优先试运行。历史数据不计入本次样本。</p>
+                <p>每分钟累计同一来源的真实续轮。收满「缓存时间窗」设置的 {{ plan.TimedCache.MinSamples }} 次后，缓存率达到 {{ trialThreshold(plan) }}% 恢复正常调度。</p>
                 <p>常规和时间窗的同类阈值取较高值。低于停调线重新停调，仅低于降级线则降级，待恢复时重新试运行。</p>
               </template>
             </div>
@@ -322,7 +325,8 @@ function nextCheck(r: MonitorRow) {
                 <small class="mt-3">阈值填 0 关闭该项。两项都开启时，停调阈值须低于降级阈值。</small>
               </fieldset>
               <div class="q-note space-y-1">
-                <p>每分钟按来源统计真实续轮请求，用命中缓存的输入 Token 总数除以输入 Token 总数。请求数不足时不触发，等于阈值时不触发该项。</p>
+                <p>同一会话 30 分钟内的连续请求才算续轮。切换来源后的首轮跳过，同一来源换账号仍计入。优先使用客户端会话标识，缺失时使用调度会话摘要。</p>
+                <p>每分钟按来源统计，用命中缓存的输入 Token 总数除以输入 Token 总数。请求数不足时不触发，等于阈值时不触发该项。</p>
                 <p>与近 20 轮规则独立判断，停调优先。最后一个可用来源只提醒。恢复时间和复检间隔沿用「性能降级」和「质量停调」的设置。</p>
               </div>
             </div>
@@ -382,6 +386,9 @@ function nextCheck(r: MonitorRow) {
             {{ r.Warning ? '提醒原因' : r.Paused ? '停调原因' : r.Demoted ? '降级原因' : '上次限制原因' }} · {{ r.Reason }}
           </small>
           <small v-if="r.Note">{{ r.Note }}</small>
+          <small v-if="(r.Trial || r.Demoted) && r.History?.Samples">
+            近 24 小时同来源续轮 {{ r.History.Rate.toFixed(2) }}% · {{ r.History.Samples }} 次，仅供试运行排序
+          </small>
           <small v-if="r.Issue">{{ r.Issue }}</small>
         </div>
         <div>
@@ -431,8 +438,10 @@ function nextCheck(r: MonitorRow) {
       </div>
       <div v-if="r.Trial" class="q-note my-3">
         <small>
-          {{ r.Trial.Unrestricted ? '没有其他正常来源，保留调度' : '约 5% 的会话参与试运行' }}
-          · 收满后达到 {{ trialThreshold(r.Plan) }}% 恢复正常调度
+          {{ r.Trial.Unrestricted ? '没有其他正常来源，保留调度' : '各来源共享约 5% 的新会话' }}
+          · 收满后达到 {{ trialThreshold(r.Plan) }}% 立即恢复正常调度
+          <template v-if="r.Trial.Switched"> · 已跳过跨来源首轮 {{ r.Trial.Switched }} 次</template>
+          <template v-if="r.Trial.Unidentified"> · 无法识别会话 {{ r.Trial.Unidentified }} 次</template>
           <template v-if="r.Trial.Through > r.ObserveSince"> · 统计至 {{ date(r.Trial.Through) }}</template>
         </small>
       </div>

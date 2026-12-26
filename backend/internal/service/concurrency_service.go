@@ -330,10 +330,12 @@ type AccountLoadInfo struct {
 }
 
 type UserLoadInfo struct {
-	UserID             int64
-	CurrentConcurrency int
-	WaitingCount       int
-	LoadRate           int // 0-100+ (percent)
+	AdaptiveLimit         int
+	AdaptiveWindowSeconds int
+	UserID                int64
+	CurrentConcurrency    int
+	WaitingCount          int
+	LoadRate              int // 0-100+ (percent)
 }
 
 // AcquireAccountSlot attempts to acquire a concurrency slot for an account.
@@ -379,8 +381,8 @@ func (s *ConcurrencyService) AcquireAccountSlot(ctx context.Context, accountID i
 // If the user is at max concurrency, it waits until a slot is available or timeout.
 // Returns a release function that MUST be called when the request completes.
 func (s *ConcurrencyService) AcquireUserSlot(ctx context.Context, userID int64, maxConcurrency int) (*AcquireResult, error) {
-	// If maxConcurrency is 0 or negative, no limit
-	if maxConcurrency <= 0 {
+	// An enabled system range also applies to users with no fixed limit.
+	if maxConcurrency <= 0 && s.AdaptiveConcurrency().Min == 0 {
 		return &AcquireResult{
 			Acquired:    true,
 			ReleaseFunc: func() {}, // no-op

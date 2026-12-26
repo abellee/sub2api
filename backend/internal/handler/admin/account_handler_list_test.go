@@ -83,7 +83,7 @@ func TestAccountHandlerListMonitorActionsChangeETag(t *testing.T) {
 	for _, lite := range []string{"0", "1"} {
 		t.Run("lite="+lite, func(t *testing.T) {
 			svc := newStubAdminService()
-			svc.accounts = []service.Account{{ID: 1, Schedulable: true, GroupIDs: []int64{8, 9}}}
+			svc.accounts = []service.Account{{ID: 1, Schedulable: true, GroupIDs: []int64{8, 9}}, {ID: 2, Schedulable: false, GroupIDs: []int64{8}}}
 			h := NewAccountHandler(svc, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 			actions := map[int64]string{8: "stop", 9: "low"}
 			h.SetMonitorActionsReader(func(id int64, groups []int64) map[int64]string {

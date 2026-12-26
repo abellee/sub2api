@@ -385,7 +385,7 @@ func (h *AccountHandler) buildAccountResponseWithRuntime(ctx context.Context, ac
 		return item
 	}
 
-	if h.monitorActions != nil {
+	if account.Schedulable && h.monitorActions != nil {
 		item.MonitorActions = h.monitorActions(account.ID, item.GroupIDs)
 	}
 	if h.concurrencyService != nil {
@@ -830,7 +830,7 @@ func (h *AccountHandler) List(c *gin.Context) {
 			SchedulerScore:     schedulerScores[acc.ID],
 			SchedulerScores:    schedulerGroupScores[acc.ID],
 		}
-		if h.monitorActions != nil {
+		if acc.Schedulable && h.monitorActions != nil {
 			item.MonitorActions = h.monitorActions(acc.ID, accountResponse.GroupIDs)
 		}
 

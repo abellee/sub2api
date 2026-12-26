@@ -244,3 +244,52 @@ func TestUpdateSettingsSubscriptionEnabledIsWritableAndKeptWhenOmitted(t *testin
 	require.Equal(t, "false", repo.values[service.SettingKeySubscriptionEnabled],
 		"a payload without subscription_enabled must not flip the stored value back to true")
 }
+
+func TestUpdateSettingsAdaptiveConcurrency(t *testing.T) {
+	h, repo := newStepUpSwitchTestHandler(t, map[string]string{})
+	key := service.SettingKeyAdaptiveConcurrency
+	for _, value := range []any{
+		map[string]int{"min": 10, "max": 9}, map[string]int{"min": 0, "max": 40}, map[string]int{"min": -5, "max": 10},
+		map[string]float64{"min": 1.5, "max": 10}, map[string]int{"window_seconds": 601},
+		map[string]int{"fast_window_seconds": 0}, map[string]int{"fast_window_seconds": 30},
+		map[string]int{"window_seconds": 4}, map[string]int{"growth_threshold": 0},
+		map[string]float64{"growth_threshold": 1.5},
+		map[string]int{"min_increment": 0}, map[string]int{"max_increment": -1},
+		map[string]int{"min_increment": 51, "max_increment": 50}, map[string]float64{"max_increment": 72.5},
+	} {
+		rec := doUpdateSettings(t, h, map[string]any{key: value}, nil)
+		require.Equal(t, http.StatusBadRequest, rec.Code)
+		require.NotContains(t, repo.values, key)
+	}
+	r := service.AdaptiveConcurrencySettings{
+		ConcurrencyRange: service.ConcurrencyRange{Min: 50, Max: 600},
+		WindowSeconds:    30, FastWindowSeconds: 5, GrowthThreshold: 10,
+		MinIncrement: 50, MaxIncrement: 500,
+	}
+	check := func(body map[string]any) {
+		t.Helper()
+		rec := doUpdateSettings(t, h, body, nil)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		expected, err := json.Marshal(r)
+		require.NoError(t, err)
+		require.JSONEq(t, string(expected), repo.values[key])
+		require.Equal(t, r, h.settingService.AdaptiveConcurrency())
+		var response struct {
+			Data struct {
+				Range service.AdaptiveConcurrencySettings `json:"adaptive_concurrency"`
+			}
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
+		require.Equal(t, r, response.Data.Range)
+	}
+	check(map[string]any{key: r.ConcurrencyRange})
+	r.MinIncrement, r.MaxIncrement = 30, 350
+	check(map[string]any{key: map[string]int{"min_increment": 30, "max_increment": 350}})
+	r.WindowSeconds, r.FastWindowSeconds, r.GrowthThreshold = 45, 3, 7
+	check(map[string]any{key: map[string]int{"window_seconds": 45, "fast_window_seconds": 3, "growth_threshold": 7}})
+	check(map[string]any{"default_concurrency": 3})
+	r.Max = 800
+	check(map[string]any{key: r.ConcurrencyRange})
+	r.ConcurrencyRange = service.ConcurrencyRange{}
+	check(map[string]any{key: r.ConcurrencyRange})
+}

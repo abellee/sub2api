@@ -10,6 +10,8 @@ import (
 )
 
 type User struct {
+	AdaptiveConcurrency *service.ConcurrencyRange `json:"adaptive_concurrency,omitempty"`
+
 	ID            int64      `json:"id"`
 	Email         string     `json:"email"`
 	Username      string     `json:"username"`

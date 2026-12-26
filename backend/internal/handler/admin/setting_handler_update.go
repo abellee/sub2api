@@ -179,6 +179,7 @@ type UpdateSettingsRequest struct {
 	CustomEndpoints             *[]dto.CustomEndpoint `json:"custom_endpoints"`
 
 	// 默认配置
+	AdaptiveConcurrency                       json.RawMessage                   `json:"adaptive_concurrency"`
 	DefaultConcurrency                        int                               `json:"default_concurrency"`
 	DefaultBalance                            float64                           `json:"default_balance"`
 	AffiliateRebateRate                       *float64                          `json:"affiliate_rebate_rate"`
@@ -528,6 +529,14 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		return
 	}
 
+	// Keep previously configured detection windows when an older client submits min/max only.
+	adaptive := previousSettings.AdaptiveConcurrency
+	if len(req.AdaptiveConcurrency) > 0 {
+		if err := json.Unmarshal(req.AdaptiveConcurrency, &adaptive); err != nil {
+			response.BadRequest(c, "并发范围、增量、检测时长和净增门槛须为整数")
+			return
+		}
+	}
 	// totp_enabled 是值类型。省略时持久化层会跳过该键，审计也应使用原值，
 	// 避免将未提交的零值误报为关闭 TOTP。
 	if _, keep := omitted[service.SettingKeyTotpEnabled]; keep {
@@ -1679,6 +1688,7 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		TablePageSizeOptions:                   req.TablePageSizeOptions,
 		CustomMenuItems:                        customMenuJSON,
 		CustomEndpoints:                        customEndpointsJSON,
+		AdaptiveConcurrency:                    adaptive,
 		DefaultConcurrency:                     req.DefaultConcurrency,
 		DefaultBalance:                         req.DefaultBalance,
 		AffiliateRebateRate:                    affiliateRebateRate,
@@ -2411,6 +2421,7 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		TablePageSizeOptions:                                   updatedSettings.TablePageSizeOptions,
 		CustomMenuItems:                                        dto.ParseCustomMenuItems(updatedSettings.CustomMenuItems),
 		CustomEndpoints:                                        dto.ParseCustomEndpoints(updatedSettings.CustomEndpoints),
+		AdaptiveConcurrency:                                    updatedSettings.AdaptiveConcurrency,
 		DefaultConcurrency:                                     updatedSettings.DefaultConcurrency,
 		DefaultBalance:                                         updatedSettings.DefaultBalance,
 		AffiliateRebateRate:                                    updatedSettings.AffiliateRebateRate,

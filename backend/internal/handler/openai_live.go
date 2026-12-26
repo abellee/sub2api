@@ -98,20 +98,25 @@ func (h *OpenAIGatewayHandler) Live(c *gin.Context) {
 		return
 	}
 
-	userRelease, acquired, err := h.concurrencyHelper.TryAcquireUserSlot(
-		c.Request.Context(),
-		subject.UserID,
-		subject.Concurrency,
-	)
-	if err != nil {
-		h.errorResponse(c, http.StatusServiceUnavailable, "api_error", "Live concurrency unavailable")
-		return
+	// Live takes its adaptive user slot atomically with the lease. A temporary
+	// regular slot would count the same call twice during upstream setup.
+	userSlotReserved := subject.Concurrency > 0 && h.concurrencyHelper.concurrencyService.AdaptiveConcurrency().Min == 0
+	if userSlotReserved {
+		userRelease, acquired, err := h.concurrencyHelper.TryAcquireUserSlot(
+			c.Request.Context(),
+			subject.UserID,
+			subject.Concurrency,
+		)
+		if err != nil {
+			h.errorResponse(c, http.StatusServiceUnavailable, "api_error", "Live concurrency unavailable")
+			return
+		}
+		if !acquired {
+			h.errorResponse(c, http.StatusTooManyRequests, "rate_limit_error", "Live concurrency limit reached")
+			return
+		}
+		defer userRelease()
 	}
-	if !acquired {
-		h.errorResponse(c, http.StatusTooManyRequests, "rate_limit_error", "Live concurrency limit reached")
-		return
-	}
-	defer userRelease()
 
 	identity := liveCallIdentity(c, apiKey, subject.UserID, subscription)
 	c.Request = c.Request.WithContext(h.gatewayService.PrepareRequestAccountFailover(c.Request.Context(), apiKey.GroupID, apiKey.Group, "", service.PlatformOpenAI, service.OpenAIEndpointCapabilityLive))
@@ -121,7 +126,7 @@ func (h *OpenAIGatewayHandler) Live(c *gin.Context) {
 		}
 		return nil
 	})
-	created, err := h.gatewayService.CreateLiveCall(liveCtx, request, identity, subject.Concurrency)
+	created, err := h.gatewayService.CreateLiveCall(liveCtx, request, identity, subject.Concurrency, userSlotReserved)
 	if err != nil {
 		var modBlocked *accountModerationBlockedError
 		if errors.As(err, &modBlocked) && modBlocked.decision != nil {

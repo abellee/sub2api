@@ -21,6 +21,7 @@ import (
 
 // OpenAIRecordUsageInput input for recording usage
 type OpenAIRecordUsageInput struct {
+	QualitySessionHash string
 	Result             *OpenAIForwardResult
 	APIKey             *APIKey
 	User               *User
@@ -608,6 +609,9 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 
 	// 添加 SessionID（客户端显式会话标识；缺失/无效时保持 nil）
 	usageLog.SessionID = optionalTrimmedStringPtr(input.SessionID)
+	if usageLog.SessionID == nil {
+		usageLog.QualitySessionHash = optionalTrimmedStringPtr(input.QualitySessionHash)
+	}
 
 	if apiKey.GroupID != nil {
 		usageLog.GroupID = apiKey.GroupID

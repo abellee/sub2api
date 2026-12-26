@@ -422,6 +422,16 @@ export function deriveWeChatConnectStoredMode(
   return normalizeWeChatConnectMode(legacyMode);
 }
 
+export interface AdaptiveConcurrencySettings {
+  min: number;
+  max: number;
+  window_seconds: number;
+  fast_window_seconds: number;
+  growth_threshold: number;
+  min_increment: number;
+  max_increment: number;
+}
+
 /**
  * System settings interface
  */
@@ -456,6 +466,7 @@ export interface SystemSettings {
   affiliate_rebate_duration_days: number;
   affiliate_rebate_per_invitee_cap: number;
   affiliate_admin_recharge_enabled: boolean;
+  adaptive_concurrency: AdaptiveConcurrencySettings;
   default_concurrency: number;
   default_user_rpm_limit: number;
   default_subscriptions: DefaultSubscriptionSetting[];
@@ -822,6 +833,7 @@ export interface UpdateSettingsRequest {
   affiliate_rebate_duration_days?: number;
   affiliate_rebate_per_invitee_cap?: number;
   affiliate_admin_recharge_enabled?: boolean;
+  adaptive_concurrency?: AdaptiveConcurrencySettings;
   default_concurrency?: number;
   default_user_rpm_limit?: number;
   default_subscriptions?: DefaultSubscriptionSetting[];

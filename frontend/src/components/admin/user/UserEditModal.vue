@@ -49,6 +49,7 @@
         <label class="input-label">{{ t('admin.users.columns.concurrency') }}</label>
         <input
           v-model.number="form.concurrency"
+          :disabled="!!user.adaptive_concurrency"
           type="number"
           min="0"
           step="1"
@@ -56,7 +57,10 @@
           :placeholder="t('admin.users.form.concurrencyPlaceholder')"
           data-test="concurrency-input"
         />
-        <p class="input-hint">{{ t('admin.users.form.concurrencyHint') }}</p>
+        <p v-if="user.adaptive_concurrency" class="input-hint">
+          {{ t('profile.adaptiveConcurrency') }} {{ user.adaptive_concurrency.min }}–{{ user.adaptive_concurrency.max }}
+        </p>
+        <p v-else class="input-hint">{{ t('admin.users.form.concurrencyHint') }}</p>
       </div>
       <div>
         <label class="input-label">{{ t('admin.users.form.rpmLimit') }}</label>
@@ -154,7 +158,8 @@ const handleUpdateUser = async () => {
   const userId = props.user.id
   submitting.value = true
   try {
-    const data: any = { email: form.email, username: form.username, chat_group_user_id: form.chat_group_user_id, notes: form.notes, role: form.role, concurrency: form.concurrency, rpm_limit: form.rpm_limit }
+    const data: any = { email: form.email, username: form.username, chat_group_user_id: form.chat_group_user_id, notes: form.notes, role: form.role, rpm_limit: form.rpm_limit }
+    if (!props.user.adaptive_concurrency) data.concurrency = form.concurrency
     if (form.password.trim()) data.password = form.password.trim()
     // 提升为管理员属敏感操作：后端返回 STEP_UP_REQUIRED 时弹 TOTP 验证并重试
     await stepUp.run(() => adminAPI.users.update(userId, data))

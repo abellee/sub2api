@@ -130,8 +130,10 @@ func (s *CostGuardService) refresh(ctx context.Context) {
 	// Serialize with setting saves so an old background read cannot undo a save.
 	s.settings.costGuardMu.Lock()
 	defer s.settings.costGuardMu.Unlock()
-	values, err := s.settings.settingRepo.GetMultiple(ctx, []string{SettingKeyBalanceReservationTimeoutMinutes, SettingKeyCostGuardEnabled, SettingKeyCostGuardErrorStatusCode, SettingKeyCostGuardErrorMessage})
+	values, err := s.settings.settingRepo.GetMultiple(ctx, []string{SettingKeyAdaptiveConcurrency, SettingKeyBalanceReservationTimeoutMinutes, SettingKeyCostGuardEnabled, SettingKeyCostGuardErrorStatusCode, SettingKeyCostGuardErrorMessage})
 	if err == nil {
+		r := parseAdaptiveConcurrency(values[SettingKeyAdaptiveConcurrency])
+		s.settings.adaptiveConcurrency.Store(&r)
 		status, _ := strconv.Atoi(values[SettingKeyCostGuardErrorStatusCode])
 		s.settings.costGuardErrorResponse.Store(normalizedCostGuardErrorResponse(status, values[SettingKeyCostGuardErrorMessage]))
 		s.settings.balanceReservationTimeoutMinutes.Store(int64(parseBalanceReservationTimeout(values[SettingKeyBalanceReservationTimeoutMinutes])))

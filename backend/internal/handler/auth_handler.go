@@ -20,6 +20,7 @@ import (
 
 // AuthHandler handles authentication-related requests
 type AuthHandler struct {
+	concurrency          *service.ConcurrencyService
 	cfg                  *config.Config
 	authService          *service.AuthService
 	userService          *service.UserService
@@ -113,7 +114,7 @@ func ensureLoginUserActive(user *service.User) error {
 // respondWithTokenPair 生成 Token 对并返回认证响应
 // 如果 Token 对生成失败，回退到只返回 Access Token（向后兼容）
 func (h *AuthHandler) respondWithTokenPair(c *gin.Context, user *service.User) {
-	respondWithTokenPair(c, h.authService, user)
+	respondWithTokenPair(c, h.authService, h.concurrency.UserWithCurrentLimit(c.Request.Context(), user))
 }
 
 func respondWithTokenPair(c *gin.Context, authService *service.AuthService, user *service.User) {
@@ -462,7 +463,7 @@ func (h *AuthHandler) GetCurrentUser(c *gin.Context) {
 	}
 
 	response.Success(c, UserResponse{
-		userProfileResponse: userProfileResponseFromService(user, identities),
+		userProfileResponse: userProfileResponseFromService(h.concurrency.UserWithCurrentLimit(c.Request.Context(), user), identities),
 		RunMode:             runMode,
 	})
 }

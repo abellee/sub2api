@@ -390,12 +390,16 @@ func (s *OpsService) GetUserConcurrencyStats(ctx context.Context) (map[int64]*Us
 			continue
 		}
 
+		capacity := u.Concurrency
+		if load.AdaptiveLimit > 0 {
+			capacity = load.AdaptiveLimit
+		}
 		info := &UserConcurrencyInfo{
 			UserID:         u.ID,
 			UserEmail:      u.Email,
 			Username:       u.Username,
 			CurrentInUse:   currentInUse,
-			MaxCapacity:    int64(u.Concurrency),
+			MaxCapacity:    int64(capacity),
 			WaitingInQueue: waiting,
 		}
 		if info.MaxCapacity > 0 {

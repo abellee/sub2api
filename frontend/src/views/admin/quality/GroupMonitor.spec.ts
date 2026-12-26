@@ -12,6 +12,23 @@ const groups = [
 const name = (id: number) => groups.find((g) => g.id === id)!.name
 const plan = { Group: 8, Model: 'gpt-5', Protocol: 'chat', Enabled: true, Minutes: 10, CacheMin: 70 }
 describe('分组监测', () => {
+  it.each(['关闭监测', '移除监测'])('%s时说明恢复范围，取消后不提交', async (action) => {
+    const config = reactive(editable({ Monitors: [plan], Schemes: [], Digest: {} } as unknown as Config))
+    const state = { Config: editable(config) } as State
+    const w = mount(GroupMonitor, { global: { stubs: { teleport: true } }, props: { config, state, groups, name } })
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const save = vi.spyOn(quality, 'saveMonitor')
+    await w.get('[aria-label=甲组设置]').trigger('click')
+    if (action === '关闭监测') await w.get('input[type=checkbox]').setValue(false)
+    else await w.findAll('button').find(b => b.text() === action)!.trigger('click')
+    await w.findAll('button').find(b => b.text() === '保存本组')!.trigger('click')
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining(action + '后，将解除本组监测对本组和派生组的全部限制'))
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('手动关闭的账号和其他分组的限制保持不变'))
+    expect(save).not.toHaveBeenCalled()
+    w.unmount()
+    save.mockRestore()
+    confirm.mockRestore()
+  })
   it('报错与糖果题同一行，整组只读一次，按来源汇总并只解除选中账号', async () => {
     const config = editable({ Monitors: [plan], Schemes: [], Digest: {} } as unknown as Config)
     config.Monitors![0].Errors.Enabled = true
@@ -177,7 +194,8 @@ describe('分组监测', () => {
     const p = config.Monitors![0]
     p.TimedCache = { Minutes: 5, MinSamples: 15, Low: 75, Stop: 40 }
     const row = { Group: 8, Plan: p, Members: [{ ID: 1 }], ObserveSince: 610,
-      Last: { Candy: 'pass', Data: { cache: 95 } }, Trial: { Samples: 7, Rate: 0, Through: 720, Unrestricted: false } }
+      History: { Through: 600, Samples: 1200, Rate: 96.85 },
+      Last: { Candy: 'pass', Data: { cache: 95 } }, Trial: { Samples: 7, Rate: 0, Through: 720, Unrestricted: false, Switched: 10, Unidentified: 3 } }
     const state = { Config: config, Monitors: [row] } as unknown as State
     const w = mount(GroupMonitor, { props: { config, state, groups, name } })
     for (const warning of [false, true]) {
@@ -188,11 +206,12 @@ describe('分组监测', () => {
       expect(card).toContain('正在全套复检')
       expect(card).toContain('检测首字')
       expect(card).not.toContain('续轮缓存率')
+      expect(card).not.toContain('96.85%')
     }
     await w.setProps({ state })
     const text = w.get('article').text()
     expect(text).not.toContain('95.0%')
-    for (const label of ['缓存试运行中', '试运行真实续轮缓存率', '0.00%', '7/15 次续轮请求', '约 5%', '达到 75%']) {
+    for (const label of ['缓存试运行中', '试运行真实续轮缓存率', '0.00%', '7/15 次续轮请求', '约 5%', '达到 75%', '近 24 小时同来源续轮 96.85%', '已跳过跨来源首轮 10 次', '无法识别会话 3 次']) {
       expect(text).toContain(label)
     }
     expect(text).not.toContain('近 5 分钟续轮缓存率')

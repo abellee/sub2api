@@ -67,8 +67,10 @@ var (
 	// ARGV[1] = maxConcurrency
 	// ARGV[2] = TTL（秒）
 	// ARGV[3] = requestID
+	// 自适应用户另传 KEYS[3:5] 峰值、每秒初始值、增长记录。
+	// ARGV[4:9] 最小值、常规时长、快速时长、净增门槛、最小和最大增量。
 	// 返回 {是否成功, Redis 当前秒}，Go 侧复用同一时间源写活跃索引，省去额外 TIME 往返。
-	acquireScript = redis.NewScript(`
+	acquireScript = redis.NewScript(adaptiveLua + `
 		-- Redis 3.2-4.x compat: opt into effects replication so redis.call('TIME')
 		-- replicates correctly. No-op on Redis 5.0+ (effects replication is default).
 		redis.replicate_commands()
@@ -97,7 +99,15 @@ var (
 
 		-- 检查是否达到并发上限
 		local count = redis.call('ZCARD', key) + redis.call('ZCARD', liveKey)
+		if KEYS[3] then
+			maxConcurrency = capacity(KEYS[3], KEYS[4], now, count, tonumber(ARGV[4]), maxConcurrency,
+				tonumber(ARGV[5]), tonumber(ARGV[6]), tonumber(ARGV[8]), tonumber(ARGV[9]))
+		end
 		if count < maxConcurrency then
+			if KEYS[3] then
+				detectGrowth(KEYS[3], KEYS[5], now, count, tonumber(ARGV[6]), tonumber(ARGV[7]))
+				observe(KEYS[3], KEYS[4], now, count, count+1, tonumber(ARGV[4]), tonumber(ARGV[5]))
+			end
 			redis.call('ZADD', key, now, requestID)
 			redis.call('EXPIRE', key, ttl)
 			return {1, now}
@@ -128,7 +138,7 @@ var (
 		return redis.call('ZCARD', key) + redis.call('ZCARD', liveKey)
 	`)
 
-	acquireLiveLeaseScript = redis.NewScript(`
+	acquireLiveLeaseScript = redis.NewScript(adaptiveLua + `
 		redis.replicate_commands()
 		local accountRegular = KEYS[1]
 		local accountLive = KEYS[2]
@@ -139,7 +149,8 @@ var (
 		local userMax = tonumber(ARGV[2])
 		local ttl = tonumber(ARGV[3])
 		local leaseID = ARGV[4]
-		local replacing = tonumber(ARGV[5])
+		local accountAllowance = tonumber(ARGV[5])
+		local userAllowance = tonumber(ARGV[7])
 		local now = tonumber(redis.call('TIME')[1])
 		local liveExpireBefore = now - ttl
 		redis.call('ZREMRANGEBYSCORE', accountLive, '-inf', liveExpireBefore)
@@ -148,12 +159,19 @@ var (
 		if redis.call('ZSCORE', accountLive, leaseID) ~= false then
 			return 1
 		end
+		if KEYS[6] then redis.call('ZREMRANGEBYSCORE', userRegular, '-inf', now - tonumber(ARGV[8])) end
 		local accountCount = redis.call('ZCARD', accountRegular) + redis.call('ZCARD', accountLive)
 		local userCount = redis.call('ZCARD', userRegular) + redis.call('ZCARD', userLive)
-		local allowance = 0
-		if replacing == 1 then allowance = 1 end
-		if accountMax > 0 and accountCount >= accountMax + allowance then return 0 end
-		if userMax > 0 and userCount >= userMax + allowance then return 0 end
+		if accountMax > 0 and accountCount >= accountMax + accountAllowance then return 0 end
+		if KEYS[6] then
+			userMax = capacity(KEYS[6], KEYS[7], now, userCount, tonumber(ARGV[6]), userMax,
+				tonumber(ARGV[9]), tonumber(ARGV[10]), tonumber(ARGV[12]), tonumber(ARGV[13]))
+		end
+		if userMax > 0 and userCount >= userMax + userAllowance then return 0 end
+		if KEYS[6] and userAllowance == 0 then
+			detectGrowth(KEYS[6], KEYS[8], now, userCount, tonumber(ARGV[10]), tonumber(ARGV[11]))
+			observe(KEYS[6], KEYS[7], now, userCount, userCount+1, tonumber(ARGV[6]), tonumber(ARGV[9]))
+		end
 		redis.call('ZADD', accountLive, now, leaseID)
 		redis.call('ZADD', userLive, now, leaseID)
 		redis.call('ZADD', apiLive, now, leaseID)
@@ -355,6 +373,7 @@ var (
 )
 
 type concurrencyCache struct {
+	settings            *service.SettingService
 	rdb                 *redis.Client
 	slotTTLSeconds      int // 槽位过期时间（秒）
 	waitQueueTTLSeconds int // 等待队列过期时间（秒）
@@ -708,7 +727,14 @@ func (c *concurrencyCache) GetAccountConcurrencyBatch(ctx context.Context, accou
 func (c *concurrencyCache) AcquireUserSlot(ctx context.Context, userID int64, maxConcurrency int, requestID string) (bool, error) {
 	key := userSlotKey(userID)
 	// 时间戳在 Lua 脚本内使用 Redis TIME 命令获取，确保多实例时钟一致
-	result, now, err := runScriptInt64Pair(ctx, c.rdb, acquireScript, []string{key, liveUserSlotKey(userID)}, maxConcurrency, c.slotTTLSeconds, requestID)
+	keys := []string{key, liveUserSlotKey(userID)}
+	r := c.adaptiveSettings()
+	if r.Min > 0 {
+		maxConcurrency = r.Max
+		keys = admissionKeys(keys, userID, r)
+	}
+	result, now, err := runScriptInt64Pair(ctx, c.rdb, acquireScript, keys, maxConcurrency, c.slotTTLSeconds, requestID,
+		r.Min, r.WindowSeconds, r.FastWindowSeconds, r.GrowthThreshold, r.MinIncrement, r.MaxIncrement)
 	if err != nil {
 		return false, err
 	}
@@ -721,7 +747,14 @@ func (c *concurrencyCache) AcquireUserSlot(ctx context.Context, userID int64, ma
 
 func (c *concurrencyCache) ReleaseUserSlot(ctx context.Context, userID int64, requestID string) error {
 	key := userSlotKey(userID)
-	if err := c.rdb.ZRem(ctx, key, requestID).Err(); err != nil {
+	var err error
+	if r := c.adaptiveSettings(); r.Min > 0 {
+		keys := appendWindowKeys([]string{key, liveUserSlotKey(userID)}, peakKey(userID, r.Min))
+		err = releaseAdaptiveSlot.Run(ctx, c.rdb, keys, r.Min, requestID, c.slotTTLSeconds, r.WindowSeconds).Err()
+	} else {
+		err = c.rdb.ZRem(ctx, key, requestID).Err()
+	}
+	if err != nil {
 		return err
 	}
 	// 释放后按 Redis 中剩余负载修正索引状态。
@@ -800,22 +833,26 @@ func (c *concurrencyCache) AcquireLiveLease(
 	userMax int,
 	apiKeyID int64,
 	leaseID string,
-	replacingRegularSlots bool,
+	replacing service.LiveSlotReplacement,
 ) (bool, error) {
 	if c == nil || c.rdb == nil || accountID <= 0 || userID <= 0 || apiKeyID <= 0 || leaseID == "" {
 		return false, nil
 	}
-	replacing := 0
-	if replacingRegularSlots {
-		replacing = 1
-	}
-	result, err := acquireLiveLeaseScript.Run(ctx, c.rdb, []string{
+	keys := []string{
 		accountSlotKey(accountID),
 		liveAccountSlotKey(accountID),
 		userSlotKey(userID),
 		liveUserSlotKey(userID),
 		liveAPIKeySlotKey(apiKeyID),
-	}, accountMax, userMax, liveLeaseTTLSeconds, leaseID, replacing).Int()
+	}
+	r := c.adaptiveSettings()
+	if r.Min > 0 {
+		userMax = r.Max
+		keys = admissionKeys(keys, userID, r)
+	}
+	result, err := acquireLiveLeaseScript.Run(ctx, c.rdb, keys, accountMax, userMax, liveLeaseTTLSeconds, leaseID,
+		replacing.Account, r.Min, replacing.User, c.slotTTLSeconds,
+		r.WindowSeconds, r.FastWindowSeconds, r.GrowthThreshold, r.MinIncrement, r.MaxIncrement).Int()
 	return result == 1, err
 }
 
@@ -834,6 +871,11 @@ func (c *concurrencyCache) RefreshLiveLease(ctx context.Context, accountID, user
 func (c *concurrencyCache) ReleaseLiveLease(ctx context.Context, accountID, userID, apiKeyID int64, leaseID string) error {
 	if c == nil || c.rdb == nil || leaseID == "" {
 		return nil
+	}
+	if r := c.adaptiveSettings(); r.Min > 0 {
+		keys := appendWindowKeys([]string{userSlotKey(userID), liveUserSlotKey(userID)}, peakKey(userID, r.Min))
+		keys = append(keys, liveAccountSlotKey(accountID), liveAPIKeySlotKey(apiKeyID))
+		return releaseAdaptiveSlot.Run(ctx, c.rdb, keys, r.Min, leaseID, c.slotTTLSeconds, r.WindowSeconds).Err()
 	}
 	pipe := c.rdb.TxPipeline()
 	pipe.ZRem(ctx, liveAccountSlotKey(accountID), leaseID)
@@ -1014,6 +1056,9 @@ func (c *concurrencyCache) GetAccountsLoadBatch(ctx context.Context, accounts []
 func (c *concurrencyCache) GetUsersLoadBatch(ctx context.Context, users []service.UserWithConcurrency) (map[int64]*service.UserLoadInfo, error) {
 	if len(users) == 0 {
 		return map[int64]*service.UserLoadInfo{}, nil
+	}
+	if r := c.adaptiveSettings(); r.Min > 0 {
+		return c.adaptiveUsersLoad(ctx, users, r)
 	}
 
 	// 使用 Pipeline 替代 Lua 脚本，兼容 Redis Cluster。

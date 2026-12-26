@@ -3586,3 +3586,24 @@ func TestOpenAIGatewayServiceRecordUsage_APIKeyCodexRelayOptInPreservesFreeOpenA
 		require.InDelta(t, flexCost.TotalCost, usageRepo.lastLog.TotalCost, 1e-10)
 	})
 }
+
+func TestOpenAIGatewayServiceRecordUsage_QualitySessionFallback(t *testing.T) {
+	for _, session := range []string{"", "explicit"} {
+		logs := &openAIRecordUsageLogRepoStub{inserted: true}
+		svc := newOpenAIRecordUsageServiceWithBillingRepoForTest(logs, &openAIRecordUsageBillingRepoStub{result: &UsageBillingApplyResult{Applied: true}}, &openAIRecordUsageUserRepoStub{}, &openAIRecordUsageSubRepoStub{}, nil)
+		err := svc.RecordUsage(t.Context(), &OpenAIRecordUsageInput{
+			Result: &OpenAIForwardResult{RequestID: "quality-session", Model: "gpt-5.1", Duration: time.Second},
+			APIKey: &APIKey{ID: 2, Group: &Group{RateMultiplier: 1}}, User: &User{ID: 2}, Account: &Account{ID: 3, Type: AccountTypeAPIKey},
+			SessionID: session, QualitySessionHash: "1234567890abcdef",
+		})
+		require.NoError(t, err)
+		require.NotNil(t, logs.lastLog)
+		if session == "" {
+			require.Nil(t, logs.lastLog.SessionID)
+			require.Equal(t, "1234567890abcdef", *logs.lastLog.QualitySessionHash)
+		} else {
+			require.Equal(t, session, *logs.lastLog.SessionID)
+			require.Nil(t, logs.lastLog.QualitySessionHash)
+		}
+	}
+}

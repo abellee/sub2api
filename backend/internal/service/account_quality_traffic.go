@@ -10,34 +10,39 @@ import (
 	"github.com/lib/pq"
 )
 
-// Classify follow-ups across the whole group before selecting due accounts.
-// A previous turn on a different (even no longer monitored) account counts.
-// Attribute the tokens only to the account that served the current turn.
+// Keep the whole group's ordering, including turns on providers outside this batch.
+// A transfer starts a new cache chain. Clones of one source share its chain.
 const monitorUsage = `WITH targets AS (
  SELECT *, CASE WHEN start_at=end_at THEN window_from WHEN window_end=0 THEN start_at ELSE least(start_at, window_from) END AS read_from
  FROM unnest($1::bigint[],$2::int[],$3::bigint[],$4::bigint[],$5::bigint[],$6::bigint[],$8::bigint[],$9::bigint[])
  AS t(account_id,idx,start_at,end_at,since,step,window_from,window_end)
-), history AS (
- SELECT account_id,created_at,first_token_ms,input_tokens+cache_read_tokens+cache_creation_tokens AS tokens,cache_read_tokens AS hit,
- nullif(session_id,'') IS NOT NULL AND lag(created_at) OVER (PARTITION BY api_key_id,model,inbound_endpoint,session_id ORDER BY created_at,id)>=created_at-interval '30 minutes' AS followup
- FROM usage_logs WHERE group_id=$7
+), requests AS (
+ SELECT u.id,u.api_key_id,u.model,u.inbound_endpoint,u.created_at,u.first_token_ms,t.*,
+ coalesce('client:'||nullif(u.session_id,''),'route:'||nullif(u.quality_session_hash,'')) AS session_key,
+ u.input_tokens+u.cache_read_tokens+u.cache_creation_tokens AS tokens,u.cache_read_tokens AS hit
+ FROM usage_logs u LEFT JOIN targets t USING(account_id) WHERE u.group_id=$7
  AND created_at>=to_timestamp((SELECT min(read_from) FROM targets))-interval '30 minutes'
  AND created_at<to_timestamp((SELECT max(greatest(end_at,window_end)) FROM targets))
  AND inbound_endpoint IN ('/v1/responses','/v1/chat/completions') AND output_tokens>0 AND coalesce(image_count,0)=0 AND coalesce(video_count,0)=0
+), history AS (
+ SELECT *,session_key IS NOT NULL AND lag(created_at) OVER conversation >= created_at-interval '30 minutes' AS continued,
+ lag(idx) OVER conversation IS NOT DISTINCT FROM idx AS same_source
+ FROM requests WINDOW conversation AS (PARTITION BY api_key_id,model,inbound_endpoint,session_key ORDER BY created_at,id)
 ), minutes AS (
  SELECT idx, CASE WHEN created_at>=to_timestamp(greatest(start_at,since)) AND created_at<to_timestamp(end_at)
  THEN floor((extract(epoch from created_at)-start_at)/step)::int END AS bucket,
  created_at>=to_timestamp(window_from) AND created_at<to_timestamp(window_end) AS in_window,
- sum(tokens) FILTER(WHERE followup AND tokens>0 AND hit BETWEEN 0 AND tokens) total,
- sum(hit) FILTER(WHERE followup AND tokens>0 AND hit BETWEEN 0 AND tokens) cached,
- count(*) FILTER(WHERE followup AND tokens>0 AND hit BETWEEN 0 AND tokens) n,
- sum(first_token_ms) FILTER(WHERE first_token_ms>0) latency, count(*) FILTER(WHERE first_token_ms>0) first_n
- FROM history JOIN targets USING(account_id) WHERE created_at>=to_timestamp(read_from) AND created_at<to_timestamp(greatest(end_at,window_end)) GROUP BY idx,bucket,in_window,date_trunc('minute',created_at)
+ sum(tokens) FILTER(WHERE continued AND same_source AND tokens>0 AND hit BETWEEN 0 AND tokens) total,
+ sum(hit) FILTER(WHERE continued AND same_source AND tokens>0 AND hit BETWEEN 0 AND tokens) cached,
+ count(*) FILTER(WHERE continued AND same_source AND tokens>0 AND hit BETWEEN 0 AND tokens) n,
+ sum(first_token_ms) FILTER(WHERE first_token_ms>0) latency, count(*) FILTER(WHERE first_token_ms>0) first_n,
+ count(*) FILTER(WHERE continued AND NOT same_source) switched, count(*) FILTER(WHERE session_key IS NULL) unidentified
+ FROM history WHERE idx IS NOT NULL AND created_at>=to_timestamp(read_from) AND created_at<to_timestamp(greatest(end_at,window_end)) GROUP BY idx,bucket,in_window,date_trunc('minute',created_at)
 ) SELECT idx,bucket,sum(n),count(total),coalesce(100.0*sum(cached)/sum(total),0),coalesce(max(100.0*cached/total),0),
- sum(first_n),count(latency),coalesce(sum(latency)/nullif(sum(first_n),0),0),coalesce(min(latency::numeric/nullif(first_n,0)),0),0,0
+ sum(first_n),count(latency),coalesce(sum(latency)/nullif(sum(first_n),0),0),coalesce(min(latency::numeric/nullif(first_n,0)),0),0,0,0,0
  FROM minutes WHERE bucket IS NOT NULL GROUP BY idx,bucket
  UNION ALL
- SELECT idx,-1,sum(n),0,coalesce(100.0*sum(cached)/sum(total),0),0,0,0,0,0,coalesce(sum(total),0),coalesce(sum(cached),0)
+ SELECT idx,-1,sum(n),0,coalesce(100.0*sum(cached)/sum(total),0),0,0,0,0,0,coalesce(sum(total),0),coalesce(sum(cached),0),sum(switched),sum(unidentified)
  FROM minutes WHERE in_window GROUP BY idx`
 
 func (b *QualityBridge) readTraffic(ctx context.Context, group int64, requests []q.TrafficRequest, targets map[string]q.MonitorTarget) ([]q.TrafficReading, error) {
@@ -69,13 +74,15 @@ func (b *QualityBridge) readTraffic(ctx context.Context, group int64, requests [
 	for rows.Next() {
 		var i, j int
 		var tokens, hits int64
+		var switched, unidentified int
 		var c q.MonitorCache
-		if err := rows.Scan(&i, &j, &c.Samples, &c.Minutes, &c.Rate, &c.Peak, &c.FirstSamples, &c.FirstMinutes, &c.FirstMS, &c.BestFirstMS, &tokens, &hits); err != nil {
+		if err := rows.Scan(&i, &j, &c.Samples, &c.Minutes, &c.Rate, &c.Peak, &c.FirstSamples, &c.FirstMinutes, &c.FirstMS, &c.BestFirstMS, &tokens, &hits, &switched, &unidentified); err != nil {
 			return nil, err
 		}
 		if j == -1 {
 			readings[i].Window = &c
 			readings[i].WindowTokens, readings[i].WindowHits = tokens, hits
+			readings[i].Switched, readings[i].Unidentified = switched, unidentified
 		} else {
 			readings[i].Rounds[j] = c
 		}
@@ -98,10 +105,67 @@ func (b *QualityBridge) collectTraffic(ctx context.Context, revision int64, requ
 		})
 		readings, err := b.readTraffic(ctx, g, list, targets)
 		if err == nil {
-			_, err = b.exchangeMonitors(ctx, "monitor-traffic", q.TrafficBatch{Revision: revision, Readings: readings})
+			_, err = b.exchangeMonitors(ctx, "monitor-traffic", q.TrafficBatch{SameSource: true, Revision: revision, Readings: readings})
 		}
 		if err != nil && ctx.Err() == nil {
 			slog.Warn("quality group traffic unavailable", "group", g, "error", err)
 		}
 	}
+}
+
+// History is read separately from live windows. It must never advance a trial or
+// block the next traffic collection. Each group gets one shared query per refresh.
+type monitorHistory struct {
+	refreshAt int64
+	sources   map[string]q.CacheHistory
+}
+
+func (b *QualityBridge) attachMonitorHistory(ctx context.Context, targets map[string]q.MonitorTarget) {
+	now := time.Now().Unix()
+	cached := b.watch.history.Load()
+	if cached != nil {
+		for source, t := range targets {
+			if h, ok := cached.sources[source]; ok && now-h.Through < 3600 {
+				t.History = h
+				targets[source] = t
+			}
+		}
+		if now < cached.refreshAt {
+			return
+		}
+	}
+	if len(targets) == 0 || !b.watch.refreshing.CompareAndSwap(false, true) {
+		return
+	}
+	b.wg.Add(1)
+	go func() {
+		defer b.wg.Done()
+		defer b.watch.refreshing.Store(false)
+		end := now / 60 * 60
+		groups := map[int64][]q.TrafficRequest{}
+		for source, t := range targets {
+			if t.Issue != "" || !t.Plan.HasCachePolicy() {
+				continue
+			}
+			groups[t.Group] = append(groups[t.Group], q.TrafficRequest{Source: source, From: end, Through: end, Step: 60, WindowFrom: end - 86400, WindowThrough: end})
+		}
+		next := monitorHistory{refreshAt: now + 1800, sources: map[string]q.CacheHistory{}}
+		for group, requests := range groups {
+			if ctx.Err() != nil {
+				return
+			}
+			readings, err := b.readTraffic(ctx, group, requests, targets)
+			if err != nil {
+				slog.Warn("quality cache history unavailable", "group", group, "error", err)
+				for _, r := range requests {
+					next.sources[r.Source] = targets[r.Source].History
+				}
+				continue
+			}
+			for _, r := range readings {
+				next.sources[r.Source] = q.CacheHistory{Through: end, Samples: r.Window.Samples, Rate: r.Window.Rate}
+			}
+		}
+		b.watch.history.Store(&next)
+	}()
 }

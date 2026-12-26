@@ -112,7 +112,7 @@ func (s *ConcurrencyCacheSuite) TestLiveLease_CountsTowardRegularAccountAndUserL
 		1,
 		apiKeyID,
 		"live-integration",
-		false,
+		service.LiveSlotReplacement{},
 	)
 	require.NoError(s.T(), err)
 	require.True(s.T(), acquired)

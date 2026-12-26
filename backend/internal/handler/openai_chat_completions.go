@@ -167,6 +167,7 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 
 	c.Request = c.Request.WithContext(service.WithQualityProtocol(c.Request.Context(), "chat"))
 	sessionHash := h.gatewayService.GenerateSessionHash(c, body)
+	qualitySessionHash := sessionHash
 	promptCacheKey := h.gatewayService.ExtractSessionID(c, body)
 
 	c.Request = c.Request.WithContext(h.gatewayService.PrepareRequestAccountFailover(c.Request.Context(), apiKey.GroupID, apiKey.Group, forwardModel, requestPlatform, service.OpenAIEndpointCapabilityChatCompletions))
@@ -412,6 +413,7 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 					APIKeyService:      h.apiKeyService,
 					QuotaPlatform:      quotaPlatform,
 					SessionID:          sessionID,
+					QualitySessionHash: qualitySessionHash,
 					ChannelUsageFields: usageFields,
 					PricingAt:          pricingAt,
 					CyberBlocked:       cyberBlocked,

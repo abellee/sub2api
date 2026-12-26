@@ -3809,6 +3809,89 @@
 
         <!-- Tab: Users -->
         <div v-show="activeTab === 'users'" class="space-y-6">
+          <section class="card space-y-4 p-6">
+            <h2 class="text-lg font-semibold text-gray-900 dark:text-white">
+              {{ t("admin.settings.defaults.adaptiveConcurrency") }}
+            </h2>
+            <div class="grid grid-cols-1 gap-6 md:grid-cols-2">
+              <label class="block text-sm font-medium text-gray-700 dark:text-gray-300">
+                {{ t("admin.settings.defaults.minConcurrency") }}
+                <input
+                  v-model.number="form.adaptive_concurrency.min"
+                  data-testid="adaptive-concurrency-min"
+                  type="number" min="0" step="1" required class="input mt-2"
+                />
+              </label>
+              <label class="block text-sm font-medium text-gray-700 dark:text-gray-300">
+                {{ t("admin.settings.defaults.maxConcurrency") }}
+                <input
+                  v-model.number="form.adaptive_concurrency.max"
+                  data-testid="adaptive-concurrency-max"
+                  type="number" min="0" step="1" required class="input mt-2"
+                />
+              </label>
+            </div>
+            <div class="grid grid-cols-1 gap-6 md:grid-cols-2">
+              <label class="block text-sm font-medium text-gray-700 dark:text-gray-300">
+                {{ t("admin.settings.defaults.minIncrement") }}
+                <input
+                  v-model.number="form.adaptive_concurrency.min_increment"
+                  data-testid="adaptive-concurrency-min-increment"
+                  type="number" min="1" step="1" required class="input mt-2"
+                />
+              </label>
+              <label class="block text-sm font-medium text-gray-700 dark:text-gray-300">
+                {{ t("admin.settings.defaults.maxIncrement") }}
+                <input
+                  v-model.number="form.adaptive_concurrency.max_increment"
+                  data-testid="adaptive-concurrency-max-increment"
+                  type="number" min="1" step="1" required class="input mt-2"
+                />
+              </label>
+            </div>
+            <p class="text-sm text-gray-600 dark:text-gray-300">
+              {{ t("admin.settings.defaults.adaptiveIncrementHint", {
+                min: form.adaptive_concurrency.min_increment,
+                max: form.adaptive_concurrency.max_increment,
+              }) }}
+            </p>
+            <div class="grid grid-cols-1 gap-6 md:grid-cols-3">
+              <label class="block text-sm font-medium text-gray-700 dark:text-gray-300">
+                {{ t("admin.settings.defaults.normalWindow") }}
+                <input
+                  v-model.number="form.adaptive_concurrency.window_seconds"
+                  data-testid="adaptive-concurrency-window"
+                  type="number" min="1" max="600" step="1" required class="input mt-2"
+                />
+              </label>
+              <label class="block text-sm font-medium text-gray-700 dark:text-gray-300">
+                {{ t("admin.settings.defaults.fastWindow") }}
+                <input
+                  v-model.number="form.adaptive_concurrency.fast_window_seconds"
+                  data-testid="adaptive-concurrency-fast-window"
+                  type="number" min="1" max="600" step="1" required class="input mt-2"
+                />
+              </label>
+              <label class="block text-sm font-medium text-gray-700 dark:text-gray-300">
+                {{ t("admin.settings.defaults.growthThreshold") }}
+                <input
+                  v-model.number="form.adaptive_concurrency.growth_threshold"
+                  data-testid="adaptive-concurrency-growth"
+                  type="number" min="1" step="1" required class="input mt-2"
+                />
+              </label>
+            </div>
+            <p class="text-sm text-gray-600 dark:text-gray-300">
+              {{ t("admin.settings.defaults.adaptiveConcurrencyHint", {
+                normal: form.adaptive_concurrency.window_seconds,
+                fast: form.adaptive_concurrency.fast_window_seconds,
+                growth: form.adaptive_concurrency.growth_threshold,
+              }) }}
+            </p>
+            <p class="text-xs text-gray-500 dark:text-gray-400">
+              {{ t("admin.settings.defaults.adaptiveConcurrencyScope") }}
+            </p>
+          </section>
           <!-- Default Settings -->
           <div class="card">
             <div
@@ -9887,6 +9970,10 @@ const form = reactive<SettingsForm>({
   affiliate_rebate_duration_days: 0,
   affiliate_rebate_per_invitee_cap: 0,
   affiliate_admin_recharge_enabled: false,
+  adaptive_concurrency: {
+    min: 0, max: 0, min_increment: 50, max_increment: 500,
+    window_seconds: 30, fast_window_seconds: 5, growth_threshold: 10,
+  },
   default_concurrency: 1,
   default_subscriptions: [],
   force_email_on_third_party_signup: false,
@@ -11165,6 +11252,10 @@ async function loadSettings() {
     // Only assign non-null values from backend (null means unconfigured, keep defaults)
     for (const [key, value] of Object.entries(settings)) {
       if (value !== null && value !== undefined) {
+        if (key === "adaptive_concurrency") {
+          Object.assign(form.adaptive_concurrency, value);
+          continue;
+        }
         (form as Record<string, unknown>)[key] = value;
       }
     }
@@ -11434,6 +11525,32 @@ const siteBillingModeHint = computed(() =>
 async function saveSettings() {
   saving.value = true;
   try {
+    const range = form.adaptive_concurrency;
+    if (
+      !Number.isSafeInteger(range.min) || !Number.isSafeInteger(range.max) ||
+      range.min < 0 || range.max < range.min || (range.min === 0 && range.max !== 0)
+    ) {
+      activeTab.value = "users";
+      appStore.showError(t("admin.settings.defaults.adaptiveConcurrencyError"));
+      return;
+    }
+    if (
+      !Number.isSafeInteger(range.min_increment) || !Number.isSafeInteger(range.max_increment) ||
+      range.min_increment <= 0 || range.max_increment < range.min_increment
+    ) {
+      activeTab.value = "users";
+      appStore.showError(t("admin.settings.defaults.adaptiveIncrementError"));
+      return;
+    }
+    if (
+      ![range.window_seconds, range.fast_window_seconds, range.growth_threshold]
+        .every((value) => Number.isSafeInteger(value) && value > 0) ||
+      range.window_seconds > 600 || range.fast_window_seconds >= range.window_seconds
+    ) {
+      activeTab.value = "users";
+      appStore.showError(t("admin.settings.defaults.adaptiveTimingError"));
+      return;
+    }
     const switchLimit = form.account_error_failover_timeout_switch_limit;
     const validSwitchLimit = Number.isSafeInteger(switchLimit) && switchLimit >= 0;
     if (form.account_error_failover_enabled && !validSwitchLimit) {
@@ -11627,6 +11744,7 @@ async function saveSettings() {
       affiliate_rebate_duration_days: Math.max(0, Math.min(3650, Math.floor(Number(form.affiliate_rebate_duration_days) || 0))),
       affiliate_rebate_per_invitee_cap: Math.max(0, Number(form.affiliate_rebate_per_invitee_cap) || 0),
       affiliate_admin_recharge_enabled: form.affiliate_admin_recharge_enabled,
+      adaptive_concurrency: { ...form.adaptive_concurrency },
       default_concurrency: form.default_concurrency,
       default_subscriptions: normalizedDefaultSubscriptions,
       force_email_on_third_party_signup: form.force_email_on_third_party_signup,
@@ -11982,6 +12100,10 @@ async function saveSettings() {
     for (const [key, value] of Object.entries(updated)) {
       if (key === "openai_fast_policy_settings") continue;
       if (value !== null && value !== undefined) {
+        if (key === "adaptive_concurrency") {
+          Object.assign(form.adaptive_concurrency, value);
+          continue;
+        }
         (form as Record<string, unknown>)[key] = value;
       }
     }

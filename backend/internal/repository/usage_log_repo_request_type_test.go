@@ -102,6 +102,7 @@ func TestUsageLogRepositoryCreateSyncRequestTypeAndLegacyFields(t *testing.T) {
 			log.SearchCount,
 			log.SearchCost,
 			sqlmock.AnyArg(), // input_token_estimate
+			sqlmock.AnyArg(), // quality_session_hash
 			sqlmock.AnyArg(), // upstream_request_id
 			sqlmock.AnyArg(), // session_id
 			log.NativeCompactionV2,
@@ -205,6 +206,7 @@ func TestUsageLogRepositoryCreate_PersistsServiceTier(t *testing.T) {
 			log.SearchCount,
 			log.SearchCost,
 			sqlmock.AnyArg(), // input_token_estimate
+			sqlmock.AnyArg(), // quality_session_hash
 			sqlmock.AnyArg(), // upstream_request_id
 			sqlmock.AnyArg(), // session_id
 			log.NativeCompactionV2,
@@ -1011,6 +1013,7 @@ func TestScanUsageLogRequestTypeAndLegacyFallback(t *testing.T) {
 			sql.NullFloat64{},
 			2, 0.0392, // search_count, search_cost
 			sql.NullString{}, // input_token_estimate
+			sql.NullString{}, // quality_session_hash
 			sql.NullString{}, // upstream_request_id
 			sql.NullString{},
 			false,           // native_compaction_v2
@@ -1102,6 +1105,7 @@ func TestScanUsageLogRequestTypeAndLegacyFallback(t *testing.T) {
 			sql.NullFloat64{}, // account_stats_cost
 			0, 0.0,            // search_count, search_cost
 			sql.NullString{}, // input_token_estimate
+			sql.NullString{}, // quality_session_hash
 			sql.NullString{}, // upstream_request_id
 			sql.NullString{}, // session_id
 			false,            // native_compaction_v2
@@ -1172,6 +1176,7 @@ func TestScanUsageLogRequestTypeAndLegacyFallback(t *testing.T) {
 			sql.NullFloat64{}, // account_stats_cost
 			0, 0.0,            // search_count, search_cost
 			sql.NullString{}, // input_token_estimate
+			sql.NullString{}, // quality_session_hash
 			sql.NullString{}, // upstream_request_id
 			sql.NullString{}, // session_id
 			true,             // native_compaction_v2
@@ -1243,6 +1248,7 @@ func TestScanUsageLogRequestTypeAndLegacyFallback(t *testing.T) {
 			sql.NullFloat64{}, // account_stats_cost
 			0, 0.0,            // search_count, search_cost
 			sql.NullString{}, // input_token_estimate
+			sql.NullString{}, // quality_session_hash
 			sql.NullString{}, // upstream_request_id
 			sql.NullString{}, // session_id
 			false,            // native_compaction_v2
