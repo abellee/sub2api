@@ -183,18 +183,24 @@ func (h *MediaHubController) listLibraryTasks(c *gin.Context, userID int64, afte
 	if selected := c.Query("ids"); selected != "" {
 		ids = strings.Split(selected, ",")
 	}
-	if len(ids) > 50 || len(after) > 160 {
+	watch := c.Query("watch")
+	if len(ids) > 50 || len(after) > 160 || len(watch) > 160 || watch != "" && (after != "" || len(ids) > 0) {
 		response.Error(c, 400, "任务查询参数不正确")
 		return
 	}
 	ctx := c.Request.Context()
-	raw, err := h.libraryClient().Request(ctx, http.MethodPost, "/management/library/tasks", gin.H{"user_id": userID, "after": after, "kind": kind, "ids": ids})
+	params := gin.H{"user_id": userID, "after": after, "kind": kind, "ids": ids}
+	if watch != "" {
+		params["watch"] = watch
+	}
+	raw, err := h.libraryClient().Request(ctx, http.MethodPost, "/management/library/tasks", params)
 	var page struct {
 		Tasks []struct {
 			libraryTaskInfo
 			Files []libraryFileState `json:"files"`
 		} `json:"tasks"`
-		Next string `json:"next_cursor"`
+		Next  string `json:"next_cursor"`
+		Watch string `json:"watch_cursor"`
 	}
 	if err != nil || json.Unmarshal(raw, &page) != nil {
 		response.Error(c, 503, "媒体服务暂不可用，请稍后重试")
@@ -231,7 +237,7 @@ func (h *MediaHubController) listLibraryTasks(c *gin.Context, userID int64, afte
 		}
 		tasks = append(tasks, task.libraryTaskInfo)
 	}
-	response.Success(c, gin.H{"tasks": tasks, "items": items, "next_cursor": page.Next})
+	response.Success(c, gin.H{"tasks": tasks, "items": items, "next_cursor": page.Next, "watch_cursor": page.Watch})
 }
 
 func (h *MediaHubController) deleteLibrary(c *gin.Context) {

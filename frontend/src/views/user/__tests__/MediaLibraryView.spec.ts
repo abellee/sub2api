@@ -86,6 +86,84 @@ function reachBottom() {
 }
 
 describe('user media library', () => {
+  it('discovers a queued task in an open empty library, then shows progress and failure without a file', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      const queued = { task_id: 'new', kind: 'video', model: 'video', status: 'queued', progress: null, created_at: '2026-12-26T01:00:00Z', completed_at: null }
+      const first = { items: [], tasks: [], next_cursor: '', watch_cursor: 'first' }
+      const added = { ...first, tasks: [queued], watch_cursor: 'new' }
+      let notify!: (page: typeof added) => void
+      const list = vi.mocked(mediaLibraryAPI.list)
+      list.mockResolvedValueOnce(first)
+        .mockImplementationOnce(() => new Promise(resolve => { notify = resolve }))
+        .mockImplementationOnce(() => new Promise(() => {}))
+        .mockResolvedValueOnce({ ...first, tasks: [{ ...queued, status: 'processing', progress: 41 }] })
+        .mockResolvedValueOnce({ ...first, tasks: [{ ...queued, status: 'failed', progress: 41, completed_at: '2026-12-26T01:02:00Z' }] })
+      await open([])
+      expect(list).toHaveBeenLastCalledWith('', expect.any(AbortSignal), 'all', undefined, 'first')
+      await vi.advanceTimersByTimeAsync(10000)
+      expect(list).toHaveBeenCalledTimes(2)
+      notify(added)
+      await flushPromises()
+      const row = () => wrapper.get('[data-task-id="new"]')
+      expect(row().text()).toContain('排队中')
+      expect(row().findAll('time')).toHaveLength(1)
+      expect(row().get('.download-disabled').attributes('disabled')).toBeDefined()
+      expect(list).toHaveBeenLastCalledWith('', expect.any(AbortSignal), 'all', undefined, 'new')
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(row().text()).toContain('41%')
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(row().text()).toContain('失败')
+      expect(row().findAll('time')).toHaveLength(2)
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(list).toHaveBeenCalledTimes(5)
+    } finally { vi.useRealTimers() }
+  })
+
+  it('resumes from the last creation, keeps pagination and ignores stale events after changing filters', async () => {
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    const old = { task_id: 'old', kind: 'image', model: 'image', status: 'failed', progress: null, created_at: '2026-12-26T01:00:00Z', completed_at: '2026-12-26T01:02:00Z' }
+    const first = { items: [], tasks: [old], next_cursor: 'older', watch_cursor: 'first' }
+    const added = { items: [], tasks: [{ ...old, task_id: 'new' }, old], next_cursor: '', watch_cursor: 'new' }
+    let stale!: (page: typeof added) => void
+    const list = vi.mocked(mediaLibraryAPI.list)
+    list.mockResolvedValueOnce(first)
+      .mockImplementationOnce(() => new Promise(() => {}))
+      .mockResolvedValueOnce(added)
+      .mockImplementationOnce(() => new Promise(resolve => { stale = resolve }))
+      .mockResolvedValueOnce({ items: [], tasks: [{ ...old, task_id: 'older' }], next_cursor: '' })
+      .mockResolvedValueOnce({ items: [], tasks: [], next_cursor: '' })
+    await open([])
+    hidden.mockReturnValue(true)
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(list.mock.calls[1][1]?.aborted).toBe(true)
+    hidden.mockReturnValue(false)
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flushPromises()
+    expect(list.mock.calls[2][4]).toBe('first')
+    expect(wrapper.findAll('.task-row').map(row => row.attributes('data-task-id'))).toEqual(['new', 'old'])
+    reachBottom()
+    await flushPromises()
+    expect(list.mock.calls[4][0]).toBe('older')
+    expect(wrapper.findAll('.task-row')).toHaveLength(3)
+    await wrapper.get('.library-tabs button:nth-child(3)').trigger('click')
+    expect(list.mock.calls[3][1]?.aborted).toBe(true)
+    stale(added)
+    await flushPromises()
+    expect(wrapper.findAll('.task-row')).toHaveLength(0)
+  })
+
+  it('reloads the first page when the creation cursor expires', async () => {
+    const page = { items: [], tasks: [], next_cursor: '' }
+    const list = vi.mocked(mediaLibraryAPI.list)
+    list.mockResolvedValueOnce({ ...page, watch_cursor: 'expired' })
+      .mockResolvedValueOnce({ ...page, watch_cursor: '' })
+      .mockResolvedValueOnce({ items: [file(0)], next_cursor: '' })
+    await open([])
+    expect(list).toHaveBeenCalledTimes(3)
+    expect(wrapper.findAll('.task-row')).toHaveLength(1)
+  })
+
   it('copies the full ID of the chosen task and uses the studio delete dialog', async () => {
     const id = 'mtask_0123456789abcdef0123456789abcdef'
     await open([file(0), { ...file(1), task_id: id }])

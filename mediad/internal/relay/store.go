@@ -118,6 +118,7 @@ type MemoryStore struct {
 	upstream  *upstreamIndex
 	mu        sync.RWMutex
 	tasks     map[string]*Task
+	libraries map[string]*libraryFeed
 	onDirty   func()
 	root      string
 	deletions *deletionQueue
@@ -130,7 +131,12 @@ func NewMemoryStore(onDirty func()) *MemoryStore {
 	if onDirty == nil {
 		onDirty = func() {}
 	}
-	return &MemoryStore{tasks: map[string]*Task{}, onDirty: onDirty, deletions: &deletionQueue{items: map[string]deletionNotice{}}, downloads: map[string]map[string]*downloadProtection{}}
+	return &MemoryStore{
+		tasks: map[string]*Task{}, onDirty: onDirty,
+		libraries: make(map[string]*libraryFeed),
+		deletions: &deletionQueue{items: map[string]deletionNotice{}},
+		downloads: map[string]map[string]*downloadProtection{},
+	}
 }
 
 func (s *MemoryStore) Create(task *Task) error {
@@ -153,6 +159,7 @@ func (s *MemoryStore) Create(task *Task) error {
 		return err
 	}
 	s.tasks[task.ID] = cloneTask(task)
+	s.notifyLibrary(task)
 	s.onDirty()
 	if sink != nil {
 		notifications = taskGameplayChanges(nil, task)
@@ -250,6 +257,9 @@ func (s *MemoryStore) update(task *Task, reopen bool) error {
 		return err
 	}
 	s.tasks[task.ID] = cloneTask(task)
+	if previous == nil {
+		s.notifyLibrary(task)
+	}
 	s.onDirty()
 	if sink != nil {
 		notifications = taskGameplayChanges(previous, task)
@@ -419,6 +429,11 @@ func (s *MemoryStore) GCFiles(minutes int, root string) (int, error) {
 func (s *MemoryStore) GC(ttl time.Duration) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	for owner, feed := range s.libraries {
+		if time.Since(feed.lastSeen) > 5*time.Minute {
+			delete(s.libraries, owner)
+		}
+	}
 	s.pruneDownloads()
 	removed := 0
 	for id, t := range s.tasks {

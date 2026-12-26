@@ -11,7 +11,7 @@ export default {
     retentionDurationHint: 'Files are kept for {minutes} minutes, then deleted automatically. Save a copy in time.', retentionForever: 'Files are kept indefinitely without automatic expiration.',
     retentionNoExpiry: 'Files have no time-based expiration', diskPressureHint: 'Images may be removed earlier when disk usage exceeds {percent}%',
     remaining: '{time} left', days: '{count}d',
-    empty: 'No creations here yet', emptyHint: 'Your generated images and videos will appear here.',
+    empty: 'No tasks yet', emptyHint: 'After submitting an image or video task, you can track its progress and view the result here.',
     loadError: 'Could not load your creations. Please try again.', deleteError: 'Deletion incomplete. The remaining files can be retried.',
     clearTitle: 'Clear all creations?', deleteTitle: 'Delete file',
     clearConfirm: 'Immediately delete all images and videos, including creations that have not loaded yet? This cannot be undone.',

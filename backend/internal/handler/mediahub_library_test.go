@@ -17,6 +17,45 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestMediaLibraryNewTasksWithoutFiles(t *testing.T) {
+	links, _ := mediaLinkFixture(t)
+	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			UserID int64 `json:"user_id"`
+			Watch  string
+			Kind   string
+		}
+		if json.NewDecoder(r.Body).Decode(&in) != nil || in.UserID != 2 || in.Watch != "previous" || in.Kind != "video" {
+			t.Error("unexpected library subscription", in)
+		}
+		fmt.Fprint(w, `{"watch_cursor":"mtask_new","tasks":[{"task_id":"mtask_new","kind":"video","status":"queued","created_at":"2026-12-26T08:00:00Z"}]}`)
+	}))
+	defer remote.Close()
+	defaults := DefaultMediaHubSettings()
+	defaults.MediadBaseURL, defaults.ManagementToken = remote.URL, "management"
+	defaults.StorePath = filepath.Join(t.TempDir(), "bindings.json")
+	h, err := NewMediaHubController(filepath.Join(t.TempDir(), "settings.json"), defaults, nil, links)
+	require.NoError(t, err)
+	router := gin.New()
+	h.RegisterUser(router.Group("", func(c *gin.Context) { c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 2}) }))
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, httptest.NewRequest("GET", "/media-files?view=tasks&kind=video&watch=previous&user_id=999", nil))
+	require.Equal(t, 200, w.Code)
+	var out struct {
+		Data struct {
+			Items []libraryItem
+			Tasks []libraryTaskInfo
+			Watch string `json:"watch_cursor"`
+		}
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &out))
+	require.Equal(t, "mtask_new", out.Data.Watch)
+	require.Empty(t, out.Data.Items)
+	require.Len(t, out.Data.Tasks, 1)
+	require.Equal(t, "queued", out.Data.Tasks[0].Status)
+	require.Nil(t, out.Data.Tasks[0].CompletedAt)
+}
+
 func TestMediaLibraryTaskView(t *testing.T) {
 	links, _ := mediaLinkFixture(t)
 	ctx := context.Background()

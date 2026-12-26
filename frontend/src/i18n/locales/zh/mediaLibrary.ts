@@ -11,7 +11,7 @@ export default {
     retentionDurationHint: '文件保留 {minutes} 分钟，到期自动清理，请及时保存', retentionForever: '文件永久保留，不会到期自动清理',
     retentionNoExpiry: '文件不按保留时长清理', diskPressureHint: '磁盘占用超过 {percent}% 时，可能提前清理图片',
     remaining: '剩余 {time}', days: '{count}天',
-    empty: '这里还没有作品', emptyHint: '生成的图片与视频会显示在这里。',
+    empty: '这里还没有任务', emptyHint: '提交图片或视频任务后，可在这里查看进度和结果。',
     loadError: '作品加载失败，请重试。', deleteError: '删除未完成，文件仍保留在列表中，请重试。',
     clearTitle: '清空全部作品？', deleteTitle: '删除文件',
     clearConfirm: '将立即删除全部图片和视频，包括尚未加载的作品，删除后无法恢复。',

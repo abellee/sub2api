@@ -2,6 +2,7 @@ package relay
 
 import (
 	"cmp"
+	"context"
 	"net/http"
 	"slices"
 	"strconv"
@@ -24,6 +25,70 @@ type libraryOutput struct {
 	FileID    string     `json:"file_id"`
 	Remote    bool       `json:"remote"`
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+}
+
+// Keep one page of recent creations only for owners who opened the library.
+// A cursor can be shared by several tabs without consuming another tab's updates.
+type libraryFeed struct {
+	ids      []string
+	changed  chan struct{}
+	lastSeen time.Time
+}
+
+// Called under the store lock after the task has been persisted.
+func (s *MemoryStore) notifyLibrary(t *Task) {
+	if feed := s.libraries[t.UserID]; feed != nil {
+		feed.ids = append(feed.ids, t.ID)
+		if len(feed.ids) > 51 {
+			feed.ids = feed.ids[1:]
+		}
+		close(feed.changed)
+		feed.changed = make(chan struct{})
+	}
+}
+
+// Register before reading the first page so a concurrent creation cannot be missed.
+func (s *MemoryStore) openLibrary(owner string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	feed := s.libraries[owner]
+	if feed == nil {
+		feed = &libraryFeed{ids: []string{strconv.FormatInt(time.Now().UnixNano(), 36)}, changed: make(chan struct{})}
+		s.libraries[owner] = feed
+	}
+	feed.lastSeen = time.Now()
+	return feed.ids[len(feed.ids)-1]
+}
+
+// An empty cursor asks the client to reload after a restart or a gap of over 50 tasks.
+func (s *MemoryStore) waitLibrary(ctx context.Context, owner, cursor string) ([]string, string) {
+	ctx, cancel := context.WithTimeout(ctx, 18*time.Second)
+	defer cancel()
+	for {
+		s.mu.Lock()
+		feed := s.libraries[owner]
+		if feed == nil {
+			s.mu.Unlock()
+			return nil, ""
+		}
+		feed.lastSeen = time.Now()
+		last := feed.ids[len(feed.ids)-1]
+		if last != cursor {
+			defer s.mu.Unlock()
+			i := slices.Index(feed.ids, cursor)
+			if i < 0 {
+				return nil, ""
+			}
+			return slices.Clone(feed.ids[i+1:]), last
+		}
+		changed := feed.changed
+		s.mu.Unlock()
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			return nil, cursor
+		}
+	}
 }
 
 // Store updates replace snapshots. Keep references only for this owner and do
@@ -59,6 +124,7 @@ func (h *ManagementHandler) handleLibraryTasks(w http.ResponseWriter, r *http.Re
 		Kind   string   `json:"kind"`
 		After  string   `json:"after"`
 		IDs    []string `json:"ids"`
+		Watch  string   `json:"watch"`
 	}
 	if err := decodeJSONBody(w, r, &in, 16384); err != nil || in.UserID <= 0 || len(in.IDs) > 50 {
 		writeError(w, 400, "bad_request", "provide an owner and at most 50 task IDs")
@@ -68,7 +134,18 @@ func (h *ManagementHandler) handleLibraryTasks(w http.ResponseWriter, r *http.Re
 		writeError(w, 503, "storage_unavailable", "media storage unavailable")
 		return
 	}
-	tasks := h.store.librarySnapshots(strconv.FormatInt(in.UserID, 10), in.IDs)
+	owner := strconv.FormatInt(in.UserID, 10)
+	cursor := ""
+	if in.Watch != "" {
+		in.IDs, cursor = h.store.waitLibrary(r.Context(), owner, in.Watch)
+		if len(in.IDs) == 0 {
+			writeJSON(w, 200, map[string]any{"tasks": []libraryTask{}, "watch_cursor": cursor})
+			return
+		}
+	} else if len(in.IDs) == 0 && in.After == "" {
+		cursor = h.store.openLibrary(owner)
+	}
+	tasks := h.store.librarySnapshots(owner, in.IDs)
 	slices.SortFunc(tasks, func(a, b *Task) int {
 		if order := b.CreatedAt.Compare(a.CreatedAt); order != 0 {
 			return order
@@ -119,5 +196,5 @@ func (h *ManagementHandler) handleLibraryTasks(w http.ResponseWriter, r *http.Re
 			break
 		}
 	}
-	writeJSON(w, 200, map[string]any{"tasks": items, "next_cursor": next})
+	writeJSON(w, 200, map[string]any{"tasks": items, "next_cursor": next, "watch_cursor": cursor})
 }

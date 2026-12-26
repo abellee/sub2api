@@ -17,6 +17,9 @@ const { copyToClipboard } = useClipboard()
 const files = ref<MediaFile[]>([])
 const tasks = ref<MediaTask[]>([])
 const updateError = ref(false)
+const watchError = ref(false)
+let watchCursor = ''
+let subscription: AbortController | undefined
 let polling = false
 let revision = 0
 let pollTimer: ReturnType<typeof setInterval>
@@ -103,14 +106,63 @@ async function loadMore() {
   loadError.value = false
   try {
     const page = await mediaLibraryAPI.list(nextCursor.value, controller.signal, filter.value)
-    if (page.tasks) tasks.value.push(...page.tasks)
+    if (!nextCursor.value) watchCursor = page.watch_cursor || ''
+    if (page.tasks) {
+      const known = new Set(tasks.value.map(task => task.task_id))
+      tasks.value.push(...page.tasks.filter(task => !known.has(task.task_id)))
+    }
     const existing = new Set(files.value.map(file => file.id))
     files.value.push(...page.items.filter(file => !existing.has(file.id)))
     nextCursor.value = page.next_cursor
     hasMore.value = !!page.next_cursor
   } catch {
     if (!controller.signal.aborted) loadError.value = true
-  } finally { loading.value = false }
+  } finally {
+    loading.value = false
+    void watchCreations()
+  }
+}
+
+function stopWatching() {
+  subscription?.abort()
+  subscription = undefined
+}
+
+async function watchCreations() {
+  if (!watchCursor || subscription || document.hidden || deleting.value || loading.value) return
+  const request = new AbortController()
+  subscription = request
+  try {
+    while (!request.signal.aborted) {
+      const page = await mediaLibraryAPI.list('', request.signal, filter.value, undefined, watchCursor)
+      if (request.signal.aborted) return
+      watchError.value = false
+      if (!page.watch_cursor) {
+        // The server no longer has our position. Rebuild from the newest page.
+        refresh()
+        return
+      }
+      watchCursor = page.watch_cursor
+      if (page.tasks?.length) {
+        const known = new Set(tasks.value.map(task => task.task_id))
+        tasks.value.unshift(...page.tasks.filter(task => !known.has(task.task_id)))
+        files.value.unshift(...page.items.filter(file => !known.has(file.task_id)))
+      }
+    }
+  } catch {
+    if (!request.signal.aborted) watchError.value = true
+  } finally {
+    if (subscription === request) subscription = undefined
+  }
+}
+
+function syncLibrary() {
+  if (document.hidden) {
+    stopWatching()
+    return
+  }
+  void watchCreations()
+  void updateProgress()
 }
 
 async function updateProgress() {
@@ -137,6 +189,9 @@ async function updateProgress() {
 
 function refresh(kind = filter.value) {
   if (loading.value || deleting.value) return
+  stopWatching()
+  watchCursor = ''
+  watchError.value = false
   revision++
   updateError.value = false
   tasks.value = []
@@ -158,6 +213,7 @@ function askDelete(items: MediaFile[], all = false) {
 
 async function remove(ids: string[], showProgress: boolean, all = false) {
   if (deleting.value || (!ids.length && !all)) return
+  stopWatching()
   revision++
   confirmation.value = null
   selectedID.value = null
@@ -207,7 +263,10 @@ async function remove(ids: string[], showProgress: boolean, all = false) {
       const failed = new Set(failedIDs.value)
       files.value = allFiles.filter(file => failed.has(file.id))
     }
-  } finally { deleting.value = false }
+  } finally {
+    deleting.value = false
+    void watchCreations()
+  }
 }
 
 function confirmDelete() {
@@ -228,9 +287,19 @@ onMounted(() => {
   observer = new IntersectionObserver(entries => { if (entries.some(entry => entry.isIntersecting)) void loadMore() }, { rootMargin: '400px' })
   refresh()
   timer = setInterval(() => { now.value = Date.now() }, 1000)
-  pollTimer = setInterval(updateProgress, 5000)
+  document.addEventListener('visibilitychange', syncLibrary)
+  pollTimer = setInterval(syncLibrary, 5000)
 })
-onUnmounted(() => { revision++; controller.abort(); observer?.disconnect(); clearInterval(timer); clearInterval(pollTimer) })
+onUnmounted(() => {
+  revision++
+  document.removeEventListener('visibilitychange', syncLibrary)
+  stopWatching()
+  watchCursor = ''
+  controller.abort()
+  observer?.disconnect()
+  clearInterval(timer)
+  clearInterval(pollTimer)
+})
 </script>
 
 <template>
@@ -256,7 +325,7 @@ onUnmounted(() => { revision++; controller.abort(); observer?.disconnect(); clea
       <template v-else>
         <p v-if="actionError && !progressOpen" class="library-error" role="alert">{{ t('mediaLibrary.deleteError') }}</p>
         <p v-if="busyIDs.length && !deleting && !progressOpen" class="library-error" role="alert">{{ t('mediaLibrary.busyCount', { count: busyIDs.length }) }}</p>
-        <p v-if="updateError" class="library-error" role="alert">{{ t('mediaLibrary.updateError') }}</p>
+        <p v-if="updateError || watchError" class="library-error" role="alert">{{ t('mediaLibrary.updateError') }}</p>
         <div v-if="rows.length" class="task-list">
           <div class="task-grid task-head" aria-hidden="true">
             <span v-for="label in ['taskID', 'createdAt', 'completedAt', 'status', 'taskProgress', 'files']" :key="label">{{ t(`mediaLibrary.${label}`) }}</span>

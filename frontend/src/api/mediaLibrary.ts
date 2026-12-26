@@ -26,6 +26,7 @@ export interface MediaTask {
 interface LibraryPage {
   items: MediaFile[]
   tasks?: MediaTask[]
+  watch_cursor?: string
   next_cursor: string
 }
 
@@ -33,9 +34,9 @@ export const mediaLibraryAPI = {
   async retention(signal?: AbortSignal): Promise<{ file_retention_minutes: number; disk_usage_threshold_percent?: number }> {
     return (await apiClient.get('/media-files/retention', { signal })).data
   },
-  async list(after = '', signal?: AbortSignal, kind?: string, ids?: string[]): Promise<LibraryPage> {
+  async list(after = '', signal?: AbortSignal, kind?: string, ids?: string[], watch?: string): Promise<LibraryPage> {
     // Clearing uses the original file cursor, independent of the active task filter.
-    const params = { after, view: kind ? 'tasks' : undefined, kind: kind === 'all' ? '' : kind, ids: ids?.join(',') }
+    const params = { after, view: kind ? 'tasks' : undefined, kind: kind === 'all' ? '' : kind, ids: ids?.join(','), watch }
     return (await apiClient.get('/media-files', { params, signal })).data
   },
   async delete(ids: string[]): Promise<{ deleted_ids: string[]; failed_ids: string[]; busy_ids?: string[] }> {
