@@ -1,10 +1,7 @@
 <template>
   <section class="card space-y-5 p-5">
-    <header class="flex flex-wrap items-start justify-between gap-3">
-      <div>
-        <h2 class="text-lg font-medium">{{ tr('title') }}</h2>
-        <code class="break-all text-xs text-gray-500">{{ report?.url }}</code>
-      </div>
+    <header class="flex flex-wrap items-center justify-between gap-3">
+      <h2 class="text-lg font-medium">{{ t('mediaService.tabs.shouling') }}</h2>
       <button type="button" class="btn btn-secondary" :disabled="busy" @click="refresh()">{{ t('mediaService.refresh') }}</button>
     </header>
     <p class="text-sm text-gray-500">{{ tr('hint') }}</p>
@@ -89,7 +86,6 @@ interface Video {
   reason: string
 }
 interface Report {
-  url: string
   accounts: Subscription[] | null
   tasks: Video[]
   notified: number

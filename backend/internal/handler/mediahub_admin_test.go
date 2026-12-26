@@ -85,6 +85,7 @@ func TestMediaAdminShouling(t *testing.T) {
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, httptest.NewRequest("POST", "/admin/media-service/"+path, strings.NewReader(`{"credential":"browser-private"}`)))
 		require.Equal(t, status, w.Code)
+		require.NotContains(t, w.Body.String(), "首领")
 		require.NotContains(t, w.Body.String(), "private")
 	}
 }

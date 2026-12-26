@@ -74,5 +74,5 @@ func (h *ManagementHandler) videoOverview(w http.ResponseWriter, r *http.Request
 	h.store.mu.RUnlock()
 	sort.Slice(rows, func(i, j int) bool { return rows[i].Created.After(rows[j].Created) })
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, 200, map[string]any{"url": shoulingURL, "accounts": accounts, "tasks": rows[:min(len(rows), 100)], "notified": notified, "polled": polled, "late": late, "unknown": unknown})
+	writeJSON(w, 200, map[string]any{"accounts": accounts, "tasks": rows[:min(len(rows), 100)], "notified": notified, "polled": polled, "late": late, "unknown": unknown})
 }

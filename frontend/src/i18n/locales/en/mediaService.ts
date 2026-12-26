@@ -3,7 +3,6 @@ export default {
   mediaService: {
     help,
     shouling: {
-      title: 'Shouling video callbacks',
       hint: 'Enter an upstream account ID. Configure each provider key once. Changes affect all accounts sharing the key. New tasks require client_task_id.',
       account: 'Upstream account ID',
       check: 'Check status',
@@ -66,7 +65,7 @@ export default {
       scope: 'Changes apply immediately to new tasks. Existing tasks keep their original settings.',
       domain: 'Upstream host', path: 'Endpoint path', all: 'All endpoints', field: 'Field name', type: 'Value type', value: 'Value',
       variable: 'System variable', string: 'Text', number: 'Number', boolean: 'Boolean', task: 'Local task ID', model: 'Upstream model',
-      lookup: 'Allow lookup by local task ID', lookupHint: 'Enable only for supported providers. Shouling uses its own task ID when available and the local ID when the receipt is missing.',
+      lookup: 'Allow lookup by local task ID', lookupHint: 'Enable only for supported providers. Use the provider task ID when available and the local task ID if the receipt is missing.',
       add: 'Add field', remove: 'Remove', enabled: 'Enabled', save: 'Save rules', empty: 'No additional fields. Generation requests use the original rules.',
       unsupported: 'Update the media service to support upstream fields.', confirm: 'Remove this field rule when you save?',
     },
