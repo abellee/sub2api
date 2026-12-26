@@ -155,7 +155,7 @@ func TestQualityMonitorPostgres(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 20., readings[0].Rounds[0].Rate)
 	require.Equal(t, 30., readings[0].Rounds[1].Rate)
-	require.Equal(t, &q.MonitorCache{Samples: 3, Rate: 100.0 * 170 / 600}, readings[0].Window)
+	require.Equal(t, &q.MonitorCache{Samples: 3, Rate: 100.0 * 170 / 600, FirstSamples: 3, FirstMS: 400}, readings[0].Window)
 	require.Equal(t, int64(600), readings[0].WindowTokens)
 	require.Equal(t, int64(170), readings[0].WindowHits)
 	require.Empty(t, readings[1].Rounds)
@@ -164,7 +164,23 @@ func TestQualityMonitorPostgres(t *testing.T) {
 	job.WindowFrom, job.WindowThrough = 951, 1020
 	readings, err = b.readTraffic(t.Context(), 8, []q.TrafficRequest{job}, targets)
 	require.NoError(t, err)
-	require.Equal(t, &q.MonitorCache{Samples: 2, Rate: 18}, readings[0].Window)
+	require.Equal(t, &q.MonitorCache{Samples: 2, Rate: 18, FirstSamples: 2, FirstMS: 550}, readings[0].Window)
+	t.Run("per-account first tokens use the latest valid requests in order", func(t *testing.T) {
+		_, err := db.Exec(`INSERT INTO usage_logs(account_id,group_id,created_at,first_token_ms)
+    SELECT 1,19,to_timestamp(1200),n FROM generate_series(1,24) n;
+    INSERT INTO usage_logs(account_id,group_id,created_at,first_token_ms,output_tokens) VALUES
+    (1,19,to_timestamp(1210),0,1),(1,19,to_timestamp(1220),30000,0),(1,19,to_timestamp(1260),20000,1),
+    (2,19,to_timestamp(1205),36000,1),(2,19,to_timestamp(1215),26000,1),(2,20,to_timestamp(1215),37000,1)`)
+		require.NoError(t, err)
+		req := q.TrafficRequest{Source: "a", From: 1200, Through: 1200, Step: 120, AccountFrom: 1200, AccountThrough: 1260, TrialSince: map[int64]int64{2: 1210}}
+		readings, err := b.readTraffic(t.Context(), 19, []q.TrafficRequest{req}, targets)
+		require.NoError(t, err)
+		require.Empty(t, readings[0].Rounds)
+		require.Len(t, readings[0].AccountMS[1], 20)
+		require.Equal(t, int64(5), readings[0].AccountMS[1][0])
+		require.Equal(t, int64(24), readings[0].AccountMS[1][19])
+		require.Equal(t, []int64{26000}, readings[0].AccountMS[2])
+	})
 	t.Run("previous account not in current batch", func(t *testing.T) {
 		_, err := db.Exec(`INSERT INTO usage_logs(account_id,group_id,session_id,created_at,input_tokens,cache_read_tokens,api_key_id,model,inbound_endpoint) VALUES
 		(3,8,'a',to_timestamp(978),90,10,2,'m','/v1/responses'),
@@ -405,4 +421,61 @@ func TestQualityMonitorManualDisableOverridesTrial(t *testing.T) {
 		return
 	}
 	t.Fatal("missing sampled session")
+}
+
+func TestQualityMonitorDemotedSessionRebinds(t *testing.T) {
+	ctx := t.Context()
+	s := openAIResetTestScheduler(0)
+	g := s.service
+	group := int64(8)
+	a := Account{ID: 1, GroupIDs: []int64{group}, Status: StatusActive, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Schedulable: true, Concurrency: 1, Priority: 1}
+	b := a
+	b.ID, b.Priority = 2, 100
+	g.accountRepo = schedulerTestOpenAIAccountRepo{accounts: []Account{a, b}}
+	g.cache = &schedulerTestGatewayCache{sessionBindings: map[string]int64{}}
+	g.installMonitorActions(q.MonitorActions{group: {1: q.MonitorLow}}, nil, nil)
+	require.NoError(t, g.setStickySessionAccountID(ctx, &group, "keep", 1, openaiStickySessionTTL))
+	req := OpenAIAccountScheduleRequest{GroupID: &group, SessionHash: "keep", StickyAccountID: 1, RequestedModel: "gpt-5.1", Platform: PlatformOpenAI}
+	selection, _, err := s.selectBySessionHash(ctx, req)
+	require.NoError(t, err)
+	require.Nil(t, selection)
+	req.DisableStickyEscape = true
+	selection, _, err = s.selectBySessionHash(ctx, req)
+	require.NoError(t, err)
+	require.NotNil(t, selection)
+	require.Equal(t, int64(1), selection.Account.ID)
+	if selection.ReleaseFunc != nil {
+		selection.ReleaseFunc()
+	}
+	got, err := g.SelectAccountForModel(ctx, &group, "keep", "gpt-5.1")
+	require.NoError(t, err)
+	require.Equal(t, int64(2), got.ID)
+	id, err := g.getStickySessionAccountID(ctx, &group, "keep")
+	require.NoError(t, err)
+	require.Equal(t, int64(2), id)
+}
+
+func TestQualityMonitorMovableContinuation(t *testing.T) {
+	s := openAIResetTestScheduler(0)
+	g := s.service
+	ctx := t.Context()
+	group := int64(8)
+	a := Account{ID: 1, GroupIDs: []int64{group}, Status: StatusActive, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Schedulable: true, Concurrency: 1}
+	g.accountRepo = schedulerTestOpenAIAccountRepo{accounts: []Account{a}}
+	g.cache = &schedulerTestGatewayCache{sessionBindings: map[string]int64{}}
+	g.openaiWSStateStore = NewOpenAIWSStateStore(g.cache)
+	require.NoError(t, g.openaiWSStateStore.BindResponseAccount(ctx, group, "resp_first_1", 1, time.Hour))
+	g.installMonitorActions(q.MonitorActions{group: {1: q.MonitorLow}}, nil, nil)
+	req := OpenAIAccountScheduleRequest{GroupID: &group, PreviousResponseID: "resp_first_1", PreviousResponseCanMove: true, RequestedModel: "gpt-5.1", Platform: PlatformOpenAI}
+	selection, _, err := s.attemptPreviousResponseLayer(ctx, req, &OpenAIAccountScheduleDecision{})
+	require.NoError(t, err)
+	require.Nil(t, selection)
+	req.PreviousResponseCanMove = false
+	selection, _, err = s.attemptPreviousResponseLayer(ctx, req, &OpenAIAccountScheduleDecision{})
+	require.NoError(t, err)
+	require.NotNil(t, selection)
+	require.Equal(t, int64(1), selection.Account.ID)
+	if selection.ReleaseFunc != nil {
+		selection.ReleaseFunc()
+	}
 }

@@ -2,9 +2,9 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import MediaServiceView from '../MediaServiceView.vue'
 
-const api = vi.hoisted(() => ({ settleTask: vi.fn(), creativeStats: vi.fn(), config: vi.fn(), saveConfig: vi.fn(), agent: vi.fn(), bindings: vi.fn(), saveBinding: vi.fn(), deleteBinding: vi.fn(), records: vi.fn() }))
+const api = vi.hoisted(() => ({ shouling: vi.fn(), settleTask: vi.fn(), creativeStats: vi.fn(), config: vi.fn(), saveConfig: vi.fn(), agent: vi.fn(), bindings: vi.fn(), saveBinding: vi.fn(), deleteBinding: vi.fn(), records: vi.fn() }))
 vi.mock('@/api/admin/mediaService', () => ({ mediaServiceAPI: api }))
-vi.mock('vue-i18n', async (importOriginal) => ({ ...(await importOriginal<typeof import('vue-i18n')>()), useI18n: () => ({ t: (key: string) => key }) }))
+vi.mock('vue-i18n', async (importOriginal) => ({ ...(await importOriginal<typeof import('vue-i18n')>()), useI18n: () => ({ te: () => true, t: (key: string) => key }) }))
 
 const view = { settings: { mediad_base_url: 'http://127.0.0.1:18090', sync_wait_seconds: 90, management_token_configured: true, relay_secret_configured: true, callback_secret_configured: true }, active: {}, restart_required: false, pending_fields: [] }
 enableAutoUnmount(afterEach)
@@ -19,6 +19,25 @@ describe('Media service administration', () => {
     api.bindings.mockResolvedValue({ bindings: [] })
     api.records.mockResolvedValue({ records: [] })
     api.agent.mockImplementation((_method, path) => Promise.resolve(path === '/schemas' ? { schemas: [{ id: 'image-default', version: 1 }] } : {}))
+  })
+  it('configures a Shouling account by ID and shows callback coverage and task counts', async () => {
+    api.agent.mockResolvedValue({
+      accounts: [], notified: 3, polled: 1, late: 1, unknown: 0,
+      tasks: [{ task_id: 'mtask_2', upstream_task_id: 'task_2', state: 'completed', source: 'callback', queries: 1, events: 2 }]
+    })
+    api.shouling.mockResolvedValue({ error: '' })
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.get('[data-testid="tab-shouling"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('75.0%')
+    expect(wrapper.text()).toContain('1 / 2')
+    const form = wrapper.get('form')
+    await form.get('input').setValue('2')
+    await form.get('button.btn-primary').trigger('click')
+    await flushPromises()
+    expect(api.shouling).toHaveBeenCalledWith(2, 'enable')
+    expect(api.agent).toHaveBeenLastCalledWith('GET', '/shouling?q=')
   })
   it('edits upstream fields without posting unrelated settings and clears lookup on type change', async () => {
     const rule = { domain: 'shoulingai.du4s.com', path: '/v1/videos', field: 'client_task_id', type: 'variable', value: '{task_id}', enabled: true, query_by_task_id: true }

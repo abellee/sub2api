@@ -50,6 +50,9 @@ export interface MediaIssue {
 }
 export interface IssuePage { tasks: MediaIssue[]; page: number; page_size: number; total: number; counts: Record<string, number> }
 export const mediaServiceAPI = {
+  async shouling(account: number, action: 'check' | 'enable' | 'disable'): Promise<{ error: string }> {
+    return (await apiClient.post(`${base}/shouling/${account}/${action}`, {}, { timeout: 30000 })).data
+  },
   async settleTask(id: string, seconds?: number): Promise<{ outcome: string }> {
     return (await apiClient.post(`${base}/tasks/${encodeURIComponent(id)}/settle`, { seconds }, { timeout: 610000 })).data
   },

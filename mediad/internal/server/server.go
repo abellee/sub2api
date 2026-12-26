@@ -62,6 +62,10 @@ func New(cfg config.Config, logger *log.Logger) (*Server, error) {
 		return nil, err
 	}
 	tracker := relay.NewTracker(store, func(id string) (*relay.Schema, bool) { return registry.Get(id) }, &http.Client{Timeout: 0}, logger)
+	if err := tracker.LoadVideoHooks(filepath.Join(cfg.DataDir, "shouling.json")); err != nil {
+		tracker.Stop()
+		return nil, err
+	}
 	if err := tracker.LoadCallback(filepath.Join(cfg.DataDir, "callback.json")); err != nil {
 		tracker.Stop()
 		return nil, err

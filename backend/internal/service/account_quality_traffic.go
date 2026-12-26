@@ -10,6 +10,23 @@ import (
 	"github.com/lib/pq"
 )
 
+const monitorTextUsage = `u.inbound_endpoint IN ('/v1/responses','/v1/chat/completions') AND u.output_tokens>0 AND coalesce(u.image_count,0)=0 AND coalesce(u.video_count,0)=0`
+
+// The account window only needs new requests. Do not rescan the session
+// history for it or send more than one window per account to qualityd.
+const monitorAccountFirst = `WITH targets AS (
+ SELECT * FROM unnest($1::bigint[],$2::int[],$3::bigint[],$4::bigint[]) t(account_id,idx,start_at,end_at)
+), recent AS (
+ SELECT t.idx,u.account_id,u.first_token_ms,
+ row_number() OVER (PARTITION BY u.account_id ORDER BY u.created_at DESC,u.id DESC) AS pos
+ FROM usage_logs u JOIN targets t USING(account_id)
+ WHERE u.group_id=$5 AND u.created_at>=to_timestamp((SELECT min(start_at) FROM targets))
+ AND u.created_at<to_timestamp((SELECT max(end_at) FROM targets))
+ AND u.created_at>=to_timestamp(t.start_at) AND u.created_at<to_timestamp(t.end_at)
+ AND u.first_token_ms>0 AND ` + monitorTextUsage + `
+) SELECT idx,account_id,array_agg(first_token_ms ORDER BY pos DESC) FROM recent
+ WHERE pos<=$6 GROUP BY idx,account_id`
+
 // Keep the whole group's ordering, including turns on providers outside this batch.
 // A transfer starts a new cache chain. Clones of one source share its chain.
 const monitorUsage = `WITH targets AS (
@@ -23,7 +40,7 @@ const monitorUsage = `WITH targets AS (
  FROM usage_logs u LEFT JOIN targets t USING(account_id) WHERE u.group_id=$7
  AND created_at>=to_timestamp((SELECT min(read_from) FROM targets))-interval '30 minutes'
  AND created_at<to_timestamp((SELECT max(greatest(end_at,window_end)) FROM targets))
- AND inbound_endpoint IN ('/v1/responses','/v1/chat/completions') AND output_tokens>0 AND coalesce(image_count,0)=0 AND coalesce(video_count,0)=0
+ AND ` + monitorTextUsage + `
 ), history AS (
  SELECT *,session_key IS NOT NULL AND lag(created_at) OVER conversation >= created_at-interval '30 minutes' AS continued,
  lag(idx) OVER conversation IS NOT DISTINCT FROM idx AS same_source
@@ -42,18 +59,28 @@ const monitorUsage = `WITH targets AS (
  sum(first_n),count(latency),coalesce(sum(latency)/nullif(sum(first_n),0),0),coalesce(min(latency::numeric/nullif(first_n,0)),0),0,0,0,0
  FROM minutes WHERE bucket IS NOT NULL GROUP BY idx,bucket
  UNION ALL
- SELECT idx,-1,sum(n),0,coalesce(100.0*sum(cached)/sum(total),0),0,0,0,0,0,coalesce(sum(total),0),coalesce(sum(cached),0),sum(switched),sum(unidentified)
+ SELECT idx,-1,sum(n),0,coalesce(100.0*sum(cached)/sum(total),0),0,sum(first_n),0,coalesce(sum(latency)/nullif(sum(first_n),0),0),0,coalesce(sum(total),0),coalesce(sum(cached),0),sum(switched),sum(unidentified)
  FROM minutes WHERE in_window GROUP BY idx`
 
 func (b *QualityBridge) readTraffic(ctx context.Context, group int64, requests []q.TrafficRequest, targets map[string]q.MonitorTarget) ([]q.TrafficReading, error) {
 	readings := make([]q.TrafficReading, len(requests))
 	var ids, indexes, starts, ends, since, steps, windowFrom, windowEnd []int64
+	var firstIDs, firstIndexes, firstStarts, firstEnds []int64
 	for i, r := range requests {
 		readings[i] = q.TrafficReading{TrafficRequest: r, Rounds: make([]q.MonitorCache, (r.Through-r.From)/r.Step)}
 		if r.WindowThrough > 0 {
 			readings[i].Window = &q.MonitorCache{}
 		}
 		for _, m := range targets[r.Source].Members {
+			if r.AccountThrough > r.AccountFrom {
+				firstIDs = append(firstIDs, m.ID)
+				firstIndexes = append(firstIndexes, int64(i))
+				firstStarts = append(firstStarts, r.AccountStart(m.ID))
+				firstEnds = append(firstEnds, r.AccountThrough)
+			}
+			if r.From == r.Through && r.WindowThrough == 0 {
+				continue
+			}
 			ids = append(ids, m.ID)
 			indexes = append(indexes, int64(i))
 			starts = append(starts, r.From)
@@ -66,6 +93,31 @@ func (b *QualityBridge) readTraffic(ctx context.Context, group int64, requests [
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
+	if len(firstIDs) > 0 {
+		rows, err := b.db.QueryContext(ctx, monitorAccountFirst, pq.Array(firstIDs), pq.Array(firstIndexes), pq.Array(firstStarts), pq.Array(firstEnds), group, q.AccountFirstSamples)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var i int
+			var id int64
+			var ms pq.Int64Array
+			if err := rows.Scan(&i, &id, &ms); err != nil {
+				return nil, err
+			}
+			if readings[i].AccountMS == nil {
+				readings[i].AccountMS = map[int64][]int64{}
+			}
+			readings[i].AccountMS[id] = ms
+		}
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+	}
+	if len(ids) == 0 {
+		return readings, nil
+	}
 	rows, err := b.db.QueryContext(ctx, monitorUsage, pq.Array(ids), pq.Array(indexes), pq.Array(starts), pq.Array(ends), pq.Array(since), pq.Array(steps), group, pq.Array(windowFrom), pq.Array(windowEnd))
 	if err != nil {
 		return nil, err

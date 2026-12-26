@@ -44,7 +44,14 @@ func (s *MemoryStore) ExpireRecovery(now time.Time, resultRoot string, logger *l
 		if now.Before(since.Add(recoveryLifetime)) {
 			continue
 		}
-		record := map[string]any{"task_id": id, "user_id": prev.UserID, "key_id": prev.KeyID, "group_id": prev.GroupID, "model": prev.Model, "schema_id": prev.SchemaID, "previous_status": prev.Status, "reason": "verification exceeded 30 minutes", "previous_reason": expiryReason(prev, prev.ErrorMessage), "private_cause": expiryReason(prev, prev.PrivateCause), "upstream_status": prev.ResponseStatus, "inbound_endpoint": prev.InboundEndpoint, "upstream_endpoint": prev.UpstreamEndpoint, "created_at": prev.CreatedAt, "recovery_at": since, "expired_at": now}
+		reason := "verification exceeded 30 minutes"
+		if prev.videoWindowEnabled() {
+			if !prev.Video.FinalChecked || prev.Video.pending() {
+				continue
+			}
+			reason = "video verification exceeded 48 hours"
+		}
+		record := map[string]any{"task_id": id, "user_id": prev.UserID, "key_id": prev.KeyID, "group_id": prev.GroupID, "model": prev.Model, "schema_id": prev.SchemaID, "previous_status": prev.Status, "reason": reason, "previous_reason": expiryReason(prev, prev.ErrorMessage), "private_cause": expiryReason(prev, prev.PrivateCause), "upstream_status": prev.ResponseStatus, "inbound_endpoint": prev.InboundEndpoint, "upstream_endpoint": prev.UpstreamEndpoint, "created_at": prev.CreatedAt, "recovery_at": since, "expired_at": now}
 
 		if prev.QueryByTaskID {
 			record["client_task_id"] = id
@@ -63,7 +70,7 @@ func (s *MemoryStore) ExpireRecovery(now time.Time, resultRoot string, logger *l
 		task := cloneTask(prev)
 		task.Status = StatusFailed
 		task.ErrorCode = "recovery_expired"
-		task.ErrorMessage = "Task verification exceeded 30 minutes; saved media data has been removed."
+		task.ErrorMessage = "Task " + reason + "; saved media data has been removed."
 		task.CompletedAt = &now
 		task.Request = nil
 		task.RequestData = nil
@@ -130,7 +137,11 @@ func (t *Tracker) ExpireRecovery() {
 		root = t.stager.Root
 	}
 	t.activeMu.Lock()
-	ids, err := t.store.ExpireRecovery(t.now(), root, t.logger)
+	now := t.now()
+	for _, id := range t.dueVideoRecovery(now) {
+		t.trackLocked(id)
+	}
+	ids, err := t.store.ExpireRecovery(now, root, t.logger)
 	t.activeMu.Unlock()
 	if err != nil {
 		t.logger.Printf("[mediad] expire recovery: %v", err)

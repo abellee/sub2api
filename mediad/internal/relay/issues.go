@@ -143,6 +143,8 @@ func (h *ManagementHandler) issue(t *Task) taskIssue {
 				v.Reason = strings.TrimPrefix(t.LastCallbackError, "settlement:")
 			}
 		}
+	case t.Video != nil && t.Video.Inbox.Late && t.Status == StatusFailed:
+		v.Reason = "lateSuccess"
 	case t.ErrorCode == "upstream_dns_failed":
 		v.Reason = "dns"
 	case t.stagingFailed():

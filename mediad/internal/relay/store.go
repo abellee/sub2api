@@ -16,6 +16,7 @@ import (
 // → 回调 sub2api(confirmed)→ TTL 回收。
 // interrupted 表示持久化恢复时缺少凭证、无法继续轮询的任务。
 type Task struct {
+	Video             *videoWatch             `json:"shouling,omitempty"`
 	MonitorAttempt    string                  `json:"monitor_attempt,omitempty"`
 	VideoArchives     map[string]videoArchive `json:"video_archives,omitempty"`
 	ArchiveError      string                  `json:"archive_error,omitempty"`
@@ -204,6 +205,16 @@ func (s *MemoryStore) update(task *Task, reopen bool) error {
 			return errTaskExpired
 		}
 	} else if prev := previous; prev != nil {
+		// A notification can arrive during submission, a query or file staging.
+		if prev.Video != nil && task.Video != nil {
+			if task.Status == StatusSubmitting && task.Video.Retried && !prev.Video.Retried && prev.Video.Inbox.Status != "" {
+				return fmt.Errorf("provider event arrived before retry")
+			}
+			task.Video.Inbox = prev.Video.Inbox
+			if task.Video.pending() {
+				task.Video.FinalChecked = false
+			}
+		}
 		if prev.ErrorCode == "recovery_expired" && task.ErrorCode != "recovery_expired" {
 			return errTaskExpired
 		}
@@ -404,6 +415,9 @@ func (s *MemoryStore) GC(ttl time.Duration) int {
 	removed := 0
 	for id, t := range s.tasks {
 		// 未交给主站的结果不能因超时被清理。
+		if t.Video != nil && t.Video.Subscribed && t.Status == StatusFailed && time.Since(t.CreatedAt) < videoWindow {
+			continue
+		}
 		if t.CallbackState != CallbackConfirmed || !t.FilesAcknowledged || s.taskDownloadProtected(id) {
 			continue
 		}

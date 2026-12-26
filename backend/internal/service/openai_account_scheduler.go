@@ -404,6 +404,7 @@ func (s *defaultOpenAIAccountScheduler) attemptPreviousResponseLayer(
 		req.ExcludedIDs,
 		req.RequiredCapability,
 		req.RequireCompact,
+		req.PreviousResponseCanMove && !req.DisableStickyEscape,
 	)
 	if err != nil {
 		return nil, true, err
@@ -541,7 +542,7 @@ func (s *defaultOpenAIAccountScheduler) selectBySessionHash(
 	if accountID <= 0 {
 		return nil, false, nil
 	}
-	if routing(ctx).skipSticky(accountID) {
+	if routing(ctx).skipSticky(accountID) || !req.DisableStickyEscape && s.service.monitorLow(req.GroupID, accountID) {
 		return nil, false, nil
 	}
 	if req.ExcludedIDs != nil {
@@ -2402,7 +2403,7 @@ func (s *OpenAIGatewayService) selectLegacyAccountByPreviousResponse(
 	requiredTransport OpenAIUpstreamTransport,
 	requiredCapability OpenAIEndpointCapability,
 	requiredImageCapability OpenAIImagesCapability,
-	requireCompact bool,
+	requireCompact, canMove bool,
 	platform string,
 ) (*AccountSelectionResult, bool, error) {
 	if strings.TrimSpace(previousResponseID) == "" || platform != PlatformOpenAI {
@@ -2411,7 +2412,7 @@ func (s *OpenAIGatewayService) selectLegacyAccountByPreviousResponse(
 	if s.checkChannelPricingRestriction(ctx, groupID, requestedModel) {
 		return nil, false, fmt.Errorf("%w supporting model: %s (channel pricing restriction)", ErrNoAvailableAccounts, requestedModel)
 	}
-	selection, err := s.selectAccountByPreviousResponseIDForCapability(ctx, groupID, previousResponseID, requestedModel, excludedIDs, requiredCapability, requireCompact)
+	selection, err := s.selectAccountByPreviousResponseIDForCapability(ctx, groupID, previousResponseID, requestedModel, excludedIDs, requiredCapability, requireCompact, canMove)
 	if err != nil {
 		return nil, false, err
 	}
@@ -2480,7 +2481,7 @@ func (s *OpenAIGatewayService) selectAccountWithSchedulerOnce(
 	scheduler := s.getOpenAIAccountScheduler(ctx)
 	if scheduler == nil {
 		decision.Layer = openAIAccountScheduleLayerLoadBalance
-		if selection, hit, err := s.selectLegacyAccountByPreviousResponse(ctx, groupID, previousResponseID, sessionHash, requestedModel, excludedIDs, requiredTransport, requiredCapability, requiredImageCapability, requireCompact, platform); err != nil {
+		if selection, hit, err := s.selectLegacyAccountByPreviousResponse(ctx, groupID, previousResponseID, sessionHash, requestedModel, excludedIDs, requiredTransport, requiredCapability, requiredImageCapability, requireCompact, previousResponseCanMove, platform); err != nil {
 			return nil, decision, err
 		} else if hit {
 			decision.Layer = openAIAccountScheduleLayerPreviousResponse

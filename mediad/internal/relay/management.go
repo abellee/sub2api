@@ -34,6 +34,9 @@ func NewManagementHandler(registry *SchemaRegistry, store *MemoryStore, tracker 
 
 // Register 把管理端点挂到 mux。
 func (h *ManagementHandler) Register(mux *http.ServeMux) {
+	mux.HandleFunc("POST /shouling/callback", h.tracker.receiveVideo)
+	mux.Handle("POST /management/shouling", h.auth(h.configureVideo))
+	mux.Handle("GET /management/shouling", h.auth(h.videoOverview))
 	mux.Handle("POST /management/files/status", h.auth(h.handleLibrary))
 	mux.Handle("POST /management/files/delete", h.auth(h.handleLibrary))
 	if h.Settings != nil {

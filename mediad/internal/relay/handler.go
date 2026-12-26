@@ -190,6 +190,10 @@ func (h *RelayHandler) handleCreate(w http.ResponseWriter, r *http.Request) {
 	task.ReservationID = r.Header.Get(HeaderReservationID)
 	task.MonitorAttempt = r.Header.Get("X-Media-Monitor-Attempt")
 	task.UpstreamEndpoint = endpointPath(assembled.URL)
+	if task.QueryByTaskID && strings.TrimRight(task.UpstreamURL, "/") == happyWanProvider && task.UpstreamEndpoint == "/v1/videos" {
+		key := videoKey(task.Credential)
+		task.Video = &videoWatch{Key: key, Subscribed: h.tracker.hooks.get(key).Enabled}
+	}
 	task.Parameters = map[string]any{}
 	for _, k := range []string{"resolution", "size", "n"} {
 		if v, ok := params[k]; ok {

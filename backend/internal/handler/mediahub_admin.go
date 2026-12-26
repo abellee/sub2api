@@ -111,6 +111,7 @@ func (h *MediaHubController) Callback(c *gin.Context) {
 func (h *MediaHubController) RegisterAdmin(admin *gin.RouterGroup) {
 	g := admin.Group("/media-service")
 	g.POST("/tasks/:id/settle", h.settleIssue)
+	g.POST("/shouling/:id/:action", h.configureVideoHook)
 	if h.creative != nil {
 		g.GET("/creative", h.creative.adminRead)
 		g.GET("/creative/stats", h.creative.adminStats)
@@ -226,7 +227,7 @@ func allowedMediaAgent(method, path string) bool {
 		return method == "GET" || method == "PUT"
 	case "/config", "/callback":
 		return method == "GET" || method == "PUT"
-	case "/schemas", "/tasks/pending", "/tasks/issues":
+	case "/schemas", "/tasks/pending", "/tasks/issues", "/shouling":
 		return method == "GET"
 	case "/callback/test", "/dry-run":
 		return method == "POST"
@@ -279,6 +280,9 @@ func (h *MediaHubController) agent(c *gin.Context) {
 	if path == "/capabilities" {
 		endpoint = path
 	}
+	if path == "/shouling" {
+		endpoint += "?q=" + url.QueryEscape(c.Query("q"))
+	}
 	if path == "/upstream-links" || path == "/tasks/issues" {
 		query := url.Values{}
 		keys := []string{"domain", "page", "page_size"}
@@ -295,7 +299,7 @@ func (h *MediaHubController) agent(c *gin.Context) {
 		}
 	}
 	settings := h.settings.Desired()
-	if path == "/tasks/issues" {
+	if path == "/tasks/issues" || path == "/shouling" {
 		c.Header("Cache-Control", "no-store")
 		settings = h.settings.Active()
 	}
@@ -354,6 +358,36 @@ func (h *MediaHubController) settleIssue(c *gin.Context) {
 		body["base"], body["credential"] = base, credential
 	}
 	response.Success(c, gin.H{"outcome": "connection"})
+}
+
+// The browser only chooses an account. Neither the provider key nor signing
+// secret is accepted from the browser or returned in management responses.
+func (h *MediaHubController) configureVideoHook(c *gin.Context) {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	action := c.Param("action")
+	if err != nil || id <= 0 || (action != "enable" && action != "disable" && action != "check") {
+		response.Error(c, 400, "账号或操作无效")
+		return
+	}
+	if h.relay == nil {
+		response.Error(c, 503, "媒体服务未启用")
+		return
+	}
+	ctx := c.Request.Context()
+	account, err := h.relay.settlementAccount(ctx, id, 0, "", "")
+	if err != nil || account == nil || strings.TrimRight(account.MediaRelayBaseURL(), "/") != "https://shoulingai.du4s.com" || account.GetCredential("api_key") == "" {
+		response.Error(c, 400, "请选择有效的首领 AI 上游账号")
+		return
+	}
+	data, err := mediaManagementClient(h.settings.Active()).Request(ctx, "POST", "/management/shouling", gin.H{"action": action, "account_id": id, "credential": account.GetCredential("api_key")})
+	var result struct {
+		Error string `json:"error"`
+	}
+	if err != nil || json.Unmarshal(data, &result) != nil {
+		response.Error(c, 502, "媒体服务未能确认回调配置，请检查启用状态")
+		return
+	}
+	response.Success(c, result)
 }
 
 func safeMediaError(err error, s mediahub.Settings) string {

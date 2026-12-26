@@ -54,6 +54,41 @@ func TestMediaArchiveLinksAdminOnly(t *testing.T) {
 	require.Equal(t, 1, count)
 }
 
+func TestMediaAdminShouling(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		if r.URL.Path != "/management/shouling" || r.Header.Get("Authorization") != "Bearer management-private" || gjson.GetBytes(b, "credential").String() != "server-private" || gjson.GetBytes(b, "action").String() != "enable" {
+			t.Error("invalid management request")
+		}
+		io.WriteString(w, `{"error":"","secret":"private"}`)
+	}))
+	defer upstream.Close()
+	root := t.TempDir()
+	defaults := DefaultMediaHubSettings()
+	defaults.Enabled = true
+	defaults.MediadBaseURL = upstream.URL
+	defaults.ManagementToken = "management-private"
+	defaults.RelaySecret = "relay-private"
+	defaults.CallbackSecret = "callback-private"
+	defaults.StorePath = filepath.Join(root, "bindings.json")
+	h, err := NewMediaHubController(filepath.Join(root, "settings.json"), defaults, &OpenAIGatewayHandler{})
+	require.NoError(t, err)
+	h.relay.settlementAccount = func(_ context.Context, id, _ int64, _, _ string) (*service.Account, error) {
+		if id != 2 {
+			return mediaTestAccount("https://example.org", "other-private"), nil
+		}
+		return mediaTestAccount("https://shoulingai.du4s.com/", "server-private"), nil
+	}
+	router := gin.New()
+	h.RegisterAdmin(router.Group("/admin"))
+	for path, status := range map[string]int{"shouling/2/enable": 200, "shouling/3/enable": 400, "shouling/2/update": 400, "agent/shouling": 404} {
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest("POST", "/admin/media-service/"+path, strings.NewReader(`{"credential":"browser-private"}`)))
+		require.Equal(t, status, w.Code)
+		require.NotContains(t, w.Body.String(), "private")
+	}
+}
+
 func TestMediaAdminManualSettlement(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer management-private" {

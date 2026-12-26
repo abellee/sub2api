@@ -9,6 +9,9 @@ import (
 // The submitted request and lookup capability are saved together. Never infer
 // support from today's settings when resuming historical tasks.
 func (task *Task) queryID() string {
+	if task.Video != nil && task.UpstreamTaskID != "" {
+		return task.UpstreamTaskID
+	}
 	if task.QueryByTaskID {
 		return task.ID
 	}
@@ -25,6 +28,9 @@ func (t *Tracker) lostReceipt(task *Task, reason string) {
 	if !task.QueryByTaskID {
 		t.recovery(task, reason)
 		return
+	}
+	if task.Video != nil {
+		task.Video.Unknown = true
 	}
 	task.Status = StatusProcessing
 	task.PollStartedAt = t.now()
@@ -59,6 +65,9 @@ func lookupState(task *Task, schema *Schema, body []byte, code int, phase string
 	if phase == "query" {
 		switch code {
 		case http.StatusNotFound:
+			if task.Video != nil && lookupErrorCode(body) != "task_not_exist" {
+				return errReviewLookup
+			}
 			return errLookupMissing
 		case http.StatusBadRequest:
 			if lookupErrorCode(body) == "task_not_exist" {

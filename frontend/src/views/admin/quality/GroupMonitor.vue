@@ -102,10 +102,21 @@ const savedPlan = computed(() => props.state.Config.Monitors?.find(p => p.Group 
 const enabled = computed(() => savedPlan.value?.Enabled)
 const savedPolicy = computed(() => savedPlan.value?.Errors)
 const errors = useGroupErrors(() => props.active && enabled.value && savedPolicy.value?.Enabled ? selected.value : 0)
+function accountLimits(r: MonitorRow) {
+  return r.Members.flatMap(a => {
+    const first = r.AccountFirst?.[a.ID]
+    return first && (first.RestoreAt || first.TrialSince) ? [{ ...a, ...first }] : []
+  })
+}
+function demotedCount(r: MonitorRow) {
+  if (r.Paused) return 0
+  if (r.Demoted) return r.Members.length
+  return accountLimits(r).filter(a => a.RestoreAt).length
+}
 const rows = computed(() =>
   (props.state.Monitors ?? [])
     .filter((r) => r.Group === selected.value)
-    .sort((a, b) => Number(!!b.Warning) - Number(!!a.Warning) || Number(b.Paused) - Number(a.Paused) || Number(!!b.Trial) - Number(!!a.Trial) || Number(b.Demoted) - Number(a.Demoted)),
+    .sort((a, b) => Number(!!b.Warning) - Number(!!a.Warning) || Number(!!b.Paused) - Number(!!a.Paused) || Number(!!b.Trial) - Number(!!a.Trial) || demotedCount(b) - demotedCount(a)),
 )
 const count = (items: MonitorRow[]) => items.reduce((sum, r) => sum + r.Members.length, 0)
 function add() {
@@ -154,9 +165,11 @@ function timedEnabled(r: MonitorRow) {
 function label(r: MonitorRow) {
   if (r.Warning) return '仅提醒，继续调度'
   if (r.Paused) return '本组已停调'
-  if (r.Trial) return '缓存试运行中'
+  if (r.Trial) return r.VerifyFirst ? '首字试运行中' : '缓存试运行中'
   if (r.Demoted) return '最低优先级'
   if (r.Issue) return '无法检测'
+  if (demotedCount(r)) return '单账号降级'
+  if (accountLimits(r).length) return '单账号试运行中'
   if (r.ObserveSince) return '恢复观察中'
   if (r.Running) return '检测中'
   if (timedEnabled(r) && (r.TimedCache?.Samples ?? 0) < r.Plan.TimedCache.MinSamples) return '观察中'
@@ -261,7 +274,8 @@ function nextCheck(r: MonitorRow) {
                     <input class="input" type="number" aria-label="试恢复间隔" v-model.number="plan.RestoreMinutes" min="1" max="10080" step="1" />
                   </label>
                 </div>
-                <small class="mt-2">指标达标可提前恢复。到期时，开启缓存阈值的来源进入试运行，其他来源恢复原优先级。</small>
+                <small class="mt-2">同一来源按近 20 轮判断。每分钟还会单独检查每个账号最近 20 次有效请求。平均首字超过设置值，且超时请求占比达到设置值时，只降低该账号的优先级。可切换的老会话优先改用正常账号。</small>
+                <small class="mt-2">首字降级到期后，用新的 20 次有效请求试运行。平均首字须达标，单账号还须低于异常占比。样本不足时继续试运行。</small>
               </fieldset>
               <fieldset v-show="tab===2" class="min-w-0 rounded-xl border border-gray-200 p-4 dark:border-dark-700">
                 <legend class="px-1 font-semibold">停止本组调度</legend>
@@ -286,7 +300,7 @@ function nextCheck(r: MonitorRow) {
               </fieldset>
             </div>
             <div v-show="tab<3" class="q-note space-y-1">
-              <p v-if="tab!==0">缓存率或首字阈值填 0 关闭该项。两项各自收满 20 轮有效数据后，按最近 20 轮的异常占比判断。达到设定占比时执行，停调优先。无数据的轮次跳过，恢复后重新收集。</p>
+              <p v-if="tab!==0">缓存率或首字阈值填 0 关闭该项。同一来源的两项指标各自收满 20 轮有效数据后，按最近 20 轮的异常占比判断。达到设定占比时执行，停调优先。无数据的轮次跳过，恢复后重新收集。</p>
               <p v-if="tab===0">常规指标按监测间隔统计，缓存时间窗每分钟更新。主动检测最多同时执行 4 项，错峰启动，繁忙时会排队。</p>
               <p v-if="tab!==1">糖果题答错或指纹明确不匹配会立即停调。同地址、同 Key 算一个来源。组内只剩最后一个可用来源时只提醒，不停调。</p>
               <template v-if="tab===0">
@@ -296,11 +310,11 @@ function nextCheck(r: MonitorRow) {
             </div>
             <div v-if="tab===2 || tab===4 || tab===5" class="q-note space-y-1">
               <b>降级或停调后的缓存试运行</b>
-              <p v-if="!trialThreshold(plan)">未开启缓存率阈值，全套复检通过后直接恢复调度。</p>
+              <p v-if="!trialThreshold(plan)">未开启缓存率阈值，跳过缓存验证。</p>
               <template v-else>
                 <p>停调复检通过或降级到期后，各试运行来源共享约 5% 的新会话。没有正常来源时，保留一个来源接收正常流量。</p>
                 <p>按来源分配，近 24 小时续轮缓存率越高、样本越充分，越优先试运行。历史数据不计入本次样本。</p>
-                <p>每分钟累计同一来源的真实续轮。收满「缓存时间窗」设置的 {{ plan.TimedCache.MinSamples }} 次后，缓存率达到 {{ trialThreshold(plan) }}% 恢复正常调度。</p>
+                <p>每分钟累计同一来源的真实续轮。收满「缓存时间窗」设置的 {{ plan.TimedCache.MinSamples }} 次后，缓存率达到 {{ trialThreshold(plan) }}% 即通过缓存验证。因首字降级的来源还须通过首字验证。</p>
                 <p>常规和时间窗的同类阈值取较高值。低于停调线重新停调，仅低于降级线则降级，待恢复时重新试运行。</p>
               </template>
             </div>
@@ -367,7 +381,7 @@ function nextCheck(r: MonitorRow) {
         质量停调账号<strong>{{ count(rows.filter((r) => r.Paused)) }}</strong>
       </div>
       <div>
-        性能降级账号<strong>{{ count(rows.filter((r) => r.Demoted && !r.Paused)) }}</strong>
+        性能降级账号<strong>{{ rows.reduce((sum, r) => sum + demotedCount(r), 0) }}</strong>
       </div>
     </div>
     <article
@@ -381,7 +395,7 @@ function nextCheck(r: MonitorRow) {
           {{ r.Members.length }} 个账号<small>{{ r.Upstream || r.Plan.Model }} · {{ r.Plan.Protocol }}</small>
         </div>
         <div>
-          <b :class="{ bad: r.Warning || r.Paused || r.Demoted }">{{ label(r) }}</b>
+          <b :class="{ bad: r.Warning || r.Paused || demotedCount(r) > 0 }">{{ label(r) }}</b>
           <small v-if="r.Reason" :class="{ bad: r.Warning || r.Paused || r.Demoted }">
             {{ r.Warning ? '提醒原因' : r.Paused ? '停调原因' : r.Demoted ? '降级原因' : '上次限制原因' }} · {{ r.Reason }}
           </small>
@@ -399,6 +413,11 @@ function nextCheck(r: MonitorRow) {
           <small>{{ nextCheck(r) }}</small>
         </div>
       </div>
+      <div v-for="a in accountLimits(r)" :key="a.ID" class="q-note my-2">
+        <b :class="{ bad: a.RestoreAt }">#{{ a.ID }} {{ a.Name }} · {{ a.RestoreAt ? '首字降级' : '首字试运行' }}</b>
+        <small v-if="a.RestoreAt">{{ a.Reason }} · 预计试运行 {{ date(a.RestoreAt) }}</small>
+        <small v-else>已收集 {{ a.Window.Values?.length ?? 0 }}/20 次 · 平均首字 {{ time(a.Average * 1000) }} · 上次限制原因 {{ a.Reason }}</small>
+      </div>
       <div
         v-if="r.Last || r.Cache || r.Trial || errors"
         class="my-3 grid grid-cols-2 gap-3 rounded-lg bg-gray-50 p-3 dark:bg-dark-800"
@@ -415,12 +434,12 @@ function nextCheck(r: MonitorRow) {
         </div>
         <AccountErrors v-if="errors && savedPolicy" :key="selected" class="order-first lg:order-none"
           :policy="savedPolicy" :members="r.Members" :stats="errors" />
-        <div v-if="r.Trial">
+        <div v-if="r.Trial && trialThreshold(r.Plan)">
           <small>试运行真实续轮缓存率</small>
           <b>{{ r.Trial.Samples ? r.Trial.Rate.toFixed(2) + '%' : '无数据' }}</b>
           <small>已收集 {{ r.Trial.Samples }}/{{ r.Plan.TimedCache.MinSamples }} 次续轮请求</small>
         </div>
-        <div v-else-if="showTraffic(r)">
+        <div v-else-if="!r.Trial && showTraffic(r)">
           <small>真实续轮缓存率</small>
           <b>{{ r.Cache?.Samples ? r.Cache.Rate.toFixed(1) + '%' : '无数据' }}</b
           ><small v-if="r.Cache?.Samples"
@@ -428,7 +447,11 @@ function nextCheck(r: MonitorRow) {
             {{ r.Cache.Peak.toFixed(1) }}%</small
           >
         </div>
-        <div v-if="showTraffic(r)">
+        <div v-if="r.Trial && r.VerifyFirst">
+          <small>试运行平均首字</small><b>{{ time(r.Trial.FirstMS) }}</b>
+          <small>已收集 {{ r.Trial.FirstSamples ?? 0 }} 次，至少 20 次，平均不超过 {{ r.Plan.FirstMaxSeconds }} 秒</small>
+        </div>
+        <div v-else-if="showTraffic(r)">
           <small>真实平均首字</small><b>{{ time(r.Cache?.FirstMS) }}</b>
           <small v-if="r.Cache?.FirstSamples">{{ r.Cache.FirstSamples }} 次 / {{ r.Cache.FirstMinutes }} 分钟 · 分钟最快 {{ time(r.Cache.BestFirstMS) }}</small>
         </div>
@@ -439,7 +462,8 @@ function nextCheck(r: MonitorRow) {
       <div v-if="r.Trial" class="q-note my-3">
         <small>
           {{ r.Trial.Unrestricted ? '没有其他正常来源，保留调度' : '各来源共享约 5% 的新会话' }}
-          · 收满后达到 {{ trialThreshold(r.Plan) }}% 立即恢复正常调度
+          <template v-if="trialThreshold(r.Plan)"> · 缓存率须达到 {{ trialThreshold(r.Plan) }}%</template>
+          <template v-if="r.VerifyFirst"> · 首字达标后才能恢复</template>
           <template v-if="r.Trial.Switched"> · 已跳过跨来源首轮 {{ r.Trial.Switched }} 次</template>
           <template v-if="r.Trial.Unidentified"> · 无法识别会话 {{ r.Trial.Unidentified }} 次</template>
           <template v-if="r.Trial.Through > r.ObserveSince"> · 统计至 {{ date(r.Trial.Through) }}</template>
@@ -473,6 +497,10 @@ function nextCheck(r: MonitorRow) {
         <summary>查看关联账号与指纹详情</summary>
         <div v-for="a in r.Members" :key="a.ID">
           #{{ a.ID }} {{ a.Name }} · {{ a.ID === r.Account ? '代表账号' : a.Note || '共用检测结果' }}
+          <small v-if="r.AccountFirst?.[a.ID]">
+            账号平均首字 {{ time(r.AccountFirst[a.ID].Average * 1000) }} · {{ r.AccountFirst[a.ID].Window.Values?.length ?? 0 }}/20 次
+            <template v-if="r.AccountFirst[a.ID].Window.Values?.length === 20"> · 超时占比 {{ r.AccountFirst[a.ID].Window.Low }}%</template>
+          </small>
         </div>
         <DubiasReport v-if="r.Last?.Dubias" :item="r.Last" />
       </details>

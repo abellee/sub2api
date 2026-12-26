@@ -34,6 +34,8 @@ type CallbackConfig struct {
 // 每个任务一个 goroutine;服务重启后由 ResumeAll 恢复仍在
 // processing 的任务,保证"弃单也会被轮询到终态并回调"。
 type Tracker struct {
+	hooks              videoHooks
+	videoWake          map[string]chan struct{}
 	store              *MemoryStore
 	schemas            func(id string) (*Schema, bool)
 	client             *http.Client
@@ -91,14 +93,15 @@ func NewTracker(store *MemoryStore, schemas func(id string) (*Schema, bool), cli
 
 		creativeClient: newCreativeClient(),
 
-		ctx:      ctx,
-		cancel:   cancel,
-		now:      time.Now,
-		logger:   logger,
-		maxPoll:  30 * time.Minute,
-		interval: 5 * time.Second,
-		active:   map[string]bool{},
-		gameplay: make(chan gameplayEvent, 2048),
+		ctx:       ctx,
+		cancel:    cancel,
+		now:       time.Now,
+		logger:    logger,
+		maxPoll:   30 * time.Minute,
+		interval:  5 * time.Second,
+		active:    map[string]bool{},
+		videoWake: map[string]chan struct{}{},
+		gameplay:  make(chan gameplayEvent, 2048),
 	}
 	store.mu.Lock()
 	store.gameplay = t.queueGameplay
@@ -176,10 +179,23 @@ func (t *Tracker) trackLocked(id string) {
 		return
 	}
 	t.active[id] = true
+	wake := make(chan struct{}, 1)
+	t.videoWake[id] = wake
 	t.wg.Add(1)
 	go func() {
 		defer t.wg.Done()
-		defer func() { t.activeMu.Lock(); delete(t.active, id); t.activeMu.Unlock() }()
+		defer func() {
+			t.activeMu.Lock()
+			defer t.activeMu.Unlock()
+			delete(t.active, id)
+			delete(t.videoWake, id)
+			// Cover the race between an idle recovery worker exiting and a new event.
+			if len(wake) > 0 {
+				if x, ok := t.store.Get(id); ok && x.Status == StatusRecoveryRequired && x.autoQuery() && x.Video != nil && x.Video.pending() {
+					t.trackLocked(id)
+				}
+			}
+		}()
 		if err := t.slots.acquire(t.ctx); err != nil {
 			return
 		}
@@ -192,7 +208,7 @@ func (t *Tracker) trackLocked(id string) {
 func (t *Tracker) ResumeAll() int {
 	n := 0
 	for _, task := range t.store.ListAll() {
-		if task.Status == StatusRecoveryRequired && (t.recoveryPollInterval() == 0 || !task.autoQuery()) {
+		if task.Status == StatusRecoveryRequired && (!task.autoQuery() || t.recoveryPollInterval() == 0 && !task.videoWindowEnabled()) {
 			continue
 		}
 		if task.CallbackState == CallbackConfirmed || task.CallbackState == CallbackExhausted {
@@ -227,7 +243,7 @@ func (t *Tracker) trackLoop(taskID string) {
 		recovering := task.Status == StatusRecoveryRequired
 		queryCtx := t.ctx
 		cancelQuery := func() {}
-		if recovering {
+		if recovering && !task.videoWindowEnabled() {
 			interval := t.recoveryPollInterval()
 			if interval == 0 || !task.autoQuery() || schema.Upstream.Query == nil {
 				return
@@ -273,6 +289,15 @@ func (t *Tracker) trackLoop(taskID string) {
 		if started.IsZero() {
 			started = task.CreatedAt
 		}
+		if task.Video != nil && (!recovering || task.videoWindowEnabled()) {
+			proceed, again := t.prepareVideoQuery(task, interval, started.Add(deadline), settingsChanged)
+			if again {
+				continue
+			}
+			if !proceed {
+				return
+			}
+		}
 		previousID := task.UpstreamTaskID
 		status, body, release, err := t.pollOnceContext(queryCtx, task, schema)
 		cancelQuery()
@@ -287,6 +312,25 @@ func (t *Tracker) trackLoop(taskID string) {
 				t.reviewLookup(task, "conflicting request; verify the original upstream task")
 				release()
 				return
+			}
+			if task.Video != nil {
+				if task.Video.RetryAt != nil && err == errLookupMissing && !recovering && t.now().Before(started.Add(deadline)) {
+					release()
+					t.retryUnstarted(task, schema)
+					continue
+				}
+				if err == nil || err == errSubmissionUnknown || err == errSubmitting {
+					task.Video.RetryAt = nil
+				}
+				if err == nil {
+					task.Video.Unknown = false
+				}
+				if err == errSubmissionUnknown || err == errSubmitting {
+					task.Video.Unknown = true
+				}
+				if err == errSubmissionFailed || err == nil && ClassifyStatus(schema, status) != "processing" {
+					t.videoResultSource(task)
+				}
 			}
 			if t.handleLookupState(task, schema, body, err) {
 				release()
@@ -304,7 +348,7 @@ func (t *Tracker) trackLoop(taskID string) {
 				task.PrivateCause = ""
 				task.ResponseStatus = http.StatusOK
 				changed = true
-				if recovering && previousID == "" && task.UpstreamTaskID != "" && ClassifyStatus(schema, status) == "processing" {
+				if recovering && task.Video == nil && previousID == "" && task.UpstreamTaskID != "" && ClassifyStatus(schema, status) == "processing" {
 					task.Status = StatusProcessing
 					task.PollStartedAt = t.now()
 					task.RecoveryAt = nil
@@ -313,7 +357,7 @@ func (t *Tracker) trackLoop(taskID string) {
 					started = task.PollStartedAt
 				}
 			}
-			if changed && !t.saveResult(task) {
+			if (changed || task.Video != nil && (err != nil || ClassifyStatus(schema, status) == "processing")) && !t.saveResult(task) {
 				release()
 				return
 			}
@@ -355,11 +399,16 @@ func (t *Tracker) trackLoop(taskID string) {
 		}
 		body = nil
 		release()
+		if task.videoWindowEnabled() && recovering && !t.now().Before(task.CreatedAt.Add(videoWindow)) {
+			task.Video.FinalChecked = true
+			t.saveResult(task)
+			return
+		}
 		if recovering {
 			continue
 		}
 		// 停机可能超过原等待上限，恢复时先查一次，不能丢掉已完成的结果。
-		if time.Since(started) > deadline {
+		if t.now().Sub(started) >= deadline {
 			if err != nil {
 				task.PrivateCause = "poll timeout; last upstream query: " + upstreamCause(err)
 			}
@@ -368,6 +417,9 @@ func (t *Tracker) trackLoop(taskID string) {
 		}
 		// 查询失败视为瞬时问题,持续重试直到 deadline,避免把上游抖动误判成失败。
 
+		if task.Video != nil {
+			continue
+		}
 		sleep := interval + time.Duration(rand.Int63n(int64(time.Second))) // 抖动,避免整点齐步
 		select {
 		case <-t.ctx.Done():
@@ -393,6 +445,9 @@ func (t *Tracker) pollOnce(task *Task, schema *Schema) (string, []byte, func(), 
 func (t *Tracker) pollOnceContext(parent context.Context, task *Task, schema *Schema) (string, []byte, func(), error) {
 	id := task.queryID()
 	status, body, release, err := t.pollByID(parent, task, schema, id)
+	if task.Video != nil {
+		return status, body, release, err
+	}
 	if (err != errLookupMissing && err != errSubmissionUnknown) || task.UpstreamTaskID == "" ||
 		task.UpstreamTaskID == id || task.ErrorCode == "lookup_conflict" {
 		return status, body, release, err
@@ -407,7 +462,7 @@ func (t *Tracker) pollByID(parent context.Context, task *Task, schema *Schema, i
 	var code int
 	if task.QueryByTaskID {
 		defer func() {
-			if err != nil || id != task.ID {
+			if err != nil || task.Video == nil && id != task.ID {
 				t.recordLookup(task, id, code, err)
 			}
 		}()

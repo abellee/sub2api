@@ -189,6 +189,27 @@ describe('分组监测', () => {
     save.mockRestore()
     confirm.mockRestore()
   })
+  it('单账号降级只计慢账号，试运行分别显示首字和缓存进度', async () => {
+    const config = editable({ Monitors: [plan], Schemes: [], Digest: {} } as unknown as Config)
+    const p = config.Monitors![0]
+    p.FirstMaxSeconds = 15
+    const row = { Group: 8, Plan: p, Members: [{ ID: 1, Name: '甲' }, { ID: 2, Name: '乙' }],
+      AccountFirst: { 2: { RestoreAt: 720, Average: 24, Reason: '超过 15 秒的占比 90%', Window: { Low: 90, Values: Array(20).fill(24) } } } }
+    const state = { Config: config, Monitors: [row] } as unknown as State
+    const w = mount(GroupMonitor, { props: { config, state, groups, name } })
+    expect(w.text()).toMatch(/性能降级账号\s*1/)
+    expect(w.text()).toContain('#2 乙 · 首字降级')
+    expect(w.text()).toContain('超时占比 90%')
+    await w.setProps({ state: { ...state, Monitors: [{ ...row, Demoted: true }] } as unknown as State })
+    expect(w.text()).toMatch(/性能降级账号\s*2/)
+    await w.setProps({ state: { ...state, Monitors: [{ ...row, VerifyFirst: true,
+      Trial: { FirstSamples: 10, FirstMS: 16300, Samples: 20, Rate: 95 } }] } as unknown as State })
+    expect(w.text()).toContain('首字试运行中')
+    expect(w.text()).toContain('16.30 秒')
+    expect(w.text()).toContain('首字达标后才能恢复')
+    expect(w.text()).toContain('95.00%')
+    w.unmount()
+  })
   it('复检时隐藏直连缓存率和旧统计，试运行只显示真实续轮', async () => {
     const config = editable({ Monitors: [plan], Schemes: [], Digest: {} } as unknown as Config)
     const p = config.Monitors![0]
