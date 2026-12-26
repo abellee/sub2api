@@ -166,7 +166,7 @@ func (t *Tracker) submit(task *Task, schema *Schema) {
 		if t.ctx.Err() == nil {
 			task.PrivateCause = "submitting upstream request: " + upstreamCause(err)
 			var dns *net.DNSError
-			if task.QueryByTaskID && !connected.Load() && errors.As(err, &dns) {
+			if task.Video == nil && task.QueryByTaskID && !connected.Load() && errors.As(err, &dns) {
 				task.ErrorCode = "upstream_dns_failed"
 				t.complete(task, StatusFailed, nil, nil, "Upstream DNS lookup failed before submission.")
 				return
@@ -205,7 +205,11 @@ func (t *Tracker) submit(task *Task, schema *Schema) {
 				t.lostReceipt(task, "submission pending")
 				return
 			}
-			if resp.StatusCode == http.StatusServiceUnavailable && lookupErrorCode(body) == "system_cpu_overloaded" && lookupProviderID(schema, body) == "" {
+			if task.Video != nil && resp.StatusCode == http.StatusServiceUnavailable && resp.Header.Get("X-Video-Submission") == "not-started" && lookupProviderID(schema, body) == "" && !task.Video.Retried {
+				at := videoRetryAfter(t.now(), resp.Header.Get("Retry-After"))
+				task.Video.RetryAt = &at
+			}
+			if task.Video == nil && resp.StatusCode == http.StatusServiceUnavailable && lookupErrorCode(body) == "system_cpu_overloaded" && lookupProviderID(schema, body) == "" {
 				task.Response = body
 				t.complete(task, StatusFailed, nil, nil, "Upstream rejected the request due to overload.")
 				return
@@ -321,6 +325,9 @@ func (t *Tracker) processResponse(task *Task, schema *Schema, release func()) {
 		return
 	}
 	task.acceptProviderID(id)
+	if task.Video != nil {
+		task.Video.Unknown = false
+	}
 	task.Status = StatusProcessing
 	task.PollStartedAt = time.Now()
 	if !t.saveResult(task) {

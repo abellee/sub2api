@@ -14,6 +14,7 @@
       </nav>
 
       <CreativeMCP v-if="tab === 'creative'" />
+      <MediaShouling v-else-if="tab === 'shouling'" />
       <MediaTaskIssues v-else-if="tab === 'issues'" />
       <section v-else-if="tab === 'main'" class="card space-y-5 p-5">
         <h2 class="text-lg font-medium">{{ t('mediaService.tabs.main') }}</h2>
@@ -123,16 +124,17 @@ import CreativeMCPStats from '@/components/admin/CreativeMCPStats.vue'
 import MediaSettingInfo from '@/components/admin/MediaSettingInfo.vue'
 import MediaUpstreamFields from '@/components/admin/MediaUpstreamFields.vue'
 import MediaUpstreamLinks from '@/components/admin/MediaUpstreamLinks.vue'
+import MediaShouling from '@/components/admin/MediaShouling.vue'
 import MediaTaskIssues from '@/components/admin/MediaTaskIssues.vue'
 import MediaVideoLinks from '@/components/admin/MediaVideoLinks.vue'
 import { mediaServiceAPI as api, type Binding, type ConfigView, type Fields, type DownloadRecord } from '@/api/admin/mediaService'
 
 const { t } = useI18n()
 const preview = import.meta.env.DEV && import.meta.env.VITE_MEDIA_SERVICE_PREVIEW === 'true'
-const tabs = ['main', 'runtime', 'rules', 'upstreamFields', 'bindings', 'creative', 'callback', 'issues', 'tasks', 'records', 'upstreamLinks'] as const
+const tabs = ['main', 'runtime', 'rules', 'upstreamFields', 'bindings', 'creative', 'shouling', 'callback', 'issues', 'tasks', 'records', 'upstreamLinks'] as const
 type Tab = typeof tabs[number]
 const requestedTab = new URLSearchParams(window.location.search).get('tab')
-const initialTab = requestedTab === 'creative' || requestedTab === 'issues' || requestedTab === 'upstreamFields' ? requestedTab : 'main'
+const initialTab = requestedTab === 'shouling' || requestedTab === 'creative' || requestedTab === 'issues' || requestedTab === 'upstreamFields' ? requestedTab : 'main'
 const tab = ref<Tab>(initialTab), busy = ref(false), error = ref(''), notice = ref(''), output = ref('')
 const main = ref<Fields>({}), runtime = ref<Fields>({})
 const mainView = ref<ConfigView>(), runtimeView = ref<ConfigView>()
