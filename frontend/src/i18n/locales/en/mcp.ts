@@ -1,7 +1,10 @@
 export default {
+  syncConsent: 'This app can read monitoring data (including current concurrency, user IDs and notes or masked emails) and download, modify or delete your server and upstream settings, including API keys and access tokens. Only authorize a trusted desktop app.',
+  syncAccess: 'Personal settings are private. The server encrypts and uses team upstream credentials. Administrators with sync access can see team names and balances. Sign-in sessions stay on this device.',
+  syncGrant: 'Read metrics and sync settings',
   monitorTitle: 'Operations monitor',
   monitorConsent: 'Only administrators can grant access to platform and group metrics.',
-  monitorAccess: 'Read-only access to group names, usage, spending, costs, trends and service performance.',
+  monitorAccess: 'Read-only access to group names, usage, spending, costs, trends, service performance, current concurrency, user IDs and notes or masked emails.',
   mediaTitle: 'Creative MCP',
   mediaConsent: 'Allow this app to create and edit images, generate videos and access works made under this grant. Generations charge your balance without further confirmation.',
   mediaAccess: 'Generate media and charge my balance',

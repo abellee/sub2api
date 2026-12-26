@@ -237,7 +237,7 @@ export default {
         stepUp: 'Step-up 2FA for Sensitive Operations',
         monitorOAuth: 'Desktop monitor authorization',
         monitorOAuthEnable: 'Enable OAuth for the desktop monitor',
-        monitorOAuthHint: 'Allow administrators to authorize the desktop monitor on the TokenFree website to read operations data. Turning this off immediately blocks authorization, token refresh and data access.',
+        monitorOAuthHint: 'Allow administrators to authorize desktop monitoring. A persistent encryption key enables separate consent for server and upstream sync. Turning this off blocks authorization, token refresh and data access.',
         stepUpHint: 'When enabled, sensitive operations (account/proxy export, backup creation and download, S3 config changes, promoting admins) require a recent TOTP verification (valid for 15 minutes). Your own account must have 2FA enabled before turning this on; turning it off also requires step-up verification.',
         stepUpEnableRequiresTotp: 'Enable 2FA (TOTP) for your own account in Profile before turning on step-up verification.',
         sessionBinding: 'Session IP/UA Binding',

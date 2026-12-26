@@ -14,7 +14,21 @@ import (
 )
 
 type OpsHandler struct {
-	opsService *service.OpsService
+	opsService   *service.OpsService
+	monitorUsers *snapshotCache
+}
+
+// MonitorUserConcurrency shares a short-lived, site-wide snapshot across monitor clients.
+func (h *OpsHandler) MonitorUserConcurrency(c *gin.Context) {
+	entry, _, err := h.monitorUsers.GetOrLoad("live-users", func() (any, error) {
+		return h.opsService.MonitorUserConcurrency(c.Request.Context())
+	})
+	if err != nil {
+		response.Error(c, http.StatusServiceUnavailable, "实时并发暂不可用")
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	response.Success(c, entry.Payload)
 }
 
 // GetErrorLogByID returns ops error log detail.
@@ -69,7 +83,7 @@ func parseOpsViewParam(c *gin.Context) string {
 }
 
 func NewOpsHandler(opsService *service.OpsService) *OpsHandler {
-	return &OpsHandler{opsService: opsService}
+	return &OpsHandler{opsService: opsService, monitorUsers: newSnapshotCache(5 * time.Second)}
 }
 
 // GetErrorLogs lists ops error logs.

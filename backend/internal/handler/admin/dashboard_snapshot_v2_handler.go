@@ -22,6 +22,15 @@ type dashboardSnapshotV2Stats struct {
 	Uptime int64 `json:"uptime"`
 }
 
+// Monitor clients only need these site-wide aggregates, never the full admin stats.
+type dashboardSiteStats struct {
+	TotalUsers    int64 `json:"total_users"`
+	TodayNewUsers int64 `json:"today_new_users"`
+	ActiveUsers   int64 `json:"active_users"`
+	RPM           int64 `json:"rpm"`
+	TPM           int64 `json:"tpm"`
+}
+
 type dashboardSnapshotV2Response struct {
 	GeneratedAt string `json:"generated_at"`
 
@@ -30,6 +39,7 @@ type dashboardSnapshotV2Response struct {
 	Granularity string `json:"granularity"`
 
 	Stats      *dashboardSnapshotV2Stats        `json:"stats,omitempty"`
+	SiteStats  *dashboardSiteStats              `json:"site_stats,omitempty"`
 	Trend      []usagestats.TrendDataPoint      `json:"trend,omitempty"`
 	Models     []usagestats.ModelStat           `json:"models,omitempty"`
 	Groups     []usagestats.GroupStat           `json:"groups,omitempty"`
@@ -64,6 +74,7 @@ type dashboardSnapshotV2CacheKey struct {
 	BillingType           *int8  `json:"billing_type"`
 	UpstreamModelMismatch *bool  `json:"upstream_model_mismatch"`
 	IncludeStats          bool   `json:"include_stats"`
+	IncludeSiteStats      bool   `json:"include_site_stats"`
 	IncludeTrend          bool   `json:"include_trend"`
 	IncludeModels         bool   `json:"include_models"`
 	IncludeGroups         bool   `json:"include_groups"`
@@ -79,6 +90,7 @@ func (h *DashboardHandler) GetSnapshotV2(c *gin.Context) {
 	}
 
 	includeStats := parseBoolQueryWithDefault(c.Query("include_stats"), true)
+	includeSiteStats := !includeStats && c.Query("include_site_stats") == "1"
 	includeTrend := parseBoolQueryWithDefault(c.Query("include_trend"), true)
 	includeModels := parseBoolQueryWithDefault(c.Query("include_model_stats"), true)
 	includeGroups := parseBoolQueryWithDefault(c.Query("include_group_stats"), false)
@@ -111,6 +123,7 @@ func (h *DashboardHandler) GetSnapshotV2(c *gin.Context) {
 		BillingType:           filters.BillingType,
 		UpstreamModelMismatch: filters.UpstreamModelMismatch,
 		IncludeStats:          includeStats,
+		IncludeSiteStats:      includeSiteStats,
 		IncludeTrend:          includeTrend,
 		IncludeModels:         includeModels,
 		IncludeGroups:         includeGroups,
@@ -120,7 +133,7 @@ func (h *DashboardHandler) GetSnapshotV2(c *gin.Context) {
 	cacheKey := string(keyRaw)
 
 	cached, hit, err := dashboardSnapshotV2Cache.GetOrLoad(cacheKey, func() (any, error) {
-		return h.buildSnapshotV2Response(
+		snapshot, err := h.buildSnapshotV2Response(
 			c.Request.Context(),
 			startTime,
 			endTime,
@@ -133,6 +146,19 @@ func (h *DashboardHandler) GetSnapshotV2(c *gin.Context) {
 			includeUsersTrend,
 			usersTrendLimit,
 		)
+		if err != nil {
+			return nil, err
+		}
+		// A failed site summary must not hide the filtered trend or group data.
+		if includeSiteStats {
+			if stats, err := h.dashboardService.GetDashboardStats(c.Request.Context()); err == nil {
+				snapshot.SiteStats = &dashboardSiteStats{
+					TotalUsers: stats.TotalUsers, TodayNewUsers: stats.TodayNewUsers,
+					ActiveUsers: stats.ActiveUsers, RPM: stats.Rpm, TPM: stats.Tpm,
+				}
+			}
+		}
+		return snapshot, nil
 	})
 	if err != nil {
 		response.Error(c, 500, err.Error())

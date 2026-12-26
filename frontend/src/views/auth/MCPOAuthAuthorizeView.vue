@@ -6,7 +6,7 @@
         <div class="rounded-xl bg-primary-50 p-3 text-primary-600 dark:bg-primary-900/20 dark:text-primary-400"><Icon name="mcp" size="lg" /></div>
         <div>
           <h1 id="mcp-consent-title" class="text-xl font-semibold text-gray-900 dark:text-white">{{ t(monitor ? 'mcp.monitorTitle' : media ? 'mcp.mediaTitle' : 'mcp.consentTitle') }}</h1>
-          <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ t(monitor ? 'mcp.monitorConsent' : media ? 'mcp.mediaConsent' : 'mcp.consentDescription') }}</p>
+          <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ t(syncConfig ? 'mcp.syncConsent' : monitor ? 'mcp.monitorConsent' : media ? 'mcp.mediaConsent' : 'mcp.consentDescription') }}</p>
         </div>
       </div>
       <p v-if="loading" role="status" class="py-8 text-center text-sm text-gray-500 dark:text-gray-400">{{ t('mcp.consentLoading') }}</p>
@@ -33,7 +33,7 @@
             </div>
             <div>
               <dt class="text-gray-500 dark:text-gray-400">{{ t('mcp.requestedAccess') }}</dt>
-              <dd class="mt-1 text-gray-700 dark:text-gray-200">{{ t(monitor ? 'mcp.monitorAccess' : media ? 'mcp.mediaAccess' : 'mcp.requestedAccessDescription') }}</dd>
+              <dd class="mt-1 text-gray-700 dark:text-gray-200">{{ t(syncConfig ? 'mcp.syncAccess' : monitor ? 'mcp.monitorAccess' : media ? 'mcp.mediaAccess' : 'mcp.requestedAccessDescription') }}</dd>
               <dd class="mt-1 break-all font-mono text-xs text-gray-600 dark:text-gray-300">{{ consent.resource }}</dd>
             </div>
           </dl>
@@ -89,7 +89,8 @@ const submitting = ref(false)
 const previewError = ref('')
 const submitError = ref('')
 const consent = ref<MCPConsent | null>(null)
-const monitor = computed(() => consent.value?.scope === 'monitor:read')
+const syncConfig = computed(() => consent.value?.scope === 'monitor:sync')
+const monitor = computed(() => syncConfig.value || consent.value?.scope === 'monitor:read')
 const media = computed(() => consent.value?.resource.endsWith('/mcp/media') === true)
 const scope = ref<MCPAccessScope>('user')
 const readOnly = ref(true)
@@ -132,7 +133,7 @@ function parseAuthorization(): MCPAuthorization {
   }
   if (required.some(key => !values[key]) || values.response_type !== 'code' ||
     values.code_challenge_method !== 'S256' || !/^[A-Za-z0-9_-]{43}$/.test(values.code_challenge) ||
-    (values.scope !== undefined && values.scope !== '' && values.scope !== 'mcp' && values.scope !== 'monitor:read')) {
+    (values.scope !== undefined && values.scope !== '' && values.scope !== 'mcp' && values.scope !== 'monitor:read' && values.scope !== 'monitor:sync')) {
     throw new Error(t('mcp.invalidRequest'))
   }
   return values as unknown as MCPAuthorization
@@ -174,6 +175,7 @@ async function loadConsent(): Promise<void> {
     authorization = Object.freeze({ ...request })
     consent.value = result
     if (monitor.value) scope.value = 'admin'
+    if (syncConfig.value) readOnly.value = false
   } catch (error) {
     if (current === generation) previewError.value = errorMessage(error, t('mcp.consentLoadFailed'))
   } finally {

@@ -3,6 +3,7 @@ package routes
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/handler"
@@ -54,13 +55,21 @@ func RegisterMCPRoutes(v1 *gin.RouterGroup, h *handler.Handlers, audit middlewar
 		// Bound token probes per network before authentication reaches the database.
 		handlers = append(handlers, ratelimit.NewRateLimiter(redisClient).LimitWithOptions("mcp-transport", 600, time.Minute, mcpRateLimitOptions))
 	}
-	monitor := v1.Group("/monitor", handlers...)
-	monitor.Use(managementmcp.Authenticate(h.MCPOAuth.Service(), allowedOrigins, h.MCPOAuth.MonitorResourceURL),
-		monitorReadOnly, limiter.Global(), gin.HandlerFunc(audit), middleware.AdminComplianceGuard(settings))
-	monitor.GET("/groups/all", h.Admin.Group.MonitorGroups)
-	monitor.GET("/dashboard/snapshot-v2", limiter.Heavy(), h.Admin.Dashboard.GetSnapshotV2)
-	monitor.GET("/usage/stats", limiter.Heavy(), h.Admin.Usage.Stats)
-	monitor.GET("/ops/dashboard/overview", limiter.Heavy(), h.Admin.Ops.GetDashboardOverview)
+	registerMonitor := func(monitor *gin.RouterGroup, resource func(context.Context) (string, error), syncConfig bool) {
+		monitor.Use(managementmcp.Authenticate(h.MCPOAuth.Service(), allowedOrigins, resource),
+			monitorAccess(syncConfig), limiter.Global(), gin.HandlerFunc(audit), middleware.AdminComplianceGuard(settings))
+		monitor.GET("/groups/all", h.Admin.Group.MonitorGroups)
+		monitor.GET("/dashboard/snapshot-v2", limiter.Heavy(), h.Admin.Dashboard.GetSnapshotV2)
+		monitor.GET("/usage/stats", limiter.Heavy(), h.Admin.Usage.Stats)
+		monitor.GET("/ops/dashboard/overview", limiter.Heavy(), h.Admin.Ops.GetDashboardOverview)
+		monitor.GET("/ops/user-concurrency", limiter.Heavy(), h.Admin.Ops.MonitorUserConcurrency)
+		if syncConfig {
+			monitor.GET("/config/:kind", h.MCPOAuth.MonitorConfig)
+			monitor.PUT("/config/:kind", h.MCPOAuth.MonitorConfig)
+		}
+	}
+	registerMonitor(v1.Group("/monitor", handlers...), h.MCPOAuth.MonitorResourceURL, false)
+	registerMonitor(v1.Group("/monitor/sync", handlers...), h.MCPOAuth.MonitorSyncURL, true)
 	handlers = append(handlers,
 		managementmcp.Authenticate(h.MCPOAuth.Service(), allowedOrigins, h.MCPOAuth.ResourceURL),
 		limiter.MCPTransport(), middleware.BackendModeUserGuard(settings))
@@ -80,33 +89,36 @@ func RegisterMCPRoutes(v1 *gin.RouterGroup, h *handler.Handlers, audit middlewar
 }
 
 // Limit the shared handlers to aggregate data, excluding user, key and account details.
-func monitorReadOnly(c *gin.Context) {
-	p := managementmcp.Principal(c.Request.Context())
-	if p.Scope != service.MCPScopeAdmin || !p.ReadOnly {
-		middleware.AbortWithError(c, 403, "MONITOR_FORBIDDEN", "Read-only administrator grant required")
-		return
-	}
-	middleware.SetAuditExtra(c, map[string]any{"mcp_grant_id": p.GrantID})
-	q := c.Request.URL.Query()
-	for key := range q {
-		switch key {
-		case "group_id", "start_date", "end_date", "timezone", "granularity", "start_time", "end_time", "mode", "time_range", "period":
-		default:
-			q.Del(key)
+func monitorAccess(syncConfig bool) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		p := managementmcp.Principal(c.Request.Context())
+		if p.Scope != service.MCPScopeAdmin || p.ReadOnly == syncConfig {
+			middleware.AbortWithError(c, 403, "MONITOR_FORBIDDEN", "Matching administrator grant required")
+			return
 		}
+		middleware.SetAuditExtra(c, map[string]any{"mcp_grant_id": p.GrantID})
+		q := c.Request.URL.Query()
+		for key := range q {
+			switch key {
+			case "group_id", "start_date", "end_date", "timezone", "granularity", "start_time", "end_time", "mode", "time_range", "period", "include_site_stats":
+			default:
+				q.Del(key)
+			}
+		}
+		if strings.HasSuffix(c.FullPath(), "/dashboard/snapshot-v2") {
+			q.Set("include_stats", "false")
+			q.Set("include_model_stats", "false")
+			q.Set("include_group_stats", "true")
+		}
+		c.Request.URL.RawQuery = q.Encode()
+		c.Next()
 	}
-	if c.FullPath() == service.MonitorResourcePath+"/dashboard/snapshot-v2" {
-		q.Set("include_stats", "false")
-		q.Set("include_model_stats", "false")
-		q.Set("include_group_stats", "true")
-	}
-	c.Request.URL.RawQuery = q.Encode()
-	c.Next()
 }
 
 // RegisterMCPOAuthRoutes exposes OAuth discovery and public-client protocol
 // endpoints. Browser consent and grant management live in the JWT user router.
 func RegisterMCPOAuthRoutes(r *gin.Engine, v1 *gin.RouterGroup, h *handler.Handlers, redisClient *redis.Client) {
+	r.GET("/.well-known/oauth-protected-resource"+service.MonitorSyncPath, h.MCPOAuth.ResourceMetadata)
 	r.GET("/.well-known/oauth-protected-resource"+service.MonitorResourcePath, h.MCPOAuth.ResourceMetadata)
 	r.GET("/.well-known/oauth-protected-resource/api/v1/mcp/media", h.MCPOAuth.ResourceMetadata)
 	r.GET("/.well-known/oauth-protected-resource/api/v1/mcp", h.MCPOAuth.ResourceMetadata)
