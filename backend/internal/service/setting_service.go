@@ -128,7 +128,7 @@ type SettingService struct {
 	monitorOAuthCache                atomic.Pointer[cachedMonitorOAuth]
 	monitorOAuthRevisions            MonitorOAuthRevisions
 
-	adaptiveConcurrency         atomic.Pointer[ConcurrencyRange]
+	adaptiveConcurrency         atomic.Pointer[AdaptiveConcurrencySettings]
 	costGuardEnabled            atomic.Bool
 	costGuardErrorResponse      atomic.Pointer[costGuardErrorResponse]
 	costGuardMu                 sync.Mutex

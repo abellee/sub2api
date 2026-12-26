@@ -23,13 +23,18 @@ func (r *rangeSettings) GetMultiple(context.Context, []string) (map[string]strin
 
 func newAdaptiveCache(t *testing.T, minimum, maximum int) (*concurrencyCache, func(time.Duration)) {
 	t.Helper()
+	return adaptiveCacheFromJSON(t, fmt.Sprintf(`{"min":%d,"max":%d}`, minimum, maximum))
+}
+
+func adaptiveCacheFromJSON(t *testing.T, raw string) (*concurrencyCache, func(time.Duration)) {
+	t.Helper()
 	server := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
 	t.Cleanup(func() { _ = client.Close() })
 	now := time.Unix(1800000000, 0)
 	server.SetTime(now)
 	c := NewConcurrencyCache(client, 15, 900).(*concurrencyCache)
-	c.settings = service.NewSettingService(&rangeSettings{raw: fmt.Sprintf(`{"min":%d,"max":%d}`, minimum, maximum)}, nil)
+	c.settings = service.NewSettingService(&rangeSettings{raw: raw}, nil)
 	guard := service.NewCostGuardService(c.settings)
 	require.NoError(t, guard.Start(t.Context()))
 	t.Cleanup(guard.Stop)
@@ -238,4 +243,91 @@ func TestAdaptiveConcurrencyLowTrafficAcrossGateways(t *testing.T) {
 	require.True(t, slot.Acquired)
 	require.Equal(t, 50, s.UserWithCurrentLimit(ctx, user).Concurrency)
 	slot.ReleaseFunc()
+}
+
+func TestAdaptiveConcurrencyPerUserFastWindow(t *testing.T) {
+	c, advance := newAdaptiveCache(t, 50, 600)
+	peer := NewConcurrencyCache(c.rdb, 15, 900).(*concurrencyCache)
+	peer.settings = c.settings
+	ctx := t.Context()
+	take := func(id int64, start, n int) {
+		t.Helper()
+		for i := range n {
+			ok, err := c.AcquireUserSlot(ctx, id, 1, fmt.Sprint(start+i))
+			require.NoError(t, err)
+			require.True(t, ok)
+		}
+	}
+	check := func(window, limit int) {
+		t.Helper()
+		loads, err := peer.GetUsersLoadBatch(ctx, []service.UserWithConcurrency{{ID: 2}, {ID: 3}})
+		require.NoError(t, err)
+		require.Equal(t, window, loads[2].AdaptiveWindowSeconds)
+		require.Equal(t, limit, loads[2].AdaptiveLimit)
+		require.Equal(t, 30, loads[3].AdaptiveWindowSeconds)
+	}
+	take(2, 0, 9)
+	take(3, 0, 9)
+	check(30, 59)
+	advance(4 * time.Second)
+	// The tenth concurrent request is Live and arrives through a second gateway.
+	ok, err := peer.AcquireLiveLease(ctx, 11, 1, 2, 1, 5, "live", service.LiveSlotReplacement{})
+	require.NoError(t, err)
+	require.True(t, ok)
+	check(5, 60)
+	advance(4 * time.Second)
+	take(2, 9, 10)
+	check(5, 70)
+	advance(4 * time.Second)
+	// Turnover does not extend fast mode if simultaneous use stays flat.
+	for range 20 {
+		require.NoError(t, c.ReleaseUserSlot(ctx, 2, "0"))
+		take(2, 0, 1)
+	}
+	check(5, 70)
+	advance(time.Second)
+	check(30, 70)
+}
+
+func TestAdaptiveConcurrencyCustomWindowsAndPeakExpiry(t *testing.T) {
+	c, advance := adaptiveCacheFromJSON(t, `{"min":10,"max":600,"window_seconds":12,"fast_window_seconds":3,"growth_threshold":4}`)
+	ctx := t.Context()
+	take := func(start, n int) {
+		t.Helper()
+		for i := range n {
+			ok, err := c.AcquireUserSlot(ctx, 2, 1, fmt.Sprint(start+i))
+			require.NoError(t, err)
+			require.True(t, ok)
+		}
+	}
+	check := func(window, limit int) {
+		t.Helper()
+		loads, err := c.GetUsersLoadBatch(ctx, []service.UserWithConcurrency{{ID: 2}})
+		require.NoError(t, err)
+		require.Equal(t, window, loads[2].AdaptiveWindowSeconds)
+		require.Equal(t, limit, loads[2].AdaptiveLimit)
+	}
+	take(0, 25)
+	check(3, 75)
+	for i := range 25 {
+		require.NoError(t, c.ReleaseUserSlot(ctx, 2, fmt.Sprint(i)))
+	}
+	advance(3 * time.Second)
+	take(0, 3)
+	check(12, 75)
+	advance(3 * time.Second)
+	// Previous three admissions are outside the growth window.
+	take(3, 1)
+	check(12, 75)
+	take(4, 3)
+	check(3, 57)
+	advance(3 * time.Second)
+	check(12, 57)
+	for i := range 7 {
+		require.NoError(t, c.ReleaseUserSlot(ctx, 2, fmt.Sprint(i)))
+	}
+	advance(11 * time.Second)
+	check(12, 57)
+	advance(time.Second)
+	check(12, 50)
 }

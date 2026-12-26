@@ -132,7 +132,7 @@ func (s *CostGuardService) refresh(ctx context.Context) {
 	defer s.settings.costGuardMu.Unlock()
 	values, err := s.settings.settingRepo.GetMultiple(ctx, []string{SettingKeyAdaptiveConcurrency, SettingKeyBalanceReservationTimeoutMinutes, SettingKeyCostGuardEnabled, SettingKeyCostGuardErrorStatusCode, SettingKeyCostGuardErrorMessage})
 	if err == nil {
-		r := parseConcurrencyRange(values[SettingKeyAdaptiveConcurrency])
+		r := parseAdaptiveConcurrency(values[SettingKeyAdaptiveConcurrency])
 		s.settings.adaptiveConcurrency.Store(&r)
 		status, _ := strconv.Atoi(values[SettingKeyCostGuardErrorStatusCode])
 		s.settings.costGuardErrorResponse.Store(normalizedCostGuardErrorResponse(status, values[SettingKeyCostGuardErrorMessage]))

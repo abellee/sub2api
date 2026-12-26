@@ -121,7 +121,7 @@ func (adaptiveUserListCache) AdaptiveConcurrency() service.ConcurrencyRange {
 }
 
 func (adaptiveUserListCache) GetUsersLoadBatch(_ context.Context, users []service.UserWithConcurrency) (map[int64]*service.UserLoadInfo, error) {
-	return map[int64]*service.UserLoadInfo{users[0].ID: {CurrentConcurrency: 18, AdaptiveLimit: 68}}, nil
+	return map[int64]*service.UserLoadInfo{users[0].ID: {CurrentConcurrency: 18, AdaptiveLimit: 68, AdaptiveWindowSeconds: 5}}, nil
 }
 
 func TestUserHandlerAdaptiveConcurrencyList(t *testing.T) {
@@ -141,6 +141,7 @@ func TestUserHandlerAdaptiveConcurrencyList(t *testing.T) {
 	row := resp.Data.Items[0]
 	require.Equal(t, 18, row.CurrentConcurrency)
 	require.Equal(t, 68, row.Concurrency)
+	require.Equal(t, 5, row.AdaptiveWindowSeconds)
 	require.Equal(t, &service.ConcurrencyRange{Min: 50, Max: 600}, row.AdaptiveConcurrency)
 	require.Equal(t, 3, adminSvc.users[0].Concurrency)
 }

@@ -16,6 +16,7 @@
     </span>
     <span v-if="range" class="whitespace-nowrap text-xs text-gray-500 dark:text-gray-400">
       {{ $t('profile.adaptiveConcurrency') }} {{ range.min }}–{{ range.max }}
+      <span v-if="windowSeconds"> · {{ windowSeconds }}s</span>
     </span>
   </div>
 </template>
@@ -27,6 +28,7 @@ const props = defineProps<{
   current: number
   max: number
   range?: { min: number; max: number }
+  windowSeconds?: number
 }>()
 
 // Status color based on usage

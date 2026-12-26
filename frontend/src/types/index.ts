@@ -120,6 +120,7 @@ export interface AdminUser extends User {
   restrict_public_groups?: boolean
   // 当前并发数（仅管理员列表接口返回）
   current_concurrency?: number
+  adaptive_window_seconds?: number
 }
 
 export interface LoginRequest {

@@ -373,6 +373,12 @@ func (s *SettingService) buildSystemSettingsUpdates(ctx context.Context, setting
 	if !settings.AdaptiveConcurrency.Valid() {
 		return nil, infraerrors.BadRequest("INVALID_CONCURRENCY_RANGE", "并发范围须为正整数，最大值不能小于最小值，均为 0 时关闭自适应")
 	}
+	if settings.AdaptiveConcurrency == (AdaptiveConcurrencySettings{}) {
+		settings.AdaptiveConcurrency = defaultAdaptiveConcurrency()
+	}
+	if !settings.AdaptiveConcurrency.ValidTiming() {
+		return nil, infraerrors.BadRequest("INVALID_CONCURRENCY_TIMING", "检测时长须为 1 到 600 秒的整数，快速检测须短于常规检测，净增门槛须为正整数")
+	}
 	concurrencyRange, _ := json.Marshal(settings.AdaptiveConcurrency)
 	updates[SettingKeyAdaptiveConcurrency] = string(concurrencyRange)
 	updates[SettingKeyDefaultConcurrency] = strconv.Itoa(settings.DefaultConcurrency)

@@ -399,7 +399,7 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 		result.SMTPPort = 587
 	}
 
-	result.AdaptiveConcurrency = parseConcurrencyRange(settings[SettingKeyAdaptiveConcurrency])
+	result.AdaptiveConcurrency = parseAdaptiveConcurrency(settings[SettingKeyAdaptiveConcurrency])
 	if concurrency, err := strconv.Atoi(settings[SettingKeyDefaultConcurrency]); err == nil {
 		result.DefaultConcurrency = concurrency
 	} else {

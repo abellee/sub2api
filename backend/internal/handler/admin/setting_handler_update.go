@@ -179,7 +179,7 @@ type UpdateSettingsRequest struct {
 	CustomEndpoints             *[]dto.CustomEndpoint `json:"custom_endpoints"`
 
 	// 默认配置
-	AdaptiveConcurrency                       service.ConcurrencyRange          `json:"adaptive_concurrency"`
+	AdaptiveConcurrency                       json.RawMessage                   `json:"adaptive_concurrency"`
 	DefaultConcurrency                        int                               `json:"default_concurrency"`
 	DefaultBalance                            float64                           `json:"default_balance"`
 	AffiliateRebateRate                       *float64                          `json:"affiliate_rebate_rate"`
@@ -529,8 +529,13 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		return
 	}
 
-	if _, keep := omitted[service.SettingKeyAdaptiveConcurrency]; keep {
-		req.AdaptiveConcurrency = previousSettings.AdaptiveConcurrency
+	// Keep previously configured detection windows when an older client submits min/max only.
+	adaptive := previousSettings.AdaptiveConcurrency
+	if len(req.AdaptiveConcurrency) > 0 {
+		if err := json.Unmarshal(req.AdaptiveConcurrency, &adaptive); err != nil {
+			response.BadRequest(c, "并发范围、检测时长和净增门槛须为整数")
+			return
+		}
 	}
 	// totp_enabled 是值类型。省略时持久化层会跳过该键，审计也应使用原值，
 	// 避免将未提交的零值误报为关闭 TOTP。
@@ -1683,7 +1688,7 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		TablePageSizeOptions:                   req.TablePageSizeOptions,
 		CustomMenuItems:                        customMenuJSON,
 		CustomEndpoints:                        customEndpointsJSON,
-		AdaptiveConcurrency:                    req.AdaptiveConcurrency,
+		AdaptiveConcurrency:                    adaptive,
 		DefaultConcurrency:                     req.DefaultConcurrency,
 		DefaultBalance:                         req.DefaultBalance,
 		AffiliateRebateRate:                    affiliateRebateRate,

@@ -330,11 +330,12 @@ type AccountLoadInfo struct {
 }
 
 type UserLoadInfo struct {
-	AdaptiveLimit      int
-	UserID             int64
-	CurrentConcurrency int
-	WaitingCount       int
-	LoadRate           int // 0-100+ (percent)
+	AdaptiveLimit         int
+	AdaptiveWindowSeconds int
+	UserID                int64
+	CurrentConcurrency    int
+	WaitingCount          int
+	LoadRate              int // 0-100+ (percent)
 }
 
 // AcquireAccountSlot attempts to acquire a concurrency slot for an account.

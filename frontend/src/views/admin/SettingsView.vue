@@ -3831,8 +3831,38 @@
                 />
               </label>
             </div>
+            <div class="grid grid-cols-1 gap-6 md:grid-cols-3">
+              <label class="block text-sm font-medium text-gray-700 dark:text-gray-300">
+                {{ t("admin.settings.defaults.normalWindow") }}
+                <input
+                  v-model.number="form.adaptive_concurrency.window_seconds"
+                  data-testid="adaptive-concurrency-window"
+                  type="number" min="1" max="600" step="1" required class="input mt-2"
+                />
+              </label>
+              <label class="block text-sm font-medium text-gray-700 dark:text-gray-300">
+                {{ t("admin.settings.defaults.fastWindow") }}
+                <input
+                  v-model.number="form.adaptive_concurrency.fast_window_seconds"
+                  data-testid="adaptive-concurrency-fast-window"
+                  type="number" min="1" max="600" step="1" required class="input mt-2"
+                />
+              </label>
+              <label class="block text-sm font-medium text-gray-700 dark:text-gray-300">
+                {{ t("admin.settings.defaults.growthThreshold") }}
+                <input
+                  v-model.number="form.adaptive_concurrency.growth_threshold"
+                  data-testid="adaptive-concurrency-growth"
+                  type="number" min="1" step="1" required class="input mt-2"
+                />
+              </label>
+            </div>
             <p class="text-sm text-gray-600 dark:text-gray-300">
-              {{ t("admin.settings.defaults.adaptiveConcurrencyHint") }}
+              {{ t("admin.settings.defaults.adaptiveConcurrencyHint", {
+                normal: form.adaptive_concurrency.window_seconds,
+                fast: form.adaptive_concurrency.fast_window_seconds,
+                growth: form.adaptive_concurrency.growth_threshold,
+              }) }}
             </p>
             <p class="text-xs text-gray-500 dark:text-gray-400">
               {{ t("admin.settings.defaults.adaptiveConcurrencyScope") }}
@@ -9916,7 +9946,9 @@ const form = reactive<SettingsForm>({
   affiliate_rebate_duration_days: 0,
   affiliate_rebate_per_invitee_cap: 0,
   affiliate_admin_recharge_enabled: false,
-  adaptive_concurrency: { min: 0, max: 0 },
+  adaptive_concurrency: {
+    min: 0, max: 0, window_seconds: 30, fast_window_seconds: 5, growth_threshold: 10,
+  },
   default_concurrency: 1,
   default_subscriptions: [],
   force_email_on_third_party_signup: false,
@@ -11195,6 +11227,10 @@ async function loadSettings() {
     // Only assign non-null values from backend (null means unconfigured, keep defaults)
     for (const [key, value] of Object.entries(settings)) {
       if (value !== null && value !== undefined) {
+        if (key === "adaptive_concurrency") {
+          Object.assign(form.adaptive_concurrency, value);
+          continue;
+        }
         (form as Record<string, unknown>)[key] = value;
       }
     }
@@ -11471,6 +11507,15 @@ async function saveSettings() {
     ) {
       activeTab.value = "users";
       appStore.showError(t("admin.settings.defaults.adaptiveConcurrencyError"));
+      return;
+    }
+    if (
+      ![range.window_seconds, range.fast_window_seconds, range.growth_threshold]
+        .every((value) => Number.isSafeInteger(value) && value > 0) ||
+      range.window_seconds > 600 || range.fast_window_seconds >= range.window_seconds
+    ) {
+      activeTab.value = "users";
+      appStore.showError(t("admin.settings.defaults.adaptiveTimingError"));
       return;
     }
     const switchLimit = form.account_error_failover_timeout_switch_limit;
@@ -12022,6 +12067,10 @@ async function saveSettings() {
     for (const [key, value] of Object.entries(updated)) {
       if (key === "openai_fast_policy_settings") continue;
       if (value !== null && value !== undefined) {
+        if (key === "adaptive_concurrency") {
+          Object.assign(form.adaptive_concurrency, value);
+          continue;
+        }
         (form as Record<string, unknown>)[key] = value;
       }
     }

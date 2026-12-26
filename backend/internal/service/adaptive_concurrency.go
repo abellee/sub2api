@@ -17,19 +17,40 @@ func (r ConcurrencyRange) Valid() bool {
 	return r == (ConcurrencyRange{}) || r.Min > 0 && r.Max >= r.Min
 }
 
-func parseConcurrencyRange(raw string) ConcurrencyRange {
-	var r ConcurrencyRange
-	if json.Unmarshal([]byte(raw), &r) != nil || !r.Valid() {
-		return ConcurrencyRange{}
+type AdaptiveConcurrencySettings struct {
+	ConcurrencyRange
+	WindowSeconds     int `json:"window_seconds"`
+	FastWindowSeconds int `json:"fast_window_seconds"`
+	GrowthThreshold   int `json:"growth_threshold"`
+}
+
+func defaultAdaptiveConcurrency() AdaptiveConcurrencySettings {
+	return AdaptiveConcurrencySettings{WindowSeconds: 30, FastWindowSeconds: 5, GrowthThreshold: 10}
+}
+
+func (r AdaptiveConcurrencySettings) ValidTiming() bool {
+	return r.FastWindowSeconds > 0 && r.FastWindowSeconds < r.WindowSeconds && r.WindowSeconds <= 600 && r.GrowthThreshold > 0
+}
+
+func parseAdaptiveConcurrency(raw string) AdaptiveConcurrencySettings {
+	// Older installations only stored min and max.
+	r := defaultAdaptiveConcurrency()
+	if raw == "" || json.Unmarshal([]byte(raw), &r) != nil || !r.Valid() {
+		return defaultAdaptiveConcurrency()
+	}
+	if !r.ValidTiming() {
+		fallback := defaultAdaptiveConcurrency()
+		fallback.ConcurrencyRange = r.ConcurrencyRange
+		return fallback
 	}
 	return r
 }
 
-func (s *SettingService) AdaptiveConcurrency() ConcurrencyRange {
+func (s *SettingService) AdaptiveConcurrency() AdaptiveConcurrencySettings {
 	if r := s.adaptiveConcurrency.Load(); r != nil {
 		return *r
 	}
-	return ConcurrencyRange{}
+	return defaultAdaptiveConcurrency()
 }
 
 func (s *ConcurrencyService) AdaptiveConcurrency() ConcurrencyRange {
