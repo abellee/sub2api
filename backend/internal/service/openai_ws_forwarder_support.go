@@ -457,7 +457,7 @@ func (s *OpenAIGatewayService) SelectAccountByPreviousResponseID(
 	// 分组利润控制：公共入口装门，保证不经 selectAccountWithScheduler
 	// 的调用方也无法绕过利润准入（scheduler 内部路径已在唯一调度入口装门）。
 	ctx = s.withOpenAIProfitControlGate(ctx, groupID)
-	return s.selectAccountByPreviousResponseIDForCapability(ctx, groupID, previousResponseID, requestedModel, excludedIDs, "", requireCompact)
+	return s.selectAccountByPreviousResponseIDForCapability(ctx, groupID, previousResponseID, requestedModel, excludedIDs, "", requireCompact, false)
 }
 
 func (s *OpenAIGatewayService) selectAccountByPreviousResponseIDForCapability(
@@ -467,13 +467,18 @@ func (s *OpenAIGatewayService) selectAccountByPreviousResponseIDForCapability(
 	requestedModel string,
 	excludedIDs map[int64]struct{},
 	requiredCapability OpenAIEndpointCapability,
-	requireCompact bool,
+	requireCompact, canMove bool,
 ) (*AccountSelectionResult, error) {
 	if s == nil {
 		return nil, nil
 	}
 	accountID, account, responseID, store := s.resolveAccountByPreviousResponseIDForCapability(ctx, groupID, previousResponseID, requestedModel, excludedIDs, requiredCapability, requireCompact)
 	if accountID <= 0 || account == nil || store == nil {
+		return nil, nil
+	}
+	// A movable continuation can fall back to the regular candidate order.
+	// Never drop the binding of a response owned by a specific account.
+	if canMove && !openAICompositePoolActive(ctx) && s.monitorLow(groupID, accountID) {
 		return nil, nil
 	}
 

@@ -1099,7 +1099,7 @@ func (s *OpenAIGatewayService) tryStickySessionHit(ctx context.Context, groupID 
 		}
 	}
 
-	if _, excluded := excludedIDs[accountID]; excluded || routing(ctx).skipSticky(accountID) {
+	if _, excluded := excludedIDs[accountID]; excluded || routing(ctx).skipSticky(accountID) || s.monitorLow(groupID, accountID) {
 		return nil
 	}
 	ctx = withOpenAIImageSizeStickyAccount(ctx, accountID)
@@ -1358,7 +1358,7 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 	stickySpillover := false
 	if sessionHash != "" {
 		accountID := stickyAccountID
-		if accountID > 0 && !isExcluded(accountID) && !routing(ctx).skipSticky(accountID) {
+		if accountID > 0 && !isExcluded(accountID) && !routing(ctx).skipSticky(accountID) && !s.monitorLow(groupID, accountID) {
 			account, err := s.getSchedulableAccount(ctx, accountID)
 			// 保持旧 nil 降级语义：(nil, nil) 与 sticky miss 等价，直接落 Layer 2。
 			if err == nil && account != nil && !compositePoolPlatformDenied(ctx, account.Platform) {

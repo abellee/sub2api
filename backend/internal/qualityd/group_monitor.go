@@ -124,6 +124,9 @@ type MonitorResult struct {
 }
 type MonitorRow struct {
 	MonitorTarget
+	AccountFirst                  map[int64]*AccountFirst
+	AccountThrough                int64
+	VerifyFirst                   bool
 	Last                          *Result
 	Cache                         *MonitorCache
 	Next, RestoreAt, ObserveSince int64
@@ -205,7 +208,7 @@ func (w *MonitorWindow) record(value, low, stop float64, below bool) {
 }
 
 func (m *MonitorRow) observe(now int64, note string) {
-	needsTrial := (m.Paused || m.RetryTrial) && m.Plan.HasCachePolicy()
+	needsTrial := (m.Paused || m.RetryTrial) && m.Plan.HasCachePolicy() || m.VerifyFirst
 	m.CacheWindow, m.FirstWindow = MonitorWindow{}, MonitorWindow{}
 	m.Paused, m.Demoted = false, false
 	m.RestoreAt, m.ObserveSince = 0, now
@@ -220,12 +223,16 @@ func (m *MonitorRow) observe(now int64, note string) {
 	if needsTrial {
 		m.Trial = &CacheTrial{Through: now}
 		m.Note = "等待真实续轮请求验证缓存率"
+		if m.VerifyFirst {
+			m.Note = "等待真实请求验证首字耗时"
+		}
 	}
 	m.RetryTrial = false
 }
 
 func (m *MonitorRow) stop(now int64, reason string) {
 	m.Paused, m.Demoted = true, false
+	m.AccountThrough = 0
 	m.Trial, m.RetryTrial = nil, false
 	m.RestoreAt, m.ObserveSince = 0, 0
 	m.Next = now + int64(m.Plan.RetestMinutes)*60
@@ -337,6 +344,9 @@ func (m *MonitorRow) evaluateTraffic(now int64, round bool) {
 		return
 	}
 	check(&low, "续轮缓存率低于", p.CacheMin, "%", m.CacheWindow.Low, p.CacheLowPercent)
+	if p.FirstMaxSeconds > 0 && m.FirstWindow.Low >= p.FirstLowPercent {
+		m.VerifyFirst = true
+	}
 	check(&low, "平均首字高于", p.FirstMaxSeconds, " 秒", m.FirstWindow.Low, p.FirstLowPercent)
 	if len(low) > 0 {
 		// A passing time window can only release a demotion caused by that window alone.
@@ -345,12 +355,15 @@ func (m *MonitorRow) evaluateTraffic(now int64, round bool) {
 			m.RestoreAt = now + int64(p.RestoreMinutes)*60
 		}
 		m.Demoted = true
-		m.RetryTrial = p.HasCachePolicy()
+		m.RetryTrial = p.HasCachePolicy() || m.VerifyFirst
 		m.ObserveSince = 0
 		m.Reason, m.Note = strings.Join(low, "，"), ""
 		return
 	}
 	switch {
+	case m.Demoted && m.VerifyFirst:
+		// A single better round must not release a first-token demotion.
+		return
 	case m.Demoted && w.Demoted && ready:
 		m.RetryTrial = false
 		m.observe(now, "时间窗缓存率已达标，已恢复优先级，继续观察")
@@ -437,35 +450,48 @@ func (s *Server) monitorView() ([]MonitorRow, error) {
 }
 func (states monitorStore) update() MonitorUpdate {
 	u := MonitorUpdate{Actions: MonitorActions{}, Trials: TrialGroups{}}
+	usable := map[int64]bool{}
+	fallback := map[int64]int64{}
 	for _, v := range states {
 		if v.Lease != "" {
 			u.Running = append(u.Running, v.Lease)
 		}
 		r := v.Row
-		var action string
-		switch {
-		case r.Paused && !r.Warning:
-			action = MonitorStop
-		case r.Demoted:
-			action = MonitorLow
-		case r.Trial != nil && !r.Trial.Unrestricted:
-			action = MonitorTrial
-		default:
-			continue
-		}
-		if u.Actions[r.Group] == nil {
-			u.Actions[r.Group] = map[int64]string{}
-		}
 		var trial TrialSource
 		for _, a := range r.Members {
-			u.Actions[r.Group][a.ID] = action
-			if action == MonitorTrial && a.Available {
-				trial.Accounts = append(trial.Accounts, a.ID)
+			action := r.accountAction(a.ID)
+			if a.Available {
+				if action == MonitorTrial {
+					trial.Accounts = append(trial.Accounts, a.ID)
+					if r.Trial == nil && (fallback[r.Group] == 0 || a.ID < fallback[r.Group]) {
+						fallback[r.Group] = a.ID
+					}
+				} else if action != MonitorStop {
+					usable[r.Group] = true
+				}
 			}
+			if action == "" {
+				continue
+			}
+			if u.Actions[r.Group] == nil {
+				u.Actions[r.Group] = map[int64]string{}
+			}
+			u.Actions[r.Group][a.ID] = action
 		}
 		if len(trial.Accounts) > 0 {
 			trial.Weight = r.trialWeight()
 			u.Trials[r.Group] = append(u.Trials[r.Group], trial)
+		}
+	}
+	// If all remaining accounts are in individual trials, keep one as a
+	// fallback outside the sampled cohort as well.
+	for group, id := range fallback {
+		if !usable[group] {
+			u.Actions[group][id] = MonitorLow
+			for i, t := range u.Trials[group] {
+				u.Trials[group][i].Accounts = slices.DeleteFunc(t.Accounts, func(a int64) bool { return a == id })
+			}
+			u.Trials[group] = slices.DeleteFunc(u.Trials[group], func(t TrialSource) bool { return len(t.Accounts) == 0 })
 		}
 	}
 	for _, trials := range u.Trials {
@@ -515,6 +541,10 @@ func (s *Server) syncMonitors(b MonitorBatch, now int64) (MonitorUpdate, error) 
 			oldRow := v.Row
 			v = &monitorState{SameSource: v.SameSource, Row: MonitorRow{Paused: oldRow.Paused, Warning: oldRow.Warning, Demoted: oldRow.Demoted, Reason: oldRow.Reason, ObserveSince: oldRow.ObserveSince, RetryTrial: oldRow.RetryTrial}}
 			v.Row.TimedCache.Since = oldRow.TimedCache.Since
+			v.Row.VerifyFirst = oldRow.VerifyFirst && t.Plan.FirstMaxSeconds > 0
+			if oldRow.Plan.FirstMaxSeconds == t.Plan.FirstMaxSeconds && oldRow.Plan.FirstLowPercent == t.Plan.FirstLowPercent && oldRow.Model == t.Model {
+				v.Row.AccountFirst, v.Row.AccountThrough = oldRow.AccountFirst, oldRow.AccountThrough
+			}
 			if oldRow.Trial != nil {
 				// A different representative or model needs its own direct retest.
 				if targetChanged {
@@ -547,7 +577,11 @@ func (s *Server) syncMonitors(b MonitorBatch, now int64) (MonitorUpdate, error) 
 			t.History = v.Row.History
 		}
 		v.Row.MonitorTarget = t
-		if v.Row.Trial != nil && t.Plan.cacheThreshold() == 0 {
+		// Rows written before first-token trials only retained the reason.
+		if t.Plan.FirstMaxSeconds > 0 && (v.Row.Demoted || v.Row.Trial != nil) && strings.Contains(v.Row.Reason, "平均首字高于") {
+			v.Row.VerifyFirst = true
+		}
+		if v.Row.Trial != nil && !v.Row.VerifyFirst && !t.Plan.HasCachePolicy() {
 			v.Row.observe(now, "缓存阈值已关闭，已恢复调度")
 		}
 		if v.Until <= now || t.Issue != "" {
@@ -558,11 +592,12 @@ func (s *Server) syncMonitors(b MonitorBatch, now int64) (MonitorUpdate, error) 
 			if v.Row.RestoreAt == 0 { // Existing demotions predate timed trials.
 				v.Row.RestoreAt = now + int64(t.Plan.RestoreMinutes)*60
 			}
-			v.Row.RetryTrial = v.Row.Plan.HasCachePolicy()
+			v.Row.RetryTrial = v.Row.Plan.HasCachePolicy() || v.Row.VerifyFirst
 			if v.Row.RestoreAt <= now {
 				v.Row.observe(now, "已恢复原优先级，等待新的真实请求")
 			}
 		}
+		v.Row.syncAccountFirst(now)
 		states[source] = v
 		if v.Lease != "" {
 			active++

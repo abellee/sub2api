@@ -221,7 +221,15 @@ export interface MonitorRow extends Point {
   Next: number
   Warning?: boolean
   History?: { Through: number; Samples: number; Rate: number }
-  Trial?: { Through: number; Samples: number; Rate: number; Unrestricted: boolean; Switched?: number; Unidentified?: number } | null
+  AccountFirst?: Record<number, {
+    Window: MonitorWindow
+    Average: number
+    RestoreAt: number
+    TrialSince: number
+    Reason: string
+  }> | null
+  VerifyFirst?: boolean
+  Trial?: { FirstSamples?: number; FirstMS?: number; Through: number; Samples: number; Rate: number; Unrestricted: boolean; Switched?: number; Unidentified?: number } | null
   RetryTrial?: boolean
   TrafficThrough?: number
   TimedCache?: { Through: number; Samples: number; Rate: number }

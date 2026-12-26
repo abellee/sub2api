@@ -36,6 +36,8 @@ func (w TimedCacheReading) reason(minutes int, threshold float64) string {
 // Trial totals are incremental. Low-volume groups can collect samples across
 // many windows without repeatedly scanning all usage since the retest.
 type CacheTrial struct {
+	FirstSamples           int
+	FirstMS                float64
 	Switched, Unidentified int
 	Through, Tokens, Hits  int64
 	Samples                int
@@ -74,36 +76,59 @@ func (m *MonitorRow) recordTrial(r TrafficReading, now int64) {
 	t.Unidentified += r.Unidentified
 	t.Tokens += r.WindowTokens
 	t.Hits += r.WindowHits
-	if t.Tokens == 0 {
-		return
+	if t.Tokens > 0 {
+		t.Rate = 100 * float64(t.Hits) / float64(t.Tokens)
 	}
-	t.Rate = 100 * float64(t.Hits) / float64(t.Tokens)
-	if t.Samples < m.Plan.TimedCache.MinSamples {
-		return
+	if m.VerifyFirst && r.Window.FirstSamples > 0 {
+		n := t.FirstSamples + r.Window.FirstSamples
+		t.FirstMS = (t.FirstMS*float64(t.FirstSamples) + r.Window.FirstMS*float64(r.Window.FirstSamples)) / float64(n)
+		t.FirstSamples = n
 	}
+	cacheReady := m.Plan.HasCachePolicy() && t.Tokens > 0 && t.Samples >= m.Plan.TimedCache.MinSamples
+	firstReady := m.VerifyFirst && t.FirstSamples >= monitorRounds
 	result := fmt.Sprintf("试运行 %d 次真实续轮，缓存率 %.2f%%", t.Samples, t.Rate)
-	switch {
-	case t.Rate < max(m.Plan.CacheStop, m.Plan.TimedCache.Stop):
+	if cacheReady && t.Rate < max(m.Plan.CacheStop, m.Plan.TimedCache.Stop) {
 		m.stop(now, result+"，低于停调阈值")
-	case t.Rate < m.Plan.cacheThreshold():
-		m.observe(now, "")
-		m.Demoted, m.RetryTrial = true, true
-		m.RestoreAt = now + int64(m.Plan.RestoreMinutes)*60
-		m.Reason = result + "，低于降级阈值"
-	default:
+		return
+	}
+	if firstReady && t.FirstMS > m.Plan.FirstMaxSeconds*1000 {
+		result = fmt.Sprintf("试运行 %d 次平均首字 %.2f 秒，高于 %g 秒", t.FirstSamples, t.FirstMS/1000, m.Plan.FirstMaxSeconds)
+	} else if cacheReady && t.Rate < m.Plan.cacheThreshold() {
+		result += "，低于降级阈值"
+	} else {
+		if m.Plan.HasCachePolicy() && !cacheReady || m.VerifyFirst && !firstReady {
+			return
+		}
+		if m.VerifyFirst {
+			if !m.Plan.HasCachePolicy() {
+				result = "试运行"
+			}
+			result += fmt.Sprintf("，平均首字 %.2f 秒", t.FirstMS/1000)
+		}
+		m.VerifyFirst = false
 		m.observe(now, result+"，已恢复正常调度")
 		m.Reason = ""
+		return
 	}
+	m.Trial = nil
+	m.Demoted, m.RetryTrial = true, true
+	m.RestoreAt = now + int64(m.Plan.RestoreMinutes)*60
+	m.Reason, m.Note = result, ""
+	m.ObserveSince = 0
+	m.TrafficThrough = now / 60 * 60
 }
 
 // Traffic is read by the bridge. Only the owner of the monitor state advances
 // the cursor, so retries and overlapping bridge instances cannot count twice.
 type TrafficRequest struct {
-	Source                     string
-	From, Through, Since, Step int64
-	WindowFrom, WindowThrough  int64
+	AccountFrom, AccountThrough int64
+	TrialSince                  map[int64]int64
+	Source                      string
+	From, Through, Since, Step  int64
+	WindowFrom, WindowThrough   int64
 }
 type TrafficReading struct {
+	AccountMS map[int64][]int64
 	TrafficRequest
 	Rounds                   []MonitorCache
 	Window                   *MonitorCache
@@ -134,6 +159,7 @@ func (m *MonitorRow) trafficRequest(source string, now int64) (TrafficRequest, b
 	from := m.TrafficThrough
 	// Bound each read. Longer outages are caught up over subsequent syncs.
 	r := TrafficRequest{Source: source, From: from, Through: from, Since: m.ObserveSince, Step: step}
+	m.requestAccountFirst(&r, now)
 	if t := m.Trial; t != nil {
 		r.WindowFrom = t.Through
 		r.WindowThrough = min(now/60*60, (t.Through/60+1440)*60)
@@ -149,7 +175,7 @@ func (m *MonitorRow) trafficRequest(source string, now int64) (TrafficRequest, b
 		r.WindowFrom = max(end-int64(p.TimedCache.Minutes)*60, m.TimedCache.Since, m.ObserveSince)
 		r.WindowThrough = end
 	}
-	return r, r.Through > from || r.WindowThrough > 0
+	return r, r.Through > from || r.WindowThrough > 0 || r.AccountThrough > 0
 }
 
 func (m *MonitorRow) recordNormalTraffic(reading TrafficReading, now int64) {
@@ -197,10 +223,11 @@ func (s *Server) recordTraffic(b TrafficBatch, now int64) (MonitorUpdate, error)
 			continue
 		}
 		trial := m.Trial
+		if trial != nil && (reading.Window == nil || reading.WindowFrom != trial.Through || reading.WindowThrough <= trial.Through) {
+			continue
+		}
+		m.recordAccountFirst(reading, now)
 		if trial != nil {
-			if reading.Window == nil || reading.WindowFrom != trial.Through || reading.WindowThrough <= trial.Through {
-				continue
-			}
 			m.recordTrial(reading, now)
 		} else {
 			m.recordNormalTraffic(reading, now)
