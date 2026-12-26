@@ -3831,6 +3831,30 @@
                 />
               </label>
             </div>
+            <div class="grid grid-cols-1 gap-6 md:grid-cols-2">
+              <label class="block text-sm font-medium text-gray-700 dark:text-gray-300">
+                {{ t("admin.settings.defaults.minIncrement") }}
+                <input
+                  v-model.number="form.adaptive_concurrency.min_increment"
+                  data-testid="adaptive-concurrency-min-increment"
+                  type="number" min="1" step="1" required class="input mt-2"
+                />
+              </label>
+              <label class="block text-sm font-medium text-gray-700 dark:text-gray-300">
+                {{ t("admin.settings.defaults.maxIncrement") }}
+                <input
+                  v-model.number="form.adaptive_concurrency.max_increment"
+                  data-testid="adaptive-concurrency-max-increment"
+                  type="number" min="1" step="1" required class="input mt-2"
+                />
+              </label>
+            </div>
+            <p class="text-sm text-gray-600 dark:text-gray-300">
+              {{ t("admin.settings.defaults.adaptiveIncrementHint", {
+                min: form.adaptive_concurrency.min_increment,
+                max: form.adaptive_concurrency.max_increment,
+              }) }}
+            </p>
             <div class="grid grid-cols-1 gap-6 md:grid-cols-3">
               <label class="block text-sm font-medium text-gray-700 dark:text-gray-300">
                 {{ t("admin.settings.defaults.normalWindow") }}
@@ -9947,7 +9971,8 @@ const form = reactive<SettingsForm>({
   affiliate_rebate_per_invitee_cap: 0,
   affiliate_admin_recharge_enabled: false,
   adaptive_concurrency: {
-    min: 0, max: 0, window_seconds: 30, fast_window_seconds: 5, growth_threshold: 10,
+    min: 0, max: 0, min_increment: 50, max_increment: 500,
+    window_seconds: 30, fast_window_seconds: 5, growth_threshold: 10,
   },
   default_concurrency: 1,
   default_subscriptions: [],
@@ -11507,6 +11532,14 @@ async function saveSettings() {
     ) {
       activeTab.value = "users";
       appStore.showError(t("admin.settings.defaults.adaptiveConcurrencyError"));
+      return;
+    }
+    if (
+      !Number.isSafeInteger(range.min_increment) || !Number.isSafeInteger(range.max_increment) ||
+      range.min_increment <= 0 || range.max_increment < range.min_increment
+    ) {
+      activeTab.value = "users";
+      appStore.showError(t("admin.settings.defaults.adaptiveIncrementError"));
       return;
     }
     if (

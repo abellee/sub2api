@@ -533,7 +533,7 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 	adaptive := previousSettings.AdaptiveConcurrency
 	if len(req.AdaptiveConcurrency) > 0 {
 		if err := json.Unmarshal(req.AdaptiveConcurrency, &adaptive); err != nil {
-			response.BadRequest(c, "并发范围、检测时长和净增门槛须为整数")
+			response.BadRequest(c, "并发范围、增量、检测时长和净增门槛须为整数")
 			return
 		}
 	}

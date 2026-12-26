@@ -428,6 +428,8 @@ export interface AdaptiveConcurrencySettings {
   window_seconds: number;
   fast_window_seconds: number;
   growth_threshold: number;
+  min_increment: number;
+  max_increment: number;
 }
 
 /**

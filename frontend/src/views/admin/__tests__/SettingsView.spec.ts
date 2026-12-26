@@ -1395,6 +1395,19 @@ describe("admin SettingsView payment visible method controls", () => {
     const high = wrapper.get('[data-testid="adaptive-concurrency-max"]');
     expect((low.element as HTMLInputElement).value).toBe("50");
     expect((high.element as HTMLInputElement).value).toBe("600");
+    const minIncrement = wrapper.get('[data-testid="adaptive-concurrency-min-increment"]');
+    const maxIncrement = wrapper.get('[data-testid="adaptive-concurrency-max-increment"]');
+    expect((minIncrement.element as HTMLInputElement).value).toBe("50");
+    expect((maxIncrement.element as HTMLInputElement).value).toBe("500");
+    for (const [min, max] of [[0, 50], [-1, 50], [51, 50], [1.5, 50], [10, 80.5]]) {
+      await minIncrement.setValue(min);
+      await maxIncrement.setValue(max);
+      await wrapper.get("form").trigger("submit.prevent");
+      await flushPromises();
+      expect(updateSettings).not.toHaveBeenCalled();
+    }
+    await minIncrement.setValue(30);
+    await maxIncrement.setValue(350);
     const normal = wrapper.get('[data-testid="adaptive-concurrency-window"]');
     const fast = wrapper.get('[data-testid="adaptive-concurrency-fast-window"]');
     const growth = wrapper.get('[data-testid="adaptive-concurrency-growth"]');
@@ -1423,7 +1436,10 @@ describe("admin SettingsView payment visible method controls", () => {
       await wrapper.get("form").trigger("submit.prevent");
       await flushPromises();
       expect(updateSettings).toHaveBeenLastCalledWith(expect.objectContaining({
-        adaptive_concurrency: { min, max, window_seconds: 45, fast_window_seconds: 3, growth_threshold: 7 },
+        adaptive_concurrency: {
+          min, max, window_seconds: 45, fast_window_seconds: 3, growth_threshold: 7,
+          min_increment: 30, max_increment: 350,
+        },
       }));
     }
     wrapper.unmount();

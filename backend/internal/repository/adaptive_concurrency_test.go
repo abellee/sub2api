@@ -331,3 +331,93 @@ func TestAdaptiveConcurrencyCustomWindowsAndPeakExpiry(t *testing.T) {
 	advance(time.Second)
 	check(12, 50)
 }
+
+func TestAdaptiveConcurrencyForecastUsesRecentSpeed(t *testing.T) {
+	c, advance := newAdaptiveCache(t, 50, 1500)
+	peer := NewConcurrencyCache(c.rdb, 15, 900).(*concurrencyCache)
+	peer.settings = c.settings
+	ctx := t.Context()
+	take := func(id int64, start, n int) {
+		t.Helper()
+		for i := range n {
+			ok, err := c.AcquireUserSlot(ctx, id, 1, fmt.Sprint(start+i))
+			require.NoError(t, err)
+			require.True(t, ok)
+		}
+	}
+	check := func(id int64, current, limit, window int) {
+		t.Helper()
+		loads, err := peer.GetUsersLoadBatch(ctx, []service.UserWithConcurrency{{ID: id}})
+		require.NoError(t, err)
+		require.Equal(t, current, loads[id].CurrentConcurrency)
+		require.Equal(t, window, loads[id].AdaptiveWindowSeconds)
+		require.Equal(t, limit, loads[id].AdaptiveLimit)
+	}
+	// All three users gain 100 over five seconds. Only the timing differs.
+	for second := range 5 {
+		if second != 0 {
+			advance(time.Second)
+		}
+		take(2, second*20, 20)
+		if second == 0 {
+			take(3, 0, 90)
+		}
+	}
+	take(3, 90, 10)
+	take(4, 0, 99)
+	ok, err := peer.AcquireLiveLease(ctx, 11, 1, 4, 1, 5, "call", service.LiveSlotReplacement{})
+	require.NoError(t, err)
+	require.True(t, ok)
+	check(2, 100, 250, 5) // steady, +60 in the last 3 seconds
+	check(3, 100, 167, 5) // slowing, +10
+	check(4, 100, 317, 5) // sudden, +100
+	// The next 200 arrive immediately. The forecast cannot exceed 500.
+	take(4, 100, 200)
+	check(4, 300, 800, 5)
+	advance(3 * time.Second)
+	check(4, 300, 450, 5)
+	advance(2 * time.Second)
+	check(4, 300, 350, 30)
+	// No double counting when a Live call is replaced with a regular request.
+	require.NoError(t, peer.ReleaseLiveLease(ctx, 11, 4, 5, "call"))
+	take(4, 300, 1)
+	check(4, 300, 350, 30)
+}
+
+func TestAdaptiveConcurrencyNormalForecastAndBounds(t *testing.T) {
+	c, advance := adaptiveCacheFromJSON(t, `{"min":10,"max":180,"window_seconds":20,"fast_window_seconds":4,"growth_threshold":200,"min_increment":15,"max_increment":75}`)
+	ctx := t.Context()
+	s := service.NewConcurrencyService(c)
+	user := &service.User{ID: 2, Concurrency: 2}
+	check := func(want int) {
+		t.Helper()
+		require.Equal(t, want, s.UserWithCurrentLimit(ctx, user).Concurrency)
+	}
+	take := func(start, n int) {
+		t.Helper()
+		for i := range n {
+			ok, err := c.AcquireUserSlot(ctx, 2, 2, fmt.Sprint(start+i))
+			require.NoError(t, err)
+			require.True(t, ok)
+		}
+	}
+	take(0, 2)
+	check(17) // minimum increment
+	take(2, 18)
+	check(70) // +20 over 20s, +20 over 10s
+	advance(10 * time.Second)
+	check(35) // growth stopped
+	take(20, 20)
+	check(100) // +40 over 20s, +20 over 10s
+	take(40, 40)
+	check(155) // maximum increment
+	take(80, 30)
+	check(180) // global maximum
+	advance(time.Second)
+	for i := range 100 {
+		require.NoError(t, c.ReleaseUserSlot(ctx, 2, fmt.Sprint(i)))
+	}
+	check(125) // peak 110, shrinking traffic needs only the minimum increment
+	advance(20 * time.Second)
+	check(25)
+}

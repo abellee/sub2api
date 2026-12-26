@@ -254,12 +254,18 @@ func TestUpdateSettingsAdaptiveConcurrency(t *testing.T) {
 		map[string]int{"fast_window_seconds": 0}, map[string]int{"fast_window_seconds": 30},
 		map[string]int{"window_seconds": 4}, map[string]int{"growth_threshold": 0},
 		map[string]float64{"growth_threshold": 1.5},
+		map[string]int{"min_increment": 0}, map[string]int{"max_increment": -1},
+		map[string]int{"min_increment": 51, "max_increment": 50}, map[string]float64{"max_increment": 72.5},
 	} {
 		rec := doUpdateSettings(t, h, map[string]any{key: value}, nil)
 		require.Equal(t, http.StatusBadRequest, rec.Code)
 		require.NotContains(t, repo.values, key)
 	}
-	r := service.AdaptiveConcurrencySettings{ConcurrencyRange: service.ConcurrencyRange{Min: 50, Max: 600}, WindowSeconds: 30, FastWindowSeconds: 5, GrowthThreshold: 10}
+	r := service.AdaptiveConcurrencySettings{
+		ConcurrencyRange: service.ConcurrencyRange{Min: 50, Max: 600},
+		WindowSeconds:    30, FastWindowSeconds: 5, GrowthThreshold: 10,
+		MinIncrement: 50, MaxIncrement: 500,
+	}
 	check := func(body map[string]any) {
 		t.Helper()
 		rec := doUpdateSettings(t, h, body, nil)
@@ -277,6 +283,8 @@ func TestUpdateSettingsAdaptiveConcurrency(t *testing.T) {
 		require.Equal(t, r, response.Data.Range)
 	}
 	check(map[string]any{key: r.ConcurrencyRange})
+	r.MinIncrement, r.MaxIncrement = 30, 350
+	check(map[string]any{key: map[string]int{"min_increment": 30, "max_increment": 350}})
 	r.WindowSeconds, r.FastWindowSeconds, r.GrowthThreshold = 45, 3, 7
 	check(map[string]any{key: map[string]int{"window_seconds": 45, "fast_window_seconds": 3, "growth_threshold": 7}})
 	check(map[string]any{"default_concurrency": 3})
