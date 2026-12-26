@@ -215,6 +215,8 @@ func rejectSelectedAccountIfModerated(
 	if decision == nil || decision.AllowNextStage {
 		return false
 	}
+	// The account was selected, but this rejection never starts a forward attempt.
+	c.Set(opsAccountIDKey, accountID)
 	if releaseFunc != nil {
 		releaseFunc()
 	}

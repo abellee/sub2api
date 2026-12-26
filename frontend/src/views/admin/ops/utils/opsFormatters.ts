@@ -5,8 +5,16 @@
  * 同时避免引入额外 UI 依赖。
  */
 
-import type { OpsSeverity } from '@/api/admin/ops'
+import type { OpsErrorLog, OpsSeverity } from '@/api/admin/ops'
 import { formatBytes } from '@/utils/format'
+
+export function missingAccountLabel(row: OpsErrorLog): string {
+  if (row.phase === 'routing') return 'admin.ops.errorDetail.noAccountSelected'
+  if (row.phase === 'auth' || (row.phase === 'request' && row.error_owner === 'client')) {
+    return 'admin.ops.errorDetail.requestRejected'
+  }
+  return 'admin.ops.errorDetail.accountNotRecorded'
+}
 
 export function getSeverityClass(severity: OpsSeverity): string {
   const classes: Record<string, string> = {

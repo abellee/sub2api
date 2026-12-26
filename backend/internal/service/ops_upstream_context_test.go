@@ -303,9 +303,46 @@ func TestOpsServiceGetErrorLogByIDNormalizesLegacyProxyAttribution(t *testing.T)
 	detail, err := svc.GetErrorLogByID(context.Background(), 1)
 	require.NoError(t, err)
 	require.NotNil(t, detail)
+	require.NotNil(t, detail.AccountID)
+	require.Equal(t, int64(42), *detail.AccountID)
 	require.Contains(t, detail.UpstreamErrors, `"proxy_name":"unknown"`)
 	require.Contains(t, detail.UpstreamErrors, `"proxy_id":null`)
 	require.NotContains(t, detail.UpstreamErrors, `"proxy_mode"`)
 	require.NotContains(t, detail.UpstreamErrors, `"proxy_source"`)
 	require.NotContains(t, detail.UpstreamErrors, `"proxy_fallback"`)
+}
+
+func TestOpsChatErrorAccountAttribution(t *testing.T) {
+	svc := NewOpsService(&opsRepoMock{}, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	selected := int64(89)
+	for _, tc := range []struct {
+		name     string
+		selected *int64
+		events   []*OpsUpstreamErrorEvent
+		want     int64
+	}{
+		{"last failure", nil, []*OpsUpstreamErrorEvent{{AccountID: 10}, {AccountID: 12}}, 12},
+		{"preserve selected", &selected, []*OpsUpstreamErrorEvent{{AccountID: 10}}, 89},
+		{"recovered", nil, []*OpsUpstreamErrorEvent{{AccountID: 10, FailoverResult: &AccountFailoverOutcome{Result: "success", FinalAccountID: 12}}}, 10},
+		{"failed retry", nil, []*OpsUpstreamErrorEvent{{FailoverResult: &AccountFailoverOutcome{Result: "failed", Attempts: []AccountFailoverAttempt{{AccountID: 12, Result: "failed"}}}}}, 12},
+		{"do not blame successful account", nil, []*OpsUpstreamErrorEvent{{FailoverResult: &AccountFailoverOutcome{Result: "success", FinalAccountID: 12}}}, 0},
+		{"no selection", nil, nil, 0},
+		{"unknown last account", nil, []*OpsUpstreamErrorEvent{{AccountID: 10}, {Message: "unknown"}}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			log := &OpsInsertErrorLogInput{
+				RequestPath: "/v1/chat/completions", AccountID: tc.selected, UpstreamErrors: tc.events,
+			}
+			require.NoError(t, SanitizeOpsUpstreamErrorsForQueue(log))
+			entry, ok, err := svc.prepareErrorLogInput(context.Background(), log)
+			require.NoError(t, err)
+			require.True(t, ok)
+			if tc.want == 0 {
+				require.Nil(t, entry.AccountID)
+				return
+			}
+			require.NotNil(t, entry.AccountID)
+			require.Equal(t, tc.want, *entry.AccountID)
+		})
+	}
 }

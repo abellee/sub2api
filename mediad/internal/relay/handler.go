@@ -280,6 +280,7 @@ func (h *RelayHandler) handleTaskStatus(w http.ResponseWriter, r *http.Request) 
 		writeError(w, 404, "task_not_found", "task not found")
 		return
 	}
+	setTaskAccountHeader(w, task)
 	if query := r.Header.Get(HeaderClientQuery); query != "" && !h.allowTaskQuery(w, task, query == "content") {
 		return
 	}

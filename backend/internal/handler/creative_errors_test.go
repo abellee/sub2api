@@ -90,6 +90,20 @@ func TestCreativeGatewayReportsOnce(t *testing.T) {
 	require.NotEqual(t, "mcp", next().ErrorSource)
 }
 
+func TestCreativeRecoveryAccountIsPrivate(t *testing.T) {
+	ops, next := creativeOpsTest(t)
+	ctx := context.WithValue(context.Background(), creativeTraceKey{}, &creativeTrace{})
+	job := creativeJob{Task: "mtask_2", account: 344, Status: "acceptance_unknown"}
+	(&Creative{ops: ops}).reportUnknown(ctx, 2, job)
+	entry := next()
+	require.NotNil(t, entry.AccountID)
+	require.Equal(t, int64(344), *entry.AccountID)
+	require.NotContains(t, entry.ErrorBody, "344")
+	body, err := json.Marshal(job)
+	require.NoError(t, err)
+	require.NotContains(t, string(body), "344")
+}
+
 func TestCreativeSignedFailureReport(t *testing.T) {
 	ops, next := creativeOpsTest(t)
 	h := &MediaHubRelayHandler{oai: &OpenAIGatewayHandler{opsService: ops}, billingSink: mediahub.NoopSink{}}
@@ -103,7 +117,7 @@ func TestCreativeSignedFailureReport(t *testing.T) {
 		srv.ServeHTTP(w, req)
 		require.Equal(t, 200, w.Code, w.Body.String())
 	}
-	const body = `{"event":"task.completed","status":"failed","task_id":"mtask_2","creative_operation":"operation-02","inbound_endpoint":"/v1/videos/generations","user_id":"2","key_id":"4","group_id":"5","response_status":400,"error_message":"invalid_image https://cdn.example/a?X-Amz-Signature=secret Bearer secret sk-secret token=secret","model":"paint"}`
+	const body = `{"event":"task.completed","status":"failed","task_id":"mtask_2","creative_operation":"operation-02","inbound_endpoint":"/v1/videos/generations","user_id":"2","key_id":"4","group_id":"5","account_id":344,"response_status":400,"error_message":"invalid_image https://cdn.example/a?X-Amz-Signature=secret Bearer secret sk-secret token=secret","model":"paint"}`
 	post(`{"event":"task.completed","status":"failed","task_id":"mtask_other","user_id":"2"}`)
 	post(body)
 	post(body)
@@ -111,6 +125,8 @@ func TestCreativeSignedFailureReport(t *testing.T) {
 	require.Equal(t, "mcp", e.ErrorSource)
 	require.Equal(t, "provider", e.ErrorOwner)
 	require.Equal(t, "mtask_2", e.RequestID)
+	require.NotNil(t, e.AccountID)
+	require.Equal(t, int64(344), *e.AccountID)
 	require.Equal(t, 400, *e.UpstreamStatusCode)
 	require.Contains(t, *e.UpstreamErrorMessage, "invalid_image")
 	require.NotContains(t, *e.UpstreamErrorMessage, "secret")

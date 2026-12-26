@@ -1,6 +1,7 @@
 package relay
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http/httptest"
 	"testing"
@@ -29,6 +30,20 @@ func TestMediaReservationSurvivesPersistenceDuplicateAndCallback(t *testing.T) {
 	}
 	if err := json.Unmarshal(first.Body.Bytes(), &accepted); err != nil {
 		t.Fatal(err)
+	}
+	query := func(user, format string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		req := signedRequest(t, "GET", "/relay/tasks/"+accepted.TaskID+format, nil, map[string]string{HeaderUserID: user})
+		fx.mux.ServeHTTP(w, req)
+		return w
+	}
+	for _, w := range []*httptest.ResponseRecorder{first, duplicate, query("2", ""), query("2", "?response_format=state"), query("2", "?response_format=error_context")} {
+		if w.Header().Get(HeaderAccountID) != "1159" || bytes.Contains(w.Body.Bytes(), []byte(`"account_id"`)) {
+			t.Fatalf("expected original account only in private header, got %d %v", w.Code, w.Header().Get(HeaderAccountID))
+		}
+	}
+	if w := query("3", ""); w.Code != 404 || w.Header().Get(HeaderAccountID) != "" {
+		t.Fatal("ownership check must precede account disclosure")
 	}
 	task, ok := fx.handler.store.Get(accepted.TaskID)
 	if !ok {

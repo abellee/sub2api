@@ -51,6 +51,7 @@ func TestMediaFailurePersistsPrivateUpstreamDiagnostics(t *testing.T) {
 				switch r.URL.Query().Get("response_format") {
 				case "error_context":
 					diagnosticRequests++
+					w.Header().Set(mediahub.HeaderAccountID, "344")
 					if r.URL.Query().Get("wait") == "true" {
 						w.WriteHeader(http.StatusBadRequest)
 						_, _ = w.Write([]byte(`{"error":{"type":"invalid_format","message":"unsupported result format"}}`))
@@ -111,6 +112,10 @@ func TestMediaFailurePersistsPrivateUpstreamDiagnostics(t *testing.T) {
 			require.Equal(t, int64(1), OpsErrorLogQueueLength())
 			job := <-opsErrorLogQueue
 			require.Equal(t, tc.clientStatus, job.entry.StatusCode)
+			require.NotNil(t, job.entry.AccountID)
+			require.Equal(t, int64(344), *job.entry.AccountID)
+			require.Empty(t, w.Header().Get(mediahub.HeaderAccountID))
+			require.NotContains(t, w.Body.String(), "account_id")
 			if tc.raw == rejection {
 				require.Equal(t, "request", job.entry.ErrorPhase)
 				require.Equal(t, "client", job.entry.ErrorOwner)

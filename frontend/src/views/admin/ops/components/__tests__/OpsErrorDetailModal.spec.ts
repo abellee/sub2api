@@ -39,6 +39,22 @@ describe('OpsErrorDetailModal', () => {
     mocks.listRequestErrorUpstreamErrors.mockResolvedValue({ items: [] })
   })
 
+  it.each([
+    ['routing', 'platform', 'noAccountSelected'],
+    ['request', 'client', 'requestRejected'],
+    ['upstream', 'provider', 'accountNotRecorded']
+  ])('explains missing account for %s errors', async (phase, owner, reason) => {
+    mocks.getRequestErrorDetail.mockResolvedValue({
+      id: 2, phase, error_owner: owner, request_path: '/v1/chat/completions', status_code: 503
+    })
+    const wrapper = shallowMount(OpsErrorDetailModal, {
+      props: { show: true, errorId: 2, errorType: 'request' },
+      global: { stubs: { BaseDialog: { template: '<div><slot /></div>' }, Icon: true } }
+    })
+    await flushPromises()
+    expect(wrapper.get('[data-testid="error-detail-account"]').text()).toContain('admin.ops.errorDetail.' + reason)
+  })
+
   it('shows MCP reporting separately from the upstream cause', async () => {
     mocks.getRequestErrorDetail.mockResolvedValue({
       id: 2, phase: 'upstream', status_code: 400, error_source: 'mcp',

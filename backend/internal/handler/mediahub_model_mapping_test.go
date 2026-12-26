@@ -28,6 +28,12 @@ func TestMediaRelaySendsMappedModelAndRetainsBillingModel(t *testing.T) {
 		require.Equal(t, mapped, r.Header.Get(mediahub.HeaderModel))
 		require.Equal(t, requested, r.Header.Get(mediahub.HeaderRequestedModel))
 		require.Equal(t, body, string(raw))
+		if r.Header.Get(mediahub.HeaderIdempotencyKey) != "" {
+			w.Header().Set(mediahub.HeaderAccountID, "344")
+			w.WriteHeader(http.StatusAccepted)
+			_, _ = io.WriteString(w, `{"task_id":"mtask_mapping","duplicated":true}`)
+			return
+		}
 		w.WriteHeader(http.StatusAccepted)
 		_, _ = io.WriteString(w, `{"task_id":"mtask_mapping"}`)
 	}))
@@ -43,15 +49,21 @@ func TestMediaRelaySendsMappedModelAndRetainsBillingModel(t *testing.T) {
 		client:          media.Client(),
 		accountResolver: func(context.Context, int64, string) *service.Account { return account },
 	}
-	w := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(w)
-	gid := int64(177)
-	c.Set(string(middleware.ContextKeyAPIKey), &service.APIKey{ID: 7, GroupID: &gid})
-	c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 2})
-	c.Request = httptest.NewRequest(http.MethodPost, "/media/video", strings.NewReader(body))
-	c.Request.Header.Set("Content-Type", "application/json")
-	relay.Relay(c)
-	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+	for key, want := range map[string]int64{"": account.ID, "existing": 344} {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		gid := int64(177)
+		c.Set(string(middleware.ContextKeyAPIKey), &service.APIKey{ID: 7, GroupID: &gid})
+		c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 2})
+		c.Request = httptest.NewRequest(http.MethodPost, "/media/video", strings.NewReader(body))
+		c.Request.Header.Set("Content-Type", "application/json")
+		c.Request.Header.Set("X-Idempotency-Key", key)
+		c.Request.Header.Set(mediahub.HeaderAccountID, "999")
+		relay.Relay(c)
+		require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+		require.Equal(t, want, c.GetInt64(opsAccountIDKey))
+		require.Empty(t, w.Header().Get(mediahub.HeaderAccountID))
+	}
 }
 
 func TestMediaImageModelRouting(t *testing.T) {

@@ -68,6 +68,11 @@ describe('OpsErrorLogTable user/api-key/account columns', () => {
     expect(text).toContain('acct-A') // 账号列
   })
 
+  it('distinguishes selection failures from missing records', () => {
+    expect(mountTable({ phase: 'routing' }).text()).toContain('admin.ops.errorDetail.noAccountSelected')
+    expect(mountTable({ phase: 'upstream' }).text()).toContain('admin.ops.errorDetail.accountNotRecorded')
+  })
+
   it('shows the deleted badge for a soft-deleted api key', () => {
     const wrapper = mountTable({
       api_key_id: 5,
