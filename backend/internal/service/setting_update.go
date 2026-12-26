@@ -370,6 +370,11 @@ func (s *SettingService) buildSystemSettingsUpdates(ctx context.Context, setting
 	updates[SettingKeyCustomEndpoints] = settings.CustomEndpoints
 
 	// 默认配置
+	if !settings.AdaptiveConcurrency.Valid() {
+		return nil, infraerrors.BadRequest("INVALID_CONCURRENCY_RANGE", "并发范围须为正整数，最大值不能小于最小值，均为 0 时关闭自适应")
+	}
+	concurrencyRange, _ := json.Marshal(settings.AdaptiveConcurrency)
+	updates[SettingKeyAdaptiveConcurrency] = string(concurrencyRange)
 	updates[SettingKeyDefaultConcurrency] = strconv.Itoa(settings.DefaultConcurrency)
 	updates[SettingKeyDefaultBalance] = strconv.FormatFloat(settings.DefaultBalance, 'f', 8, 64)
 	settings.AffiliateRebateRate = clampAffiliateRebateRate(settings.AffiliateRebateRate)
@@ -740,6 +745,8 @@ func (s *SettingService) refreshCachedSettings(settings *SystemSettings) {
 	s.accountErrorFailoverExpiresAt = time.Now().Add(gatewayForwardingCacheTTL)
 	s.accountErrorFailoverMu.Unlock()
 	s.costGuardMu.Lock()
+	r := settings.AdaptiveConcurrency
+	s.adaptiveConcurrency.Store(&r)
 	s.costGuardErrorResponse.Store(normalizedCostGuardErrorResponse(settings.CostGuardErrorStatusCode, settings.CostGuardErrorMessage))
 	s.balanceReservationTimeoutMinutes.Store(int64(settings.BalanceReservationTimeoutMinutes))
 	s.costGuardEnabled.Store(settings.CostGuardEnabled)

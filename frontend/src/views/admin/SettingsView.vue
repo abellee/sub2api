@@ -3809,6 +3809,35 @@
 
         <!-- Tab: Users -->
         <div v-show="activeTab === 'users'" class="space-y-6">
+          <section class="card space-y-4 p-6">
+            <h2 class="text-lg font-semibold text-gray-900 dark:text-white">
+              {{ t("admin.settings.defaults.adaptiveConcurrency") }}
+            </h2>
+            <div class="grid grid-cols-1 gap-6 md:grid-cols-2">
+              <label class="block text-sm font-medium text-gray-700 dark:text-gray-300">
+                {{ t("admin.settings.defaults.minConcurrency") }}
+                <input
+                  v-model.number="form.adaptive_concurrency.min"
+                  data-testid="adaptive-concurrency-min"
+                  type="number" min="0" step="1" required class="input mt-2"
+                />
+              </label>
+              <label class="block text-sm font-medium text-gray-700 dark:text-gray-300">
+                {{ t("admin.settings.defaults.maxConcurrency") }}
+                <input
+                  v-model.number="form.adaptive_concurrency.max"
+                  data-testid="adaptive-concurrency-max"
+                  type="number" min="0" step="1" required class="input mt-2"
+                />
+              </label>
+            </div>
+            <p class="text-sm text-gray-600 dark:text-gray-300">
+              {{ t("admin.settings.defaults.adaptiveConcurrencyHint") }}
+            </p>
+            <p class="text-xs text-gray-500 dark:text-gray-400">
+              {{ t("admin.settings.defaults.adaptiveConcurrencyScope") }}
+            </p>
+          </section>
           <!-- Default Settings -->
           <div class="card">
             <div
@@ -9887,6 +9916,7 @@ const form = reactive<SettingsForm>({
   affiliate_rebate_duration_days: 0,
   affiliate_rebate_per_invitee_cap: 0,
   affiliate_admin_recharge_enabled: false,
+  adaptive_concurrency: { min: 0, max: 0 },
   default_concurrency: 1,
   default_subscriptions: [],
   force_email_on_third_party_signup: false,
@@ -11434,6 +11464,15 @@ const siteBillingModeHint = computed(() =>
 async function saveSettings() {
   saving.value = true;
   try {
+    const range = form.adaptive_concurrency;
+    if (
+      !Number.isSafeInteger(range.min) || !Number.isSafeInteger(range.max) ||
+      range.min < 0 || range.max < range.min || (range.min === 0 && range.max !== 0)
+    ) {
+      activeTab.value = "users";
+      appStore.showError(t("admin.settings.defaults.adaptiveConcurrencyError"));
+      return;
+    }
     const switchLimit = form.account_error_failover_timeout_switch_limit;
     const validSwitchLimit = Number.isSafeInteger(switchLimit) && switchLimit >= 0;
     if (form.account_error_failover_enabled && !validSwitchLimit) {
@@ -11627,6 +11666,7 @@ async function saveSettings() {
       affiliate_rebate_duration_days: Math.max(0, Math.min(3650, Math.floor(Number(form.affiliate_rebate_duration_days) || 0))),
       affiliate_rebate_per_invitee_cap: Math.max(0, Number(form.affiliate_rebate_per_invitee_cap) || 0),
       affiliate_admin_recharge_enabled: form.affiliate_admin_recharge_enabled,
+      adaptive_concurrency: { ...form.adaptive_concurrency },
       default_concurrency: form.default_concurrency,
       default_subscriptions: normalizedDefaultSubscriptions,
       force_email_on_third_party_signup: form.force_email_on_third_party_signup,

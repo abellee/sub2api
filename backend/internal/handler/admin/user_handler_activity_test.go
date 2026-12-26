@@ -3,6 +3,7 @@
 package admin
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -111,4 +112,35 @@ func TestUserHandlerGetByIDIncludesActivityFields(t *testing.T) {
 	require.Equal(t, 0, resp.Code)
 	require.WithinDuration(t, lastActiveAt, *resp.Data.LastActiveAt, time.Second)
 	require.WithinDuration(t, lastUsedAt, *resp.Data.LastUsedAt, time.Second)
+}
+
+type adaptiveUserListCache struct{ service.ConcurrencyCache }
+
+func (adaptiveUserListCache) AdaptiveConcurrency() service.ConcurrencyRange {
+	return service.ConcurrencyRange{Min: 50, Max: 600}
+}
+
+func (adaptiveUserListCache) GetUsersLoadBatch(_ context.Context, users []service.UserWithConcurrency) (map[int64]*service.UserLoadInfo, error) {
+	return map[int64]*service.UserLoadInfo{users[0].ID: {CurrentConcurrency: 18, AdaptiveLimit: 68}}, nil
+}
+
+func TestUserHandlerAdaptiveConcurrencyList(t *testing.T) {
+	adminSvc := newStubAdminService()
+	adminSvc.users = []service.User{{ID: 2, Concurrency: 3}}
+	h := NewUserHandler(adminSvc, service.NewConcurrencyService(adaptiveUserListCache{}), nil, nil, nil, nil, nil)
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/admin/users", nil)
+	h.List(c)
+	require.Equal(t, http.StatusOK, rec.Code)
+	var resp struct {
+		Data struct{ Items []UserWithConcurrency }
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+	require.Len(t, resp.Data.Items, 1)
+	row := resp.Data.Items[0]
+	require.Equal(t, 18, row.CurrentConcurrency)
+	require.Equal(t, 68, row.Concurrency)
+	require.Equal(t, &service.ConcurrencyRange{Min: 50, Max: 600}, row.AdaptiveConcurrency)
+	require.Equal(t, 3, adminSvc.users[0].Concurrency)
 }

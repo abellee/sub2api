@@ -62,6 +62,17 @@ describe('UserEditModal concurrency', () => {
     update.mockResolvedValue({})
   })
 
+  it('does not save a temporary adaptive limit when editing the user', async () => {
+    const wrapper = mountModal(68)
+    await wrapper.setProps({ user: { ...wrapper.props('user')!, adaptive_concurrency: { min: 50, max: 600 } } })
+    expect(wrapper.get('[data-test="concurrency-input"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).toContain('50–600')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(update).toHaveBeenCalledTimes(1)
+    expect(update.mock.calls[0][1]).not.toHaveProperty('concurrency')
+  })
+
   // Regression coverage for issue #5977: the gateway treats concurrency <= 0 as
   // unlimited (AcquireUserSlot) and both the batch limits endpoint and the bulk
   // edit modal accept 0, so this dialog must not be the only place that rejects

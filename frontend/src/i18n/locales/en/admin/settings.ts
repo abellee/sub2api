@@ -462,6 +462,12 @@ export default {
         affiliateRebateRate: 'Affiliate Rebate Rate',
         affiliateRebateRateHint:
           'Rebate percentage credited to inviter after recharge (0-100%, e.g. 10 means 10%)',
+        adaptiveConcurrency: 'Adaptive user concurrency',
+        minConcurrency: 'Minimum concurrency',
+        maxConcurrency: 'Maximum concurrency',
+        adaptiveConcurrencyHint: 'Each user gets their own limit, set to their peak over the last 30 seconds plus 50 and kept within this range. After 10 minutes below the minimum minus 5, the limit returns to the minimum.',
+        adaptiveConcurrencyScope: 'Applies to all users, including those with unlimited concurrency. Set both values to 0 to restore individual limits.',
+        adaptiveConcurrencyError: 'Use positive integers with the maximum at least as high as the minimum. Set both to 0 to disable adaptive limits.',
         defaultConcurrency: 'Default Concurrency',
         defaultConcurrencyHint: 'Maximum concurrent requests for new users',
         defaultUserRpmLimit: 'Default User RPM Limit',

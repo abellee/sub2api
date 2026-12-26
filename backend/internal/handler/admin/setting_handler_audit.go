@@ -352,6 +352,9 @@ func diffSettings(before *service.SystemSettings, after *service.SystemSettings,
 	if before.HideCcsImportButton != after.HideCcsImportButton {
 		changed = append(changed, "hide_ccs_import_button")
 	}
+	if before.AdaptiveConcurrency != after.AdaptiveConcurrency {
+		changed = append(changed, service.SettingKeyAdaptiveConcurrency)
+	}
 	if before.DefaultConcurrency != after.DefaultConcurrency {
 		changed = append(changed, "default_concurrency")
 	}

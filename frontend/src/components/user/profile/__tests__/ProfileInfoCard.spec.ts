@@ -186,6 +186,17 @@ describe('ProfileInfoCard', () => {
     expect(wrapper.text()).not.toContain('legacy-user@wechat-connect.invalid')
   })
 
+  it('shows the effective limit and adaptive range', () => {
+    const wrapper = mount(ProfileInfoCard, {
+      props: { user: createUser({ concurrency: 68, adaptive_concurrency: { min: 50, max: 600 } }) },
+      global: { stubs: { Icon: true } }
+    })
+    const text = wrapper.get('[data-testid="profile-overview-metric-concurrency"]').text()
+    expect(text).toContain('profile.adaptiveConcurrencyLimit')
+    expect(text).toContain('68')
+    expect(text).toContain('50–600')
+  })
+
   it('renders the approved overview hero and two-column content shell', () => {
     const wrapper = mount(ProfileInfoCard, {
       props: {

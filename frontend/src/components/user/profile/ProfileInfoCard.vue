@@ -75,10 +75,13 @@
                 class="rounded-2xl bg-white/85 px-4 py-3 shadow-sm ring-1 ring-white/70 dark:bg-dark-900/60 dark:ring-dark-700"
               >
                 <p class="text-xs font-medium uppercase tracking-[0.16em] text-gray-400 dark:text-gray-500">
-                  {{ t('profile.concurrencyLimit') }}
+                  {{ t(user?.adaptive_concurrency ? 'profile.adaptiveConcurrencyLimit' : 'profile.concurrencyLimit') }}
                 </p>
                 <p class="mt-1 text-lg font-semibold text-gray-900 dark:text-white">
                   {{ user?.concurrency || 0 }}
+                </p>
+                <p v-if="user?.adaptive_concurrency" class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                  {{ t('profile.concurrencyRange') }} {{ user.adaptive_concurrency.min }}–{{ user.adaptive_concurrency.max }}
                 </p>
               </div>
               <div

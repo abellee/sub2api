@@ -174,6 +174,7 @@ type SystemSettings struct {
 	CustomMenuItems             string // JSON array of custom menu items
 	CustomEndpoints             string // JSON array of custom endpoints
 
+	AdaptiveConcurrency          ConcurrencyRange
 	DefaultConcurrency           int
 	DefaultBalance               float64
 	RiskControlEnabled           bool

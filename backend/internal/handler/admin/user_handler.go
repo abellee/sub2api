@@ -175,18 +175,10 @@ func (h *UserHandler) List(c *gin.Context) {
 		return
 	}
 
-	if principal != nil {
-		out := make([]any, len(users))
-		for i := range users {
-			out[i] = adminUserResponse(c, &users[i])
-		}
-		response.Paginated(c, out, total, page, pageSize)
-		return
-	}
-
 	// Batch get current concurrency (nil map if unavailable)
 	var loadInfo map[int64]*service.UserLoadInfo
-	if len(users) > 0 && h.concurrencyService != nil {
+	concurrencyRange := h.concurrencyService.AdaptiveConcurrency()
+	if len(users) > 0 && h.concurrencyService != nil && (principal == nil || concurrencyRange.Min > 0) {
 		usersConcurrency := make([]service.UserWithConcurrency, len(users))
 		for i := range users {
 			usersConcurrency[i] = service.UserWithConcurrency{
@@ -197,11 +189,24 @@ func (h *UserHandler) List(c *gin.Context) {
 		loadInfo, _ = h.concurrencyService.GetUsersLoadBatch(c.Request.Context(), usersConcurrency)
 	}
 
+	if principal != nil {
+		out := make([]any, len(users))
+		for i := range users {
+			view := users[i]
+			view.ApplyConcurrencyRange(concurrencyRange, loadInfo[view.ID])
+			out[i] = adminUserResponse(c, &view)
+		}
+		response.Paginated(c, out, total, page, pageSize)
+		return
+	}
+
 	// Build response with concurrency info
 	out := make([]UserWithConcurrency, len(users))
 	for i := range users {
+		view := users[i]
+		view.ApplyConcurrencyRange(concurrencyRange, loadInfo[view.ID])
 		out[i] = UserWithConcurrency{
-			AdminUser: *dto.UserFromServiceAdmin(&users[i]),
+			AdminUser: *dto.UserFromServiceAdmin(&view),
 		}
 		if info := loadInfo[users[i].ID]; info != nil {
 			out[i].CurrentConcurrency = info.CurrentConcurrency
@@ -254,7 +259,7 @@ func (h *UserHandler) GetByID(c *gin.Context) {
 		return
 	}
 
-	response.Success(c, adminUserResponse(c, user))
+	response.Success(c, adminUserResponse(c, h.concurrencyService.UserWithCurrentLimit(c.Request.Context(), user)))
 }
 
 // BindAuthIdentity manually binds a canonical auth identity to a user.
@@ -334,7 +339,7 @@ func (h *UserHandler) Create(c *gin.Context) {
 		return
 	}
 
-	response.Success(c, dto.UserFromServiceAdmin(user))
+	response.Success(c, dto.UserFromServiceAdmin(h.concurrencyService.UserWithCurrentLimit(c.Request.Context(), user)))
 }
 
 // Update handles updating a user
@@ -401,7 +406,7 @@ func (h *UserHandler) Update(c *gin.Context) {
 		return
 	}
 
-	response.Success(c, dto.UserFromServiceAdmin(user))
+	response.Success(c, dto.UserFromServiceAdmin(h.concurrencyService.UserWithCurrentLimit(c.Request.Context(), user)))
 }
 
 // Delete handles deleting a user
@@ -449,7 +454,7 @@ func (h *UserHandler) UpdateBalance(c *gin.Context) {
 		if execErr != nil {
 			return nil, execErr
 		}
-		return dto.UserFromServiceAdmin(user), nil
+		return dto.UserFromServiceAdmin(h.concurrencyService.UserWithCurrentLimit(ctx, user)), nil
 	}, func(data any) any {
 		// 成功确认不隐式授予用户资料或余额读取权限；缓存重放也必须经过此边界。
 		if adminaccess.RestrictedFromContext(c.Request.Context()) != nil {

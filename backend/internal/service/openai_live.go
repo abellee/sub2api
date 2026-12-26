@@ -127,6 +127,7 @@ func (s *OpenAIGatewayService) CreateLiveCall(
 	request *LiveCallRequest,
 	identity LiveCallIdentity,
 	userMaxConcurrency int,
+	userSlotReserved bool,
 ) (*LiveCallCreated, error) {
 	if err := ValidateLiveCallRequest(request); err != nil {
 		return nil, err
@@ -195,7 +196,7 @@ func (s *OpenAIGatewayService) CreateLiveCall(
 			userMaxConcurrency,
 			identity.APIKeyID,
 			leaseID,
-			true,
+			LiveSlotReplacement{Account: true, User: userSlotReserved},
 		)
 		if acquireErr != nil || !acquired {
 			selection.ReleaseFunc()

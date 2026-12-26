@@ -381,6 +381,7 @@ const baseSettingsResponse = {
   passkey_rp_id: "sub3.nebula-spaces.com",
   passkey_rp_origins: ["https://sub3.nebula-spaces.com"],
   default_balance: 0,
+  adaptive_concurrency: { min: 0, max: 0 },
   default_concurrency: 1,
   default_subscriptions: [],
   site_name: "Sub2API",
@@ -1384,6 +1385,31 @@ describe("admin SettingsView payment visible method controls", () => {
         affiliate_admin_recharge_enabled: true,
       }),
     );
+  });
+
+  it("loads, validates, saves and disables the adaptive concurrency range", async () => {
+    getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, adaptive_concurrency: { min: 50, max: 600 } });
+    const wrapper = mountView();
+    await flushPromises();
+    const low = wrapper.get('[data-testid="adaptive-concurrency-min"]');
+    const high = wrapper.get('[data-testid="adaptive-concurrency-max"]');
+    expect((low.element as HTMLInputElement).value).toBe("50");
+    expect((high.element as HTMLInputElement).value).toBe("600");
+    for (const [min, max] of [[55, 54], [0, 20], [1.5, 70], [-1, 40]]) {
+      await low.setValue(min);
+      await high.setValue(max);
+      await wrapper.get("form").trigger("submit.prevent");
+      await flushPromises();
+      expect(updateSettings).not.toHaveBeenCalled();
+    }
+    for (const [min, max] of [[50, 800], [0, 0]]) {
+      await low.setValue(min);
+      await high.setValue(max);
+      await wrapper.get("form").trigger("submit.prevent");
+      await flushPromises();
+      expect(updateSettings).toHaveBeenLastCalledWith(expect.objectContaining({ adaptive_concurrency: { min, max } }));
+    }
+    wrapper.unmount();
   });
 
   it("loads and saves the account retry switch in both directions", async () => {

@@ -832,3 +832,38 @@ func (s *userHandlerEmailCacheStub) IncrNotifyVerifyCodeAttempts(context.Context
 func (s *userHandlerEmailCacheStub) ConsumePasswordResetToken(context.Context, string, string) (bool, error) {
 	return false, nil
 }
+
+type profileConcurrencyCache struct{ service.ConcurrencyCache }
+
+func (profileConcurrencyCache) AdaptiveConcurrency() service.ConcurrencyRange {
+	return service.ConcurrencyRange{Min: 50, Max: 600}
+}
+func (profileConcurrencyCache) GetUsersLoadBatch(_ context.Context, users []service.UserWithConcurrency) (map[int64]*service.UserLoadInfo, error) {
+	return map[int64]*service.UserLoadInfo{users[0].ID: {AdaptiveLimit: 68, CurrentConcurrency: 18}}, nil
+}
+
+func TestAdaptiveConcurrencyProfileAndMe(t *testing.T) {
+	repo := &userHandlerRepoStub{user: &service.User{ID: 2, Concurrency: 7, Role: service.RoleUser, Status: service.StatusActive, Email: "adaptive@example.test"}}
+	users := service.NewUserService(repo, nil, nil, nil)
+	limits := service.NewConcurrencyService(profileConcurrencyCache{})
+	auth := &AuthHandler{userService: users, concurrency: limits}
+	h := &UserHandler{userService: users, concurrency: limits}
+	for path, handler := range map[string]gin.HandlerFunc{"/api/v1/auth/me": auth.GetCurrentUser, "/api/v1/user/profile": h.GetProfile} {
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		c.Request = httptest.NewRequest(http.MethodGet, path, nil)
+		c.Set(string(middleware2.ContextKeyUser), middleware2.AuthSubject{UserID: 2})
+		handler(c)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		var resp struct {
+			Data struct {
+				Concurrency int
+				Range       service.ConcurrencyRange `json:"adaptive_concurrency"`
+			}
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+		require.Equal(t, 68, resp.Data.Concurrency)
+		require.Equal(t, service.ConcurrencyRange{Min: 50, Max: 600}, resp.Data.Range)
+		require.Equal(t, 7, repo.user.Concurrency)
+	}
+}

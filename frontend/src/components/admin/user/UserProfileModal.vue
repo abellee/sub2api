@@ -23,7 +23,10 @@ const rows = computed(() => [
   { key: 'role', label: t('admin.users.form.roleLabel'), value: t(`admin.users.roles.${detail.value.role}`) },
   { key: 'status', label: t('common.status'), value: t(detail.value.status === 'active' ? 'common.active' : 'admin.users.disabled') },
   { key: 'balance', label: t('admin.users.currentBalance'), value: `$${(detail.value.balance || 0).toFixed(2)}` },
-  { key: 'concurrency', label: t('admin.users.columns.concurrency'), value: detail.value.concurrency },
+  { key: 'concurrency', label: t(detail.value.adaptive_concurrency ? 'profile.adaptiveConcurrencyLimit' : 'admin.users.columns.concurrency'),
+    value: detail.value.adaptive_concurrency
+      ? detail.value.concurrency + ' (' + detail.value.adaptive_concurrency.min + '–' + detail.value.adaptive_concurrency.max + ')'
+      : detail.value.concurrency },
   { key: 'created_at', label: t('admin.users.createdAt'), value: formatDateTime(detail.value.created_at) },
   { key: 'notes', label: t('admin.users.notes'), value: detail.value.notes || '-' },
   { key: 'chat_group_user_id', label: t('admin.users.chatGroupUserId'), value: detail.value.chat_group_user_id || '-' },

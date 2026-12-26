@@ -583,6 +583,7 @@
             <UserConcurrencyCell
               :current="row.current_concurrency ?? 0"
               :max="row.concurrency"
+              :range="row.adaptive_concurrency"
             />
           </template>
 

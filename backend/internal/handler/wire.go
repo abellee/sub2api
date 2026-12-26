@@ -249,7 +249,10 @@ func ProvideHandlers(
 	_ *service.OpenAIQuotaAutoResetService,
 	inflationMonitorHandler *InflationMonitorHandler,
 	qualityHandler *QualityHandler,
+	concurrency *service.ConcurrencyService,
 ) *Handlers {
+	authHandler.concurrency = concurrency
+	userHandler.concurrency = concurrency
 	return &Handlers{
 		InflationMonitor: inflationMonitorHandler,
 		Quality:          qualityHandler,

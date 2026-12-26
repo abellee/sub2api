@@ -244,3 +244,30 @@ func TestUpdateSettingsSubscriptionEnabledIsWritableAndKeptWhenOmitted(t *testin
 	require.Equal(t, "false", repo.values[service.SettingKeySubscriptionEnabled],
 		"a payload without subscription_enabled must not flip the stored value back to true")
 }
+
+func TestUpdateSettingsAdaptiveConcurrency(t *testing.T) {
+	h, repo := newStepUpSwitchTestHandler(t, map[string]string{})
+	key := service.SettingKeyAdaptiveConcurrency
+	for _, value := range []any{map[string]int{"min": 10, "max": 9}, map[string]int{"min": 0, "max": 40}, map[string]int{"min": -5, "max": 10}, map[string]float64{"min": 1.5, "max": 10}} {
+		rec := doUpdateSettings(t, h, map[string]any{key: value}, nil)
+		require.Equal(t, http.StatusBadRequest, rec.Code)
+		require.NotContains(t, repo.values, key)
+	}
+	r := service.ConcurrencyRange{Min: 50, Max: 600}
+	for _, body := range []map[string]any{{key: r}, {"default_concurrency": 3}} {
+		rec := doUpdateSettings(t, h, body, nil)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		require.JSONEq(t, `{"min":50,"max":600}`, repo.values[key])
+		require.Equal(t, r, h.settingService.AdaptiveConcurrency())
+		var response struct {
+			Data struct {
+				Range service.ConcurrencyRange `json:"adaptive_concurrency"`
+			}
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
+		require.Equal(t, r, response.Data.Range)
+	}
+	rec := doUpdateSettings(t, h, map[string]any{key: service.ConcurrencyRange{}}, nil)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Zero(t, h.settingService.AdaptiveConcurrency())
+}

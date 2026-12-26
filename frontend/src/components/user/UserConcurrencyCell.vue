@@ -1,5 +1,5 @@
 <template>
-  <div class="flex items-center">
+  <div class="flex flex-col items-start gap-1">
     <span
       :class="[
         'inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-medium',
@@ -14,6 +14,9 @@
       <span class="text-gray-400 dark:text-gray-500">/</span>
       <span class="font-mono">{{ max }}</span>
     </span>
+    <span v-if="range" class="whitespace-nowrap text-xs text-gray-500 dark:text-gray-400">
+      {{ $t('profile.adaptiveConcurrency') }} {{ range.min }}–{{ range.max }}
+    </span>
   </div>
 </template>
 
@@ -23,6 +26,7 @@ import { computed } from 'vue'
 const props = defineProps<{
   current: number
   max: number
+  range?: { min: number; max: number }
 }>()
 
 // Status color based on usage
