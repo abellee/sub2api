@@ -4,11 +4,19 @@
       <div class="balance-detail balance-points"><span class="balance-label"><img :src="pointsIcon" alt="" />{{ t('common.points') }}</span><button type="button" class="balance-resource-button" data-item-animation-target="points_overview" :aria-label="`${t('common.points')}: ${pointsBalance}`" :title="t('common.points')" aria-haspopup="dialog" @click="openUserResource('points')"><strong>{{ pointsBalance }}</strong></button></div>
       <div class="balance-detail balance-items"><span class="balance-label"><img :src="itemsIcon" alt="" />{{ t('common.items') }}</span><button type="button" class="balance-resource-button" data-item-animation-target="items_overview" :aria-label="`${t('common.items')}: ${itemsCount}`" :title="t('common.items')" aria-haspopup="dialog" @click="openUserResource('items')"><strong>{{ itemsCount }}</strong></button></div>
       <div class="balance-detail balance-concurrency">
-        <span class="balance-label">{{ t(adaptiveConcurrency ? 'profile.adaptiveConcurrencyLimit' : 'profile.concurrencyLimit') }}</span>
+        <div class="balance-label">
+          {{ t(adaptiveConcurrency ? 'profile.adaptiveConcurrencyLimit' : 'profile.concurrencyLimit') }}
+          <HelpTooltip
+            v-if="concurrencyRange"
+            class="concurrency-info"
+            tabindex="0"
+            role="img"
+            :aria-label="concurrencyRange"
+            :content="concurrencyRange"
+            width-class="w-max whitespace-nowrap"
+          />
+        </div>
         <strong>{{ concurrencyLimit == null ? '—' : concurrencyLimit.toLocaleString() }}</strong>
-        <span v-if="adaptiveConcurrency" class="concurrency-range">
-          <span class="range-label">{{ t('profile.concurrencyRange') }}</span>{{ adaptiveConcurrency.min.toLocaleString() }}–{{ adaptiveConcurrency.max.toLocaleString() }}
-        </span>
       </div>
     </template>
     <template v-else-if="kind === 'cost'">
@@ -25,6 +33,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import HelpTooltip from '@/components/common/HelpTooltip.vue'
 import pointsIcon from '@/assets/icons/points-image-color.svg'
 import itemsIcon from '@/assets/icons/props-icon.svg'
 import { openUserResource } from '@/composables/userResourceEvents'
@@ -44,6 +53,10 @@ const props = withDefaults(defineProps<{
 const { t } = useI18n()
 const { balance: pointsBalance } = useUserPoints()
 const { count: itemsCount } = useUserItems()
+const concurrencyRange = computed(() => {
+  const range = props.adaptiveConcurrency
+  return range ? `${t('profile.concurrencyRange')} ${range.min.toLocaleString()}–${range.max.toLocaleString()}` : ''
+})
 const maximum = computed(() => Math.max(props.value, props.reference, 0))
 const peak = computed(() => Math.max(0, ...props.points))
 const barWidth = computed(() => Math.min(9, 240 / (props.points.length || 1) * 0.6))
@@ -58,29 +71,33 @@ const barHeight = (point: number) => Math.max(0, point) / (peak.value || 1) * 44
 .cost-bars{display:flex;flex-direction:column;gap:10px;justify-content:center}.cost-bars>span{height:6px;border-radius:8px;background:var(--studio-haze);overflow:hidden}.cost-bars i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#ff874e,#ffb36b)}.cost-bars>span+span i{background:linear-gradient(90deg,#6992fc,#a9bcfa)}
 .request-spark{height:44px;width:100%;overflow:visible}.request-track{fill:var(--studio-haze)}.request-bar{fill:currentColor}.request-spark g:nth-child(3n+2) .request-bar{fill:#ff9657}.request-spark g:nth-child(3n) .request-bar{fill:#35bfd0}.chart-caption{font-size:12px;color:var(--studio-muted);display:block;margin-top:0;line-height:20px}.spark-empty{font-size:12px;color:var(--studio-muted);height:44px;display:flex;align-items:center}
 @media(max-width:700px){.balance-detail{gap:6px}.balance-detail strong{font-size:18px}.chart-caption{font-size:12px;white-space:nowrap}}
-.metric-chart.balance.adaptive{grid-template-columns:1fr 1fr minmax(86px,1.4fr);gap:8px;align-items:start}
-.adaptive .balance-detail{gap:4px}
+.metric-chart.balance.adaptive{grid-template-columns:1fr 1fr minmax(86px,1.4fr);gap:8px}
 .adaptive .balance-label{line-height:14px}
-.concurrency-range{font-size:11px;line-height:14px;white-space:nowrap;font-variant-numeric:tabular-nums}
-.range-label{margin-inline-end:4px}
+.balance-concurrency .balance-label{gap:0}
+.concurrency-info{flex:none;border-radius:50%}
+.concurrency-info:focus-visible{outline:2px solid var(--studio-accent,#4d7bfa)}
 .adaptive:lang(en) .balance-label{min-height:28px}
+@container (width > 195px){
+  .metric-chart.balance.adaptive:lang(en){grid-template-columns:1fr 1fr minmax(102px,1.5fr)}
+}
 @container (195px < width < 240px){
   .adaptive:lang(en) .balance-label img{display:none}
 }
 @container (max-width:195px){
   .metric-chart.balance.adaptive{grid-template-columns:1fr 1fr;grid-template-rows:26px 40px;gap:6px}
-  .adaptive .balance-detail{flex-direction:row;align-items:center}
+  .adaptive .balance-detail{flex-direction:row;align-items:center;gap:4px}
   .adaptive .balance-items{justify-content:flex-end}
   .adaptive .balance-resource-button strong{font-size:16px}
   .adaptive .balance-resource-button{margin:0;padding:0}
   .adaptive .balance-detail:not(.balance-concurrency) .balance-label{font-size:0;gap:0}
-  .adaptive .balance-concurrency{grid-column:1/-1;display:grid;grid-template-columns:1fr auto;grid-template-rows:22px 14px;gap:2px 4px}
-  .balance-concurrency .balance-label{grid-row:span 2;text-align:left;text-wrap:balance;overflow-wrap:anywhere}
-  .balance-concurrency strong{font-size:18px}
-  .range-label{display:none}
+  .adaptive .balance-concurrency{grid-column:1/-1;justify-content:space-between}
+  .balance-concurrency .balance-label{text-align:left;text-wrap:balance}
+  .balance-concurrency strong{font-size:18px;white-space:nowrap}
 }
 @container (max-width:135px){
-  .adaptive:lang(en) .balance-concurrency{font-family:Arial,sans-serif}
-  .adaptive:lang(en) .balance-concurrency .balance-label{font-size:11px}
+  .adaptive .balance-concurrency{flex-direction:column;gap:0}
+  .adaptive .balance-concurrency .balance-label{min-height:18px;line-height:12px;text-align:center}
+  .adaptive .balance-concurrency strong{font-size:16px;line-height:18px}
+  .adaptive:lang(en) .balance-concurrency .balance-label{font:11px/12px Arial,sans-serif}
 }
 </style>

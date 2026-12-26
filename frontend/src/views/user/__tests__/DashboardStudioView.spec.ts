@@ -46,14 +46,22 @@ describe('DashboardStudioView', () => {
     expect(wrapper.find('.balance-concurrency strong').text()).toBe('12')
   })
 
-  it('shows the effective adaptive limit and range, then restores the fixed limit when disabled', async () => {
+  it('shows the adaptive range on hover and removes its icon for fixed limits', async () => {
     api.user.adaptive_concurrency = { min: 5, max: 50 }
     const wrapper = mount(DashboardStudioView, { global: { stubs } })
     await flushPromises()
     const metric = () => wrapper.get('.balance-concurrency')
     expect(metric().get('.balance-label').text()).toBe('profile.adaptiveConcurrencyLimit')
     expect(metric().get('strong').text()).toBe('8')
-    expect(metric().get('.concurrency-range').text()).toContain('5–50')
+    expect(metric().text()).not.toContain('5–50')
+    const info = () => metric().get('.balance-label .concurrency-info')
+    const tooltip = () => document.querySelector<HTMLElement>('[role="tooltip"]')!
+    expect(tooltip().style.display).toBe('none')
+    await info().trigger('mouseenter')
+    expect(tooltip().style.display).not.toBe('none')
+    expect(tooltip().textContent).toContain('5–50')
+    await info().trigger('mouseleave')
+    expect(tooltip().style.display).toBe('none')
     api.refreshUser.mockImplementationOnce(async () => {
       api.user.concurrency = 24
       api.user.adaptive_concurrency = { min: 10, max: 80 }
@@ -61,7 +69,8 @@ describe('DashboardStudioView', () => {
     await wrapper.get('.refresh-button').trigger('click')
     await flushPromises()
     expect(metric().get('strong').text()).toBe('24')
-    expect(metric().get('.concurrency-range').text()).toContain('10–80')
+    await info().trigger('mouseenter')
+    expect(tooltip().textContent).toContain('10–80')
     api.refreshUser.mockImplementationOnce(async () => {
       delete api.user.adaptive_concurrency
       api.user.concurrency = 0
@@ -70,7 +79,8 @@ describe('DashboardStudioView', () => {
     await flushPromises()
     expect(metric().get('.balance-label').text()).toBe('profile.concurrencyLimit')
     expect(metric().get('strong').text()).toBe('0')
-    expect(metric().find('.concurrency-range').exists()).toBe(false)
+    expect(metric().find('.concurrency-info').exists()).toBe(false)
+    expect(tooltip()).toBeNull()
   })
 
   it('keeps each pending region as a skeleton until its own data arrives', async () => {
