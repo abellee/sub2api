@@ -1509,6 +1509,45 @@ func TestAPIKeyAuthRejectsExhaustedBalance(t *testing.T) {
 	requireAPIKeyAuthError(t, w, "INSUFFICIENT_BALANCE", "Insufficient account balance")
 }
 
+func TestAPIKeyAuthUSDTRecharge(t *testing.T) {
+	cfg := &config.Config{RunMode: config.RunModeStandard}
+	repo := &stubApiKeyRepo{getByKey: func(ctx context.Context, key string) (*service.APIKey, error) {
+		user := &service.User{ID: 2, Status: service.StatusActive}
+		k := &service.APIKey{ID: 42, Key: key, UserID: user.ID, User: user, Status: service.StatusActive}
+		if key == "expired" {
+			past := time.Now().Add(-time.Hour)
+			k.ExpiresAt = &past
+		}
+		return k, nil
+	}}
+	r := gin.New()
+	r.Use(gin.HandlerFunc(NewAPIKeyAuthMiddleware(service.NewAPIKeyService(repo, nil, nil, nil, nil, nil, cfg), nil, cfg)))
+	ok := func(c *gin.Context) {
+		subject, found := GetAuthSubjectFromContext(c)
+		require.True(t, found)
+		require.Equal(t, int64(2), subject.UserID)
+		c.Status(http.StatusOK)
+	}
+	r.POST("/v1/recharge/usdt", ok)
+	r.GET("/v1/recharge/orders/:id", ok)
+	r.POST("/v1/recharge/other", ok)
+	for _, tc := range []struct {
+		method, path, key string
+		want              int
+	}{
+		{"POST", "/v1/recharge/usdt", "active", 200},
+		{"GET", "/v1/recharge/orders/1", "active", 200},
+		{"POST", "/v1/recharge/usdt", "expired", 403},
+		{"POST", "/v1/recharge/other", "active", 403},
+	} {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(tc.method, tc.path, nil)
+		req.Header.Set("Authorization", "Bearer "+tc.key)
+		r.ServeHTTP(w, req)
+		require.Equal(t, tc.want, w.Code, w.Body.String())
+	}
+}
+
 func TestAPIKeyAuthOpenAIQuotaErrorFormat(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 

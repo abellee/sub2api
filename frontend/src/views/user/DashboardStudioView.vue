@@ -15,7 +15,12 @@
           <div class="metric-title"><h3>{{ t('dashboard.balance') }}</h3><Icon name="creditCard" size="md" /></div>
           <div class="balance-amount" data-item-animation-target="balance"><p class="metric-value" :class="{ 'balance-warning': availableBalance >= 5 && availableBalance < 10, 'balance-critical': availableBalance < 5 }"><StudioRollingBalance :value="availableBalance" /></p><router-link v-if="availableBalance < 10" to="/purchase" class="balance-recharge">{{ t('nav.recharge') }}<Icon name="arrowRight" size="sm" /></router-link></div>
           <p class="metric-note">{{ t('common.available') }} · USD</p>
-          <StudioMetricChart kind="balance" :value="availableBalance" :concurrency-limit="authStore.user?.concurrency" />
+          <StudioMetricChart
+            kind="balance"
+            :value="availableBalance"
+            :concurrency-limit="authStore.user?.concurrency"
+            :adaptive-concurrency="authStore.user?.adaptive_concurrency"
+          />
         </article>
         <article class="studio-card request-card">
           <div class="metric-title"><h3>{{ t('dashboard.todayRequests') }}</h3><Icon name="chart" size="md" /></div>
@@ -221,6 +226,7 @@ onBeforeUnmount(() => { statsVersion++; chartVersion++; requestVersion++ })
 
 <style scoped>
 .dashboard-studio{color:var(--studio-ink);display:flex;flex-direction:column;gap:24px;font-size:14px}
+.balance-card{container-type:inline-size}
 .studio-preview{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px;border-radius:8px;background:var(--studio-haze);color:var(--studio-muted);font-size:12px}.studio-preview a{color:var(--studio-ink);white-space:nowrap}.studio-preview a:hover{text-decoration:underline;text-underline-offset:3px}
 :global(.dark .dashboard-studio){--studio-card-surface:var(--studio-menu-surface);--studio-card-shadow:0 8px 28px #0000001f}
 .eyebrow{display:block;font-size:12px;font-weight:500;letter-spacing:1.5px;color:var(--studio-muted)}

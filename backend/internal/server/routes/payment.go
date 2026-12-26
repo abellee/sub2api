@@ -22,6 +22,13 @@ const (
 	publicOrderVerifyRateLimitWindow = time.Minute
 )
 
+// RegisterRechargeRoutes exposes only balance top-ups to API keys.
+func RegisterRechargeRoutes(r *gin.Engine, h *handler.PaymentHandler, auth middleware.APIKeyAuthMiddleware, limiter *middleware.PanelRateLimiter) {
+	group := r.Group("/v1/recharge", middleware.RequestBodyLimit(4096), gin.HandlerFunc(auth), middleware.RejectGroupClients(), limiter.Global())
+	group.POST("/usdt", limiter.Heavy(), h.CreateUSDTRecharge)
+	group.GET("/orders/:id", h.GetUSDTRecharge)
+}
+
 // RegisterPaymentRoutes registers all payment-related routes:
 // user-facing endpoints, webhook endpoints, and admin endpoints.
 func RegisterPaymentRoutes(

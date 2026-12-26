@@ -86,19 +86,46 @@ func ExtractTaskID(schema *Schema, respBody []byte) (string, error) {
 
 // ExtractStatus 从查询响应中取状态字符串。
 func ExtractStatus(schema *Schema, respBody []byte) (string, bool, error) {
+	status, err := extractQuery(schema, respBody, nil)
+	return status, err == nil, err
+}
+
+func extractQuery(schema *Schema, respBody []byte, task *Task) (string, error) {
 	var data any
 	if err := json.Unmarshal(respBody, &data); err != nil {
-		return "", false, fmt.Errorf("upstream query response is not JSON: %w", err)
+		return "", fmt.Errorf("upstream query response is not JSON: %w", err)
 	}
 	v, ok := ResolvePath(data, schema.Response.Status)
 	if !ok {
-		return "", false, fmt.Errorf("status path %q not found in query response", schema.Response.Status)
+		return "", fmt.Errorf("status path %q not found in query response", schema.Response.Status)
 	}
 	s, ok := v.(string)
 	if !ok {
-		return "", false, fmt.Errorf("status at %q is not a string", schema.Response.Status)
+		return "", fmt.Errorf("status at %q is not a string", schema.Response.Status)
 	}
-	return s, true, nil
+	if task != nil {
+		// Progress normally sits next to status. Missing samples retain the last value.
+		path := schema.Response.Status
+		for _, key := range []string{path[:strings.LastIndexByte(path, '.')+1] + "progress", "progress", "data.progress"} {
+			raw, found := ResolvePath(data, key)
+			if !found {
+				continue
+			}
+			value, numeric := raw.(float64)
+			if str, ok := raw.(string); ok {
+				number := strings.TrimSuffix(strings.TrimSpace(str), "%")
+				parsed, err := strconv.ParseFloat(strings.TrimSpace(number), 64)
+				value, numeric = parsed, err == nil
+			}
+			if numeric && value >= 0 && value <= 100 {
+				if task.Progress == nil || *task.Progress != value {
+					task.Progress = &value
+				}
+				break
+			}
+		}
+	}
+	return s, nil
 }
 
 // ClassifyStatus 把上游状态串归一为 sub2api 三态。

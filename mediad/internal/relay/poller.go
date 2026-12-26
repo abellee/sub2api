@@ -299,8 +299,10 @@ func (t *Tracker) trackLoop(taskID string) {
 			}
 		}
 		previousID := task.UpstreamTaskID
+		previousProgress := task.Progress
 		status, body, release, err := t.pollOnceContext(queryCtx, task, schema)
 		cancelQuery()
+		savePending := previousProgress != task.Progress && err == nil && ClassifyStatus(schema, status) == "processing"
 		if task.QueryByTaskID {
 			if task.ErrorCode == "lookup_conflict" {
 				if err == nil {
@@ -357,10 +359,11 @@ func (t *Tracker) trackLoop(taskID string) {
 					started = task.PollStartedAt
 				}
 			}
-			if (changed || task.Video != nil && (err != nil || ClassifyStatus(schema, status) == "processing")) && !t.saveResult(task) {
-				release()
-				return
-			}
+			savePending = savePending || changed || task.Video != nil && (err != nil || ClassifyStatus(schema, status) == "processing")
+		}
+		if savePending && !t.saveResult(task) {
+			release()
+			return
 		}
 		if err == nil {
 			switch ClassifyStatus(schema, status) {
@@ -503,13 +506,16 @@ func (t *Tracker) pollByID(parent context.Context, task *Task, schema *Schema, i
 	}
 	if task.QueryByTaskID {
 		if state := lookupState(task, schema, body, code, "query"); state != nil {
+			if state == errSubmissionFailed {
+				_, _ = extractQuery(schema, body, task)
+			}
 			return "", body, release, state
 		}
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return "", body, release, fmt.Errorf("upstream query status %d", resp.StatusCode)
 	}
-	status, _, err = ExtractStatus(schema, body)
+	status, err = extractQuery(schema, body, task)
 	if err != nil {
 		return "", body, release, err
 	}

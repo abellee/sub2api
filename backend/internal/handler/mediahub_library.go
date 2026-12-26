@@ -8,6 +8,7 @@ import (
 	"lotteryd/api/events"
 	"net/http"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/mediahub"
@@ -40,13 +41,16 @@ func (h *MediaHubController) RegisterUser(user *gin.RouterGroup) {
 	g.POST("/delete", h.deleteLibrary)
 }
 
+func (h *MediaHubController) libraryClient() *mediahub.ManagementClient {
+	s := h.settings.Active()
+	return &mediahub.ManagementClient{BaseURL: s.MediadBaseURL, Token: s.ManagementToken, HTTP: &http.Client{Timeout: 25 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+}
+
 func (h *MediaHubController) libraryRetention(c *gin.Context) {
 	if _, ok := h.libraryOwner(c); !ok {
 		return
 	}
-	s := h.settings.Active()
-	client := &mediahub.ManagementClient{BaseURL: s.MediadBaseURL, Token: s.ManagementToken, HTTP: &http.Client{Timeout: 25 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
-	raw, err := client.Request(c.Request.Context(), http.MethodGet, "/management/config", nil)
+	raw, err := h.libraryClient().Request(c.Request.Context(), http.MethodGet, "/management/config", nil)
 	var out struct {
 		Active struct {
 			Minutes                   *int64 `json:"file_retention_minutes"`
@@ -71,8 +75,6 @@ func (h *MediaHubController) libraryRetention(c *gin.Context) {
 }
 
 func (h *MediaHubController) libraryStates(ctx context.Context, userID int64, records []mediahub.ResultLink, remove bool) ([]libraryFileState, error) {
-	s := h.settings.Active()
-	client := &mediahub.ManagementClient{BaseURL: s.MediadBaseURL, Token: s.ManagementToken, HTTP: &http.Client{Timeout: 25 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 	type fileRef struct {
 		TaskID string `json:"task_id"`
 		FileID string `json:"file_id"`
@@ -85,7 +87,7 @@ func (h *MediaHubController) libraryStates(ctx context.Context, userID int64, re
 	if remove {
 		path = "/management/files/delete"
 	}
-	raw, err := client.Request(ctx, http.MethodPost, path, gin.H{"user_id": userID, "files": refs})
+	raw, err := h.libraryClient().Request(ctx, http.MethodPost, path, gin.H{"user_id": userID, "files": refs})
 	if err != nil {
 		return nil, err
 	}
@@ -120,19 +122,29 @@ func (h *MediaHubController) libraryOwner(c *gin.Context) (int64, bool) {
 	return subject.UserID, true
 }
 
+type libraryItem struct {
+	mediahub.ResultLink
+	ExpiresAt *time.Time `json:"expires_at"`
+	Remote    bool       `json:"remote"`
+}
+
 func (h *MediaHubController) listLibrary(c *gin.Context) {
 	userID, ok := h.libraryOwner(c)
 	if !ok {
 		return
 	}
 	after := c.Query("after")
-	if after != "" && !libraryID.MatchString(after) {
-		response.Error(c, 400, "分页位置不正确")
-		return
-	}
 	kind := c.Query("kind")
 	if kind != "" && kind != "image" && kind != "video" {
 		response.Error(c, 400, "作品类型不正确")
+		return
+	}
+	if c.Query("view") == "tasks" {
+		h.listLibraryTasks(c, userID, after, kind)
+		return
+	}
+	if after != "" && !libraryID.MatchString(after) {
+		response.Error(c, 400, "分页位置不正确")
 		return
 	}
 	records, next, err := h.links.LibraryPage(c.Request.Context(), userID, after, kind)
@@ -140,12 +152,7 @@ func (h *MediaHubController) listLibrary(c *gin.Context) {
 		response.Error(c, 503, "媒体记录加载失败")
 		return
 	}
-	type item struct {
-		mediahub.ResultLink
-		ExpiresAt *time.Time `json:"expires_at"`
-		Remote    bool       `json:"remote"`
-	}
-	items := []item{}
+	items := []libraryItem{}
 	if len(records) > 0 {
 		states, err := h.libraryStates(c.Request.Context(), userID, records, false)
 		if err != nil {
@@ -154,11 +161,83 @@ func (h *MediaHubController) listLibrary(c *gin.Context) {
 		}
 		for i, state := range states {
 			if state.Available {
-				items = append(items, item{records[i], state.ExpiresAt, state.Remote})
+				items = append(items, libraryItem{records[i], state.ExpiresAt, state.Remote})
 			}
 		}
 	}
 	response.Success(c, gin.H{"items": items, "next_cursor": next})
+}
+
+type libraryTaskInfo struct {
+	TaskID      string     `json:"task_id"`
+	Model       string     `json:"model"`
+	Kind        string     `json:"kind"`
+	CreatedAt   time.Time  `json:"created_at"`
+	CompletedAt *time.Time `json:"completed_at"`
+	Status      string     `json:"status"`
+	Progress    *float64   `json:"progress"`
+}
+
+func (h *MediaHubController) listLibraryTasks(c *gin.Context, userID int64, after, kind string) {
+	var ids []string
+	if selected := c.Query("ids"); selected != "" {
+		ids = strings.Split(selected, ",")
+	}
+	watch := c.Query("watch")
+	if len(ids) > 50 || len(after) > 160 || len(watch) > 160 || watch != "" && (after != "" || len(ids) > 0) {
+		response.Error(c, 400, "任务查询参数不正确")
+		return
+	}
+	ctx := c.Request.Context()
+	params := gin.H{"user_id": userID, "after": after, "kind": kind, "ids": ids}
+	if watch != "" {
+		params["watch"] = watch
+	}
+	raw, err := h.libraryClient().Request(ctx, http.MethodPost, "/management/library/tasks", params)
+	var page struct {
+		Tasks []struct {
+			libraryTaskInfo
+			Files []libraryFileState `json:"files"`
+		} `json:"tasks"`
+		Next  string `json:"next_cursor"`
+		Watch string `json:"watch_cursor"`
+	}
+	if err != nil || json.Unmarshal(raw, &page) != nil {
+		response.Error(c, 503, "媒体服务暂不可用，请稍后重试")
+		return
+	}
+	var ready []string
+	for _, task := range page.Tasks {
+		if task.Status == "succeeded" {
+			ready = append(ready, task.TaskID)
+		}
+	}
+	records, err := h.links.LibraryTaskLinks(ctx, userID, ready)
+	if err != nil {
+		response.Error(c, 503, "媒体记录加载失败")
+		return
+	}
+	links := make(map[[2]string]mediahub.ResultLink, len(records))
+	for _, record := range records {
+		links[[2]string{record.TaskID, record.FileID}] = record
+	}
+	tasks := make([]libraryTaskInfo, 0, len(page.Tasks))
+	items := make([]libraryItem, 0, len(records))
+	for _, task := range page.Tasks {
+		if task.Status == "succeeded" {
+			before := len(items)
+			for _, file := range task.Files {
+				if link, ok := links[[2]string{task.TaskID, file.FileID}]; ok {
+					items = append(items, libraryItem{link, file.ExpiresAt, file.Remote})
+				}
+			}
+			if len(items) == before {
+				continue
+			}
+		}
+		tasks = append(tasks, task.libraryTaskInfo)
+	}
+	response.Success(c, gin.H{"tasks": tasks, "items": items, "next_cursor": page.Next, "watch_cursor": page.Watch})
 }
 
 func (h *MediaHubController) deleteLibrary(c *gin.Context) {

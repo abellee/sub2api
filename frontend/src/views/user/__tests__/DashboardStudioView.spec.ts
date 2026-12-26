@@ -1,9 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import DashboardStudioView from '../DashboardStudioView.vue'
+import type { User } from '@/types'
 
 enableAutoUnmount(afterEach)
-const api = vi.hoisted(() => ({ stats: vi.fn(), trend: vi.fn(), models: vi.fn(), refreshUser: vi.fn(), user: { balance: 12.5, concurrency: 8 } }))
+const api = vi.hoisted(() => ({
+  stats: vi.fn(), trend: vi.fn(), models: vi.fn(), refreshUser: vi.fn(),
+  user: { balance: 12.5, concurrency: 8 } as Pick<User, 'balance' | 'concurrency' | 'adaptive_concurrency'>
+}))
 vi.mock('@/api/usage', () => ({ usageAPI: { getDashboardStats: api.stats, getDashboardTrend: api.trend, getDashboardModels: api.models } }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: api.user, isSimpleMode: false, refreshUser: api.refreshUser }) }))
 vi.mock('vue-i18n', async () => ({ ...await vi.importActual('vue-i18n'), useI18n: () => ({ t: (key: string) => key }) }))
@@ -23,6 +27,7 @@ beforeEach(() => {
   vi.resetAllMocks()
   api.user.balance = 12.5
   api.user.concurrency = 8
+  delete api.user.adaptive_concurrency
   api.refreshUser.mockResolvedValue(undefined)
   api.stats.mockResolvedValue(stats)
   api.trend.mockResolvedValue({ trend: [] })
@@ -39,6 +44,43 @@ describe('DashboardStudioView', () => {
     await wrapper.find('.refresh-button').trigger('click')
     await flushPromises()
     expect(wrapper.find('.balance-concurrency strong').text()).toBe('12')
+  })
+
+  it('shows the adaptive range on hover and removes its icon for fixed limits', async () => {
+    api.user.adaptive_concurrency = { min: 5, max: 50 }
+    const wrapper = mount(DashboardStudioView, { global: { stubs } })
+    await flushPromises()
+    const metric = () => wrapper.get('.balance-concurrency')
+    expect(metric().get('.balance-label').text()).toBe('profile.adaptiveConcurrencyLimit')
+    expect(metric().get('strong').text()).toBe('8')
+    expect(metric().text()).not.toContain('5–50')
+    const info = () => metric().get('.balance-label .concurrency-info')
+    const tooltip = () => document.querySelector<HTMLElement>('[role="tooltip"]')!
+    expect(tooltip().style.display).toBe('none')
+    await info().trigger('mouseenter')
+    expect(tooltip().style.display).not.toBe('none')
+    expect(tooltip().textContent).toContain('5–50')
+    await info().trigger('mouseleave')
+    expect(tooltip().style.display).toBe('none')
+    api.refreshUser.mockImplementationOnce(async () => {
+      api.user.concurrency = 24
+      api.user.adaptive_concurrency = { min: 10, max: 80 }
+    })
+    await wrapper.get('.refresh-button').trigger('click')
+    await flushPromises()
+    expect(metric().get('strong').text()).toBe('24')
+    await info().trigger('mouseenter')
+    expect(tooltip().textContent).toContain('10–80')
+    api.refreshUser.mockImplementationOnce(async () => {
+      delete api.user.adaptive_concurrency
+      api.user.concurrency = 0
+    })
+    await wrapper.get('.refresh-button').trigger('click')
+    await flushPromises()
+    expect(metric().get('.balance-label').text()).toBe('profile.concurrencyLimit')
+    expect(metric().get('strong').text()).toBe('0')
+    expect(metric().find('.concurrency-info').exists()).toBe(false)
+    expect(tooltip()).toBeNull()
   })
 
   it('keeps each pending region as a skeleton until its own data arrives', async () => {

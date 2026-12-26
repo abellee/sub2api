@@ -110,7 +110,8 @@ func (h *MediaHubRelayHandler) writeTaskFailure(c *gin.Context, ctx context.Cont
 	status, message, _ = h.applyTaskFailureRule(c, upstreamStatus, matchBody, status, message)
 	c.Header("X-Task-Id", id)
 	c.JSON(status, gin.H{"id": id, "task_id": id, "status": taskStatus, "http_status": status,
-		"error": gin.H{"type": errorType, "message": message}})
+		"progress": gjson.GetBytes(state, "progress").Value(),
+		"error":    gin.H{"type": errorType, "message": message}})
 }
 
 func (h *MediaHubRelayHandler) applyTaskFailureRule(c *gin.Context, upstreamStatus int, matchBody []byte, status int, message string) (int, string, bool) {

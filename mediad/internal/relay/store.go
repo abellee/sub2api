@@ -57,6 +57,7 @@ type Task struct {
 	UpstreamURL       string           `json:"upstream_url"`
 	Credential        string           `json:"credential,omitempty"` // 仅内存/按配置持久化;永不写日志
 	Status            string           `json:"status"`               // processing|succeeded|failed|interrupted
+	Progress          *float64         `json:"progress,omitempty"`
 	Usage             *Usage           `json:"usage,omitempty"`
 	Result            map[string]any   `json:"result,omitempty"`
 	ErrorMessage      string           `json:"error_message,omitempty"`
@@ -117,6 +118,7 @@ type MemoryStore struct {
 	upstream  *upstreamIndex
 	mu        sync.RWMutex
 	tasks     map[string]*Task
+	libraries map[string]*libraryFeed
 	onDirty   func()
 	root      string
 	deletions *deletionQueue
@@ -129,7 +131,12 @@ func NewMemoryStore(onDirty func()) *MemoryStore {
 	if onDirty == nil {
 		onDirty = func() {}
 	}
-	return &MemoryStore{tasks: map[string]*Task{}, onDirty: onDirty, deletions: &deletionQueue{items: map[string]deletionNotice{}}, downloads: map[string]map[string]*downloadProtection{}}
+	return &MemoryStore{
+		tasks: map[string]*Task{}, onDirty: onDirty,
+		libraries: make(map[string]*libraryFeed),
+		deletions: &deletionQueue{items: map[string]deletionNotice{}},
+		downloads: map[string]map[string]*downloadProtection{},
+	}
 }
 
 func (s *MemoryStore) Create(task *Task) error {
@@ -152,6 +159,7 @@ func (s *MemoryStore) Create(task *Task) error {
 		return err
 	}
 	s.tasks[task.ID] = cloneTask(task)
+	s.notifyLibrary(task)
 	s.onDirty()
 	if sink != nil {
 		notifications = taskGameplayChanges(nil, task)
@@ -174,12 +182,19 @@ func (s *MemoryStore) PublicTask(id string) (*Task, bool) {
 	if !ok {
 		return nil, false
 	}
-	return &Task{ID: t.ID, Status: t.Status, CallbackState: t.CallbackState, CreatedAt: t.CreatedAt,
+	return &Task{ID: t.ID, Status: t.Status, Progress: t.Progress, CallbackState: t.CallbackState, CreatedAt: t.CreatedAt,
 		VideoArchives:    t.VideoArchives,
 		ManualSettlement: t.ManualSettlement, LastCallbackAt: t.LastCallbackAt,
 		UserID: t.UserID, KeyID: t.KeyID, GroupID: t.GroupID, Model: t.Model, FilesDeletedAt: t.FilesDeletedAt,
 		ErrorMessage: t.ErrorMessage, ErrorCode: t.ErrorCode, FilesAcknowledged: t.FilesAcknowledged, DownloadToken: t.DownloadToken,
 		Files: append([]ResultFile(nil), t.Files...)}, true
+}
+
+func (t *Task) progress() *float64 {
+	if t.Status == StatusSucceeded {
+		return new(100.0)
+	}
+	return t.Progress
 }
 
 func (s *MemoryStore) Update(task *Task) error {
@@ -242,6 +257,9 @@ func (s *MemoryStore) update(task *Task, reopen bool) error {
 		return err
 	}
 	s.tasks[task.ID] = cloneTask(task)
+	if previous == nil {
+		s.notifyLibrary(task)
+	}
 	s.onDirty()
 	if sink != nil {
 		notifications = taskGameplayChanges(previous, task)
@@ -411,6 +429,11 @@ func (s *MemoryStore) GCFiles(minutes int, root string) (int, error) {
 func (s *MemoryStore) GC(ttl time.Duration) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	for owner, feed := range s.libraries {
+		if time.Since(feed.lastSeen) > 5*time.Minute {
+			delete(s.libraries, owner)
+		}
+	}
 	s.pruneDownloads()
 	removed := 0
 	for id, t := range s.tasks {

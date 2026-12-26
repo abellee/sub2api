@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strconv"
 )
 
 // Standard results become readable only after the main site confirms billing.
@@ -11,6 +12,13 @@ func (h *RelayHandler) handleStandardResult(w http.ResponseWriter, r *http.Reque
 	if format == "error_context" {
 		h.writeErrorContext(w, task)
 		return
+	}
+	if format == "grok_video" && task.Status == StatusFailed {
+		// The gateway replaces provider errors, so send the safe task fields separately.
+		w.Header().Set("X-Media-Task-Status", StatusFailed)
+		if task.Progress != nil {
+			w.Header().Set("X-Media-Task-Progress", strconv.FormatFloat(*task.Progress, 'f', -1, 64))
+		}
 	}
 	if writeStagingFailure(w, task) {
 		return
@@ -49,7 +57,7 @@ func (h *RelayHandler) handleStandardResult(w http.ResponseWriter, r *http.Reque
 	}
 	if task.Status != StatusSucceeded || task.CallbackState != CallbackConfirmed || len(task.Files) == 0 {
 		if format == "grok_video" {
-			writeJSON(w, 200, map[string]any{"id": task.ID, "request_id": task.ID, "status": "pending"})
+			writeJSON(w, 200, map[string]any{"id": task.ID, "request_id": task.ID, "status": "pending", "progress": task.progress()})
 			return
 		}
 		writeError(w, 409, "result_pending", "result or settlement is pending")
@@ -117,7 +125,7 @@ func (h *RelayHandler) handleStandardResult(w http.ResponseWriter, r *http.Reque
 		if task.Usage != nil {
 			video["duration"] = task.Usage.Quantity
 		}
-		writeJSON(w, 200, h.publicResult(task, map[string]any{"id": task.ID, "request_id": task.ID, "status": "done", "model": task.Model, "video": video, "video_url": video["url"], "url": video["url"]}))
+		writeJSON(w, 200, h.publicResult(task, map[string]any{"id": task.ID, "request_id": task.ID, "status": "done", "progress": task.progress(), "model": task.Model, "video": video, "video_url": video["url"], "url": video["url"]}))
 		return
 	}
 	if format == "gemini" {
