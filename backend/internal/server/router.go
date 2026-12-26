@@ -82,6 +82,7 @@ func SetupRouter(
 
 	if config.GatewayOnly() {
 		routes.RegisterCommonRoutes(r)
+		routes.RegisterRechargeRoutes(r, handlers.Payment, apiKeyAuth, middleware2.NewPanelRateLimiter(redisClient, settingService))
 		routes.RegisterGatewayRoutes(r, handlers, apiKeyAuth, apiKeyService, subscriptionService, opsService, settingService, compositeResolver, cfg)
 		return r
 	}
@@ -166,6 +167,7 @@ func registerRoutes(
 	routes.RegisterGatewayRoutes(r, h, apiKeyAuth, apiKeyService, subscriptionService, opsService, settingService, compositeResolver, cfg)
 	// mediahub:媒体生图中转(mediad);未配置时内部自动跳过。
 	routes.RegisterMediaHubRoutes(r, h, apiKeyAuth)
+	routes.RegisterRechargeRoutes(r, h.Payment, apiKeyAuth, panelRateLimiter)
 	routes.RegisterPaymentRoutes(v1, h.Payment, h.PaymentWebhook, h.Admin.Payment, jwtAuth, adminAuth, auditLog, settingService, panelRateLimiter, redisClient)
 
 	handler.RegisterPageRoutes(v1, cfg.Pricing.DataDir, gin.HandlerFunc(jwtAuth), gin.HandlerFunc(adminAuth), settingService)

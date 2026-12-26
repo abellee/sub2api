@@ -19,23 +19,28 @@ func (s *PaymentService) getBEpusdtCheckout(ctx context.Context, orderID, userID
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	prov, info, err := s.readBEpusdtCheckout(ctx, order)
+	return order, prov, info, err
+}
+
+func (s *PaymentService) readBEpusdtCheckout(ctx context.Context, order *dbent.PaymentOrder) (*provider.BEpusdt, *provider.BEpusdtCheckout, error) {
 	prov, err := s.getOrderProvider(ctx, order)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, err
 	}
 	bepusdt, ok := prov.(*provider.BEpusdt)
 	if !ok {
-		return nil, nil, nil, infraerrors.BadRequest("INVALID_PAYMENT_TYPE", "not a BEpusdt order")
+		return nil, nil, infraerrors.BadRequest("INVALID_PAYMENT_TYPE", "not a BEpusdt order")
 	}
 	info, err := bepusdt.Checkout(ctx, order.PaymentTradeNo)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, err
 	}
 	amount, err := info.Money.Float64()
 	if err != nil || info.OrderID != order.OutTradeNo || math.Abs(amount-order.PayAmount) > 0.005 {
-		return nil, nil, nil, fmt.Errorf("BEpusdt checkout does not match the payment order")
+		return nil, nil, fmt.Errorf("BEpusdt checkout does not match the payment order")
 	}
-	return order, bepusdt, info, nil
+	return bepusdt, info, nil
 }
 
 func (s *PaymentService) GetBEpusdtCheckout(ctx context.Context, orderID, userID int64) (*provider.BEpusdtCheckout, error) {
@@ -66,10 +71,14 @@ func (s *PaymentService) GetBEpusdtCheckout(ctx context.Context, orderID, userID
 }
 
 func (s *PaymentService) SelectBEpusdtNetwork(ctx context.Context, orderID, userID int64, network string) (*provider.BEpusdtCheckout, error) {
-	order, prov, info, err := s.getBEpusdtCheckout(ctx, orderID, userID)
+	order, prov, _, err := s.getBEpusdtCheckout(ctx, orderID, userID)
 	if err != nil {
 		return nil, err
 	}
+	return s.selectBEpusdtNetwork(ctx, order, prov, network)
+}
+
+func (s *PaymentService) selectBEpusdtNetwork(ctx context.Context, order *dbent.PaymentOrder, prov *provider.BEpusdt, network string) (*provider.BEpusdtCheckout, error) {
 	// Serialize network selection across replicas before exposing a payment address.
 	tx, err := s.entClient.Tx(ctx)
 	if err != nil {
@@ -83,7 +92,7 @@ func (s *PaymentService) SelectBEpusdtNetwork(ctx context.Context, orderID, user
 	if locked == 0 {
 		return nil, infraerrors.BadRequest("INVALID_STATUS", "payment network can no longer be selected")
 	}
-	info, err = prov.Checkout(ctx, order.PaymentTradeNo)
+	info, err := prov.Checkout(ctx, order.PaymentTradeNo)
 	if err != nil {
 		return nil, err
 	}
@@ -111,5 +120,5 @@ func (s *PaymentService) SelectBEpusdtNetwork(ctx context.Context, orderID, user
 		return nil, err
 	}
 	// Read back the gateway's exact amount and allocated address, including any amount adjustment.
-	return s.GetBEpusdtCheckout(ctx, orderID, userID)
+	return s.GetBEpusdtCheckout(ctx, order.ID, order.UserID)
 }

@@ -12,9 +12,10 @@
         :key="method.type"
         type="button"
         :title="methodLabel(method)"
+        :aria-pressed="selected === method.type"
         :disabled="!method.available"
         :class="[
-          'relative flex h-[60px] min-w-0 flex-col items-center justify-center rounded-lg border px-3 transition-all',
+          'relative flex h-[60px] min-w-0 flex-col items-center justify-center rounded-lg border px-1.5 transition-all sm:px-3',
           !method.available
             ? 'cursor-not-allowed border-gray-200 bg-gray-50 opacity-50 dark:border-dark-700 dark:bg-dark-800/50'
             : selected === method.type
@@ -25,10 +26,10 @@
         ]"
         @click="method.available && emit('select', method.type)"
       >
-        <span class="flex w-full min-w-0 items-center justify-center gap-2">
-          <img :src="methodIcon(method.type)" :alt="methodLabel(method)" class="h-7 w-7 shrink-0 object-contain" />
+        <span class="flex w-full min-w-0 items-center justify-center gap-1 sm:gap-2">
+          <img :src="methodIcon(method.type)" :alt="methodLabel(method)" class="h-5 w-5 shrink-0 object-contain sm:h-7 sm:w-7" />
           <span class="flex min-w-0 flex-col items-start leading-none">
-            <span data-testid="payment-method-label" class="block w-full truncate text-base font-semibold">
+            <span data-testid="payment-method-label" class="block w-full truncate text-sm font-semibold sm:text-base">
               {{ methodLabel(method) }}
             </span>
             <span
@@ -40,6 +41,7 @@
           </span>
         </span>
       </button>
+      <slot />
     </div>
   </div>
 </template>

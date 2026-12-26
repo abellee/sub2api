@@ -351,6 +351,29 @@ describe('PaymentView help text', () => {
     }
   })
 
+  it('shows the API instructions instead of checkout and retains the manual amount', async () => {
+    const methods = { bepusdt: checkoutInfoFixture().data.methods.wxpay }
+    getCheckoutInfo.mockReset().mockResolvedValue(checkoutInfoFixture({ methods }))
+    const wrapper = shallowMount(PaymentView, { global: { stubs: {
+      StudioLayout: { template: '<div><slot /></div>' }, PaymentMethodSelector: false, Teleport: true, Transition: false,
+    } } })
+    await flushPromises()
+    wrapper.getComponent(AmountInput).vm.$emit('update:modelValue', 50)
+    await flushPromises()
+    await wrapper.get('[data-testid="usdt-api-option"]').trigger('click')
+    expect(wrapper.findComponent(AmountInput).exists()).toBe(false)
+    const guide = wrapper.getComponent({ name: 'USDTRechargeGuide' }).element
+    const methodsGrid = wrapper.get('[data-testid="payment-method-grid"]').element
+    expect(guide.compareDocumentPosition(methodsGrid) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(wrapper.text()).not.toContain('payment.createOrder')
+    expect(wrapper.find('[data-testid="usdt-amount-adjustment-hint"]').exists()).toBe(false)
+    expect(createOrder).not.toHaveBeenCalled()
+    await wrapper.get('[data-testid="payment-method-grid"] button').trigger('click')
+    expect(wrapper.getComponent(AmountInput).props('modelValue')).toBe(50)
+    expect(wrapper.text()).toContain('payment.createOrder')
+    wrapper.unmount()
+  })
+
   it('allows custom USDT amounts above the system minimum and keeps preset buttons', async () => {
     getCheckoutInfo.mockReset().mockResolvedValue(checkoutInfoFixture({ global_min: 5, global_max: 100, methods: { bepusdt: checkoutInfoFixture().data.methods.wxpay } }))
     createOrder.mockResolvedValue({ order_id: 2, amount: 5.25, pay_amount: 5.25, fee_rate: 0, expires_at: '2099-01-01T00:10:00Z', payment_type: 'bepusdt' })

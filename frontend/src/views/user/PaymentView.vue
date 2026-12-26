@@ -50,7 +50,8 @@
               <p class="text-gray-500 dark:text-gray-400">{{ t('payment.notAvailable') }}</p>
             </div>
             <template v-else>
-            <div class="card p-6">
+            <USDTRechargeGuide v-if="showUsdtApi" :base-url="appStore.cachedPublicSettings?.api_base_url" />
+            <div v-else class="card p-6">
               <!-- 充值赠送活动文案（后台 Markdown 配置，空则不渲染） -->
               <div
                 v-if="renderedBonusNotice"
@@ -70,18 +71,33 @@
               />
               <p v-if="amountError" class="mt-2 text-xs text-amber-600 dark:text-amber-300">{{ amountError }}</p>
             </div>
-            <div v-if="enabledMethods.length >= 1" class="card p-6">
+            <div class="card p-6">
               <PaymentMethodSelector
                 :methods="methodOptions"
-                :selected="selectedMethod"
-                @select="selectedMethod = $event"
-              />
-              <template v-if="selectedMethod === 'bepusdt'">
+                :selected="showUsdtApi ? '' : selectedMethod"
+                @select="selectRechargeMethod"
+              >
+                <button
+                  v-if="visibleMethods.bepusdt"
+                  type="button"
+                  data-testid="usdt-api-option"
+                  :aria-pressed="showUsdtApi"
+                  class="flex h-[60px] min-w-0 items-center justify-center gap-2 rounded-lg border px-2 text-sm font-semibold transition-colors sm:text-base"
+                  :class="showUsdtApi
+                    ? 'border-[#26A17B] bg-[#26A17B]/10 text-gray-900 shadow-sm dark:bg-[#26A17B]/20 dark:text-gray-100'
+                    : 'border-gray-300 bg-white text-gray-700 hover:border-[#26A17B] dark:border-dark-600 dark:bg-dark-800 dark:text-gray-200'"
+                  @click="showUsdtApi = !showUsdtApi"
+                >
+                  <Icon name="terminal" size="md" class="text-emerald-600 dark:text-emerald-400" />
+                  USDT API
+                </button>
+              </PaymentMethodSelector>
+              <template v-if="!showUsdtApi && selectedMethod === 'bepusdt'">
                 <p class="mt-4 text-sm font-medium leading-6 text-amber-700 dark:text-amber-300">{{ t('payment.crypto.networkHint') }}</p>
                 <p class="mt-2 text-sm leading-6 text-amber-700 dark:text-amber-300" data-testid="usdt-amount-adjustment-hint">{{ t('payment.crypto.amountAdjustmentHint') }}</p>
               </template>
             </div>
-            <div v-if="validAmount > 0" class="card p-6">
+            <div v-if="!showUsdtApi && validAmount > 0" class="card p-6">
               <div class="space-y-2 text-sm">
                 <div class="flex justify-between">
                   <span class="text-gray-500 dark:text-gray-400">{{ t('payment.paymentAmount') }}</span>
@@ -112,7 +128,7 @@
                 </p>
               </div>
             </div>
-            <button :class="['btn w-full py-3 text-base font-medium', paymentButtonClass]" :disabled="!canSubmit || submitting" @click="handleSubmitRecharge">
+            <button v-if="!showUsdtApi" :class="['btn w-full py-3 text-base font-medium', paymentButtonClass]" :disabled="!canSubmit || submitting" @click="handleSubmitRecharge">
               <span v-if="submitting" class="flex items-center justify-center gap-2">
                 <span class="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent"></span>
                 {{ t('common.processing') }}
@@ -303,6 +319,7 @@ import type { SubscriptionPlan, CheckoutInfoResponse, CreateOrderResult, OrderTy
 import { formatBalanceRechargeMultiplier, formatRechargeBonusNumber, normalizeRechargeBonusMode, normalizeRechargeBonusTiers, quoteRechargeBonus } from '@/utils/rechargeBonus'
 import StudioLayout from '@/components/user/dashboard/studio/DashboardStudioLayout.vue'
 import AmountInput from '@/components/payment/AmountInput.vue'
+import USDTRechargeGuide from '@/components/payment/USDTRechargeGuide.vue'
 import PaymentMethodSelector from '@/components/payment/PaymentMethodSelector.vue'
 import { METHOD_ORDER, getPaymentPopupFeatures, isBuiltInAlipayMethod, isBuiltInWxpayMethod } from '@/components/payment/providerConfig'
 import {
@@ -358,6 +375,12 @@ const errorHintMessage = ref('')
 const activeTab = ref<'recharge' | 'subscription'>('recharge')
 const amount = ref<number | null>(null)
 const selectedMethod = ref('')
+const showUsdtApi = ref(false)
+
+function selectRechargeMethod(method: string) {
+  showUsdtApi.value = false
+  selectedMethod.value = method
+}
 const selectedPlan = ref<SubscriptionPlan | null>(null)
 const previewImage = ref('')
 
@@ -686,7 +709,7 @@ const methodOptions = computed<PaymentMethodOption[]>(() =>
       type,
       display_name: ml?.display_name,
       fee_rate: ml?.fee_rate ?? 0,
-      available: ml?.available !== false && amountFitsMethod(payBaseAmount.value, type),
+      available: ml?.available !== false && (showUsdtApi.value || amountFitsMethod(payBaseAmount.value, type)),
     }
   })
 )
