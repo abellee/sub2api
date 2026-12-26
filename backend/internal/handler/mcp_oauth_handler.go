@@ -19,12 +19,13 @@ import (
 )
 
 type MCPOAuthHandler struct {
-	creative *Creative
-	oauth    *service.MCPOAuthService
-	totp     *service.TotpService
-	users    *service.UserService
-	settings *service.SettingService
-	cfg      *config.Config
+	syncStore *service.MonitorConfigStore
+	creative  *Creative
+	oauth     *service.MCPOAuthService
+	totp      *service.TotpService
+	users     *service.UserService
+	settings  *service.SettingService
+	cfg       *config.Config
 }
 
 func NewMCPOAuthHandler(oauth *service.MCPOAuthService, totp *service.TotpService, users *service.UserService, settings *service.SettingService, cfg *config.Config) *MCPOAuthHandler {
@@ -66,6 +67,8 @@ func (h *MCPOAuthHandler) oauthBaseURL() (string, error) {
 
 func (h *MCPOAuthHandler) oauthRequestResource(ctx context.Context, requested string) (string, error) {
 	switch {
+	case strings.HasSuffix(requested, service.MonitorSyncPath):
+		return h.MonitorSyncURL(ctx)
 	case strings.HasSuffix(requested, service.MonitorResourcePath):
 		return h.MonitorResourceURL(ctx)
 	case strings.HasSuffix(requested, "/mcp/media"):
@@ -89,6 +92,9 @@ func (h *MCPOAuthHandler) authorizationServer(ctx context.Context) (string, []st
 	if monitor := h.settings.MonitorOAuthResource(ctx); monitor != "" {
 		resource = monitor
 		scopes = append(scopes, service.MonitorOAuthScope)
+		if h.syncStore != nil {
+			scopes = append(scopes, service.MonitorSyncScope)
+		}
 	}
 	return resource, scopes
 }
@@ -110,6 +116,9 @@ func (h *MCPOAuthHandler) ResourceMetadata(c *gin.Context) {
 	var resource string
 	var err error
 	switch {
+	case strings.HasSuffix(c.Request.URL.Path, service.MonitorSyncPath):
+		name = "TokenFree Monitor Sync"
+		resource, _ = h.MonitorSyncURL(ctx)
 	case strings.HasSuffix(c.Request.URL.Path, service.MonitorResourcePath):
 		name = "TokenFree Monitor"
 		resource = h.settings.MonitorOAuthResource(ctx)
@@ -230,6 +239,9 @@ func (h *MCPOAuthHandler) Token(c *gin.Context) {
 		}
 		if monitor := h.settings.MonitorOAuthResource(ctx); monitor != "" {
 			resources = append(resources, monitor)
+			if h.syncStore != nil {
+				resources = append(resources, monitor+"/sync")
+			}
 		}
 	} else {
 		resource, err := h.oauthRequestResource(ctx, input.Resource)
@@ -380,7 +392,7 @@ func (h *MCPOAuthHandler) ListGrants(c *gin.Context) {
 	}
 	monitor := h.settings.MonitorOAuthResource(c.Request.Context())
 	for _, grant := range grants {
-		if grant.Monitor && grant.Resource != monitor {
+		if grant.Monitor && grant.Resource != monitor && !(monitor != "" && h.syncStore != nil && grant.Resource == monitor+"/sync") {
 			grant.Invalidated = true
 		}
 	}

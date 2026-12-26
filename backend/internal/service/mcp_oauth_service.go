@@ -25,6 +25,8 @@ const (
 	MCPScopeAdmin          = "admin"
 	MCPOAuthScope          = "mcp"
 	MonitorOAuthScope      = "monitor:read"
+	MonitorSyncScope       = "monitor:sync"
+	MonitorSyncPath        = MonitorResourcePath + "/sync"
 	MonitorResourcePath    = "/api/v1/monitor"
 	MCPOAuthGrantLimit     = 20
 	MCPOAuthAccessLifetime = 10 * time.Minute
@@ -371,6 +373,9 @@ func containsMCPString(values []string, want string) bool {
 }
 
 func OAuthScopeForResource(resource string) string {
+	if strings.HasSuffix(resource, MonitorSyncPath) {
+		return MonitorSyncScope
+	}
 	if strings.HasSuffix(resource, MonitorResourcePath) {
 		return MonitorOAuthScope
 	}
@@ -416,8 +421,8 @@ func (s *MCPOAuthService) validateAuthorization(ctx context.Context, userID int6
 	if err != nil {
 		return nil, nil, err
 	}
-	if OAuthScopeForResource(resource) == MonitorOAuthScope {
-		if input.Scope != MonitorOAuthScope || input.State == "" {
+	if scope := OAuthScopeForResource(resource); scope == MonitorOAuthScope || scope == MonitorSyncScope {
+		if input.Scope != scope || input.State == "" {
 			return nil, nil, mcpOAuthError("invalid_request", "Monitor scope and state are required")
 		}
 		if !user.IsAdmin() {
@@ -488,6 +493,9 @@ func (s *MCPOAuthService) DecideWithReceipt(ctx context.Context, userID int64, i
 		query.Set("error", "access_denied")
 		redirect.RawQuery = query.Encode()
 		return MCPOAuthDecision{RedirectURL: redirect.String()}, nil
+	}
+	if OAuthScopeForResource(resource) == MonitorSyncScope && (input.Scope != MCPScopeAdmin || input.ReadOnly == nil || *input.ReadOnly) {
+		return MCPOAuthDecision{}, mcpOAuthError("invalid_scope", "Monitor configuration sync requires explicit administrator consent")
 	}
 	if OAuthScopeForResource(resource) == MonitorOAuthScope && (input.Scope != MCPScopeAdmin || input.ReadOnly == nil || !*input.ReadOnly) {
 		return MCPOAuthDecision{}, mcpOAuthError("invalid_scope", "Monitoring requires read-only administrator consent")
@@ -737,7 +745,7 @@ func (s *MCPOAuthService) ListGrants(ctx context.Context, userID int64) ([]*MCPO
 	for _, grant := range grants {
 		grant.Invalidated = mcpGrantInvalidated(grant, user)
 		grant.Creative = strings.HasSuffix(grant.Resource, "/mcp/media")
-		grant.Monitor = OAuthScopeForResource(grant.Resource) == MonitorOAuthScope
+		grant.Monitor = OAuthScopeForResource(grant.Resource) == MonitorOAuthScope || OAuthScopeForResource(grant.Resource) == MonitorSyncScope
 	}
 	return grants, nil
 }

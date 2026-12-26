@@ -251,6 +251,7 @@ func ProvideHandlers(
 	qualityHandler *QualityHandler,
 	concurrency *service.ConcurrencyService,
 ) *Handlers {
+	mcpOAuthHandler.SetMonitorConfigStore(service.NewMonitorConfigStore(mediaDB, domainSecrets))
 	authHandler.concurrency = concurrency
 	userHandler.concurrency = concurrency
 	return &Handlers{

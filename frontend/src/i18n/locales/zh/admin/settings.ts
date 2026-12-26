@@ -237,7 +237,7 @@ export default {
         stepUp: '敏感操作二次验证 (step-up 2FA)',
         monitorOAuth: '监控台授权',
         monitorOAuthEnable: '启用监控台 OAuth 授权',
-        monitorOAuthHint: '允许管理员通过 TokenFree 官网授权桌面监控台读取运营数据。关闭后立即停止授权、令牌刷新和数据访问。',
+        monitorOAuthHint: '允许管理员授权桌面监控台读取运营数据。主站配置固定加密密钥后，可另行授权同步宝塔和上游配置。关闭后停止授权、令牌刷新和数据访问。',
         stepUpHint: '开启后，账号/代理导出、备份创建与下载、S3 配置修改、提升管理员等敏感操作需要先完成 TOTP 二次验证（15 分钟内有效）。开启前需本人已启用 2FA；关闭该开关本身也需要二次验证。',
         stepUpEnableRequiresTotp: '开启敏感操作二次验证前，请先在个人资料中为当前账号启用 2FA (TOTP)。',
         sessionBinding: '会话 IP/UA 绑定',

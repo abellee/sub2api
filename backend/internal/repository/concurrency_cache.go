@@ -48,8 +48,9 @@ const (
 
 	// 活跃索引用来替代后台任务全量 SCAN 槽位键。
 	// member 是账号/用户 ID，score 是“预计仍需关注到”的 Redis Unix 秒时间戳。
-	accountActiveIndexKey = "concurrency:account:active_index" // ZSET member=accountID, score=expireAtUnixSeconds
-	userActiveIndexKey    = "concurrency:user:active_index"    // ZSET member=userID, score=expireAtUnixSeconds
+	accountActiveIndexKey  = "concurrency:account:active_index" // ZSET member=accountID, score=expireAtUnixSeconds
+	liveUserActiveIndexKey = "concurrency:live:user:active_index"
+	userActiveIndexKey     = "concurrency:user:active_index" // ZSET member=userID, score=expireAtUnixSeconds
 
 	// 后台清理只按批处理索引候选，避免单次任务占用 Redis 太久。
 	activeIndexCleanupBatchSize  = 1000
@@ -145,6 +146,7 @@ var (
 		local userRegular = KEYS[3]
 		local userLive = KEYS[4]
 		local apiLive = KEYS[5]
+		local liveIndex, userID = KEYS[6], ARGV[14]
 		local accountMax = tonumber(ARGV[1])
 		local userMax = tonumber(ARGV[2])
 		local ttl = tonumber(ARGV[3])
@@ -159,18 +161,18 @@ var (
 		if redis.call('ZSCORE', accountLive, leaseID) ~= false then
 			return 1
 		end
-		if KEYS[6] then redis.call('ZREMRANGEBYSCORE', userRegular, '-inf', now - tonumber(ARGV[8])) end
+		if KEYS[7] then redis.call('ZREMRANGEBYSCORE', userRegular, '-inf', now - tonumber(ARGV[8])) end
 		local accountCount = redis.call('ZCARD', accountRegular) + redis.call('ZCARD', accountLive)
 		local userCount = redis.call('ZCARD', userRegular) + redis.call('ZCARD', userLive)
 		if accountMax > 0 and accountCount >= accountMax + accountAllowance then return 0 end
-		if KEYS[6] then
-			userMax = capacity(KEYS[6], KEYS[7], now, userCount, tonumber(ARGV[6]), userMax,
+		if KEYS[7] then
+			userMax = capacity(KEYS[7], KEYS[8], now, userCount, tonumber(ARGV[6]), userMax,
 				tonumber(ARGV[9]), tonumber(ARGV[10]), tonumber(ARGV[12]), tonumber(ARGV[13]))
 		end
 		if userMax > 0 and userCount >= userMax + userAllowance then return 0 end
-		if KEYS[6] and userAllowance == 0 then
-			detectGrowth(KEYS[6], KEYS[8], now, userCount, tonumber(ARGV[10]), tonumber(ARGV[11]))
-			observe(KEYS[6], KEYS[7], now, userCount, userCount+1, tonumber(ARGV[6]), tonumber(ARGV[9]))
+		if KEYS[7] and userAllowance == 0 then
+			detectGrowth(KEYS[7], KEYS[9], now, userCount, tonumber(ARGV[10]), tonumber(ARGV[11]))
+			observe(KEYS[7], KEYS[8], now, userCount, userCount+1, tonumber(ARGV[6]), tonumber(ARGV[9]))
 		end
 		redis.call('ZADD', accountLive, now, leaseID)
 		redis.call('ZADD', userLive, now, leaseID)
@@ -178,6 +180,9 @@ var (
 		redis.call('EXPIRE', accountLive, ttl)
 		redis.call('EXPIRE', userLive, ttl)
 		redis.call('EXPIRE', apiLive, ttl)
+		redis.call('ZREMRANGEBYSCORE', liveIndex, '-inf', now)
+		redis.call('ZADD', liveIndex, now + ttl, userID)
+		redis.call('EXPIRE', liveIndex, ttl)
 		return 1
 	`)
 
@@ -185,16 +190,22 @@ var (
 		redis.replicate_commands()
 		local ttl = tonumber(ARGV[1])
 		local leaseID = ARGV[2]
+		local liveIndex, userID = KEYS[4], ARGV[3]
 		local now = tonumber(redis.call('TIME')[1])
 		local expireBefore = now - ttl
-		for _, key in ipairs(KEYS) do
+		for i = 1, 3 do
+			local key = KEYS[i]
 			redis.call('ZREMRANGEBYSCORE', key, '-inf', expireBefore)
 			if redis.call('ZSCORE', key, leaseID) == false then return 0 end
 		end
-		for _, key in ipairs(KEYS) do
+		for i = 1, 3 do
+			local key = KEYS[i]
 			redis.call('ZADD', key, now, leaseID)
 			redis.call('EXPIRE', key, ttl)
 		end
+		redis.call('ZREMRANGEBYSCORE', liveIndex, '-inf', now)
+		redis.call('ZADD', liveIndex, now + ttl, userID)
+		redis.call('EXPIRE', liveIndex, ttl)
 		return 1
 	`)
 
@@ -844,6 +855,7 @@ func (c *concurrencyCache) AcquireLiveLease(
 		userSlotKey(userID),
 		liveUserSlotKey(userID),
 		liveAPIKeySlotKey(apiKeyID),
+		liveUserActiveIndexKey,
 	}
 	r := c.adaptiveSettings()
 	if r.Min > 0 {
@@ -852,7 +864,7 @@ func (c *concurrencyCache) AcquireLiveLease(
 	}
 	result, err := acquireLiveLeaseScript.Run(ctx, c.rdb, keys, accountMax, userMax, liveLeaseTTLSeconds, leaseID,
 		replacing.Account, r.Min, replacing.User, c.slotTTLSeconds,
-		r.WindowSeconds, r.FastWindowSeconds, r.GrowthThreshold, r.MinIncrement, r.MaxIncrement).Int()
+		r.WindowSeconds, r.FastWindowSeconds, r.GrowthThreshold, r.MinIncrement, r.MaxIncrement, userID).Int()
 	return result == 1, err
 }
 
@@ -864,7 +876,8 @@ func (c *concurrencyCache) RefreshLiveLease(ctx context.Context, accountID, user
 		liveAccountSlotKey(accountID),
 		liveUserSlotKey(userID),
 		liveAPIKeySlotKey(apiKeyID),
-	}, liveLeaseTTLSeconds, leaseID).Int()
+		liveUserActiveIndexKey,
+	}, liveLeaseTTLSeconds, leaseID, userID).Int()
 	return result == 1, err
 }
 

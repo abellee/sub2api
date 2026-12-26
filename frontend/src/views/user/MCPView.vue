@@ -83,7 +83,7 @@
                 <div class="flex flex-wrap items-center gap-2">
                   <span class="break-all font-medium text-gray-900 dark:text-white">{{ grant.client_name }}</span>
                   <span class="grant-scope">{{ grant.monitor ? t('mcp.monitorTitle') : grant.creative ? t('mcp.mediaTitle') : grant.scope === 'admin' ? t('mcp.adminScope') : t('mcp.userScope') }}</span>
-                  <span class="grant-scope">{{ grant.creative ? t('mcp.mediaAccess') : grant.read_only ? t('mcp.readOnly') : t('mcp.readWrite') }}</span>
+                  <span class="grant-scope">{{ grant.monitor && !grant.read_only ? t('mcp.syncGrant') : grant.creative ? t('mcp.mediaAccess') : grant.read_only ? t('mcp.readOnly') : t('mcp.readWrite') }}</span>
                   <span class="mcp-status" :class="{ 'is-active': isActive(grant) }">{{ grantStatus(grant) }}</span>
                 </div>
                 <p class="truncate font-mono text-xs text-gray-500 dark:text-gray-400" :title="grant.client_id">{{ grant.client_id }}</p>

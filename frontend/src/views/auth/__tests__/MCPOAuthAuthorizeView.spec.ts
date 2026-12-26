@@ -99,6 +99,24 @@ describe('MCP OAuth consent', () => {
     expect(assign).toHaveBeenCalledWith(destination)
   })
 
+  it('requests explicit consent for monitor configuration sync', async () => {
+    auth.isAdmin = true
+    const resource = 'https://api.example.com/api/v1/monitor/sync'
+    const scope = 'monitor:sync'
+    routeState.current.query = { ...request, resource, scope, redirect_uri: uri }
+    previewAuthorization.mockResolvedValueOnce({ ...consent, resource, scope, redirect_uri: uri })
+    authorize.mockResolvedValueOnce({ redirect_url: destination })
+    const wrapper = render()
+    await flushPromises()
+    expect(wrapper.text()).toContain('mcp.syncAccess')
+    expect(wrapper.find('#mcp-consent-scope').exists()).toBe(false)
+    expect(wrapper.find('#mcp-consent-permissions').exists()).toBe(false)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(authorize).toHaveBeenCalledWith(expect.objectContaining({ scope: 'admin', read_only: false }))
+    expect(assign).toHaveBeenCalledWith(destination)
+  })
+
   async function connectLocal(client = 'Codex') {
     routeState.current.query = { ...request, redirect_uri: uri }
     previewAuthorization.mockResolvedValueOnce({ ...consent, client_name: client, redirect_uri: uri })

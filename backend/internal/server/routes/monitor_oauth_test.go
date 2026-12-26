@@ -33,6 +33,13 @@ func (monitorGroups) GetAllGroupsIncludingInactive(context.Context) ([]service.G
 
 type monitorUsage struct{ service.UsageLogRepository }
 
+func (monitorUsage) GetDashboardStats(context.Context) (*usagestats.DashboardStats, error) {
+	return &usagestats.DashboardStats{
+		TotalUsers: 328, TodayNewUsers: 11, ActiveUsers: 79, Rpm: 122, Tpm: 345678,
+		TotalAPIKeys: 900, TotalAccounts: 34, TotalActualCost: 100,
+	}, nil
+}
+
 func (monitorUsage) GetUsageTrendWithUsageFilters(_ context.Context, start, end time.Time, granularity string, filters usagestats.UsageLogFilters) ([]usagestats.TrendDataPoint, error) {
 	return []usagestats.TrendDataPoint{{Date: start.UTC().Format(time.RFC3339), Requests: filters.GroupID}}, nil
 }
@@ -44,6 +51,22 @@ func (monitorUsage) GetStatsWithFilters(_ context.Context, f usagestats.UsageLog
 		return nil, fmt.Errorf("unexpected personal filter")
 	}
 	return &usagestats.UsageStats{TotalRequests: f.GroupID, TotalTokens: int64(f.EndTime.Sub(*f.StartTime).Hours()), TotalActualCost: 4.5}, nil
+}
+
+type monitorUsers struct{ service.UserRepository }
+
+func (monitorUsers) MonitorUserIdentities(context.Context, []int64) ([]service.User, error) {
+	return []service.User{
+		{ID: 31, Email: "alice@example.org", Notes: "  "},
+		{ID: 42, Email: "private@example.org", Notes: "  测试团队  "},
+		{ID: 20, Email: "a@site.example"},
+	}, nil
+}
+
+type monitorCounts struct{ service.ConcurrencyCache }
+
+func (monitorCounts) MonitorUserCounts(context.Context) (map[int64]int, error) {
+	return map[int64]int{31: 1, 42: 9, 20: 1}, nil
 }
 
 type monitorOps struct{ service.OpsRepository }
@@ -67,7 +90,7 @@ func monitorFixture(t *testing.T, management, creative, monitor bool) *mcpOAuthH
 		h.Admin.Group = admin.NewGroupHandler(monitorGroups{}, nil, nil)
 		h.Admin.Dashboard = admin.NewDashboardHandler(service.NewDashboardService(monitorUsage{}, nil, nil, nil), nil)
 		h.Admin.Usage = admin.NewUsageHandler(service.NewUsageService(monitorUsage{}, nil, nil, nil), nil, nil, nil)
-		h.Admin.Ops = admin.NewOpsHandler(service.NewOpsService(monitorOps{}, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil))
+		h.Admin.Ops = admin.NewOpsHandler(service.NewOpsService(monitorOps{}, nil, nil, nil, monitorUsers{}, service.NewConcurrencyService(monitorCounts{}), nil, nil, nil, nil, nil))
 		if !creative {
 			return
 		}
@@ -174,6 +197,14 @@ func TestMCPOAuthDesktopReadsAndIsolation(t *testing.T) {
 	rest.ServeHTTP(rec, req)
 	require.Equal(t, 401, rec.Code)
 	require.Equal(t, 404, get("/users").status)
+	live := get("/ops/user-concurrency?user_id=42&group_id=7")
+	require.Equal(t, 200, live.status, string(live.body))
+	require.JSONEq(t, `{"enabled":true,"users":[
+		{"user_id":42,"display_name":"测试团队","current_in_use":9},
+		{"user_id":20,"display_name":"a***@site.example","current_in_use":1},
+		{"user_id":31,"display_name":"a***e@example.org","current_in_use":1}
+	]}`, gjson.GetBytes(live.body, "data").Raw)
+	require.Equal(t, "no-store", live.header.Get("Cache-Control"))
 	require.Equal(t, 404, f.json(t, "POST", "/api/v1/monitor/groups/all", tokens.AccessToken, nil).status)
 	groups := get("/groups/all")
 	require.Equal(t, 200, groups.status)
@@ -186,6 +217,13 @@ func TestMCPOAuthDesktopReadsAndIsolation(t *testing.T) {
 	require.Equal(t, "2026-02-09T16:00:00Z", data.Get("trend.0.date").String())
 	require.Equal(t, 3.5, data.Get("groups.0.account_cost").Float())
 	require.False(t, data.Get("users_trend").Exists())
+	require.False(t, data.Get("site_stats").Exists())
+	summary := get("/dashboard/snapshot-v2" + query + "&include_site_stats=1&include_stats=true")
+	require.Equal(t, 200, summary.status, string(summary.body))
+	aggregate := gjson.GetBytes(summary.body, "data")
+	require.JSONEq(t, `{"total_users":328,"today_new_users":11,"active_users":79,"rpm":122,"tpm":345678}`, aggregate.Get("site_stats").Raw)
+	require.False(t, aggregate.Get("stats").Exists())
+	require.False(t, aggregate.Get("users_trend").Exists())
 	require.Equal(t, "hit", strings.ToLower(get("/dashboard/snapshot-v2"+query).header.Get("X-Snapshot-Cache")))
 	stats := get("/usage/stats" + query)
 	require.Equal(t, 200, stats.status, string(stats.body))

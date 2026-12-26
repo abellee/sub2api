@@ -62,7 +62,7 @@ export interface MCPConsent {
   client_name: string
   redirect_uri: string
   resource: string
-  scope: 'mcp' | 'monitor:read'
+  scope: 'mcp' | 'monitor:read' | 'monitor:sync'
 }
 
 export interface MCPAuthorizationDecision {
