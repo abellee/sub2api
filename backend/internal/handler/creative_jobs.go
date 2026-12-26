@@ -48,6 +48,7 @@ type creativeJob struct {
 	Model               string    `json:"model,omitempty"`
 	Spec                string    `json:"spec,omitempty"`
 	Status              string    `json:"status"`
+	Progress            *float64  `json:"progress,omitempty"`
 	Created             time.Time `json:"created_at"`
 	Poll                int       `json:"poll_after_seconds,omitempty"`
 	Outputs             []gin.H   `json:"outputs,omitempty"`
@@ -347,6 +348,7 @@ func (x *Creative) task(ctx context.Context, p *service.MCPPrincipal, a creation
 	if len(files) > 0 {
 		sort.Slice(files, func(i, k int) bool { return files[i].FileID < files[k].FileID })
 		j.Status = "completed"
+		j.Progress = new(100.0)
 		j.Poll = 0
 		for _, f := range files {
 			if f.DeletedAt == nil {
@@ -380,6 +382,9 @@ func (x *Creative) task(ctx context.Context, p *service.MCPPrincipal, a creation
 			j.Status = "expired"
 			j.Poll = 0
 		case 200:
+			if progress := gjson.GetBytes(r.Body, "progress"); progress.Type == gjson.Number {
+				j.Progress = new(progress.Num)
+			}
 			switch gjson.GetBytes(r.Body, "status").String() {
 			case "failed":
 				j.Error = h.creativeTaskMessage(ctx, in, j.Task, r.Body)

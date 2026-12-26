@@ -7,10 +7,16 @@ import BaseDialog from '@/components/common/BaseDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
 import MediaLibraryCard from '@/components/media/MediaLibraryCard.vue'
 import MediaLightbox from '@/components/media/MediaLightbox.vue'
-import { mediaLibraryAPI, type MediaFile } from '@/api/mediaLibrary'
+import { mediaLibraryAPI, type MediaFile, type MediaTask } from '@/api/mediaLibrary'
+import { formatDateTime } from '@/utils/format'
 
 const { t } = useI18n()
 const files = ref<MediaFile[]>([])
+const tasks = ref<MediaTask[]>([])
+const updateError = ref(false)
+let polling = false
+let revision = 0
+let pollTimer: ReturnType<typeof setInterval>
 const loading = ref(false)
 const loadError = ref(false)
 const retentionMinutes = ref<number | null>(null)
@@ -36,7 +42,34 @@ const clearLoadError = ref(false)
 const controller = new AbortController()
 let timer: ReturnType<typeof setInterval>
 let observer: IntersectionObserver | undefined
-const visible = computed(() => files.value.filter(file => filter.value === 'all' || file.content_type.startsWith(`${filter.value}/`)))
+const rows = computed(() => {
+  const grouped = new Map<string, MediaFile[]>()
+  for (const file of files.value) {
+    if (filter.value !== 'all' && !file.content_type.startsWith(`${filter.value}/`)) continue
+    const group = grouped.get(file.task_id) || []
+    group.push(file)
+    grouped.set(file.task_id, group)
+  }
+  const result = tasks.value.map(task => {
+    const outputs = grouped.get(task.task_id) || []
+    grouped.delete(task.task_id)
+    return { ...task, outputs }
+  }).filter(row => row.status !== 'succeeded' || row.outputs.length)
+  // File-only responses from older servers do not carry the task completion time.
+  for (const outputs of grouped.values()) {
+    const file = outputs[0]
+    result.push({ task_id: file.task_id, model: file.model, kind: file.content_type.split('/')[0], status: 'succeeded',
+      progress: 100, created_at: file.created_at, completed_at: null, outputs })
+  }
+  return result.map(row => ({
+    ...row,
+    dates: [
+      { label: 'createdAt', value: row.created_at, text: formatDateTime(row.created_at) },
+      { label: 'completedAt', value: row.completed_at, text: formatDateTime(row.completed_at) }
+    ]
+  }))
+})
+const visible = computed(() => rows.value.flatMap(row => row.outputs))
 const selected = computed(() => visible.value.find(file => file.id === selectedID.value))
 const selectedIndex = computed(() => visible.value.findIndex(file => file.id === selectedID.value))
 const percent = computed(() => total.value ? Math.round(processed.value / total.value * 100) : deleting.value || clearLoadError.value ? 0 : 100)
@@ -67,6 +100,7 @@ async function loadMore() {
   loadError.value = false
   try {
     const page = await mediaLibraryAPI.list(nextCursor.value, controller.signal, filter.value)
+    if (page.tasks) tasks.value.push(...page.tasks)
     const existing = new Set(files.value.map(file => file.id))
     files.value.push(...page.items.filter(file => !existing.has(file.id)))
     nextCursor.value = page.next_cursor
@@ -76,8 +110,33 @@ async function loadMore() {
   } finally { loading.value = false }
 }
 
+async function updateProgress() {
+  if (polling || document.hidden || deleting.value || loading.value) return
+  const ids = tasks.value.filter(task => !['succeeded', 'failed', 'interrupted'].includes(task.status)).map(task => task.task_id)
+  if (!ids.length) return
+  const version = revision
+  polling = true
+  try {
+    for (let i = 0; i < ids.length; i += 50) {
+      const batch = ids.slice(i, i + 50)
+      const page = await mediaLibraryAPI.list('', controller.signal, filter.value, batch)
+      if (version !== revision || !page.tasks) return
+      const updates = new Map(page.tasks.map(task => [task.task_id, task]))
+      const selected = new Set(batch)
+      tasks.value = tasks.value.flatMap(task => selected.has(task.task_id) ? updates.get(task.task_id) || [] : task)
+      files.value.push(...page.items)
+    }
+    updateError.value = false
+  } catch {
+    if (version === revision) updateError.value = true
+  } finally { polling = false }
+}
+
 function refresh(kind = filter.value) {
   if (loading.value || deleting.value) return
+  revision++
+  updateError.value = false
+  tasks.value = []
   filter.value = kind
   files.value = []
   selectedID.value = null
@@ -96,6 +155,7 @@ function askDelete(items: MediaFile[], all = false) {
 
 async function remove(ids: string[], showProgress: boolean, all = false) {
   if (deleting.value || (!ids.length && !all)) return
+  revision++
   confirmation.value = null
   selectedID.value = null
   deleting.value = true
@@ -143,8 +203,6 @@ async function remove(ids: string[], showProgress: boolean, all = false) {
     if (all) {
       const failed = new Set(failedIDs.value)
       files.value = allFiles.filter(file => failed.has(file.id))
-      hasMore.value = false
-      nextCursor.value = ''
     }
   } finally { deleting.value = false }
 }
@@ -167,8 +225,9 @@ onMounted(() => {
   observer = new IntersectionObserver(entries => { if (entries.some(entry => entry.isIntersecting)) void loadMore() }, { rootMargin: '400px' })
   refresh()
   timer = setInterval(() => { now.value = Date.now() }, 1000)
+  pollTimer = setInterval(updateProgress, 5000)
 })
-onUnmounted(() => { controller.abort(); observer?.disconnect(); clearInterval(timer) })
+onUnmounted(() => { revision++; controller.abort(); observer?.disconnect(); clearInterval(timer); clearInterval(pollTimer) })
 </script>
 
 <template>
@@ -189,19 +248,47 @@ onUnmounted(() => { controller.abort(); observer?.disconnect(); clearInterval(ti
         <span class="library-hint"><Icon name="clock" size="sm" />{{ retentionHint }}</span>
       </div>
 
-      <div v-if="loadError && !files.length" class="library-state" role="alert"><Icon name="exclamationCircle" size="xl" /><p>{{ t('mediaLibrary.loadError') }}</p><button class="btn btn-secondary" @click="loadMore">{{ t('common.tryAgain') }}</button></div>
-      <div v-else-if="loading && !files.length" class="library-state" role="status"><Icon name="refresh" size="xl" class="animate-spin" /><p>{{ t('common.loading') }}</p></div>
+      <div v-if="loadError && !rows.length" class="library-state" role="alert"><Icon name="exclamationCircle" size="xl" /><p>{{ t('mediaLibrary.loadError') }}</p><button class="btn btn-secondary" @click="loadMore">{{ t('common.tryAgain') }}</button></div>
+      <div v-else-if="loading && !rows.length" class="library-state" role="status"><Icon name="refresh" size="xl" class="animate-spin" /><p>{{ t('common.loading') }}</p></div>
       <template v-else>
         <p v-if="actionError && !progressOpen" class="library-error" role="alert">{{ t('mediaLibrary.deleteError') }}</p>
         <p v-if="busyIDs.length && !deleting && !progressOpen" class="library-error" role="alert">{{ t('mediaLibrary.busyCount', { count: busyIDs.length }) }}</p>
-        <div v-if="visible.length" class="library-masonry">
-          <MediaLibraryCard v-for="file in visible" :key="file.id" :file="file" :now="now" :disabled="deleting || loading" :paused="deleting" @preview="selectedID = file.id" @delete="askDelete([file])" />
+        <p v-if="updateError" class="library-error" role="alert">{{ t('mediaLibrary.updateError') }}</p>
+        <div v-if="rows.length" class="task-list">
+          <div class="task-grid task-head" aria-hidden="true">
+            <span v-for="label in ['taskID', 'createdAt', 'completedAt', 'status', 'taskProgress', 'files']" :key="label">{{ t(`mediaLibrary.${label}`) }}</span>
+          </div>
+          <article v-for="row in rows" :key="row.task_id" class="task-grid task-row" :data-task-id="row.task_id" :data-state="row.status">
+            <div class="task-name">
+              <span><Icon :name="row.kind === 'video' ? 'play' : 'grid'" size="xs" />{{ row.model || t(`mediaLibrary.${row.kind}`) }}</span>
+              <code>{{ row.task_id }}</code>
+            </div>
+            <div v-for="date in row.dates" :key="date.label" class="task-date">
+              <span class="compact-label">{{ t(`mediaLibrary.${date.label}`) }}</span>
+              <time v-if="date.value" :datetime="date.value">{{ date.text }}</time>
+              <span v-else>—</span>
+            </div>
+            <span class="task-state">{{ t(`mediaLibrary.states.${row.status}`) }}</span>
+            <div class="task-progress">
+              <template v-if="row.progress != null">
+                <div class="track" role="progressbar" :aria-label="t('mediaLibrary.taskProgress')" :aria-valuenow="row.progress" aria-valuemin="0" aria-valuemax="100">
+                  <div :style="{ width: `${row.progress}%` }" />
+                </div>
+                <span>{{ row.progress }}%</span>
+              </template>
+              <span v-else>{{ t('mediaLibrary.taskProgress') }} —</span>
+            </div>
+            <div class="task-files">
+              <MediaLibraryCard v-for="file in row.outputs" :key="file.id" :file="file" :now="now" :disabled="deleting || loading" :paused="deleting" @preview="selectedID = file.id" @delete="askDelete([file])" />
+              <button v-if="!row.outputs.length" class="download-disabled" disabled><Icon name="download" size="sm" />{{ t('mediaLibrary.save') }}</button>
+            </div>
+          </article>
         </div>
         <div v-else-if="!hasMore" class="library-state"><Icon name="grid" size="xl" /><h3>{{ t('mediaLibrary.empty') }}</h3><p>{{ t('mediaLibrary.emptyHint') }}</p></div>
       </template>
       <div v-show="hasMore" ref="sentinel" class="library-load-more">
         <span v-if="loading" role="status">{{ t('common.loading') }}</span>
-        <div v-else-if="loadError && files.length" role="alert"><p>{{ t('mediaLibrary.loadError') }}</p><button class="btn btn-secondary" @click="loadMore">{{ t('common.tryAgain') }}</button></div>
+        <div v-else-if="loadError && rows.length" role="alert"><p>{{ t('mediaLibrary.loadError') }}</p><button class="btn btn-secondary" @click="loadMore">{{ t('common.tryAgain') }}</button></div>
         <button v-else-if="!loadError" class="btn btn-secondary" :disabled="deleting" @click="loadMore">{{ t('mediaLibrary.loadMore') }}</button>
       </div>
     </section>
@@ -242,7 +329,26 @@ onUnmounted(() => { controller.abort(); observer?.disconnect(); clearInterval(ti
 .library-tabs button[aria-pressed=true] { background: white; color: #17233a; box-shadow: 0 1px 4px #182a4212; }
 .library-tabs span { font-size: 11px; opacity: .65; }
 .library-hint { display: flex; align-items: center; gap: 6px; color: #8490a2; font-size: 12px; }
-.library-masonry { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: 8px; gap: 20px; }
+.media-library { container-type: inline-size; --panel: #fff; --border: #e2e8f0; --muted: #64748b; --track: #e9eef5; --head: #f8fafc; --action: #245cc5; --action-bg: #edf4ff; }
+.task-list { border: 1px solid var(--border); border-radius: 14px; overflow: hidden; background: var(--panel); }
+.task-grid { display: grid; grid-template-columns: minmax(164px, 2.55fr) repeat(2, minmax(98px, 1fr)) 94px minmax(100px, 1fr) 180px; gap: 16px; padding: 16px 20px; align-items: center; }
+.task-head { background: var(--head); font-size: 12px; font-weight: 600; color: var(--muted); padding-block: 13px; }
+.task-row { --tone: var(--action); border-top: 1px solid var(--border); font-size: 13px; font-variant-numeric: tabular-nums; }
+.task-row[data-state=succeeded] { --tone: #128361; }
+.task-row:is([data-state=failed],[data-state=interrupted]) { --tone: #cb384b; }
+.task-row:is([data-state=queued],[data-state=recovery_required]) { --tone: #aa650f; }
+.task-name { min-width: 0; }
+.task-name span { display: flex; align-items: center; gap: 6px; font-weight: 600; overflow-wrap: anywhere; }
+.task-name code { display: block; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; margin-top: 5px; color: var(--muted); user-select: all; text-wrap: balance; }
+.task-date { line-height: 1.65; font-size: 12px; }
+.compact-label { display: none; }
+.task-state { display: inline-flex; justify-self: start; gap: 6px; align-items: center; border-radius: 999px; color: var(--tone); background: color-mix(in srgb,var(--tone) 10%,transparent); padding: 4px 9px; font-weight: 600; font-size: 12px; }
+.task-state::before { content: ''; width: 6px; height: 6px; background: currentColor; border-radius: 50%; }
+.task-progress { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+.track { flex: 1; height: 6px; background: var(--track); border-radius: 8px; overflow: hidden; }
+.track > div { height: 100%; border-radius: inherit; background: var(--tone); transition: width .3s; }
+.task-files { display: grid; gap: 10px; }
+.download-disabled { display: inline-flex; align-items: center; gap: 5px; justify-self: start; margin-left: 58px; padding: 5px 9px; color: var(--muted); background: var(--track); font-size: 12px; border-radius: 7px; opacity: .65; cursor: not-allowed; }
 .library-load-more { display: flex; justify-content: center; padding: 24px 0; text-align: center; color: #8490a2; font-size: 13px; }
 .library-state { min-height: 350px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; color: #8490a2; text-align: center; }
 .library-state h3 { color: #475569; font-size: 18px; }
@@ -250,11 +356,27 @@ onUnmounted(() => { controller.abort(); observer?.disconnect(); clearInterval(ti
 .library-progress { display: grid; gap: 16px; font-size: 14px; }
 .library-progress-track { height: 8px; border-radius: 10px; background: #e2e8f0; overflow: hidden; }
 .library-progress-track > div { height: 100%; background: #dc3545; transition: width .2s; }
-:global(.dark .media-library) { color: #e2e8f0; }
+:global(.dark .media-library) { color: #e2e8f0; --panel: #1b2433; --border: #334155; --muted: #acbbd0; --track: #344156; --head: #202c3f; --action: #93bdff; --action-bg: #233e68; }
+:global(.dark .library-description), :global(.dark .library-tabs button), :global(.dark .library-hint) { color: var(--muted); }
 :global(.dark .library-tabs) { background: #1b2433; }
 :global(.dark .library-tabs button[aria-pressed=true]) { background: #344156; color: #f1f5f9; }
-@media (min-width: 1800px) { .library-masonry { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
-@media (max-width: 1200px) { .library-masonry { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (max-width: 850px) { .library-masonry { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 14px; } }
-@media (max-width: 480px) { .library-masonry { grid-template-columns: minmax(0, 1fr); } .library-hint { font-size: 11px; } }
+:global(.dark .task-row[data-state=succeeded]) { --tone: #56d9b2; }
+:global(.dark .task-row:is([data-state=failed],[data-state=interrupted])) { --tone: #ff909a; }
+:global(.dark .task-row:is([data-state=queued],[data-state=recovery_required])) { --tone: #fbc070; }
+@container (max-width: 900px) {
+  .task-head { display: none; }
+  .task-row { grid-template-columns: 1fr 1fr 190px; gap: 12px; padding: 16px; }
+  .task-row:first-of-type { border: 0; }
+  .task-name { grid-column: 1 / 3; }
+  .task-files { grid-column: 3; grid-row: 1 / 4; }
+  .compact-label { display: block; font-size: 11px; color: var(--muted); }
+}
+@container (max-width: 550px) {
+  .library-heading { gap: 12px; }
+  .library-toolbar { margin: 16px 0; gap: 12px; }
+  .library-hint { font-size: 11px; }
+  .task-row { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+  .task-files { grid-column: 1 / 3; grid-row: auto; }
+  .download-disabled { margin-left: 0; }
+}
 </style>

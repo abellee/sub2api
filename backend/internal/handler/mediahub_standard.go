@@ -108,7 +108,13 @@ func (h *MediaHubController) TryStandardVideoTask(c *gin.Context, content bool) 
 		return true
 	}
 	copyMediaTaskQueryHeaders(c, result.Header)
-	if result.StatusCode == http.StatusTooManyRequests || result.StatusCode == http.StatusGone {
+	if result.Header.Get("X-Media-Task-Status") == "failed" {
+		var progress *float64
+		if value, err := strconv.ParseFloat(result.Header.Get("X-Media-Task-Progress"), 64); err == nil && value >= 0 && value <= 100 {
+			progress = &value
+		}
+		c.Set("mediaFailedVideoProgress", progress)
+	} else if result.StatusCode == http.StatusTooManyRequests || result.StatusCode == http.StatusGone {
 		h.relay.queryMediaError(c, ctx, in, result.StatusCode, result.Body, id)
 		return true
 	}
@@ -184,6 +190,10 @@ func mediaStandardError(c *gin.Context, status int, message string, taskID ...st
 	if len(taskID) > 0 && taskID[0] != "" {
 		response["task_id"] = taskID[0]
 		response["poll_url"] = "/v1/images/tasks/" + taskID[0]
+		if progress, failed := c.Get("mediaFailedVideoProgress"); failed {
+			response["status"], response["progress"] = "failed", progress
+			response["poll_url"] = "/v1/videos/" + taskID[0]
+		}
 		c.Header("X-Task-Id", taskID[0])
 	}
 	c.JSON(status, response)

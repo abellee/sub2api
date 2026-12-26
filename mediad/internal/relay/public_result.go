@@ -67,7 +67,7 @@ func (h *RelayHandler) handlePublicResult(w http.ResponseWriter, r *http.Request
 	if !h.allowTaskQuery(w, task, false) {
 		return
 	}
-	out := map[string]any{"id": id, "task_id": id, "status": "processing"}
+	out := map[string]any{"id": id, "task_id": id, "status": "processing", "progress": task.progress()}
 	switch {
 	case task.Status == StatusFailed:
 		out["status"] = "failed"

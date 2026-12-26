@@ -2,7 +2,10 @@ export default {
   mediaLibrary: {
     upstreamExpiry: '有效期跟随上游', upstreamRetentionHint: '链接有效期由上游决定，请及时下载保存。',
     title: '我的作品', loadMore: '加载更多',
-    description: '在这里查看、预览和管理你生成的图片与视频。',
+    description: '查看生成进度，预览和下载图片或视频。',
+    taskID: '任务 ID', createdAt: '创建时间', completedAt: '完成时间', status: '状态', taskProgress: '进度', files: '作品', save: '下载',
+    states: { queued: '排队中', submitting: '提交中', processing: '生成中', downloading: '处理中', recovery_required: '待确认', succeeded: '成功', failed: '失败', interrupted: '已中断' },
+    updateError: '进度更新失败，正在重试。',
     refresh: '刷新作品', clearAll: '清空全部', filter: '作品类型', all: '全部', image: '图片', video: '视频',
     retentionHint: '到期自动清理，请及时保存', noExpiry: '长期保存', expired: '已到期，等待清理',
     retentionDurationHint: '文件保留 {minutes} 分钟，到期自动清理，请及时保存', retentionForever: '文件永久保留，不会到期自动清理',

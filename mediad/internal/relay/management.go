@@ -38,6 +38,7 @@ func (h *ManagementHandler) Register(mux *http.ServeMux) {
 	mux.Handle("POST /management/shouling", h.auth(h.configureVideo))
 	mux.Handle("GET /management/shouling", h.auth(h.videoOverview))
 	mux.Handle("POST /management/files/status", h.auth(h.handleLibrary))
+	mux.Handle("POST /management/library/tasks", h.auth(h.handleLibraryTasks))
 	mux.Handle("POST /management/files/delete", h.auth(h.handleLibrary))
 	if h.Settings != nil {
 		h.tracker.runtimeSettings = h.Settings
@@ -479,6 +480,7 @@ func publicTaskView(t *Task) map[string]any {
 		"key_id":                t.KeyID,
 		"group_id":              t.GroupID,
 		"status":                t.Status,
+		"progress":              t.progress(),
 		"callback_state":        t.CallbackState,
 		"callback_attempts":     t.CallbackAttempts,
 		"created_at":            t.CreatedAt.UTC().Format(time.RFC3339),

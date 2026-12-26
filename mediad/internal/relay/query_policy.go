@@ -83,7 +83,7 @@ func writeStagingFailure(w http.ResponseWriter, task *Task) bool {
 	w.Header().Del("Retry-After")
 	// Existing gateways pass expired queries through without rewriting the stop signal.
 	writeJSON(w, http.StatusGone, map[string]any{"id": task.ID, "task_id": task.ID,
-		"status": "expired", "task_status": StatusFailed, "stop_polling": true, "retryable": false,
+		"status": "expired", "task_status": StatusFailed, "progress": task.progress(), "stop_polling": true, "retryable": false,
 		"error": map[string]any{"type": task.ErrorCode, "message": rewritePublicResult(task.ErrorMessage, nil)}})
 	return true
 }

@@ -17,6 +17,65 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestMediaLibraryTaskView(t *testing.T) {
+	links, _ := mediaLinkFixture(t)
+	ctx := context.Background()
+	req := mediahub.SettleRequest{UserID: 2, APIKeyID: 7, TaskID: "mtask_done", Files: []mediahub.ResultFile{
+		{ID: "f0000", DownloadURL: "https://media.example/movie", Remote: true, ContentType: "video/mp4"},
+		{ID: "f0001", DownloadURL: "https://media.example/deleted", Remote: true, ContentType: "video/mp4"},
+	}}
+	require.NoError(t, links.Prepare(ctx, req, "https://media.example"))
+	require.NoError(t, links.MarkReady(ctx, 2, req.TaskID))
+	records, err := links.List(ctx, 2, req.TaskID)
+	require.NoError(t, err)
+	for _, f := range records {
+		if f.FileID == "f0001" {
+			require.NoError(t, links.MarkUserDeleted(ctx, 2, f))
+		}
+	}
+	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			UserID int64 `json:"user_id"`
+			Kind   string
+			IDs    []string
+		}
+		if r.URL.Path != "/management/library/tasks" || json.NewDecoder(r.Body).Decode(&in) != nil || in.UserID != 2 || in.Kind != "video" || len(in.IDs) != 3 {
+			t.Error("incorrect task scope", in)
+		}
+		fmt.Fprint(w, `{"tasks":[
+  {"task_id":"mtask_busy","status":"processing","progress":0,"private":"private"},
+  {"task_id":"mtask_failed","status":"failed","progress":42,"completed_at":"2026-12-26T08:11:01Z"},
+  {"task_id":"mtask_done","status":"succeeded","progress":100,"created_at":"2026-12-26T08:00:00Z","completed_at":"2026-12-26T08:01:00Z","files":[{"file_id":"f0000","remote":true},{"file_id":"f0001","remote":true}]}]}`)
+	}))
+	defer remote.Close()
+	defaults := DefaultMediaHubSettings()
+	defaults.MediadBaseURL, defaults.ManagementToken = remote.URL, "management"
+	defaults.StorePath = filepath.Join(t.TempDir(), "bindings.json")
+	h, err := NewMediaHubController(filepath.Join(t.TempDir(), "settings.json"), defaults, nil, links)
+	require.NoError(t, err)
+	router := gin.New()
+	h.RegisterUser(router.Group("", func(c *gin.Context) { c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 2}) }))
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, httptest.NewRequest("GET", "/media-files?view=tasks&kind=video&user_id=999&ids=mtask_busy,mtask_failed,mtask_done", nil))
+	require.Equal(t, 200, w.Code)
+	require.NotContains(t, w.Body.String(), "private")
+	var out struct {
+		Data struct {
+			Items []libraryItem
+			Tasks []libraryTaskInfo
+		}
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &out))
+	require.Len(t, out.Data.Tasks, 3)
+	require.Equal(t, 0.0, *out.Data.Tasks[0].Progress)
+	require.Nil(t, out.Data.Tasks[0].CompletedAt)
+	require.Equal(t, "2026-12-26T08:11:01Z", out.Data.Tasks[1].CompletedAt.Format(time.RFC3339))
+	require.Equal(t, "2026-12-26T08:00:00Z", out.Data.Tasks[2].CreatedAt.Format(time.RFC3339))
+	require.Len(t, out.Data.Items, 1)
+	require.True(t, out.Data.Items[0].Remote)
+	require.Equal(t, "https://media.example/movie", out.Data.Items[0].DownloadURL)
+}
+
 func TestMediaLibraryBusyDeletionKeepsRecordAndCanRetry(t *testing.T) {
 	links, _ := mediaLinkFixture(t)
 	ctx := context.Background()

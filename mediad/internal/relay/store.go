@@ -57,6 +57,7 @@ type Task struct {
 	UpstreamURL       string           `json:"upstream_url"`
 	Credential        string           `json:"credential,omitempty"` // 仅内存/按配置持久化;永不写日志
 	Status            string           `json:"status"`               // processing|succeeded|failed|interrupted
+	Progress          *float64         `json:"progress,omitempty"`
 	Usage             *Usage           `json:"usage,omitempty"`
 	Result            map[string]any   `json:"result,omitempty"`
 	ErrorMessage      string           `json:"error_message,omitempty"`
@@ -174,12 +175,19 @@ func (s *MemoryStore) PublicTask(id string) (*Task, bool) {
 	if !ok {
 		return nil, false
 	}
-	return &Task{ID: t.ID, Status: t.Status, CallbackState: t.CallbackState, CreatedAt: t.CreatedAt,
+	return &Task{ID: t.ID, Status: t.Status, Progress: t.Progress, CallbackState: t.CallbackState, CreatedAt: t.CreatedAt,
 		VideoArchives:    t.VideoArchives,
 		ManualSettlement: t.ManualSettlement, LastCallbackAt: t.LastCallbackAt,
 		UserID: t.UserID, KeyID: t.KeyID, GroupID: t.GroupID, Model: t.Model, FilesDeletedAt: t.FilesDeletedAt,
 		ErrorMessage: t.ErrorMessage, ErrorCode: t.ErrorCode, FilesAcknowledged: t.FilesAcknowledged, DownloadToken: t.DownloadToken,
 		Files: append([]ResultFile(nil), t.Files...)}, true
+}
+
+func (t *Task) progress() *float64 {
+	if t.Status == StatusSucceeded {
+		return new(100.0)
+	}
+	return t.Progress
 }
 
 func (s *MemoryStore) Update(task *Task) error {

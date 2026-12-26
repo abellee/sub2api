@@ -16,6 +16,38 @@ import (
 	"github.com/tidwall/gjson"
 )
 
+func TestMediaVideoQueryProgress(t *testing.T) {
+	media := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("response_format") == "error_context" {
+			io.WriteString(w, `{"status_code":200,"body":"private"}`)
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "mtask_live") {
+			io.WriteString(w, `{"status":"pending","progress":24.5}`)
+			return
+		}
+		w.Header().Set("X-Media-Task-Status", "failed")
+		w.Header().Set("X-Media-Task-Progress", "0")
+		w.WriteHeader(502)
+		io.WriteString(w, `{"error":{"message":"Generation failed."},"progress":99}`)
+	}))
+	defer media.Close()
+	h := &MediaHubController{relay: &MediaHubRelayHandler{cfg: MediaHubConfig{MediadBaseURL: media.URL, RelaySecret: "test"}, client: media.Client()}}
+	router := gin.New()
+	router.GET("/v1/videos/:request_id", func(c *gin.Context) {
+		c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 2})
+		c.Set(string(middleware.ContextKeyAPIKey), &service.APIKey{ID: 7})
+		h.TryStandardVideoTask(c, false)
+	})
+	for id, want := range map[string]string{"mtask_live": "24.5", "mtask_error": "0"} {
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest("GET", "/v1/videos/"+id, nil))
+		if gjson.Get(w.Body.String(), "progress").Raw != want || strings.Contains(w.Body.String(), "private") || id == "mtask_error" && (w.Code != 502 || gjson.Get(w.Body.String(), "status").String() != "failed") {
+			t.Fatal(w.Code, w.Body.String())
+		}
+	}
+}
+
 func TestMediaGrokVideoLifecycle(t *testing.T) {
 	status := "processing"
 	media := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

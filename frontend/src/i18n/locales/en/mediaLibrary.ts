@@ -2,7 +2,10 @@ export default {
   mediaLibrary: {
     upstreamExpiry: 'Expires with provider', upstreamRetentionHint: 'Link availability depends on the provider. Download a copy in time.',
     title: 'My Creations', loadMore: 'Load more',
-    description: 'View, preview and manage your generated images and videos.',
+    description: 'Track image and video generation, preview results and download files.',
+    taskID: 'Task ID', createdAt: 'Created', completedAt: 'Finished', status: 'Status', taskProgress: 'Progress', files: 'Files', save: 'Download',
+    states: { queued: 'Queued', submitting: 'Submitting', processing: 'Generating', downloading: 'Processing', recovery_required: 'In review', succeeded: 'Succeeded', failed: 'Failed', interrupted: 'Interrupted' },
+    updateError: 'Could not update progress. Retrying…',
     refresh: 'Refresh creations', clearAll: 'Clear all', filter: 'Media type', all: 'All', image: 'Images', video: 'Videos',
     retentionHint: 'Files expire automatically. Save a copy in time.', noExpiry: 'Kept indefinitely', expired: 'Expired, awaiting cleanup',
     retentionDurationHint: 'Files are kept for {minutes} minutes, then deleted automatically. Save a copy in time.', retentionForever: 'Files are kept indefinitely without automatic expiration.',

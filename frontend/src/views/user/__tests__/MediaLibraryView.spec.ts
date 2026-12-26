@@ -38,6 +38,42 @@ beforeEach(() => {
 })
 afterEach(() => { wrapper?.unmount(); document.body.innerHTML = ''; vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
+it('shows task times and only polls active tasks, keeping multiple downloads in one row', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  try {
+    const created = '2026-12-26T00:00:00Z'
+    const finished = '2026-12-26T00:02:30Z'
+    const pending = { task_id: 'task', model: 'test', kind: 'video', created_at: created, completed_at: null, progress: 0, status: 'processing' }
+    const failed = { ...pending, task_id: 'failed', completed_at: finished, progress: 72, status: 'failed' }
+    const done = { ...pending, completed_at: finished, progress: 100, status: 'succeeded' }
+    vi.mocked(mediaLibraryAPI.list).mockResolvedValueOnce({ tasks: [pending, failed], items: [], next_cursor: '' })
+      .mockResolvedValueOnce({ tasks: [done], items: [file(1), file(3)], next_cursor: '' })
+    await open([])
+    const row = () => wrapper.get('[data-task-id="task"]')
+    expect(row().text()).toContain('生成中')
+    expect(row().get('time').attributes('datetime')).toBe(created)
+    expect(row().findAll('time')).toHaveLength(1)
+    expect(row().text()).toContain('0%')
+    const failure = wrapper.get('[data-task-id="failed"]')
+    expect(failure.text()).toContain('失败')
+    expect(failure.text()).toContain('72%')
+    expect(failure.findAll('time')[1].attributes('datetime')).toBe(finished)
+    expect(failure.find('a[download]').exists()).toBe(false)
+    expect(wrapper.get('[data-clear]').attributes('disabled')).toBeDefined()
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(mediaLibraryAPI.list).toHaveBeenLastCalledWith('', expect.any(AbortSignal), 'all', ['task'])
+    expect(wrapper.findAll('.task-row')).toHaveLength(2)
+    expect(row().text()).toContain('成功')
+    expect(row().findAll('time')[1].attributes('datetime')).toBe(finished)
+    expect(row().text()).toContain('100%')
+    expect(row().findAll('a[download]')).toHaveLength(2)
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(mediaLibraryAPI.list).toHaveBeenCalledTimes(2)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
 function reachBottom() {
   const target = wrapper.get('.library-load-more').element
   const observer = observers.find(item => item.targets.has(target))!
@@ -204,13 +240,13 @@ describe('user media library', () => {
     expect(mediaLibraryAPI.delete).not.toHaveBeenCalled()
     await confirm()
     expect(mediaLibraryAPI.delete).toHaveBeenCalledTimes(1)
-    expect(document.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('0')
+    expect(document.querySelector('[role="dialog"] [role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('0')
     const first = vi.mocked(mediaLibraryAPI.delete).mock.calls[0][0]
     resolveFirst({ deleted_ids: first, failed_ids: [] })
     await flushPromises()
     expect(vi.mocked(mediaLibraryAPI.delete).mock.calls.map(call => call[0].length)).toEqual([...Array(12).fill(10), 1])
     expect(mediaLibraryAPI.list).toHaveBeenLastCalledWith('last', expect.any(AbortSignal))
-    expect(document.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('121')
+    expect(document.querySelector('[role="dialog"] [role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('121')
     expect(document.body.textContent).toContain('1 个文件删除失败')
     expect(wrapper.findAll('.media-card')).toHaveLength(1)
     expect(wrapper.find('[data-media-id="mf12"]').exists()).toBe(true)

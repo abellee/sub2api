@@ -2,8 +2,10 @@ package mediahub
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -16,17 +18,8 @@ func (s *ResultLinkStore) LibraryPage(ctx context.Context, userID int64, after, 
 	if err != nil {
 		return nil, "", err
 	}
-	defer func() { _ = rows.Close() }()
-	out := []ResultLink{}
-	for rows.Next() {
-		var v ResultLink
-		if err = rows.Scan(&v.ID, &v.UserID, &v.TaskID, &v.FileID, &v.Model, &v.DownloadURL, &v.ContentType, &v.SizeBytes, &v.SHA256, &v.CreatedAt); err != nil {
-			return nil, "", err
-		}
-		v.applyDeletion()
-		out = append(out, v)
-	}
-	if err := rows.Err(); err != nil {
+	out, err := readLibraryLinks(rows)
+	if err != nil {
 		return nil, "", err
 	}
 	next := ""
@@ -35,6 +28,38 @@ func (s *ResultLinkStore) LibraryPage(ctx context.Context, userID int64, after, 
 		next = out[49].ID
 	}
 	return out, next, nil
+}
+
+// LibraryTaskLinks fetches all downloadable files for one page of tasks.
+func (s *ResultLinkStore) LibraryTaskLinks(ctx context.Context, userID int64, ids []string) ([]ResultLink, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	args := []any{userID}
+	params := make([]string, len(ids))
+	for i, id := range ids {
+		args = append(args, id)
+		params[i] = "$" + strconv.Itoa(i+2)
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT id,user_id,task_id,file_id,model,download_url,content_type,size_bytes,sha256,created_at FROM media_generation_files WHERE user_id=$1 AND ready=true AND deleted_at IS NULL AND task_id IN (`+strings.Join(params, ",")+`)`, args...)
+	if err != nil {
+		return nil, err
+	}
+	return readLibraryLinks(rows)
+}
+
+func readLibraryLinks(rows *sql.Rows) ([]ResultLink, error) {
+	defer func() { _ = rows.Close() }()
+	out := []ResultLink{}
+	for rows.Next() {
+		var v ResultLink
+		if err := rows.Scan(&v.ID, &v.UserID, &v.TaskID, &v.FileID, &v.Model, &v.DownloadURL, &v.ContentType, &v.SizeBytes, &v.SHA256, &v.CreatedAt); err != nil {
+			return nil, err
+		}
+		v.applyDeletion()
+		out = append(out, v)
+	}
+	return out, rows.Err()
 }
 
 func (s *ResultLinkStore) MarkUserDeleted(ctx context.Context, userID int64, record ResultLink) error {

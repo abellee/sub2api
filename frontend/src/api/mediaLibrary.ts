@@ -13,12 +13,30 @@ export interface MediaFile {
   expires_at: string | null
 }
 
+export interface MediaTask {
+  task_id: string
+  model: string
+  kind: string
+  status: string
+  progress: number | null
+  created_at: string
+  completed_at: string | null
+}
+
+interface LibraryPage {
+  items: MediaFile[]
+  tasks?: MediaTask[]
+  next_cursor: string
+}
+
 export const mediaLibraryAPI = {
   async retention(signal?: AbortSignal): Promise<{ file_retention_minutes: number; disk_usage_threshold_percent?: number }> {
     return (await apiClient.get('/media-files/retention', { signal })).data
   },
-  async list(after = '', signal?: AbortSignal, kind = 'all'): Promise<{ items: MediaFile[]; next_cursor: string }> {
-    return (await apiClient.get('/media-files', { params: { after, kind: kind === 'all' ? '' : kind }, signal })).data
+  async list(after = '', signal?: AbortSignal, kind?: string, ids?: string[]): Promise<LibraryPage> {
+    // Clearing uses the original file cursor, independent of the active task filter.
+    const params = { after, view: kind ? 'tasks' : undefined, kind: kind === 'all' ? '' : kind, ids: ids?.join(',') }
+    return (await apiClient.get('/media-files', { params, signal })).data
   },
   async delete(ids: string[]): Promise<{ deleted_ids: string[]; failed_ids: string[]; busy_ids?: string[] }> {
     return (await apiClient.post('/media-files/delete', { ids })).data
