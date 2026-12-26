@@ -31,7 +31,12 @@ func TestQualityMonitorIsolationGroups(t *testing.T) {
 		if r.URL.Path == "/internal/monitor-result" {
 			actions[source] = map[int64]string{1: q.MonitorStop, 2: q.MonitorLow}
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"Data": q.MonitorUpdate{Actions: actions}})
+		trials := q.TrialGroups{}
+		if r.URL.Path == "/internal/monitors" {
+			actions[source] = map[int64]string{1: q.MonitorTrial}
+			trials[source] = []q.TrialSource{{Accounts: []int64{1}, Weight: 4}}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"Data": q.MonitorUpdate{Actions: actions, Trials: trials}})
 	}))
 	defer server.Close()
 	b := QualityBridge{url: server.URL, token: "local-monitor-test-token-000000000000", gateway: openAIResetTestScheduler(0).service, cache: cache}
@@ -62,8 +67,13 @@ func TestQualityMonitorIsolationGroups(t *testing.T) {
 	g.loadMonitorActions(ctx, cache)
 	require.Equal(t, map[int64]string{isolated: q.MonitorLow}, g.AccountMonitorActions(1, a.GroupIDs))
 	require.True(t, g.monitorStopped(&isolated, 2))
+	_, err = b.exchangeMonitors(ctx, "monitors", q.MonitorBatch{})
+	require.NoError(t, err)
+	g.loadMonitorActions(ctx, cache)
+	require.Equal(t, []q.TrialSource{{Accounts: []int64{1}, Weight: 4}}, g.monitors.Load().trials[source])
+	require.Equal(t, q.MonitorTrial, g.groupActions(&isolated)[1])
 	// First request after automatic creation, before the next membership refresh.
-	g.installMonitorActions(q.MonitorActions{source: {1: q.MonitorStop}}, nil)
+	g.installMonitorActions(q.MonitorActions{source: {1: q.MonitorStop}}, nil, nil)
 	auth := context.WithValue(ctx, ctxkey.Group, a.Groups[2])
 	_, err = g.SelectAccountForModel(auth, &other, "", "gpt-5")
 	require.NoError(t, err)
@@ -87,7 +97,7 @@ func TestGroupErrorIsolationGroups(t *testing.T) {
 	require.NoError(t, b.syncErrorPolicies(ctx, map[string]q.MonitorTarget{"source": target(source), "local": target(isolated)}))
 	gateway := openAIResetTestScheduler(0).service
 	gateway.loadErrorPolicies(ctx, cache)
-	gateway.installMonitorActions(nil, map[int64]int64{isolated: source, miss: source})
+	gateway.installMonitorActions(nil, map[int64]int64{isolated: source, miss: source}, nil)
 	a := &Account{ID: 1, GroupIDs: []int64{source, isolated, miss, other}, Status: StatusActive, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Schedulable: true, Concurrency: 10}
 	gateway.accountRepo = schedulerTestOpenAIAccountRepo{accounts: []Account{*a}}
 	gateway.cache = &schedulerTestGatewayCache{sessionBindings: map[string]int64{"bound": 1}}

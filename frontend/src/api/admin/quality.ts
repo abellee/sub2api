@@ -220,7 +220,8 @@ export interface MonitorRow extends Point {
   } | null
   Next: number
   Warning?: boolean
-  Trial?: { Through: number; Samples: number; Rate: number; Unrestricted: boolean } | null
+  History?: { Through: number; Samples: number; Rate: number }
+  Trial?: { Through: number; Samples: number; Rate: number; Unrestricted: boolean; Switched?: number; Unidentified?: number } | null
   RetryTrial?: boolean
   TrafficThrough?: number
   TimedCache?: { Through: number; Samples: number; Rate: number }

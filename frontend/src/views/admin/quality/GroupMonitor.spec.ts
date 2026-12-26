@@ -177,7 +177,8 @@ describe('分组监测', () => {
     const p = config.Monitors![0]
     p.TimedCache = { Minutes: 5, MinSamples: 15, Low: 75, Stop: 40 }
     const row = { Group: 8, Plan: p, Members: [{ ID: 1 }], ObserveSince: 610,
-      Last: { Candy: 'pass', Data: { cache: 95 } }, Trial: { Samples: 7, Rate: 0, Through: 720, Unrestricted: false } }
+      History: { Through: 600, Samples: 1200, Rate: 96.85 },
+      Last: { Candy: 'pass', Data: { cache: 95 } }, Trial: { Samples: 7, Rate: 0, Through: 720, Unrestricted: false, Switched: 10, Unidentified: 3 } }
     const state = { Config: config, Monitors: [row] } as unknown as State
     const w = mount(GroupMonitor, { props: { config, state, groups, name } })
     for (const warning of [false, true]) {
@@ -188,11 +189,12 @@ describe('分组监测', () => {
       expect(card).toContain('正在全套复检')
       expect(card).toContain('检测首字')
       expect(card).not.toContain('续轮缓存率')
+      expect(card).not.toContain('96.85%')
     }
     await w.setProps({ state })
     const text = w.get('article').text()
     expect(text).not.toContain('95.0%')
-    for (const label of ['缓存试运行中', '试运行真实续轮缓存率', '0.00%', '7/15 次续轮请求', '约 5%', '达到 75%']) {
+    for (const label of ['缓存试运行中', '试运行真实续轮缓存率', '0.00%', '7/15 次续轮请求', '约 5%', '达到 75%', '近 24 小时同来源续轮 96.85%', '已跳过跨来源首轮 10 次', '无法识别会话 3 次']) {
       expect(text).toContain(label)
     }
     expect(text).not.toContain('近 5 分钟续轮缓存率')

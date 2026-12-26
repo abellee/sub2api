@@ -87,6 +87,7 @@ type MonitorMember struct {
 
 // Source and lease identifiers are only exchanged on the private API.
 type MonitorTarget struct {
+	History CacheHistory
 	Target
 	Members         []MonitorMember
 	Plan            MonitorPlan
@@ -94,6 +95,7 @@ type MonitorTarget struct {
 	Available       bool
 }
 type MonitorBatch struct {
+	SameSource         bool
 	CheckLosses        bool
 	IndependentTraffic bool
 	Revision           int64
@@ -134,10 +136,11 @@ type MonitorRow struct {
 	RetryTrial                    bool
 }
 type monitorState struct {
-	Row     MonitorRow
-	Lease   string
-	Until   int64
-	Started int64
+	SameSource bool
+	Row        MonitorRow
+	Lease      string
+	Until      int64
+	Started    int64
 }
 type monitorStore map[string]*monitorState
 
@@ -149,7 +152,15 @@ const (
 	MonitorTrial = "trial"
 )
 
+// One routing ticket per source, regardless of how many accounts share its key.
+type TrialSource struct {
+	Accounts []int64
+	Weight   float64
+}
+type TrialGroups map[int64][]TrialSource
+
 type MonitorUpdate struct {
+	Trials  TrialGroups
 	Losses  []LossRequest
 	Traffic []TrafficRequest
 	Jobs    []MonitorJob
@@ -193,7 +204,7 @@ func (w *MonitorWindow) record(value, low, stop float64, below bool) {
 }
 
 func (m *MonitorRow) observe(now int64, note string) {
-	needsTrial := (m.Paused || m.RetryTrial) && m.Plan.cacheThreshold() > 0
+	needsTrial := (m.Paused || m.RetryTrial) && m.Plan.HasCachePolicy()
 	m.CacheWindow, m.FirstWindow = MonitorWindow{}, MonitorWindow{}
 	m.Paused, m.Demoted = false, false
 	m.RestoreAt, m.ObserveSince = 0, now
@@ -333,12 +344,14 @@ func (m *MonitorRow) evaluateTraffic(now int64, round bool) {
 			m.RestoreAt = now + int64(p.RestoreMinutes)*60
 		}
 		m.Demoted = true
+		m.RetryTrial = p.HasCachePolicy()
 		m.ObserveSince = 0
 		m.Reason, m.Note = strings.Join(low, "，"), ""
 		return
 	}
 	switch {
 	case m.Demoted && w.Demoted && ready:
+		m.RetryTrial = false
 		m.observe(now, "时间窗缓存率已达标，已恢复优先级，继续观察")
 	case !round && (cacheEnabled || firstEnabled):
 		return
@@ -349,6 +362,7 @@ func (m *MonitorRow) evaluateTraffic(now int64, round bool) {
 	case cacheEnabled && len(m.CacheWindow.Values) < monitorRounds, firstEnabled && len(m.FirstWindow.Values) < monitorRounds:
 		m.Note = "收集近 20 轮有效数据，继续观察"
 	case m.Demoted:
+		m.RetryTrial = false
 		m.observe(now, "异常占比已回落，已恢复优先级，继续观察")
 	default:
 		m.ObserveSince = 0
@@ -380,7 +394,7 @@ func (s *Server) monitorView() ([]MonitorRow, error) {
 	return rows, nil
 }
 func (states monitorStore) update() MonitorUpdate {
-	u := MonitorUpdate{Actions: MonitorActions{}}
+	u := MonitorUpdate{Actions: MonitorActions{}, Trials: TrialGroups{}}
 	for _, v := range states {
 		if v.Lease != "" {
 			u.Running = append(u.Running, v.Lease)
@@ -400,9 +414,20 @@ func (states monitorStore) update() MonitorUpdate {
 		if u.Actions[r.Group] == nil {
 			u.Actions[r.Group] = map[int64]string{}
 		}
+		var trial TrialSource
 		for _, a := range r.Members {
 			u.Actions[r.Group][a.ID] = action
+			if action == MonitorTrial && a.Available {
+				trial.Accounts = append(trial.Accounts, a.ID)
+			}
 		}
+		if len(trial.Accounts) > 0 {
+			trial.Weight = r.trialWeight()
+			u.Trials[r.Group] = append(u.Trials[r.Group], trial)
+		}
+	}
+	for _, trials := range u.Trials {
+		sort.Slice(trials, func(i, j int) bool { return trials[i].Accounts[0] < trials[j].Accounts[0] })
 	}
 	return u
 }
@@ -414,7 +439,7 @@ func (s *Server) syncMonitors(b MonitorBatch, now int64) (MonitorUpdate, error) 
 	if err != nil {
 		return MonitorUpdate{}, err
 	}
-	if len(old) == 0 && len(b.Targets) == 0 {
+	if len(old) == 0 && len(b.Targets) == 0 && len(s.losses) == 0 {
 		return old.update(), nil
 	}
 	states := monitorStore{}
@@ -428,7 +453,7 @@ func (s *Server) syncMonitors(b MonitorBatch, now int64) (MonitorUpdate, error) 
 		}
 		v := old[source]
 		if v == nil {
-			v = &monitorState{}
+			v = &monitorState{SameSource: b.SameSource}
 		}
 		if (v.Row.Paused || v.Row.Demoted) && v.Row.Reason == "" {
 			v.Row.Reason, v.Row.Note = v.Row.Note, ""
@@ -446,7 +471,7 @@ func (s *Server) syncMonitors(b MonitorBatch, now int64) (MonitorUpdate, error) 
 		if v.Row.Plan != t.Plan || targetChanged {
 			// A new representative must not silently clear an existing quarantine.
 			oldRow := v.Row
-			v = &monitorState{Row: MonitorRow{Paused: oldRow.Paused, Warning: oldRow.Warning, Demoted: oldRow.Demoted, Reason: oldRow.Reason, ObserveSince: oldRow.ObserveSince, RetryTrial: oldRow.RetryTrial}}
+			v = &monitorState{SameSource: v.SameSource, Row: MonitorRow{Paused: oldRow.Paused, Warning: oldRow.Warning, Demoted: oldRow.Demoted, Reason: oldRow.Reason, ObserveSince: oldRow.ObserveSince, RetryTrial: oldRow.RetryTrial}}
 			v.Row.TimedCache.Since = oldRow.TimedCache.Since
 			if oldRow.Trial != nil {
 				// A different representative or model needs its own direct retest.
@@ -463,6 +488,22 @@ func (s *Server) syncMonitors(b MonitorBatch, now int64) (MonitorUpdate, error) 
 				v.Row.RestoreAt = oldRow.RestoreAt + int64(t.Plan.RestoreMinutes-oldRow.Plan.RestoreMinutes)*60
 			}
 		}
+		// The first upgraded bridge replays only the current trial. Old aggregate
+		// windows cannot distinguish transferred conversations from valid turns.
+		if b.SameSource && !v.SameSource {
+			v.SameSource = true
+			v.Row.CacheWindow = MonitorWindow{}
+			v.Row.TimedCache = TimedCacheReading{Since: v.Row.TimedCache.Since, Demoted: v.Row.TimedCache.Demoted}
+			if c := v.Row.Cache; c != nil {
+				c.Samples, c.Minutes, c.Rate, c.Peak = 0, 0, 0, 0
+			}
+			if v.Row.Trial != nil {
+				v.Row.Trial = &CacheTrial{Through: v.Row.ObserveSince}
+			}
+		}
+		if t.History.Through == 0 && now-v.Row.History.Through < 3600 {
+			t.History = v.Row.History
+		}
 		v.Row.MonitorTarget = t
 		if v.Row.Trial != nil && t.Plan.cacheThreshold() == 0 {
 			v.Row.observe(now, "缓存阈值已关闭，已恢复调度")
@@ -475,6 +516,7 @@ func (s *Server) syncMonitors(b MonitorBatch, now int64) (MonitorUpdate, error) 
 			if v.Row.RestoreAt == 0 { // Existing demotions predate timed trials.
 				v.Row.RestoreAt = now + int64(t.Plan.RestoreMinutes)*60
 			}
+			v.Row.RetryTrial = v.Row.Plan.HasCachePolicy()
 			if v.Row.RestoreAt <= now {
 				v.Row.observe(now, "已恢复原优先级，等待新的真实请求")
 			}
@@ -497,6 +539,14 @@ func (s *Server) syncMonitors(b MonitorBatch, now int64) (MonitorUpdate, error) 
 		a, b := states[due[i]].Row, states[due[j]].Row
 		if a.Paused != b.Paused {
 			return a.Paused
+		}
+		// Among already-due retests give history a bounded head start. An older
+		// pending retest still wins after at most one minute of waiting.
+		if a.Paused {
+			at, bt := a.Next-int64(15*(a.trialWeight()-1)), b.Next-int64(15*(b.trialWeight()-1))
+			if at != bt {
+				return at < bt
+			}
 		}
 		if a.Next != b.Next {
 			return a.Next < b.Next

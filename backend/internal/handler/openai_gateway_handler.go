@@ -725,6 +725,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 
 	// Generate session hash (header first; fallback to prompt_cache_key)
 	sessionHash := h.gatewayService.GenerateSessionHash(c, sessionHashBody)
+	qualitySessionHash := sessionHash
 	if h.rejectIfCyberSessionBlocked(c, apiKey, sessionHashBody, reqModel, cyberBlockFormatResponses) {
 		return
 	}
@@ -1143,6 +1144,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 					APIKeyService:      h.apiKeyService,
 					QuotaPlatform:      quotaPlatform,
 					SessionID:          sessionID,
+					QualitySessionHash: qualitySessionHash,
 					ChannelUsageFields: usageFields,
 					PricingAt:          pricingAt,
 					CyberBlocked:       cyberBlocked,
@@ -3417,11 +3419,13 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 		return nil
 	}
 
-	sessionHash := h.gatewayService.GenerateSessionHashWithFallback(
-		c,
-		firstMessage,
-		openAIWSIngressFallbackSessionSeed(subject.UserID, apiKey.ID, apiKey.GroupID),
-	)
+	fallbackSeed := openAIWSIngressFallbackSessionSeed(subject.UserID, apiKey.ID, apiKey.GroupID)
+	sessionHash := h.gatewayService.GenerateSessionHashWithFallback(c, firstMessage, fallbackSeed)
+	qualitySessionHash := sessionHash
+	// The routing fallback is per API key, not per conversation. Keep separate sockets distinct.
+	if sessionHash == service.DeriveSessionHashFromSeed(fallbackSeed) {
+		qualitySessionHash = service.DeriveSessionHashFromSeed(uuid.NewString())
+	}
 	ctx = service.WithOpenAIGuardianParentAffinity(ctx, c, firstMessage, reqModel)
 	maxAccountSwitches := h.maxAccountSwitches
 	switchCount := 0
@@ -4023,6 +4027,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 						APIKeyService:      h.apiKeyService,
 						QuotaPlatform:      quotaPlatform,
 						SessionID:          sessionID,
+						QualitySessionHash: qualitySessionHash,
 						ChannelUsageFields: turnUsageFields,
 						NativeCompactionV2: nativeV2,
 						PricingAt:          turnRecordPricingAt,

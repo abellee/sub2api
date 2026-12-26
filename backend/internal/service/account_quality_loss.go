@@ -17,6 +17,7 @@ const monitorLossSQL = `WITH windows AS (
  SELECT idx, account_id, count(*) AS requests, sum(actual_cost) AS revenue,
         sum(coalesce(account_stats_cost, total_cost) * coalesce(account_rate_multiplier, 1)) AS cost
  FROM windows JOIN account_groups USING (group_id) JOIN usage_logs u USING (group_id, account_id)
+ JOIN accounts a ON a.id=u.account_id AND a.schedulable AND a.status='active' AND a.deleted_at IS NULL
  WHERE u.created_at >= to_timestamp(start_at) AND u.created_at < to_timestamp(end_at)
  GROUP BY idx, account_id
 )

@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	q "github.com/Wei-Shaw/sub2api/internal/qualityd"
 	"github.com/stretchr/testify/require"
@@ -18,28 +19,32 @@ import (
 func TestQualityMonitorDeduplicatesGroup(t *testing.T) {
 	p := q.MonitorPlan{Group: 8, Enabled: true, Model: "gpt-5", Protocol: "responses", Minutes: 10, CacheMin: 70}
 	makeAccount := func(id int64, base, key string) *Account {
-		return &Account{ID: id, GroupIDs: []int64{8, 9}, Status: StatusActive, Type: AccountTypeAPIKey, Platform: PlatformOpenAI, Credentials: map[string]any{"base_url": base, "api_key": key}}
+		return &Account{ID: id, Schedulable: true, GroupIDs: []int64{8, 9}, Status: StatusActive, Type: AccountTypeAPIKey, Platform: PlatformOpenAI, Credentials: map[string]any{"base_url": base, "api_key": key}}
 	}
 	a := makeAccount(1, "https://Provider.invalid:443/v1/", "test-private")
 	b := makeAccount(2, "https://provider.invalid", "test-private")
-	b.Schedulable = true
+	a.Schedulable = false
 	c := makeAccount(3, "https://provider.invalid", "other")
 	d := makeAccount(4, "https://provider.invalid/Path", "other")
 	unbound := makeAccount(5, "https://provider.invalid", "test-private")
 	unbound.GroupIDs = []int64{9}
 	e := makeAccount(6, "https://provider.invalid", "test-private")
 	e.Type = AccountTypeOAuth
-	targets, pool := monitorTargets(nil, "local", []q.MonitorPlan{p}, []*Account{b, c, d, a, unbound, e})
+	clone := makeAccount(7, "https://Provider.invalid:443/v1/", "test-private")
+	off := makeAccount(8, "https://other.invalid", "off")
+	off.Schedulable = false
+	targets, pool := monitorTargets(nil, "local", []q.MonitorPlan{p}, []*Account{b, c, d, a, unbound, e, clone, off})
 	require.Len(t, targets, 4)
 	require.Len(t, pool, 3)
 	for k, target := range targets {
-		if target.Account == 1 {
-			require.Same(t, a, pool[k])
+		if target.Account == 2 {
+			require.Same(t, b, pool[k])
 			require.True(t, target.Available)
 			require.Len(t, target.Members, 2)
-			require.Equal(t, int64(2), target.Members[1].ID)
-		} else {
-			require.False(t, target.Available)
+			require.Equal(t, int64(7), target.Members[1].ID)
+		}
+		for _, m := range target.Members {
+			require.NotContains(t, []int64{1, 8}, m.ID)
 		}
 	}
 	raw, err := json.Marshal(targets)
@@ -52,13 +57,13 @@ func TestQualityMonitorGroupIsolationAndFallback(t *testing.T) {
 	g := s.service
 	one, two := int64(8), int64(9)
 	a, b := &Account{ID: 1, Priority: 1, Schedulable: true}, &Account{ID: 2, Priority: 12, Schedulable: true}
-	g.installMonitorActions((q.MonitorActions{one: {1: q.MonitorStop}}), nil)
+	g.installMonitorActions((q.MonitorActions{one: {1: q.MonitorStop}}), nil, nil)
 	require.True(t, g.monitorStopped(&one, 1))
 	require.False(t, g.monitorStopped(&two, 1))
 	require.False(t, g.monitorStopped(nil, 1))
 	_, reason := s.isAccountRequestCompatibleReason(context.Background(), a, OpenAIAccountScheduleRequest{GroupID: &one})
 	require.Equal(t, "runtime_blocked", reason)
-	g.installMonitorActions((q.MonitorActions{one: {1: q.MonitorLow}}), nil)
+	g.installMonitorActions((q.MonitorActions{one: {1: q.MonitorLow}}), nil, nil)
 	req := OpenAIAccountScheduleRequest{GroupID: &one, StickyWeighted: true, StickyAccountID: 1}
 	plan := openAIAccountLoadPlan{topK: 1, candidates: []openAIAccountCandidateScore{{account: a, score: 99}, {account: b, score: 1}}}
 	order := s.buildOpenAISelectionOrder(req, plan)
@@ -72,7 +77,7 @@ func TestQualityMonitorGroupIsolationAndFallback(t *testing.T) {
 	require.Same(t, b, legacy[0])
 	a.Priority = 4
 	a.Schedulable = false
-	g.installMonitorActions((nil), nil)
+	g.installMonitorActions((nil), nil, nil)
 	require.False(t, g.monitorLow(&one, 1))
 	require.Equal(t, 4, a.Priority)
 	require.False(t, a.Schedulable)
@@ -84,7 +89,7 @@ func TestQualityMonitorAccountListAndSelection(t *testing.T) {
 	a := Account{ID: 1, GroupIDs: []int64{one, two}, Status: StatusActive, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Schedulable: true, Concurrency: 1}
 	g.accountRepo = schedulerTestOpenAIAccountRepo{accounts: []Account{a}}
 	g.cache = &schedulerTestGatewayCache{sessionBindings: map[string]int64{"bound": a.ID}}
-	g.installMonitorActions((q.MonitorActions{one: {1: q.MonitorStop}, two: {1: q.MonitorLow}, 10: {1: q.MonitorStop}}), nil)
+	g.installMonitorActions((q.MonitorActions{one: {1: q.MonitorStop}, two: {1: q.MonitorLow}, 10: {1: q.MonitorStop}}), nil, nil)
 	require.Equal(t, map[int64]string{one: "stop", two: "low"}, g.AccountMonitorActions(a.ID, a.GroupIDs))
 	require.Empty(t, g.AccountMonitorActions(2, a.GroupIDs))
 	for _, session := range []string{"bound", ""} {
@@ -95,7 +100,7 @@ func TestQualityMonitorAccountListAndSelection(t *testing.T) {
 	got, err := g.SelectAccountForModel(ctx, &two, "", "gpt-5.1")
 	require.NoError(t, err)
 	require.Equal(t, a.ID, got.ID)
-	g.installMonitorActions((nil), nil)
+	g.installMonitorActions((nil), nil, nil)
 	require.Empty(t, g.AccountMonitorActions(a.ID, a.GroupIDs))
 	got, err = g.SelectAccountForModel(ctx, &one, "", "gpt-5.1")
 	require.NoError(t, err)
@@ -117,6 +122,10 @@ func TestQualityMonitorPostgres(t *testing.T) {
  (2,8,'a',to_timestamp(955),200,0),(3,8,'x',to_timestamp(912),90,10),(3,8,'x',to_timestamp(930),10,90),
  (1,9,'a',to_timestamp(900),100,0),(1,9,'a',to_timestamp(910),0,100),(1,8,'a',to_timestamp(965),10,90);`)
 	require.NoError(t, err)
+	migration, err := os.ReadFile(filepath.Join("..", "..", "migrations", "312_usage_quality_session_hash.sql"))
+	require.NoError(t, err)
+	_, err = db.Exec(string(migration))
+	require.NoError(t, err)
 	b := QualityBridge{db: db}
 	target := q.MonitorTarget{Target: q.Target{Point: q.Point{Group: 8}}, Members: []q.MonitorMember{{ID: 1}, {ID: 2}}}
 	_, err = db.Exec(`UPDATE usage_logs SET first_token_ms=1000 WHERE account_id=2`)
@@ -136,7 +145,7 @@ func TestQualityMonitorPostgres(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, q.MonitorCache{Samples: 1, Minutes: 1, FirstMS: 1000, BestFirstMS: 1000, FirstSamples: 1, FirstMinutes: 1}, readings[0].Rounds[0])
 
-	// Unequal input lengths: 80 + 0 + 90 cache hits across 100 + 200 + 300 tokens, including the switch to account 2.
+	// Unequal input lengths: 80 + 0 + 90 cache hits across 100 + 200 + 300 tokens, including a switch between clones of the same source.
 	_, err = db.Exec(`UPDATE usage_logs SET input_tokens=210 WHERE account_id=1 AND created_at=to_timestamp(965)`)
 	require.NoError(t, err)
 	job.Since, job.WindowFrom, job.WindowThrough = 0, 900, 1020
@@ -168,11 +177,74 @@ func TestQualityMonitorPostgres(t *testing.T) {
 		other.WindowThrough = 3000
 		readings, err := b.readTraffic(t.Context(), 8, []q.TrafficRequest{other}, targets)
 		require.NoError(t, err)
-		require.Equal(t, &q.MonitorCache{Samples: 1, Rate: 10}, readings[0].Window)
+		require.Zero(t, readings[0].Window.Samples)
+		require.Equal(t, 1, readings[0].Switched)
+	})
+	t.Run("same-source turns after a transfer and routing fallback", func(t *testing.T) {
+		_, err := db.Exec(`INSERT INTO usage_logs(account_id,group_id,session_id,quality_session_hash,created_at,input_tokens,cache_read_tokens) VALUES
+        (1,18,NULL,'key',to_timestamp(5800),20,80),
+        (3,18,NULL,'key',to_timestamp(5810),100,0),
+        (3,18,NULL,'key',to_timestamp(5820),5,95),
+        (3,18,'key',NULL,to_timestamp(5830),100,0),
+        (3,18,NULL,NULL,to_timestamp(5840),100,0),
+        (3,18,NULL,NULL,to_timestamp(5850),100,0),
+        (1,18,NULL,'key',to_timestamp(5860),100,0),
+        (3,18,NULL,'key',to_timestamp(5870),100,0)`)
+		require.NoError(t, err)
+		req := q.TrafficRequest{Source: "b", From: 5800, Through: 5920, Step: 120, WindowFrom: 5800, WindowThrough: 5920}
+		readings, err := b.readTraffic(t.Context(), 18, []q.TrafficRequest{req}, targets)
+		require.NoError(t, err)
+		got := readings[0]
+		require.Equal(t, 2, got.Switched)
+		require.Equal(t, 2, got.Unidentified)
+		require.Equal(t, 1, got.Window.Samples)
+		require.Equal(t, 95., got.Window.Rate)
+		require.Equal(t, 95., got.Rounds[0].Rate)
+		require.Equal(t, 6, got.Rounds[0].FirstSamples)
+	})
+	t.Run("ten transfers cannot stop twenty good followups", func(t *testing.T) {
+		_, err := db.Exec(`INSERT INTO usage_logs(account_id,group_id,session_id,created_at,input_tokens,cache_read_tokens)
+        SELECT CASE WHEN turn=0 THEN 1 ELSE 3 END,27,'session-'||n,to_timestamp(10000+n*10+turn),
+        CASE WHEN turn<=1 THEN 64 ELSE 6 END,CASE WHEN turn<=1 THEN 36 ELSE 94 END
+        FROM generate_series(1,10) n CROSS JOIN generate_series(0,3) turn`)
+		require.NoError(t, err)
+		requests := []q.TrafficRequest{
+			{Source: "a", From: 10000, Through: 10120, Step: 120, WindowFrom: 10000, WindowThrough: 10120},
+			{Source: "b", From: 10000, Through: 10120, Step: 120, WindowFrom: 10000, WindowThrough: 10120},
+		}
+		readings, err := b.readTraffic(t.Context(), 27, requests, targets)
+		require.NoError(t, err)
+		r := readings[1]
+		require.Equal(t, 10, r.Switched)
+		require.Equal(t, 20, r.Window.Samples)
+		require.Equal(t, 94., r.Window.Rate)
+		require.Equal(t, 94., r.Rounds[0].Rate)
+		require.Equal(t, 30, r.Rounds[0].FirstSamples)
+	})
+	t.Run("history refresh uses the same source rule", func(t *testing.T) {
+		_, err := db.Exec(`INSERT INTO usage_logs(account_id,group_id,session_id,created_at,input_tokens,cache_read_tokens) VALUES
+        (1,8,'a',now()-interval '2 hours',100,0),(2,8,'a',now()-interval '119 minutes',4,96),
+        (3,8,'a',now()-interval '118 minutes',100,0),(3,8,'a',now()-interval '117 minutes',9,91),
+        (1,8,'a',now()-interval '27 hours',100,0),(1,8,'a',now()-interval '26 hours 59 minutes',100,0)`)
+		require.NoError(t, err)
+		for key, target := range targets {
+			target.Group = 8
+			target.Plan.CacheMin = 70
+			targets[key] = target
+		}
+		b.attachMonitorHistory(t.Context(), targets)
+		b.wg.Wait()
+		b.attachMonitorHistory(t.Context(), targets)
+		require.Equal(t, 1, targets["a"].History.Samples)
+		require.Equal(t, 96., targets["a"].History.Rate)
+		require.Equal(t, 91., targets["b"].History.Rate)
+		require.InDelta(t, time.Now().Unix(), targets["b"].History.Through, 60)
 	})
 	t.Run("actual income and account costs", func(t *testing.T) {
-		_, err := db.Exec(`CREATE TEMP TABLE account_groups(group_id bigint, account_id bigint, created_at timestamptz);
-        INSERT INTO account_groups VALUES (8,1),(8,2),(8,3),(8,4),(8,5),(9,1),(10,2);
+		_, err := db.Exec(`CREATE TEMP TABLE accounts(id bigint, schedulable boolean, status text default 'active',deleted_at timestamptz);
+        INSERT INTO accounts(id,schedulable) SELECT id,id<>6 FROM generate_series(1,6) id;
+        CREATE TEMP TABLE account_groups(group_id bigint, account_id bigint, created_at timestamptz);
+        INSERT INTO account_groups VALUES (8,1),(8,2),(8,3),(8,4),(8,5),(8,6),(9,1),(10,2);
         ALTER TABLE usage_logs ADD COLUMN actual_cost numeric(20,10), ADD COLUMN account_stats_cost numeric(20,10),
             ADD COLUMN total_cost numeric(20,10), ADD COLUMN account_rate_multiplier numeric(10,4);
         INSERT INTO usage_logs(group_id, account_id, created_at, actual_cost, account_stats_cost, total_cost, account_rate_multiplier) VALUES
@@ -247,7 +319,7 @@ func TestQualityMonitorCacheTrialRouting(t *testing.T) {
 	g.accountRepo = schedulerTestOpenAIAccountRepo{accounts: []Account{a, b}}
 	cache := &schedulerTestGatewayCache{sessionBindings: map[string]int64{}}
 	g.cache = cache
-	g.installMonitorActions(q.MonitorActions{group: {1: q.MonitorTrial}, child: {1: q.MonitorLow}}, map[int64]int64{child: group})
+	g.installMonitorActions(q.MonitorActions{group: {1: q.MonitorTrial}, child: {1: q.MonitorLow}}, map[int64]int64{child: group}, nil)
 	require.Equal(t, q.MonitorTrial, g.groupActions(&child)[1])
 	var sampled, regular string
 	count := 0
@@ -284,8 +356,53 @@ func TestQualityMonitorCacheTrialRouting(t *testing.T) {
 	advanced.StickyWeighted, advanced.StickyAccountID = true, b.ID
 	require.Equal(t, b.ID, s.buildOpenAISelectionOrder(advanced, plan)[0].account.ID)
 	r := errorRouting{rank: map[int64]int{1: 101}}
-	r.applyCacheTrial(g.groupActions(&group), sampled)
+	r.applyCacheTrial(g.groupActions(&group), sampled, nil)
 	require.True(t, r.stopped(1))
-	g.installMonitorActions(q.MonitorActions{group: {1: q.MonitorTrial}, child: {1: q.MonitorStop}}, map[int64]int64{child: group})
+	g.installMonitorActions(q.MonitorActions{group: {1: q.MonitorTrial}, child: {1: q.MonitorStop}}, map[int64]int64{child: group}, nil)
 	require.True(t, g.monitorStopped(&child, 1))
+}
+
+func TestQualityMonitorTrialBySource(t *testing.T) {
+	group := int64(27)
+	g := openAIResetTestScheduler(0).service
+	trials := q.TrialGroups{group: {{Accounts: []int64{1, 2, 3}, Weight: 1}, {Accounts: []int64{4}, Weight: 4}}}
+	actions := q.MonitorActions{group: {1: q.MonitorTrial, 2: q.MonitorTrial, 3: q.MonitorTrial, 4: q.MonitorTrial}}
+	g.installMonitorActions(actions, nil, trials)
+	var good, total int
+	for i := range 40000 {
+		session := strconv.Itoa(i)
+		r := routing(g.withMonitorRouting(t.Context(), &group, session))
+		if !r.preferCacheTrial {
+			continue
+		}
+		total++
+		require.Equal(t, r.trialAccounts, routing(g.withMonitorRouting(t.Context(), &group, session)).trialAccounts)
+		require.Equal(t, r.priority(1, q.MonitorTrial), r.priority(3, q.MonitorTrial))
+		if r.priority(4, q.MonitorTrial) < r.priority(1, q.MonitorTrial) {
+			good++
+		}
+	}
+	require.InDelta(t, 2000, total, 170)
+	require.InDelta(t, .8, float64(good)/float64(total), .04)
+}
+
+func TestQualityMonitorManualDisableOverridesTrial(t *testing.T) {
+	group := int64(8)
+	g := openAIResetTestScheduler(0).service
+	a := Account{ID: 1, GroupIDs: []int64{group}, Status: StatusActive, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Schedulable: false, Concurrency: 1}
+	g.accountRepo = schedulerTestOpenAIAccountRepo{accounts: []Account{a}}
+	g.cache = &schedulerTestGatewayCache{sessionBindings: map[string]int64{}}
+	g.installMonitorActions(q.MonitorActions{group: {1: q.MonitorTrial}}, nil, nil)
+	for i := 0; i < 500; i++ {
+		key := strconv.Itoa(i)
+		if !routing(g.withMonitorRouting(t.Context(), &group, key)).preferCacheTrial {
+			continue
+		}
+		require.NoError(t, g.setStickySessionAccountID(t.Context(), &group, key, 1, openaiStickySessionTTL))
+		got, err := g.SelectAccountForModel(t.Context(), &group, key, "gpt-5.1")
+		require.ErrorIs(t, err, ErrNoAvailableAccounts)
+		require.Nil(t, got)
+		return
+	}
+	t.Fatal("missing sampled session")
 }

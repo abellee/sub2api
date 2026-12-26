@@ -240,7 +240,14 @@ func TestGroupMonitorTimedRestorationAndFullRetest(t *testing.T) {
 	require.NotEmpty(t, syncAt(restore-1).Actions)
 	require.Len(t, row().CacheWindow.Values, 20)
 	require.True(t, row().Plan.RetryDubias)
-	require.Empty(t, syncAt(restore).Actions)
+	require.Equal(t, MonitorTrial, syncAt(restore).Actions[p.Group][1])
+	require.Zero(t, row().Trial.Samples)
+	pass := TrafficReading{TrafficRequest: TrafficRequest{Source: "source", Since: restore, Step: 60, WindowFrom: restore, WindowThrough: restore + 60}, Window: &MonitorCache{Samples: 20}, WindowTokens: 2000, WindowHits: 1900}
+	restore += 60
+	u, err = s.recordTraffic(TrafficBatch{Revision: b.Revision, Readings: []TrafficReading{pass}}, restore)
+	require.NoError(t, err)
+	require.Empty(t, u.Actions)
+	require.Nil(t, row().Trial)
 	require.Empty(t, row().CacheWindow.Values)
 	b.Slots = 1
 	require.Empty(t, syncAt(restore+59).Jobs)
@@ -257,7 +264,7 @@ func TestGroupMonitorTimedRestorationAndFullRetest(t *testing.T) {
 	require.Equal(t, MonitorStop, u.Actions[p.Group][1])
 	reason := row().Reason
 	require.Contains(t, reason, "缓存率")
-	next := int64(4340)
+	next := int64(4400)
 	for _, change := range []func(*Result){
 		func(r *Result) { r.Turns = nil }, func(r *Result) { r.Error = "timeout" },
 		func(r *Result) { r.Data["success"] = 0 },
@@ -803,4 +810,79 @@ func TestMonitorCacheTrialDisabledAndLastSource(t *testing.T) {
 	states["a"].Row.finish(MonitorResult{Result: Result{ID: "next", Candy: "wrong"}}, 1110)
 	require.Nil(t, states["a"].Row.Trial)
 	require.Equal(t, MonitorStop, states.update().Actions[8][1])
+}
+
+func TestMonitorHistoryPrioritizesWithoutGrantingRecovery(t *testing.T) {
+	s, err := Open(t.Context(), filepath.Join(t.TempDir(), "history.db"), "", "")
+	require.NoError(t, err)
+	defer s.Close()
+	p := monitorTestPlan()
+	cfg, err := s.saveMonitor(MonitorEdit{Group: p.Group, Plan: &p})
+	require.NoError(t, err)
+	b := MonitorBatch{Revision: cfg.Revision, Targets: map[string]MonitorTarget{}, Slots: 2, SameSource: true}
+	for i, src := range []string{"weak", "strong"} {
+		id := int64(i + 1)
+		b.Targets[src] = MonitorTarget{Target: Target{Point: Point{Account: id, Group: p.Group}}, Members: []MonitorMember{{ID: id, Available: true}}, Available: true, Plan: p, History: CacheHistory{Through: 600, Rate: []float64{75, 97}[i], Samples: 1000}}
+	}
+	syncAt := func(at int64) MonitorUpdate { u, e := s.syncMonitors(b, at); require.NoError(t, e); return u }
+	for _, job := range syncAt(600).Jobs {
+		_, err = s.completeMonitor(MonitorResult{Source: job.Source, Result: Result{ID: job.ID, Candy: "wrong"}}, 620)
+		require.NoError(t, err)
+	}
+	require.Empty(t, syncAt(919).Jobs)
+	u := syncAt(920)
+	require.Equal(t, "strong", u.Jobs[0].Source)
+	for _, j := range u.Jobs {
+		u, err = s.completeMonitor(MonitorResult{Source: j.Source, Result: fullMonitorPass(j.ID)}, 940)
+		require.NoError(t, err)
+	}
+	rows, err := s.monitorView()
+	require.NoError(t, err)
+	require.True(t, rows[1].Trial.Unrestricted)
+	require.Zero(t, rows[1].Trial.Samples)
+	require.Equal(t, MonitorTrial, u.Actions[p.Group][1])
+	require.Empty(t, u.Actions[p.Group][2])
+	ordinary := b.Targets["weak"]
+	ordinary.Account = 3
+	ordinary.Members = []MonitorMember{{ID: 3, Available: true}}
+	b.Targets["normal"] = ordinary
+	u = syncAt(970)
+	require.Len(t, u.Trials[p.Group], 2)
+	require.Greater(t, u.Trials[p.Group][1].Weight, u.Trials[p.Group][0].Weight)
+	require.Equal(t, MonitorTrial, u.Actions[p.Group][2])
+	delete(b.Targets, "strong")
+	require.Empty(t, syncAt(980).Actions[p.Group][2])
+}
+
+func TestMonitorRecountsLegacyTrialAndIgnoresLateBridge(t *testing.T) {
+	s, err := Open(t.Context(), filepath.Join(t.TempDir(), "upgrade.db"), "", "")
+	require.NoError(t, err)
+	defer s.Close()
+	p := monitorTestPlan()
+	cfg, err := s.saveMonitor(MonitorEdit{Group: 8, Plan: &p})
+	require.NoError(t, err)
+	target := MonitorTarget{Target: Target{Point: Point{Account: 1, Group: 8}}, Members: []MonitorMember{{ID: 1, Available: true}}, Available: true, Plan: p}
+	old := monitorStore{"a": {Row: MonitorRow{MonitorTarget: target, ObserveSince: 600, Trial: &CacheTrial{Through: 840, Samples: 15}, CacheWindow: MonitorWindow{Values: []float64{10}}}}}
+	require.NoError(t, put(s.db, "monitor", "current", 840, old))
+	batch := MonitorBatch{Revision: cfg.Revision, SameSource: true, IndependentTraffic: true, Targets: map[string]MonitorTarget{"a": target}}
+	u, err := s.syncMonitors(batch, 900)
+	require.NoError(t, err)
+	require.Len(t, u.Traffic, 1)
+	require.Equal(t, int64(600), u.Traffic[0].WindowFrom)
+	data := TrafficBatch{Revision: cfg.Revision, Readings: []TrafficReading{{TrafficRequest: u.Traffic[0], Window: &MonitorCache{Samples: 2}, WindowTokens: 100, WindowHits: 10}}}
+	_, err = s.recordTraffic(data, 901)
+	require.NoError(t, err)
+	data.SameSource = true
+	data.Readings[0].WindowHits = 95
+	data.Readings[0].Switched = 1
+	_, err = s.recordTraffic(data, 902)
+	require.NoError(t, err)
+	_, err = s.syncMonitors(batch, 903)
+	require.NoError(t, err)
+	rows, err := s.monitorView()
+	require.NoError(t, err)
+	require.Empty(t, rows[0].CacheWindow.Values)
+	require.Equal(t, 2, rows[0].Trial.Samples)
+	require.Equal(t, 1, rows[0].Trial.Switched)
+	require.Equal(t, 95., rows[0].Trial.Rate)
 }

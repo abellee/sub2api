@@ -36,10 +36,27 @@ func (w TimedCacheReading) reason(minutes int, threshold float64) string {
 // Trial totals are incremental. Low-volume groups can collect samples across
 // many windows without repeatedly scanning all usage since the retest.
 type CacheTrial struct {
-	Through, Tokens, Hits int64
-	Samples               int
-	Rate                  float64
-	Unrestricted          bool
+	Switched, Unidentified int
+	Through, Tokens, Hits  int64
+	Samples                int
+	Rate                   float64
+	Unrestricted           bool
+}
+
+type CacheHistory struct {
+	Through int64
+	Samples int
+	Rate    float64
+}
+
+func (p MonitorPlan) HasCachePolicy() bool { return p.cacheThreshold() > 0 }
+
+// Keep a base share for every source. Discount small samples and cap the
+// advantage at 5:1, independent of the number of accounts on each source.
+func (m MonitorTarget) trialWeight() float64 {
+	rate := m.History.Rate / 100
+	confidence := min(1.0, float64(m.History.Samples)/float64(max(1, m.Plan.TimedCache.MinSamples)))
+	return 1 + 4*confidence*rate*rate*rate*rate
 }
 
 func (p MonitorPlan) cacheThreshold() float64 {
@@ -53,6 +70,8 @@ func (m *MonitorRow) recordTrial(r TrafficReading, now int64) {
 	}
 	t.Through = r.WindowThrough
 	t.Samples += r.Window.Samples
+	t.Switched += r.Switched
+	t.Unidentified += r.Unidentified
 	t.Tokens += r.WindowTokens
 	t.Hits += r.WindowHits
 	if t.Tokens == 0 {
@@ -89,10 +108,12 @@ type TrafficReading struct {
 	Rounds                   []MonitorCache
 	Window                   *MonitorCache
 	WindowTokens, WindowHits int64
+	Switched, Unidentified   int
 }
 type TrafficBatch struct {
-	Revision int64
-	Readings []TrafficReading
+	SameSource bool
+	Revision   int64
+	Readings   []TrafficReading
 }
 
 func (m *MonitorRow) trafficRequest(source string, now int64) (TrafficRequest, bool) {
@@ -166,6 +187,9 @@ func (s *Server) recordTraffic(b TrafficBatch, now int64) (MonitorUpdate, error)
 			continue
 		}
 		m := &v.Row
+		if v.SameSource && !b.SameSource {
+			continue
+		}
 		if m.Paused || m.TrafficThrough != reading.From || m.ObserveSince != reading.Since || reading.Step != int64(m.Plan.Minutes)*60 || reading.Through > now || reading.Through != reading.From+int64(len(reading.Rounds))*reading.Step {
 			continue
 		}
@@ -208,7 +232,7 @@ func (states monitorStore) protectLastSource(changed *monitorState) {
 			continue
 		}
 		if r.Trial != nil {
-			if prev := trial[r.Group]; prev == nil || r.Members[0].ID < prev.Row.Members[0].ID {
+			if prev := trial[r.Group]; prev == nil || r.trialWeight() > prev.Row.trialWeight() || r.trialWeight() == prev.Row.trialWeight() && r.Members[0].ID < prev.Row.Members[0].ID {
 				trial[r.Group] = v
 			}
 			continue

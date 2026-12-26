@@ -11,6 +11,7 @@ import (
 	"math/rand/v2"
 	"net"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -111,6 +112,7 @@ type errorRouting struct {
 	last             int64
 	trial            bool
 	preferCacheTrial bool
+	trialAccounts    []int64
 }
 
 func routing(ctx context.Context) errorRouting {
@@ -133,7 +135,15 @@ func (g *OpenAIGatewayService) withMonitorRouting(ctx context.Context, group *in
 			r.trial = r.trial || parent.trial
 		}
 	}
-	r.applyCacheTrial(g.groupActions(group), sessionHash)
+	if group != nil {
+		if snapshot := g.monitors.Load(); snapshot != nil {
+			trials := snapshot.trials[*group]
+			if source != 0 && len(snapshot.trials[source]) > 0 {
+				trials = snapshot.trials[source]
+			}
+			r.applyCacheTrial(snapshot.actions[*group], sessionHash, trials)
+		}
+	}
 	if len(r.rank) == 0 && !r.preferCacheTrial {
 		return ctx
 	}
@@ -204,6 +214,9 @@ func (r errorRouting) priority(id int64, action string) int {
 		return 100
 	}
 	if action == q.MonitorTrial && r.preferCacheTrial && r.rank[id] == 0 {
+		if slices.Contains(r.trialAccounts, id) {
+			return -2
+		}
 		return -1
 	}
 	return r.rank[id]
