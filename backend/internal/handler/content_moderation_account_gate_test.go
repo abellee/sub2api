@@ -96,6 +96,8 @@ func TestAccountModerationGate_ExcludedAccountSkipsAndFailoverEnforces(t *testin
 	blockedOnNormal := rejectSelectedAccountIfModerated(c, 202, func() { slotReleased = true }, (&OpenAIGatewayHandler{}).openAISecurityAuditError)
 	require.True(t, blockedOnNormal, "Failover 切至非排除账户 202 时必须补做内容审计并拦截")
 	require.True(t, slotReleased)
+	require.Equal(t, int64(202), c.GetInt64(opsAccountIDKey))
+	require.Zero(t, c.GetInt("gameplay_attempt"))
 	require.Equal(t, http.StatusForbidden, rec.Code)
 
 	// 3. 安全请求在非排除账户 202 审计通过后，Failover 切到非排除账户 203 不得二次请求审计 API。

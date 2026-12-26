@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -193,7 +194,23 @@ func (h *MediaHubRelayHandler) standardFetch(ctx context.Context, in mediahub.Fo
 	return mediahub.ForwardTaskStatus(ctx, h.client, in, id)
 }
 
+// Use only the private response from mediad, never a client header or provider body.
+func mediaTaskAccount(headers http.Header) int64 {
+	id, err := strconv.ParseInt(headers.Get(mediahub.HeaderAccountID), 10, 64)
+	if err != nil || id <= 0 {
+		return 0
+	}
+	return id
+}
+
+func recordMediaTaskAccount(c *gin.Context, headers http.Header) {
+	if id := mediaTaskAccount(headers); id > 0 {
+		c.Set(opsAccountIDKey, id)
+	}
+}
+
 func copyMediaTaskQueryHeaders(c *gin.Context, headers http.Header) {
+	recordMediaTaskAccount(c, headers)
 	for _, name := range []string{"Retry-After", "X-Task-Query-Expires-At", "Cache-Control"} {
 		if value := headers.Get(name); value != "" {
 			c.Header(name, value)
@@ -308,6 +325,7 @@ func (h *MediaHubRelayHandler) finishStandard(c *gin.Context, accepted *mediahub
 		return
 	}
 	defer func() { _ = response.Body.Close() }()
+	recordMediaTaskAccount(c, response.Header)
 	if response.StatusCode >= http.StatusBadRequest {
 		upstreamStatus, matchBody := h.taskFailureContext(c, ctx, in, id, nil)
 		raw, err := io.ReadAll(io.LimitReader(response.Body, 1<<20))

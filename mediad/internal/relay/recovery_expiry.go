@@ -46,6 +46,11 @@ func (s *MemoryStore) ExpireRecovery(now time.Time, resultRoot string, logger *l
 		}
 		record := map[string]any{"task_id": id, "user_id": prev.UserID, "key_id": prev.KeyID, "group_id": prev.GroupID, "model": prev.Model, "schema_id": prev.SchemaID, "previous_status": prev.Status, "reason": "verification exceeded 30 minutes", "previous_reason": expiryReason(prev, prev.ErrorMessage), "private_cause": expiryReason(prev, prev.PrivateCause), "upstream_status": prev.ResponseStatus, "inbound_endpoint": prev.InboundEndpoint, "upstream_endpoint": prev.UpstreamEndpoint, "created_at": prev.CreatedAt, "recovery_at": since, "expired_at": now}
 
+		if prev.QueryByTaskID {
+			record["client_task_id"] = id
+			record["upstream_task_id"] = prev.UpstreamTaskID
+			record["account_id"] = prev.AccountID
+		}
 		if s.root != "" {
 			dir := filepath.Join(s.root, "expired-tasks")
 			if err := os.MkdirAll(dir, 0700); err != nil {

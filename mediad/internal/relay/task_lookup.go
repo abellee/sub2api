@@ -9,13 +9,10 @@ import (
 // The submitted request and lookup capability are saved together. Never infer
 // support from today's settings when resuming historical tasks.
 func (task *Task) queryID() string {
-	if task.UpstreamTaskID != "" {
-		return task.UpstreamTaskID
-	}
 	if task.QueryByTaskID {
 		return task.ID
 	}
-	return ""
+	return task.UpstreamTaskID
 }
 
 func (task *Task) autoQuery() bool {
@@ -41,11 +38,13 @@ func (t *Tracker) reviewLookup(task *Task, reason string) {
 
 var errReviewLookup = errors.New("upstream submission needs verification")
 var errSubmissionFailed = errors.New("upstream submission failed")
+var errLookupMissing = errors.New("task_not_exist")
+var errSubmissionUnknown = errors.New("submit_unknown")
 var errSubmitting = errors.New("upstream still submitting")
 
 // These states describe submission, separate from the normal rendering status.
-func lookupState(task *Task, body []byte, code int) error {
-	if code == http.StatusGone {
+func lookupState(task *Task, schema *Schema, body []byte, code int, phase string) error {
+	if code == http.StatusGone || code == http.StatusConflict {
 		return errReviewLookup
 	}
 	var result struct {
@@ -53,15 +52,35 @@ func lookupState(task *Task, body []byte, code int) error {
 		Submission string `json:"submission_status"`
 		Status     string `json:"status"`
 	}
-	if json.Unmarshal(body, &result) != nil {
-		return nil
-	}
+	_ = json.Unmarshal(body, &result)
 	if result.ClientID != "" && result.ClientID != task.ID {
 		return errReviewLookup
 	}
+	if phase == "query" {
+		switch code {
+		case http.StatusNotFound:
+			return errLookupMissing
+		case http.StatusBadRequest:
+			if lookupErrorCode(body) == "task_not_exist" {
+				return errLookupMissing
+			}
+			return errReviewLookup
+		}
+		if task.UpstreamTaskID != "" && code >= 200 && code < 300 {
+			if id := lookupProviderID(schema, body); id != "" && id != task.ID && id != task.UpstreamTaskID {
+				return errReviewLookup
+			}
+		}
+	}
 	switch result.Submission {
 	case "submit_unknown":
-		return errReviewLookup
+		// A provider record exists, but actual generation is still unconfirmed.
+		if task.ErrorCode != "lookup_conflict" && task.UpstreamTaskID == "" && (phase == "create" || result.ClientID == task.ID) {
+			if id := lookupProviderID(schema, body); id != "" && id != task.ID {
+				task.acceptProviderID(id)
+			}
+		}
+		return errSubmissionUnknown
 	case "submitting":
 		return errSubmitting
 	case "submit_failed":
@@ -71,6 +90,15 @@ func lookupState(task *Task, body []byte, code int) error {
 		return errSubmissionFailed
 	}
 	return nil
+}
+
+func lookupErrorCode(body []byte) string {
+	var response struct {
+		Code  string
+		Error struct{ Code string }
+	}
+	_ = json.Unmarshal(body, &response)
+	return firstNonEmpty(response.Code, response.Error.Code)
 }
 
 // Some providers use id on create but only task_id on subsequent queries.

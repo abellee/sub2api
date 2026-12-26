@@ -273,6 +273,7 @@ func (t *Tracker) trackLoop(taskID string) {
 		if started.IsZero() {
 			started = task.CreatedAt
 		}
+		previousID := task.UpstreamTaskID
 		status, body, release, err := t.pollOnceContext(queryCtx, task, schema)
 		cancelQuery()
 		if task.QueryByTaskID {
@@ -292,24 +293,29 @@ func (t *Tracker) trackLoop(taskID string) {
 				return
 			}
 			if err == nil && task.UpstreamTaskID == "" {
-				id := lookupProviderID(schema, body)
-				if id != "" && id != task.ID {
+				if id := lookupProviderID(schema, body); id != "" && id != task.ID {
 					task.acceptProviderID(id)
-					task.PrivateCause = ""
-					task.ResponseStatus = http.StatusOK
-					if recovering && ClassifyStatus(schema, status) == "processing" {
-						task.Status = StatusProcessing
-						task.PollStartedAt = t.now()
-						task.RecoveryAt = nil
-						task.ErrorMessage = ""
-						recovering = false
-						started = task.PollStartedAt
-					}
-					if !t.saveResult(task) {
-						release()
-						return
-					}
 				}
+			}
+			// A pending submission can supply the backup ID. Only a confirmed
+			// rendering status clears an earlier creation error.
+			changed := previousID != task.UpstreamTaskID
+			if err == nil && (changed || task.ResponseStatus >= 400 || task.PrivateCause != "") {
+				task.PrivateCause = ""
+				task.ResponseStatus = http.StatusOK
+				changed = true
+				if recovering && previousID == "" && task.UpstreamTaskID != "" && ClassifyStatus(schema, status) == "processing" {
+					task.Status = StatusProcessing
+					task.PollStartedAt = t.now()
+					task.RecoveryAt = nil
+					task.ErrorMessage = ""
+					recovering = false
+					started = task.PollStartedAt
+				}
+			}
+			if changed && !t.saveResult(task) {
+				release()
+				return
 			}
 		}
 		if err == nil {
@@ -385,12 +391,32 @@ func (t *Tracker) pollOnce(task *Task, schema *Schema) (string, []byte, func(), 
 }
 
 func (t *Tracker) pollOnceContext(parent context.Context, task *Task, schema *Schema) (string, []byte, func(), error) {
+	id := task.queryID()
+	status, body, release, err := t.pollByID(parent, task, schema, id)
+	if (err != errLookupMissing && err != errSubmissionUnknown) || task.UpstreamTaskID == "" ||
+		task.UpstreamTaskID == id || task.ErrorCode == "lookup_conflict" {
+		return status, body, release, err
+	}
+	// Never hold both response reservations while waiting for the second one.
+	release()
+	return t.pollByID(parent, task, schema, task.UpstreamTaskID)
+}
+
+func (t *Tracker) pollByID(parent context.Context, task *Task, schema *Schema, id string) (status string, body []byte, release func(), err error) {
 	task.ErrorArchive = "-"
+	var code int
+	if task.QueryByTaskID {
+		defer func() {
+			if err != nil || id != task.ID {
+				t.recordLookup(task, id, code, err)
+			}
+		}()
+	}
 	q := schema.Upstream.Query
 	if q == nil {
 		return "", nil, func() {}, fmt.Errorf("schema %q has no query spec", task.SchemaID)
 	}
-	endpoint := BuildQueryURL(task.UpstreamURL, q.Path, task.queryID())
+	endpoint := BuildQueryURL(task.UpstreamURL, q.Path, id)
 
 	req, err := http.NewRequestWithContext(parent, strings.ToUpper(firstNonEmpty(q.Method, http.MethodGet)), endpoint, nil)
 	if err != nil {
@@ -415,24 +441,20 @@ func (t *Tracker) pollOnceContext(parent context.Context, task *Task, schema *Sc
 		return "", nil, func() {}, err
 	}
 	defer resp.Body.Close()
-	body, release, err := t.bufferedResponse(parent, task, "query", resp, 16<<20)
+	code = resp.StatusCode
+	body, release, err = t.bufferedResponse(parent, task, "query", resp, 16<<20)
 	if err != nil {
 		return "", nil, release, err
 	}
 	if task.QueryByTaskID {
-		if resp.StatusCode == http.StatusConflict || resp.StatusCode == http.StatusBadRequest {
-			return "", body, release, errReviewLookup
-		}
-		if resp.StatusCode != http.StatusNotFound {
-			if state := lookupState(task, body, resp.StatusCode); state != nil {
-				return "", body, release, state
-			}
+		if state := lookupState(task, schema, body, code, "query"); state != nil {
+			return "", body, release, state
 		}
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return "", body, release, fmt.Errorf("upstream query status %d", resp.StatusCode)
 	}
-	status, _, err := ExtractStatus(schema, body)
+	status, _, err = ExtractStatus(schema, body)
 	if err != nil {
 		return "", body, release, err
 	}

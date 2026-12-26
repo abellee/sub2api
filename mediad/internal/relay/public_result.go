@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -16,7 +17,15 @@ func (h *RelayHandler) resultToken(id string) string {
 	return hex.EncodeToString(m.Sum(nil))
 }
 
+// Only signed relay responses carry the task owner account. Keep public results unchanged.
+func setTaskAccountHeader(w http.ResponseWriter, task *Task) {
+	if task.AccountID > 0 {
+		w.Header().Set(HeaderAccountID, strconv.FormatInt(task.AccountID, 10))
+	}
+}
+
 func (h *RelayHandler) writeAccepted(w http.ResponseWriter, task *Task, duplicate bool) {
+	setTaskAccountHeader(w, task)
 	if task.ReservationID != "" {
 		w.Header().Set(HeaderReservationID, task.ReservationID)
 	}

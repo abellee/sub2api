@@ -75,7 +75,7 @@ func TestUpstreamFieldMatchingAndTypes(t *testing.T) {
 	}
 }
 
-func TestStreamLostReceiptFindsOriginalAndUsesProviderID(t *testing.T) {
+func TestStreamLostReceiptKeepsClientIDFirstAfterFindingProviderID(t *testing.T) {
 	var posts, gets atomic.Int32
 	var submitted atomic.Value
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -98,9 +98,6 @@ func TestStreamLostReceiptFindsOriginalAndUsesProviderID(t *testing.T) {
 		}
 		n := gets.Add(1)
 		want, _ := submitted.Load().(string)
-		if n > 1 {
-			want = "provider123"
-		}
 		if r.URL.Path != "/v1/videos/"+want || r.Method != "GET" {
 			t.Errorf("wrong query %s %s", r.Method, r.URL.Path)
 		}
@@ -163,7 +160,7 @@ func TestRestartLookupNeverReposts(t *testing.T) {
 		code             int
 	}{
 		{"found", `{"status":"completed","id":"platform"}`, StatusSucceeded, 200},
-		{"unknown", `{"submission_status":"submit_unknown"}`, StatusRecoveryRequired, 200},
+		{"bad query", `{"code":"invalid_client_task_id"}`, StatusRecoveryRequired, 400},
 		{"failed", `{"submission_status":"submit_failed"}`, StatusFailed, 200},
 		{"expired", `{}`, StatusRecoveryRequired, 410},
 		{"mismatch", `{"status":"completed","id":"wrong","client_task_id":"another"}`, StatusRecoveryRequired, 200},
@@ -217,7 +214,11 @@ func TestLookupSubmissionAndQueryOutcomes(t *testing.T) {
 		{"conflict", 409, `{"code":"client_task_id_conflict"}`, StatusRecoveryRequired, 1},
 		{"invalid", 400, `{"code":"invalid_client_task_id"}`, StatusFailed, 0},
 		{"expired", 410, `{"code":"client_task_id_expired"}`, StatusRecoveryRequired, 0},
-		{"unknown", 200, `{"submission_status":"submit_unknown"}`, StatusRecoveryRequired, 0},
+		{"unknown", 200, `{"submission_status":"submit_unknown"}`, StatusSucceeded, 3},
+		{"overload", 503, `{"error":{"code":"system_cpu_overloaded"}}`, StatusFailed, 0},
+		{"explicit failure", 503, `{"submission_status":"submit_failed"}`, StatusFailed, 0},
+		{"unknown despite overload", 503, `{"submission_status":"submit_unknown","error":{"code":"system_cpu_overloaded"}}`, StatusSucceeded, 3},
+		{"no receipt", 502, `{}`, StatusSucceeded, 3},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var posts, gets atomic.Int32
@@ -237,7 +238,8 @@ func TestLookupSubmissionAndQueryOutcomes(t *testing.T) {
 				n := gets.Add(1)
 				if tc.queries == 3 {
 					if n == 1 {
-						w.WriteHeader(404)
+						w.WriteHeader(400)
+						io.WriteString(w, `{"code":"task_not_exist","message":"task_not_exist"}`)
 						return
 					}
 					if n == 2 {

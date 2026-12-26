@@ -200,3 +200,43 @@ func (h *RelayHandler) writeErrorContext(w http.ResponseWriter, task *Task) {
 	}
 	writeJSON(w, 200, map[string]any{"status_code": task.ResponseStatus, "body": body, "message": firstNonEmpty(task.PrivateCause, task.ErrorMessage)})
 }
+
+// Keep a minimal lookup history after expiry deletes raw provider responses.
+// Do not retain URLs, headers, free-form errors or response bodies here.
+func (t *Tracker) recordLookup(task *Task, id string, code int, err error) {
+	if t.store.root == "" || !safeID(task.ID) {
+		return
+	}
+	outcome := "ok"
+	switch err {
+	case nil:
+	case errLookupMissing:
+		outcome = "task_not_exist"
+	case errSubmissionUnknown:
+		outcome = "submit_unknown"
+	case errSubmitting:
+		outcome = "submitting"
+	case errSubmissionFailed:
+		outcome = "failed"
+	case errReviewLookup:
+		outcome = "lookup_review"
+	default:
+		outcome = "query_error"
+	}
+	dir := filepath.Join(t.store.root, "lookup-errors")
+	if e := os.MkdirAll(dir, 0700); e != nil {
+		t.logger.Printf("[mediad] lookup log %s: %v", task.ID, e)
+		return
+	}
+	f, e := os.OpenFile(filepath.Join(dir, task.ID+".jsonl"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+	if e == nil {
+		e = json.NewEncoder(f).Encode(map[string]any{
+			"recorded_at": t.now().UTC(), "account_id": task.AccountID, "client_task_id": task.ID,
+			"upstream_task_id": task.UpstreamTaskID, "query_id": id, "http_status": code, "outcome": outcome,
+		})
+		e = errors.Join(e, f.Close())
+	}
+	if e != nil {
+		t.logger.Printf("[mediad] lookup log %s: %v", task.ID, e)
+	}
+}

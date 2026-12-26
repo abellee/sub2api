@@ -53,7 +53,7 @@ type creativeJob struct {
 	Outputs             []gin.H   `json:"outputs,omitempty"`
 	Actual              *float64  `json:"actual_cost,omitempty"`
 	fingerprint, schema string
-	key, group          int64
+	key, group, account int64
 }
 
 func creativeFingerprint(tool string, a creation.Input) string {
@@ -388,6 +388,7 @@ func (x *Creative) task(ctx context.Context, p *service.MCPPrincipal, a creation
 			case "succeeded":
 				j.Status = "settling"
 			case "recovery_required", "interrupted":
+				j.account = mediaTaskAccount(r.Header)
 				j.Status = "acceptance_unknown"
 				j.Poll = 30
 			default:

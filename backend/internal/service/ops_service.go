@@ -588,6 +588,10 @@ func sanitizeOpsUpstreamErrors(entry *OpsInsertErrorLogInput) error {
 			events = append(events, ev)
 		}
 	}
+	// The queue serializes and clears the events before the database writer runs.
+	if entry.AccountID == nil && len(events) > 0 {
+		entry.AccountID, _ = opsErrorAccount(events[len(events)-1])
+	}
 	firstEventWithBody := len(events) - opsUpstreamErrorsBodyWindow
 	if firstEventWithBody < 0 {
 		firstEventWithBody = 0
@@ -754,6 +758,27 @@ func (s *OpsService) ListUserErrorRequests(ctx context.Context, userID int64, fi
 	}, nil
 }
 
+// A recovered failure belongs to the failed attempt, never to the account that succeeded.
+func opsErrorAccount(event *OpsUpstreamErrorEvent) (*int64, string) {
+	if event.AccountID > 0 {
+		id := event.AccountID
+		return &id, event.AccountName
+	}
+	outcome := event.FailoverResult
+	if outcome != nil && (outcome.Result == "failed" || outcome.Result == "canceled") {
+		if n := len(outcome.Attempts); n > 0 {
+			last := outcome.Attempts[n-1]
+			if last.AccountID > 0 && (outcome.FinalAccountID == 0 || outcome.FinalAccountID == last.AccountID) {
+				return &last.AccountID, last.AccountName
+			}
+		}
+		if outcome.FinalAccountID > 0 {
+			return &outcome.FinalAccountID, ""
+		}
+	}
+	return nil, ""
+}
+
 func (s *OpsService) GetErrorLogByID(ctx context.Context, id int64) (*OpsErrorLogDetail, error) {
 	if err := s.RequireMonitoringEnabled(ctx); err != nil {
 		return nil, err
@@ -771,6 +796,13 @@ func (s *OpsService) GetErrorLogByID(ctx context.Context, id int64) (*OpsErrorLo
 	if detail != nil && strings.TrimSpace(detail.UpstreamErrors) != "" {
 		if normalized, normalizeErr := normalizeOpsUpstreamErrorsJSON(detail.UpstreamErrors); normalizeErr == nil {
 			detail.UpstreamErrors = normalized
+			// Legacy rows can have an account only in their recorded upstream attempts.
+			if detail.AccountID == nil {
+				events, _ := ParseOpsUpstreamErrors(normalized)
+				if n := len(events); n > 0 && events[n-1] != nil {
+					detail.AccountID, detail.AccountName = opsErrorAccount(events[n-1])
+				}
+			}
 		}
 	}
 	return detail, nil

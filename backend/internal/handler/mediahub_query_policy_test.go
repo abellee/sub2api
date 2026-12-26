@@ -17,6 +17,8 @@ func TestMediaTaskQueryPolicyForwarding(t *testing.T) {
 	for _, code := range []int{429, 410} {
 		for _, path := range []string{"/v1/images/tasks/mtask_limits", "/v1/videos/mtask_limits", "/v1/videos/mtask_limits/content", "/media/tasks/mtask_limits"} {
 			t.Run(fmt.Sprintf("%d%s", code, path), func(t *testing.T) {
+				setupOpsErrorLogTestQueue(t, 2)
+				t.Cleanup(func() { resetOpsErrorLoggerStateForTest(t) })
 				calls := 0
 				body := `{"task_id":"mtask_limits","status":"expired","retryable":false,"stop_polling":true,"error":{"type":"task_query_expired","message":"stop polling"}}`
 				if code == 429 {
@@ -31,6 +33,7 @@ func TestMediaTaskQueryPolicyForwarding(t *testing.T) {
 					require.Equal(t, marker, r.Header.Get("X-Media-Client-Query"))
 					require.Equal(t, "42", r.Header.Get(mediahub.HeaderUserID))
 					require.NotEmpty(t, r.Header.Get(mediahub.HeaderSignature))
+					w.Header().Set(mediahub.HeaderAccountID, "344")
 					w.Header().Set("Retry-After", "27")
 					w.Header().Set("X-Task-Query-Expires-At", "2026-11-14T08:00:00Z")
 					w.Header().Set("Cache-Control", "private, no-store")
@@ -41,6 +44,7 @@ func TestMediaTaskQueryPolicyForwarding(t *testing.T) {
 				relay := &MediaHubRelayHandler{cfg: MediaHubConfig{MediadBaseURL: media.URL, RelaySecret: "test"}, client: media.Client()}
 				controller := &MediaHubController{relay: relay}
 				router := gin.New()
+				router.Use(OpsErrorLoggerMiddleware(service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)))
 				router.Use(func(c *gin.Context) {
 					gid := int64(3)
 					c.Set(string(middleware.ContextKeyAPIKey), &service.APIKey{ID: 7, GroupID: &gid})
@@ -53,6 +57,14 @@ func TestMediaTaskQueryPolicyForwarding(t *testing.T) {
 				w := httptest.NewRecorder()
 				router.ServeHTTP(w, httptest.NewRequest("GET", path+"?response_format=error_context", nil))
 				require.Equal(t, code, w.Code)
+				require.Empty(t, w.Header().Get(mediahub.HeaderAccountID))
+				require.Equal(t, int64(1), OpsErrorLogQueueLength())
+				entry := (<-opsErrorLogQueue).entry
+				require.NotNil(t, entry.AccountID)
+				require.Equal(t, int64(344), *entry.AccountID)
+				require.Equal(t, "request", entry.ErrorPhase)
+				require.Equal(t, "client", entry.ErrorOwner)
+				require.Nil(t, entry.UpstreamStatusCode)
 				require.JSONEq(t, body, w.Body.String())
 				require.Equal(t, "27", w.Header().Get("Retry-After"))
 				require.Equal(t, "2026-11-14T08:00:00Z", w.Header().Get("X-Task-Query-Expires-At"))

@@ -335,6 +335,8 @@ func (h *MediaHubRelayHandler) Relay(c *gin.Context) {
 		return
 	}
 
+	// Only record the selection. A submission can reuse a task without forwarding again.
+	c.Set(opsAccountIDKey, accountID)
 	ctx, cancel := context.WithTimeout(c.Request.Context(), h.cfg.ForwardTimeout)
 	defer cancel()
 	reservation := service.InflightReservationFromContext(c.Request.Context())
@@ -414,6 +416,10 @@ func (h *MediaHubRelayHandler) Relay(c *gin.Context) {
 	if resp.StatusCode == http.StatusAccepted {
 		var accepted map[string]any
 		if json.Unmarshal(resp.Body, &accepted) == nil {
+			if accepted["duplicated"] == true {
+				// An older relay may not identify the original account.
+				c.Set(opsAccountIDKey, int64(0))
+			}
 			if taskID, ok := accepted["task_id"].(string); ok && taskID != "" {
 				accepted["poll_url"] = "/media/tasks/" + taskID
 				resp.Body, _ = json.Marshal(accepted)

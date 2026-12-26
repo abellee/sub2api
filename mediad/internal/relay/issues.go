@@ -143,6 +143,8 @@ func (h *ManagementHandler) issue(t *Task) taskIssue {
 				v.Reason = strings.TrimPrefix(t.LastCallbackError, "settlement:")
 			}
 		}
+	case t.ErrorCode == "upstream_dns_failed":
+		v.Reason = "dns"
 	case t.stagingFailed():
 		v.Reason = "file"
 		if t.ErrorCode == "result_staging_timeout" {

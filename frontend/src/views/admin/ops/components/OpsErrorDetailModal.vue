@@ -49,7 +49,7 @@
         <div class="rounded-xl bg-gray-50 p-4 dark:bg-dark-900" data-testid="error-detail-account">
           <div class="text-xs font-bold uppercase tracking-wider text-gray-400">{{ t('admin.ops.errorDetail.account') }}</div>
           <div class="mt-1 text-sm font-medium text-gray-900 dark:text-white">
-            {{ detail.account_name || (detail.account_id != null ? '#' + detail.account_id : '—') }}
+            {{ detail.account_name || (detail.account_id != null ? '#' + detail.account_id : t(missingAccountLabel(detail))) }}
             <span v-if="detail.account_name && detail.account_id != null" class="ml-1 font-mono text-xs text-gray-500">#{{ detail.account_id }}</span>
           </div>
         </div>
@@ -282,7 +282,7 @@
             <div class="mt-3 grid grid-cols-1 gap-2 text-xs text-gray-600 dark:text-gray-300 sm:grid-cols-2">
               <div data-testid="upstream-error-account">
                 <span class="text-gray-400">{{ t('admin.ops.errorDetail.account') }}:</span>
-                <span class="ml-1">{{ ev.account_name || (ev.account_id != null ? '#' + ev.account_id : '—') }}</span>
+                <span class="ml-1">{{ ev.account_name || (ev.account_id != null ? '#' + ev.account_id : t(missingAccountLabel(ev))) }}</span>
                 <span v-if="ev.account_name && ev.account_id != null" class="ml-1 font-mono">#{{ ev.account_id }}</span>
               </div>
               <div data-testid="upstream-error-model">
@@ -332,6 +332,7 @@ import Icon from '@/components/icons/Icon.vue'
 import { useAppStore } from '@/stores'
 import { opsAPI, type OpsErrorDetail } from '@/api/admin/ops'
 import { formatDateTime } from '@/utils/format'
+import { missingAccountLabel } from '../utils/opsFormatters'
 import { accountFailoverOutcome } from '../utils/accountFailoverOutcome'
 import { useClipboard } from '@/composables/useClipboard'
 import { extractReportedHeaderGroups, resolveUpstreamPayload } from '../utils/errorDetailResponse'

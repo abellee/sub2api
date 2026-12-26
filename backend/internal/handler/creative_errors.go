@@ -159,6 +159,9 @@ func (h *MediaHubRelayHandler) creativeTaskError(ctx context.Context, req mediah
 	entry := creativeOpsEntry(req.UserID, r.Safe(), status, message)
 	rejected := status == http.StatusBadRequest && req.ResponseStatus >= 200 && req.ResponseStatus < 300
 	entry.APIKeyID, entry.GroupID = &req.APIKeyID, &req.GroupID
+	if req.AccountID > 0 {
+		entry.AccountID = &req.AccountID
+	}
 	entry.UpstreamEndpoint = req.UpstreamEndpoint
 	if !rejected {
 		entry.ErrorPhase, entry.ErrorOwner, entry.ErrorType = "upstream", "provider", "upstream_error"
@@ -182,5 +185,8 @@ func (x *Creative) reportUnknown(ctx context.Context, uid int64, j creativeJob) 
 	r := creation.ErrorReport{Code: "acceptance_unknown", Tool: trace.report.Tool, Task: j.Task, Model: j.Model, Operation: j.Operation}
 	entry := creativeOpsEntry(uid, r.Safe(), 502, "任务受理状态待核实，请保留操作编号，不要重复生成")
 	entry.APIKeyID, entry.GroupID = &j.key, &j.group
+	if j.account > 0 {
+		entry.AccountID = &j.account
+	}
 	enqueueOpsErrorLog(x.ops, entry)
 }

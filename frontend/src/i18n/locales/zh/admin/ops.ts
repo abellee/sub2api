@@ -335,6 +335,9 @@ export default {
       },
       // Error Detail Modal
       errorDetail: {
+        noAccountSelected: '未选中账号',
+        requestRejected: '请求被拦截',
+        accountNotRecorded: '未记录账号',
         failoverResult: '请求最终结果',
         successAccount: '成功账号',
         finalAccount: '最终账号',

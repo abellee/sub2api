@@ -335,6 +335,9 @@ export default {
       },
       // Error Detail Modal
       errorDetail: {
+        noAccountSelected: 'No account selected',
+        requestRejected: 'Request rejected',
+        accountNotRecorded: 'Account not recorded',
         failoverResult: 'Final request result',
         successAccount: 'Successful account',
         finalAccount: 'Final account',

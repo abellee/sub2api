@@ -2,6 +2,7 @@ package relay
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"math"
 	"net/http"
@@ -57,7 +58,9 @@ func (h *ManagementHandler) handleSettleIssue(w http.ResponseWriter, r *http.Req
 		result("busy")
 		return
 	}
-	if reopen && task.UpstreamTaskID == "" && !task.stagingFailed() {
+	byClientOnly := task.QueryByTaskID && task.UpstreamTaskID == "" &&
+		(task.Status == StatusRecoveryRequired || task.Status == StatusInterrupted || task.ErrorCode == "recovery_expired")
+	if reopen && !byClientOnly && task.UpstreamTaskID == "" && !task.stagingFailed() {
 		result("noTask")
 		return
 	}
@@ -84,7 +87,7 @@ func (h *ManagementHandler) handleSettleIssue(w http.ResponseWriter, r *http.Req
 		return
 	}
 	if reopen {
-		if task.UpstreamTaskID != "" {
+		if byClientOnly || task.UpstreamTaskID != "" {
 			q := schema.Upstream.Query
 			if q == nil || !strings.EqualFold(firstNonEmpty(q.Method, "GET"), "GET") || !strings.Contains(q.Path, "{task_id}") {
 				result("schema")
@@ -100,6 +103,14 @@ func (h *ManagementHandler) handleSettleIssue(w http.ResponseWriter, r *http.Req
 			}
 			status, body, release, err := tr.pollOnceContext(ctx, task, schema)
 			defer release()
+			switch err {
+			case errSubmissionUnknown, errSubmitting, errLookupMissing:
+				result("pending")
+				return
+			case errSubmissionFailed:
+				result("rejected")
+				return
+			}
 			if err != nil {
 				result("query")
 				return
@@ -113,9 +124,19 @@ func (h *ManagementHandler) handleSettleIssue(w http.ResponseWriter, r *http.Req
 				result("pending")
 				return
 			}
-			// When the original credential has expired, require the provider to echo the saved ID.
-			returned, err := ExtractTaskID(schema, body)
-			if (restored || err == nil) && returned != task.UpstreamTaskID {
+			// A late result must match the saved identifier before billing.
+			if byClientOnly {
+				var echo struct {
+					ClientID string `json:"client_task_id"`
+				}
+				if json.Unmarshal(body, &echo) != nil || echo.ClientID != task.ID {
+					result("mismatch")
+					return
+				}
+				if id := lookupProviderID(schema, body); id != "" && id != task.ID {
+					task.acceptProviderID(id)
+				}
+			} else if returned, err := ExtractTaskID(schema, body); (restored || err == nil) && returned != task.UpstreamTaskID {
 				result("mismatch")
 				return
 			}
