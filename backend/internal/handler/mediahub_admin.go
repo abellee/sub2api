@@ -376,7 +376,7 @@ func (h *MediaHubController) configureVideoHook(c *gin.Context) {
 	ctx := c.Request.Context()
 	account, err := h.relay.settlementAccount(ctx, id, 0, "", "")
 	if err != nil || account == nil || strings.TrimRight(account.MediaRelayBaseURL(), "/") != "https://shoulingai.du4s.com" || account.GetCredential("api_key") == "" {
-		response.Error(c, 400, "请选择有效的首领 AI 上游账号")
+		response.Error(c, 400, "请选择支持视频回调的上游账号")
 		return
 	}
 	data, err := mediaManagementClient(h.settings.Active()).Request(ctx, "POST", "/management/shouling", gin.H{"action": action, "account_id": id, "credential": account.GetCredential("api_key")})

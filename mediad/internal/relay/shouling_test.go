@@ -107,6 +107,9 @@ func TestShoulingConfigAndVerification(t *testing.T) {
 		}
 		w = httptest.NewRecorder()
 		h.videoOverview(w, httptest.NewRequest("GET", "/management/shouling", nil))
+		if strings.Contains(w.Body.String(), shoulingURL) {
+			t.Fatal("callback URL exposed in overview")
+		}
 		if strings.Contains(w.Body.String(), secret) || strings.Contains(w.Body.String(), "test-key") || strings.Contains(w.Body.String(), videoKey("test-key")) {
 			t.Fatal("secret leaked")
 		}

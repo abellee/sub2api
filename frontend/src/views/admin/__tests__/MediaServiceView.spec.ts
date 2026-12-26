@@ -22,7 +22,7 @@ describe('Media service administration', () => {
   })
   it('configures a Shouling account by ID and shows callback coverage and task counts', async () => {
     api.agent.mockResolvedValue({
-      accounts: [], notified: 3, polled: 1, late: 1, unknown: 0,
+      url: 'https://example.org/provider/callback', accounts: [], notified: 3, polled: 1, late: 1, unknown: 0,
       tasks: [{ task_id: 'mtask_2', upstream_task_id: 'task_2', state: 'completed', source: 'callback', queries: 1, events: 2 }]
     })
     api.shouling.mockResolvedValue({ error: '' })
@@ -30,6 +30,8 @@ describe('Media service administration', () => {
     await flushPromises()
     await wrapper.get('[data-testid="tab-shouling"]').trigger('click')
     await flushPromises()
+    expect(wrapper.findAll('h2').map(heading => heading.text())).toContain('mediaService.tabs.shouling')
+    expect(wrapper.html()).not.toContain('https://example.org/provider/callback')
     expect(wrapper.text()).toContain('75.0%')
     expect(wrapper.text()).toContain('1 / 2')
     const form = wrapper.get('form')

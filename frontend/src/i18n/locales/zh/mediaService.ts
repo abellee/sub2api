@@ -3,8 +3,7 @@ export default {
   mediaService: {
     help,
     shouling: {
-      title: '首领 AI 视频回调',
-      hint: '输入主站的上游账号 ID。同一把上游密钥只需开通一次，切换地址或关闭会影响共用密钥的账号。新任务须已配置 client_task_id。',
+      hint: '输入主站的上游账号 ID。同一密钥只需开通一次，关闭回调会影响共用该密钥的所有账号。新任务须已配置 client_task_id。',
       account: '上游账号 ID',
       check: '检查状态',
       enable: '开通回调',
@@ -35,7 +34,7 @@ export default {
       wait: '验证失败后请间隔 30 秒再开通。',
       connection: '上游连接失败',
       response: '上游未确认操作',
-      unverified: '上游已启用，但未确认本站接收地址和密钥。',
+      unverified: '上游已启用回调，本站尚未验证通过。',
       callback: '上游回调',
       poll: '主动查单',
       accepted: '已受理',
@@ -66,7 +65,7 @@ export default {
       scope: '保存后立即用于新任务，已提交任务继续使用原配置。',
       domain: '上游域名', path: '接口路径', all: '全部接口', field: '字段名称', type: '值类型', value: '字段值',
       variable: '系统变量', string: '固定字符串', number: '数字', boolean: '布尔值', task: '本站任务 ID', model: '上游模型名称',
-      lookup: '允许使用本站任务 ID 查询上游任务', lookupHint: '仅在上游支持时开启。首领 AI 优先使用上游编号，未取得时使用本站编号。受理未知时只查原任务。',
+      lookup: '允许使用本站任务 ID 查询上游任务', lookupHint: '仅在上游支持时开启。优先使用上游任务号，未取得时使用本站任务号。受理未知时只查原任务。',
       add: '添加字段', remove: '删除', enabled: '启用', save: '保存规则', empty: '暂无特殊字段，生成请求按原规则发送。',
       unsupported: '当前媒体服务不支持上游特殊字段，请先升级媒体服务。', confirm: '删除这条字段规则？保存后生效。',
     },
