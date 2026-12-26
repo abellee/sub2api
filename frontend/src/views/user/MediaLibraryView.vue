@@ -4,13 +4,16 @@ import { onBeforeRouteLeave } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import StudioLayout from '@/components/user/dashboard/studio/DashboardStudioLayout.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
+import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
 import MediaLibraryCard from '@/components/media/MediaLibraryCard.vue'
 import MediaLightbox from '@/components/media/MediaLightbox.vue'
 import { mediaLibraryAPI, type MediaFile, type MediaTask } from '@/api/mediaLibrary'
 import { formatDateTime } from '@/utils/format'
+import { useClipboard } from '@/composables/useClipboard'
 
 const { t } = useI18n()
+const { copyToClipboard } = useClipboard()
 const files = ref<MediaFile[]>([])
 const tasks = ref<MediaTask[]>([])
 const updateError = ref(false)
@@ -261,7 +264,12 @@ onUnmounted(() => { revision++; controller.abort(); observer?.disconnect(); clea
           <article v-for="row in rows" :key="row.task_id" class="task-grid task-row" :data-task-id="row.task_id" :data-state="row.status">
             <div class="task-name">
               <span><Icon :name="row.kind === 'video' ? 'play' : 'grid'" size="xs" />{{ row.model || t(`mediaLibrary.${row.kind}`) }}</span>
-              <code>{{ row.task_id }}</code>
+              <div class="task-id">
+                <code>{{ row.task_id }}</code>
+                <button type="button" class="copy-task" :aria-label="t('mediaLibrary.copyTaskID')" :title="t('mediaLibrary.copyTaskID')" @click="copyToClipboard(row.task_id)">
+                  <Icon name="copy" size="sm" />
+                </button>
+              </div>
             </div>
             <div v-for="date in row.dates" :key="date.label" class="task-date">
               <span class="compact-label">{{ t(`mediaLibrary.${date.label}`) }}</span>
@@ -269,14 +277,12 @@ onUnmounted(() => { revision++; controller.abort(); observer?.disconnect(); clea
               <span v-else>—</span>
             </div>
             <span class="task-state">{{ t(`mediaLibrary.states.${row.status}`) }}</span>
-            <div class="task-progress">
-              <template v-if="row.progress != null">
-                <div class="track" role="progressbar" :aria-label="t('mediaLibrary.taskProgress')" :aria-valuenow="row.progress" aria-valuemin="0" aria-valuemax="100">
-                  <div :style="{ width: `${row.progress}%` }" />
-                </div>
-                <span>{{ row.progress }}%</span>
-              </template>
-              <span v-else>{{ t('mediaLibrary.taskProgress') }} —</span>
+            <div class="task-progress" role="progressbar" :aria-label="t('mediaLibrary.taskProgress')" :aria-valuenow="row.progress ?? undefined" aria-valuemin="0" aria-valuemax="100">
+              <svg viewBox="0 0 48 48" aria-hidden="true">
+                <circle cx="24" cy="24" r="21" />
+                <circle v-if="row.progress" class="progress-arc" cx="24" cy="24" r="21" pathLength="100" stroke-dasharray="100" :stroke-dashoffset="100 - row.progress" />
+              </svg>
+              <span>{{ row.progress == null ? '—' : `${Number(row.progress.toFixed(1))}%` }}</span>
             </div>
             <div class="task-files">
               <MediaLibraryCard v-for="file in row.outputs" :key="file.id" :file="file" :now="now" :disabled="deleting || loading" :paused="deleting" @preview="selectedID = file.id" @delete="askDelete([file])" />
@@ -285,21 +291,26 @@ onUnmounted(() => { revision++; controller.abort(); observer?.disconnect(); clea
           </article>
         </div>
         <div v-else-if="!hasMore" class="library-state"><Icon name="grid" size="xl" /><h3>{{ t('mediaLibrary.empty') }}</h3><p>{{ t('mediaLibrary.emptyHint') }}</p></div>
+        <div v-show="hasMore" ref="sentinel" class="library-load-more">
+          <span v-if="loading" role="status">{{ t('common.loading') }}</span>
+          <div v-else-if="loadError" role="alert"><p>{{ t('mediaLibrary.loadError') }}</p><button class="btn btn-secondary" @click="loadMore">{{ t('common.tryAgain') }}</button></div>
+          <button v-else class="btn btn-secondary" :disabled="deleting" @click="loadMore">{{ t('mediaLibrary.loadMore') }}</button>
+        </div>
       </template>
-      <div v-show="hasMore" ref="sentinel" class="library-load-more">
-        <span v-if="loading" role="status">{{ t('common.loading') }}</span>
-        <div v-else-if="loadError && rows.length" role="alert"><p>{{ t('mediaLibrary.loadError') }}</p><button class="btn btn-secondary" @click="loadMore">{{ t('common.tryAgain') }}</button></div>
-        <button v-else-if="!loadError" class="btn btn-secondary" :disabled="deleting" @click="loadMore">{{ t('mediaLibrary.loadMore') }}</button>
-      </div>
     </section>
 
-    <BaseDialog :show="!!confirmation" :title="t(clearing ? 'mediaLibrary.clearTitle' : 'mediaLibrary.deleteTitle')" width="narrow" @close="confirmation = null">
-      <p class="text-sm text-gray-600 dark:text-gray-300">{{ t(clearing ? 'mediaLibrary.clearConfirm' : 'mediaLibrary.deleteConfirm', { count: confirmation?.length || 0 }) }}</p>
-      <template #footer><div class="flex justify-end gap-3"><button class="btn btn-secondary" @click="confirmation = null">{{ t('common.cancel') }}</button><button data-confirm class="btn library-clear" @click="confirmDelete">{{ t('mediaLibrary.deleteNow') }}</button></div></template>
-    </BaseDialog>
+    <ConfirmDialog
+      :show="!!confirmation"
+      :title="t(clearing ? 'mediaLibrary.clearTitle' : 'mediaLibrary.deleteTitle')"
+      :message="t(clearing ? 'mediaLibrary.clearConfirm' : 'mediaLibrary.deleteConfirm', { count: confirmation?.length || 0 })"
+      :confirm-text="t('mediaLibrary.deleteNow')"
+      studio danger
+      @cancel="confirmation = null"
+      @confirm="confirmDelete"
+    />
 
     <BaseDialog :show="progressOpen" :title="t(clearLoadError ? 'mediaLibrary.clearIncomplete' : deleting ? 'mediaLibrary.clearing' : 'mediaLibrary.clearFinished')" width="narrow" :close-on-escape="!deleting" :show-close-button="!deleting" @close="progressOpen = false">
-      <div class="library-progress" role="status" aria-live="polite" tabindex="0">
+      <div class="key-dialog library-progress" role="status" aria-live="polite" tabindex="0">
         <div class="flex justify-between"><span>{{ collecting ? t('mediaLibrary.collecting') : t('mediaLibrary.progress', { done: processed, total }) }}</span><strong>{{ percent }}%</strong></div>
         <div class="library-progress-track" role="progressbar" :aria-label="t('mediaLibrary.clearing')" :aria-valuenow="processed" :aria-valuemax="Math.max(total, 1)" aria-valuemin="0"><div :style="{ width: `${percent}%` }" /></div>
         <p>{{ t('mediaLibrary.deletedCount', { count: deleted }) }}</p>
@@ -308,7 +319,12 @@ onUnmounted(() => { revision++; controller.abort(); observer?.disconnect(); clea
         <p v-else-if="failedIDs.length" class="library-error">{{ t('mediaLibrary.failedCount', { count: failedIDs.length }) }}</p>
         <p v-if="!deleting && busyIDs.length" class="library-error">{{ t('mediaLibrary.busyCount', { count: busyIDs.length }) }}</p>
       </div>
-      <template #footer><div class="flex justify-end gap-3"><button v-if="!deleting && (failedIDs.length || clearLoadError)" class="btn library-clear" @click="remove([...failedIDs], true, clearLoadError)">{{ t('common.tryAgain') }}</button><button class="btn btn-secondary" :disabled="deleting" @click="progressOpen = false">{{ t('common.close') }}</button></div></template>
+      <template #footer>
+        <div class="key-dialog-actions">
+          <button v-if="!deleting && (failedIDs.length || clearLoadError)" class="key-dialog-button key-dialog-danger" @click="remove([...failedIDs], true, clearLoadError)">{{ t('common.tryAgain') }}</button>
+          <button class="key-dialog-button key-dialog-cancel" :disabled="deleting" @click="progressOpen = false">{{ t('common.close') }}</button>
+        </div>
+      </template>
     </BaseDialog>
 
     <MediaLightbox v-if="selected" :file="selected" :index="selectedIndex" :total="visible.length" @close="selectedID = null" @move="movePreview" />
@@ -331,7 +347,7 @@ onUnmounted(() => { revision++; controller.abort(); observer?.disconnect(); clea
 .library-hint { display: flex; align-items: center; gap: 6px; color: #8490a2; font-size: 12px; }
 .media-library { container-type: inline-size; --panel: #fff; --border: #e2e8f0; --muted: #64748b; --track: #e9eef5; --head: #f8fafc; --action: #245cc5; --action-bg: #edf4ff; }
 .task-list { border: 1px solid var(--border); border-radius: 14px; overflow: hidden; background: var(--panel); }
-.task-grid { display: grid; grid-template-columns: minmax(164px, 2.55fr) repeat(2, minmax(98px, 1fr)) 94px minmax(100px, 1fr) 180px; gap: 16px; padding: 16px 20px; align-items: center; }
+.task-grid { display: grid; grid-template-columns: minmax(164px, 2.55fr) repeat(2, minmax(98px, 1fr)) 94px 76px 180px; gap: 16px; padding: 16px 20px; align-items: center; }
 .task-head { background: var(--head); font-size: 12px; font-weight: 600; color: var(--muted); padding-block: 13px; }
 .task-row { --tone: var(--action); border-top: 1px solid var(--border); font-size: 13px; font-variant-numeric: tabular-nums; }
 .task-row[data-state=succeeded] { --tone: #128361; }
@@ -339,14 +355,19 @@ onUnmounted(() => { revision++; controller.abort(); observer?.disconnect(); clea
 .task-row:is([data-state=queued],[data-state=recovery_required]) { --tone: #aa650f; }
 .task-name { min-width: 0; }
 .task-name span { display: flex; align-items: center; gap: 6px; font-weight: 600; overflow-wrap: anywhere; }
-.task-name code { display: block; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; margin-top: 5px; color: var(--muted); user-select: all; text-wrap: balance; }
+.task-id { display: flex; align-items: center; gap: 4px; margin-top: 2px; color: var(--muted); }
+.task-id code { font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; user-select: all; }
+.copy-task { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 6px; }
+.copy-task:hover, .copy-task:focus-visible { color: var(--action); background: var(--action-bg); }
 .task-date { line-height: 1.65; font-size: 12px; }
 .compact-label { display: none; }
 .task-state { display: inline-flex; justify-self: start; gap: 6px; align-items: center; border-radius: 999px; color: var(--tone); background: color-mix(in srgb,var(--tone) 10%,transparent); padding: 4px 9px; font-weight: 600; font-size: 12px; }
 .task-state::before { content: ''; width: 6px; height: 6px; background: currentColor; border-radius: 50%; }
-.task-progress { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
-.track { flex: 1; height: 6px; background: var(--track); border-radius: 8px; overflow: hidden; }
-.track > div { height: 100%; border-radius: inherit; background: var(--tone); transition: width .3s; }
+.task-head span:nth-child(5), .task-progress { justify-self: center; }
+.task-progress { display: grid; place-items: center; width: 50px; font-size: 11px; font-weight: 600; }
+.task-progress > * { grid-area: 1 / 1; }
+.task-progress svg { width: 100%; fill: none; stroke: var(--track); stroke-width: 3.5; transform: rotate(-90deg); }
+.progress-arc { stroke: var(--tone); stroke-linecap: round; transition: stroke-dashoffset .3s; }
 .task-files { display: grid; gap: 10px; }
 .download-disabled { display: inline-flex; align-items: center; gap: 5px; justify-self: start; margin-left: 58px; padding: 5px 9px; color: var(--muted); background: var(--track); font-size: 12px; border-radius: 7px; opacity: .65; cursor: not-allowed; }
 .library-load-more { display: flex; justify-content: center; padding: 24px 0; text-align: center; color: #8490a2; font-size: 13px; }
@@ -354,7 +375,7 @@ onUnmounted(() => { revision++; controller.abort(); observer?.disconnect(); clea
 .library-state h3 { color: #475569; font-size: 18px; }
 .library-error { color: #d53648; margin: 12px 0; font-size: 13px; }
 .library-progress { display: grid; gap: 16px; font-size: 14px; }
-.library-progress-track { height: 8px; border-radius: 10px; background: #e2e8f0; overflow: hidden; }
+.library-progress-track { height: 8px; border-radius: 10px; background: var(--key-form-line); overflow: hidden; }
 .library-progress-track > div { height: 100%; background: #dc3545; transition: width .2s; }
 :global(.dark .media-library) { color: #e2e8f0; --panel: #1b2433; --border: #334155; --muted: #acbbd0; --track: #344156; --head: #202c3f; --action: #93bdff; --action-bg: #233e68; }
 :global(.dark .library-description), :global(.dark .library-tabs button), :global(.dark .library-hint) { color: var(--muted); }
@@ -368,6 +389,7 @@ onUnmounted(() => { revision++; controller.abort(); observer?.disconnect(); clea
   .task-row { grid-template-columns: 1fr 1fr 190px; gap: 12px; padding: 16px; }
   .task-row:first-of-type { border: 0; }
   .task-name { grid-column: 1 / 3; }
+  .task-progress { justify-self: start; }
   .task-files { grid-column: 3; grid-row: 1 / 4; }
   .compact-label { display: block; font-size: 11px; color: var(--muted); }
 }
@@ -376,6 +398,7 @@ onUnmounted(() => { revision++; controller.abort(); observer?.disconnect(); clea
   .library-toolbar { margin: 16px 0; gap: 12px; }
   .library-hint { font-size: 11px; }
   .task-row { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+  .task-id code { font-size: 11px; }
   .task-files { grid-column: 1 / 3; grid-row: auto; }
   .download-disabled { margin-left: 0; }
 }

@@ -22,7 +22,6 @@ let observer: IntersectionObserver | undefined
 const video = computed(() => props.file.content_type.startsWith('video/'))
 const remaining = computed(() => props.file.expires_at ? Math.max(0, Math.ceil((Date.parse(props.file.expires_at) - props.now) / 1000)) : null)
 const countdown = computed(() => {
-  if (props.file.remote) return t('mediaLibrary.upstreamExpiry')
   const seconds = remaining.value
   if (seconds === null) return t('mediaLibrary.noExpiry')
   if (!seconds) return t('mediaLibrary.expired')
@@ -54,7 +53,7 @@ onUnmounted(() => observer?.disconnect())
         </a>
         <button class="card-delete" :disabled="disabled" :aria-label="t('mediaLibrary.deleteTitle')" @click="$emit('delete')"><Icon name="trash" size="sm" /></button>
       </div>
-      <span class="card-countdown" :class="{ urgent: remaining !== null && remaining < 3600 }" :title="file.expires_at ? new Date(file.expires_at).toLocaleString() : ''">{{ countdown }}</span>
+      <span v-if="!file.remote" class="card-countdown" :class="{ urgent: remaining !== null && remaining < 3600 }" :title="file.expires_at ? new Date(file.expires_at).toLocaleString() : ''">{{ countdown }}</span>
     </div>
   </article>
 </template>

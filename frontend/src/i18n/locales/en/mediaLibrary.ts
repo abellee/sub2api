@@ -1,6 +1,6 @@
 export default {
   mediaLibrary: {
-    upstreamExpiry: 'Expires with provider', upstreamRetentionHint: 'Link availability depends on the provider. Download a copy in time.',
+    copyTaskID: 'Copy task ID', upstreamRetentionHint: 'Link availability depends on the provider. Download a copy in time.',
     title: 'My Creations', loadMore: 'Load more',
     description: 'Track image and video generation, preview results and download files.',
     taskID: 'Task ID', createdAt: 'Created', completedAt: 'Finished', status: 'Status', taskProgress: 'Progress', files: 'Files', save: 'Download',

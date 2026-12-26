@@ -7,6 +7,8 @@ import MediaLibraryCard from '@/components/media/MediaLibraryCard.vue'
 import { mediaLibraryAPI, type MediaFile } from '@/api/mediaLibrary'
 
 vi.mock('@/api/mediaLibrary', () => ({ mediaLibraryAPI: { list: vi.fn(), delete: vi.fn(), retention: vi.fn() } }))
+const copyToClipboard = vi.hoisted(() => vi.fn())
+vi.mock('@/composables/useClipboard', () => ({ useClipboard: () => ({ copyToClipboard }) }))
 vi.mock('vue-router', () => ({ onBeforeRouteLeave: vi.fn() }))
 vi.mock('@/components/user/dashboard/studio/DashboardStudioLayout.vue', () => ({ default: { template: '<main><slot /></main>' } }))
 let wrapper: ReturnType<typeof mount>
@@ -20,7 +22,7 @@ async function open(files: MediaFile[]) {
   await flushPromises()
 }
 async function confirm() {
-  const button = document.querySelector<HTMLButtonElement>('[data-confirm]')!
+  const button = document.querySelector<HTMLButtonElement>('[role="dialog"] .key-dialog-danger')!
   button.click()
   await flushPromises()
 }
@@ -54,9 +56,11 @@ it('shows task times and only polls active tasks, keeping multiple downloads in 
     expect(row().get('time').attributes('datetime')).toBe(created)
     expect(row().findAll('time')).toHaveLength(1)
     expect(row().text()).toContain('0%')
+    expect(row().get('[role="progressbar"]').attributes('aria-valuenow')).toBe('0')
     const failure = wrapper.get('[data-task-id="failed"]')
     expect(failure.text()).toContain('失败')
     expect(failure.text()).toContain('72%')
+    expect(failure.get('svg .progress-arc').attributes('stroke-dashoffset')).toBe('28')
     expect(failure.findAll('time')[1].attributes('datetime')).toBe(finished)
     expect(failure.find('a[download]').exists()).toBe(false)
     expect(wrapper.get('[data-clear]').attributes('disabled')).toBeDefined()
@@ -66,6 +70,7 @@ it('shows task times and only polls active tasks, keeping multiple downloads in 
     expect(row().text()).toContain('成功')
     expect(row().findAll('time')[1].attributes('datetime')).toBe(finished)
     expect(row().text()).toContain('100%')
+    expect(row().get('.progress-arc').attributes('stroke-dashoffset')).toBe('0')
     expect(row().findAll('a[download]')).toHaveLength(2)
     await vi.advanceTimersByTimeAsync(5000)
     expect(mediaLibraryAPI.list).toHaveBeenCalledTimes(2)
@@ -81,10 +86,67 @@ function reachBottom() {
 }
 
 describe('user media library', () => {
-  it('previews proxy files and shows provider expiry instead of a local countdown', async () => {
+  it('copies the full ID of the chosen task and uses the studio delete dialog', async () => {
+    const id = 'mtask_0123456789abcdef0123456789abcdef'
+    await open([file(0), { ...file(1), task_id: id }])
+    const row = wrapper.get(`[data-task-id="${id}"]`)
+    await row.get('button[aria-label="复制任务 ID"]').trigger('click')
+    expect(copyToClipboard).toHaveBeenCalledWith(id)
+    await row.get('.card-delete').trigger('click')
+    expect(document.querySelector('.key-dialog.key-confirm')).not.toBeNull()
+    document.querySelector<HTMLButtonElement>('.key-dialog-cancel')!.click()
+    await flushPromises()
+    expect(mediaLibraryAPI.delete).not.toHaveBeenCalled()
+    await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull())
+  })
+  it('renders one loading message during the initial request and pagination', async () => {
+    let finish!: (page: { items: MediaFile[]; next_cursor: string }) => void
+    vi.mocked(mediaLibraryAPI.list).mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    await open([])
+    expect(wrapper.findAll('[role="status"]')).toHaveLength(1)
+    expect(wrapper.find('.library-load-more').exists()).toBe(false)
+    finish({ items: [file(0)], next_cursor: 'next' })
+    await flushPromises()
+    vi.mocked(mediaLibraryAPI.list).mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    reachBottom()
+    await flushPromises()
+    expect(wrapper.findAll('[role="status"]')).toHaveLength(1)
+    expect(wrapper.find('.library-load-more [role="status"]').exists()).toBe(true)
+    finish({ items: [], next_cursor: '' })
+    await flushPromises()
+  })
+  it('pauses in hidden tabs and batches active IDs without overlapping polls', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+      const tasks = Array.from({ length: 51 }, (_, i) => ({
+        task_id: `mtask_${i}`, model: 'video', kind: 'video', status: 'processing', progress: null,
+        created_at: '2026-12-26T00:00:00Z', completed_at: null
+      }))
+      const page = { tasks, items: [], next_cursor: '' }
+      let finish!: (result: typeof page) => void
+      vi.mocked(mediaLibraryAPI.list).mockResolvedValueOnce(page)
+        .mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+        .mockResolvedValueOnce({ ...page, tasks: tasks.slice(50) })
+      await open([])
+      await vi.advanceTimersByTimeAsync(10000)
+      expect(mediaLibraryAPI.list).toHaveBeenCalledTimes(1)
+      hidden.mockReturnValue(false)
+      await vi.advanceTimersByTimeAsync(15000)
+      expect(mediaLibraryAPI.list).toHaveBeenCalledTimes(2)
+      expect(vi.mocked(mediaLibraryAPI.list).mock.calls[1][3]).toHaveLength(50)
+      finish({ ...page, tasks: tasks.slice(0, 50) })
+      await flushPromises()
+      expect(mediaLibraryAPI.list).toHaveBeenLastCalledWith('', expect.any(AbortSignal), 'all', ['mtask_50'])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+  it('previews proxy files and shows provider expiry only above the list', async () => {
     await open([{ ...file(0), remote: true, expires_at: null }, { ...file(1), remote: true, expires_at: null }])
     expect(wrapper.get('.library-hint').text()).toBe('链接有效期由上游决定，请及时下载保存。')
-    expect(wrapper.findAll('.card-countdown').every(card => card.text().includes('有效期跟随上游'))).toBe(true)
+    expect(wrapper.find('.card-countdown').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('有效期跟随上游')
     expect(wrapper.text()).not.toContain('长期保存')
     await wrapper.get('[data-media-id="mf0"] .card-preview').trigger('click')
     expect(document.querySelector('.library-lightbox img')?.getAttribute('src')).toBe('/download/0')

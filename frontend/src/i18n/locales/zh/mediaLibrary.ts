@@ -1,6 +1,6 @@
 export default {
   mediaLibrary: {
-    upstreamExpiry: '有效期跟随上游', upstreamRetentionHint: '链接有效期由上游决定，请及时下载保存。',
+    copyTaskID: '复制任务 ID', upstreamRetentionHint: '链接有效期由上游决定，请及时下载保存。',
     title: '我的作品', loadMore: '加载更多',
     description: '查看生成进度，预览和下载图片或视频。',
     taskID: '任务 ID', createdAt: '创建时间', completedAt: '完成时间', status: '状态', taskProgress: '进度', files: '作品', save: '下载',
