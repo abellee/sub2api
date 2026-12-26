@@ -16,14 +16,15 @@
       </button>
     </div>
     <p class="text-sm leading-6 text-gray-700 dark:text-gray-300">{{ t('payment.usdtApi.' + step + 'Hint') }}</p>
-    <div class="overflow-hidden rounded-xl bg-slate-950 text-slate-100">
+    <div v-for="block in examples" :key="block.label" class="overflow-hidden rounded-xl bg-slate-950 text-slate-100">
       <div class="flex items-center justify-between gap-2 border-b border-white/10 px-4 py-2.5">
-        <span class="font-mono text-xs text-slate-300">cURL · Bash</span>
-        <button type="button" class="flex items-center gap-1.5 text-xs text-slate-200 hover:text-white" @click="copyToClipboard(example)">
+        <span class="font-mono text-xs text-slate-300">{{ block.label }}</span>
+        <button type="button" class="flex items-center gap-1.5 text-xs text-slate-200 hover:text-white"
+          :aria-label="t('common.copy') + ' ' + block.label" @click="copyToClipboard(block.code)">
           <Icon name="copy" size="sm" />{{ t('common.copy') }}
         </button>
       </div>
-      <pre class="whitespace-pre-wrap break-all p-4 font-mono text-xs leading-6 sm:text-sm"><code>{{ example }}</code></pre>
+      <pre class="whitespace-pre-wrap break-all p-4 font-mono text-xs leading-5 sm:text-sm"><code>{{ block.code }}</code></pre>
     </div>
     <p class="text-sm leading-6 text-gray-600 dark:text-gray-300">{{ t('payment.usdtApi.' + step + 'Result') }}</p>
     <div class="rounded-lg bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-800 dark:bg-amber-500/10 dark:text-amber-200">
@@ -43,7 +44,31 @@ const { t } = useI18n()
 const { copyToClipboard } = useClipboard()
 const steps = ['balance', 'create', 'status'] as const
 const step = ref<typeof steps[number]>('create')
-const example = computed(() => {
+const order = {
+  order_id: 123456,
+  pay_cny: 100,
+  credit_usd: 100,
+  expires_at: '2026-12-26T12:10:00Z',
+}
+const responses = {
+  balance: {
+    mode: 'unrestricted',
+    isValid: true,
+    planName: '钱包余额',
+    remaining: 2.5,
+    unit: 'USD',
+    balance: 2.5,
+  },
+  create: {
+    ...order,
+    status: 'PENDING',
+    network: 'BEP20',
+    address: '0x...EXAMPLE_ONLY',
+    amount_usdt: '14.2861',
+  },
+  status: { ...order, status: 'COMPLETED' },
+}
+const examples = computed(() => {
   const base = (props.baseUrl || window.location.origin).replace(/\/+$/, '').replace(/\/v1$/, '')
   const auth = '-H "Authorization: Bearer $API_KEY"'
   const lines = {
@@ -57,6 +82,9 @@ const example = computed(() => {
     ],
     status: [`curl -sS "${base}/v1/recharge/orders/$ORDER_ID"`, auth],
   }
-  return lines[step.value].join(' \\\n  ')
+  return [
+    { label: 'cURL · Bash', code: lines[step.value].join(' \\\n  ') },
+    { label: t('payment.usdtApi.responseExample') + ' · JSON', code: JSON.stringify(responses[step.value], null, 2) },
+  ]
 })
 </script>

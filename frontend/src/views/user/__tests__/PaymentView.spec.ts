@@ -4,6 +4,7 @@ import PaymentView from '../PaymentView.vue'
 import { PAYMENT_RECOVERY_STORAGE_KEY } from '@/components/payment/paymentFlow'
 import { formatPaymentAmount } from '@/components/payment/currency'
 import AmountInput from '@/components/payment/AmountInput.vue'
+import USDTRechargeGuide from '@/components/payment/USDTRechargeGuide.vue'
 import SubscriptionPlanCard from '@/components/payment/SubscriptionPlanCard.vue'
 import en from '@/i18n/locales/en'
 import zh from '@/i18n/locales/zh'
@@ -18,6 +19,8 @@ const routerReplace = vi.hoisted(() => vi.fn())
 const routerPush = vi.hoisted(() => vi.fn())
 const routerResolve = vi.hoisted(() => vi.fn(() => ({ href: '/payment/stripe?mock=1' })))
 const createOrder = vi.hoisted(() => vi.fn())
+const copyExample = vi.hoisted(() => vi.fn())
+vi.mock('@/composables/useClipboard', () => ({ useClipboard: () => ({ copyToClipboard: copyExample }) }))
 const isMobileDevice = vi.hoisted(() => vi.fn(() => true))
 const refreshUser = vi.hoisted(() => vi.fn())
 const fetchActiveSubscriptions = vi.hoisted(() => vi.fn().mockResolvedValue(undefined))
@@ -349,6 +352,34 @@ describe('PaymentView help text', () => {
       open.mockRestore()
       isMobileDevice.mockReturnValue(true)
     }
+  })
+
+  it('pairs each USDT request with a separate, copyable JSON response', async () => {
+    const guide = shallowMount(USDTRechargeGuide, { props: { baseUrl: 'https://api.example/v1/' } })
+    const tabs = guide.findAll('button[aria-pressed]')
+    const response = async (index: number, path: string) => {
+      await tabs[index].trigger('click')
+      const [request, result] = guide.findAll('pre code')
+      expect(request.text()).toContain('https://api.example/v1/' + path)
+      const buttons = guide.findAll('button[aria-label]')
+      await buttons[0].trigger('click')
+      expect(copyExample).toHaveBeenLastCalledWith(request.text())
+      await buttons[1].trigger('click')
+      expect(copyExample).toHaveBeenLastCalledWith(result.text())
+      return JSON.parse(result.text())
+    }
+    const balance = await response(0, 'usage')
+    expect(balance).toMatchObject({ unit: 'USD', balance: expect.any(Number), remaining: balance.balance })
+    const created = await response(1, 'recharge/usdt')
+    expect(created).toMatchObject({
+      order_id: expect.any(Number), status: 'PENDING', network: 'BEP20', address: expect.stringContaining('EXAMPLE'),
+      amount_usdt: expect.any(String), pay_cny: 100, credit_usd: expect.any(Number), expires_at: expect.any(String),
+    })
+    expect(await response(2, 'recharge/orders/$ORDER_ID')).toEqual({
+      order_id: created.order_id, status: 'COMPLETED', expires_at: created.expires_at,
+      pay_cny: created.pay_cny, credit_usd: created.credit_usd,
+    })
+    guide.unmount()
   })
 
   it('shows the API instructions instead of checkout and retains the manual amount', async () => {
