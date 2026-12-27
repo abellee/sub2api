@@ -271,9 +271,12 @@ func (s *OpenAIGatewayService) SelectGrokMediaAccount(ctx context.Context, group
 // SelectAccountForModelWithExclusions 选择支持指定模型的账号，同时排除指定的账号。
 func (s *OpenAIGatewayService) SelectAccountForModelWithExclusions(ctx context.Context, groupID *int64, sessionHash string, requestedModel string, excludedIDs map[int64]struct{}) (*Account, error) {
 	ctx = s.withMonitorRouting(ctx, groupID, sessionHash)
-	selection, err := selectAccountByFailoverUpstream(ctx, excludedIDs, func(ctx context.Context, excluded map[int64]struct{}) (*AccountSelectionResult, error) {
-		account, err := s.selectAccountForModelWithExclusions(s.withOpenAIQuotaAutoPauseContext(ctx), groupID, PlatformOpenAI, sessionHash, requestedModel, excluded, false, 0, "", false)
-		return &AccountSelectionResult{Account: account}, err
+	ctx = s.withOpenAIQuotaAutoPauseContext(ctx)
+	selection, err := selectWithTrialFallback(ctx, func(ctx context.Context) (*AccountSelectionResult, error) {
+		return selectAccountByFailoverUpstream(ctx, excludedIDs, func(ctx context.Context, excluded map[int64]struct{}) (*AccountSelectionResult, error) {
+			account, err := s.selectAccountForModelWithExclusions(ctx, groupID, PlatformOpenAI, sessionHash, requestedModel, excluded, false, 0, "", false)
+			return &AccountSelectionResult{Account: account}, err
+		})
 	})
 	if selection == nil {
 		return nil, err
@@ -295,18 +298,9 @@ func (s *OpenAIGatewayService) SelectAccountForTokenCount(
 	ctx = s.withMonitorRouting(ctx, groupID, sessionHash)
 	ctx = WithOpenAIProfitControlSuppressed(ctx)
 	ctx = s.withOpenAIQuotaAutoPauseContext(ctx)
-	return s.selectAccountForModelWithExclusions(
-		ctx,
-		groupID,
-		platform,
-		sessionHash,
-		requestedModel,
-		nil,
-		false,
-		0,
-		requiredCapability,
-		false,
-	)
+	return selectWithTrialFallback(ctx, func(ctx context.Context) (*Account, error) {
+		return s.selectAccountForModelWithExclusions(ctx, groupID, platform, sessionHash, requestedModel, nil, false, 0, requiredCapability, false)
+	})
 }
 
 // NormalizeOpenAICompatiblePlatform 保留走 OpenAI 网关的平台（openai、grok 与多协议
@@ -1274,8 +1268,10 @@ func (s *OpenAIGatewayService) SelectAccountWithLoadAwareness(ctx context.Contex
 	// 分组利润控制：legacy 公共入口同样装门，保证不经
 	// selectAccountWithScheduler 的调用方也无法绕过利润准入。
 	ctx = s.withOpenAIProfitControlGate(ctx, groupID)
-	return selectAccountByFailoverUpstream(ctx, excludedIDs, func(ctx context.Context, excluded map[int64]struct{}) (*AccountSelectionResult, error) {
-		return s.selectAccountWithLoadAwareness(ctx, groupID, PlatformOpenAI, sessionHash, requestedModel, excluded, false, "", true, OpenAIUpstreamTransportAny)
+	return selectWithTrialFallback(ctx, func(ctx context.Context) (*AccountSelectionResult, error) {
+		return selectAccountByFailoverUpstream(ctx, excludedIDs, func(ctx context.Context, excluded map[int64]struct{}) (*AccountSelectionResult, error) {
+			return s.selectAccountWithLoadAwareness(ctx, groupID, PlatformOpenAI, sessionHash, requestedModel, excluded, false, "", true, OpenAIUpstreamTransportAny)
+		})
 	})
 }
 
@@ -1665,7 +1661,7 @@ func (s *OpenAIGatewayService) listSchedulableAccounts(ctx context.Context, grou
 		accounts, err = s.listSchedulableAccountsSinglePlatform(ctx, groupID, platform)
 	}
 	r := routing(ctx)
-	if len(s.groupActions(groupID)) > 0 || len(r.rank) > 0 {
+	if len(s.groupActions(groupID)) > 0 || r.hasRestrictions() {
 		allowed := make([]Account, 0, len(accounts))
 		for i := range accounts {
 			if !s.monitorStopped(groupID, accounts[i].ID) && !r.stopped(accounts[i].ID) {

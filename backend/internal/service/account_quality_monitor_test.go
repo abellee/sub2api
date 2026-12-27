@@ -378,6 +378,64 @@ func TestQualityMonitorCacheTrialRouting(t *testing.T) {
 	require.True(t, g.monitorStopped(&child, 1))
 }
 
+func TestQualityMonitorTrialFallbackIsolation(t *testing.T) {
+	ctx := t.Context()
+	g := openAIResetTestScheduler(0).service
+	group, child := int64(8), int64(9)
+	a := Account{ID: 1, GroupIDs: []int64{group, child}, Status: StatusActive, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Schedulable: true, Concurrency: 1}
+	b := a
+	b.ID = 2
+	g.accountRepo = schedulerTestOpenAIAccountRepo{accounts: []Account{a, b}}
+	g.cache = &schedulerTestGatewayCache{sessionBindings: map[string]int64{}}
+	g.installMonitorActions(q.MonitorActions{group: {1: q.MonitorTrial, 2: q.MonitorLow}}, map[int64]int64{child: group}, nil)
+	regular := "regular"
+	for routing(g.withMonitorRouting(ctx, &child, regular)).preferCacheTrial {
+		regular += "x"
+	}
+	excluded := map[int64]struct{}{2: {}}
+	got, err := g.SelectAccountForModelWithExclusions(ctx, &child, regular, "gpt-5", excluded)
+	require.NoError(t, err)
+	require.Equal(t, a.ID, got.ID)
+	// The fallback binding must not keep a regular session on the trial.
+	got, err = g.SelectAccountForModel(ctx, &child, regular, "gpt-5")
+	require.NoError(t, err)
+	require.Equal(t, b.ID, got.ID)
+	selection, err := g.SelectAccountWithLoadAwareness(ctx, &child, regular, "gpt-5", excluded)
+	require.NoError(t, err)
+	require.Equal(t, a.ID, selection.Account.ID)
+	if selection.ReleaseFunc != nil {
+		selection.ReleaseFunc()
+	}
+	g.installMonitorActions(q.MonitorActions{group: {1: q.MonitorTrial, 2: q.MonitorStop}}, map[int64]int64{child: group}, nil)
+	got, err = g.SelectAccountForTokenCount(ctx, &child, regular, "gpt-5", "", PlatformOpenAI)
+	require.NoError(t, err)
+	require.Equal(t, a.ID, got.ID)
+	a.Schedulable = false
+	g.accountRepo = schedulerTestOpenAIAccountRepo{accounts: []Account{a, b}}
+	_, err = g.SelectAccountForModel(ctx, &child, "", "gpt-5")
+	require.ErrorIs(t, err, ErrNoAvailableAccounts)
+}
+
+func TestQualityMonitorTrialFallbackOnlyOnExhaustion(t *testing.T) {
+	g := openAIResetTestScheduler(0).service
+	group := int64(8)
+	g.installMonitorActions(q.MonitorActions{group: {1: q.MonitorTrial}}, nil, nil)
+	ctx := g.withMonitorRouting(t.Context(), &group, "")
+	for _, tc := range []struct {
+		err   error
+		calls int
+	}{{nil, 1}, {context.DeadlineExceeded, 1}, {ErrNoAvailableAccounts, 2}, {ErrNoAvailableCompactAccounts, 2}} {
+		calls := 0
+		_, err := selectWithTrialFallback(ctx, func(pass context.Context) (int, error) {
+			calls++
+			require.Equal(t, calls == 1, routing(pass).stopped(1))
+			return 0, tc.err
+		})
+		require.Equal(t, tc.err, err)
+		require.Equal(t, tc.calls, calls)
+	}
+}
+
 func TestQualityMonitorTrialBySource(t *testing.T) {
 	group := int64(27)
 	g := openAIResetTestScheduler(0).service

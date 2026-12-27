@@ -104,10 +104,7 @@ func (s *GeminiMessagesCompatService) forwardClaudeBodyAsOpenAI(
 		return nil, s.writeGeminiOpenAIError(c, opts.protocol, http.StatusBadRequest, "invalid_request_error", "model is required")
 	}
 
-	mappedModel := req.Model
-	if account.Type == AccountTypeAPIKey || account.Type == AccountTypeServiceAccount {
-		mappedModel = account.GetMappedModel(req.Model)
-	}
+	mappedModel, modelMapped := resolveGeminiUpstreamModel(account, req.Model)
 
 	geminiReq, err := convertClaudeMessagesToGeminiGenerateContent(claudeBody, mappedModel)
 	if err != nil {
@@ -133,6 +130,7 @@ func (s *GeminiMessagesCompatService) forwardClaudeBodyAsOpenAI(
 	buildReq, requestIDHeader := s.buildGeminiChatCompletionsUpstreamRequestFunc(
 		account,
 		mappedModel,
+		modelMapped,
 		geminiReq,
 		clientStream,
 		useUpstreamStream,
@@ -370,6 +368,7 @@ func (s *GeminiMessagesCompatService) forwardClaudeBodyAsOpenAI(
 func (s *GeminiMessagesCompatService) buildGeminiChatCompletionsUpstreamRequestFunc(
 	account *Account,
 	mappedModel string,
+	modelMapped bool,
 	geminiReq []byte,
 	clientStream bool,
 	useUpstreamStream bool,
@@ -392,7 +391,7 @@ func (s *GeminiMessagesCompatService) buildGeminiChatCompletionsUpstreamRequestF
 			if clientStream {
 				action = "streamGenerateContent"
 			}
-			fullURL, err := buildGeminiAIStudioModelActionURL(normalizedBaseURL, mappedModel, action, clientStream)
+			fullURL, err := buildGeminiModelActionURL(normalizedBaseURL, mappedModel, action, clientStream, modelMapped)
 			if err != nil {
 				return nil, "", err
 			}

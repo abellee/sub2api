@@ -556,10 +556,7 @@ func (s *GeminiMessagesCompatService) forwardWithGameplayObservation(ctx context
 	}
 
 	originalModel := req.Model
-	mappedModel := req.Model
-	if account.Type == AccountTypeAPIKey || account.Type == AccountTypeServiceAccount {
-		mappedModel = account.GetMappedModel(req.Model)
-	}
+	mappedModel, modelMapped := resolveGeminiUpstreamModel(account, req.Model)
 
 	// Vertex 账号的响应由 antigravity 处理器渲染：思考内容、thoughtSignature 与缓存用量都会回传给客户端，
 	// 非流式响应同样带思考内容；回给客户端的思考签名带 geminiVertexThinkingSignatureMarker。
@@ -607,7 +604,7 @@ func (s *GeminiMessagesCompatService) forwardWithGameplayObservation(ctx context
 			if req.Stream {
 				action = "streamGenerateContent"
 			}
-			fullURL, err := buildGeminiAIStudioModelActionURL(normalizedBaseURL, mappedModel, action, req.Stream)
+			fullURL, err := buildGeminiModelActionURL(normalizedBaseURL, mappedModel, action, req.Stream, modelMapped)
 			if err != nil {
 				return nil, "", err
 			}
@@ -1174,13 +1171,10 @@ func (s *GeminiMessagesCompatService) forwardNativeWithGameplayObservation(ctx c
 	body = ensureGeminiFunctionCallThoughtSignatures(body)
 
 	imageInputSize := GeminiImageSize(body)
-	mappedModel := originalModel
-	if account.Type == AccountTypeAPIKey || account.Type == AccountTypeServiceAccount {
-		mappedModel = account.GetMappedModel(originalModel)
-	}
+	mappedModel, modelMapped := resolveGeminiUpstreamModel(account, originalModel)
 	if action != "countTokens" {
 		if variant := account.imageModelVariant(originalModel, imageInputSize); variant != "" {
-			mappedModel = variant
+			mappedModel, modelMapped = variant, true
 		}
 	}
 	if action != "countTokens" && geminiImageGenerationDenied(c, body, originalModel, mappedModel) {
@@ -1220,7 +1214,7 @@ func (s *GeminiMessagesCompatService) forwardNativeWithGameplayObservation(ctx c
 				return nil, "", err
 			}
 
-			fullURL, err := buildGeminiAIStudioModelActionURL(normalizedBaseURL, mappedModel, upstreamAction, useUpstreamStream)
+			fullURL, err := buildGeminiModelActionURL(normalizedBaseURL, mappedModel, upstreamAction, useUpstreamStream, modelMapped)
 			if err != nil {
 				return nil, "", err
 			}

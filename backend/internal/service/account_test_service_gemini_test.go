@@ -5,6 +5,7 @@ package service
 import (
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -15,29 +16,37 @@ import (
 )
 
 func TestAccountTestService_GeminiChineseModelMapping(t *testing.T) {
-	ctx, recorder := newTestContext()
-	upstream := &queuedHTTPUpstream{responses: []*http.Response{
-		newJSONResponse(http.StatusOK, "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"ok\"}]}}]}\n\ndata: [DONE]\n\n"),
-	}}
-	svc := &AccountTestService{cfg: &config.Config{}, httpUpstream: upstream}
-	account := &Account{
-		Platform: PlatformGemini,
-		Type:     AccountTypeAPIKey,
-		Credentials: map[string]any{
-			"api_key":  "test-key",
-			"base_url": "https://upstream.example",
-			"model_mapping": map[string]any{
-				"gemini-4-neon": "按次Gemini-4-neon",
-			},
-		},
-	}
+	for _, tc := range []struct{ requested, pattern, target string }{
+		{"gemini-4-neon", "gemini-4-neon", "按次Gemini-4-neon"},
+		{"gemini-4-neon", "gemini-*", "[官逆]gemini-4-neon"},
+		{"抗截断/gemini-4-neon", "抗截断/gemini-4-neon", "抗截断/gemini-4-neon"},
+	} {
+		t.Run(tc.target, func(t *testing.T) {
+			ctx, recorder := newTestContext()
+			upstream := &queuedHTTPUpstream{responses: []*http.Response{
+				newJSONResponse(http.StatusOK, "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"ok\"}]}}]}\n\ndata: [DONE]\n\n"),
+			}}
+			svc := &AccountTestService{cfg: &config.Config{}, httpUpstream: upstream}
+			account := &Account{
+				Platform: PlatformGemini,
+				Type:     AccountTypeAPIKey,
+				Credentials: map[string]any{
+					"api_key":  "test-key",
+					"base_url": "https://upstream.example",
+					"model_mapping": map[string]any{
+						tc.pattern: tc.target,
+					},
+				},
+			}
 
-	err := svc.testGeminiAccountConnection(ctx, account, "gemini-4-neon", "hi")
-	require.NoError(t, err)
-	require.Len(t, upstream.requests, 1)
-	require.Equal(t, "/v1beta/models/按次Gemini-4-neon:streamGenerateContent", upstream.requests[0].URL.Path)
-	require.Equal(t, "test-key", upstream.requests[0].Header.Get("x-goog-api-key"))
-	require.Contains(t, recorder.Body.String(), `"type":"test_complete"`)
+			err := svc.testGeminiAccountConnection(ctx, account, tc.requested, "hi")
+			require.NoError(t, err)
+			require.Len(t, upstream.requests, 1)
+			require.Equal(t, "/v1beta/models/"+url.PathEscape(tc.target)+":streamGenerateContent?alt=sse", upstream.requests[0].URL.RequestURI())
+			require.Equal(t, "test-key", upstream.requests[0].Header.Get("x-goog-api-key"))
+			require.Contains(t, recorder.Body.String(), `"type":"test_complete"`)
+		})
+	}
 }
 
 func TestCreateGeminiTestPayload_ImageModel(t *testing.T) {

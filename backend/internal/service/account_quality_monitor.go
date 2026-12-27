@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -80,7 +81,7 @@ func (r *errorRouting) applyCacheTrial(actions map[int64]string, sessionHash str
 		return
 	}
 	hash := xxhash.Sum64String(sessionHash)
-	for id, action := range actions {
+	for _, action := range actions {
 		if action != q.MonitorTrial {
 			continue
 		}
@@ -101,11 +102,26 @@ func (r *errorRouting) applyCacheTrial(actions map[int64]string, sessionHash str
 			}
 			return
 		}
-		if r.rank == nil {
-			r.rank = make(map[int64]int)
-		}
-		r.rank[id] = 101
+		// Keep the immutable sampling decision separate from error cooldowns.
+		r.limitedTrials = actions
+		return
 	}
+}
+
+// Only relax sampling after the entire normal selection (including demoted
+// accounts and upstream rotation) is exhausted. The second pass keeps the
+// same request exclusions, cooldowns and admission limits.
+func selectWithTrialFallback[T any](ctx context.Context, choose func(context.Context) (T, error)) (T, error) {
+	result, err := choose(ctx)
+	if err == nil || ctx.Err() != nil {
+		return result, err
+	}
+	r := routing(ctx)
+	if r.limitedTrials == nil || !(errors.Is(err, ErrNoAvailableAccounts) || errors.Is(err, ErrNoAvailableCompactAccounts)) {
+		return result, err
+	}
+	r.limitedTrials = nil
+	return choose(context.WithValue(ctx, errorRoutingKey{}, r))
 }
 
 func monitorOrder[T any](actions map[int64]string, accounts []T, id func(T) int64, recovery ...errorRouting) {

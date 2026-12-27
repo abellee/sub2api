@@ -48,6 +48,22 @@ func TestBuildGeminiAIStudioModelActionURL_ChineseModel(t *testing.T) {
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 }
 
+func TestGeminiPrefixedUpstreamModel(t *testing.T) {
+	for _, model := range []string{"[AIS]gemini-4-neon", "[官逆]gemini-4-carbon", "[AsF]Gemini3.8flash", "抗截断/gemini-4-hydrogen"} {
+		t.Run(model, func(t *testing.T) {
+			require.False(t, IsSafeGeminiModelPathSegment(model))
+			_, err := buildGeminiModelActionURL("https://example.com", model, "generateContent", false, false)
+			require.Error(t, err)
+
+			endpoint, err := buildGeminiModelActionURL("https://example.com", model, "streamGenerateContent", true, true)
+			require.NoError(t, err)
+			req, err := http.NewRequest(http.MethodPost, endpoint, nil)
+			require.NoError(t, err)
+			require.Equal(t, "/v1beta/models/"+url.PathEscape(model)+":streamGenerateContent?alt=sse", req.URL.RequestURI())
+		})
+	}
+}
+
 // TestBuildGeminiAIStudioModelActionURLRejectsNonConformingModel 锁定不变式：
 // 模型名来自客户端（native 路由的 URL 片段 / compat 路由的请求体），
 // 只有合规的路径片段才允许拼进上游 URL。
@@ -68,6 +84,11 @@ func TestBuildGeminiAIStudioModelActionURLRejectsNonConformingModel(t *testing.T
 		"gemini-2.5-pro@001",
 		"gemini~pro",
 		"models/gemini-2.5-pro",
+		"/gemini", "线路/", "线路//gemini", "线路/..", "../gemini",
+		"线路 /gemini", "线路/ gemini", "线路/gemini:countTokens",
+		"[]gemini", "[线路]", "[线路]..", "[线路]gemini/extra", "[线路]gemini%2fextra",
+		"[线路]gemini?key=x", "[线路]gemini#frag", "[线路]gemini\nextra",
+		"[线路]" + strings.Repeat("a", maxUpstreamPathSegmentLen),
 		"...",
 		"",
 		"   ",
@@ -91,6 +112,8 @@ func TestBuildGeminiAIStudioModelActionURLRejectsNonConformingModel(t *testing.T
 		t.Run("model_"+model, func(t *testing.T) {
 			_, err := buildGeminiAIStudioModelActionURL(base, model, "generateContent", false)
 			require.Error(t, err, "model %q must be rejected", model)
+			_, err = buildGeminiModelActionURL(base, model, "generateContent", false, true)
+			require.Error(t, err, "mapped model %q must be rejected", model)
 			require.False(t, IsSafeGeminiModelPathSegment(model))
 		})
 	}
