@@ -9,7 +9,7 @@ const api = vi.hoisted(() => ({ accounts: vi.fn(), buckets: vi.fn(), save: vi.fn
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<slot />' } }))
 vi.mock('@/api/admin/r2Buckets', () => ({ r2BucketsAPI: api, uploadR2: api.upload }))
 const account = { name: 'Main', account_id: 'a'.repeat(32), configured: true, s3_api: 'https://' + 'a'.repeat(32) + '.r2.cloudflarestorage.com', endpoint: '', capacity: 10_000_000_000 }
-const apiUpload = { enabled: false, max_mib: 20, concurrency: 3, per_minute: 10, quota_mib: 200, upload_minutes: 5, retention_minutes: 30, min_balance: 0 }
+const apiUpload = { enabled: false, max_mib: 100, concurrency: 3, per_minute: 10, quota_mib: 1024, upload_minutes: 5, retention_minutes: 60, min_balance: 0 }
 const config = { api_upload: apiUpload, accounts: [account], minutes: 5, cleanup_minutes: 1, retention_minutes: 0, capacity: 10_000_000_000 }
 const snapshot = (buckets: unknown[]) => ({ buckets, checked_at: '2026-12-17T09:00:00Z' })
 const bucket = {
@@ -142,14 +142,19 @@ describe('R2 buckets', () => {
     await view.get('input[name="concurrency"]').setValue(2)
     await view.get('input[name="min_balance"]').setValue(0.5)
     const quota = view.get<HTMLInputElement>('input[name="quota_mib"]')
-    await quota.setValue(10)
+    const file = view.get<HTMLInputElement>('input[name="max_mib"]')
+    expect(file.element.value).toBe('100')
+    expect(file.element.checkValidity()).toBe(true)
+    expect(quota.element.value).toBe('1024')
+    expect(view.get<HTMLInputElement>('input[name="retention_minutes"]').element.value).toBe('60')
+    await quota.setValue(99)
     expect(quota.element.checkValidity()).toBe(false)
-    await quota.setValue(80)
+    await quota.setValue(150)
     await view.get('form').trigger('submit')
     await flushPromises()
     expect(api.settings).toHaveBeenCalledWith({
       minutes: 5, cleanup_minutes: 1, retention_minutes: 0,
-      api_upload: { ...apiUpload, enabled: true, concurrency: 2, min_balance: 0.5, quota_mib: 80 }
+      api_upload: { ...apiUpload, enabled: true, concurrency: 2, min_balance: 0.5, quota_mib: 150 }
     })
     expect(apiUpload.enabled).toBe(false)
     view.unmount()

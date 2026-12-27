@@ -7,12 +7,14 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -73,11 +75,16 @@ func TestR2PostgresDirectUpload(t *testing.T) {
 	ctx := context.Background()
 	var deleted, aborted, completed atomic.Int32
 	var failDelete atomic.Bool
+	var uploaded sync.Map
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		if r.Method == "PUT" {
 			assert.Empty(t, r.Header.Get("Authorization"))
-			assert.EqualValues(t, 4, r.ContentLength)
+			assert.Equal(t, "1", q.Get("partNumber"))
+			size, err := io.Copy(io.Discard, r.Body)
+			assert.NoError(t, err)
+			assert.Equal(t, r.ContentLength, size)
+			uploaded.Store(r.URL.Path, size)
 			assert.Contains(t, q.Get("X-Amz-SignedHeaders"), "content-length")
 			assert.NotEmpty(t, q.Get("X-Amz-Signature"))
 			w.WriteHeader(200)
@@ -89,7 +96,16 @@ func TestR2PostgresDirectUpload(t *testing.T) {
 		case r.Method == "POST" && q.Has("uploads"):
 			fmt.Fprint(w, `<InitiateMultipartUploadResult><UploadId>part-session</UploadId></InitiateMultipartUploadResult>`)
 		case r.Method == "GET" && q.Has("uploadId"):
-			fmt.Fprint(w, `<ListPartsResult><Part><PartNumber>1</PartNumber><ETag>part-hash</ETag><Size>4</Size></Part></ListPartsResult>`)
+			size := int64(4)
+			if strings.Contains(r.URL.Path, "/api/") {
+				sent, ok := uploaded.Load(r.URL.Path)
+				if !ok {
+					fmt.Fprint(w, `<ListPartsResult/>`)
+					return
+				}
+				size = sent.(int64)
+			}
+			fmt.Fprintf(w, `<ListPartsResult><Part><PartNumber>1</PartNumber><ETag>part-hash</ETag><Size>%d</Size></Part></ListPartsResult>`, size)
 		case r.Method == "POST" && q.Has("uploadId"):
 			completed.Add(1)
 			fmt.Fprint(w, `<CompleteMultipartUploadResult><ETag>done</ETag></CompleteMultipartUploadResult>`)
@@ -278,13 +294,14 @@ func TestR2PostgresDirectUpload(t *testing.T) {
 			if strings.HasPrefix(k, R2AccountPrefix) {
 				var cred r2Credential
 				require.NoError(t, json.Unmarshal([]byte(v), &cred))
-				cred.Capacity += 10 << 20
+				cred.Capacity += 2 << 30
 				cred.Endpoint = "https://public.example.org/{bucket}"
 				raw, _ := json.Marshal(cred)
 				repo.data[k] = string(raw)
 			}
 		}
 		testR2APIUpload(t, s, &failDelete)
+		t.Run("reference video", func(t *testing.T) { testR2ReferenceVideo(t, s) })
 	})
 }
 
@@ -345,8 +362,7 @@ func testR2APIUpload(t *testing.T, s *R2BucketService, failDelete *atomic.Bool) 
 	require.NoError(t, err)
 	require.Contains(t, link.URL, "X-Amz-Signature")
 	require.NotContains(t, link.URL, "public.example.org")
-	require.Positive(t, link.ExpiresIn)
-	require.LessOrEqual(t, link.ExpiresIn, int64(1800))
+	require.InDelta(t, 3600, link.ExpiresIn, 10)
 	retry, err := s.EndAPIUpload(ctx, key, first.ID, false)
 	require.NoError(t, err)
 	require.LessOrEqual(t, retry.ExpiresIn, link.ExpiresIn)
@@ -381,4 +397,55 @@ func testR2APIUpload(t *testing.T, s *R2BucketService, failDelete *atomic.Bool) 
 	require.Zero(t, count)
 	require.NoError(t, s.db.QueryRow("SELECT count(*) FROM r2_api_upload_issues WHERE user_id=2").Scan(&count))
 	require.Equal(t, 1, count)
+}
+
+func testR2ReferenceVideo(t *testing.T, s *R2BucketService) {
+	ctx := context.Background()
+	defer s.db.Exec("DELETE FROM r2_api_upload_issues WHERE user_id=2")
+	defer s.db.Exec("DELETE FROM r2_uploads WHERE api_user_id=2")
+	key := &APIKey{ID: 11, UserID: 2, User: &User{ID: 2, Balance: 1}}
+	cfg := defaultR2APISettings()
+	cfg.Enabled = true
+	require.NoError(t, s.SetSettings(ctx, 5, nil, nil, &cfg))
+	const size = 100 << 20
+	require.EqualValues(t, 64<<20, (r2Job{owner: "mcp:grant-2", size: size}).partSize())
+	ticket, err := s.BeginAPIUpload(ctx, key, size, "video/mp4")
+	require.NoError(t, err)
+	require.InDelta(t, 300, ticket.ExpiresIn, 10)
+	// Send the full request body without allocating the entire video in memory.
+	block := strings.Repeat("x", 1<<20)
+	chunks := make([]io.Reader, 100)
+	for i := range chunks {
+		chunks[i] = strings.NewReader(block)
+	}
+	put, err := http.NewRequest("PUT", ticket.URL, io.MultiReader(chunks...))
+	require.NoError(t, err)
+	put.ContentLength = size
+	resp, err := http.DefaultClient.Do(put)
+	require.NoError(t, err)
+	resp.Body.Close()
+	require.Equal(t, 200, resp.StatusCode)
+	link, err := s.EndAPIUpload(ctx, key, ticket.ID, false)
+	require.NoError(t, err)
+	require.InDelta(t, 3600, link.ExpiresIn, 15)
+	require.Contains(t, link.URL, "X-Amz-Signature")
+	// Another key's existing images and the finished video share 1 GiB.
+	_, err = s.db.Exec(`INSERT INTO r2_uploads(id,owner_id,account_id,jurisdiction,bucket,object_key,bytes,expires_at,finished_at,delete_at,api_user_id)
+ SELECT 'img-'||n,'api:2:12',account_id,jurisdiction,bucket,'api/img-'||n,98*1048576,now(),now(),now()+interval '1 hour',2
+ FROM r2_uploads CROSS JOIN generate_series(1,9) n WHERE id=$1`, ticket.ID)
+	require.NoError(t, err)
+	_, err = s.BeginAPIUpload(ctx, key, 42<<20+1, "image/jpeg")
+	require.Equal(t, "UPLOAD_QUOTA", infraerrors.Reason(err))
+	image, err := s.BeginAPIUpload(ctx, key, 42<<20, "image/jpeg")
+	require.NoError(t, err)
+	_, err = s.EndAPIUpload(ctx, key, image.ID, true)
+	require.NoError(t, err)
+	_, err = s.EndAPIUpload(ctx, key, ticket.ID, true)
+	require.NoError(t, err)
+	for _, mime := range []string{"video/webm", "video/quicktime"} {
+		ticket, err = s.BeginAPIUpload(ctx, key, size, mime)
+		require.NoError(t, err)
+		_, err = s.EndAPIUpload(ctx, key, ticket.ID, true)
+		require.NoError(t, err)
+	}
 }

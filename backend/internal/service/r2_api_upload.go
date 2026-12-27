@@ -24,12 +24,12 @@ type R2APISettings struct {
 }
 
 func defaultR2APISettings() R2APISettings {
-	return R2APISettings{MaxMiB: 20, Concurrency: 3, PerMinute: 10, QuotaMiB: 200, UploadMinutes: 5, RetentionMinutes: 30}
+	return R2APISettings{MaxMiB: 100, Concurrency: 3, PerMinute: 10, QuotaMiB: 1024, UploadMinutes: 5, RetentionMinutes: 60}
 }
 
 func (a R2APISettings) validate() error {
 	// The API returns exactly one signed part and one temporary read link.
-	if a.MaxMiB < 1 || a.MaxMiB > 64 || a.QuotaMiB < a.MaxMiB || a.QuotaMiB > 1<<30 ||
+	if a.MaxMiB < 1 || a.MaxMiB > 100 || a.QuotaMiB < a.MaxMiB || a.QuotaMiB > 1<<30 ||
 		a.Concurrency < 1 || a.PerMinute < 1 || a.UploadMinutes < 1 || a.UploadMinutes > 60 ||
 		a.RetentionMinutes < a.UploadMinutes || a.RetentionMinutes > 10080 || a.MinBalance < 0 {
 		return infraerrors.BadRequest("R2_API_SETTINGS", "请检查直传限制，用户空间不能小于单文件上限，保留时间不能短于上传时限")
@@ -88,9 +88,9 @@ func (s *R2BucketService) BeginAPIUpload(ctx context.Context, key *APIKey, size 
 		return nil, infraerrors.BadRequest("UPLOAD_SIZE", fmt.Sprintf("文件大小必须大于 0 且不超过 %d MiB", a.MaxMiB))
 	}
 	switch mime {
-	case "image/png", "image/jpeg", "image/webp", "image/gif":
+	case "image/png", "image/jpeg", "image/webp", "image/gif", "video/mp4", "video/webm", "video/quicktime":
 	default:
-		return nil, infraerrors.BadRequest("UPLOAD_TYPE", "请选择 PNG、JPEG、WebP 或 GIF 图片")
+		return nil, infraerrors.BadRequest("UPLOAD_TYPE", "支持 PNG、JPEG、WebP、GIF 图片和 MP4、WebM、MOV 参考视频")
 	}
 	until := time.Now().Add(time.Duration(a.RetentionMinutes) * time.Minute)
 	ticket, err := s.beginUpload(ctx, apiUploadOwner(key), "upload_"+uuid.NewString(), R2UploadRequest{Size: size, ContentType: mime}, &until, settings, &key.UserID)

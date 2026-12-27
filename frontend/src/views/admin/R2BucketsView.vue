@@ -172,11 +172,11 @@ const GB = 1_000_000_000
 const defaultCapacityGB = ref(10)
 const settings = ref<R2Settings>({
   minutes: 5, cleanup_minutes: 1, retention_minutes: 0,
-  api_upload: { enabled: false, max_mib: 20, concurrency: 3, per_minute: 10, quota_mib: 200, upload_minutes: 5, retention_minutes: 30, min_balance: 0 }
+  api_upload: { enabled: false, max_mib: 100, concurrency: 3, per_minute: 10, quota_mib: 1024, upload_minutes: 5, retention_minutes: 60, min_balance: 0 }
 })
 const draftSettings = ref({ ...settings.value })
 const apiFields = computed(() => [
-  { key: 'max_mib', label: 'apiFile', min: 1, max: 64, step: 1 },
+  { key: 'max_mib', label: 'apiFile', min: 1, max: 100, step: 1 },
   { key: 'quota_mib', label: 'apiQuota', min: draftSettings.value.api_upload.max_mib, max: 1073741824, step: 1 },
   { key: 'concurrency', label: 'apiConcurrency', min: 1, max: undefined, step: 1 },
   { key: 'per_minute', label: 'apiRate', min: 1, max: undefined, step: 1 },

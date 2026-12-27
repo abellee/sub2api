@@ -33,7 +33,7 @@ func APIUpload(r2 *service.R2BucketService) gin.HandlerFunc {
 			}
 			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1024)
 			if c.ShouldBindJSON(&in) != nil {
-				err = infraerrors.BadRequest("UPLOAD_REQUEST", "请提供文件字节数 size 和图片类型 mime_type")
+				err = infraerrors.BadRequest("UPLOAD_REQUEST", "请提供文件字节数 size 和文件类型 mime_type")
 			} else {
 				result, err = r2.BeginAPIUpload(ctx, key, in.Size, in.MIME)
 			}

@@ -295,9 +295,12 @@ func TestR2APISettingsAndInput(t *testing.T) {
 	require.ErrorContains(t, err, "UPLOAD_DISABLED")
 	cfg := defaultR2APISettings()
 	cfg.Enabled = true
-	cfg.MaxMiB = 65
+	require.EqualValues(t, 100, cfg.MaxMiB)
+	require.EqualValues(t, 1024, cfg.QuotaMiB)
+	require.Equal(t, 60, cfg.RetentionMinutes)
+	cfg.MaxMiB = 101
 	require.Error(t, svc.SetSettings(ctx, 5, nil, nil, &cfg))
-	cfg.MaxMiB = 20
+	cfg.MaxMiB = 100
 	cfg.MinBalance = 2
 	require.NoError(t, svc.SetSettings(ctx, 5, nil, nil, &cfg))
 	require.NoError(t, svc.SetSettings(ctx, 10, nil, nil, nil))
@@ -307,7 +310,7 @@ func TestR2APISettingsAndInput(t *testing.T) {
 	_, err = svc.BeginAPIUpload(ctx, key, 1024, "image/png")
 	require.ErrorContains(t, err, "UPLOAD_BALANCE")
 	key.User.Balance = 2
-	_, err = svc.BeginAPIUpload(ctx, key, 20<<20+1, "image/jpeg")
+	_, err = svc.BeginAPIUpload(ctx, key, 100<<20+1, "video/mp4")
 	require.ErrorContains(t, err, "UPLOAD_SIZE")
 	_, err = svc.BeginAPIUpload(ctx, key, 1024, "text/html")
 	require.ErrorContains(t, err, "UPLOAD_TYPE")

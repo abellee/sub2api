@@ -58,6 +58,14 @@ type r2Job struct {
 	expires                                         time.Time
 }
 
+// The public API returns a single PUT URL, including for videos larger than 64 MiB.
+func (j r2Job) partSize() int64 {
+	if strings.HasPrefix(j.owner, "api:") {
+		return j.size
+	}
+	return r2PartSize(j.size)
+}
+
 func (s *R2BucketService) storage(ctx context.Context, j r2Job) (*s3.Client, string, error) {
 	c, err := s.credential(ctx, j.account)
 	if err != nil {
@@ -212,7 +220,7 @@ func (s *R2BucketService) beginUpload(ctx context.Context, owner, id string, req
 	if _, err = s.db.ExecContext(ctx, "UPDATE r2_uploads SET multipart_id=$2 WHERE id=$1", id, j.upload); err != nil {
 		return nil, err
 	}
-	ticket := &R2Ticket{ID: id, expires: j.expires, PartSize: r2PartSize(j.size)}
+	ticket := &R2Ticket{ID: id, expires: j.expires, PartSize: j.partSize()}
 	presign := s3.NewPresignClient(client)
 	for left := j.size; left > 0; left -= ticket.PartSize {
 		signed, err := presign.PresignUploadPart(ctx, &s3.UploadPartInput{Bucket: &j.bucket, Key: &j.key, UploadId: &j.upload, PartNumber: aws.Int32(int32(len(ticket.URLs) + 1)), ContentLength: aws.Int64(min(left, ticket.PartSize))}, s3.WithPresignExpires(time.Until(j.expires)))
@@ -290,7 +298,7 @@ func (s *R2BucketService) EndUpload(ctx context.Context, owner, id string, cance
 
 func (s *R2BucketService) completeUpload(ctx context.Context, client *s3.Client, j r2Job, retention int) error {
 	result, err := client.ListParts(ctx, &s3.ListPartsInput{Bucket: &j.bucket, Key: &j.key, UploadId: &j.upload})
-	partSize := r2PartSize(j.size)
+	partSize := j.partSize()
 	if err != nil || len(result.Parts) != int((j.size+partSize-1)/partSize) {
 		return errR2Transfer
 	}
