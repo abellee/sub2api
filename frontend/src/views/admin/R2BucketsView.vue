@@ -91,6 +91,19 @@
           <label class="block">{{ t('admin.r2.cleanupMinutes') }}<input v-model.number="draftSettings.cleanup_minutes" type="number" required min="1" max="1440" class="input mt-1" /></label>
           <label class="block">{{ t('admin.r2.retentionMinutes') }}<input v-model.number="draftSettings.retention_minutes" type="number" required min="0" max="525600" class="input mt-1" /></label>
           <p class="text-xs leading-relaxed text-gray-500 dark:text-gray-400">{{ t('admin.r2.retentionHint') }}</p>
+          <div class="space-y-3 border-t pt-4 dark:border-dark-700">
+            <label class="flex items-center gap-2 font-medium">
+              <input v-model="draftSettings.api_upload.enabled" type="checkbox" name="api-upload" />
+              {{ t('admin.r2.apiEnabled') }}
+            </label>
+            <p class="text-xs leading-relaxed text-gray-500 dark:text-gray-400">{{ t('admin.r2.apiHint') }}</p>
+            <div v-if="draftSettings.api_upload.enabled" class="grid gap-3 sm:grid-cols-2">
+              <label v-for="field in apiFields" :key="field.key">{{ t('admin.r2.' + field.label) }}
+                <input v-model.number="draftSettings.api_upload[field.key]" :name="field.key" class="input mt-1 w-full" type="number" required
+                  :min="field.min" :max="field.max" :step="field.step" />
+              </label>
+            </div>
+          </div>
         </fieldset>
         <fieldset v-else :disabled="busy" class="space-y-4">
           <div class="grid gap-4 sm:grid-cols-2">
@@ -157,8 +170,20 @@ const loading = ref(true)
 const loadFailed = ref(false)
 const GB = 1_000_000_000
 const defaultCapacityGB = ref(10)
-const settings = ref<R2Settings>({ minutes: 5, cleanup_minutes: 1, retention_minutes: 0 })
+const settings = ref<R2Settings>({
+  minutes: 5, cleanup_minutes: 1, retention_minutes: 0,
+  api_upload: { enabled: false, max_mib: 20, concurrency: 3, per_minute: 10, quota_mib: 200, upload_minutes: 5, retention_minutes: 30, min_balance: 0 }
+})
 const draftSettings = ref({ ...settings.value })
+const apiFields = computed(() => [
+  { key: 'max_mib', label: 'apiFile', min: 1, max: 64, step: 1 },
+  { key: 'quota_mib', label: 'apiQuota', min: draftSettings.value.api_upload.max_mib, max: 1073741824, step: 1 },
+  { key: 'concurrency', label: 'apiConcurrency', min: 1, max: undefined, step: 1 },
+  { key: 'per_minute', label: 'apiRate', min: 1, max: undefined, step: 1 },
+  { key: 'upload_minutes', label: 'apiUploadTime', min: 1, max: 60, step: 1 },
+  { key: 'retention_minutes', label: 'apiRetention', min: draftSettings.value.api_upload.upload_minutes, max: 10080, step: 1 },
+  { key: 'min_balance', label: 'apiBalance', min: 0, max: undefined, step: 'any' }
+] as const)
 const tabs = ['details', 'upload'] as const
 const tab = ref<typeof tabs[number]>('details')
 const uploading = ref(false)
@@ -220,7 +245,7 @@ async function load() {
     const result = await r2BucketsAPI.accounts()
     defaultCapacityGB.value = result.capacity / GB
     const { minutes, cleanup_minutes, retention_minutes } = result
-    settings.value = { minutes, cleanup_minutes, retention_minutes }
+    settings.value = { minutes, cleanup_minutes, retention_minutes, api_upload: result.api_upload ?? settings.value.api_upload }
     accounts.value = result.accounts.map(a => ({ ...a, ...summarize({ buckets: [], checked_at: '' }, a.capacity), loading: true, error: '' }))
     accounts.value.forEach(a => refresh(a))
     schedule()
@@ -257,7 +282,7 @@ async function refresh(account: Panel, force = false) {
 }
 
 function openSettings() {
-  draftSettings.value = { ...settings.value }
+  draftSettings.value = { ...settings.value, api_upload: { ...settings.value.api_upload } }
   dialog.value = 'settings'
 }
 

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	_ "github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -65,11 +66,23 @@ func TestR2PostgresDirectUpload(t *testing.T) {
 	require.NoError(t, err)
 	_, err = db.Exec(string(accountMetrics))
 	require.NoError(t, err)
+	apiMigration, err := os.ReadFile("../../migrations/315_r2_api_uploads.sql")
+	require.NoError(t, err)
+	_, err = db.Exec(string(apiMigration))
+	require.NoError(t, err)
 	ctx := context.Background()
 	var deleted, aborted, completed atomic.Int32
 	var failDelete atomic.Bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
+		if r.Method == "PUT" {
+			assert.Empty(t, r.Header.Get("Authorization"))
+			assert.EqualValues(t, 4, r.ContentLength)
+			assert.Contains(t, q.Get("X-Amz-SignedHeaders"), "content-length")
+			assert.NotEmpty(t, q.Get("X-Amz-Signature"))
+			w.WriteHeader(200)
+			return
+		}
 		assert.NotEmpty(t, r.Header.Get("Authorization"))
 		w.Header().Set("Content-Type", "application/xml")
 		switch {
@@ -190,7 +203,7 @@ func TestR2PostgresDirectUpload(t *testing.T) {
 
 	// Existing permanent uploads are never retroactively scheduled for deletion.
 	retention := 15
-	require.NoError(t, s.SetSettings(ctx, 5, nil, &retention))
+	require.NoError(t, s.SetSettings(ctx, 5, nil, &retention, nil))
 	_, err = db.Exec("UPDATE r2_uploads SET finished_at=now()-interval '25 hours' WHERE id=$1", suffix+"3")
 	require.NoError(t, err)
 	s.cleanUploads(ctx)
@@ -258,4 +271,114 @@ func TestR2PostgresDirectUpload(t *testing.T) {
 	var renewed string
 	require.NoError(t, db.QueryRow("SELECT download_url FROM media_generation_files WHERE task_id=$1", task).Scan(&renewed))
 	require.Contains(t, renewed, "X-Amz-Expires=604800")
+
+	t.Run("API direct upload", func(t *testing.T) {
+		// Leave enough space so the user quota is the only binding limit.
+		for k, v := range repo.data {
+			if strings.HasPrefix(k, R2AccountPrefix) {
+				var cred r2Credential
+				require.NoError(t, json.Unmarshal([]byte(v), &cred))
+				cred.Capacity += 10 << 20
+				cred.Endpoint = "https://public.example.org/{bucket}"
+				raw, _ := json.Marshal(cred)
+				repo.data[k] = string(raw)
+			}
+		}
+		testR2APIUpload(t, s, &failDelete)
+	})
+}
+
+func testR2APIUpload(t *testing.T, s *R2BucketService, failDelete *atomic.Bool) {
+	ctx := context.Background()
+	key := &APIKey{ID: 11, UserID: 2, User: &User{ID: 2, Balance: 1}}
+	other := &APIKey{ID: 12, UserID: 2, User: key.User}
+	defer s.db.Exec("DELETE FROM r2_api_upload_issues WHERE user_id=2")
+	defer s.db.Exec("DELETE FROM r2_uploads WHERE api_user_id=2")
+	cfg := defaultR2APISettings()
+	cfg.Enabled = true
+	cfg.Concurrency = 1
+	cfg.MaxMiB = 1
+	cfg.QuotaMiB = 1
+	cfg.PerMinute = 2
+	require.NoError(t, s.SetSettings(ctx, 5, nil, nil, &cfg))
+	type result struct {
+		key    *APIKey
+		ticket *R2APITicket
+		err    error
+	}
+	out := make(chan result, 8)
+	for i := 0; i < 8; i++ {
+		k := []*APIKey{key, other}[i%2]
+		go func() {
+			ticket, err := s.BeginAPIUpload(ctx, k, 4, "image/png")
+			out <- result{k, ticket, err}
+		}()
+	}
+	var first *R2APITicket
+	for i := 0; i < 8; i++ {
+		got := <-out
+		if got.err != nil {
+			require.Equal(t, "UPLOAD_CONCURRENCY", infraerrors.Reason(got.err))
+			continue
+		}
+		require.Nil(t, first)
+		first = got.ticket
+		if got.key.ID != key.ID {
+			key, other = other, key
+		}
+	}
+	require.NotNil(t, first)
+	require.Contains(t, first.URL, "/api/")
+	require.Positive(t, first.ExpiresIn)
+	require.LessOrEqual(t, first.ExpiresIn, int64(300))
+	_, err := s.EndAPIUpload(ctx, other, first.ID, false)
+	require.ErrorIs(t, err, errR2Expired)
+	_, err = s.EndAPIUpload(ctx, other, first.ID, true)
+	require.ErrorIs(t, err, errR2Expired)
+	put, err := http.NewRequest("PUT", first.URL, strings.NewReader("test"))
+	require.NoError(t, err)
+	resp, err := http.DefaultClient.Do(put)
+	require.NoError(t, err)
+	resp.Body.Close()
+	require.Equal(t, 200, resp.StatusCode)
+	link, err := s.EndAPIUpload(ctx, key, first.ID, false)
+	require.NoError(t, err)
+	require.Contains(t, link.URL, "X-Amz-Signature")
+	require.NotContains(t, link.URL, "public.example.org")
+	require.Positive(t, link.ExpiresIn)
+	require.LessOrEqual(t, link.ExpiresIn, int64(1800))
+	retry, err := s.EndAPIUpload(ctx, key, first.ID, false)
+	require.NoError(t, err)
+	require.LessOrEqual(t, retry.ExpiresIn, link.ExpiresIn)
+	_, err = s.EndAPIUpload(ctx, other, first.ID, false)
+	require.ErrorIs(t, err, errR2Expired)
+	failDelete.Store(true)
+	_, err = s.EndAPIUpload(ctx, key, first.ID, true)
+	require.ErrorIs(t, err, errR2Transfer)
+	_, err = s.BeginAPIUpload(ctx, other, 1<<20, "image/webp")
+	require.Equal(t, "UPLOAD_QUOTA", infraerrors.Reason(err))
+	_, err = s.EndAPIUpload(ctx, key, first.ID, true)
+	require.NoError(t, err)
+	_, err = s.EndAPIUpload(ctx, key, first.ID, false)
+	require.ErrorIs(t, err, errR2Expired)
+	second, err := s.BeginAPIUpload(ctx, other, 1<<20, "image/webp")
+	require.NoError(t, err)
+	_, err = s.EndAPIUpload(ctx, other, second.ID, true)
+	require.NoError(t, err)
+	_, err = s.BeginAPIUpload(ctx, key, 4, "image/jpeg")
+	require.Equal(t, "UPLOAD_RATE", infraerrors.Reason(err))
+	_, err = s.db.Exec("UPDATE r2_api_upload_issues SET issued_at=now()-interval '61 seconds' WHERE user_id=2")
+	require.NoError(t, err)
+	third, err := s.BeginAPIUpload(ctx, key, 4, "image/jpeg")
+	require.NoError(t, err)
+	_, err = s.db.Exec("UPDATE r2_uploads SET expires_at=now() WHERE id=$1", third.ID)
+	require.NoError(t, err)
+	_, err = s.EndAPIUpload(ctx, key, third.ID, false)
+	require.ErrorIs(t, err, errR2Expired)
+	s.cleanUploads(ctx)
+	var count int
+	require.NoError(t, s.db.QueryRow("SELECT count(*) FROM r2_uploads WHERE api_user_id=2").Scan(&count))
+	require.Zero(t, count)
+	require.NoError(t, s.db.QueryRow("SELECT count(*) FROM r2_api_upload_issues WHERE user_id=2").Scan(&count))
+	require.Equal(t, 1, count)
 }

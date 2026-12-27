@@ -27,7 +27,7 @@ async function open() {
 describe('Documentation management', () => {
   it('loads the existing articles and saves names, Markdown and prompt configuration with their revision', async () => {
     await open()
-    expect(wrapper.findAll('button[data-article-id]')).toHaveLength(10)
+    expect(wrapper.findAll('button[data-article-id]')).toHaveLength(11)
     expect(wrapper.get('[data-testid="save-documents"]').attributes('disabled')).toBeDefined()
     await wrapper.get('[data-testid="article-name"]').setValue('Changed name')
     await wrapper.get('[data-testid="article-content"]').setValue('# Changed\n\n## Chapter\n\nMarkdown content')
@@ -43,16 +43,16 @@ describe('Documentation management', () => {
     await wrapper.get('form').trigger('submit')
     const categoryIDs = wrapper.findAll('input[aria-label="分类标识"]')
     const articleAPIs = wrapper.findAll('input[aria-label="文章数据接口"]')
-    expect(categoryIDs).toHaveLength(3)
+    expect(categoryIDs).toHaveLength(4)
     expect(articleAPIs.map(input => (input.element as HTMLInputElement).value)).toEqual([
-      '/api/v1/documentation?category=image', '/api/v1/documentation?category=video',
-      '/api/v1/documentation?category=' + (categoryIDs[2].element as HTMLInputElement).value,
+      '/api/v1/documentation?category=image', '/api/v1/documentation?category=video', '/api/v1/documentation?category=common',
+      '/api/v1/documentation?category=' + (categoryIDs[3].element as HTMLInputElement).value,
     ])
     expect(wrapper.find('input[value="/api/v1/documentation/categories"]').exists()).toBe(true)
     expect(wrapper.text()).not.toContain('打开分类页面')
     expect(wrapper.find('a[href^="/docs/creative/"]').exists()).toBe(false)
     await wrapper.get('[data-testid="add-article"]').trigger('click')
-    expect(wrapper.findAll('button[data-article-id]')).toHaveLength(11)
+    expect(wrapper.findAll('button[data-article-id]')).toHaveLength(12)
     expect(wrapper.get('[data-testid="article-name"]').element).toHaveProperty('value', '新文章')
     await wrapper.get('[data-testid="save-documents"]').trigger('click'); await flushPromises()
     expect(mocks.save.mock.lastCall![0].articles.at(-1)).toMatchObject({ published: false, agent: { key_mode: 'all' } })
@@ -72,7 +72,7 @@ describe('Documentation management', () => {
     await open()
     await wrapper.findAll('button').find(button => button.text() === '删除分类')!.trigger('click')
     expect(wrapper.get('[role="alert"]').text()).toContain('请先移走或删除')
-    expect(wrapper.findAll('input[aria-label="分类名称"]')).toHaveLength(2)
+    expect(wrapper.findAll('input[aria-label="分类名称"]')).toHaveLength(3)
   })
   it('keeps loading failures explicit and does not allow saving an empty fallback', async () => {
     mocks.get.mockRejectedValue(new Error('offline'))

@@ -46,9 +46,10 @@ type DocumentationArticle struct {
 }
 
 type DocumentationSnapshot struct {
-	Revision   int64                   `json:"revision"`
-	Categories []DocumentationCategory `json:"categories"`
-	Articles   []DocumentationArticle  `json:"articles"`
+	DefaultsVersion int                     `json:"defaults_version"`
+	Revision        int64                   `json:"revision"`
+	Categories      []DocumentationCategory `json:"categories"`
+	Articles        []DocumentationArticle  `json:"articles"`
 }
 
 func (s *GroupCategoryStore) Documentation(ctx context.Context) (*DocumentationSnapshot, error) {
@@ -62,8 +63,44 @@ func (s *GroupCategoryStore) Documentation(ctx context.Context) (*DocumentationS
 		if err := json.Unmarshal(documentationDefaults, &snap); err != nil {
 			return nil, err
 		}
+	} else if snap.DefaultsVersion == 0 && len(snap.Articles) > 0 {
+		// Merge only the new guide into customized libraries. A later admin deletion is permanent.
+		var defaults DocumentationSnapshot
+		if err := json.Unmarshal(documentationDefaults, &defaults); err != nil {
+			return nil, err
+		}
+		snap.addUploadGuide(&defaults)
 	}
 	return snap, nil
+}
+
+func (snap *DocumentationSnapshot) addUploadGuide(defaults *DocumentationSnapshot) {
+	snap.DefaultsVersion = defaults.DefaultsVersion
+	if len(snap.Articles) >= 300 {
+		return
+	}
+	for _, a := range snap.Articles {
+		if a.ID == "image-upload" {
+			return
+		}
+	}
+	for _, guide := range defaults.Articles {
+		if guide.ID != "image-upload" {
+			continue
+		}
+		for _, cat := range snap.Categories {
+			if cat.ID == guide.CategoryID || cat.Name == "公共" {
+				guide.CategoryID = cat.ID
+				snap.Articles = append(snap.Articles, guide)
+				return
+			}
+		}
+		if len(snap.Categories) < 100 {
+			snap.Categories = append(snap.Categories, DocumentationCategory{ID: guide.CategoryID, Name: "公共"})
+			snap.Articles = append(snap.Articles, guide)
+		}
+		return
+	}
 }
 
 func ValidateDocumentation(snap *DocumentationSnapshot) error {
@@ -142,6 +179,7 @@ func (s *GroupCategoryStore) SaveDocumentation(ctx context.Context, snap *Docume
 	defer s.mu.Unlock()
 	previous := snap.Revision
 	next := *snap
+	next.DefaultsVersion = 1
 	next.Revision++
 	raw, err := json.Marshal(&next)
 	if err != nil {
@@ -168,6 +206,7 @@ func (s *GroupCategoryStore) SaveDocumentation(ctx context.Context, snap *Docume
 	if count != 1 {
 		return ErrDocumentationConflict
 	}
+	snap.DefaultsVersion = next.DefaultsVersion
 	snap.Revision = next.Revision
 	return nil
 }

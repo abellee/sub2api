@@ -110,7 +110,7 @@ func TestDocumentationPublishedAndCategoryFiltering(t *testing.T) {
 		count int
 		draft bool
 	}{
-		{"/documentation", 9, false}, {"/documentation?category=image", 7, false}, {"/documentation?category=video", 2, false}, {"/documentation?category=draft-only", 0, false}, {"/documentation?category=empty", 0, false}, {"/documentation?category=missing", 0, false}, {"/admin", 10, true},
+		{"/documentation", 10, false}, {"/documentation?category=common", 1, false}, {"/documentation?category=image", 7, false}, {"/documentation?category=video", 2, false}, {"/documentation?category=draft-only", 0, false}, {"/documentation?category=empty", 0, false}, {"/documentation?category=missing", 0, false}, {"/admin", 11, true},
 	} {
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, tc.path, nil))

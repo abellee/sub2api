@@ -1,5 +1,6 @@
 {
   "revision": 0,
+  "defaults_version": 1,
   "categories": [
     {
       "id": "image",
@@ -8,6 +9,10 @@
     {
       "id": "video",
       "name": "视频生成"
+    },
+    {
+      "id": "common",
+      "name": "公共"
     }
   ],
   "articles": [
@@ -179,6 +184,23 @@
         "key_mode": "all",
         "group_ids": [],
         "template": "请帮我在当前项目中完成 {{article_name}} 的 API 对接。\nBase URL：{{base_url}}（不含 /v1）\n具体接口路径已带 /v1、/v1beta 等版本前缀，请直接拼接 Base URL 与接口路径，不要再额外添加 /v1。\n\n请先阅读项目，向我确认编程语言、模型、生成方式、输入素材和保存位置；可以提出默认值，但先确认再使用。将下面的 API Key 保存在本地环境变量 TOKENFREE_API_KEY，不要写入源码、版本库或日志；所有示例的 Key 占位符都使用这个值。\n按下方接入说明实现模型选择、生成与编辑、参数校验、响应解析、任务保存与恢复、错误处理、查询和结果保存，无需再打开其他文档。网关任务与视频原生任务的编号、状态和下载方式不能混用；遵循 Retry-After，对查询和下载退避重试，创建超时先确认任务是否已受理，避免重复创建。只向上述 API 域名发送 Key，不把鉴权头转发给第三方素材或下载地址。先用模拟数据验证，需要真实生成或产生费用时先征得我的同意。最后说明配置位置和运行方法。\n\nAPI Key：{{api_key}}\n\n以下是完整接入说明，请以此为准：\n\n{{document}}"
+      }
+    },
+    {
+      "id": "image-upload",
+      "name": "图片直传",
+      "logo": "",
+      "category_id": "common",
+      "content": "# 图片直传\n\n本地图片可以直接上传到 R2，再将临时 HTTPS 链接填入支持 URL 的生图、编辑或视频接口。图片内容不经过 TokenFree 上传接口。无需安装 MCP。\n\n## 准备工作\n\n需要可用的 API Key，且站点已开启 API 直传。以下示例使用 Bash、curl 和 jq。请提前在受信任的本地环境设置 TOKENFREE_API_KEY。不要把长期 Key 写进网页或公开脚本。\n\n支持 PNG、JPEG、WebP 和 GIF。示例使用 PNG，换图时请同时改文件路径和 MIME 类型。图片大小按原文件的字节数填写。\n\n## 第一步　申请上传链接\n\n```bash\nset -euo pipefail\nbase=\"https://creative.tokenfree.dev\"\nfile=\"./image.png\"\nmime=\"image/png\"\nsize=$(wc -c < \"$file\")\nauth=\"Authorization: Bearer ${TOKENFREE_API_KEY:?请先设置 API Key}\"\nbody=$(jq -n --argjson size \"$size\" --arg mime \"$mime\" '{size:$size,mime_type:$mime}')\nticket=$(curl -fsS \"$base/v1/uploads\" -H \"$auth\" -H 'Content-Type: application/json' --data \"$body\")\nid=$(jq -er '.upload_id' <<< \"$ticket\")\nput_url=$(jq -er '.upload_url' <<< \"$ticket\")\n```\n\nPOST /v1/uploads 返回以下字段。expires_in 是剩余上传秒数，拿到链接后请尽快上传。\n\n```json\n{\"upload_id\":\"upload_…\",\"upload_url\":\"https://…\",\"expires_in\":299}\n```\n\n## 第二步　直接向 R2 上传原文件\n\n```bash\ncurl -fsS --upload-file \"$file\" \"$put_url\"\n```\n\n使用 PUT 发送原始字节，长度与申请时一致。不要发送 API Key，不要用表单或 Base64，也不要改动链接中的查询参数。浏览器直传还需要桶允许网页来源的跨域 PUT。\n\n## 第三步　确认完成并使用图片\n\n```bash\nresult=$(curl -fsS -X POST \"$base/v1/uploads/$id/complete\" -H \"$auth\")\nimage_url=$(jq -er '.url' <<< \"$result\")\njq '{expires_in}' <<< \"$result\"\n```\n\nPOST /v1/uploads/{upload_id}/complete 的响应示例\n\n```json\n{\"url\":\"https://…\",\"expires_in\":1792}\n```\n\n确认成功后，url 是临时读取链接，expires_in 是剩余可用秒数。读取图片无需附带 Key。链接持有者可以查看图片，请勿公开或写进日志。若确认响应丢失，可用相同 Key 和 upload_id 再次确认，不会延长保留时间。\n\n例如，支持 images[].image_url 的图片编辑接口可以用以下命令构造参考图字段。把它与模型和提示词等字段合并后再提交。其他接口请按对应文档填写 URL。\n\n```bash\nreferences=$(jq -n --arg url \"$image_url\" '{images:[{image_url:$url}]}')\n```\n\n## 取消上传或提前删除\n\n确认下游任务已读取图片后，可用申请时的 Key 删除文件。未上传完也可用同一接口取消。成功返回 HTTP 204，无响应正文。\n\n```bash\ncurl -fsS -X DELETE \"$base/v1/uploads/$id\" -H \"$auth\"\n```\n\n## 有效期与限制\n\n上传和文件保留均从申请时开始计时。默认上传时限 5 分钟，文件保留 30 分钟，到期后后台分批清理。请为异步任务预留读取时间。\n\n默认单张最多 20 MiB，每用户同时上传 3 张，每 60 秒最多申请 10 次，临时空间 200 MiB。实际限制以站点设置为准。同一用户的所有 Key 共享额度，确认和删除须使用申请时的 Key。已申请的文件会预占空间，确认完成会释放并发名额，清理成功才释放空间。取消不会退还申请次数。\n\n| 状态 | 处理方法 |\n| --- | --- |\n| 400 | 检查 size、mime_type 和文件上限 |\n| 401 / 403 | 检查 Key、余额和站点是否已开放直传。R2 的 403 请检查链接有效期及原始文件长度 |\n| 409 | 检查上传编号、所属 Key、有效期和可用空间。过期后重新申请 |\n| 429 | 根据 error.type 等待申请次数恢复、完成已有上传或删除不再使用的图片 |\n| 503 | 确认 PUT 已成功，稍后用原编号重试确认 |\n",
+      "published": true,
+      "agent": {
+        "enabled": true,
+        "title": "快速接入图片直传",
+        "description": "复制提示词，让 Agent 在项目中接入申请、上传、确认和删除。",
+        "base_url": "https://creative.tokenfree.dev/",
+        "key_mode": "all",
+        "group_ids": [],
+        "template": "请按下方文档接入 {{article_name}}。站点地址 {{base_url}}，API Key {{api_key}}。只将 Key 发给本站，向 R2 上传时不携带 Key。不要记录 Key 或签名链接。真实上传或发起付费任务前请先确认。\n{{document}}"
       }
     }
   ]

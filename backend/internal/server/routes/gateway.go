@@ -270,6 +270,12 @@ func RegisterGatewayRoutes(
 	gateway.Use(gin.HandlerFunc(apiKeyAuth))
 	gateway.Use(groupClientFilter)
 	gateway.GET("/sub2api/billing", h.Gateway.KeyBillingInfo)
+	if h.Admin != nil && h.Admin.R2Buckets != nil {
+		upload := handler.APIUpload(h.Admin.R2Buckets.Service)
+		gateway.POST("/uploads", upload)
+		gateway.POST("/uploads/:id/complete", upload)
+		gateway.DELETE("/uploads/:id", upload)
+	}
 	gateway.Use(groupProtocol)
 	gateway.Use(groupModelAllowlist)
 	gateway.Use(rejectConflictingFields)

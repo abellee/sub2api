@@ -46,6 +46,7 @@ type R2UploadRequest struct {
 	Size        int64  `json:"size"`
 }
 type R2Ticket struct {
+	expires     time.Time
 	DownloadURL string   `json:"download_url,omitempty"`
 	ID          string   `json:"id"`
 	PartSize    int64    `json:"part_size"`
@@ -106,12 +107,8 @@ func chooseR2(capacity int64, snap R2Snapshot, req R2UploadRequest) (R2Bucket, i
 	return chosen, free
 }
 
-func (s *R2BucketService) reserve(ctx context.Context, j *r2Job, req R2UploadRequest, removeAt *time.Time) error {
+func (s *R2BucketService) reserve(ctx context.Context, j *r2Job, req R2UploadRequest, removeAt *time.Time, settings R2Settings, apiUser *int64) error {
 	accounts, err := s.Accounts(ctx)
-	if err != nil {
-		return err
-	}
-	settings, err := s.Settings(ctx)
 	if err != nil {
 		return err
 	}
@@ -124,6 +121,11 @@ func (s *R2BucketService) reserve(ctx context.Context, j *r2Job, req R2UploadReq
 	// The transaction only covers choosing a bucket and reserving space, never network I/O.
 	if _, err = tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(728153021)"); err != nil {
 		return err
+	}
+	if apiUser != nil {
+		if err := settings.API.reserve(ctx, tx, *apiUser, j.size); err != nil {
+			return err
+		}
 	}
 	var best int64
 	for _, a := range accounts {
@@ -148,7 +150,7 @@ func (s *R2BucketService) reserve(ctx context.Context, j *r2Job, req R2UploadReq
 	if j.account == "" {
 		return errR2Space
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO r2_uploads(id,owner_id,account_id,jurisdiction,bucket,object_key,bytes,expires_at,delete_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`, j.id, j.owner, j.account, j.region, j.bucket, j.key, j.size, j.expires, removeAt)
+	_, err = tx.ExecContext(ctx, `INSERT INTO r2_uploads(id,owner_id,account_id,jurisdiction,bucket,object_key,bytes,expires_at,delete_at,api_user_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, j.id, j.owner, j.account, j.region, j.bucket, j.key, j.size, j.expires, removeAt, apiUser)
 	if err != nil {
 		return err
 	}
@@ -159,8 +161,19 @@ func (s *R2BucketService) BeginUpload(ctx context.Context, owner, id string, req
 	if req.Size <= 0 || req.Size > r2MaxParts*(5<<30) {
 		return nil, errR2Space
 	}
+	settings, err := s.Settings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return s.beginUpload(ctx, owner, id, req, removeAt, settings, nil)
+}
+
+func (s *R2BucketService) beginUpload(ctx context.Context, owner, id string, req R2UploadRequest, removeAt *time.Time, settings R2Settings, apiUser *int64) (*R2Ticket, error) {
 	j := r2Job{id: id, owner: owner, size: req.Size, expires: time.Now().Add(30 * time.Minute)}
-	if strings.HasPrefix(owner, "media:") {
+	if apiUser != nil {
+		j.key = "api/" + uuid.NewString()
+		j.expires = time.Now().Add(time.Duration(settings.API.UploadMinutes) * time.Minute)
+	} else if strings.HasPrefix(owner, "media:") {
 		j.key = "media/" + uuid.NewString() + "/video" + path.Ext(req.Name)
 	} else if removeAt != nil {
 		j.key = "mcp/" + uuid.NewString()
@@ -172,7 +185,7 @@ func (s *R2BucketService) BeginUpload(ctx context.Context, owner, id string, req
 		}
 		j.key = "uploads/" + uuid.NewString() + "/" + name
 	}
-	if err := s.reserve(ctx, &j, req, removeAt); err != nil {
+	if err := s.reserve(ctx, &j, req, removeAt, settings, apiUser); err != nil {
 		return nil, err
 	}
 	ok := false
@@ -199,7 +212,7 @@ func (s *R2BucketService) BeginUpload(ctx context.Context, owner, id string, req
 	if _, err = s.db.ExecContext(ctx, "UPDATE r2_uploads SET multipart_id=$2 WHERE id=$1", id, j.upload); err != nil {
 		return nil, err
 	}
-	ticket := &R2Ticket{ID: id, PartSize: r2PartSize(j.size)}
+	ticket := &R2Ticket{ID: id, expires: j.expires, PartSize: r2PartSize(j.size)}
 	presign := s3.NewPresignClient(client)
 	for left := j.size; left > 0; left -= ticket.PartSize {
 		signed, err := presign.PresignUploadPart(ctx, &s3.UploadPartInput{Bucket: &j.bucket, Key: &j.key, UploadId: &j.upload, PartNumber: aws.Int32(int32(len(ticket.URLs) + 1)), ContentLength: aws.Int64(min(left, ticket.PartSize))}, s3.WithPresignExpires(time.Until(j.expires)))
@@ -231,8 +244,14 @@ func (s *R2BucketService) abort(ctx context.Context, j r2Job) error {
 		}
 		_, err = client.AbortMultipartUpload(ctx, &s3.AbortMultipartUploadInput{Bucket: &j.bucket, Key: &j.key, UploadId: &j.upload})
 		var api smithy.APIError
-		if err != nil && !(errors.As(err, &api) && api.ErrorCode() == "NoSuchUpload") {
-			return errR2Transfer
+		if err != nil {
+			if !errors.As(err, &api) || api.ErrorCode() != "NoSuchUpload" {
+				return errR2Transfer
+			}
+			// Completion may have reached R2 even if its response was lost.
+			if strings.HasPrefix(j.key, "api/") {
+				return s.deleteObject(ctx, client, j)
+			}
 		}
 	}
 	_, err := s.db.ExecContext(ctx, "DELETE FROM r2_uploads WHERE id=$1 AND finished_at IS NULL", j.id)
@@ -252,18 +271,6 @@ func (s *R2BucketService) EndUpload(ctx context.Context, owner, id string, cance
 	if err != nil {
 		return "", err
 	}
-	result, err := client.ListParts(ctx, &s3.ListPartsInput{Bucket: &j.bucket, Key: &j.key, UploadId: &j.upload})
-	partSize := r2PartSize(j.size)
-	if err != nil || len(result.Parts) != int((j.size+partSize-1)/partSize) {
-		return "", errR2Transfer
-	}
-	var parts []types.CompletedPart
-	for i, p := range result.Parts {
-		if aws.ToInt32(p.PartNumber) != int32(i+1) || aws.ToInt64(p.Size) != min(j.size-int64(i)*partSize, partSize) || p.ETag == nil {
-			return "", errR2Transfer
-		}
-		parts = append(parts, types.CompletedPart{PartNumber: p.PartNumber, ETag: p.ETag})
-	}
 	retention := 0
 	if strings.HasPrefix(owner, "admin:") {
 		settings, err := s.Settings(ctx)
@@ -272,20 +279,39 @@ func (s *R2BucketService) EndUpload(ctx context.Context, owner, id string, cance
 		}
 		retention = settings.RetentionMinutes
 	}
-	_, err = client.CompleteMultipartUpload(ctx, &s3.CompleteMultipartUploadInput{Bucket: &j.bucket, Key: &j.key, UploadId: &j.upload, MultipartUpload: &types.CompletedMultipartUpload{Parts: parts}})
-	if err != nil {
-		return "", errR2Transfer
-	}
-	final, stop := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-	defer stop()
-	if _, err = s.db.ExecContext(final, `UPDATE r2_uploads SET finished_at=now(), multipart_id='', retry_at=NULL,
-   delete_at=COALESCE(delete_at,now()+NULLIF($2::integer,0)*interval '1 minute') WHERE id=$1`, j.id, retention); err != nil {
+	if err := s.completeUpload(ctx, client, j, retention); err != nil {
 		return "", err
 	}
 	if strings.HasPrefix(owner, "mcp:") {
 		return "", nil
 	}
 	return r2DownloadLink(ctx, client, endpoint, j, retention)
+}
+
+func (s *R2BucketService) completeUpload(ctx context.Context, client *s3.Client, j r2Job, retention int) error {
+	result, err := client.ListParts(ctx, &s3.ListPartsInput{Bucket: &j.bucket, Key: &j.key, UploadId: &j.upload})
+	partSize := r2PartSize(j.size)
+	if err != nil || len(result.Parts) != int((j.size+partSize-1)/partSize) {
+		return errR2Transfer
+	}
+	var parts []types.CompletedPart
+	for i, p := range result.Parts {
+		if aws.ToInt32(p.PartNumber) != int32(i+1) || aws.ToInt64(p.Size) != min(j.size-int64(i)*partSize, partSize) || p.ETag == nil {
+			return errR2Transfer
+		}
+		parts = append(parts, types.CompletedPart{PartNumber: p.PartNumber, ETag: p.ETag})
+	}
+	_, err = client.CompleteMultipartUpload(ctx, &s3.CompleteMultipartUploadInput{Bucket: &j.bucket, Key: &j.key, UploadId: &j.upload, MultipartUpload: &types.CompletedMultipartUpload{Parts: parts}})
+	if err != nil {
+		return errR2Transfer
+	}
+	final, stop := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer stop()
+	if _, err = s.db.ExecContext(final, `UPDATE r2_uploads SET finished_at=now(), multipart_id='', retry_at=NULL,
+   delete_at=COALESCE(delete_at,now()+NULLIF($2::integer,0)*interval '1 minute') WHERE id=$1`, j.id, retention); err != nil {
+		return err
+	}
+	return nil
 }
 
 func r2DownloadLink(ctx context.Context, client *s3.Client, endpoint string, j r2Job, retention int) (string, error) {
@@ -308,25 +334,36 @@ func r2DownloadLink(ctx context.Context, client *s3.Client, endpoint string, j r
 
 // ReferenceURL grants the provider read access to a single finished object, never past its retention window.
 func (s *R2BucketService) ReferenceURL(ctx context.Context, grant, id string) (string, error) {
+	link, err := s.temporaryURL(ctx, "mcp:"+grant, id)
+	if err != nil {
+		return "", err
+	}
+	return link.URL, nil
+}
+
+func (s *R2BucketService) temporaryURL(ctx context.Context, owner, id string) (*R2TemporaryURL, error) {
 	var j r2Job
-	if err := j.scan(s.db.QueryRowContext(ctx, "SELECT id,owner_id,account_id,bucket,jurisdiction,object_key,multipart_id,bytes,delete_at FROM r2_uploads WHERE id=$1 AND owner_id=$2 AND finished_at IS NOT NULL AND delete_at>now()", id, "mcp:"+grant)); err != nil {
-		return "", errR2Expired
+	if err := j.scan(s.db.QueryRowContext(ctx, "SELECT id,owner_id,account_id,bucket,jurisdiction,object_key,multipart_id,bytes,delete_at FROM r2_uploads WHERE id=$1 AND owner_id=$2 AND finished_at IS NOT NULL AND delete_at>now() AND retry_at IS NULL", id, owner)); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, errR2Expired
+		}
+		return nil, err
 	}
 	client, _, err := s.storage(ctx, j)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	// R2 accepts at most seven days per signature. Longer-lived assets get
 	// a fresh URL on each use, without changing the stored deletion date.
 	ttl := min(time.Until(j.expires).Truncate(time.Second), 7*24*time.Hour)
 	if ttl < time.Second {
-		return "", errR2Expired
+		return nil, errR2Expired
 	}
 	link, err := s3.NewPresignClient(client).PresignGetObject(ctx, &s3.GetObjectInput{Bucket: &j.bucket, Key: &j.key}, s3.WithPresignExpires(ttl))
 	if err != nil {
-		return "", errR2Transfer
+		return nil, errR2Transfer
 	}
-	return link.URL, nil
+	return &R2TemporaryURL{URL: link.URL, ExpiresIn: int64(ttl / time.Second)}, nil
 }
 
 // Claim a bounded batch in one statement. The lease also moves failed requests
@@ -334,6 +371,7 @@ func (s *R2BucketService) ReferenceURL(ctx context.Context, grant, id string) (s
 const r2ClaimDue = `WITH due AS (
  SELECT id FROM r2_uploads
  WHERE COALESCE(retry_at, CASE WHEN finished_at IS NULL THEN expires_at ELSE delete_at END) <= now()
+ AND (api_user_id IS NULL OR (CASE WHEN finished_at IS NULL THEN expires_at ELSE delete_at END)<=now())
  ORDER BY COALESCE(retry_at, CASE WHEN finished_at IS NULL THEN expires_at ELSE delete_at END)
  LIMIT 100 FOR UPDATE SKIP LOCKED
 )
@@ -344,6 +382,9 @@ RETURNING id,account_id,jurisdiction,bucket,object_key,multipart_id,finished_at 
 func (s *R2BucketService) cleanUploads(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, 55*time.Second)
 	defer cancel()
+	if _, err := s.db.ExecContext(ctx, "DELETE FROM r2_api_upload_issues WHERE issued_at<=now()-interval '1 minute'"); err != nil {
+		slog.Warn("R2 upload rate cleanup failed")
+	}
 	// Only discard the temporary accounting records of permanent uploads.
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM r2_uploads WHERE id IN (
  SELECT id FROM r2_uploads WHERE delete_at IS NULL AND owner_id NOT LIKE 'media:%' AND finished_at < now()-interval '24 hours'
@@ -394,11 +435,7 @@ func (s *R2BucketService) cleanUploads(ctx context.Context) {
 			failed++
 			continue
 		}
-		if _, err := client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: &j.bucket, Key: &j.key}); err != nil {
-			failed++
-			continue
-		}
-		if _, err := s.db.ExecContext(ctx, "DELETE FROM r2_uploads WHERE id=$1", j.id); err != nil {
+		if err := s.deleteObject(ctx, client, j.r2Job); err != nil {
 			failed++
 		}
 	}

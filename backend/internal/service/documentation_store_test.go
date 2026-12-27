@@ -33,8 +33,8 @@ func TestDocumentationDefaultsAndPersistence(t *testing.T) {
 	require.NoError(t, err)
 	snap, err := store.Documentation(ctx)
 	require.NoError(t, err)
-	require.Len(t, snap.Articles, 10)
-	require.Len(t, snap.Categories, 2)
+	require.Len(t, snap.Articles, 11)
+	require.Len(t, snap.Categories, 3)
 	require.NoError(t, ValidateDocumentation(snap))
 	for _, article := range snap.Articles {
 		require.Contains(t, article.Content, "```", article.ID)
@@ -141,4 +141,27 @@ func TestDocumentationStorageErrorDoesNotResetDefaults(t *testing.T) {
 	raw, err := os.ReadFile(path)
 	require.NoError(t, err)
 	require.Equal(t, "not a database", string(raw))
+}
+
+func TestDocumentationUpgradePreservesEditsAndDeletion(t *testing.T) {
+	ctx := context.Background()
+	store := NewGroupCategoryStore(filepath.Join(t.TempDir(), "groups.db"))
+	db, err := store.openConfigDB(ctx)
+	require.NoError(t, err)
+	_, err = db.Exec(`INSERT INTO ui_configuration(key,value) VALUES('documentation','{"revision":4,"categories":[{"id":"shared","name":"公共"}],"articles":[{"id":"custom","name":"Edited","content":"keep","category_id":"shared","agent":{"key_mode":"none"}}]}')`)
+	require.NoError(t, err)
+	require.NoError(t, db.Close())
+	snap, err := store.Documentation(ctx)
+	require.NoError(t, err)
+	require.Len(t, snap.Categories, 1)
+	require.Len(t, snap.Articles, 2)
+	require.Equal(t, "keep", snap.Articles[0].Content)
+	require.Equal(t, "image-upload", snap.Articles[1].ID)
+	require.Equal(t, "shared", snap.Articles[1].CategoryID)
+	require.Contains(t, snap.Articles[1].Content, "/v1/uploads")
+	snap.Articles = snap.Articles[:1]
+	require.NoError(t, store.SaveDocumentation(ctx, snap))
+	snap, err = store.Documentation(ctx)
+	require.NoError(t, err)
+	require.Len(t, snap.Articles, 1)
 }

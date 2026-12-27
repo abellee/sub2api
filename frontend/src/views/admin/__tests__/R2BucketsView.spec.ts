@@ -9,7 +9,8 @@ const api = vi.hoisted(() => ({ accounts: vi.fn(), buckets: vi.fn(), save: vi.fn
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<slot />' } }))
 vi.mock('@/api/admin/r2Buckets', () => ({ r2BucketsAPI: api, uploadR2: api.upload }))
 const account = { name: 'Main', account_id: 'a'.repeat(32), configured: true, s3_api: 'https://' + 'a'.repeat(32) + '.r2.cloudflarestorage.com', endpoint: '', capacity: 10_000_000_000 }
-const config = { accounts: [account], minutes: 5, cleanup_minutes: 1, retention_minutes: 0, capacity: 10_000_000_000 }
+const apiUpload = { enabled: false, max_mib: 20, concurrency: 3, per_minute: 10, quota_mib: 200, upload_minutes: 5, retention_minutes: 30, min_balance: 0 }
+const config = { api_upload: apiUpload, accounts: [account], minutes: 5, cleanup_minutes: 1, retention_minutes: 0, capacity: 10_000_000_000 }
 const snapshot = (buckets: unknown[]) => ({ buckets, checked_at: '2026-12-17T09:00:00Z' })
 const bucket = {
   name: 'photos', reserved_bytes: 0, jurisdiction: 'default', location: 'apac', storage_class: 'Standard', creation_date: '2026-12-16T09:00:00Z',
@@ -134,6 +135,26 @@ describe('R2 buckets', () => {
     view.unmount()
   })
 
+  it('configures direct uploads separately from the admin retention window', async () => {
+    const view = await render()
+    await view.get('[data-test="settings"]').trigger('click')
+    await view.get('input[name="api-upload"]').setValue(true)
+    await view.get('input[name="concurrency"]').setValue(2)
+    await view.get('input[name="min_balance"]').setValue(0.5)
+    const quota = view.get<HTMLInputElement>('input[name="quota_mib"]')
+    await quota.setValue(10)
+    expect(quota.element.checkValidity()).toBe(false)
+    await quota.setValue(80)
+    await view.get('form').trigger('submit')
+    await flushPromises()
+    expect(api.settings).toHaveBeenCalledWith({
+      minutes: 5, cleanup_minutes: 1, retention_minutes: 0,
+      api_upload: { ...apiUpload, enabled: true, concurrency: 2, min_balance: 0.5, quota_mib: 80 }
+    })
+    expect(apiUpload.enabled).toBe(false)
+    view.unmount()
+  })
+
   it('saves the interval and uploads directly from the selected bucket', async () => {
     const view = await render()
     await view.get('header .btn-secondary').trigger('click')
@@ -144,7 +165,7 @@ describe('R2 buckets', () => {
     await fields[2].setValue(120)
     await view.get('form').trigger('submit')
     await flushPromises()
-    expect(api.settings).toHaveBeenCalledWith({ minutes: 12, cleanup_minutes: 3, retention_minutes: 120 })
+    expect(api.settings).toHaveBeenCalledWith({ minutes: 12, cleanup_minutes: 3, retention_minutes: 120, api_upload: apiUpload })
     await view.get('section .grid button').trigger('click')
     await view.findAll('[role="dialog"] button').find(b => b.text() === '上传')!.trigger('click')
     expect(view.text()).toContain('上传完成 120 分钟后')

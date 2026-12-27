@@ -16,20 +16,27 @@ import (
 
 const r2IntervalKey = "r2_refresh_minutes"
 const r2CleanupIntervalKey = "r2_cleanup_minutes"
+const r2APIKey = "r2_api_upload"
 const r2RetentionKey = "r2_retention_minutes"
 
 type R2Settings struct {
-	Minutes          int `json:"minutes"`
-	CleanupMinutes   int `json:"cleanup_minutes"`
-	RetentionMinutes int `json:"retention_minutes"`
+	API              R2APISettings `json:"api_upload"`
+	Minutes          int           `json:"minutes"`
+	CleanupMinutes   int           `json:"cleanup_minutes"`
+	RetentionMinutes int           `json:"retention_minutes"`
 }
 
 func (s *R2BucketService) Settings(ctx context.Context) (R2Settings, error) {
-	values, err := s.repo.GetMultiple(ctx, []string{r2IntervalKey, r2CleanupIntervalKey, r2RetentionKey})
+	values, err := s.repo.GetMultiple(ctx, []string{r2IntervalKey, r2CleanupIntervalKey, r2RetentionKey, r2APIKey})
 	if err != nil {
 		return R2Settings{}, err
 	}
-	settings := R2Settings{Minutes: 5, CleanupMinutes: 1}
+	settings := R2Settings{Minutes: 5, CleanupMinutes: 1, API: defaultR2APISettings()}
+	if raw, ok := values[r2APIKey]; ok {
+		if err := json.Unmarshal([]byte(raw), &settings.API); err != nil {
+			return R2Settings{}, err
+		}
+	}
 	for key, target := range map[string]*int{r2IntervalKey: &settings.Minutes, r2CleanupIntervalKey: &settings.CleanupMinutes, r2RetentionKey: &settings.RetentionMinutes} {
 		if raw, ok := values[key]; ok {
 			n, err := strconv.Atoi(raw)
@@ -42,7 +49,7 @@ func (s *R2BucketService) Settings(ctx context.Context) (R2Settings, error) {
 	return settings, nil
 }
 
-func (s *R2BucketService) SetSettings(ctx context.Context, minutes int, cleanup, retention *int) error {
+func (s *R2BucketService) SetSettings(ctx context.Context, minutes int, cleanup, retention *int, api *R2APISettings) error {
 	if minutes < 1 || minutes > 1440 {
 		return infraerrors.BadRequest("R2_INTERVAL", "刷新间隔为 1 到 1440 分钟")
 	}
@@ -58,6 +65,16 @@ func (s *R2BucketService) SetSettings(ctx context.Context, minutes int, cleanup,
 			return infraerrors.BadRequest("R2_RETENTION", "文件保留时长为 0 到 525600 分钟")
 		}
 		values[r2RetentionKey] = strconv.Itoa(*retention)
+	}
+	if api != nil {
+		if err := api.validate(); err != nil {
+			return err
+		}
+		raw, err := json.Marshal(api)
+		if err != nil {
+			return err
+		}
+		values[r2APIKey] = string(raw)
 	}
 	if err := s.repo.SetMultiple(ctx, values); err != nil {
 		return err

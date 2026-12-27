@@ -32,8 +32,8 @@ describe('Managed documentation', () => {
   it('shows all published articles independently of API groups with configured logos and one chapter list', async () => {
     await openDocs()
     expect(getDocumentation).toHaveBeenCalledOnce()
-    expect(wrapper.findAll('button[data-article-id]')).toHaveLength(10)
-    expect(wrapper.findAll('.creative-docs-group-category').map(item => item.attributes('aria-label'))).toEqual(['图片生成', '视频生成'])
+    expect(wrapper.findAll('button[data-article-id]')).toHaveLength(11)
+    expect(wrapper.findAll('.creative-docs-group-category').map(item => item.attributes('aria-label'))).toEqual(['图片生成', '视频生成', '公共'])
     expect(wrapper.find('iframe').exists()).toBe(false)
     expect(wrapper.get('.creative-docs-markdown').html()).toContain('<table>')
     expect(wrapper.findAll('.creative-docs-index a').length).toBeGreaterThan(4)
@@ -44,20 +44,29 @@ describe('Managed documentation', () => {
     expect(wrapper.findAll('nav[aria-label="当前文档目录"]')).toHaveLength(1)
     expect(wrapper.get('[data-article-id="banana"] img').attributes('src')).toContain('gemini.svg')
   })
+  it('opens the shared direct upload instructions from the public section', async () => {
+    route.query = { article: 'image-upload' }
+    await openDocs()
+    const text = wrapper.get('.creative-docs-markdown').text()
+    expect(text).toContain('/v1/uploads')
+    expect(text).toContain('--upload-file')
+    expect(text).toContain('/complete')
+    expect(text).toContain('DELETE')
+  })
   it('selects a direct article link in the existing reader without category page filtering', async () => {
     route.query = { article: 'sd-video' }
     await openDocs()
-    expect(wrapper.findAll('button[data-article-id]')).toHaveLength(10)
+    expect(wrapper.findAll('button[data-article-id]')).toHaveLength(11)
     expect(wrapper.getComponent(CreativeAgentPrompt).props('article').id).toBe('sd-video')
     route.query = { article: 'image-1k' }; await nextTick(); await flushPromises()
-    expect(wrapper.findAll('button[data-article-id]')).toHaveLength(10)
+    expect(wrapper.findAll('button[data-article-id]')).toHaveLength(11)
     expect(wrapper.getComponent(CreativeAgentPrompt).props('article').id).toBe('image-1k')
   })
   it('never shows drafts in the existing reader', async () => {
     const data = structuredClone(defaults); data.articles[0].published = false
     getDocumentation.mockResolvedValue(data)
     await openDocs()
-    expect(wrapper.findAll('button[data-article-id]')).toHaveLength(9)
+    expect(wrapper.findAll('button[data-article-id]')).toHaveLength(10)
     expect(wrapper.find('[data-article-id="image-1k"]').exists()).toBe(false)
   })
   it('handles an empty article response without showing baked-in documents', async () => {
@@ -71,7 +80,7 @@ describe('Managed documentation', () => {
     expect(wrapper.get('[role="alert"]').text()).toContain('文档加载失败')
     expect(wrapper.find('button[data-article-id]').exists()).toBe(false)
     await wrapper.get('[role="alert"] button').trigger('click'); await flushPromises()
-    expect(wrapper.findAll('button[data-article-id]')).toHaveLength(10)
+    expect(wrapper.findAll('button[data-article-id]')).toHaveLength(11)
   })
   it('keeps the clicked chapter highlighted throughout smooth scrolling and resumes tracking on scrollend', async () => {
     await openDocs()

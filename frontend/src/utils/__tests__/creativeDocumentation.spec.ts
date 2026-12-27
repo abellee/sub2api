@@ -54,8 +54,8 @@ describe('Markdown documentation', () => {
     expect(result.sections).toEqual([])
   })
   it('starts with every existing article as editable Markdown', () => {
-    expect(defaults.articles).toHaveLength(10)
-    expect(defaults.categories.map(category => category.id)).toEqual(['image', 'video'])
+    expect(defaults.articles).toHaveLength(11)
+    expect(defaults.categories.map(category => category.id)).toEqual(['image', 'video', 'common'])
     for (const source of defaults.articles) {
       const rendered = renderDocumentationMarkdown(source.content)
       expect(rendered.sections.length).toBeGreaterThan(3)
