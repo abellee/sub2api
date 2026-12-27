@@ -88,7 +88,19 @@ async function submit(action: 'test' | 'save' | 'delete') {
 <template>
   <BaseDialog show :title="t('mediaLibrary.callback.title')" :show-close-button="!pending" :close-on-escape="!pending" @close="emit('close')">
     <div class="space-y-4 text-sm text-gray-600 dark:text-dark-300">
-      <p>{{ t('mediaLibrary.callback.intro') }}</p>
+      <div class="space-y-2">
+        <p>{{ t('mediaLibrary.callback.intro') }}</p>
+        <dl class="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">
+          <div class="flex items-center gap-2">
+            <dt>{{ t('mediaLibrary.callback.method') }}</dt>
+            <dd class="rounded bg-emerald-50 px-2 py-1 font-mono font-semibold text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300">POST</dd>
+          </div>
+          <div class="flex items-center gap-2">
+            <dt>Content-Type</dt>
+            <dd class="font-mono text-gray-900 dark:text-white">application/json</dd>
+          </div>
+        </dl>
+      </div>
       <p v-if="pending === 'load'" role="status">{{ t('common.loading') }}</p>
       <fieldset v-else :disabled="!!pending || confirming" class="space-y-4" @input="!unavailable && (feedback = '')">
         <label class="block">

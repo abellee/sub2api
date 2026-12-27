@@ -520,6 +520,9 @@ it('tests the draft, keeps the saved secret private and confirms disabling notif
     field.dispatchEvent(new Event('input', { bubbles: true }))
     await flushPromises()
   }
+  expect(modal.querySelector('dl')?.textContent).toContain('请求方式POST')
+  expect(modal.querySelector('dl')?.textContent).toContain('Content-Typeapplication/json')
+  expect(modal.querySelector('details')?.textContent).toContain('POST 请求')
   expect(modal.textContent).toContain('X-TokenFree-Signature')
   expect(modal.textContent).toContain('task.submit_unknown')
   await click('测试连通性')

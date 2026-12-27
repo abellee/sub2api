@@ -2,13 +2,13 @@ export default {
   mediaLibrary: {
     callback: {
       title: '回调设置', url: '回调地址', secret: '签名凭证', test: '测试连通性', disable: '关闭回调',
-      intro: '上游每次通知任务进度时，平台都会向你的地址发送 POST 请求。仅支持提供回调的上游。',
+      intro: '收到上游的任务进度通知后，平台会按统一格式转发到你的回调地址。', method: '请求方式',
       secretHint: '请输入 16 至 256 字节的随机凭证', reuse: '已保存，留空沿用原凭证',
       guide: '通知格式与验签方法', stage: '阶段', unknown: '提交待确认', accepted: '已受理', succeeded: '成功', failed: '失败',
-      fields: 'JSON 包含 task_id、event_id、event 和 status。成功时 url 是首个下载链接，urls 包含全部链接。失败时读取 error.message。',
+      fields: 'POST 请求的 JSON 正文包含 task_id、event_id、event 和 status。成功时，url 是首个作品的平台下载链接，urls 是该任务所有作品的平台下载链接数组。失败时读取 error.message。',
       verify: '从 X-TokenFree-Timestamp 读取 Unix 秒数。用签名凭证和原始请求体计算下方签名，以小写十六进制比对。建议拒绝时间差超过 5 分钟的请求。',
       ack: '请按 event_id 去重并返回 HTTP 2xx。超时或返回其他状态时最多重试 3 次。',
-      testHint: '测试会向当前地址发送一条带签名的 callback.test 通知，不会保存设置。',
+      testHint: '测试也通过 POST 发送带签名的 callback.test 通知，不会保存设置。',
       reached: '连接成功，接收端返回 HTTP {code}。', rejected: '接收端返回 HTTP {code}，请检查验签逻辑并返回 2xx。',
       unreachable: '未能连接，请检查回调地址和 HTTPS 证书。', invalid: '请填写公网 HTTPS 地址和 16 至 256 字节的凭证。更换地址后需要重新输入凭证。',
       confirm: '关闭后将删除回调地址和凭证，停止发送通知。确定关闭吗？', disabled: '已关闭回调。', saved: '已保存，回调已启用。',

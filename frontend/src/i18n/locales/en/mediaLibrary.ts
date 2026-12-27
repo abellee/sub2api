@@ -2,13 +2,13 @@ export default {
   mediaLibrary: {
     callback: {
       title: 'Webhook settings', url: 'Webhook URL', secret: 'Signing secret', test: 'Test connection', disable: 'Disable webhook',
-      intro: 'We send a POST request for each task update received from providers that support webhooks.',
+      intro: 'We forward each task update received from a provider to your webhook URL in a standard format.', method: 'Request method',
       secretHint: 'Enter a random secret of 16 to 256 bytes', reuse: 'Leave blank to keep your saved secret',
       guide: 'Payload and signature verification', stage: 'Stage', unknown: 'Unconfirmed', accepted: 'Accepted', succeeded: 'Success', failed: 'Failed',
-      fields: 'JSON includes task_id, event_id, event and status. On success, url is the first download and urls contains all downloads. On failure, read error.message.',
+      fields: 'The POST request body is JSON with task_id, event_id, event and status. On success, url is the first platform download link and urls is an array of all platform download links for this task. On failure, read error.message.',
       verify: 'Read Unix seconds from X-TokenFree-Timestamp. Use your secret and the raw request body to compute the signature in lowercase hex. Reject timestamps more than 5 minutes away.',
       ack: 'Deduplicate by event_id and return HTTP 2xx. Timeouts and other responses trigger up to 3 retries.',
-      testHint: 'Testing sends a signed callback.test event to the current URL without saving changes.',
+      testHint: 'Testing also sends a signed callback.test event via POST without saving changes.',
       reached: 'Connected. The endpoint returned HTTP {code}.', rejected: 'The endpoint returned HTTP {code}. Check signature verification and return 2xx.',
       unreachable: 'Could not connect. Check the URL and HTTPS certificate.', invalid: 'Enter a public HTTPS URL and a secret of 16 to 256 bytes. Reenter the secret when changing the URL.',
       confirm: 'Remove the URL and secret and stop all notifications?', disabled: 'Webhook disabled.', saved: 'Webhook saved and enabled.',
