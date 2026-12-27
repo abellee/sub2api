@@ -29,6 +29,8 @@ Successful destinations are retained across retries and restarts. Explicit rejec
 
 ## Local development
 
+For same-host deployments, point `SUB2API_AUTH_URL` to the loopback address of Sub2API's `/api/v1/auth/me`. Both the administrator and subscriber checks use a direct HTTP(S) GET without browser headers. This lets Sub2API skip affiliate device recording for local service calls while still validating the session and role. Auth timeouts and service failures return HTTP 503. Denied admin access still returns 403.
+
 ```powershell
 cd push-notifier
 $env:PUSH_DEV_ADMIN_TOKEN='sub2api-local-admin-mock-token'

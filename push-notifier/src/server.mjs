@@ -3,6 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import http from 'node:http'
 import path from 'node:path'
 import webpush from 'web-push'
+import { AuthServiceUnavailable } from './auth.mjs'
 import { normalizeClientID } from './store.mjs'
 import { deliverGroupNotification, groupConfig, validateGroupConfig, validateGroupNotification } from './group-notifications.mjs'
 import { createGroupJobs, groupJobMessages, groupJobResult, publicGroupJob } from './group-jobs.mjs'
@@ -568,6 +569,10 @@ export function createServer({
 
       return sendJSON(response, 404, { message: 'not found' })
     } catch (error) {
+      if (error instanceof AuthServiceUnavailable) {
+        logger.error?.('push notifier', error.message)
+        return sendJSON(response, 503, { message: '暂时无法验证登录状态，请稍后重试' })
+      }
       logger.error?.('push notifier request failed', error)
       return sendJSON(response, Number(error?.status || 500), {
         message: Number(error?.status || 500) >= 500 ? 'internal server error' : error.message,
