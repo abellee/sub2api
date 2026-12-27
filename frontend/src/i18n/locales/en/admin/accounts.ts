@@ -757,6 +757,9 @@ export default {
       apiKeyRequired: 'API Key *',
       apiKeyPlaceholder: 'sk-ant-api03-...',
       apiKeyHint: 'Your Claude Console API Key',
+      excludeFromIsolation: 'Exclude from sync and cache-miss isolation groups',
+      excludeFromIsolationHint: 'Skip this account when creating or syncing either type of isolation group. The source groups stay unchanged.',
+      isolationUnchanged: 'Leave unchanged',
       upstreamRequestIdHeader: 'Upstream ID',
       upstreamRequestIdHeaderPlaceholder: 'Leave empty to record nothing',
       upstreamRequestIdHeaderHelp: {

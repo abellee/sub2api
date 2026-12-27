@@ -887,6 +887,9 @@ export default {
       apiKeyRequired: 'API Key *',
       apiKeyPlaceholder: 'sk-ant-api03-...',
       apiKeyHint: '您的 Claude Console API Key',
+      excludeFromIsolation: '不加入同步、无缓隔离分组',
+      excludeFromIsolationHint: '新建隔离分组或从原分组同步账号时，跳过此账号。原分组不受影响。',
+      isolationUnchanged: '保持不变',
       upstreamRequestIdHeader: '上游ID',
       upstreamRequestIdHeaderPlaceholder: '留空不记录',
       upstreamRequestIdHeaderHelp: {

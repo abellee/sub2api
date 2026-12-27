@@ -4044,7 +4044,7 @@
           </HelpTooltip>
         </div>
 
-        <!-- Group Selection - 仅标准模式显示 -->
+        <IsolationExclusionToggle v-model="excludeFromIsolation" />
         <GroupSelector
           v-model="form.group_ids"
           :groups="groups"
@@ -4465,6 +4465,7 @@ import Icon from '@/components/icons/Icon.vue'
 import ProxySelector from '@/components/common/ProxySelector.vue'
 import ProxyAdBanner from '@/components/common/ProxyAdBanner.vue'
 import GroupSelector from '@/components/common/GroupSelector.vue'
+import IsolationExclusionToggle from './IsolationExclusionToggle.vue'
 import ModelWhitelistSelector from '@/components/account/ModelWhitelistSelector.vue'
 import QuotaLimitCard from '@/components/account/QuotaLimitCard.vue'
 import Toggle from '@/components/common/Toggle.vue'
@@ -4565,15 +4566,17 @@ const oauthStepTitle = computed(() => {
 })
 
 // Platform-specific hints for API Key type
-// 上游ID：直接上游声明请求标识的响应头名，留空不记录。
 const imageRouting = ref(readImageRouting('', ''))
+const excludeFromIsolation = ref(false)
+// 上游ID：直接上游声明请求标识的响应头名，留空不记录。
 const upstreamRequestIdHeader = ref('')
 const withAccountRoutingExtras = <T extends Record<string, unknown> | undefined>(extra: T): T | Record<string, unknown> => {
   const name = upstreamRequestIdHeader.value.trim()
   const routing = showImageRouting.value && imageRouting.value.mode !== defaultImageMode(form.platform, form.type)
-  if (!name && !routing) return extra
+  if (!name && !routing && !excludeFromIsolation.value) return extra
   return {
     ...extra,
+    ...(excludeFromIsolation.value ? { exclude_from_isolation_groups: true } : {}),
     ...(name ? { upstream_request_id_header: name } : {}),
     ...(routing ? { image_model_routing: imageRoutingPayload(imageRouting.value) } : {})
   }
@@ -6080,6 +6083,7 @@ const resetForm = () => {
   adaptiveBaseUrls.value = { chat_completions: '', anthropic: '', responses: '' }
   apiKeyBaseUrl.value = 'https://api.anthropic.com'
   apiKeyValue.value = ''
+  excludeFromIsolation.value = false
   upstreamRequestIdHeader.value = ''
   imageRouting.value = readImageRouting(form.platform, form.type)
   upstreamBillingAutoProbeEnabled.value = true
@@ -7000,6 +7004,7 @@ const handleGrokImportSSO = async (ssoInput: string) => {
       proxy_id: form.proxy_id,
       group_ids: form.group_ids,
       credentials,
+      extra: excludeFromIsolation.value ? { exclude_from_isolation_groups: true } : undefined,
       concurrency: resolvedConcurrency.value,
       load_factor: resolvedLoadFactor.value ?? undefined,
       priority: resolvedPriority.value,

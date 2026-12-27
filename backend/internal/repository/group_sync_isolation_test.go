@@ -371,6 +371,62 @@ func TestSyncIsolationPostgresLifecycle(t *testing.T) {
 		require.Equal(t, source.ID, id)
 	}
 
+	t.Run("exclude accounts on creation and resync", func(t *testing.T) {
+		parent := &service.Group{Name: "Filtered pool", Platform: service.PlatformOpenAI, Status: service.StatusActive, SubscriptionType: service.SubscriptionTypeStandard}
+		require.NoError(t, createGroupRecord(ctx, client, parent))
+		accounts := newAccountRepositoryWithSQL(client, db, nil)
+		const flag = "exclude_from_isolation_groups"
+		skipped := &service.Account{Name: "skipped", Platform: parent.Platform, Type: service.AccountTypeAPIKey, Status: service.StatusActive, Extra: map[string]any{flag: true}}
+		normal := &service.Account{Name: "normal", Platform: parent.Platform, Type: service.AccountTypeAPIKey, Status: service.StatusActive}
+		for _, account := range []*service.Account{skipped, normal} {
+			require.NoError(t, accounts.Create(ctx, account))
+			require.NoError(t, accounts.BindGroups(ctx, account.ID, []int64{linked.ID, parent.ID}))
+		}
+
+		var children []int64
+		for _, cacheMiss := range []bool{false, true} {
+			tx, err := client.Tx(ctx)
+			require.NoError(t, err)
+			defer func() { _ = tx.Rollback() }()
+			row, err := tx.Client().Group.Get(ctx, parent.ID)
+			require.NoError(t, err)
+			id, err := ensureIsolationGroup(ctx, tx.Client(), row, user.ID, cacheMiss)
+			require.NoError(t, err)
+			require.NoError(t, tx.Commit())
+			children = append(children, id)
+		}
+
+		check := func(excluded bool) {
+			t.Helper()
+			for _, account := range []*service.Account{skipped, normal} {
+				got, err := accounts.GetByID(ctx, account.ID)
+				require.NoError(t, err)
+				want := []int64{linked.ID, parent.ID}
+				if account != skipped || !excluded {
+					want = append(want, children...)
+				}
+				require.ElementsMatch(t, want, got.GroupIDs)
+			}
+			for _, id := range children {
+				var priority int
+				require.NoError(t, db.QueryRow("SELECT priority FROM account_groups WHERE group_id=$1 AND account_id=$2", id, normal.ID).Scan(&priority))
+				require.Equal(t, 2, priority)
+			}
+		}
+		check(true)
+		// Another account's edit triggers a full refresh of both children.
+		require.NoError(t, accounts.BindGroups(ctx, normal.ID, []int64{linked.ID, parent.ID}))
+		check(true)
+		_, err := accounts.BulkUpdate(ctx, []int64{skipped.ID}, service.AccountBulkUpdate{Extra: map[string]any{flag: false}})
+		require.NoError(t, err)
+		require.NoError(t, accounts.BindGroups(ctx, normal.ID, []int64{linked.ID, parent.ID}))
+		check(false)
+		// An edit form can still include the two previously assigned children.
+		require.NoError(t, accounts.UpdateExtra(ctx, skipped.ID, map[string]any{flag: true}))
+		require.NoError(t, accounts.BindGroups(ctx, skipped.ID, append([]int64{linked.ID, parent.ID}, children...)))
+		check(true)
+	})
+
 	t.Run("repair existing isolation groups", func(t *testing.T) {
 		legacySource := &service.Group{Name: "Legacy source", Platform: service.PlatformOpenAI, Status: service.StatusActive, SubscriptionType: service.SubscriptionTypeStandard}
 		require.NoError(t, createGroupRecord(ctx, client, legacySource))
