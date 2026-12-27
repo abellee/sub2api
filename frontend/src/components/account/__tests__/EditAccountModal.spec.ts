@@ -458,6 +458,25 @@ describe('EditAccountModal', () => {
     wrapper.unmount()
   })
 
+  it.each([false, true])('edits isolation exclusion from %s without losing other settings', async (initial) => {
+    const account = buildAccount()
+    account.group_ids = [17]
+    account.extra = { exclude_from_isolation_groups: initial, upstream_request_id_header: 'X-Request-ID' }
+    updateAccountMock.mockReset().mockResolvedValue(account)
+    checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
+    const wrapper = mountModal(account)
+    const toggle = wrapper.get('[data-testid="exclude-from-isolation"]')
+    expect(toggle.attributes('aria-checked')).toBe(String(initial))
+    await toggle.trigger('click')
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(updateAccountMock.mock.calls[0][1]).toMatchObject({
+      group_ids: [17],
+      extra: { exclude_from_isolation_groups: !initial, upstream_request_id_header: 'X-Request-ID' }
+    })
+    wrapper.unmount()
+  })
+
   it('allows removing assigned inactive groups and undoing the selection before saving', async () => {
     authIsSimpleMode.value = false
     const account = buildAccount()

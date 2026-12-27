@@ -3566,7 +3566,7 @@
         </div>
       </div>
 
-      <!-- Group Selection - 仅标准模式显示 -->
+      <IsolationExclusionToggle v-model="excludeFromIsolation" />
       <GroupSelector
         v-model="form.group_ids"
         :groups="selectableGroups"
@@ -3681,6 +3681,7 @@ import Icon from '@/components/icons/Icon.vue'
 import ProxySelector from '@/components/common/ProxySelector.vue'
 import ProxyAdBanner from '@/components/common/ProxyAdBanner.vue'
 import GroupSelector from '@/components/common/GroupSelector.vue'
+import IsolationExclusionToggle from './IsolationExclusionToggle.vue'
 import ModelWhitelistSelector from '@/components/account/ModelWhitelistSelector.vue'
 import GrokModelDiagnosticsPanel from '@/components/account/GrokModelDiagnosticsPanel.vue'
 import QuotaLimitCard from '@/components/account/QuotaLimitCard.vue'
@@ -4384,8 +4385,9 @@ const upstreamBillingProvider = ref('sub2api')
 const upstreamBillingUserId = ref('')
 const upstreamBillingAccessToken = ref('')
 const mixedScheduling = ref(false) // For antigravity accounts: enable mixed scheduling
-// 上游ID：直接上游声明请求标识的响应头名，留空不记录。
 const imageRouting = ref(readImageRouting('', ''))
+const excludeFromIsolation = ref(false)
+// 上游ID：直接上游声明请求标识的响应头名，留空不记录。
 const upstreamRequestIdHeader = ref('')
 const readUpstreamRequestIdHeader = (extra: unknown): string => {
   const value = (extra as Record<string, unknown> | undefined)?.upstream_request_id_header
@@ -5008,6 +5010,7 @@ const syncFormFromAccount = (newAccount: Account | null) => {
     ? newAccount.status
     : 'active'
   form.group_ids = newAccount.group_ids || []
+  excludeFromIsolation.value = newAccount.extra?.exclude_from_isolation_groups === true
   form.expires_at = newAccount.expires_at ?? null
 
   // Load intercept warmup requests setting (applies to all account types)
@@ -6991,6 +6994,13 @@ const handleSubmit = async () => {
       updatePayload.extra = {
         ...((updatePayload.extra as Record<string, unknown>) ?? savedExtra),
         image_model_routing: routing
+      }
+    }
+
+    if (excludeFromIsolation.value !== (savedExtra?.exclude_from_isolation_groups === true)) {
+      updatePayload.extra = {
+        ...((updatePayload.extra as Record<string, unknown>) ?? savedExtra),
+        exclude_from_isolation_groups: excludeFromIsolation.value
       }
     }
 

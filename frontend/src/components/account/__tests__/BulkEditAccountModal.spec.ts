@@ -98,6 +98,19 @@ describe('BulkEditAccountModal', () => {
     } as any)
   })
 
+  it.each([true, false])('只批量设置隔离分组排除开关为 %s，保留各账号原分组', async (excluded) => {
+    const wrapper = mountModal()
+    const select = wrapper.get<HTMLSelectElement>('#bulk-isolation-exclusion')
+    expect(select.element.selectedIndex).toBe(0)
+    await select.setValue(String(excluded))
+    await wrapper.get('#bulk-edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(adminAPI.accounts.bulkUpdate).toHaveBeenCalledWith([1, 2], {
+      extra: { exclude_from_isolation_groups: excluded }
+    })
+    wrapper.unmount()
+  })
+
   it('批量修改倍率时提示自动同步账号需要先关闭同步', async () => {
     const wrapper = mountModal()
 

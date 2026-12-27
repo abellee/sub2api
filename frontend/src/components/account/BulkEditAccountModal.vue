@@ -1580,6 +1580,16 @@
         </div>
       </div>
 
+      <div class="border-t border-gray-200 pt-4 dark:border-dark-600">
+        <label for="bulk-isolation-exclusion" class="input-label">{{ t('admin.accounts.excludeFromIsolation') }}</label>
+        <select id="bulk-isolation-exclusion" v-model="excludeFromIsolation" class="input">
+          <option :value="null">{{ t('admin.accounts.isolationUnchanged') }}</option>
+          <option :value="true">{{ t('common.enabled') }}</option>
+          <option :value="false">{{ t('common.disabled') }}</option>
+        </select>
+        <p class="input-hint">{{ t('admin.accounts.excludeFromIsolationHint') }}</p>
+      </div>
+
       <!-- Groups -->
       <div class="border-t border-gray-200 pt-4 dark:border-dark-600">
         <div class="mb-3 flex items-center justify-between">
@@ -1874,6 +1884,7 @@ const enableLoadFactor = ref(false)
 const enablePriority = ref(false)
 const enableRateMultiplier = ref(false)
 const enableStatus = ref(false)
+const excludeFromIsolation = ref<boolean | null>(null)
 const enableGroups = ref(false)
 const enableOpenAIPassthrough = ref(false)
 const enableOpenAIPassthroughModelFilter = ref(false)
@@ -2217,6 +2228,10 @@ const buildUpdatePayload = (): Record<string, unknown> | null => {
     updates.status = status.value
   }
 
+  if (excludeFromIsolation.value !== null) {
+    ensureExtra().exclude_from_isolation_groups = excludeFromIsolation.value
+  }
+
   if (enableGroups.value) {
     updates.group_ids = groupIds.value
   }
@@ -2515,6 +2530,7 @@ const handleSubmit = async () => {
     enablePriority.value ||
     enableRateMultiplier.value ||
     enableStatus.value ||
+    excludeFromIsolation.value !== null ||
     enableGroups.value ||
     enableOpenAIWSMode.value ||
     enableOpenAIAPIKeyWSMode.value ||
@@ -2664,6 +2680,7 @@ watch(
       enablePriority.value = false
       enableRateMultiplier.value = false
       enableStatus.value = false
+      excludeFromIsolation.value = null
       enableGroups.value = false
       enableOpenAIPassthrough.value = false
       enableOpenAIPassthroughModelFilter.value = false
