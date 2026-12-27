@@ -157,7 +157,7 @@ const docUrl = computed(() => sanitizeUrl(appStore.docUrl))
 const contactInfo = computed(() => appStore.contactInfo)
 const modelPlazaEnabled = computed(() => isFeatureFlagEnabled(FeatureFlags.modelPlaza))
 const subscriptionFeatureEnabled = computed(() => isFeatureFlagEnabled(FeatureFlags.subscription))
-const showOnboardingButton = computed(() => !authStore.isSimpleMode && authStore.isAdmin)
+const showOnboardingButton = computed(() => !authStore.isSimpleMode && authStore.isAdmin && !authStore.isDeveloper)
 function formatMoney(value: number) { return `$${(Number.isFinite(value) ? value : 0).toFixed(2)}` }
 function handleResourceOpen(event: Event) {
   if (!user.value) return

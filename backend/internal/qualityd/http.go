@@ -37,7 +37,8 @@ func (s *Server) admin(r *http.Request) bool {
 	}
 	defer res.Body.Close()
 	b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
-	return res.StatusCode == 200 && gjson.GetBytes(b, "data.role").String() == "admin"
+	role := gjson.GetBytes(b, "data.role").String()
+	return res.StatusCode == 200 && (role == "admin" || role == "developer")
 }
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")

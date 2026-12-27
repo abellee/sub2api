@@ -29,10 +29,11 @@
         <label :for="'UserCreateModal-chat-group-user-id'" class="input-label">{{ t('admin.users.chatGroupUserId') }}</label>
         <input :id="'UserCreateModal-chat-group-user-id'" v-model="form.chat_group_user_id" type="text" maxlength="255" class="input" :placeholder="t('admin.users.enterChatGroupUserId')" data-test="chat-group-user-id" />
       </div>
-      <div>
+      <div v-if="!authStore.isDeveloper">
         <label class="input-label">{{ t('admin.users.form.roleLabel') }}</label>
         <select v-model="form.role" class="input">
           <option value="user">{{ t('admin.users.roles.user') }}</option>
+          <option value="developer">{{ t('admin.users.roles.developer') }}</option>
           <option value="admin">{{ t('admin.users.roles.admin') }}</option>
         </select>
       </div>
@@ -74,8 +75,10 @@
 </template>
 
 <script setup lang="ts">
+import { useAuthStore } from '@/stores/auth'
 import { reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'; import { adminAPI } from '@/api/admin'
+import type { UserRole } from '@/types'
 import { useAppStore } from '@/stores/app'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
@@ -84,9 +87,10 @@ import TotpStepUpDialog from '@/components/auth/TotpStepUpDialog.vue'
 
 const props = defineProps<{ show: boolean }>()
 const emit = defineEmits(['close', 'success']); const { t } = useI18n()
+const authStore = useAuthStore()
 const appStore = useAppStore()
 
-const form = reactive({ email: '', password: '', username: '', chat_group_user_id: '', notes: '', role: 'user' as 'user' | 'admin', balance: '', concurrency: 1, rpm_limit: 0 })
+const form = reactive({ email: '', password: '', username: '', chat_group_user_id: '', notes: '', role: 'user' as UserRole, balance: '', concurrency: 1, rpm_limit: 0 })
 
 const stepUp = useStepUp()
 const loading = ref(false)

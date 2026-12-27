@@ -11,6 +11,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/usagestats"
+	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 )
@@ -162,6 +163,13 @@ func (h *DashboardHandler) GetSnapshotV2(c *gin.Context) {
 	})
 	if err != nil {
 		response.Error(c, 500, err.Error())
+		return
+	}
+	if middleware.IsDeveloper(c) {
+		// 管理员的 ETag 对裁剪后的快照无效。
+		c.Header("Cache-Control", "private, no-store")
+		c.Header("X-Snapshot-Cache", cacheStatusValue(hit))
+		developerUsageSummary(c, cached.Payload)
 		return
 	}
 	if cached.ETag != "" {

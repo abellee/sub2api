@@ -3,7 +3,7 @@ import { enableAutoUnmount, mount, RouterLinkStub } from '@vue/test-utils'
 import { nextTick, reactive, ref } from 'vue'
 import AppSidebar from '../AppSidebar.vue'
 
-const auth = reactive({ isAdmin: true, isSimpleMode: true })
+const auth = reactive({ isAdmin: true, isDeveloper: false, isSimpleMode: true })
 const app = reactive({
   siteName: 'TokenFree',
   sidebarCollapsed: false,
@@ -16,6 +16,7 @@ const app = reactive({
   }
 })
 
+vi.mock('@/api/domains', () => ({ domains: { access: vi.fn() } }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
 vi.mock('@/stores/userMenu', () => ({
   useUserMenuStore: () => ({ config: { sections: [], hidden_items: [] }, load: vi.fn().mockResolvedValue(undefined) })
@@ -34,7 +35,7 @@ vi.mock('@/stores', () => ({
   useAdminSettingsStore: () => ({ customMenuItems: [], fetch: vi.fn() })
 }))
 vi.mock('vue-router', () => ({
-  useRoute: () => ({ path: '/admin/channels/monitor' }),
+  useRoute: () => ({ path: auth.isDeveloper ? '/admin/groups' : '/admin/channels/monitor' }),
   useRouter: () => ({})
 }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
@@ -50,6 +51,7 @@ function renderLinks() {
 describe('channel navigation', () => {
   beforeEach(() => {
     auth.isAdmin = true
+    auth.isDeveloper = false
     auth.isSimpleMode = true
     app.cachedPublicSettings = { available_channels_enabled: true, channel_monitor_visible: true, channel_monitor_enabled: true }
     vi.stubGlobal('matchMedia', () => ({ matches: false }))
@@ -85,6 +87,17 @@ describe('channel navigation', () => {
     auth.isAdmin = false
     app.cachedPublicSettings.channel_monitor_visible = false
     expect(renderLinks()()).not.toContain('/monitor')
+  })
+
+  it.each([true, false])('hides developer restrictions in either layout (simple=%s)', (simple) => {
+    auth.isSimpleMode = simple
+    auth.isDeveloper = true
+    const paths = renderLinks()()
+    expect(paths).toContain('/admin/usage')
+    expect(paths).toContain('/admin/groups')
+    for (const path of ['/admin/accounts', '/admin/channels/pricing', '/admin/channels/monitor', '/admin/channels/visibility', '/admin/payment-service', '/admin/orders', '/admin/redeem', '/admin/promo-codes']) {
+      expect(paths).not.toContain(path)
+    }
   })
 
   it('keeps one copy of each link in the full admin sidebar', () => {

@@ -28,6 +28,10 @@ const stateTaskVisibility = "task_visibility_json"
 const stateDailyConfigs = "daily_activity_configs"
 const stateDailyConfigLegacy = "daily_activity_config"
 
+func CanAccessAdmin(role string) bool {
+	return role == "admin" || role == "developer"
+}
+
 // AdminSettings 管理页「设置」弹窗的数据。
 type AdminSettings struct {
 	Sub2APIURL        string `json:"sub2api_url"`
@@ -215,7 +219,7 @@ func (ap *App) ListUserActivities(ctx context.Context, userID int64, email, role
 }
 
 func (ap *App) userActivityViews(ctx context.Context, userID int64, email, role string, registeredAt *time.Time, filterItem bool) ([]ActivityView, error) {
-	admin := role == "admin"
+	admin := CanAccessAdmin(role)
 	acts, err := ap.Store.ListActivities()
 	if err != nil {
 		return nil, err
@@ -265,7 +269,7 @@ func (ap *App) UserCanSeeActivity(ctx context.Context, activityID, userID int64,
 	if a.Status == "deleted" || (a.Status != "active" && a.DrawnAt.IsZero()) {
 		return false, nil
 	}
-	if role == "admin" {
+	if CanAccessAdmin(role) {
 		return true, nil
 	}
 	acts, err := ap.ListUserActivities(ctx, userID, email, role, registeredAt)
@@ -481,7 +485,7 @@ func (ap *App) Participate(ctx context.Context, activityID, userID int64, identi
 		return nil, store.ErrParticipantRemoved
 	}
 	// 这一场设为部分用户时，名单外的用户不可参与。管理员不受限。
-	if identity.Role != "admin" && !a.Visibility.ShowsTo(identity.Email, true) {
+	if !CanAccessAdmin(identity.Role) && !a.Visibility.ShowsTo(identity.Email, true) {
 		return nil, store.ErrNotVisible
 	}
 	joined, err := ap.Store.HasParticipant(a.ID, userID)
@@ -1071,7 +1075,7 @@ func (ap *App) DeleteDailyConfig(id int64) error {
 // 菜单是否出现由右上角可见范围决定。角标只统计这个用户能看到的场次。
 // 管理员始终看到菜单，角标按全部进行中场次计算。
 func (ap *App) UserLotteryAccess(ctx context.Context, userID int64, email, role string, registeredAt *time.Time) (bool, string) {
-	if role == "admin" {
+	if CanAccessAdmin(role) {
 		return true, ap.CurrentLotteryPhase()
 	}
 	acts, err := ap.ListUserActivities(ctx, userID, email, role, registeredAt)

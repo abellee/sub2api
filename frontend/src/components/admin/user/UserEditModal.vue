@@ -33,7 +33,7 @@
         <label :for="'UserEditModal-chat-group-user-id'" class="input-label">{{ t('admin.users.chatGroupUserId') }}</label>
         <input :id="'UserEditModal-chat-group-user-id'" v-model="form.chat_group_user_id" type="text" maxlength="255" class="input" :placeholder="t('admin.users.enterChatGroupUserId')" data-test="chat-group-user-id" />
       </div>
-      <div>
+      <div v-if="!authStore.isDeveloper">
         <label class="input-label">{{ t('admin.users.form.roleLabel') }}</label>
         <Select
           v-model="form.role"
@@ -91,6 +91,7 @@
 </template>
 
 <script setup lang="ts">
+import { useAuthStore } from '@/stores/auth'
 import { computed, ref, reactive, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
@@ -106,11 +107,14 @@ import TotpStepUpDialog from '@/components/auth/TotpStepUpDialog.vue'
 
 const props = defineProps<{ show: boolean, user: AdminUser | null }>()
 const emit = defineEmits(['close', 'success'])
-const { t } = useI18n(); const appStore = useAppStore(); const { copyToClipboard } = useClipboard()
+const { t } = useI18n()
+const authStore = useAuthStore()
+const appStore = useAppStore(); const { copyToClipboard } = useClipboard()
 
 const submitting = ref(false); const passwordCopied = ref(false)
 const roleOptions = computed(() => [
   { value: 'user', label: t('admin.users.roles.user') },
+  { value: 'developer', label: t('admin.users.roles.developer') },
   { value: 'admin', label: t('admin.users.roles.admin') }
 ])
 const form = reactive({

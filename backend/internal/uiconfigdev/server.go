@@ -58,7 +58,7 @@ func NewHandler(store *service.GroupCategoryStore, authBackend string) http.Hand
 				c.Abort()
 				return
 			}
-			if admin && result.Data.Role != service.RoleAdmin {
+			if admin && !service.CanAccessAdmin(result.Data.Role) {
 				response.Error(c, http.StatusForbidden, "Administrator access required")
 				c.Abort()
 				return

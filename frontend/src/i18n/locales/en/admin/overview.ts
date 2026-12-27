@@ -783,6 +783,7 @@ export default {
       createdAt: 'Created',
       totalRecharged: 'Total Recharged',
       roles: {
+        developer: 'Developer',
         admin: 'Admin',
         user: 'User'
       },

@@ -255,6 +255,7 @@
 </template>
 
 <script setup lang="ts">
+import { isDeveloperRestricted } from '@/utils/adminAccess'
 import { computed, h, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useRoute, useRouter } from 'vue-router'
@@ -1035,12 +1036,14 @@ const adminNavItems = computed((): NavItem[] => {
     { path: '/admin/audit-logs', label: t('nav.auditLogs'), icon: ShieldIcon, hideInSimpleMode: true }
   ]
 
-  const visible = applyFeatureFlags(baseItems)
+  const visible = applyFeatureFlags(baseItems).filter(
+    item => !authStore.isDeveloper || !isDeveloperRestricted(item.path)
+  )
 
   // 简易模式保留监控配置，不展开渠道定价、订阅等完整管理菜单。
   if (authStore.isSimpleMode) {
     const filtered = visible.filter(item => !item.hideInSimpleMode)
-    if (flagChannelMonitor()) filtered.push(monitor)
+    if (!authStore.isDeveloper && flagChannelMonitor()) filtered.push(monitor)
     filtered.push({ path: '/domains', label: t('domains.title'), icon: GlobeIcon })
     filtered.push({ path: '/keys', label: t('nav.apiKeys'), icon: KeyIcon })
     filtered.push(...applyFeatureFlags(channelNavItems()))

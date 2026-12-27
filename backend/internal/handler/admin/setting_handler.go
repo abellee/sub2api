@@ -433,7 +433,7 @@ func (h *SettingHandler) GetSettings(c *gin.Context) {
 		payload.DefaultPlatformQuotas = platformQuotas
 	}
 
-	response.Success(c, systemSettingsResponseData(payload, authSourceDefaults))
+	settingsSuccess(c, systemSettingsResponseData(payload, authSourceDefaults))
 }
 
 // openaiFastPolicySettingsToDTO converts service -> dto for OpenAI fast policy.

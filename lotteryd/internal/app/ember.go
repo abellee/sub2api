@@ -57,7 +57,7 @@ func (ap *App) EmberInvitation(ctx context.Context, id, userID int64, email, rol
 	if err != nil {
 		return nil, err
 	}
-	if role != "admin" && !a.Visibility.ShowsTo(email, v.Joined || v.Won != nil || v.Eligible) {
+	if !CanAccessAdmin(role) && !a.Visibility.ShowsTo(email, v.Joined || v.Won != nil || v.Eligible) {
 		return nil, store.ErrNotVisible
 	}
 	if state.Removed[id] {

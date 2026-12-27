@@ -627,7 +627,7 @@
 
   <Teleport to="body">
     <div
-      v-if="accountTooltipVisible"
+      v-if="showAccountBilling && accountTooltipVisible"
       data-testid="usage-account-tooltip"
       class="fixed z-[9999] pointer-events-none -translate-y-1/2"
       :style="{
@@ -829,7 +829,7 @@ watch(() => [...new Set(props.data.flatMap(row => row.effects?.map(effect => eff
 }, { immediate: true })
 onUnmounted(() => { effectItemRevision++ })
 const copiedRequestId = ref<string | null>(null)
-const showAccountBilling = props.showAccountBilling
+const showAccountBilling = computed(() => props.showAccountBilling)
 const showUpstreamEndpoint = props.showUpstreamEndpoint
 const ipGeoBatchLoading = ref(false)
 const userContextMenu = ref({ visible: false, x: 0, y: 0, userId: 0, email: '' })
@@ -1068,6 +1068,7 @@ const hideTokenTooltip = () => {
 }
 
 const showAccountTooltip = (event: MouseEvent, row: AdminUsageLog) => {
+  if (!showAccountBilling.value) return
   const target = event.currentTarget as HTMLElement
   const rect = target.getBoundingClientRect()
   accountTooltipRow.value = row

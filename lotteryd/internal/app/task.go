@@ -231,7 +231,7 @@ func (ap *App) taskTestUsage(date string, groupID int64, model string) float64 {
 // visibleUserTasks 返回该用户能看到的进行中和已结束任务，不含进度用量。
 // 侧边栏每几秒查一次显隐和角标，不能走 ListUserTasks，否则会顺带请求当日用量。
 func (ap *App) visibleUserTasks(ctx context.Context, userID int64, email, role string, registeredAt *time.Time, now time.Time) ([]lottery.Task, error) {
-	admin := role == "admin"
+	admin := CanAccessAdmin(role)
 	tasks, err := ap.Store.ListTasks()
 	if err != nil {
 		return nil, err
@@ -335,7 +335,7 @@ func (ap *App) TaskPromptList(ctx context.Context, userID int64, email, role str
 }
 
 func (ap *App) TaskPromptListExcluding(ctx context.Context, userID int64, email, role string, registeredAt *time.Time, seen map[int64]bool) ([]TaskPromptView, error) {
-	admin := role == "admin"
+	admin := CanAccessAdmin(role)
 	tasks, err := ap.Store.ListTasks()
 	if err != nil {
 		return nil, err
@@ -414,7 +414,7 @@ func taskConditionsMet(t *lottery.Task, usage *lottery.UserUsage, now time.Time)
 // TasksPhase 侧边栏角标。管理员看全部进行中任务。
 // 其他用户只在自己能看到的任务里还有进行中时返回 active。已结束、已归档不点亮角标。
 func (ap *App) TasksPhase(ctx context.Context, userID int64, email, role string, registeredAt *time.Time, now time.Time) (string, error) {
-	if role == "admin" {
+	if CanAccessAdmin(role) {
 		tasks, err := ap.Store.ListTasks()
 		if err != nil {
 			return "", err
@@ -468,7 +468,7 @@ func (ap *App) MenuState(ctx context.Context, userID int64, email, role string, 
 // TaskCenterVisible 任务中心菜单是否展示。
 // 管理员始终看得到。其他用户按右上角的全部用户或部分用户，不按单条任务的可见范围。
 func (ap *App) TaskCenterVisible(email, role string) (bool, error) {
-	if role == "admin" {
+	if CanAccessAdmin(role) {
 		return true, nil
 	}
 	return ap.GetTaskVisibility().ShowsTo(email, false), nil

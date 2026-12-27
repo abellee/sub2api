@@ -158,3 +158,16 @@ func TestAdminService_UpdateUser_AdminGuardsAreClientErrors(t *testing.T) {
 	require.Equal(t, "LAST_ADMIN_DEMOTE_FORBIDDEN", infraerrors.Reason(err))
 	require.Nil(t, repo.lastUpdated)
 }
+
+func TestDeveloperRoleLifecycle(t *testing.T) {
+	svc := &adminServiceImpl{userRepo: &userRepoStub{nextID: 30}}
+	u, err := svc.CreateUser(context.Background(), &CreateUserInput{Email: "dev@test.com", Password: "strong-pass", Role: RoleDeveloper})
+	require.NoError(t, err)
+	require.True(t, CanAccessAdmin(u.Role))
+	require.False(t, u.IsAdmin())
+	base := &userRepoStub{user: &User{ID: 42, Email: "admin@test.com", Role: RoleAdmin}}
+	repo := &roleGuardUserRepoStub{rpmUserRepoStub: &rpmUserRepoStub{userRepoStub: base}, adminTotal: 1}
+	svc.userRepo = repo
+	_, err = svc.UpdateUser(context.Background(), 42, &UpdateUserInput{Role: RoleDeveloper})
+	require.ErrorContains(t, err, "last admin")
+}

@@ -31,7 +31,7 @@ func (h *DomainHandler) access(c *gin.Context) (int64, service.DomainSettings, b
 		return 0, cfg, false, false
 	}
 	role, _ := middleware.GetUserRoleFromContext(c)
-	return subject.UserID, cfg, cfg.Visible(subject.UserID, role == service.RoleAdmin), true
+	return subject.UserID, cfg, cfg.Visible(subject.UserID, service.CanAccessAdmin(role)), true
 }
 
 func (h *DomainHandler) authorized(c *gin.Context) (int64, service.DomainSettings, bool) {

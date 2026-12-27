@@ -12,9 +12,9 @@ import (
 func TestItemGrantRecordRoutesRejectNonAdminsAndInvalidPages(t *testing.T) {
 	h := New(nil, "records-test", "test").Handler()
 	for _, path := range []string{"/v1/admin/points/items/grants", "/v1/admin/airdrops/1/grants"} {
-		for _, role := range []string{"", "user", "admin"} {
+		for _, role := range []string{"", "user", "admin", "developer"} {
 			url := path
-			if role == "admin" {
+			if role == "admin" || role == "developer" {
 				url += "?page=0"
 			}
 			r := httptest.NewRequest("GET", url, nil)
@@ -23,7 +23,7 @@ func TestItemGrantRecordRoutesRejectNonAdminsAndInvalidPages(t *testing.T) {
 			}
 			w := httptest.NewRecorder()
 			h.ServeHTTP(w, r)
-			expected := map[string]int{"": 401, "user": 403, "admin": 400}[role]
+			expected := map[string]int{"": 401, "user": 403, "admin": 400, "developer": 400}[role]
 			require.Equal(t, expected, w.Code)
 		}
 	}

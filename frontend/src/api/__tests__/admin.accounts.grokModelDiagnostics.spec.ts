@@ -6,6 +6,7 @@ const { get, post } = vi.hoisted(() => ({
   post: vi.fn()
 }))
 
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ isDeveloper: false }) }))
 vi.mock('@/api/client', () => ({
   apiClient: { get, post }
 }))

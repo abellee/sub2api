@@ -79,6 +79,11 @@ type User struct {
 	Subscriptions []UserSubscription
 }
 
+// CanAccessAdmin 允许进入管理后台。管理员专属操作仍使用 IsAdmin。
+func CanAccessAdmin(role string) bool {
+	return role == RoleAdmin || role == RoleDeveloper
+}
+
 func (u *User) IsAdmin() bool {
 	return u.Role == RoleAdmin
 }

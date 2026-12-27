@@ -49,7 +49,7 @@ func (h *SettingHandler) GetPublicSettings(c *gin.Context) {
 	if subject, ok := middleware.GetAuthSubjectFromContext(c); ok {
 		userID = subject.UserID
 	}
-	if role, ok := middleware.GetUserRoleFromContext(c); ok && role == service.RoleAdmin {
+	if role, ok := middleware.GetUserRoleFromContext(c); ok && service.CanAccessAdmin(role) {
 		isAdmin = true
 	}
 	h.settingService.ApplyChannelMonitorPublicVisibility(c.Request.Context(), settings, userID, isAdmin)

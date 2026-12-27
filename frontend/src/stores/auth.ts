@@ -111,9 +111,9 @@ export const useAuthStore = defineStore('auth', () => {
     return !!token.value && !!user.value
   })
 
-  const isAdmin = computed(() => {
-    return user.value?.role === 'admin'
-  })
+  // isAdmin controls access to the panel. Full administrator grants stay separate.
+  const isDeveloper = computed(() => user.value?.role === 'developer')
+  const isAdmin = computed(() => user.value?.role === 'admin' || isDeveloper.value)
 
   const isSimpleMode = computed(() => runMode.value === 'simple')
   const hasPendingAuthSession = computed(() => pendingAuthSession.value !== null)
@@ -558,6 +558,7 @@ export const useAuthStore = defineStore('auth', () => {
     // Computed
     isAuthenticated,
     isAdmin,
+    isDeveloper,
     isSimpleMode,
     hasPendingAuthSession,
 

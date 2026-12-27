@@ -10,7 +10,7 @@ export function fetchItemUsageGroupNames(): Promise<{ id: number; name: string }
   if (cached?.key === key && cached.until > Date.now()) return cached.request
   const request = (async () => {
     let admin = false
-    try { admin = JSON.parse(identity)?.role === 'admin' } catch { /* Use the user endpoint. */ }
+    try { admin = ['admin', 'developer'].includes(JSON.parse(identity)?.role) } catch { /* Use the user endpoint. */ }
     if (!admin) return (await getAvailable({ excludeExclusive: true })).filter(group => !group.is_exclusive)
     const groups: { id: number; name: string }[] = []
     for (let page = 1; ; page++) {

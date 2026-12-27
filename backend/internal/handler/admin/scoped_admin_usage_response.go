@@ -3,6 +3,7 @@ package admin
 import (
 	"github.com/Wei-Shaw/sub2api/internal/handler/dto"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/adminaccess"
+	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 )
@@ -90,6 +91,27 @@ func adminUsageLogResponses(c *gin.Context, records []service.UsageLog) any {
 		out := make([]gin.H, 0, len(records))
 		for i := range records {
 			out = append(out, scopedAdminUsageLogResponse(&records[i]))
+		}
+		return out
+	}
+	if middleware.IsDeveloper(c) {
+		type accountName struct {
+			ID   int64  `json:"id"`
+			Name string `json:"name"`
+		}
+		type developerUsage struct {
+			Account *accountName `json:"account,omitempty"`
+			*dto.AdminUsageLog
+			AccountRateMultiplier *float64 `json:"account_rate_multiplier,omitempty"`
+			AccountStatsCost      *float64 `json:"account_stats_cost,omitempty"`
+		}
+		out := make([]developerUsage, 0, len(records))
+		for i := range records {
+			entry := developerUsage{AdminUsageLog: dto.UsageLogFromServiceAdmin(&records[i])}
+			if account := records[i].Account; account != nil {
+				entry.Account = &accountName{ID: account.ID, Name: account.Name}
+			}
+			out = append(out, entry)
 		}
 		return out
 	}
