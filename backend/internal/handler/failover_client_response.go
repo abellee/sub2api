@@ -57,6 +57,8 @@ func failoverClientResponse(c *gin.Context, rules *service.ErrorPassthroughServi
 	}
 	if failure.IsCredentialFailure() {
 		_, message = credentialFailoverClientResponse(failure)
+	} else if failure.StreamReadErrorCode != "" {
+		message = failure.ClientMessage
 	} else if failure.IsOpenAIRequestBodyTooLarge() {
 		errType, message = "invalid_request_error", service.OpenAIRequestBodyTooLargeClientMessage
 	} else if failure.Reason == service.OpenAIImagesInsufficientBalanceReason {

@@ -1568,7 +1568,7 @@
           </div>
         </div>
 
-        <!-- Grok Voice 显式定价（仅 grok 平台） -->
+        <!-- Gemini 搜索按次展示，保存时换算为千次价格 -->
         <div v-if="createForm.platform === 'gemini'" class="border-t border-gray-200 dark:border-dark-400 pt-4 mt-4">
           <h4 class="text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ t('admin.groups.googleSearchPricing.title') }}</h4>
           <p class="text-xs text-gray-500 dark:text-gray-400 mb-3">{{ t('admin.groups.googleSearchPricing.description') }}</p>
@@ -3240,7 +3240,7 @@
           </div>
         </div>
 
-        <!-- Grok Voice 显式定价（仅 grok 平台） -->
+        <!-- Gemini 搜索按次展示，保存时换算为千次价格 -->
         <div v-if="editForm.platform === 'gemini'" class="border-t border-gray-200 dark:border-dark-400 pt-4 mt-4">
           <h4 class="text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ t('admin.groups.googleSearchPricing.title') }}</h4>
           <p class="text-xs text-gray-500 dark:text-gray-400 mb-3">{{ t('admin.groups.googleSearchPricing.description') }}</p>

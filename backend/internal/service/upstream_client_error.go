@@ -42,15 +42,31 @@ func ResolveUpstreamClientError(c *gin.Context, platform string, status int, bod
 	return code, kind, message
 }
 
-func publicOpenAIStreamError(c *gin.Context, platform string, payload []byte, eventType string) []byte {
+func publicOpenAIStreamError(c *gin.Context, platform string, payload []byte, eventType string, outputStarted bool) []byte {
 	if eventType != "error" && eventType != "response.failed" {
 		return payload
 	}
-	message := extractOpenAISSEErrorMessage(payload)
-	status := openAIStreamFailedEventSemanticStatus(payload, message)
-	_, kind, message := ResolveUpstreamClientError(c, platform, status, openAIStreamFailedEventPassthroughBody(payload, message))
+	normalized, _ := sanitizeOpenAIResponseFailedEventForClient(payload, eventType, outputStarted)
+	return renderPublicOpenAIStreamError(c, platform, payload, normalized, eventType)
+}
+
+// Match rules on the original error, but expose only normalized client fields.
+func renderPublicOpenAIStreamError(c *gin.Context, platform string, raw, payload []byte, eventType string) []byte {
 	code := publicStreamErrorCode(payload)
-	if code == "context_length_exceeded" || code == "invalid_encrypted_content" {
+	var kind, message string
+	if code == "cyber_policy" {
+		kind, message = "upstream_error", "blocked by cyber policy"
+	} else {
+		hint := extractOpenAISSEErrorMessage(raw)
+		status := openAIStreamFailedEventSemanticStatus(raw, hint)
+		_, kind, message = ResolveUpstreamClientError(c, platform, status, openAIStreamFailedEventPassthroughBody(raw, hint))
+	}
+	switch code {
+	case "server_error":
+		if gjson.GetBytes(payload, "response.error.type").String() == "server_error" || gjson.GetBytes(payload, "error.type").String() == "server_error" {
+			kind = "server_error"
+		}
+	case "context_length_exceeded", "invalid_encrypted_content":
 		kind = "invalid_request_error"
 	}
 	errorBody := gin.H{"type": kind, "code": code, "message": message}
@@ -65,7 +81,11 @@ func publicOpenAIStreamError(c *gin.Context, platform string, payload []byte, ev
 		}
 		out = gin.H{"type": eventType, "response": response, "sequence_number": openAIResponsesFailedSequenceNumber(payload)}
 	} else {
-		out = gin.H{"type": "error", "code": errorBody["code"], "message": message, "param": nil}
+		if gjson.GetBytes(payload, "error").IsObject() {
+			out = gin.H{"type": "error", "error": errorBody}
+		} else {
+			out = gin.H{"type": "error", "code": code, "message": message, "param": nil}
+		}
 		if sequence := gjson.GetBytes(payload, "sequence_number"); sequence.Exists() {
 			out["sequence_number"] = sequence.Int()
 		}
@@ -104,6 +124,7 @@ func publicStreamErrorCode(payload []byte) any {
 func publicOpenAIResponseFailedSSE(c *gin.Context, platform, responseID, model string, createdAt int64, source []byte, message string) string {
 	frame := buildOpenAIResponseFailedSSE(responseID, model, createdAt, source, message)
 	_, data, _ := strings.Cut(frame, "data: ")
-	payload := publicOpenAIStreamError(c, platform, []byte(strings.TrimSpace(data)), "response.failed")
+	normalized, _ := sanitizeOpenAIResponseFailedEventForClient([]byte(strings.TrimSpace(data)), "response.failed", true)
+	payload := renderPublicOpenAIStreamError(c, platform, source, normalized, "response.failed")
 	return "event: response.failed\ndata: " + string(payload) + "\n\n"
 }

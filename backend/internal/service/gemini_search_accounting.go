@@ -57,20 +57,24 @@ func observeGeminiSearch(c *gin.Context, payload []byte) {
 	}
 }
 
-func observedGeminiSearches(c *gin.Context) int {
+func geminiSearches(c *gin.Context) geminiSearchCounter {
 	if c == nil {
-		return 0
+		return nil
 	}
 	v, ok := c.Get(geminiSearchCounterKey)
 	if !ok {
-		return 0
+		return nil
 	}
 	counter, ok := v.(geminiSearchCounter)
 	if !ok {
-		return 0
+		return nil
 	}
+	return counter
+}
+
+func observedGeminiSearches(c *gin.Context) int {
 	total := 0
-	for _, count := range counter {
+	for _, count := range geminiSearches(c) {
 		total += count
 	}
 	return total

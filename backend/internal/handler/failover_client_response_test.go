@@ -131,8 +131,9 @@ func TestFinalFailoverResponseCommittedStreamKeepsStatusAndRuleText(t *testing.T
 			c, _ := gin.CreateTestContext(rec)
 			c.Request = httptest.NewRequest(http.MethodPost, path, nil)
 			c.Header("Content-Type", "text/event-stream")
-			_, err := c.Writer.WriteString(": keepalive\n\n")
+			written, err := c.Writer.WriteString(": keepalive\n\n")
 			require.NoError(t, err)
+			recordGatewayStreamHeartbeat(c, written)
 			c.Writer.Flush()
 			failure := &service.UpstreamFailoverError{StatusCode: 503, ResponseBody: []byte(`{"error":{"message":"secret"}}`)}
 			switch path {

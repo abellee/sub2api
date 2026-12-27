@@ -1166,10 +1166,6 @@ func (s *GeminiMessagesCompatService) forwardNativeWithGameplayObservation(ctx c
 		return nil, s.writeGoogleError(c, http.StatusNotFound, "Unsupported action: "+action)
 	}
 
-	// Some Gemini upstreams validate tool call parts strictly; ensure any `functionCall` part includes a
-	// `thoughtSignature` to avoid frequent INVALID_ARGUMENT 400s.
-	body = ensureGeminiFunctionCallThoughtSignatures(body)
-
 	imageInputSize := GeminiImageSize(body)
 	mappedModel, modelMapped := resolveGeminiUpstreamModel(account, originalModel)
 	if action != "countTokens" {
@@ -1179,6 +1175,13 @@ func (s *GeminiMessagesCompatService) forwardNativeWithGameplayObservation(ctx c
 	}
 	if action != "countTokens" && geminiImageGenerationDenied(c, body, originalModel, mappedModel) {
 		return nil, s.writeGoogleError(c, http.StatusBadRequest, ImageGenerationPermissionMessage())
+	}
+
+	// Some Gemini upstreams validate tool call parts strictly; ensure any `functionCall` part includes a
+	// `thoughtSignature` to avoid frequent INVALID_ARGUMENT 400s. Skip Claude models, which reject
+	// Gemini's dummy thoughtSignature.
+	if !isClaudeModelName(mappedModel) {
+		body = ensureGeminiFunctionCallThoughtSignatures(body)
 	}
 
 	proxyURL := ""
@@ -1329,7 +1332,15 @@ func (s *GeminiMessagesCompatService) forwardNativeWithGameplayObservation(ctx c
 	upstreamCtx, billingDrain := s.beginBillingDrain(ctx, c, stream)
 	beginGeminiSearchObservation(c)
 	defer func() {
-		finishGeminiSearchObservation(c, result)
+		if result != nil && account.Platform == PlatformGemini && result.ImageCount == 0 {
+			// Native text grounding bills each distinct query once across all frames.
+			result.SearchProvider = "google"
+			if action != "countTokens" && !result.UpstreamResponseModelConflict && geminiPerQueryGrounding(firstNonEmptyString(result.UpstreamResponseModel, mappedModel)) {
+				result.SearchCount = len(geminiSearches(c))
+			}
+		} else {
+			finishGeminiSearchObservation(c, result)
+		}
 		billingDrain.finish(c, account, result)
 		// Keep observed usage on errors; successful empty responses remain billable per request.
 		if forwardErr != nil && !result.HasObservedUsage() {
@@ -1647,6 +1658,7 @@ func (s *GeminiMessagesCompatService) forwardNativeWithGameplayObservation(ctx c
 			var best geminiResponseSignal
 			collected, usageObj, stats, err := collectGeminiSSEObserved(s.cfg, resp.Body, isOAuth, func(rawBytes []byte) {
 				observeGeminiSearch(c, rawBytes)
+
 				if sig, ok := detectGeminiResponseSignal(rawBytes); ok && sig.Kind > best.Kind {
 					best = sig
 				}
@@ -1688,6 +1700,9 @@ func (s *GeminiMessagesCompatService) forwardNativeWithGameplayObservation(ctx c
 		imageCount = observedGeminiImageOutputs(c)
 	}
 
+	responseModel := observedUpstreamResponseModel(c)
+	modelConflict := observedUpstreamResponseModelConflict(c)
+
 	return &ForwardResult{
 		RequestID:                     requestID,
 		UpstreamEndpoint:              upstreamEndpoint,
@@ -1695,8 +1710,8 @@ func (s *GeminiMessagesCompatService) forwardNativeWithGameplayObservation(ctx c
 		Usage:                         *usage,
 		Model:                         originalModel,
 		UpstreamModel:                 mappedModel,
-		UpstreamResponseModel:         observedUpstreamResponseModel(c),
-		UpstreamResponseModelConflict: observedUpstreamResponseModelConflict(c),
+		UpstreamResponseModel:         responseModel,
+		UpstreamResponseModelConflict: modelConflict,
 		Stream:                        stream,
 		ReasoningEffort:               extractGeminiReasoningEffortFromBody(body),
 		Duration:                      time.Since(startTime),
@@ -3079,6 +3094,7 @@ func (s *GeminiMessagesCompatService) handleNativeNonStreamingResponse(c *gin.Co
 	}
 	observer.ObserveGemini(respBody)
 	observeGeminiSearch(c, respBody)
+
 	observeGeminiImageOutputs(c, respBody)
 	if sig, ok := detectGeminiResponseSignalInBody(respBody); ok {
 		if failure := s.geminiResponseSignalFailover(c, account, sig, false, upstreamRequestID); failure != nil {
@@ -3252,6 +3268,7 @@ func (s *GeminiMessagesCompatService) handleNativeStreamingResponse(c *gin.Conte
 						MarkResponseCommitted(c)
 						return &geminiNativeStreamResult{usage: usage, firstTokenMs: firstTokenMs}, fmt.Errorf("gemini stream failed: %s", message)
 					}
+
 					observer.ObserveGemini(rawBytes)
 					observeGeminiSearch(c, rawBytes)
 					observeGeminiImageOutputs(c, rawBytes)
@@ -3486,7 +3503,18 @@ type geminiUsageCounters struct {
 	prompt, candidates, cached, thoughts, images int
 }
 
+func (c *geminiUsageCounters) observeEnvelope(payload []byte) *ClaudeUsage {
+	if len(payload) == 0 || !gjson.ValidBytes(payload) {
+		return nil
+	}
+	inner, _ := unwrapGeminiResponse(payload)
+	return c.observe(inner)
+}
+
 func (c *geminiUsageCounters) observe(data []byte) *ClaudeUsage {
+	if len(data) == 0 || !gjson.ValidBytes(data) {
+		return nil
+	}
 	usage := gjson.GetBytes(data, "usageMetadata")
 	if usage.Type == gjson.Null {
 		usage = gjson.GetBytes(data, "usage_metadata")
@@ -4711,6 +4739,17 @@ func cleanToolSchemaNode(schema any, schemaNode bool) any {
 			if !vertexSchemaFormats[typeName][format] {
 				dropped["format"] = format
 				delete(cleaned, "format")
+			}
+		}
+		// Gemini 要求 type=ARRAY 的 schema 必须带 items。prefixItems 被清理后，
+		// 或 items 是数组形式/空对象时，补一个兜底的 items schema，否则上游报
+		// `items: missing field`。数组形式的 items 同时记进 description。
+		if cleaned["type"] == "ARRAY" {
+			if items, ok := cleaned["items"].(map[string]any); !ok || len(items) == 0 {
+				if tuple, isTuple := v["items"].([]any); isTuple {
+					dropped["items"] = tuple
+				}
+				cleaned["items"] = map[string]any{"type": "STRING"}
 			}
 		}
 		appendDroppedSchemaConstraints(cleaned, dropped)
