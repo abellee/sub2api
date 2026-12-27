@@ -150,6 +150,72 @@ func TestGroupErrorMonitor(t *testing.T) {
 	require.NoError(t, bridge.syncErrorPolicies(ctx, nil))
 	require.Zero(t, cache.HLen(ctx, routeKey(group)).Val())
 }
+func TestGroupErrorRecoveryFullFallsBackToTrial(t *testing.T) {
+	for _, advanced := range []string{"false", "true"} {
+		t.Run("advanced="+advanced, func(t *testing.T) {
+			ctx := t.Context()
+			group := int64(8)
+			g := openAIResetTestScheduler(0).service
+			g.rateLimitService = newOpenAIAdvancedSchedulerRateLimitService(advanced)
+			t.Cleanup(resetOpenAIAdvancedSchedulerSettingCacheForTest)
+			g.cfg.Gateway.Scheduling.LoadBatchEnabled = true
+			g.concurrencyService = NewConcurrencyService(schedulerTestConcurrencyCache{})
+			g.cache = &schedulerTestGatewayCache{sessionBindings: map[string]int64{}}
+			cache := redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
+			defer cache.Close()
+			bridge := QualityBridge{gateway: g, cache: cache}
+			p := q.DefaultErrorPolicy()
+			p.Enabled, p.Consecutive = true, 1
+			target := q.MonitorTarget{Target: q.Target{Point: q.Point{Group: group}}, Plan: q.MonitorPlan{Enabled: true, Errors: p}}
+			var accounts []Account
+			for i, host := range []string{"recovering", "cooling", "stopped", "trial"} {
+				id := int64(i + 1)
+				accounts = append(accounts, Account{ID: id, GroupIDs: []int64{group}, Platform: PlatformOpenAI,
+					Type: AccountTypeAPIKey, Status: StatusActive, Schedulable: true, Concurrency: 1000,
+					Credentials: map[string]any{"base_url": "https://" + host + ".invalid"}})
+				target.Members = append(target.Members, q.MonitorMember{ID: id, Available: true})
+			}
+			g.accountRepo = schedulerTestOpenAIAccountRepo{accounts: accounts}
+			require.NoError(t, bridge.syncErrorPolicies(ctx, map[string]q.MonitorTarget{"source": target}))
+			g.installMonitorActions(q.MonitorActions{group: {1: q.MonitorLow, 2: q.MonitorTrial, 3: q.MonitorStop, 4: q.MonitorTrial}}, nil, nil)
+			for _, a := range accounts[:2] {
+				attempt, ok := g.BeginErrorAttempt(ctx, &group, &a, "")
+				require.True(t, ok)
+				attempt.finish("503")
+			}
+			require.NoError(t, cache.HSet(ctx, routeKey(group)+":1", "until", time.Now().Unix()-1).Err())
+			_, err := bridge.ErrorStats(ctx, group, 0)
+			require.NoError(t, err)
+			held, ok := g.BeginErrorAttempt(ctx, &group, &accounts[0], "")
+			require.True(t, ok)
+			defer held.finish("ok")
+
+			// Reproduce the handler loop: admission refuses the only ordinary
+			// candidate. Reselect with that ID excluded on the same request.
+			ctx = withRequestAccountFailoverAccounts(ctx, accounts)
+			excluded := map[int64]struct{}{}
+			pick := func(want int64) *Account {
+				t.Helper()
+				result, decision, err := g.SelectAccountWithScheduler(ctx, &group, "", "", "gpt-5", excluded, OpenAIUpstreamTransportAny, false)
+				require.NoError(t, err)
+				require.Equal(t, want, result.Account.ID)
+				require.Equal(t, want, decision.SelectedAccountID)
+				result.ReleaseFunc()
+				return result.Account
+			}
+			_, ok = g.BeginErrorAttempt(ctx, &group, pick(1), "")
+			require.False(t, ok)
+			excluded[1] = struct{}{}
+			attempt, ok := g.BeginErrorAttempt(ctx, &group, pick(4), "")
+			require.True(t, ok)
+			attempt.finish("ok")
+			excluded[4] = struct{}{}
+			_, _, err = g.SelectAccountWithScheduler(ctx, &group, "", "", "gpt-5", excluded, OpenAIUpstreamTransportAny, false)
+			require.ErrorIs(t, err, ErrNoAvailableAccounts, "cooldown and explicit stop must still apply")
+		})
+	}
+}
+
 func TestGroupErrorClassification(t *testing.T) {
 	for _, err := range []error{context.Canceled, ErrInsufficientBalance, &UpstreamFailoverError{StatusCode: 400}, &UpstreamFailoverError{StatusCode: 503, Stage: GatewayFailureStageAccountAuth}, &UpstreamFailoverError{StatusCode: 503, Scope: GatewayFailureScopeRequest}} {
 		require.Empty(t, errorOutcome(err))
