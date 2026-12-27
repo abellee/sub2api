@@ -544,6 +544,34 @@ it('tests the draft, keeps the saved secret private and confirms disabling notif
   expect(mediaLibraryAPI.deleteCallback).toHaveBeenCalledTimes(1)
 })
 
+it('uses the studio theme and copies a self-contained prompt without webhook settings', async () => {
+  vi.mocked(mediaLibraryAPI.callback).mockResolvedValue({ url: 'https://example.org/private-token' })
+  await open([])
+  await wrapper.get('[data-callback]').trigger('click')
+  await flushPromises()
+  const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!
+  expect(dialog.querySelector('.key-dialog')).not.toBeNull()
+  expect(dialog.querySelector('.key-dialog-primary')?.textContent).toContain('保存')
+  const input = dialog.querySelector<HTMLInputElement>('input[type="password"]')!
+  input.value = 'do-not-copy-this-secret'
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+  const copy = dialog.querySelector<HTMLButtonElement>('.callback-copy')!
+  expect(copy.textContent).toContain('复制提示词')
+  copy.click()
+  await flushPromises()
+  expect(dialog.querySelector('details')?.open).toBe(false)
+  const prompt = copyToClipboard.mock.calls[0][0]
+  for (const text of ['HTTPS POST', 'application/json', 'X-TokenFree-Timestamp', 'X-TokenFree-Signature',
+    'HMAC-SHA256', 'rawBody', 'task.submit_unknown', 'task.accepted', 'task.succeeded', 'task.failed',
+    'callback.test', 'task_id', 'event_id', 'error.message', 'urls', 'TOKENFREE_WEBHOOK_SECRET']) {
+    expect(prompt).toContain(text)
+  }
+  expect(prompt).not.toContain(input.value)
+  expect(prompt).not.toContain('private-token')
+  expect(mediaLibraryAPI.saveCallback).not.toHaveBeenCalled()
+  expect(mediaLibraryAPI.testCallback).not.toHaveBeenCalled()
+})
+
 it('shows when the target server lacks webhook support', async () => {
   vi.mocked(mediaLibraryAPI.callback).mockRejectedValue({ status: 404 })
   await open([])
@@ -551,4 +579,6 @@ it('shows when the target server lacks webhook support', async () => {
   await flushPromises()
   expect(document.querySelector('[role="dialog"] [role="alert"]')?.textContent).toContain('尚未提供回调接口')
   expect(document.querySelector('[role="dialog"] input[type="url"]')).not.toBeNull()
+  document.querySelector<HTMLButtonElement>('[role="dialog"] .callback-copy')!.click()
+  expect(copyToClipboard).toHaveBeenCalledTimes(1)
 })
