@@ -96,6 +96,15 @@ func recordMediaDiagnostic(c *gin.Context, upstreamStatus int, matchBody, diagno
 func (h *MediaHubRelayHandler) writeTaskFailure(c *gin.Context, ctx context.Context, in mediahub.ForwardInput, id string, state []byte) {
 	taskStatus := gjson.GetBytes(state, "status").String()
 	upstreamStatus, matchBody := h.taskFailureContext(c, ctx, in, id, state)
+	status, errorType, message := taskFailureDefaults(taskStatus, upstreamStatus)
+	status, message, _ = h.applyTaskFailureRule(c, upstreamStatus, matchBody, status, message)
+	c.Header("X-Task-Id", id)
+	c.JSON(status, gin.H{"id": id, "task_id": id, "status": taskStatus, "http_status": status,
+		"progress": gjson.GetBytes(state, "progress").Value(),
+		"error":    gin.H{"type": errorType, "message": message}})
+}
+
+func taskFailureDefaults(taskStatus string, upstreamStatus int) (int, string, string) {
 	status, errorType, message := http.StatusBadGateway, "generation_failed", "Generation failed. Please contact support with the task ID."
 	if taskStatus == "recovery_required" || taskStatus == "interrupted" {
 		errorType, message = "generation_unavailable", "The media task needs verification before it can be retried."
@@ -107,11 +116,7 @@ func (h *MediaHubRelayHandler) writeTaskFailure(c *gin.Context, ctx context.Cont
 			status, errorType, message = 429, "generation_busy", "Generation service is busy. Please try again later."
 		}
 	}
-	status, message, _ = h.applyTaskFailureRule(c, upstreamStatus, matchBody, status, message)
-	c.Header("X-Task-Id", id)
-	c.JSON(status, gin.H{"id": id, "task_id": id, "status": taskStatus, "http_status": status,
-		"progress": gjson.GetBytes(state, "progress").Value(),
-		"error":    gin.H{"type": errorType, "message": message}})
+	return status, errorType, message
 }
 
 func (h *MediaHubRelayHandler) applyTaskFailureRule(c *gin.Context, upstreamStatus int, matchBody []byte, status int, message string) (int, string, bool) {

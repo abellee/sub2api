@@ -258,6 +258,7 @@ func ProvideHandlers(
 		InflationMonitor: inflationMonitorHandler,
 		Quality:          qualityHandler,
 		MediaLinks:       mediahub.NewResultLinkStore(mediaDB),
+		MediaCallbacks:   service.NewMediaCallbacks(mediaDB, domainSecrets),
 		CreativeDB:       mediaDB,
 		Domains:          &DomainHandler{Service: service.NewDomainService(mediaDB, domainSecrets, userHandler.userService)},
 		Auth:             authHandler,

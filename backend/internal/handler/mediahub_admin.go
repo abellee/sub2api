@@ -16,16 +16,18 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/mediahub"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
+	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 )
 
 // MediaHubController serves configuration even when generation has not been enabled yet.
 type MediaHubController struct {
-	creative *Creative
-	settings *mediahub.SettingsStore
-	bindings *mediahub.BindingStore
-	relay    *MediaHubRelayHandler
-	links    *mediahub.ResultLinkStore
+	callbacks *service.MediaCallbacks
+	creative  *Creative
+	settings  *mediahub.SettingsStore
+	bindings  *mediahub.BindingStore
+	relay     *MediaHubRelayHandler
+	links     *mediahub.ResultLinkStore
 }
 
 func DefaultMediaHubSettings() mediahub.Settings {
@@ -72,6 +74,12 @@ func InitMediaHub(h *Handlers) error {
 	}
 	var err error
 	h.MediaHub, err = NewMediaHubController(path, DefaultMediaHubSettings(), h.OpenAIGateway, h.MediaLinks)
+	if err == nil && h.MediaCallbacks != nil {
+		h.MediaHub.callbacks = h.MediaCallbacks
+		if h.MediaHub.relay != nil {
+			h.MediaHub.relay.settle.Notify = h.MediaHub.notifyUser
+		}
+	}
 	if err == nil && h.MediaHub.relay != nil && h.Admin != nil && h.Admin.R2Buckets != nil && h.Admin.R2Buckets.Service != nil {
 		r2 := h.Admin.R2Buckets.Service
 		h.MediaHub.relay.settle.VideoArchive = func(ctx context.Context, in mediahub.VideoArchiveRequest) (any, error) {

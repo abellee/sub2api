@@ -259,6 +259,7 @@ func (t *Tracker) receiveVideo(w http.ResponseWriter, r *http.Request) {
 		t.activeMu.Unlock()
 	}
 	if code == 204 {
+		t.scheduleNotification(e.ClientID)
 		// Task storage is authoritative. A missed health update only keeps polling faster.
 		t.hooks.mu.Lock()
 		s := t.hooks.keys[key]
@@ -269,13 +270,14 @@ func (t *Tracker) receiveVideo(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(code)
 }
 
-// Only the receiver modifies Inbox. The worker owns all generation and billing transitions.
+// The receiver records events and the notification worker acknowledges them. The worker owns all generation and billing transitions.
 type videoInbox struct {
-	IDs        []string  `json:"ids,omitempty"`
-	Status     string    `json:"status,omitempty"`
-	ProviderID string    `json:"provider_id,omitempty"`
-	At         time.Time `json:"at"`
-	Late       bool      `json:"late,omitempty"`
+	Notifications []taskNotice `json:"notifications,omitempty"`
+	IDs           []string     `json:"ids,omitempty"`
+	Status        string       `json:"status,omitempty"`
+	ProviderID    string       `json:"provider_id,omitempty"`
+	At            time.Time    `json:"at"`
+	Late          bool         `json:"late,omitempty"`
 }
 
 func (i videoInbox) terminal() bool { return i.Status == "completed" || i.Status == "failed" }
@@ -315,6 +317,9 @@ func (s *MemoryStore) recordVideo(key string, e videoEvent, now time.Time) (int,
 	task := cloneTask(prev)
 	i := &task.Video.Inbox
 	i.IDs = append(i.IDs, e.ID)
+	if task.MonitorAttempt == "" && task.UserID != "" {
+		i.Notifications = append(i.Notifications, taskNotice{Stage: e.Status, At: now})
+	}
 	i.Status, i.ProviderID, i.At = e.Status, e.ProviderID, now
 	i.Late = e.Status == "completed" && (task.Status == StatusFailed || task.Status == StatusRecoveryRequired)
 	if task.Status == StatusFailed && i.Late && task.UpstreamTaskID == "" {

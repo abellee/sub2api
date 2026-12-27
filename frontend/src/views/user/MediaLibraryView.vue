@@ -6,6 +6,7 @@ import StudioLayout from '@/components/user/dashboard/studio/DashboardStudioLayo
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
+import MediaCallbackDialog from '@/components/media/MediaCallbackDialog.vue'
 import MediaLibraryCard from '@/components/media/MediaLibraryCard.vue'
 import MediaLightbox from '@/components/media/MediaLightbox.vue'
 import { mediaLibraryAPI, type MediaFile, type MediaTask } from '@/api/mediaLibrary'
@@ -14,6 +15,7 @@ import { useClipboard } from '@/composables/useClipboard'
 
 const { t } = useI18n()
 const { copyToClipboard } = useClipboard()
+const callbackOpen = ref(false)
 const files = ref<MediaFile[]>([])
 const tasks = ref<MediaTask[]>([])
 const updateError = ref(false)
@@ -308,6 +310,7 @@ onUnmounted(() => {
       <header class="library-heading">
         <p class="library-description">{{ t('mediaLibrary.description') }}</p>
         <div class="library-actions">
+          <button class="btn btn-secondary" data-callback @click="callbackOpen = true"><Icon name="bell" size="sm" />{{ t('mediaLibrary.callback.title') }}</button>
           <button class="btn btn-secondary" :disabled="loading || deleting" :aria-label="t('mediaLibrary.refresh')" @click="refresh()"><Icon name="refresh" size="sm" :class="{ 'animate-spin': loading }" /></button>
           <button data-clear class="btn library-clear" :disabled="loading || deleting || (loadError && !files.length) || (!files.length && !hasMore && filter === 'all')" @click="askDelete(files, true)"><Icon name="trash" size="sm" />{{ t('mediaLibrary.clearAll') }}</button>
         </div>
@@ -396,6 +399,7 @@ onUnmounted(() => {
       </template>
     </BaseDialog>
 
+    <MediaCallbackDialog v-if="callbackOpen" @close="callbackOpen = false" />
     <MediaLightbox v-if="selected" :file="selected" :index="selectedIndex" :total="visible.length" @close="selectedID = null" @move="movePreview" />
   </StudioLayout>
 </template>
@@ -404,7 +408,11 @@ onUnmounted(() => {
 .media-library { max-width: 1600px; margin: auto; padding: 32px clamp(16px, 3vw, 40px); color: #192338; }
 .library-heading { display: flex; align-items: center; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
 .library-description { font-size: 14px; color: #64748b; }
-.library-actions { display: flex; gap: 10px; margin-left: auto; }
+.library-actions { display: flex; gap: 10px; margin-left: auto; flex-wrap: wrap; justify-content: flex-end; }
+@media (max-width: 480px) {
+  .library-actions { gap: 6px; }
+  .library-actions .btn { padding: 8px 10px; font-size: 13px; }
+}
 .library-clear { background: #dc3545; color: white; border: 1px solid transparent; }
 .library-clear:hover { background: #be2535; }
 .library-clear:disabled { opacity: .4; cursor: not-allowed; }

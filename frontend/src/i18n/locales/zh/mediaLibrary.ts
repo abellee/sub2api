@@ -1,5 +1,19 @@
 export default {
   mediaLibrary: {
+    callback: {
+      title: '回调设置', url: '回调地址', secret: '签名凭证', test: '测试连通性', disable: '关闭回调',
+      intro: '上游每次通知任务进度时，平台都会向你的地址发送 POST 请求。仅支持提供回调的上游。',
+      secretHint: '请输入 16 至 256 字节的随机凭证', reuse: '已保存，留空沿用原凭证',
+      guide: '通知格式与验签方法', stage: '阶段', unknown: '提交待确认', accepted: '已受理', succeeded: '成功', failed: '失败',
+      fields: 'JSON 包含 task_id、event_id、event 和 status。成功时 url 是首个下载链接，urls 包含全部链接。失败时读取 error.message。',
+      verify: '从 X-TokenFree-Timestamp 读取 Unix 秒数。用签名凭证和原始请求体计算下方签名，以小写十六进制比对。建议拒绝时间差超过 5 分钟的请求。',
+      ack: '请按 event_id 去重并返回 HTTP 2xx。超时或返回其他状态时最多重试 3 次。',
+      testHint: '测试会向当前地址发送一条带签名的 callback.test 通知，不会保存设置。',
+      reached: '连接成功，接收端返回 HTTP {code}。', rejected: '接收端返回 HTTP {code}，请检查验签逻辑并返回 2xx。',
+      unreachable: '未能连接，请检查回调地址和 HTTPS 证书。', invalid: '请填写公网 HTTPS 地址和 16 至 256 字节的凭证。更换地址后需要重新输入凭证。',
+      confirm: '关闭后将删除回调地址和凭证，停止发送通知。确定关闭吗？', disabled: '已关闭回调。', saved: '已保存，回调已启用。',
+      error: '暂时无法读写回调设置，请稍后重试。', unavailable: '当前服务器尚未提供回调接口，暂时无法保存或测试。', throttled: '请求过于频繁，请稍后再试。'
+    },
     copyTaskID: '复制任务 ID', upstreamRetentionHint: '链接有效期由上游决定，请及时下载保存。',
     title: '我的作品', loadMore: '加载更多',
     description: '查看生成进度，预览和下载图片或视频。',

@@ -149,7 +149,12 @@ func TestShoulingEarlyTerminalRestartAndReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	var queries, settlements atomic.Int32
-	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { settlements.Add(1); w.WriteHeader(200) }))
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Media-Event") == "task.completed" {
+			settlements.Add(1)
+		}
+		w.WriteHeader(200)
+	}))
 	defer up.Close()
 	tr := NewTracker(store, nil, &http.Client{Transport: creativeFetch(func(r *http.Request) (*http.Response, error) {
 		if r.URL.Host != "shoulingai.du4s.com" {

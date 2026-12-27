@@ -38,7 +38,7 @@ func RegisterUserRoutes(
 			domains.POST("/applications", panelRateLimiter.Heavy(), h.Domains.Apply)
 		}
 		if h.MediaHub != nil {
-			h.MediaHub.RegisterUser(authenticated)
+			h.MediaHub.RegisterUser(authenticated, panelRateLimiter.Heavy())
 		}
 		authenticated.GET("/documentation", handler.NewDocumentationHandler(newUIConfigStore()).ListPublished)
 		authenticated.GET("/documentation/categories", handler.NewDocumentationHandler(newUIConfigStore()).Categories)

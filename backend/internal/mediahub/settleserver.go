@@ -31,6 +31,8 @@ func (NoopSink) Settle(SettleRequest) error { return nil }
 
 // settleEvent 是 mediad 终态回调的 body(契约见 mediad/README.md)。
 type settleEvent struct {
+	ReceivedAt        time.Time         `json:"received_at"`
+	URLs              []string          `json:"urls"`
 	MonitorAttempt    string            `json:"monitor_attempt,omitempty"`
 	VideoSources      map[string]string `json:"video_sources"`
 	Manual            bool              `json:"manual"`
@@ -62,6 +64,7 @@ type settleEvent struct {
 // SettleServer 处理 mediad 的终态回调:
 // 验签(HMAC,与注册的 callback_secret 一致)→ 幂等 → 交给 Sink 结算。
 type SettleServer struct {
+	Notify       func(context.Context, TaskNotification) error
 	ArchiveLinks *ResultLinkStore
 	VideoArchive func(context.Context, VideoArchiveRequest) (any, error)
 	secret       SettleCallbackSecretProvider
@@ -124,6 +127,10 @@ func (s *SettleServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var ev settleEvent
 	if err := json.Unmarshal(body, &ev); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid callback payload"})
+		return
+	}
+	if ev.Event == "task.notification" {
+		s.receiveNotification(w, r, ev, body)
 		return
 	}
 	if ev.Event == "callback.test" {
