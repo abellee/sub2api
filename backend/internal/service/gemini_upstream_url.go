@@ -3,6 +3,7 @@ package service
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"unicode"
 )
@@ -15,13 +16,20 @@ var geminiAIStudioActions = map[string]struct{}{
 	"countTokens":           {},
 }
 
-// buildGeminiAIStudioModelActionURL 组装 AI Studio 的
-// /v1beta/models/{model}:{action} 上游 URL。
-//
-// model 是客户端可控的（native 路由取自 URL 片段，compat 路由取自请求体的 model
-// 字段，之后可能再经渠道映射），因此必须先过路径片段护栏才能拼进 path，
-// 见 IsSafeGeminiModelPathSegment。新增 AI Studio 端点请一律走本函数。
+// 保留映射命中标记，原名映射到自身也属于账号配置的上游模型。
+func resolveGeminiUpstreamModel(account *Account, requested string) (string, bool) {
+	if account.Type == AccountTypeAPIKey || account.Type == AccountTypeServiceAccount {
+		return account.ResolveMappedModel(requested)
+	}
+	return requested, false
+}
+
 func buildGeminiAIStudioModelActionURL(baseURL, model, action string, stream bool) (string, error) {
+	return buildGeminiModelActionURL(baseURL, model, action, stream, false)
+}
+
+// 只有 API Key 账号测试和账号映射选出的模型允许带线路前缀。
+func buildGeminiModelActionURL(baseURL, model, action string, stream, allowPrefix bool) (string, error) {
 	trimmedBase := strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	if trimmedBase == "" {
 		return "", errors.New("gemini base url is required")
@@ -30,7 +38,7 @@ func buildGeminiAIStudioModelActionURL(baseURL, model, action string, stream boo
 	if trimmedModel == "" {
 		return "", errors.New("gemini model is required")
 	}
-	if !IsSafeGeminiModelPathSegment(trimmedModel) {
+	if !validGeminiModelName(trimmedModel, allowPrefix) {
 		return "", errors.New("invalid gemini model for upstream url path")
 	}
 	trimmedAction := strings.TrimSpace(action)
@@ -38,7 +46,8 @@ func buildGeminiAIStudioModelActionURL(baseURL, model, action string, stream boo
 		return "", fmt.Errorf("unsupported gemini action: %s", trimmedAction)
 	}
 
-	fullURL := fmt.Sprintf("%s/v1beta/models/%s:%s", trimmedBase, trimmedModel, trimmedAction)
+	// 整个模型名作为一个路径段编码，保留前缀中的斜杠为 %2F。
+	fullURL := fmt.Sprintf("%s/v1beta/models/%s:%s", trimmedBase, url.PathEscape(trimmedModel), trimmedAction)
 	if stream {
 		fullURL += "?alt=sse"
 	}
@@ -48,8 +57,27 @@ func buildGeminiAIStudioModelActionURL(baseURL, model, action string, stream boo
 // IsSafeGeminiModelPathSegment 供 handler 层在解析出 URL 里的模型名后立刻校验，
 // 让客户端拿到明确的 400，而不是等到构造上游请求时才报错。
 func IsSafeGeminiModelPathSegment(model string) bool {
-	model = strings.TrimSpace(model)
-	if model == "" || len(model) > maxUpstreamPathSegmentLen || strings.Trim(model, ".") == "" {
+	return validGeminiModelName(strings.TrimSpace(model), false)
+}
+
+func validGeminiModelName(model string, allowPrefix bool) bool {
+	if len(model) > maxUpstreamPathSegmentLen {
+		return false
+	}
+	if allowPrefix {
+		if rest, ok := strings.CutPrefix(model, "["); ok {
+			label, name, found := strings.Cut(rest, "]")
+			return found && validGeminiModelPart(label) && validGeminiModelPart(name)
+		}
+		if label, name, ok := strings.Cut(model, "/"); ok {
+			return !strings.EqualFold(label, "models") && validGeminiModelPart(label) && validGeminiModelPart(name)
+		}
+	}
+	return validGeminiModelPart(model)
+}
+
+func validGeminiModelPart(model string) bool {
+	if strings.Trim(model, ".") == "" {
 		return false
 	}
 	// 上游自定义模型名可能含中文；只放行文字、数字和原有标点，避免改变 URL 结构。

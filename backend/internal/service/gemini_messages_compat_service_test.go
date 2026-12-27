@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -770,6 +771,55 @@ func TestGeminiHandleNativeNonStreamingResponse_DebugDisabledDoesNotEmitHeaderLo
 	require.NoError(t, err)
 	require.NotNil(t, usage)
 	require.False(t, logSink.ContainsMessage("[GeminiAPI]"), "debug 关闭时不应输出 Gemini 响应头日志")
+}
+
+func TestGeminiForwardPrefixedModel(t *testing.T) {
+	const messages = `{"model":"gemini-4-neon","max_tokens":16,"messages":[{"role":"user","content":"hi"}]}`
+	const native = `{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`
+	for _, tc := range []struct{ path, body, target, action string }{
+		{"/v1/messages", messages, "[官逆]gemini-4-neon", "generateContent"},
+		{"/v1/chat/completions", messages, "抗截断/gemini-4-neon", "generateContent"},
+		{"/v1/responses", `{"model":"gemini-4-neon","input":"hi","store":false}`, "[AIS]gemini-4-neon", "generateContent"},
+		{"/v1beta/models/gemini-4-neon:generateContent", native, "抗截断/gemini-4-neon", "generateContent"},
+		{"/v1beta/models/gemini-4-neon:countTokens", native, "[AsF]gemini-4-neon", "countTokens"},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(tc.body))
+			response := `{"candidates":[{"content":{"role":"model","parts":[{"text":"ok"}]},"finishReason":"STOP"}]}`
+			if tc.action == "countTokens" {
+				response = `{"totalTokens":1}`
+			}
+			upstream := &geminiCompatHTTPUpstreamStub{response: &http.Response{
+				StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}},
+				Body: io.NopCloser(strings.NewReader(response)),
+			}}
+			svc := &GeminiMessagesCompatService{httpUpstream: upstream, cfg: &config.Config{}}
+			account := &Account{ID: 1, Platform: PlatformGemini, Type: AccountTypeAPIKey, Credentials: map[string]any{
+				"api_key": "test-key", "model_mapping": map[string]any{"gemini-4-neon": tc.target},
+			}}
+			ctx := c.Request.Context()
+			var result *ForwardResult
+			var err error
+			switch tc.path {
+			case "/v1/messages":
+				result, err = svc.Forward(ctx, c, account, []byte(tc.body))
+			case "/v1/chat/completions":
+				result, err = svc.ForwardAsChatCompletions(ctx, c, account, []byte(tc.body))
+			case "/v1/responses":
+				result, err = svc.ForwardAsResponses(ctx, c, account, []byte(tc.body))
+			default:
+				result, err = svc.ForwardNative(ctx, c, account, "gemini-4-neon", tc.action, false, []byte(tc.body))
+			}
+			require.NoError(t, err)
+			require.Equal(t, 1, upstream.calls)
+			require.Equal(t, "/v1beta/models/"+url.PathEscape(tc.target)+":"+tc.action, upstream.lastReq.URL.RequestURI())
+			require.Equal(t, "test-key", upstream.lastReq.Header.Get("x-goog-api-key"))
+			require.NotNil(t, result)
+			require.Equal(t, "gemini-4-neon", result.Model)
+			require.Equal(t, tc.target, result.UpstreamModel)
+		})
+	}
 }
 
 func TestGeminiMessagesCompatServiceForward_PreservesRequestedModelAndMappedUpstreamModel(t *testing.T) {

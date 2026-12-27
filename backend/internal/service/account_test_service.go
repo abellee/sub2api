@@ -2548,13 +2548,11 @@ func (s *AccountTestService) testGeminiAccountConnection(c *gin.Context, account
 		testModelID = geminiDefaultTestModel(account)
 	}
 
-	// For static upstream credentials with model mapping, map the model
-	if account.Type == AccountTypeAPIKey || account.Type == AccountTypeServiceAccount {
-		mapping := account.GetModelMapping()
-		if len(mapping) > 0 {
-			if mappedModel, exists := mapping[testModelID]; exists {
-				testModelID = mappedModel
-			}
+	if account.Type == AccountTypeAPIKey {
+		testModelID = account.GetMappedModel(testModelID)
+	} else if account.Type == AccountTypeServiceAccount {
+		if mappedModel, exists := account.GetModelMapping()[testModelID]; exists {
+			testModelID = mappedModel
 		}
 	}
 
@@ -2694,7 +2692,7 @@ func (s *AccountTestService) buildGeminiAPIKeyRequest(ctx context.Context, accou
 	}
 
 	// Use streamGenerateContent for real-time feedback
-	fullURL, err := buildGeminiAIStudioModelActionURL(normalizedBaseURL, modelID, "streamGenerateContent", true)
+	fullURL, err := buildGeminiModelActionURL(normalizedBaseURL, modelID, "streamGenerateContent", true, true)
 	if err != nil {
 		return nil, err
 	}
