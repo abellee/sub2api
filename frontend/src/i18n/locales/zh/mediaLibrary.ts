@@ -1,5 +1,28 @@
 export default {
   mediaLibrary: {
+    callback: {
+      title: '回调设置', url: '回调地址', secret: '签名凭证', test: '测试连通性', disable: '关闭回调',
+      intro: '收到上游的任务进度通知后，平台会按统一格式转发到你的回调地址。', method: '请求方式',
+      generate: '自动生成', copySecret: '复制凭证', secretCopied: '签名凭证已复制。', secretReminder: '请先复制凭证并配置到接收端，保存后无法再次查看。',
+      secretHint: '请输入 16 至 256 字节的随机凭证', reuse: '已保存，留空沿用原凭证',
+      guide: '通知格式与验签方法', stage: '阶段', unknown: '提交待确认', accepted: '已受理', succeeded: '成功', failed: '失败',
+      copyPrompt: '复制提示词', promptCopied: '提示词已复制，可直接发给 Agent。', copyHint: '交给 Agent 开发回调接收端，不含地址和凭证。',
+      prompt: {
+        task: '请在我的项目中接入 TokenFree 生图和视频任务回调。先查看现有技术栈、任务模型和路由，再实现一个公网 HTTPS POST 接口，接收 application/json。沿用现有任务查询方式作为补充，只有支持回调的上游才会发送通知。',
+        auth: '从环境变量 TOKENFREE_WEBHOOK_SECRET 读取与平台一致的签名凭证（16 至 256 字节），不要写入代码或日志。先保留原始请求体字节 rawBody，从请求头 X-TokenFree-Timestamp 读取 Unix 秒时间戳 timestamp。拒绝缺失、无效或与服务器时间相差超过 300 秒的时间戳。按下面公式用 UTF-8 凭证计算签名，拼接时使用时间戳原文、英文句点和原始字节。用恒定时间比较校验 X-TokenFree-Signature，hex 为小写。验签通过后再解析 JSON。',
+        test: '连通性测试的 event 为 callback.test，status 为 test，含模拟 task_id 和 event_id。照常验签，返回 HTTP 204，不修改业务任务。',
+        delivery: '按 event_id 持久化去重，用 task_id 关联平台任务。允许跳过中间阶段，避免迟到的通知覆盖最终结果。仅在成功时保存 urls，失败时展示 error.message。不要在日志中记录签名、凭证或完整下载链接。可靠保存通知后尽快返回 HTTP 2xx，重复通知也返回 2xx。耗时处理放到后台，超时或非 2xx 最多重试 3 次。',
+        finish: '请直接修改代码，补充并运行测试，覆盖验签成功与失败、过期时间戳、测试事件、各阶段、重复和乱序通知。最后说明回调 URL、凭证配置方式，以及如何用「我的作品 → 回调设置 → 测试连通性」验证。'
+      },
+      fields: 'POST 请求的 JSON 正文包含 task_id、event_id、event 和 status。成功时，url 是首个作品的平台下载链接，urls 是该任务所有作品的平台下载链接数组。失败时读取 error.message。',
+      verify: '从 X-TokenFree-Timestamp 读取 Unix 秒数。用签名凭证和原始请求体计算下方签名，以小写十六进制比对。建议拒绝时间差超过 5 分钟的请求。',
+      ack: '请按 event_id 去重并返回 HTTP 2xx。超时或返回其他状态时最多重试 3 次。',
+      testHint: '测试也通过 POST 发送带签名的 callback.test 通知，不会保存设置。',
+      reached: '连接成功，接收端返回 HTTP {code}。', rejected: '接收端返回 HTTP {code}，请检查验签逻辑并返回 2xx。',
+      unreachable: '未能连接，请检查回调地址和 HTTPS 证书。', invalid: '请填写公网 HTTPS 地址和 16 至 256 字节的凭证。更换地址后需要重新输入凭证。',
+      confirm: '关闭后将删除回调地址和凭证，停止发送通知。确定关闭吗？', disabled: '已关闭回调。', saved: '已保存，回调已启用。',
+      error: '暂时无法读写回调设置，请稍后重试。', unavailable: '当前服务器尚未提供回调接口，暂时无法保存或测试。', throttled: '请求过于频繁，请稍后再试。'
+    },
     copyTaskID: '复制任务 ID', upstreamRetentionHint: '链接有效期由上游决定，请及时下载保存。',
     title: '我的作品', loadMore: '加载更多',
     description: '查看生成进度，预览和下载图片或视频。',

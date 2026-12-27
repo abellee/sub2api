@@ -1,5 +1,28 @@
 export default {
   mediaLibrary: {
+    callback: {
+      title: 'Webhook settings', url: 'Webhook URL', secret: 'Signing secret', test: 'Test connection', disable: 'Disable webhook',
+      intro: 'We forward each task update received from a provider to your webhook URL in a standard format.', method: 'Request method',
+      generate: 'Generate', copySecret: 'Copy secret', secretCopied: 'Signing secret copied.', secretReminder: 'Copy the secret to your receiver before saving. You cannot view it again later.',
+      secretHint: 'Enter a random secret of 16 to 256 bytes', reuse: 'Leave blank to keep your saved secret',
+      guide: 'Payload and signature verification', stage: 'Stage', unknown: 'Unconfirmed', accepted: 'Accepted', succeeded: 'Success', failed: 'Failed',
+      copyPrompt: 'Copy prompt', promptCopied: 'Prompt copied. Paste it into your agent.', copyHint: 'Build a webhook receiver with an agent. The URL and secret are excluded.',
+      prompt: {
+        task: 'Integrate TokenFree image and video task webhooks in my project. Inspect the stack, task model and routes first. Implement a public HTTPS POST endpoint that accepts application/json. Keep existing polling as a fallback because only some providers send webhooks.',
+        auth: 'Read the matching 16 to 256 byte signing secret from TOKENFREE_WEBHOOK_SECRET. Never hardcode or log it. Preserve the raw request bytes as rawBody. Read timestamp from X-TokenFree-Timestamp as Unix seconds. Reject missing or invalid timestamps and clock skew over 300 seconds. Use the UTF-8 secret to sign the original timestamp text, a dot and the raw bytes using the formula below. Compare X-TokenFree-Signature in constant time using lowercase hex. Parse JSON only after verification.',
+        test: 'For event callback.test with status test and simulated task_id and event_id, verify the signature and return HTTP 204 without changing real tasks.',
+        delivery: 'Persistently deduplicate by event_id and match the platform task by task_id. Allow skipped stages and prevent late updates from overwriting final results. Store urls on success and show error.message on failure. Keep signatures, secrets and full download links out of logs. Return HTTP 2xx promptly after durable acceptance or for duplicates. Defer slow work to the background. Timeouts and non-2xx responses trigger up to three retries.',
+        finish: 'Implement the changes and run tests for valid and invalid signatures, expired timestamps, test events, every stage, duplicates and out-of-order delivery. Explain the webhook URL, secret configuration and how to verify via My Creations → Webhook settings → Test connection.'
+      },
+      fields: 'The POST request body is JSON with task_id, event_id, event and status. On success, url is the first platform download link and urls is an array of all platform download links for this task. On failure, read error.message.',
+      verify: 'Read Unix seconds from X-TokenFree-Timestamp. Use your secret and the raw request body to compute the signature in lowercase hex. Reject timestamps more than 5 minutes away.',
+      ack: 'Deduplicate by event_id and return HTTP 2xx. Timeouts and other responses trigger up to 3 retries.',
+      testHint: 'Testing also sends a signed callback.test event via POST without saving changes.',
+      reached: 'Connected. The endpoint returned HTTP {code}.', rejected: 'The endpoint returned HTTP {code}. Check signature verification and return 2xx.',
+      unreachable: 'Could not connect. Check the URL and HTTPS certificate.', invalid: 'Enter a public HTTPS URL and a secret of 16 to 256 bytes. Reenter the secret when changing the URL.',
+      confirm: 'Remove the URL and secret and stop all notifications?', disabled: 'Webhook disabled.', saved: 'Webhook saved and enabled.',
+      error: 'Unable to access webhook settings. Try again later.', unavailable: 'This server does not yet support saving or testing webhooks.', throttled: 'Too many requests. Try again later.'
+    },
     copyTaskID: 'Copy task ID', upstreamRetentionHint: 'Link availability depends on the provider. Download a copy in time.',
     title: 'My Creations', loadMore: 'Load more',
     description: 'Track image and video generation, preview results and download files.',

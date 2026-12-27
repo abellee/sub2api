@@ -30,7 +30,24 @@ interface LibraryPage {
   next_cursor: string
 }
 
+export interface MediaCallbackSettings {
+  url: string
+  secret?: string
+}
+
 export const mediaLibraryAPI = {
+  async callback(): Promise<{ url: string }> {
+    return (await apiClient.get('/media-files/callback')).data
+  },
+  async saveCallback(settings: MediaCallbackSettings): Promise<{ url: string }> {
+    return (await apiClient.put('/media-files/callback', settings)).data
+  },
+  async testCallback(settings: MediaCallbackSettings): Promise<{ http_status: number }> {
+    return (await apiClient.post('/media-files/callback/test', settings)).data
+  },
+  async deleteCallback(): Promise<void> {
+    await apiClient.delete('/media-files/callback')
+  },
   async retention(signal?: AbortSignal): Promise<{ file_retention_minutes: number; disk_usage_threshold_percent?: number }> {
     return (await apiClient.get('/media-files/retention', { signal })).data
   },

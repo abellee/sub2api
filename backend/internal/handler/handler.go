@@ -6,6 +6,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/handler/admin"
 	"github.com/Wei-Shaw/sub2api/internal/mediahub"
 	"github.com/Wei-Shaw/sub2api/internal/securityaudit"
+	"github.com/Wei-Shaw/sub2api/internal/service"
 )
 
 // AdminHandlers contains all admin-related HTTP handlers
@@ -64,6 +65,7 @@ type Handlers struct {
 	InflationMonitor *InflationMonitorHandler
 	MediaHub         *MediaHubController
 	MediaLinks       *mediahub.ResultLinkStore
+	MediaCallbacks   *service.MediaCallbacks
 	CreativeDB       *sql.DB
 	Auth             *AuthHandler
 	User             *UserHandler

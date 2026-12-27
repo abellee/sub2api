@@ -67,6 +67,10 @@ func downloadToken(task *Task, fileID string) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
+func (t *Tracker) platformDownloadURL(task *Task, file ResultFile) string {
+	return strings.TrimRight(t.downloadBaseURL(), "/") + "/downloads/" + task.ID + "/" + downloadFilename(file) + "?token=" + downloadToken(task, file.ID)
+}
+
 func (t *Tracker) prepareDownloadLinks(task *Task) error {
 	if len(task.Files) == 0 {
 		return nil
@@ -85,7 +89,7 @@ func (t *Tracker) prepareDownloadLinks(task *Task) error {
 			continue
 		}
 		task.Files[i].Direct = false
-		task.Files[i].DownloadURL = strings.TrimRight(t.downloadBaseURL(), "/") + "/downloads/" + task.ID + "/" + downloadFilename(task.Files[i]) + "?token=" + downloadToken(task, task.Files[i].ID)
+		task.Files[i].DownloadURL = t.platformDownloadURL(task, task.Files[i])
 		if task.Files[i].Remote && t.runtimeSettings != nil {
 			mapping, err := t.remoteMapping(task.ID, task.Files[i].ID)
 			if err != nil {

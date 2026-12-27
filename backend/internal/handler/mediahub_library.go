@@ -29,7 +29,7 @@ type libraryFileState struct {
 	ExpiresAt *time.Time `json:"expires_at"`
 }
 
-func (h *MediaHubController) RegisterUser(user *gin.RouterGroup) {
+func (h *MediaHubController) RegisterUser(user *gin.RouterGroup, heavy ...gin.HandlerFunc) {
 	if h.creative != nil {
 		user.GET("/user/mcp/preferences", h.creative.preferences)
 		user.PUT("/user/mcp/preferences", h.creative.preferences)
@@ -39,6 +39,12 @@ func (h *MediaHubController) RegisterUser(user *gin.RouterGroup) {
 	g.GET("", h.listLibrary)
 	g.GET("/retention", h.libraryRetention)
 	g.POST("/delete", h.deleteLibrary)
+	if h.callbacks != nil {
+		g.GET("/callback", h.mediaCallbackSettings)
+		g.PUT("/callback", h.mediaCallbackSettings)
+		g.DELETE("/callback", h.mediaCallbackSettings)
+		g.POST("/callback/test", append(heavy, h.mediaCallbackSettings)...)
+	}
 }
 
 func (h *MediaHubController) libraryClient() *mediahub.ManagementClient {

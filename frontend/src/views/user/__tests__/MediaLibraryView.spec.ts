@@ -6,7 +6,7 @@ import MediaLibraryView from '../MediaLibraryView.vue'
 import MediaLibraryCard from '@/components/media/MediaLibraryCard.vue'
 import { mediaLibraryAPI, type MediaFile } from '@/api/mediaLibrary'
 
-vi.mock('@/api/mediaLibrary', () => ({ mediaLibraryAPI: { list: vi.fn(), delete: vi.fn(), retention: vi.fn() } }))
+vi.mock('@/api/mediaLibrary', () => ({ mediaLibraryAPI: { list: vi.fn(), delete: vi.fn(), retention: vi.fn(), callback: vi.fn(), testCallback: vi.fn(), saveCallback: vi.fn(), deleteCallback: vi.fn() } }))
 const copyToClipboard = vi.hoisted(() => vi.fn())
 vi.mock('@/composables/useClipboard', () => ({ useClipboard: () => ({ copyToClipboard }) }))
 vi.mock('vue-router', () => ({ onBeforeRouteLeave: vi.fn() }))
@@ -500,4 +500,121 @@ describe('user media library', () => {
     await wrapper.get('[role="alert"] button').trigger('click'); await flushPromises()
     expect(wrapper.findAll('.media-card')).toHaveLength(1)
   })
+})
+
+it('tests the draft, keeps the saved secret private and confirms disabling notifications', async () => {
+  vi.mocked(mediaLibraryAPI.callback).mockResolvedValue({ url: 'https://example.org/old' })
+  vi.mocked(mediaLibraryAPI.testCallback).mockResolvedValueOnce({ http_status: 204 }).mockResolvedValueOnce({ http_status: 403 })
+  vi.mocked(mediaLibraryAPI.saveCallback).mockResolvedValue({ url: 'https://example.org/new' })
+  await open([])
+  await wrapper.get('[data-callback]').trigger('click')
+  await flushPromises()
+  const modal = document.querySelector<HTMLElement>('[role="dialog"]')!
+  const click = async (label: string) => {
+    Array.from(modal.querySelectorAll('button')).find(button => button.textContent?.trim() === label)!.click()
+    await flushPromises()
+  }
+  const set = async (type: string, value: string) => {
+    const field = modal.querySelector<HTMLInputElement>('input[type="' + type + '"]')!
+    field.value = value
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+    await flushPromises()
+  }
+  expect(modal.querySelector('dl')?.textContent).toContain('请求方式POST')
+  expect(modal.querySelector('dl')?.textContent).toContain('Content-Typeapplication/json')
+  expect(modal.querySelector('details')?.textContent).toContain('POST 请求')
+  expect(modal.textContent).toContain('X-TokenFree-Signature')
+  expect(modal.textContent).toContain('task.submit_unknown')
+  await click('测试连通性')
+  expect(mediaLibraryAPI.testCallback).toHaveBeenCalledWith({ url: 'https://example.org/old', secret: undefined })
+  expect(modal.textContent).toContain('HTTP 204')
+  await set('url', 'https://example.org/new')
+  await click('测试连通性')
+  expect(mediaLibraryAPI.testCallback).toHaveBeenCalledTimes(1)
+  await set('password', 'new-callback-secret')
+  await click('测试连通性')
+  expect(modal.textContent).toContain('HTTP 403')
+  expect(mediaLibraryAPI.saveCallback).not.toHaveBeenCalled()
+  await click('保存')
+  expect(mediaLibraryAPI.saveCallback).toHaveBeenCalledWith({ url: 'https://example.org/new', secret: 'new-callback-secret' })
+  expect(modal.querySelector<HTMLInputElement>('input[type="password"]')!.value).toBe('')
+  await click('关闭回调')
+  expect(mediaLibraryAPI.deleteCallback).not.toHaveBeenCalled()
+  await click('关闭回调')
+  expect(mediaLibraryAPI.deleteCallback).toHaveBeenCalledTimes(1)
+})
+
+it('generates a fresh signing secret locally and only copies it on request', async () => {
+  const url = 'https://example.org/hook'
+  vi.mocked(mediaLibraryAPI.callback).mockResolvedValue({ url })
+  vi.mocked(mediaLibraryAPI.saveCallback).mockResolvedValue({ url })
+  await open([])
+  await wrapper.get('[data-callback]').trigger('click')
+  await flushPromises()
+  const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!
+  const input = dialog.querySelector<HTMLInputElement>('#callback-secret')!
+  const generate = dialog.querySelector<HTMLButtonElement>('.secret-generate')!
+  expect(generate.textContent).toContain('自动生成')
+  expect(dialog.querySelector('.secret-copy')).toBeNull()
+  generate.click()
+  await flushPromises()
+  const first = input.value
+  expect(first).toMatch(/^[0-9a-f]{64}$/)
+  generate.click()
+  await flushPromises()
+  const secret = input.value
+  expect(secret).toMatch(/^[0-9a-f]{64}$/)
+  expect(secret).not.toBe(first)
+  expect(input.type).toBe('password')
+  expect(copyToClipboard).not.toHaveBeenCalled()
+  expect(mediaLibraryAPI.saveCallback).not.toHaveBeenCalled()
+  expect(mediaLibraryAPI.testCallback).not.toHaveBeenCalled()
+  dialog.querySelector<HTMLButtonElement>('.secret-copy')!.click()
+  expect(copyToClipboard.mock.calls[0][0]).toBe(secret)
+  dialog.querySelector<HTMLButtonElement>('.callback-copy')!.click()
+  expect(copyToClipboard.mock.calls[1][0]).not.toContain(secret)
+  dialog.querySelector<HTMLButtonElement>('.key-dialog-primary')!.click()
+  await flushPromises()
+  expect(mediaLibraryAPI.saveCallback).toHaveBeenCalledWith({ url, secret })
+  expect(input.value).toBe('')
+  expect(dialog.querySelector('.secret-copy')).toBeNull()
+})
+
+it('uses the studio theme and copies a self-contained prompt without webhook settings', async () => {
+  vi.mocked(mediaLibraryAPI.callback).mockResolvedValue({ url: 'https://example.org/private-token' })
+  await open([])
+  await wrapper.get('[data-callback]').trigger('click')
+  await flushPromises()
+  const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!
+  expect(dialog.querySelector('.key-dialog')).not.toBeNull()
+  expect(dialog.querySelector('.key-dialog-primary')?.textContent).toContain('保存')
+  const input = dialog.querySelector<HTMLInputElement>('input[type="password"]')!
+  input.value = 'do-not-copy-this-secret'
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+  const copy = dialog.querySelector<HTMLButtonElement>('.callback-copy')!
+  expect(copy.textContent).toContain('复制提示词')
+  copy.click()
+  await flushPromises()
+  expect(dialog.querySelector('details')?.open).toBe(false)
+  const prompt = copyToClipboard.mock.calls[0][0]
+  for (const text of ['HTTPS POST', 'application/json', 'X-TokenFree-Timestamp', 'X-TokenFree-Signature',
+    'HMAC-SHA256', 'rawBody', 'task.submit_unknown', 'task.accepted', 'task.succeeded', 'task.failed',
+    'callback.test', 'task_id', 'event_id', 'error.message', 'urls', 'TOKENFREE_WEBHOOK_SECRET']) {
+    expect(prompt).toContain(text)
+  }
+  expect(prompt).not.toContain(input.value)
+  expect(prompt).not.toContain('private-token')
+  expect(mediaLibraryAPI.saveCallback).not.toHaveBeenCalled()
+  expect(mediaLibraryAPI.testCallback).not.toHaveBeenCalled()
+})
+
+it('shows when the target server lacks webhook support', async () => {
+  vi.mocked(mediaLibraryAPI.callback).mockRejectedValue({ status: 404 })
+  await open([])
+  await wrapper.get('[data-callback]').trigger('click')
+  await flushPromises()
+  expect(document.querySelector('[role="dialog"] [role="alert"]')?.textContent).toContain('尚未提供回调接口')
+  expect(document.querySelector('[role="dialog"] input[type="url"]')).not.toBeNull()
+  document.querySelector<HTMLButtonElement>('[role="dialog"] .callback-copy')!.click()
+  expect(copyToClipboard).toHaveBeenCalledTimes(1)
 })

@@ -32,15 +32,16 @@ func (h *R2BucketHandler) Accounts(c *gin.Context) {
 }
 func (h *R2BucketHandler) Interval(c *gin.Context) {
 	var in struct {
-		Minutes          int  `json:"minutes"`
-		CleanupMinutes   *int `json:"cleanup_minutes"`
-		RetentionMinutes *int `json:"retention_minutes"`
+		Minutes          int                    `json:"minutes"`
+		CleanupMinutes   *int                   `json:"cleanup_minutes"`
+		API              *service.R2APISettings `json:"api_upload"`
+		RetentionMinutes *int                   `json:"retention_minutes"`
 	}
 	if c.ShouldBindJSON(&in) != nil {
 		response.BadRequest(c, "请填写正确的分钟数")
 		return
 	}
-	if !response.ErrorFrom(c, h.Service.SetSettings(c.Request.Context(), in.Minutes, in.CleanupMinutes, in.RetentionMinutes)) {
+	if !response.ErrorFrom(c, h.Service.SetSettings(c.Request.Context(), in.Minutes, in.CleanupMinutes, in.RetentionMinutes, in.API)) {
 		response.Success(c, nil)
 	}
 }

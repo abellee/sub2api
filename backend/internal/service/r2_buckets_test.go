@@ -47,15 +47,15 @@ func TestR2Settings(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, expected, got)
 	}
-	check(R2Settings{Minutes: 5, CleanupMinutes: 1})
+	check(R2Settings{API: defaultR2APISettings(), Minutes: 5, CleanupMinutes: 1})
 	cleanup, retention := 3, 120
-	require.NoError(t, svc.SetSettings(ctx, 12, &cleanup, &retention))
-	check(R2Settings{Minutes: 12, CleanupMinutes: 3, RetentionMinutes: 120})
-	require.NoError(t, svc.SetSettings(ctx, 7, nil, nil))
+	require.NoError(t, svc.SetSettings(ctx, 12, &cleanup, &retention, nil))
+	check(R2Settings{API: defaultR2APISettings(), Minutes: 12, CleanupMinutes: 3, RetentionMinutes: 120})
+	require.NoError(t, svc.SetSettings(ctx, 7, nil, nil, nil))
 	for _, in := range [][3]int{{0, 1, 1}, {1, 0, 1}, {1, 1441, 1}, {1, 1, -1}, {1, 1, 525601}} {
-		require.Error(t, svc.SetSettings(ctx, in[0], &in[1], &in[2]))
+		require.Error(t, svc.SetSettings(ctx, in[0], &in[1], &in[2], nil))
 	}
-	check(R2Settings{Minutes: 7, CleanupMinutes: 3, RetentionMinutes: 120})
+	check(R2Settings{API: defaultR2APISettings(), Minutes: 7, CleanupMinutes: 3, RetentionMinutes: 120})
 }
 
 func TestR2CleanupReschedule(t *testing.T) {
@@ -72,7 +72,7 @@ func TestR2CleanupReschedule(t *testing.T) {
 		synctest.Wait()
 		require.Equal(t, 2, runs)
 		cleanup := 3
-		require.NoError(t, svc.SetSettings(ctx, 5, &cleanup, nil))
+		require.NoError(t, svc.SetSettings(ctx, 5, &cleanup, nil, nil))
 		synctest.Wait()
 		time.Sleep(2 * time.Minute)
 		synctest.Wait()
@@ -285,4 +285,33 @@ func TestR2AccountTokenWithoutAnalytics(t *testing.T) {
 			require.EqualValues(t, 1, usage.Uploads)
 		})
 	}
+}
+
+func TestR2APISettingsAndInput(t *testing.T) {
+	ctx := context.Background()
+	svc := NewR2BucketService(r2TestRepo{newMockSettingRepo()}, reversibleEncryptor{}, &config.Config{}, nil)
+	key := &APIKey{UserID: 2, ID: 11, User: &User{ID: 2, Balance: 1}}
+	_, err := svc.BeginAPIUpload(ctx, key, 1024, "image/png")
+	require.ErrorContains(t, err, "UPLOAD_DISABLED")
+	cfg := defaultR2APISettings()
+	cfg.Enabled = true
+	require.EqualValues(t, 100, cfg.MaxMiB)
+	require.EqualValues(t, 1024, cfg.QuotaMiB)
+	require.Equal(t, 60, cfg.RetentionMinutes)
+	cfg.MaxMiB = 101
+	require.Error(t, svc.SetSettings(ctx, 5, nil, nil, &cfg))
+	cfg.MaxMiB = 100
+	cfg.MinBalance = 2
+	require.NoError(t, svc.SetSettings(ctx, 5, nil, nil, &cfg))
+	require.NoError(t, svc.SetSettings(ctx, 10, nil, nil, nil))
+	got, err := svc.Settings(ctx)
+	require.NoError(t, err)
+	require.Equal(t, cfg, got.API)
+	_, err = svc.BeginAPIUpload(ctx, key, 1024, "image/png")
+	require.ErrorContains(t, err, "UPLOAD_BALANCE")
+	key.User.Balance = 2
+	_, err = svc.BeginAPIUpload(ctx, key, 100<<20+1, "video/mp4")
+	require.ErrorContains(t, err, "UPLOAD_SIZE")
+	_, err = svc.BeginAPIUpload(ctx, key, 1024, "text/html")
+	require.ErrorContains(t, err, "UPLOAD_TYPE")
 }

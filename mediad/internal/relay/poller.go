@@ -35,6 +35,8 @@ type CallbackConfig struct {
 // processing 的任务,保证"弃单也会被轮询到终态并回调"。
 type Tracker struct {
 	hooks              videoHooks
+	notifying          map[string]bool
+	noticeSlots        chan struct{}
 	videoWake          map[string]chan struct{}
 	store              *MemoryStore
 	schemas            func(id string) (*Schema, bool)
@@ -93,15 +95,17 @@ func NewTracker(store *MemoryStore, schemas func(id string) (*Schema, bool), cli
 
 		creativeClient: newCreativeClient(),
 
-		ctx:       ctx,
-		cancel:    cancel,
-		now:       time.Now,
-		logger:    logger,
-		maxPoll:   30 * time.Minute,
-		interval:  5 * time.Second,
-		active:    map[string]bool{},
-		videoWake: map[string]chan struct{}{},
-		gameplay:  make(chan gameplayEvent, 2048),
+		ctx:         ctx,
+		cancel:      cancel,
+		now:         time.Now,
+		logger:      logger,
+		maxPoll:     30 * time.Minute,
+		interval:    5 * time.Second,
+		active:      map[string]bool{},
+		notifying:   map[string]bool{},
+		noticeSlots: make(chan struct{}, 16),
+		videoWake:   map[string]chan struct{}{},
+		gameplay:    make(chan gameplayEvent, 2048),
 	}
 	store.mu.Lock()
 	store.gameplay = t.queueGameplay
@@ -208,6 +212,9 @@ func (t *Tracker) trackLocked(id string) {
 func (t *Tracker) ResumeAll() int {
 	n := 0
 	for _, task := range t.store.ListAll() {
+		if task.Video != nil && len(task.Video.Inbox.Notifications) > 0 {
+			t.scheduleNotification(task.ID)
+		}
 		if task.Status == StatusRecoveryRequired && (!task.autoQuery() || t.recoveryPollInterval() == 0 && !task.videoWindowEnabled()) {
 			continue
 		}
@@ -660,6 +667,8 @@ func (t *Tracker) deliver(task *Task) {
 				task.LastCallbackError = ""
 				if err := t.store.Update(task); err != nil {
 					t.logger.Printf("[mediad] persist notification confirmation %s: %v", task.ID, err)
+				} else if task.Video != nil {
+					t.scheduleNotification(task.ID)
 				}
 				cancel()
 				return
