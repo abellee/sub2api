@@ -80,9 +80,9 @@ func TestGroupUltrafastTokenBillingSixTimesStandard(t *testing.T) {
 				svc.resolver = NewModelPricingResolver(nil, svc.billingService)
 			}
 			tokens := UsageTokens{InputTokens: 300000, OutputTokens: 500, CacheReadTokens: 2000, CacheCreationTokens: 1000, CacheCreation12hTokens: 100}
-			standard, err := svc.calculateOpenAIRecordUsageTokenCost(context.Background(), key, model, 0.5, time.Now(), tokens, "", "", nil, false)
+			standard, err := svc.calculateOpenAIRecordUsageTokenCost(context.Background(), key, model, 0.5, time.Now(), tokens, 0, false, "", "", nil, false)
 			require.NoError(t, err)
-			ultrafast, err := svc.calculateOpenAIRecordUsageTokenCost(context.Background(), key, model, 0.5, time.Now(), tokens, OpenAIFastTierUltrafast, "", nil, false)
+			ultrafast, err := svc.calculateOpenAIRecordUsageTokenCost(context.Background(), key, model, 0.5, time.Now(), tokens, 0, false, OpenAIFastTierUltrafast, "", nil, false)
 			require.NoError(t, err)
 			require.InDelta(t, standard.TotalCost*6, ultrafast.TotalCost, 1e-10)
 			require.InDelta(t, ultrafast.TotalCost*0.5, ultrafast.ActualCost, 1e-10)
@@ -144,7 +144,7 @@ func TestGroupUltrafastHonorsChannelMultiplier(t *testing.T) {
 		t.Run(tc.model, func(t *testing.T) {
 			for _, inputTokens := range []int{272000, 272001} {
 				tokens := UsageTokens{InputTokens: inputTokens}
-				cost, err := svc.calculateOpenAIRecordUsageTokenCost(context.Background(), key, tc.model, rate, at, tokens, OpenAIFastTierUltrafast, "", nil, true)
+				cost, err := svc.calculateOpenAIRecordUsageTokenCost(context.Background(), key, tc.model, rate, at, tokens, 0, false, OpenAIFastTierUltrafast, "", nil, true)
 				require.NoError(t, err)
 				wantPrice := price
 				if inputTokens > 272000 && tc.multiplier == 3 {
@@ -165,14 +165,14 @@ func TestGroupUltrafastLeavesNonTokenFeesUnchanged(t *testing.T) {
 	key := &APIKey{Group: &Group{ID: 7, Platform: PlatformOpenAI, ForceOpenAIUltrafast: true,
 		SearchPricePer1k: &searchPrice,
 		ModelPricing:     []ChannelModelPricing{{Models: []string{"custom"}, BillingMode: BillingModePerRequest, PerRequestPrice: &price}}}}
-	cost, err := svc.calculateOpenAIRecordUsageTokenCost(context.Background(), key, "custom", 0.5, time.Now(), UsageTokens{}, OpenAIFastTierUltrafast, "", nil, false)
+	cost, err := svc.calculateOpenAIRecordUsageTokenCost(context.Background(), key, "custom", 0.5, time.Now(), UsageTokens{}, 0, false, OpenAIFastTierUltrafast, "", nil, false)
 	require.NoError(t, err)
 	require.InDelta(t, price, cost.TotalCost, 1e-12)
 	require.InDelta(t, price*0.5, cost.ActualCost, 1e-12)
 
 	key.Group.ModelPricing = nil
 	tokens := UsageTokens{InputTokens: 1000, OutputTokens: 500}
-	standard, err := svc.calculateOpenAIRecordUsageTokenCost(context.Background(), key, "gpt-6.1-sol", 0.5, time.Now(), tokens, "", "", nil, false)
+	standard, err := svc.calculateOpenAIRecordUsageTokenCost(context.Background(), key, "gpt-6.1-sol", 0.5, time.Now(), tokens, 0, false, "", "", nil, false)
 	require.NoError(t, err)
 	cost, err = svc.calculateOpenAIRecordUsageCost(context.Background(), &OpenAIForwardResult{SearchCount: 2}, key, []string{"gpt-6.1-sol"}, 0.5, 0.5, 0.5, 0.5, tokens, OpenAIFastTierUltrafast, nil, false, time.Now())
 	require.NoError(t, err)

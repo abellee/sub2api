@@ -90,7 +90,18 @@ func (r *smallChunkReader) Read(p []byte) (int, error) {
 func TestPublicStreamNormalLargeFrameUnchanged(t *testing.T) {
 	payload := []byte(`{"type":"response.output_text.delta","delta":"` + strings.Repeat("A", 2<<20) + `"}`)
 	c, _ := publicErrorContext(t, "/v1/responses", true)
-	require.Equal(t, payload, publicOpenAIStreamError(c, PlatformOpenAI, payload, "response.output_text.delta"))
+	require.Equal(t, payload, publicOpenAIStreamError(c, PlatformOpenAI, payload, "response.output_text.delta", true))
+}
+
+func TestPublicStreamErrorHidesCloudflarePage(t *testing.T) {
+	c, _ := publicErrorContext(t, "/v1/responses", false)
+	raw := []byte(`{"type":"error","error":{"code":502,"message":"<!DOCTYPE html><html>Cloudflare Bad Gateway</html>","detail":"PRIVATE"}}`)
+	out := publicOpenAIStreamError(c, PlatformOpenAI, raw, "error", true)
+	require.Equal(t, UpstreamClientErrorMessage, gjson.GetBytes(out, "error.message").String())
+	require.Equal(t, int64(502), gjson.GetBytes(out, "error.code").Int())
+	require.NotContains(t, string(out), "Cloudflare")
+	require.NotContains(t, string(out), "html")
+	require.NotContains(t, string(out), "PRIVATE")
 }
 
 func TestPublicStreamErrorResolver(t *testing.T) {
@@ -99,7 +110,7 @@ func TestPublicStreamErrorResolver(t *testing.T) {
 	require.Equal(t, 429, status)
 	require.Equal(t, "upstream_error", kind)
 	require.Equal(t, "线路暂忙，请稍后重试", message)
-	payload := publicOpenAIStreamError(c, PlatformOpenAI, []byte(`{"type":"response.failed","response":{"id":"resp_2","created_at":17,"error":{"code":429,"message":"unmatched","private":"PRIVATE"}}}`), "response.failed")
+	payload := publicOpenAIStreamError(c, PlatformOpenAI, []byte(`{"type":"response.failed","response":{"id":"resp_2","created_at":17,"error":{"code":429,"message":"unmatched","private":"PRIVATE"}}}`), "response.failed", true)
 	require.Equal(t, "429", gjson.GetBytes(payload, "response.error.code").String())
 	require.Equal(t, "resp_2", gjson.GetBytes(payload, "response.id").String())
 	require.Equal(t, int64(17), gjson.GetBytes(payload, "response.created_at").Int())
