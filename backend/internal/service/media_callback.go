@@ -112,8 +112,8 @@ func (s *MediaCallbacks) Post(ctx context.Context, cfg MediaCallbackConfig, payl
 	}
 	ts := strconv.FormatInt(time.Now().Unix(), 10)
 	mac := hmac.New(sha256.New, []byte(cfg.Secret))
-	mac.Write([]byte(ts + "."))
-	mac.Write(body)
+	_, _ = mac.Write([]byte(ts + "."))
+	_, _ = mac.Write(body)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-TokenFree-Timestamp", ts)
 	req.Header.Set("X-TokenFree-Signature", "sha256="+hex.EncodeToString(mac.Sum(nil)))

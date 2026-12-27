@@ -28,7 +28,7 @@ func TestMediaCallbackSignatureAndTest(t *testing.T) {
 			t.Error("invalid signed request")
 		}
 		if r.URL.Path == "/redirect" {
-			http.Redirect(w, r, "/other", 302)
+			http.Redirect(w, r, "/other", http.StatusFound)
 			return
 		}
 		w.WriteHeader(204)
@@ -46,5 +46,5 @@ func TestMediaCallbackSignatureAndTest(t *testing.T) {
 	cfg.URL += "/redirect"
 	code, err = s.Post(ctx, cfg, body)
 	require.Error(t, err)
-	require.Equal(t, 302, code)
+	require.Equal(t, http.StatusFound, code)
 }
