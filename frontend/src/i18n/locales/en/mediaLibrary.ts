@@ -3,6 +3,7 @@ export default {
     callback: {
       title: 'Webhook settings', url: 'Webhook URL', secret: 'Signing secret', test: 'Test connection', disable: 'Disable webhook',
       intro: 'We forward each task update received from a provider to your webhook URL in a standard format.', method: 'Request method',
+      generate: 'Generate', copySecret: 'Copy secret', secretCopied: 'Signing secret copied.', secretReminder: 'Copy the secret to your receiver before saving. You cannot view it again later.',
       secretHint: 'Enter a random secret of 16 to 256 bytes', reuse: 'Leave blank to keep your saved secret',
       guide: 'Payload and signature verification', stage: 'Stage', unknown: 'Unconfirmed', accepted: 'Accepted', succeeded: 'Success', failed: 'Failed',
       copyPrompt: 'Copy prompt', promptCopied: 'Prompt copied. Paste it into your agent.', copyHint: 'Build a webhook receiver with an agent. The URL and secret are excluded.',

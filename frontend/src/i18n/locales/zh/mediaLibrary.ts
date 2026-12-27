@@ -3,6 +3,7 @@ export default {
     callback: {
       title: '回调设置', url: '回调地址', secret: '签名凭证', test: '测试连通性', disable: '关闭回调',
       intro: '收到上游的任务进度通知后，平台会按统一格式转发到你的回调地址。', method: '请求方式',
+      generate: '自动生成', copySecret: '复制凭证', secretCopied: '签名凭证已复制。', secretReminder: '请先复制凭证并配置到接收端，保存后无法再次查看。',
       secretHint: '请输入 16 至 256 字节的随机凭证', reuse: '已保存，留空沿用原凭证',
       guide: '通知格式与验签方法', stage: '阶段', unknown: '提交待确认', accepted: '已受理', succeeded: '成功', failed: '失败',
       copyPrompt: '复制提示词', promptCopied: '提示词已复制，可直接发给 Agent。', copyHint: '交给 Agent 开发回调接收端，不含地址和凭证。',

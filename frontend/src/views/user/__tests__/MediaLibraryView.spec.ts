@@ -544,6 +544,42 @@ it('tests the draft, keeps the saved secret private and confirms disabling notif
   expect(mediaLibraryAPI.deleteCallback).toHaveBeenCalledTimes(1)
 })
 
+it('generates a fresh signing secret locally and only copies it on request', async () => {
+  const url = 'https://example.org/hook'
+  vi.mocked(mediaLibraryAPI.callback).mockResolvedValue({ url })
+  vi.mocked(mediaLibraryAPI.saveCallback).mockResolvedValue({ url })
+  await open([])
+  await wrapper.get('[data-callback]').trigger('click')
+  await flushPromises()
+  const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!
+  const input = dialog.querySelector<HTMLInputElement>('#callback-secret')!
+  const generate = dialog.querySelector<HTMLButtonElement>('.secret-generate')!
+  expect(generate.textContent).toContain('自动生成')
+  expect(dialog.querySelector('.secret-copy')).toBeNull()
+  generate.click()
+  await flushPromises()
+  const first = input.value
+  expect(first).toMatch(/^[0-9a-f]{64}$/)
+  generate.click()
+  await flushPromises()
+  const secret = input.value
+  expect(secret).toMatch(/^[0-9a-f]{64}$/)
+  expect(secret).not.toBe(first)
+  expect(input.type).toBe('password')
+  expect(copyToClipboard).not.toHaveBeenCalled()
+  expect(mediaLibraryAPI.saveCallback).not.toHaveBeenCalled()
+  expect(mediaLibraryAPI.testCallback).not.toHaveBeenCalled()
+  dialog.querySelector<HTMLButtonElement>('.secret-copy')!.click()
+  expect(copyToClipboard.mock.calls[0][0]).toBe(secret)
+  dialog.querySelector<HTMLButtonElement>('.callback-copy')!.click()
+  expect(copyToClipboard.mock.calls[1][0]).not.toContain(secret)
+  dialog.querySelector<HTMLButtonElement>('.key-dialog-primary')!.click()
+  await flushPromises()
+  expect(mediaLibraryAPI.saveCallback).toHaveBeenCalledWith({ url, secret })
+  expect(input.value).toBe('')
+  expect(dialog.querySelector('.secret-copy')).toBeNull()
+})
+
 it('uses the studio theme and copies a self-contained prompt without webhook settings', async () => {
   vi.mocked(mediaLibraryAPI.callback).mockResolvedValue({ url: 'https://example.org/private-token' })
   await open([])

@@ -10,6 +10,7 @@ import '@/styles/key-dialog.css'
 const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
 const { copyToClipboard, copied } = useClipboard()
+const { copyToClipboard: copySecret } = useClipboard()
 const url = ref('')
 const secret = ref('')
 const savedURL = ref('')
@@ -28,6 +29,12 @@ const stages = [
 ]
 
 const signature = 'X-TokenFree-Signature = sha256=hex(HMAC-SHA256(secret, timestamp + "." + rawBody))'
+
+function generateSecret() {
+  const bytes = crypto.getRandomValues(new Uint8Array(32))
+  secret.value = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
+  if (!unavailable.value) feedback.value = ''
+}
 
 function copyPrompt() {
   const prompt = [
@@ -126,10 +133,21 @@ async function submit(action: 'test' | 'save' | 'delete') {
           <span class="mb-1.5 block font-medium">{{ t('mediaLibrary.callback.url') }}</span>
           <input v-model="url" type="url" autocomplete="off" spellcheck="false" maxlength="2048" placeholder="https://example.com/webhook" />
         </label>
-        <label class="block">
-          <span class="mb-1.5 block font-medium">{{ t('mediaLibrary.callback.secret') }}</span>
-          <input v-model="secret" type="password" autocomplete="new-password" maxlength="256" :placeholder="t(reuse ? 'mediaLibrary.callback.reuse' : 'mediaLibrary.callback.secretHint')" />
-        </label>
+        <div>
+          <label for="callback-secret" class="mb-1.5 block font-medium">{{ t('mediaLibrary.callback.secret') }}</label>
+          <div class="flex items-stretch gap-2">
+            <div class="relative min-w-0 flex-1">
+              <input id="callback-secret" v-model="secret" type="password" autocomplete="new-password" maxlength="256" :placeholder="t(reuse ? 'mediaLibrary.callback.reuse' : 'mediaLibrary.callback.secretHint')" />
+              <button v-if="secret" type="button" class="secret-copy" :aria-label="t('mediaLibrary.callback.copySecret')" :title="t('mediaLibrary.callback.copySecret')" @click="copySecret(secret, t('mediaLibrary.callback.secretCopied'))">
+                <Icon name="copy" size="sm" />
+              </button>
+            </div>
+            <button type="button" class="secret-generate" @click="generateSecret">
+              <Icon name="refresh" size="sm" />{{ t('mediaLibrary.callback.generate') }}
+            </button>
+          </div>
+          <p v-if="secret" class="mt-1.5 text-xs">{{ t('mediaLibrary.callback.secretReminder') }}</p>
+        </div>
       </fieldset>
       <div class="callback-guide">
         <details>
@@ -211,7 +229,7 @@ async function submit(action: 'test' | 'save' | 'delete') {
 .callback-guide summary::-webkit-details-marker { display: none; }
 .callback-guide summary svg { flex-shrink: 0; }
 .callback-guide details[open] summary svg { transform: rotate(90deg); }
-.callback-dialog .callback-method, .callback-copy {
+.callback-dialog .callback-method, .callback-copy, .secret-generate {
   color: var(--tf-console-active-ink, #536eff);
   background: var(--key-form-haze);
 }
@@ -227,7 +245,11 @@ async function submit(action: 'test' | 'save' | 'delete') {
   font-weight: 500;
   border-radius: 8px;
 }
-.callback-copy:hover { box-shadow: inset 0 0 0 1px currentColor; }
+#callback-secret:not(:placeholder-shown) { padding-right: 40px; }
+.secret-copy { position: absolute; inset: 4px 4px 4px auto; display: grid; place-items: center; width: 32px; border-radius: 7px; }
+.secret-copy:hover { color: var(--tf-console-active-ink); background: var(--key-form-haze); }
+.secret-generate { display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border-radius: 10px; font-weight: 500; }
+.callback-copy:hover, .secret-generate:hover { box-shadow: inset 0 0 0 1px currentColor; }
 .callback-instructions { padding: 12px 14px; border-top: 1px solid var(--key-form-line); font-size: 12px; overflow-wrap: anywhere; }
 .callback-instructions :is(th, td) { padding: 4px 4px 4px 0; }
 .callback-instructions code { display: block; padding: 10px; border-radius: 8px; background: var(--key-form-surface); }
