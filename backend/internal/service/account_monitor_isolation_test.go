@@ -138,7 +138,7 @@ func TestGroupErrorIsolationGroups(t *testing.T) {
 	require.NoError(t, cache.HSet(ctx, routeKey(source)+":1", "until", time.Now().Unix()-1).Err())
 	_, err := b.ErrorStats(ctx, source, 0)
 	require.NoError(t, err)
-	require.True(t, routing(gateway.withMonitorRouting(ctx, &miss, "")).trial)
+	require.Equal(t, -1, routing(gateway.withMonitorRouting(ctx, &miss, "")).rank[1])
 	media := begin(isolated)
 	block(miss)
 	block(source)

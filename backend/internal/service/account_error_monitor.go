@@ -134,7 +134,6 @@ type errorRoutingKey struct{}
 type errorRouting struct {
 	rank             map[int64]int
 	last             int64
-	trial            bool
 	limitedTrials    map[int64]string
 	preferCacheTrial bool
 	trialAccounts    []int64
@@ -157,7 +156,6 @@ func (g *OpenAIGatewayService) withMonitorRouting(ctx context.Context, group *in
 					r.rank[id] = rank
 				}
 			}
-			r.trial = r.trial || parent.trial
 		}
 	}
 	if group != nil {
@@ -221,7 +219,6 @@ func (g *OpenAIGatewayService) groupErrorRouting(ctx context.Context, group *int
 		}
 		if available && next <= now && !g.monitorLow(group, id) {
 			rank = -1
-			r.trial = true
 		}
 		r.rank[id] = rank
 	}
@@ -234,7 +231,7 @@ func (g *OpenAIGatewayService) groupErrorRouting(ctx context.Context, group *int
 }
 func (r errorRouting) hasRestrictions() bool { return len(r.rank) > 0 || r.limitedTrials != nil }
 func (r errorRouting) skipSticky(id int64) bool {
-	return r.trial || r.rank[id] > 0 || r.limitedTrials[id] == q.MonitorTrial
+	return r.rank[id] > 0 || r.limitedTrials[id] == q.MonitorTrial
 }
 func (r errorRouting) stopped(id int64) bool {
 	return r.rank[id] > 100 || r.limitedTrials[id] == q.MonitorTrial

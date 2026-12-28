@@ -1,0 +1,17 @@
+# syntax=docker/dockerfile:1.7
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine AS build
+WORKDIR /src
+COPY backend/go.mod ./
+COPY backend/internal/scheduling/ internal/scheduling/
+COPY backend/internal/schedulerd/ internal/schedulerd/
+COPY backend/cmd/schedulerd/ cmd/schedulerd/
+ARG VERSION=dev
+ARG TARGETOS
+ARG TARGETARCH
+RUN --network=none CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w -X main.Version=$VERSION" -o /out/schedulerd ./cmd/schedulerd
+
+FROM alpine:3.21
+COPY --from=build /out/schedulerd /app/schedulerd
+USER 1000:1000
+HEALTHCHECK --interval=15s --timeout=3s --retries=3 CMD wget -q -T 2 -O /dev/null http://127.0.0.1:18117/health || exit 1
+ENTRYPOINT ["/app/schedulerd"]
