@@ -3,10 +3,36 @@ package repository
 import (
 	"testing"
 
+	"github.com/DATA-DOG/go-sqlmock"
+
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/stretchr/testify/require"
 )
+
+func TestOAuthIPv6Accounts(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+	repo := newAccountRepositoryWithSQL(nil, db, nil)
+	pool := `{"strategy":"shared","cidr":"2001:db8::/64"}`
+	mock.ExpectQuery("SELECT id, COALESCE.*proxy_id IS NULL AND status='active'.*deleted_at IS NULL AND platform='openai' AND type='oauth'").
+		WillReturnRows(sqlmock.NewRows([]string{"id", "fixed", "pool"}).
+			AddRow(2, "", []byte(pool)).
+			AddRow(3, "2001:db8::1", nil))
+	rows, err := repo.OAuthIPv6Accounts(t.Context())
+	require.NoError(t, err)
+	require.Len(t, rows, 2)
+	require.JSONEq(t, pool, string(rows[0].Pool))
+	require.Equal(t, "2001:db8::1", rows[1].Fixed)
+	require.Empty(t, rows[1].Pool)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestOAuthIPv6SchedulerExtra(t *testing.T) {
+	extra := map[string]any{service.OpenAIIPv6PoolKey: map[string]any{"strategy": "rotation", "cidr": "2001:db8::/64"}}
+	require.Equal(t, extra, filterSchedulerExtra(extra))
+}
 
 func TestOAuthIPv6HTTPIsolation(t *testing.T) {
 	for _, h2 := range []bool{false, true} {

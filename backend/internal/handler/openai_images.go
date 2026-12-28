@@ -162,6 +162,7 @@ func (h *OpenAIGatewayHandler) Images(c *gin.Context) {
 	defer inflightDone()
 
 	sessionHash := h.gatewayService.GenerateExplicitSessionHash(c, body)
+	ipv6SessionHash := sessionHash
 	requestCtx := service.WithOpenAIImageSizeRouting(service.WithOpenAIImagesEndpoint(service.WithOpenAIImageGenerationIntent(c.Request.Context())), parsed.Size)
 
 	requestCtx = h.gatewayService.PrepareRequestAccountFailover(requestCtx, apiKey.GroupID, apiKey.Group, routingModel, service.PlatformOpenAI)
@@ -286,7 +287,7 @@ func (h *OpenAIGatewayHandler) Images(c *gin.Context) {
 				}
 			}()
 			return service.ForwardWithAccountRetries(requestCtx, c, func() (*service.OpenAIForwardResult, error) {
-				return h.gatewayService.ForwardImages(requestCtx, c, account, body, parsed, channelMapping.MappedModel)
+				return h.gatewayService.ForwardImages(service.WithOAuthIPv6Session(requestCtx, account, apiKey.ID, ipv6SessionHash), c, account, body, parsed, channelMapping.MappedModel)
 			})
 		}()
 		finishErrorAttempt(c, attempt, result, err)

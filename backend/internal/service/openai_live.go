@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"path"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
@@ -45,6 +46,16 @@ type liveFrameConn interface {
 	ReadFrame(ctx context.Context) (coderws.MessageType, []byte, error)
 	WriteFrame(ctx context.Context, msgType coderws.MessageType, payload []byte) error
 	Close() error
+}
+
+type leasedLiveFrameConn struct {
+	liveFrameConn
+	release func()
+}
+
+func (c *leasedLiveFrameConn) Close() error {
+	defer c.release()
+	return c.liveFrameConn.Close()
 }
 
 func liveSidebandReadError(err error) error {
@@ -213,7 +224,7 @@ func (s *OpenAIGatewayService) CreateLiveCall(
 			excluded[account.ID] = struct{}{}
 			continue
 		}
-		created, createErr := s.createUpstreamLiveCall(ctx, account, request, attestation)
+		created, createErr := s.createUpstreamLiveCall(WithOAuthIPv6Session(ctx, account, identity.APIKeyID, leaseID), account, request, attestation)
 		attemptMonitor.Finish(ctx, &OpenAIForwardResult{}, createErr)
 		selection.ReleaseFunc()
 		if createErr != nil {
@@ -472,7 +483,13 @@ func (s *OpenAIGatewayService) dialLiveSideband(ctx context.Context, record *Liv
 		return nil, err
 	}
 	target := strings.TrimRight(chatGPTLiveSidebandBaseURL, "/") + "/" + url.PathEscape(record.CallID)
-	ctx, err = s.bindWSIPv6(ctx, account)
+	ctx = WithOAuthIPv6Session(ctx, account, record.APIKeyID, record.LeaseID)
+	ctx, releaseIPv6, err := s.bindWSIPv6(ctx, account)
+	defer func() {
+		if releaseIPv6 != nil {
+			releaseIPv6()
+		}
+	}()
 	if err != nil {
 		return nil, err
 	}
@@ -484,6 +501,10 @@ func (s *OpenAIGatewayService) dialLiveSideband(ctx context.Context, record *Liv
 	if !ok {
 		_ = conn.Close()
 		return nil, errors.New("live sideband transport does not support raw frames")
+	}
+	if releaseIPv6 != nil {
+		raw = &leasedLiveFrameConn{raw, sync.OnceFunc(releaseIPv6)}
+		releaseIPv6 = nil
 	}
 	return raw, nil
 }

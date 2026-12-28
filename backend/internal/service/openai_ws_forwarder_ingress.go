@@ -85,7 +85,10 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 	if account == nil {
 		return errors.New("account is nil")
 	}
-	ctx, bindErr := s.bindWSIPv6(ctx, account)
+	ctx, releaseIPv6, bindErr := s.bindWSIPv6(ctx, account)
+	if releaseIPv6 != nil {
+		defer releaseIPv6()
+	}
 	if bindErr != nil {
 		return bindErr
 	}

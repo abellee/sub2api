@@ -11,23 +11,44 @@ import (
 )
 
 const OpenAIFixedIPv6Key = "openai_fixed_ipv6"
+const OpenAIIPv6PoolKey = "openai_ipv6_pool"
 
-var ErrOAuthIPv6Unavailable = errors.New("OAuth fixed IPv6 unavailable or conflicting egress settings")
+func hasOAuthIPv6Setting(extra map[string]any) bool {
+	_, fixed := extra[OpenAIFixedIPv6Key]
+	_, pool := extra[OpenAIIPv6PoolKey]
+	return fixed || pool
+}
+
+var ErrOAuthIPv6Unavailable = errors.New("OAuth IPv6 unavailable or conflicting egress settings")
 
 type oauthSourceKey struct{}
 
 func (a *Account) validateOAuthIPv6() error {
-	raw, ok := a.Extra[OpenAIFixedIPv6Key]
-	if !ok {
+	if !hasOAuthIPv6Setting(a.Extra) {
+		return nil
+	}
+	if !a.IsOpenAIOAuth() || a.IsCredentialShadow() {
+		return infraerrors.BadRequest("OPENAI_IPV6_INVALID", "IPv6 requires an OpenAI OAuth account")
+	}
+	if a.ProxyID != nil {
+		return infraerrors.BadRequest("OPENAI_IPV6_PROXY_CONFLICT", "Clear the account proxy before setting IPv6")
+	}
+	raw, fixed := a.Extra[OpenAIFixedIPv6Key]
+	if pool, ok := a.Extra[OpenAIIPv6PoolKey]; ok {
+		if fixed {
+			return infraerrors.BadRequest("OPENAI_IPV6_INVALID", "Choose a single IPv6 strategy")
+		}
+		cfg, err := parseOAuthIPv6Config(pool)
+		if err != nil {
+			return infraerrors.BadRequest("OPENAI_IPV6_INVALID", err.Error())
+		}
+		a.Extra[OpenAIIPv6PoolKey] = cfg
 		return nil
 	}
 	ip, _ := raw.(string)
 	addr, err := netip.ParseAddr(strings.TrimSpace(ip))
-	if !a.IsOpenAIOAuth() || a.IsCredentialShadow() || err != nil || !addr.Is6() || addr.Is4In6() || addr.Zone() != "" || !addr.IsGlobalUnicast() || addr.IsPrivate() {
+	if err != nil || !addr.Is6() || addr.Is4In6() || addr.Zone() != "" || !addr.IsGlobalUnicast() || addr.IsPrivate() {
 		return infraerrors.BadRequest("OPENAI_IPV6_INVALID", "Enter a public IPv6 address for this OpenAI OAuth account")
-	}
-	if a.ProxyID != nil {
-		return infraerrors.BadRequest("OPENAI_IPV6_PROXY_CONFLICT", "Clear the account proxy before setting a fixed IPv6 address")
 	}
 	a.Extra[OpenAIFixedIPv6Key] = addr.String()
 	return nil
@@ -42,19 +63,22 @@ func OAuthSourceIPv6(ctx context.Context) string {
 }
 
 // Bind only direct traffic. A proxy or a plugin opens its own upstream socket.
-func (a *Account) bindOAuthIPv6(ctx context.Context, proxy string, plugins *PluginManager) (context.Context, error) {
-	if a == nil || !a.IsOpenAIOAuth() {
-		return ctx, nil
+func (s *OpenAIGatewayService) bindOAuthIPv6(ctx context.Context, a *Account, proxy string) (context.Context, func(), error) {
+	if a == nil || !a.IsOpenAIOAuth() || !hasOAuthIPv6Setting(a.Extra) {
+		return ctx, nil, nil
 	}
-	raw, ok := a.Extra[OpenAIFixedIPv6Key]
-	if !ok {
-		return ctx, nil
+	if a.ProxyID != nil || proxy != "" || s.pluginManager.ShouldRouteOpenAIOAuth(a) {
+		return ctx, nil, ErrOAuthIPv6Unavailable
 	}
-	ip, _ := raw.(string)
-	if ip == "" || a.ProxyID != nil || proxy != "" || plugins.ShouldRouteOpenAIOAuth(a) {
-		return ctx, ErrOAuthIPv6Unavailable
+	ip := a.getExtraString(OpenAIFixedIPv6Key)
+	var release func()
+	if raw, pooled := a.Extra[OpenAIIPv6PoolKey]; pooled {
+		ip, release = s.oauthIPv6.acquire(ctx, a.ID, raw)
 	}
-	return context.WithValue(ctx, oauthSourceKey{}, ip), nil
+	if ip == "" {
+		return ctx, nil, ErrOAuthIPv6Unavailable
+	}
+	return context.WithValue(ctx, oauthSourceKey{}, ip), release, nil
 }
 
 // A removed address must fail at bind time, without retrying over IPv4.
@@ -69,11 +93,11 @@ func OAuthIPv6Dialer(d net.Dialer, ip string) func(context.Context, string, stri
 	}
 }
 
-func (s *OpenAIGatewayService) bindWSIPv6(ctx context.Context, account *Account) (context.Context, error) {
-	bound, err := account.bindOAuthIPv6(ctx, "", s.pluginManager)
+func (s *OpenAIGatewayService) bindWSIPv6(ctx context.Context, account *Account) (context.Context, func(), error) {
+	bound, release, err := s.bindOAuthIPv6(ctx, account, "")
 	if err != nil {
 		_, a, _ := s.oauthConnections.start(ctx, account.ID, true)
 		s.oauthConnections.result(a, 0, err)
 	}
-	return bound, err
+	return bound, release, err
 }

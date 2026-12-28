@@ -167,7 +167,7 @@ func (s *OpenAIGatewayService) observeOAuthHTTP(req *http.Request, proxy string,
 	}
 	m := &s.oauthConnections
 	ctx, a, timer := m.start(req.Context(), account.ID, false)
-	ctx, err := account.bindOAuthIPv6(ctx, proxy, s.pluginManager)
+	ctx, release, err := s.bindOAuthIPv6(ctx, account, proxy)
 	var resp *http.Response
 	if err == nil {
 		resp, err = send(req.WithContext(ctx), proxy, account)
@@ -178,6 +178,9 @@ func (s *OpenAIGatewayService) observeOAuthHTTP(req *http.Request, proxy string,
 	}
 	m.result(a, status, err)
 	finish := func() {
+		if release != nil {
+			release()
+		}
 		m.mu.Lock()
 		timer.finishLocked()
 		a.HTTP--

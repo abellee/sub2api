@@ -39,7 +39,10 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 	if s == nil || account == nil {
 		return nil, wrapOpenAIWSFallback("invalid_state", errors.New("service or account is nil"))
 	}
-	ctx, bindErr := s.bindWSIPv6(ctx, account)
+	ctx, releaseIPv6, bindErr := s.bindWSIPv6(ctx, account)
+	if releaseIPv6 != nil {
+		defer releaseIPv6()
+	}
 	if bindErr != nil {
 		return nil, bindErr
 	}

@@ -545,6 +545,26 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     )
   })
 
+  it('applies per-session IPv6 only to OpenAI OAuth imports', async () => {
+    const wrapper = mountModal()
+    await selectButtonByText(wrapper, 'OpenAI')
+    expect(wrapper.find('[name="ipv6-cidr"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="oauth-ipv6-enabled"]').setValue(true)
+    await wrapper.get('[data-testid="oauth-ipv6-strategy"]').setValue('session')
+    await wrapper.get('[name="ipv6-cidr"]').setValue('2001:db8::/64')
+    await wrapper.get('[name="ipv6-size"]').setValue('8')
+    await wrapper.get('form#create-account-form input[type="text"]').setValue('Codex import')
+    await wrapper.get('form#create-account-form').trigger('submit.prevent')
+    await wrapper.get('[data-testid="import-codex-session"]').trigger('click')
+    await flushPromises()
+    expect(importCodexSessionMock.mock.calls[0]?.[0]?.extra?.openai_ipv6_pool).toEqual({
+      strategy: 'session', cidr: '2001:db8::/64', batch_size: 8
+    })
+    const apiKey = await submitApiKeyAccount('openai')
+    expect(apiKey.find('[data-testid="oauth-ipv6-enabled"]').exists()).toBe(false)
+    expect(createAccountMock.mock.calls[0]?.[0]?.extra).not.toHaveProperty('openai_ipv6_pool')
+  })
+
   it('shows the Codex request compression toggle only for OpenAI OAuth accounts', async () => {
     const wrapper = mountModal()
     await selectButtonByText(wrapper, 'OpenAI')

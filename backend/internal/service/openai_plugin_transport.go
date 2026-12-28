@@ -35,10 +35,11 @@ func (s *AccountTestService) doOpenAIAccountTestUpstream(
 	account *Account,
 	useTLSFallback bool,
 ) (*http.Response, error) {
-	if ctx, err := account.bindOAuthIPv6(request.Context(), proxyURL, s.pluginManager); err != nil {
-		return nil, err
-	} else if OAuthSourceIPv6(ctx) != "" {
-		return s.httpUpstream.Do(request.WithContext(ctx), proxyURL, account.ID, account.Concurrency)
+	if account != nil && account.IsOpenAIOAuth() && hasOAuthIPv6Setting(account.Extra) {
+		if s.openaiGatewayService == nil {
+			return nil, ErrOAuthIPv6Unavailable
+		}
+		return s.openaiGatewayService.doOpenAIDirectHTTP(request, proxyURL, account)
 	}
 	if s.pluginManager != nil {
 		response, handled, err := s.pluginManager.RoundTripOpenAIOAuth(request.Context(), request, proxyURL, account)
