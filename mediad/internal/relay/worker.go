@@ -229,7 +229,9 @@ func (t *Tracker) submit(task *Task, schema *Schema) {
 		}
 		task.ResponseStatus = resp.StatusCode
 		task.Response = body
-		if resp.StatusCode >= 500 || resp.StatusCode == 408 {
+		// A model routing refusal never started generation. Other server errors
+		// can arrive after acceptance, so keep the original verification path.
+		if resp.StatusCode == http.StatusRequestTimeout || (resp.StatusCode >= 500 && !modelRejected(schema, body)) {
 			t.lostReceipt(task, fmt.Sprintf("upstream HTTP %d; acceptance unknown", resp.StatusCode))
 		} else {
 			// Retain the reason for callback retries after response cleanup.
@@ -249,6 +251,33 @@ func (t *Tracker) submit(task *Task, schema *Schema) {
 	// already covered by its reservation instead of writing and decoding again.
 	task.Response = body
 	t.processResponse(task, schema, release)
+}
+
+func modelRejected(schema *Schema, body []byte) bool {
+	var fields map[string]any
+	if len(body) > 64<<10 || json.Unmarshal(body, &fields) != nil {
+		return false
+	}
+	code, ok := ResolvePath(fields, "error.code")
+	if !ok {
+		code = fields["code"]
+	}
+	if status, _ := fields["status"].(string); status != "" && status != "failed" && status != "error" && status != "rejected" {
+		return false
+	}
+	return code == "model_not_found" && fields["submission_status"] == nil && !hasSubmissionEvidence(schema, fields)
+}
+
+func hasSubmissionEvidence(schema *Schema, fields map[string]any) bool {
+	for _, path := range []string{schema.Response.TaskID, "id", "task_id", "request_id", "data.id", "data.task_id", "data.request_id"} {
+		if path == "" {
+			continue
+		}
+		if value, ok := ResolvePath(fields, path); ok && value != nil && value != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func (t *Tracker) consumeResponse(task *Task, schema *Schema) {

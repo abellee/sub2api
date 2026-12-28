@@ -42,13 +42,8 @@ func creativeRejection(schema *Schema, status int, body []byte) string {
 		if json.Unmarshal(body, &fields) != nil {
 			return ""
 		}
-		for _, key := range []string{schema.Response.TaskID, "id", "task_id", "request_id", "data.id", "data.task_id", "data.request_id"} {
-			if key == "" {
-				continue
-			}
-			if value, ok := ResolvePath(fields, key); ok && value != nil && value != "" {
-				return ""
-			}
+		if hasSubmissionEvidence(schema, fields) {
+			return ""
 		}
 		// Do not match a prompt or request echoed alongside an unrelated error.
 		var parts []string

@@ -72,6 +72,7 @@ func LoadMediaHubConfig() MediaHubConfig {
 
 // MediaHubRelayHandler 是媒体中转的 gin 处理器。
 type MediaHubRelayHandler struct {
+	creative *Creative
 	oai      *OpenAIGatewayHandler
 	accounts *service.GatewayService
 	cfg      MediaHubConfig
@@ -106,8 +107,19 @@ func (c *mediaHubSettleChain) Settle(req mediahub.SettleRequest) error {
 		}
 		// Only the signed terminal callback reports a failed generation. Polling
 		// the same task never inserts another error or depends on a live client.
-		if req.Status == "failed" && req.CreativeOperation != "" {
-			enqueueOpsErrorLog(c.h.oai.opsService, c.h.creativeTaskError(ctx, req))
+		if req.CreativeOperation != "" {
+			var failure *service.OpsInsertErrorLogInput
+			if req.Status == "failed" {
+				failure = c.h.creativeTaskError(ctx, req)
+			}
+			if c.h.creative != nil {
+				if err := c.h.creative.finishJob(ctx, req, failure); err != nil {
+					return &mediahub.SettlementFailure{Reason: "creative_history", Err: err}
+				}
+			}
+			if failure != nil {
+				enqueueOpsErrorLog(c.h.oai.opsService, failure)
+			}
 		}
 	}
 	return nil

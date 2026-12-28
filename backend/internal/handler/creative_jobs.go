@@ -279,18 +279,63 @@ func (x *Creative) generate(ctx context.Context, p *service.MCPPrincipal, user *
 func (x *Creative) persist(ctx context.Context, p *service.MCPPrincipal, j creativeJob) {
 	save, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	const update = ` SET task_id=coalesce(task_id,nullif($3,'')),status=$4`
-	const where = ` WHERE grant_id=$1 AND operation_id=$2 AND status NOT IN ('completed','failed','expired')`
-	updated, err := x.db.ExecContext(save, "UPDATE creative_mcp_jobs"+update+",error_message=$5"+where, p.GrantID, j.Operation, j.Task, j.Status, j.Error)
-	if err == nil {
-		if n, _ := updated.RowsAffected(); n == 0 {
-			_, err = x.db.ExecContext(save, "UPDATE creative_mcp_receipts"+update+where, p.GrantID, j.Operation, j.Task, j.Status)
-		}
-	}
-	if err != nil {
+	if err := x.saveJob(save, p.GrantID, j); err != nil {
 		log.Printf("[creative] saving job: %v", err)
 	}
 }
+
+func (x *Creative) saveJob(ctx context.Context, grant string, j creativeJob) error {
+	const update = ` SET task_id=coalesce(task_id,nullif($3,'')),status=$4`
+	// A verified success can follow manual recovery of a previously failed task.
+	const where = ` WHERE grant_id=$1 AND operation_id=$2 AND
+		(status NOT IN ('completed','failed','expired') OR (status='failed' AND $4='completed' AND task_id=$3))`
+	updated, err := x.db.ExecContext(ctx, "UPDATE creative_mcp_jobs"+update+",error_message=$5"+where, grant, j.Operation, j.Task, j.Status, j.Error)
+	if err != nil {
+		return err
+	}
+	if n, _ := updated.RowsAffected(); n == 0 {
+		_, err = x.db.ExecContext(ctx, "UPDATE creative_mcp_receipts"+update+where, grant, j.Operation, j.Task, j.Status)
+	}
+	return err
+}
+
+func creativeLookupKey(uid, key, group int64, schema, grant, operation string) string {
+	scope, _ := json.Marshal([]string{fmt.Sprint(uid), fmt.Sprint(key), fmt.Sprint(group), schema, creativeID(grant, operation)})
+	return fmt.Sprintf("%x", sha256.Sum256(scope))
+}
+
+// A fast callback can arrive before the gateway saves the task ID. Operation IDs
+// are grant-scoped, so match that case using the relay's original lookup key.
+func (x *Creative) finishJob(ctx context.Context, req mediahub.SettleRequest, failure *service.OpsInsertErrorLogInput) error {
+	rows, err := x.db.QueryContext(ctx, `SELECT grant_id,coalesce(task_id,''),coalesce(schema_id,'')
+		FROM creative_mcp_task_lookup
+		WHERE user_id=$1 AND key_id=$2 AND group_id=$3 AND operation_id=$4
+		AND grant_id IN (SELECT id FROM mcp_oauth_grants WHERE user_id=$1)
+		AND (task_id=$5 OR task_id IS NULL)`, req.UserID, req.APIKeyID, req.GroupID, req.CreativeOperation, req.TaskID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var grant, task, schema string
+		if err := rows.Scan(&grant, &task, &schema); err != nil {
+			return err
+		}
+		if task == "" && req.CreativeLookup != creativeLookupKey(req.UserID, req.APIKeyID, req.GroupID, schema, grant, req.CreativeOperation) {
+			continue
+		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+		j := creativeJob{Task: req.TaskID, Operation: req.CreativeOperation, Status: "completed"}
+		if failure != nil {
+			j.Status, j.Error = "failed", failure.ErrorMessage
+		}
+		return x.saveJob(ctx, grant, j)
+	}
+	return rows.Err()
+}
+
 func (x *Creative) task(ctx context.Context, p *service.MCPPrincipal, a creation.Input) (any, error) {
 	j, err := x.lookup(ctx, p, a)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -328,8 +373,8 @@ func (x *Creative) task(ctx context.Context, p *service.MCPPrincipal, a creation
 			x.persist(ctx, p, j)
 			return j, nil
 		}
-		scope, _ := json.Marshal([]string{fmt.Sprint(p.UserID), fmt.Sprint(j.key), fmt.Sprint(j.group), j.schema, creativeID(p.GrantID, j.Operation)})
-		recovered, err := mediahub.ForwardTaskStatus(ctx, h.client, in, fmt.Sprintf("lookup-%x", sha256.Sum256(scope)))
+		key := creativeLookupKey(p.UserID, j.key, j.group, j.schema, p.GrantID, j.Operation)
+		recovered, err := mediahub.ForwardTaskStatus(ctx, h.client, in, "lookup-"+key)
 		if err != nil || recovered.StatusCode != 200 {
 			return j, nil
 		}

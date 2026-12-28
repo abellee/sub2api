@@ -68,6 +68,44 @@ func diagnosticTracker(t *testing.T) (*MemoryStore, *Tracker, *Task) {
 	return store, tracker, task
 }
 
+func TestModelRejectionOnCreate(t *testing.T) {
+	for _, tc := range []struct{ name, body, want string }{
+		{"model missing", `{"error":{"code":"model_not_found","message":"no route","type":"new_api_error"}}`, StatusFailed},
+		{"top level", `{"code":"model_not_found"}`, StatusFailed},
+		{"task assigned", `{"task_id":"accepted","error":{"code":"model_not_found"}}`, StatusRecoveryRequired},
+		{"processing", `{"status":"processing","error":{"code":"model_not_found"}}`, StatusRecoveryRequired},
+		{"pending", `{"submission_status":"submit_unknown","code":"model_not_found"}`, StatusRecoveryRequired},
+		{"text only", `{"error":{"message":"model_not_found"}}`, StatusRecoveryRequired},
+		{"ambiguous", `{"error":{"code":"upstream_load_saturated"}}`, StatusRecoveryRequired},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store, tracker, task := diagnosticTracker(t)
+			up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(503)
+				io.WriteString(w, tc.body)
+			}))
+			defer up.Close()
+			task.Schema.Mode = "sync"
+			task.CreativeOperation = "operation-02"
+			task.Request = &UpstreamRequest{Method: "POST", URL: up.URL, Header: http.Header{}, Body: []byte("{}"), Creative: &creativeReferences{}}
+			if err := store.Create(task); err != nil {
+				t.Fatal(err)
+			}
+			tracker.submit(task, task.Schema)
+			saved, _ := store.Get(task.ID)
+			if saved.Status != tc.want || saved.ResponseStatus != 503 || saved.Usage != nil {
+				t.Fatalf("status=%s http=%d usage=%v", saved.Status, saved.ResponseStatus, saved.Usage)
+			}
+			if tc.want == StatusFailed && (saved.RecoveryAt != nil || saved.CompletedAt == nil) {
+				t.Fatal("explicit rejection should finish without waiting for verification")
+			}
+			if tc.name == "model missing" && saved.PrivateCause != "no route" {
+				t.Fatal("callback lost the provider reason")
+			}
+		})
+	}
+}
+
 func TestCreateErrorRecordsSurviveCallbackRestartAndTaskGC(t *testing.T) {
 	for _, tc := range []struct {
 		name   string

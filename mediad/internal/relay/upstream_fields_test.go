@@ -215,6 +215,8 @@ func TestLookupSubmissionAndQueryOutcomes(t *testing.T) {
 		{"invalid", 400, `{"code":"invalid_client_task_id"}`, StatusFailed, 0},
 		{"expired", 410, `{"code":"client_task_id_expired"}`, StatusRecoveryRequired, 0},
 		{"unknown", 200, `{"submission_status":"submit_unknown"}`, StatusSucceeded, 3},
+		{"model unavailable", 503, `{"error":{"code":"model_not_found"}}`, StatusFailed, 0},
+		{"unknown despite model error", 503, `{"submission_status":"submit_unknown","error":{"code":"model_not_found"}}`, StatusSucceeded, 3},
 		{"overload", 503, `{"error":{"code":"system_cpu_overloaded"}}`, StatusFailed, 0},
 		{"explicit failure", 503, `{"submission_status":"submit_failed"}`, StatusFailed, 0},
 		{"unknown despite overload", 503, `{"submission_status":"submit_unknown","error":{"code":"system_cpu_overloaded"}}`, StatusSucceeded, 3},

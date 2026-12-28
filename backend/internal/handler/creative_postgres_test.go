@@ -37,7 +37,7 @@ func TestCreativePostgresConcurrency(t *testing.T) {
  CREATE TABLE mcp_oauth_grants(id varchar(43) PRIMARY KEY,user_id bigint,client_name text); INSERT INTO mcp_oauth_grants VALUES('grant-2',2,'demo');
  CREATE TABLE usage_logs(user_id bigint, api_key_id bigint, request_id text, actual_cost numeric);
  CREATE TABLE media_generation_files(user_id bigint, api_key_id bigint, task_id text, file_id text,download_url text, ready boolean, deleted_at timestamptz,content_type text);
- CREATE TABLE ops_error_logs(request_id text,user_id bigint,api_key_id bigint,error_source text,error_phase text);
+ CREATE TABLE ops_error_logs(request_id text,user_id bigint,api_key_id bigint,error_source text,error_phase text,error_body text);
  CREATE TABLE api_keys(id bigserial PRIMARY KEY,user_id bigint,group_id bigint,key varchar(64) UNIQUE,name text); ALTER SEQUENCE api_keys_id_seq RESTART WITH 4`)
 	require.NoError(t, err)
 	mig, err := os.ReadFile("../../migrations/292_creative_mcp.sql")
@@ -72,6 +72,7 @@ func TestCreativePostgresConcurrency(t *testing.T) {
 	require.NoError(t, db.QueryRow("SELECT count(*) FROM creative_mcp_jobs WHERE user_id=2").Scan(&retained))
 	require.Equal(t, 10, retained)
 	t.Run("daily stats", func(t *testing.T) { testCreativeDailyStats(t, db) })
+	t.Run("terminal callbacks", func(t *testing.T) { testCreativeTerminalJobs(t, db) })
 	_, err = db.Exec("DELETE FROM mcp_oauth_grants WHERE id='grant-2b'")
 	require.NoError(t, err)
 	bindings, err := mediahub.NewBindingStore(filepath.Join(t.TempDir(), "bindings.json"))
@@ -177,6 +178,74 @@ func TestCreativePostgresConcurrency(t *testing.T) {
 	require.Equal(t, int32(1), calls.Load())
 	require.NoError(t, db.QueryRow("SELECT count(*) FROM creative_mcp_jobs WHERE user_id=2").Scan(&retained))
 	require.Equal(t, 10, retained)
+}
+
+func testCreativeTerminalJobs(t *testing.T, db *sql.DB) {
+	ctx := context.Background()
+	x := &Creative{db: db}
+	p := &service.MCPPrincipal{GrantID: "grant-2b", UserID: 2}
+	_, err := db.Exec(`INSERT INTO creative_mcp_jobs(grant_id,user_id,operation_id,fingerprint,kind,model,spec,config_version,key_id,group_id,schema_id,task_id,status)
+		SELECT 'grant-2b',2,id,'hash','image','paint','1K',1,4,4,'paint',id,'acceptance_unknown'
+		FROM (VALUES ('mtask_refused'),('mtask_unknown')) AS v(id);
+		UPDATE creative_mcp_receipts SET status='acceptance_unknown',key_id=4,task_id=operation_id,group_id=4,schema_id='paint'
+		WHERE operation_id IN ('old-12','old-13');
+		INSERT INTO ops_error_logs VALUES
+		('mtask_refused',2,4,'mcp','upstream','{"code":"media_failed"}'),
+		('mtask_unknown',2,5,'mcp','upstream','{"code":"media_failed"}'),
+		('old-12',2,4,'mcp','upstream','{"code":"media_failed"}'),
+		('mtask_unknown',2,4,'mcp','internal','{"code":"acceptance_unknown"}'),
+		('old-13',2,4,'mcp','upstream','{"code":"media_failed"}');
+		INSERT INTO media_generation_files VALUES (2,4,'old-13','f0001','url',true,NULL,'image/png')`)
+	require.NoError(t, err)
+	mig, err := os.ReadFile("../../migrations/318_creative_mcp_terminal_failures.sql")
+	require.NoError(t, err)
+	_, err = db.Exec(string(mig))
+	require.NoError(t, err)
+	check := func(operation, status string) creativeJob {
+		t.Helper()
+		j, err := x.lookup(ctx, p, creation.Input{Operation: operation})
+		require.NoError(t, err)
+		require.Equal(t, status, j.Status, operation)
+		return j
+	}
+	check("mtask_refused", "failed")
+	check("old-12", "failed")
+	check("old-13", "acceptance_unknown")
+	check("mtask_unknown", "acceptance_unknown")
+
+	req := mediahub.SettleRequest{UserID: 2, APIKeyID: 4, GroupID: 4, TaskID: "mtask_unknown", CreativeOperation: "mtask_unknown", Status: "failed"}
+	failure := &service.OpsInsertErrorLogInput{ErrorMessage: "生成失败"}
+	require.NoError(t, x.finishJob(ctx, req, failure))
+	require.Equal(t, failure.ErrorMessage, check(req.CreativeOperation, "failed").Error)
+	history, err := x.recentCreations(ctx, 2)
+	require.NoError(t, err)
+	require.Equal(t, "failed", history[0]["status"])
+	require.Equal(t, "failed", history[1]["status"])
+	req.Status, req.Manual = "succeeded", true
+	require.NoError(t, x.finishJob(ctx, req, nil))
+	require.Empty(t, check(req.CreativeOperation, "completed").Error)
+	req.Status, req.Manual = "failed", false
+	require.NoError(t, x.finishJob(ctx, req, failure))
+	check(req.CreativeOperation, "completed")
+	req.CreativeOperation, req.TaskID = "old-13", "old-13"
+	req.Status = "succeeded"
+	require.NoError(t, x.finishJob(ctx, req, nil))
+	check("old-13", "completed")
+
+	// The callback wins the race against the 202, even with the same operation
+	// under two grants. The late response must not undo it.
+	_, err = db.Exec(`INSERT INTO creative_mcp_jobs(grant_id,user_id,operation_id,fingerprint,kind,model,spec,config_version,key_id,group_id,schema_id)
+		SELECT id,2,'fast-02','hash','image','paint','1K',1,4,4,'paint' FROM mcp_oauth_grants`)
+	require.NoError(t, err)
+	req.CreativeOperation, req.TaskID, req.Status = "fast-02", "mtask_fast", "failed"
+	req.CreativeLookup = creativeLookupKey(2, 4, 4, "paint", p.GrantID, req.CreativeOperation)
+	require.NoError(t, x.finishJob(ctx, req, failure))
+	x.persist(ctx, p, creativeJob{Operation: req.CreativeOperation, Task: req.TaskID, Status: "processing"})
+	require.Equal(t, req.TaskID, check("fast-02", "failed").Task)
+	p.GrantID = "grant-2"
+	require.Empty(t, check("fast-02", "submitting").Task)
+	_, err = db.Exec("DELETE FROM creative_mcp_jobs WHERE operation_id='fast-02'")
+	require.NoError(t, err)
 }
 
 func testCreativeDailyStats(t *testing.T, db *sql.DB) {

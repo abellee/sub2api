@@ -78,6 +78,7 @@ type SettleRequest struct {
 	VideoSources      map[string]string
 	Manual            bool
 	CreativeOperation string
+	CreativeLookup    string
 	ResponseStatus    int
 	ErrorMessage      string
 	InboundEndpoint   string
