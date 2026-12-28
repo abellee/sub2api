@@ -766,6 +766,7 @@ func writeGeminiCachedContentMutationConflict(c *gin.Context) {
 }
 
 func writeGeminiCachedContentBillingError(c *gin.Context, err error) {
+	markOpsUserBalanceError(c, err)
 	status, code, message, retryAfter := billingErrorDetails(err)
 	if retryAfter > 0 {
 		c.Header("Retry-After", strconv.Itoa(retryAfter))

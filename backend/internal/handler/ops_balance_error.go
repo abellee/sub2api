@@ -46,6 +46,8 @@ func markOpsUserBalanceError(c *gin.Context, err error) {
 		middleware.RecordGatewayTrialCause(c, err)
 	case service.IsUserBalanceError(err):
 		kind = service.OpsUserBalanceErrorType
+		// 保留本站的余额提示，避免入口代理将其替换为通用上游错误。
+		service.MarkUpstreamClientErrorHandled(c)
 	}
 	c.Set(opsUserBalanceErrorKey, kind)
 	if kind == service.OpsUserBalanceErrorType && c.Writer.Status() == http.StatusSwitchingProtocols {
