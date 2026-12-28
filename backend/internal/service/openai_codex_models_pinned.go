@@ -179,16 +179,7 @@ func (s *OpenAIGatewayService) fetchPinnedOpenAIModels(ctx context.Context, grou
 		return nil, ErrNoPinnedCodexModelsAccounts
 	}
 
-	members, matched, err := listAccountMatchingAccounts(ctx, s.accountRepo, PlatformOpenAI, false)
-	if !matched {
-		members, err = s.accountRepo.ListByGroup(ctx, group.ID)
-	}
-	if matched {
-		cfg.AccountIDs = make([]int64, 0, len(members))
-		for _, account := range members {
-			cfg.AccountIDs = append(cfg.AccountIDs, account.ID)
-		}
-	}
+	members, err := s.accountRepo.ListByGroup(ctx, group.ID)
 	if err != nil {
 		return nil, fmt.Errorf("load pinned codex models manifest accounts: %w", err)
 	}
@@ -200,9 +191,6 @@ func (s *OpenAIGatewayService) fetchPinnedOpenAIModels(ctx context.Context, grou
 	// 按配置顺序筛选可用账号；已解绑/已删除的 ID 直接跳过。
 	usable := make([]Account, 0, len(cfg.AccountIDs))
 	for _, id := range cfg.AccountIDs {
-		if !AccountMatchingAllows(ctx, id) {
-			continue
-		}
 		member, ok := memberByID[id]
 		if !ok || member.Platform != PlatformOpenAI {
 			continue

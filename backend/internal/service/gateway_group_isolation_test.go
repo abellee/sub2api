@@ -361,3 +361,40 @@ func TestGroupIsolation_SimpleMode_GroupedAccountAlsoSchedulable(t *testing.T) {
 	require.NotNil(t, acc)
 	require.Equal(t, int64(1), acc.ID, "SimpleMode 应能调度已分组账号")
 }
+
+func TestGroupIsolation_GeminiReplacesCrossGroupSession(t *testing.T) {
+	ctx := context.Background()
+	groupID := int64(10)
+	const model = "gemini-4-hydrogen-1"
+	repo := newGroupAwareMockRepo([]Account{
+		{ID: 1, Platform: PlatformGemini, Status: StatusActive, Schedulable: true, AccountGroups: []AccountGroup{{GroupID: 20}}},
+		{ID: 2, Platform: PlatformGemini, Status: StatusActive, Schedulable: true, AccountGroups: []AccountGroup{{GroupID: groupID}},
+			Credentials: map[string]any{"model_mapping": map[string]any{"gemini-4-hydrogen": "gemini-4-hydrogen"}}},
+		{ID: 3, Platform: PlatformGemini, Status: StatusActive, Schedulable: true, Concurrency: 5, AccountGroups: []AccountGroup{{GroupID: groupID}},
+			Credentials: map[string]any{"model_mapping": map[string]any{model: model}}},
+	})
+	groups := &mockGroupRepoForGateway{groups: map[int64]*Group{groupID: {ID: groupID, Platform: PlatformGemini, Status: StatusActive, Hydrated: true}}}
+	const session = "gemini:old"
+	cache := &mockGatewayCacheForPlatform{sessionBindings: map[string]int64{session: 1}}
+	compat := &GeminiMessagesCompatService{accountRepo: repo, groupRepo: groups, cache: cache, cfg: testConfig()}
+	account, err := compat.SelectAccountForModel(ctx, &groupID, "old", model)
+	require.NoError(t, err)
+	require.Equal(t, int64(3), account.ID)
+	require.Equal(t, int64(3), cache.sessionBindings[session])
+
+	for _, loadAware := range []bool{false, true} {
+		cfg := testConfig()
+		cfg.Gateway.Scheduling.LoadBatchEnabled = loadAware
+		cache.sessionBindings[session] = 1
+		svc := &GatewayService{accountRepo: repo, groupRepo: groups, cache: cache, cfg: cfg,
+			concurrencyService: NewConcurrencyService(&mockConcurrencyCache{})}
+		selected, err := svc.SelectAccountWithLoadAwareness(ctx, &groupID, session, model, nil, "", 2)
+		require.NoError(t, err)
+		require.Equal(t, int64(3), selected.Account.ID)
+		if selected.ReleaseFunc != nil {
+			selected.ReleaseFunc()
+		}
+		_, err = svc.SelectAccountWithLoadAwareness(ctx, &groupID, session, model, map[int64]struct{}{3: {}}, "", 2)
+		require.ErrorIs(t, err, ErrNoAvailableAccounts)
+	}
+}

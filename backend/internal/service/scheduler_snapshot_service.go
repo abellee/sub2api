@@ -221,9 +221,6 @@ func (s *SchedulerSnapshotService) Stop() {
 
 func (s *SchedulerSnapshotService) ListSchedulableAccounts(ctx context.Context, groupID *int64, platform string, hasForcePlatform bool) ([]Account, bool, error) {
 	useMixed := (platform == PlatformAnthropic || platform == PlatformGemini) && !hasForcePlatform
-	if accounts, matched, err := listAccountMatchingAccounts(ctx, s.accountRepo, platform, useMixed); matched {
-		return accounts, useMixed, err
-	}
 
 	mode := s.resolveMode(platform, hasForcePlatform)
 	bucket := s.bucketFor(groupID, platform, mode)
@@ -355,9 +352,6 @@ func (s *SchedulerSnapshotService) loadAndPublishFallback(ctx context.Context, b
 
 // hydrateSelectedAccount checks the full account before handing it to the forwarder.
 func (s *SchedulerSnapshotService) hydrateSelectedAccount(ctx context.Context, groupID *int64, account *Account) (*Account, error) {
-	if account != nil && !AccountMatchingAllows(ctx, account.ID) {
-		return nil, ErrNoAvailableAccounts
-	}
 	if s == nil || account == nil {
 		return account, nil
 	}

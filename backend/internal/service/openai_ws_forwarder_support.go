@@ -660,7 +660,7 @@ func (s *OpenAIGatewayService) resolveAccountByPreviousResponseIDForCapability(
 			dropTransient()
 			return 0, nil, "", nil
 		}
-		if !s.openAIAccountMatchesSchedulingGroup(ctx, latest, groupID) {
+		if !s.openAIAccountMatchesSchedulingGroup(latest, groupID) {
 			return 0, nil, "", nil
 		}
 		if s.openAIGroupRequiresPrivacySet(ctx, groupID) && !latest.IsPrivacySet() {
