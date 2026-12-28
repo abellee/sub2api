@@ -121,6 +121,9 @@ vi.mock("@/api", () => ({
   },
 }));
 
+const auth = vi.hoisted(() => ({ isDeveloper: false }));
+vi.mock("@/stores/auth", () => ({ useAuthStore: () => auth }));
+
 vi.mock("@/stores", () => ({
   useAppStore: () => ({
     showError,
@@ -727,6 +730,22 @@ describe("admin SettingsView payment visible method controls", () => {
     });
     fetchPublicSettings.mockResolvedValue(undefined);
     adminSettingsFetch.mockResolvedValue(undefined);
+  });
+
+  it("keeps general settings but hides payment, database backups and admin keys from developers", async () => {
+    auth.isDeveloper = true;
+    const wrapper = mountView();
+    try {
+      await flushPromises();
+      expect(wrapper.text()).toContain("admin.settings.tabs.general");
+      expect(wrapper.text()).not.toContain("admin.settings.tabs.payment");
+      expect(wrapper.text()).not.toContain("admin.settings.tabs.backup");
+      expect(wrapper.find("admin-access-keys-settings-stub").exists()).toBe(false);
+      expect(wrapper.find('[data-testid="upstream-billing-probe-settings"]').exists()).toBe(false);
+    } finally {
+      auth.isDeveloper = false;
+      wrapper.unmount();
+    }
   });
 
   it("loads and saves a group identifier as text, including an explicit clear", async () => {

@@ -1,3 +1,4 @@
+import { isDeveloperRestricted } from '@/utils/adminAccess'
 /**
  * Vue Router configuration for Sub2API frontend
  * Defines all application routes with lazy loading and navigation guards
@@ -1290,6 +1291,11 @@ router.beforeEach(async (to, _from, next) => {
   if (requiresAdmin && !authStore.isAdmin) {
     // User is authenticated but not admin, redirect to user dashboard
     next('/dashboard')
+    return
+  }
+
+  if (authStore.isDeveloper && isDeveloperRestricted(to.path)) {
+    next('/admin/dashboard')
     return
   }
 

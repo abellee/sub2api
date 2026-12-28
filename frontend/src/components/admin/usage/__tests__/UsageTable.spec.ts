@@ -1221,6 +1221,21 @@ describe('admin UsageTable account hover', () => {
     } as DOMRect)
   })
 
+  it('does not display or fetch upstream details when account billing is hidden', async () => {
+    const wrapper = mount(UsageTable, {
+      props: {
+        data: [{ request_id: 'developer', model: 'gpt-5.4', account: { id: 9, name: 'relay-a' } }],
+        loading: false,
+        columns: [{ key: 'account', label: 'Account' }],
+        showAccountBilling: false,
+      },
+      global: { stubs: { DataTable: DataTableAccountStub, EmptyState: true, Icon: true, Teleport: TeleportStub } },
+    })
+    await wrapper.get('button').trigger('mouseenter')
+    expect(wrapper.find('[data-testid="usage-account-tooltip"]').exists()).toBe(false)
+    expect(accountApiMocks.getById).not.toHaveBeenCalled()
+  })
+
   it('shows probed upstream declared rate and API URL from the account summary without fetching', async () => {
     const wrapper = mount(UsageTable, {
       props: {

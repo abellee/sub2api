@@ -100,7 +100,7 @@ const redirectOrigin = computed(() => consent.value ? new URL(consent.value.redi
 
 const scopeOptions = computed(() => [
   { value: 'user', label: t('mcp.userScope') },
-  ...(authStore.isAdmin ? [{ value: 'admin', label: t('mcp.adminScope') }] : [])
+  ...((authStore.isAdmin && !authStore.isDeveloper) ? [{ value: 'admin', label: t('mcp.adminScope') }] : [])
 ])
 
 const permissionOptions = computed(() => [
@@ -243,7 +243,7 @@ async function decide(approved: boolean): Promise<void> {
   const input = {
     authorization: { ...authorization },
     approved,
-    scope: approved && !media.value && authStore.isAdmin ? scope.value : 'user' as const,
+    scope: approved && !media.value && (authStore.isAdmin && !authStore.isDeveloper) ? scope.value : 'user' as const,
     read_only: approved ? !media.value && readOnly.value : true
   }
   submitting.value = true

@@ -89,6 +89,9 @@ vi.mock('@/api/admin/ops', () => ({
   listErrorLogs,
 }))
 
+const auth = vi.hoisted(() => ({ isDeveloper: false }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
+
 vi.mock('@/stores/app', () => ({
   useAppStore: () => ({
     showError: vi.fn(),
@@ -138,9 +141,9 @@ const UsageFiltersStub = defineComponent({
   template: '<div><span data-test="user-filter-label">{{ userKeyword }}</span><button data-test="auto-refresh" @click="$emit(\'update:autoRefresh\', true)">auto</button><span data-test="auto-refresh-countdown">{{ autoRefreshCountdown }}</span><span data-test="auto-refresh-pending">{{ autoRefreshPending }}</span><slot name="after-reset" /></div>',
 })
 const UsageTableStub = {
-  props: ['columns', 'skeletonRows'],
+  props: ['columns', 'skeletonRows', 'showAccountBilling'],
   emits: ['userClick'],
-  template: '<div data-test="usage-table"><button class="user-click" @click="$emit(\'userClick\', 2)">user</button></div>',
+  template: '<div data-test="usage-table" :data-billing="String(showAccountBilling)"><button class="user-click" @click="$emit(\'userClick\', 2)">user</button></div>',
 }
 const UserTokenRankingStub = {
   emits: ['select-user'],
@@ -980,6 +983,25 @@ describe('admin UsageView Excel export', () => {
 	afterEach(() => {
 		vi.useRealTimers()
 	})
+
+  it('hides account billing from developer details and Excel while keeping user billing', async () => {
+    auth.isDeveloper = true
+    const wrapper = mountRouteFilteredUsageView()
+    try {
+      vi.advanceTimersByTime(120)
+      await flushPromises()
+      expect(wrapper.get('[data-test="usage-table"]').attributes('data-billing')).toBe('false')
+      await (wrapper.vm as any).exportToExcel()
+      const headers = aoaToSheet.mock.calls[0][0][0]
+      expect(headers).not.toContain('usage.accountMultiplier')
+      expect(headers).not.toContain('usage.accountBilled')
+      expect(headers).toContain('usage.userBilled')
+      expect(sheetAddAoa.mock.calls[0][1][0]).toHaveLength(headers.length)
+    } finally {
+      wrapper.unmount()
+      auth.isDeveloper = false
+    }
+  })
 
 	it('exports requested, sent, response, and mismatch as separate admin columns', async () => {
 		const wrapper = mountRouteFilteredUsageView()

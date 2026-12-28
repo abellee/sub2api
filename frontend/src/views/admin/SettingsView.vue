@@ -46,9 +46,9 @@
 
         <!-- Tab: Security — Admin API Key -->
         <div v-show="activeTab === 'security'" class="space-y-6">
-          <AdminAccessKeysSettings />
+          <AdminAccessKeysSettings v-if="!authStore.isDeveloper" />
           <!-- 已有全权密钥只提供轮换和删除入口。 -->
-          <details v-if="adminApiKeyExists" class="card">
+          <details v-if="!authStore.isDeveloper && adminApiKeyExists" class="card">
             <summary class="cursor-pointer px-6 py-4 font-medium">{{ t("adminAccessKeys.legacy") }}</summary>
             <div
               class="border-b border-gray-100 px-6 py-4 dark:border-dark-700"
@@ -4832,7 +4832,7 @@
           </div>
 
           <!-- Upstream Billing Probe Settings -->
-          <div class="card" data-testid="upstream-billing-probe-settings">
+          <div v-if="!authStore.isDeveloper" class="card" data-testid="upstream-billing-probe-settings">
             <div
               class="border-b border-gray-100 px-6 py-4 dark:border-dark-700"
             >
@@ -4918,7 +4918,7 @@
           </div>
 
           <!-- Ollama Cloud Usage Settings -->
-          <div class="card" data-testid="ollama-cloud-usage-global-settings">
+          <div v-if="!authStore.isDeveloper" class="card" data-testid="ollama-cloud-usage-global-settings">
             <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
               <h2 class="text-lg font-semibold text-gray-900 dark:text-white">
                 {{ t("admin.settings.ollamaCloudUsage.title") }}
@@ -5002,7 +5002,7 @@
           </div>
 
           <!-- OpenCode Go Usage Settings -->
-          <div class="card" data-testid="opencode-go-usage-global-settings">
+          <div v-if="!authStore.isDeveloper" class="card" data-testid="opencode-go-usage-global-settings">
             <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
               <h2 class="text-lg font-semibold text-gray-900 dark:text-white">
                 {{ t("admin.settings.opencodeGoUsage.title") }}
@@ -7299,6 +7299,7 @@
             </p>
             <p class="mt-1.5 text-xs">
               <router-link
+                v-if="!authStore.isDeveloper"
                 to="/admin/channels/monitor"
                 class="inline-flex items-center gap-1 text-primary-600 hover:underline dark:text-primary-400"
               >
@@ -7430,6 +7431,7 @@
             </p>
             <p class="mt-1.5 text-xs">
               <router-link
+                v-if="!authStore.isDeveloper"
                 to="/admin/channels/pricing"
                 class="inline-flex items-center gap-1 text-primary-600 hover:underline dark:text-primary-400"
               >
@@ -8103,7 +8105,7 @@
 
         <!-- Tab: Email -->
         <!-- Tab: Payment -->
-        <div v-show="activeTab === 'payment'" class="space-y-6">
+        <div v-if="!authStore.isDeveloper" v-show="activeTab === 'payment'" class="space-y-6">
           <!-- Payment System Settings -->
           <div class="card">
             <div
@@ -9084,7 +9086,7 @@
         <!-- /Tab: Email -->
 
         <!-- Tab: Backup -->
-        <div v-show="activeTab === 'backup'">
+        <div v-if="!authStore.isDeveloper" v-show="activeTab === 'backup'">
           <BackupSettings />
         </div>
 
@@ -9217,6 +9219,7 @@ import GroupOptionItem from "@/components/common/GroupOptionItem.vue";
 import Toggle from "@/components/common/Toggle.vue";
 import ProxySelector from "@/components/common/ProxySelector.vue";
 import ImageUpload from "@/components/common/ImageUpload.vue";
+import { useAuthStore } from "@/stores/auth";
 import BackupSettings from "@/views/admin/BackupView.vue";
 import EmailTemplateEditor from "@/views/admin/settings/EmailTemplateEditor.vue";
 import RechargeBonusTierEditor from "@/components/admin/settings/RechargeBonusTierEditor.vue";
@@ -9258,6 +9261,7 @@ import {
 } from "./codexFingerprintSignals";
 
 const { t, locale } = useI18n();
+const authStore = useAuthStore();
 const appStore = useAppStore();
 // 关闭 step-up 开关是敏感操作：后端返回 STEP_UP_REQUIRED 时弹 TOTP 码重试
 const settingsStepUp = useStepUp();
@@ -9291,7 +9295,7 @@ type SettingsTab =
   | "email"
   | "backup";
 const activeTab = ref<SettingsTab>("general");
-const settingsTabs = [
+const settingsTabs = computed(() => [
   { key: "general" as SettingsTab, icon: "home" as const },
   { key: "agreement" as SettingsTab, icon: "document" as const },
   { key: "features" as SettingsTab, icon: "bolt" as const },
@@ -9301,7 +9305,7 @@ const settingsTabs = [
   { key: "payment" as SettingsTab, icon: "creditCard" as const },
   { key: "email" as SettingsTab, icon: "mail" as const },
   { key: "backup" as SettingsTab, icon: "database" as const },
-];
+].filter(tab => !authStore.isDeveloper || (tab.key !== "payment" && tab.key !== "backup")));
 
 const settingsTabKeyboardActions = {
   ArrowLeft: -1,
@@ -9332,19 +9336,19 @@ function handleSettingsTabKeydown(event: KeyboardEvent, tab: SettingsTab): void 
   }
 
   event.preventDefault();
-  const currentIndex = settingsTabs.findIndex((item) => item.key === tab);
+  const currentIndex = settingsTabs.value.findIndex((item) => item.key === tab);
   let nextIndex = currentIndex < 0 ? 0 : currentIndex;
 
   if (action === "first") {
     nextIndex = 0;
   } else if (action === "last") {
-    nextIndex = settingsTabs.length - 1;
+    nextIndex = settingsTabs.value.length - 1;
   } else {
     nextIndex =
-      (nextIndex + action + settingsTabs.length) % settingsTabs.length;
+      (nextIndex + action + settingsTabs.value.length) % settingsTabs.value.length;
   }
 
-  const nextTab = settingsTabs[nextIndex]?.key;
+  const nextTab = settingsTabs.value[nextIndex]?.key;
   if (!nextTab) {
     return;
   }
@@ -12199,6 +12203,11 @@ async function saveSettings() {
       }
     }
 
+    if (authStore.isDeveloper) {
+      for (const key of Object.keys(payload)) {
+        if (key.startsWith("payment_")) Reflect.deleteProperty(payload, key);
+      }
+    }
     const updated = await settingsStepUp.run(() =>
       adminAPI.settings.updateSettings(payload),
     );
@@ -13292,17 +13301,19 @@ async function handleDeleteProvider() {
 onMounted(() => {
   loadSettings();
   loadSubscriptionGroups();
-  loadAdminApiKey();
-  loadUpstreamBillingProbeSettings();
-  loadOllamaCloudUsageSettings();
-  loadOpenCodeGoUsageSettings();
+  if (!authStore.isDeveloper) {
+    loadAdminApiKey();
+    loadUpstreamBillingProbeSettings();
+    loadOllamaCloudUsageSettings();
+    loadOpenCodeGoUsageSettings();
+    loadProviders();
+  }
   loadOverloadCooldownSettings();
   loadRateLimit429CooldownSettings();
   loadPanelRateLimitSettings();
   loadStreamTimeoutSettings();
   loadRectifierSettings();
   loadBetaPolicySettings();
-  loadProviders();
 });
 
 // =========================

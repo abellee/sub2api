@@ -70,7 +70,7 @@ type CreateUserRequest struct {
 	Password             string   `json:"password" binding:"required,min=6"`
 	Username             string   `json:"username"`
 	Notes                string   `json:"notes"`
-	Role                 string   `json:"role" binding:"omitempty,oneof=admin user"`
+	Role                 string   `json:"role" binding:"omitempty,oneof=admin developer user"`
 	Balance              *float64 `json:"balance"`
 	Concurrency          int      `json:"concurrency"`
 	RPMLimit             int      `json:"rpm_limit"`
@@ -90,7 +90,7 @@ type UpdateUserRequest struct {
 	Password             string   `json:"password" binding:"omitempty,min=6"`
 	Username             *string  `json:"username"`
 	Notes                *string  `json:"notes"`
-	Role                 string   `json:"role" binding:"omitempty,oneof=admin user"`
+	Role                 string   `json:"role" binding:"omitempty,oneof=admin developer user"`
 	Balance              *float64 `json:"balance"`
 	Concurrency          *int     `json:"concurrency"`
 	RPMLimit             *int     `json:"rpm_limit"`
@@ -312,8 +312,12 @@ func (h *UserHandler) Create(c *gin.Context) {
 		return
 	}
 
-	// 创建管理员账号属权限敏感操作：需最近完成 step-up 2FA 验证。
-	if req.Role == service.RoleAdmin {
+	// 授予后台权限属敏感操作：需最近完成 step-up 2FA 验证。
+	if service.CanAccessAdmin(req.Role) {
+		if middleware.IsDeveloper(c) {
+			response.Forbidden(c, "Only administrators can grant staff access")
+			return
+		}
 		if !middleware.EnforceStepUp(c, h.totpService, h.userService, h.settingService) {
 			return
 		}
@@ -359,25 +363,24 @@ func (h *UserHandler) Update(c *gin.Context) {
 		return
 	}
 
-	// 防锁死保护：管理员不能把自己降级为普通用户(单管理员场景下会失去后台访问权)。
-	// 与既有"不能禁用/删除 admin"保护一致。降级其他管理员仍然允许。
-	if req.Role == service.RoleUser && userID == getAdminIDFromContext(c) {
+	// 编辑普通用户时，开发人员不能授予后台权限，也不能改动管理员的登录信息。
+	developer := middleware.IsDeveloper(c)
+	if req.Role != "" && req.Role != service.RoleAdmin && userID == getAdminIDFromContext(c) && !developer {
 		response.BadRequest(c, "cannot demote yourself from admin")
 		return
 	}
-
-	// 把普通用户提升为管理员属权限敏感操作：需最近完成 step-up 2FA 验证。
-	// 目标已是管理员时（前端编辑表单总是携带 role）不触发，避免日常编辑被打断。
-	if req.Role == service.RoleAdmin {
+	if developer || service.CanAccessAdmin(req.Role) {
 		target, err := h.adminService.GetUser(c.Request.Context(), userID)
 		if err != nil {
 			response.ErrorFrom(c, err)
 			return
 		}
-		if target.Role != service.RoleAdmin {
-			if !middleware.EnforceStepUp(c, h.totpService, h.userService, h.settingService) {
-				return
-			}
+		if developer && (target.Role != service.RoleUser || (req.Role != "" && req.Role != service.RoleUser)) {
+			response.Forbidden(c, "Only administrators can manage staff access")
+			return
+		}
+		if service.CanAccessAdmin(req.Role) && target.Role != req.Role && !middleware.EnforceStepUp(c, h.totpService, h.userService, h.settingService) {
+			return
 		}
 	}
 
@@ -420,6 +423,17 @@ func (h *UserHandler) Delete(c *gin.Context) {
 		return
 	}
 
+	if middleware.IsDeveloper(c) {
+		target, err := h.adminService.GetUser(c.Request.Context(), userID)
+		if err != nil {
+			response.ErrorFrom(c, err)
+			return
+		}
+		if service.CanAccessAdmin(target.Role) {
+			response.Forbidden(c, "Only administrators can delete staff accounts")
+			return
+		}
+	}
 	err = h.adminService.DeleteUser(c.Request.Context(), userID)
 	if err != nil {
 		response.ErrorFrom(c, err)

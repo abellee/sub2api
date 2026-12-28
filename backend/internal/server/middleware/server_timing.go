@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/servertiming"
+	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 )
 
@@ -86,7 +87,7 @@ func (w *serverTimingResponseWriter) finalize() {
 }
 
 // ServerTimingHeaderValue returns a timing value only for authorized UI scopes.
-// Admins may receive timing for any collected Admin/User UI request. Non-admin
+// Staff may receive timing for any collected Admin/User UI request. Other
 // authenticated users may receive timing only on allowlisted user-facing paths.
 // X-User-UI-Request is a scope signal and is never used as authorization.
 func ServerTimingHeaderValue(c *gin.Context) string {
@@ -97,7 +98,7 @@ func ServerTimingHeaderValue(c *gin.Context) string {
 	if !ok || role == "" {
 		return ""
 	}
-	if role != "admin" && !isUserTimingPath(c.Request.URL.Path) {
+	if !service.CanAccessAdmin(role) && !isUserTimingPath(c.Request.URL.Path) {
 		return ""
 	}
 	return servertiming.HeaderValue(c.Request.Context(), time.Now(), responseCacheStatus(c.Writer.Header()))

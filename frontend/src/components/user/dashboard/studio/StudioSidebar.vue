@@ -232,6 +232,7 @@
 </template>
 
 <script setup lang="ts">
+import { isDeveloperRestricted } from '@/utils/adminAccess'
 import { computed, h, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useRoute, useRouter } from 'vue-router'
@@ -936,7 +937,9 @@ const adminNavItems = computed((): NavItem[] => {
     { path: '/admin/audit-logs', label: t('nav.auditLogs'), icon: ShieldIcon, hideInSimpleMode: true }
   ]
 
-  const visible = applyFeatureFlags(baseItems)
+  const visible = applyFeatureFlags(baseItems).filter(
+    item => !authStore.isDeveloper || !isDeveloperRestricted(item.path)
+  )
 
   // 简单模式下，在系统设置前插入 API密钥
   if (authStore.isSimpleMode) {

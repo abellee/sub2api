@@ -343,6 +343,15 @@ describe('useAuthStore', () => {
   // --- isAdmin ---
 
   describe('isAdmin', () => {
+    it('开发人员可进入后台并保留独立的角色标识', async () => {
+      mockLogin.mockResolvedValue({ ...fakeAuthResponse, user: { ...fakeAdminUser, role: 'developer' } })
+      const store = useAuthStore()
+      await store.login({ email: 'developer@example.com', password: '123456' })
+      expect(store.isAdmin).toBe(true)
+      expect(store.isDeveloper).toBe(true)
+      expect(store.user?.role).toBe('developer')
+    })
+
     it('管理员用户返回 true', async () => {
       const adminResponse = { ...fakeAuthResponse, user: { ...fakeAdminUser } }
       mockLogin.mockResolvedValue(adminResponse)

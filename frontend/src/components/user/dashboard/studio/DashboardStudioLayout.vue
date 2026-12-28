@@ -43,7 +43,7 @@ const authStore = useAuthStore()
 const adminSettingsStore = useAdminSettingsStore()
 const route = useRoute()
 const { t } = useI18n()
-const isAdmin = computed(() => authStore.user?.role === 'admin')
+const isAdmin = computed(() => authStore.isAdmin)
 const pageTitle = computed(() => {
   if (route.name === 'CustomPage') {
     const id = route.params.id as string

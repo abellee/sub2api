@@ -259,3 +259,36 @@ func (s *stubUserRepo) DisableTotp(ctx context.Context, userID int64) error {
 func (s *stubUserRepo) GetByIDIncludeDeleted(ctx context.Context, id int64) (*service.User, error) {
 	panic("unexpected GetByIDIncludeDeleted call")
 }
+
+func TestDeveloperAdminRoutes(t *testing.T) {
+	cfg := &config.Config{JWT: config.JWTConfig{Secret: "test-secret", ExpireHour: 1}}
+	auth := service.NewAuthService(nil, nil, nil, nil, cfg, nil, nil, nil, nil, nil, nil, nil, nil)
+	user := &service.User{ID: 2, Email: "developer@example.test", Role: service.RoleDeveloper, Status: service.StatusActive, Concurrency: 1}
+	users := service.NewUserService(&stubUserRepo{getByID: func(context.Context, int64) (*service.User, error) { return user, nil }}, nil, nil, nil)
+	token, err := auth.GenerateToken(context.Background(), user)
+	require.NoError(t, err)
+	req := func(path string) int {
+		r := gin.New()
+		r.Use(gin.HandlerFunc(NewAdminAuthMiddleware(auth, users, nil, nil)))
+		r.GET("/api/v1/admin/"+path, func(c *gin.Context) { c.String(200, c.GetString(string(ContextKeyUserRole))) })
+		w := httptest.NewRecorder()
+		request := httptest.NewRequest("GET", "/api/v1/admin/"+path, nil)
+		request.Header.Set("Authorization", "Bearer "+token)
+		r.ServeHTTP(w, request)
+		if w.Code == 200 {
+			require.Equal(t, user.Role, w.Body.String())
+		}
+		return w.Code
+	}
+	for _, path := range []string{"dashboard/snapshot-v2", "usage", "usage/stats", "users", "groups", "ops", "account-options", "account-matching", "channel-monitor-v2/snapshot"} {
+		require.Equal(t, 200, req(path), path)
+	}
+	for _, path := range []string{"accounts", "accounts/1", "accounts/data", "openai/accounts/1/quota", "channels", "channel-monitors", "channel-monitor-v2/config", "payment/service", "payment/orders", "payment/plans", "redeem-codes/export", "promo-codes", "settings/admin-api-key", "settings/admin-api-keys", "backups", "data-management/backups"} {
+		require.Equal(t, 403, req(path), path)
+	}
+	// Request permissions follow the current role, even if the JWT still carries the old one.
+	user.Role = service.RoleAdmin
+	require.Equal(t, 200, req("accounts"))
+	user.Role = service.RoleUser
+	require.Equal(t, 403, req("usage"))
+}

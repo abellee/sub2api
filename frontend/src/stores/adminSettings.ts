@@ -1,3 +1,4 @@
+import { useAuthStore } from './auth'
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { adminAPI } from '@/api'
@@ -59,7 +60,7 @@ export const useAdminSettingsStore = defineStore('adminSettings', () => {
     try {
       const [settings, paymentConfigResp] = await Promise.all([
         adminAPI.settings.getSettings(),
-        adminAPI.payment.getConfig()
+        useAuthStore().isDeveloper ? null : adminAPI.payment.getConfig()
       ])
       opsMonitoringEnabled.value = settings.ops_monitoring_enabled ?? true
       writeCachedBool('ops_monitoring_enabled_cached', opsMonitoringEnabled.value)
@@ -72,8 +73,8 @@ export const useAdminSettingsStore = defineStore('adminSettings', () => {
 
       customMenuItems.value = Array.isArray(settings.custom_menu_items) ? settings.custom_menu_items : []
 
-      paymentEnabled.value = paymentConfigResp.data?.enabled ?? false
-      writeCachedBool('payment_enabled_cached', paymentEnabled.value)
+      paymentEnabled.value = paymentConfigResp?.data?.enabled ?? false
+      if (paymentConfigResp) writeCachedBool('payment_enabled_cached', paymentEnabled.value)
 
       loaded.value = true
     } catch (err) {

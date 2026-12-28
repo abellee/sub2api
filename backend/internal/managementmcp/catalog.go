@@ -103,7 +103,7 @@ func ToolCatalog() []ToolSpec {
 		catalogTool("admin_list_users", "List platform users and account limits with pagination. May include contact information and administrator notes.", "GET", "/admin/users", catalogPage(map[string]any{
 			"search":     catalogText("Search email or display name", 100),
 			"status":     catalogEnum("User status", "active", "disabled"),
-			"role":       catalogEnum("User role", "admin", "user"),
+			"role":       catalogEnum("User role", "admin", "developer", "user"),
 			"group_name": catalogText("Search allowed group name", 100),
 		}), nil),
 		catalogTool("admin_get_user", "Get a platform user's profile, balance and limits by ID. Existing API key secrets are omitted.", "GET", "/admin/users/:id", nil, nil),

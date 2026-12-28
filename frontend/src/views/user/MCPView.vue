@@ -168,7 +168,7 @@ async function loadHistory() {
 }
 const mediaEndpoint = ref('')
 const managementResource = ref('')
-const endpoint = computed(() => authStore.isAdmin ? managementResource.value : '')
+const endpoint = computed(() => (authStore.isAdmin && !authStore.isDeveloper) ? managementResource.value : '')
 const connectionLoading = ref(false)
 const connectionError = ref('')
 const grants = ref<MCPGrant[]>([])

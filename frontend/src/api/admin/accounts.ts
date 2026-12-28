@@ -4,6 +4,8 @@
  */
 
 import { apiClient } from '../client'
+import { useAuthStore } from '@/stores/auth'
+
 import type { OpenAIReferralRefreshResult, OpenAIReferralSendResult } from '@/types/openaiReferrals'
 import type {
   Account,
@@ -35,6 +37,10 @@ import type {
   OpenCodeGoUsageState
 } from '@/types'
 
+function accountReadPath() {
+  return useAuthStore().isDeveloper ? '/admin/account-options' : '/admin/accounts'
+}
+
 /**
  * List all accounts with pagination
  * @param page - Page number (default: 1)
@@ -62,7 +68,7 @@ export async function list(
     signal?: AbortSignal
   }
 ): Promise<PaginatedResponse<AccountListItem>> {
-  const { data } = await apiClient.get<PaginatedResponse<AccountListItem>>('/admin/accounts', {
+  const { data } = await apiClient.get<PaginatedResponse<AccountListItem>>(accountReadPath(), {
     params: {
       page,
       page_size: pageSize,
@@ -178,7 +184,7 @@ export async function listWithEtag(
  * @returns Account details
  */
 export async function getById(id: number): Promise<Account> {
-  const { data } = await apiClient.get<Account>(`/admin/accounts/${id}`)
+  const { data } = await apiClient.get<Account>(`${accountReadPath()}/${id}`)
   return data
 }
 

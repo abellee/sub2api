@@ -17,7 +17,9 @@ func TestLocalBalanceClassification(t *testing.T) {
 	require.Equal(t, service.OpsUserBalanceErrorType, opsBalanceErrorType(c, "billing_error", "INSUFFICIENT_BALANCE", ""))
 	service.SetOpsUpstreamError(c, 403, "insufficient balance", "")
 	require.Empty(t, opsBalanceErrorType(c, "insufficient_balance", "INSUFFICIENT_BALANCE", "insufficient balance"))
+	require.Empty(t, c.Writer.Header().Get("X-Sub2api-Error-Handled"))
 	markOpsUserBalanceError(c, service.ErrInsufficientBalance)
+	require.Equal(t, "1", c.Writer.Header().Get("X-Sub2api-Error-Handled"))
 	require.Equal(t, service.OpsUserBalanceErrorType, opsBalanceErrorType(c, costGuardErrorType, "503", "custom message"))
 	markOpsUserBalanceError(c, &service.CostGuardRejectedError{Unpriced: true})
 	require.Empty(t, opsBalanceErrorType(c, costGuardErrorType, "403", "insufficient balance"))
@@ -40,6 +42,7 @@ func TestGatewayTrialBalanceRejection(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			c, _ := gin.CreateTestContext(httptest.NewRecorder())
 			markOpsUserBalanceError(c, tc.err)
+			require.Equal(t, tc.excluded, c.Writer.Header().Get("X-Sub2api-Error-Handled") == "1")
 			status, _, _, _ := billingErrorDetails(tc.err)
 			require.Equal(t, http.StatusServiceUnavailable, status)
 			require.Equal(t, tc.excluded, excludeFromGatewayTrialFailures(c))

@@ -535,6 +535,8 @@ func registerGroupCategoryRoutes(admin *gin.RouterGroup) {
 }
 
 func registerAccountRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpAuth middleware.StepUpAuthMiddleware) {
+	admin.GET("/account-options", h.Admin.Account.ListOptions)
+	admin.GET("/account-options/:id", h.Admin.Account.GetOption)
 	accounts := admin.Group("/accounts")
 	{
 		accounts.GET("", h.Admin.Account.List)
@@ -1086,7 +1088,7 @@ func channelMonitorUserVisibilityGuard(settingService *service.SettingService) g
 			userID = subject.UserID
 		}
 		role, _ := middleware.GetUserRoleFromContext(c)
-		if rt.VisibleToUser(userID, role == service.RoleAdmin) {
+		if rt.VisibleToUser(userID, service.CanAccessAdmin(role)) {
 			c.Next()
 			return
 		}

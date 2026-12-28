@@ -46,7 +46,7 @@ func (h *ChannelMonitorUserHandler) featureEnabled(c *gin.Context) bool {
 		userID = subject.UserID
 	}
 	role, _ := middleware.GetUserRoleFromContext(c)
-	return runtime.VisibleToUser(userID, role == service.RoleAdmin)
+	return runtime.VisibleToUser(userID, service.CanAccessAdmin(role))
 }
 
 // quotaVisible 返回用户端是否展示配额/余额快照（channel_monitor_show_quota，

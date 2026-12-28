@@ -10,6 +10,9 @@ const { update, updateUserAttributeValues, showSuccess, showError } = vi.hoisted
   showError: vi.fn()
 }))
 
+const auth = vi.hoisted(() => ({ isDeveloper: false }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
+
 vi.mock('@/api/admin', () => ({
   adminAPI: {
     users: { update },
@@ -54,6 +57,21 @@ const mountModal = (concurrency: number) => mount(UserEditModal, {
 })
 
 describe('UserEditModal concurrency', () => {
+  it('allows admins to select developer and hides role changes for developers', () => {
+    const wrapper = mountModal(1)
+    expect(wrapper.find('select-stub').exists()).toBe(true)
+    expect((wrapper.vm as any).roleOptions.map((o: { value: string }) => o.value)).toContain('developer')
+    wrapper.unmount()
+    auth.isDeveloper = true
+    try {
+      const limited = mountModal(1)
+      expect(limited.find('select-stub').exists()).toBe(false)
+      limited.unmount()
+    } finally {
+      auth.isDeveloper = false
+    }
+  })
+
   beforeEach(() => {
     update.mockReset()
     updateUserAttributeValues.mockReset()

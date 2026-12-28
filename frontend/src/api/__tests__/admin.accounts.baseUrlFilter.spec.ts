@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 
-const { get } = vi.hoisted(() => ({ get: vi.fn() }))
+const { get, auth } = vi.hoisted(() => ({ get: vi.fn(), auth: { isDeveloper: false } }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
 vi.mock('@/api/client', () => ({ apiClient: { get } }))
-import { exportData, list, listWithEtag, getUpstreamBillingRatesWithEtag } from '@/api/admin/accounts'
+import { exportData, getById, list, listWithEtag, getUpstreamBillingRatesWithEtag } from '@/api/admin/accounts'
 
 describe('account upstream API filter', () => {
   it('passes the address to list, refresh, billing snapshots and export', async () => {
@@ -14,5 +15,16 @@ describe('account upstream API filter', () => {
     await exportData({ filters })
     expect(get).toHaveBeenCalledTimes(4)
     for (const [, options] of get.mock.calls) expect(options.params).toMatchObject(filters)
+  })
+
+  it('uses only account options for developer filters', async () => {
+    auth.isDeveloper = true
+    get.mockResolvedValue({ data: {} })
+    await list(1, 20, { search: 'test' })
+    await getById(42)
+    expect(get).toHaveBeenCalledWith('/admin/account-options', expect.objectContaining({
+      params: { page: 1, page_size: 20, search: 'test' }
+    }))
+    expect(get).toHaveBeenCalledWith('/admin/account-options/42')
   })
 })

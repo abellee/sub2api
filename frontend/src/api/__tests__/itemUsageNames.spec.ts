@@ -26,8 +26,8 @@ it('shares name requests and caches them only for the current identity', async (
   expect(api.getAvailable).toHaveBeenCalledTimes(2)
   expect(api.list).not.toHaveBeenCalled()
 })
-it('loads every admin group page instead of showing IDs for later or inactive groups', async () => {
-  localStorage.setItem('auth_user', JSON.stringify({ role: 'admin' }))
+it.each(['admin', 'developer'])('loads every group page for %s including inactive groups', async (role) => {
+  localStorage.setItem('auth_user', JSON.stringify({ role }))
   api.list.mockResolvedValueOnce({ items: [{ id: 1, name: 'First' }, { id: 999, name: 'Private group', is_exclusive: true }], page_size: 2, total: 3 }).mockResolvedValueOnce({ items: [{ id: 174, name: 'Inactive group' }], page_size: 2, total: 3 })
   expect(await fetchItemUsageGroupNames()).toEqual([{ id: 1, name: 'First' }, { id: 174, name: 'Inactive group' }])
   expect(api.list).toHaveBeenNthCalledWith(1, 1, 100, { is_exclusive: false })
