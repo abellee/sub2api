@@ -27,6 +27,8 @@ type TimedCacheReading struct {
 	Samples        int
 	Rate           float64
 	Demoted        bool
+	Concentrated   bool
+	BelowStopSince int64
 }
 
 func (w TimedCacheReading) reason(minutes int, threshold float64) string {
@@ -40,6 +42,7 @@ type CacheTrial struct {
 	FirstMS                float64
 	Switched, Unidentified int
 	Through, Tokens, Hits  int64
+	MissUpperBound         int64
 	Samples                int
 	Rate                   float64
 	Unrestricted           bool
@@ -76,6 +79,8 @@ func (m *MonitorRow) recordTrial(r TrafficReading, now int64) {
 	t.Unidentified += r.Unidentified
 	t.Tokens += r.WindowTokens
 	t.Hits += r.WindowHits
+	// The sum of per-minute maxima bounds any single session without storing identifiers.
+	t.MissUpperBound += r.LargestMiss
 	if t.Tokens > 0 {
 		t.Rate = 100 * float64(t.Hits) / float64(t.Tokens)
 	}
@@ -87,7 +92,7 @@ func (m *MonitorRow) recordTrial(r TrafficReading, now int64) {
 	cacheReady := m.Plan.HasCachePolicy() && t.Tokens > 0 && t.Samples >= m.Plan.TimedCache.MinSamples
 	firstReady := m.VerifyFirst && t.FirstSamples >= monitorRounds
 	result := fmt.Sprintf("试运行 %d 次真实续轮，缓存率 %.2f%%", t.Samples, t.Rate)
-	if cacheReady && t.Rate < max(m.Plan.CacheStop, m.Plan.TimedCache.Stop) {
+	if cacheReady && t.Rate < max(m.Plan.CacheStop, m.Plan.TimedCache.Stop) && !m.passiveOnly() && t.MissUpperBound <= (t.Tokens-t.Hits)/2 {
 		m.stop(now, result+"，低于停调阈值")
 		return
 	}
@@ -133,6 +138,7 @@ type TrafficReading struct {
 	Rounds                   []MonitorCache
 	Window                   *MonitorCache
 	WindowTokens, WindowHits int64
+	LargestMiss              int64
 	Switched, Unidentified   int
 }
 type TrafficBatch struct {
@@ -141,10 +147,14 @@ type TrafficBatch struct {
 	Readings   []TrafficReading
 }
 
+// A source without a direct probe can recover only through live traffic.
+// Never lift an existing quarantine when a previously usable probe disappears.
+func (m *MonitorRow) passiveOnly() bool { return m.Issue != "" }
+
 func (m *MonitorRow) trafficRequest(source string, now int64) (TrafficRequest, bool) {
 	p := m.Plan
 	legacy := p.CacheMin > 0 || p.CacheStop > 0 || p.FirstMaxSeconds > 0 || p.FirstStopSeconds > 0
-	if m.Paused || m.Issue != "" || !legacy && !p.TimedCache.enabled() {
+	if m.Paused || !legacy && !p.TimedCache.enabled() {
 		return TrafficRequest{}, false
 	}
 	step := int64(p.Minutes) * 60
@@ -184,6 +194,10 @@ func (m *MonitorRow) recordNormalTraffic(reading TrafficReading, now int64) {
 		if !m.Plan.TimedCache.enabled() || reading.WindowThrough <= w.Through || reading.WindowFrom < w.Since {
 			return
 		}
+		if reading.Window.Samples < m.Plan.TimedCache.MinSamples || reading.Window.Rate >= m.Plan.TimedCache.Stop || reading.WindowThrough-w.Through > 60 {
+			w.BelowStopSince = 0
+		}
+		w.Concentrated = reading.LargestMiss > (reading.WindowTokens-reading.WindowHits)/2
 		w.Through, w.Samples, w.Rate = reading.WindowThrough, reading.Window.Samples, reading.Window.Rate
 	}
 	if len(reading.Rounds) == 0 && reading.Window != nil {
@@ -207,6 +221,7 @@ func (s *Server) recordTraffic(b TrafficBatch, now int64) (MonitorUpdate, error)
 	if b.Revision != s.cfg.Revision {
 		return states.update(), nil
 	}
+	var stopped *monitorState
 	for _, reading := range b.Readings {
 		v := states[reading.Source]
 		if v == nil {
@@ -236,11 +251,11 @@ func (s *Server) recordTraffic(b TrafficBatch, now int64) (MonitorUpdate, error)
 			// A normal probe already in progress cannot release a traffic stop.
 			v.Lease = ""
 			m.Running = false
-			states.protectLastSource(v)
-		} else if trial != m.Trial {
-			states.protectLastSource(nil)
+			stopped = v
 		}
 	}
+	states.protectLastSource(stopped)
+	states.focusTrials(now)
 	if err = put(s.db, "monitor", "current", now, states); err != nil {
 		return MonitorUpdate{}, err
 	}
@@ -251,6 +266,7 @@ func (s *Server) recordTraffic(b TrafficBatch, now int64) (MonitorUpdate, error)
 // this is the group's last schedulable source. Never change global flags.
 func (states monitorStore) protectLastSource(changed *monitorState) {
 	usable := map[int64]bool{}
+	normal := map[int64]bool{}
 	keep := map[int64]*monitorState{}
 	trial := map[int64]*monitorState{}
 	for _, v := range states {
@@ -266,6 +282,16 @@ func (states monitorStore) protectLastSource(changed *monitorState) {
 		}
 		if !r.Paused {
 			usable[r.Group] = true
+			if !r.Demoted && len(r.AccountFirst) == 0 {
+				normal[r.Group] = true
+				continue
+			}
+			for _, a := range r.Members {
+				if a.Available && r.accountAction(a.ID) == "" {
+					normal[r.Group] = true
+					break
+				}
+			}
 			continue
 		}
 		prev := keep[r.Group]
@@ -277,7 +303,7 @@ func (states monitorStore) protectLastSource(changed *monitorState) {
 		g := v.Row.Group
 		v.Row.Warning = !usable[g] && trial[g] == nil && keep[g] == v
 		if t := v.Row.Trial; t != nil {
-			t.Unrestricted = !usable[g] && trial[g] == v
+			t.Unrestricted = !normal[g] && trial[g] == v
 		}
 	}
 }

@@ -177,7 +177,7 @@ func (b *QualityBridge) call(ctx context.Context, path string, in, out any) erro
 
 func (g *OpenAIGatewayService) loadMonitorActions(ctx context.Context, cache *redis.Client) {
 	g.loadErrorPolicies(ctx, cache)
-	values, err := cache.MGet(ctx, monitorKey, monitorSourcesKey, monitorTrialsKey).Result()
+	values, err := cache.MGet(ctx, monitorKey, monitorSourcesKey, monitorTrialsKey, monitorRatingsKey).Result()
 	if err != nil {
 		return
 	}
@@ -190,6 +190,9 @@ func (g *OpenAIGatewayService) loadMonitorActions(ctx context.Context, cache *re
 	}
 	if raw, ok := values[2].(string); ok && json.Unmarshal([]byte(raw), &snapshot.trials) != nil {
 		return
+	}
+	if raw, ok := values[3].(string); ok && json.Unmarshal([]byte(raw), &snapshot.ratings) != nil {
+		snapshot.ratings = nil
 	}
 	g.monitors.Store(&snapshot)
 }

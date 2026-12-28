@@ -26,7 +26,7 @@ func (m *MonitorRow) syncAccountFirst(now int64) {
 	maps.DeleteFunc(m.AccountFirst, func(id int64, _ *AccountFirst) bool {
 		return !slices.ContainsFunc(m.Members, func(a MonitorMember) bool { return a.ID == id })
 	})
-	if m.Paused || m.Issue != "" {
+	if m.Paused {
 		m.AccountThrough = 0
 		return
 	}

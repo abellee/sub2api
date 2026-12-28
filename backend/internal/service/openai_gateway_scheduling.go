@@ -1274,7 +1274,11 @@ func (s *OpenAIGatewayService) selectBestAccount(ctx context.Context, groupID *i
 		}
 		return s.isBetterAccount(a, b)
 	})
-	monitorOrder(s.groupActions(groupID), eligible, func(a *Account) int64 { return a.ID }, routing(ctx))
+	actions := s.groupActions(groupID)
+	monitorOrder(actions, eligible, func(a *Account) int64 { return a.ID }, routing(ctx))
+	if !requireCompact {
+		preferMonitorAccount(eligible, monitorAccountLoad, s.monitorRatings(groupID, requestedModel), actions, routing(ctx), rateOrder)
+	}
 	return eligible[0], compactBlocked, filterStats
 }
 
@@ -1601,7 +1605,11 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 			selectionOrder = append(selectionOrder, available...)
 		}
 
-		monitorOrder(s.groupActions(groupID), selectionOrder, func(a accountWithLoad) int64 { return a.account.ID }, routing(ctx))
+		actions := s.groupActions(groupID)
+		monitorOrder(actions, selectionOrder, func(a accountWithLoad) int64 { return a.account.ID }, routing(ctx))
+		if !requireCompact && requiredImageCapability == "" {
+			preferMonitorAccount(selectionOrder, func(a accountWithLoad) (*Account, int) { return a.account, a.loadInfo.LoadRate }, s.monitorRatings(groupID, requestedModel), actions, routing(ctx), rateOrder)
+		}
 		for _, item := range selectionOrder {
 			fresh := s.resolveFreshSchedulableOpenAIAccount(ctx, item.account, platform, requestedModel, false, requiredCapability)
 			if fresh == nil {
@@ -1641,7 +1649,11 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 		if requireCompact {
 			ordered = prioritizeOpenAICompactAccounts(ordered)
 		}
-		monitorOrder(s.groupActions(groupID), ordered, func(a *Account) int64 { return a.ID }, routing(ctx))
+		actions := s.groupActions(groupID)
+		monitorOrder(actions, ordered, func(a *Account) int64 { return a.ID }, routing(ctx))
+		if !requireCompact && requiredImageCapability == "" {
+			preferMonitorAccount(ordered, monitorAccountLoad, s.monitorRatings(groupID, requestedModel), actions, routing(ctx), rateOrder)
+		}
 		for _, acc := range ordered {
 			fresh := s.resolveFreshSchedulableOpenAIAccount(ctx, acc, platform, requestedModel, false, requiredCapability)
 			if fresh == nil {
@@ -1692,7 +1704,11 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 	if requireCompact {
 		candidates = prioritizeOpenAICompactAccounts(candidates)
 	}
-	monitorOrder(s.groupActions(groupID), candidates, func(a *Account) int64 { return a.ID }, routing(ctx))
+	actions := s.groupActions(groupID)
+	monitorOrder(actions, candidates, func(a *Account) int64 { return a.ID }, routing(ctx))
+	if !requireCompact && requiredImageCapability == "" {
+		preferMonitorAccount(candidates, monitorAccountLoad, s.monitorRatings(groupID, requestedModel), actions, routing(ctx), rateOrder)
+	}
 	for _, acc := range candidates {
 		fresh := s.resolveFreshSchedulableOpenAIAccount(ctx, acc, platform, requestedModel, false, requiredCapability)
 		if fresh == nil {

@@ -18,6 +18,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/apicompat"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
+	q "github.com/Wei-Shaw/sub2api/internal/qualityd"
 	"golang.org/x/sync/singleflight"
 )
 
@@ -1018,6 +1019,10 @@ func (s *defaultOpenAIAccountScheduler) buildOpenAIAccountLoadPlan(
 		}
 	}
 
+	var ratings map[int64]q.MonitorRating
+	if !req.RequireCompact && req.RequiredImageCapability == "" && !req.DisableStickyEscape && (!req.StickyWeighted || req.StickyAccountID == 0 && req.StickyPreviousAccountID == 0) {
+		ratings = s.service.monitorRatings(req.GroupID, req.RequestedModel)
+	}
 	for i := range candidates {
 		item := &candidates[i]
 		priorityFactor := 1.0
@@ -1059,6 +1064,7 @@ func (s *defaultOpenAIAccountScheduler) buildOpenAIAccountLoadPlan(
 			weights.Reset*resetFactor +
 			weights.QuotaHeadroom*quotaHeadroomFactor +
 			weights.UpstreamCost*(upstreamCostFactor-openAIUpstreamCostNeutralFactor)
+		item.score += 5 * ratingDelta(ratings[item.account.ID], now.Unix())
 		// Quality only adjusts the score of an already eligible account.
 		if rank, ok := s.service.qualityRank(ctx, req, item.account.ID); ok && rank.Boost > 0 {
 			item.score += rank.Boost * (rank.Score/100 - 0.5)

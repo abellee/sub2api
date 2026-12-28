@@ -210,6 +210,18 @@ describe('分组监测', () => {
     expect(w.text()).toContain('95.00%')
     w.unmount()
   })
+  it('无法直连时显示真实选路评分及试运行安排', () => {
+    const config = { Plans: [], Monitors: [plan] } as unknown as Config
+    const state = { Config: config, Monitors: [{
+      Group: 8, Plan: plan, Issue: '需要直连 HTTPS 地址', TrialFocused: true,
+      Members: [{ ID: 17, Ratings: { 'model-a': { Score: 81.52, Outputs: 124, Failures: 2, Through: 1200 } } }]
+    }] } as unknown as State
+    const w = mount(GroupMonitor, { props: { config, state, groups, name } })
+    for (const part of ['仅统计真实请求', '优先分配试运行会话', '#17 · model-a', '81.52 分', '有输出 124 次', '报错 2 次', '40%']) {
+      expect(w.get('article').text()).toContain(part)
+    }
+    w.unmount()
+  })
   it('复检时隐藏直连缓存率和旧统计，试运行只显示真实续轮', async () => {
     const config = editable({ Monitors: [plan], Schemes: [], Digest: {} } as unknown as Config)
     const p = config.Monitors![0]

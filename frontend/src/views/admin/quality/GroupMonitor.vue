@@ -167,9 +167,9 @@ function label(r: MonitorRow) {
   if (r.Paused) return '本组已停调'
   if (r.Trial) return r.VerifyFirst ? '首字试运行中' : '缓存试运行中'
   if (r.Demoted) return '最低优先级'
-  if (r.Issue) return '无法检测'
   if (demotedCount(r)) return '单账号降级'
   if (accountLimits(r).length) return '单账号试运行中'
+  if (r.Issue) return '仅统计真实请求'
   if (r.ObserveSince) return '恢复观察中'
   if (r.Running) return '检测中'
   if (timedEnabled(r) && (r.TimedCache?.Samples ?? 0) < r.Plan.TimedCache.MinSamples) return '观察中'
@@ -178,7 +178,7 @@ function label(r: MonitorRow) {
   return r.Last.Candy === 'pass' && r.Last?.Data.dubias === 100 ? '监测通过' : '待复测'
 }
 function nextCheck(r: MonitorRow) {
-  if (r.Issue) return '暂无下次检测'
+  if (r.Issue) return '无法主动检测'
   if (r.Running) return r.Paused || r.Warning ? '正在全套复检' : '正在检测'
   if (!r.Next) return '等待派发'
   if (r.Demoted && r.RestoreAt && r.RestoreAt <= r.Next) return ''
@@ -301,7 +301,7 @@ function nextCheck(r: MonitorRow) {
             </div>
             <div v-show="tab<3" class="q-note space-y-1">
               <p v-if="tab!==0">缓存率或首字阈值填 0 关闭该项。同一来源的两项指标各自收满 20 轮有效数据后，按最近 20 轮的异常占比判断。达到设定占比时执行，停调优先。无数据的轮次跳过，恢复后重新收集。</p>
-              <p v-if="tab===0">常规指标按监测间隔统计，缓存时间窗每分钟更新。主动检测最多同时执行 4 项，错峰启动，繁忙时会排队。</p>
+              <p v-if="tab===0">新会话参考同组同模型近 30 分钟表现，续轮缓存率占 40%，首字和成功率各占 30%。健康会话优先沿用原账号。常规指标按监测间隔统计，缓存时间窗每分钟更新。主动检测最多同时执行 4 项，错峰启动，繁忙时会排队。</p>
               <p v-if="tab!==1">糖果题答错或指纹明确不匹配会立即停调。同地址、同 Key 算一个来源。组内只剩最后一个可用来源时只提醒，不停调。</p>
               <template v-if="tab===0">
                 <label><input v-model="plan.RetryDubias" type="checkbox" class="q-check" aria-label="指纹失败补试" />Dubias 遇到临时故障时，只补试失败的样本，每轮最多补试 1 次</label>
@@ -313,9 +313,9 @@ function nextCheck(r: MonitorRow) {
               <p v-if="!trialThreshold(plan)">未开启缓存率阈值，跳过缓存验证。</p>
               <template v-else>
                 <p>停调复检通过或降级到期后，各试运行来源共享约 5% 的新会话。没有正常来源时，保留一个来源接收正常流量。</p>
-                <p>按来源分配，近 24 小时续轮缓存率越高、样本越充分，越优先试运行。历史数据不计入本次样本。</p>
+                <p>每组优先验证两个来源，兼顾等待时间和近 24 小时续轮缓存率，每 10 分钟轮换。历史数据不计入本次样本。</p>
                 <p>每分钟累计同一来源的真实续轮。收满「缓存时间窗」设置的 {{ plan.TimedCache.MinSamples }} 次后，缓存率达到 {{ trialThreshold(plan) }}% 即通过缓存验证。因首字降级的来源还须通过首字验证。</p>
-                <p>常规和时间窗的同类阈值取较高值。低于停调线重新停调，仅低于降级线则降级，待恢复时重新试运行。</p>
+                <p>常规和时间窗的同类阈值取较高值。低于停调线且能确认异常分散在多个会话时重新停调，否则先降级。无法直连的来源通过真实请求验证恢复。</p>
               </template>
             </div>
             <ErrorSettings v-if="tab===3 || tab===4" v-model="plan.Errors" :recovery="tab===4" />
@@ -341,7 +341,7 @@ function nextCheck(r: MonitorRow) {
               <div class="q-note space-y-1">
                 <p>同一会话 30 分钟内的连续请求才算续轮。切换来源后的首轮跳过，同一来源换账号仍计入。优先使用客户端会话标识，缺失时使用调度会话摘要。</p>
                 <p>每分钟按来源统计，用命中缓存的输入 Token 总数除以输入 Token 总数。请求数不足时不触发，等于阈值时不触发该项。</p>
-                <p>与近 20 轮规则独立判断，停调优先。最后一个可用来源只提醒。恢复时间和复检间隔沿用「性能降级」和「质量停调」的设置。</p>
+                <p>低于时间窗停调线先降级，连续两分钟样本充足且低于停调线才停调。单一会话占未命中输入过半时只降级。近 20 轮规则独立判断。最后一个可用来源只提醒。恢复时间和复检间隔沿用「性能降级」和「质量停调」的设置。</p>
               </div>
             </div>
             <button v-if="tab===0" class="self-start text-red-600" @click="remove">移除监测</button>
@@ -403,7 +403,9 @@ function nextCheck(r: MonitorRow) {
           <small v-if="(r.Trial || r.Demoted) && r.History?.Samples">
             近 24 小时同来源续轮 {{ r.History.Rate.toFixed(2) }}% · {{ r.History.Samples }} 次，仅供试运行排序
           </small>
-          <small v-if="r.Issue">{{ r.Issue }}</small>
+          <small v-if="r.Issue">{{ r.Issue }}，真实用量仍参与评分</small>
+          <small v-if="r.TrialFocused">优先分配试运行会话</small>
+          <small v-else-if="r.Trial && !r.Trial.Unrestricted">等待轮换，已有会话继续统计</small>
         </div>
         <div>
           <small>上次主动检测 {{ date(r.Last?.At || 0) }}</small>
@@ -413,6 +415,15 @@ function nextCheck(r: MonitorRow) {
           <small>{{ nextCheck(r) }}</small>
         </div>
       </div>
+      <details v-if="r.Members.some(a => a.Ratings)" class="my-2">
+        <summary class="cursor-pointer">新会话选路评分 · 近 30 分钟</summary>
+        <small>同组同模型比较，续轮缓存率占 40%，首字和成功率各占 30%。样本少时分数靠近 70。报错统计上游 429 和 5xx，含重试后成功的请求。</small>
+        <div v-for="a in r.Members" :key="a.ID">
+          <small v-for="(v, model) in a.Ratings" :key="model">
+            #{{ a.ID }} · {{ model }} · {{ v.Score.toFixed(2) }} 分 · 有输出 {{ v.Outputs }} 次 · 报错 {{ v.Failures }} 次 · 截至 {{ date(v.Through) }}
+          </small>
+        </div>
+      </details>
       <div v-for="a in accountLimits(r)" :key="a.ID" class="q-note my-2">
         <b :class="{ bad: a.RestoreAt }">#{{ a.ID }} {{ a.Name }} · {{ a.RestoreAt ? '首字降级' : '首字试运行' }}</b>
         <small v-if="a.RestoreAt">{{ a.Reason }} · 预计试运行 {{ date(a.RestoreAt) }}</small>

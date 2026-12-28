@@ -28,20 +28,24 @@ const monitorKey = "account-quality:v1:monitors"
 
 const monitorSourcesKey = monitorKey + ":sources"
 const monitorTrialsKey = monitorKey + ":trials"
+const monitorRatingsKey = monitorKey + ":ratings"
 
 type monitorActions = atomic.Pointer[monitorSnapshot]
 type monitorSnapshot struct {
+	ratings q.MonitorRatings
 	trials  q.TrialGroups
 	actions q.MonitorActions
 	sources map[int64]int64
 }
 type groupMonitoring struct {
-	mu         sync.Mutex
-	sources    map[int64]int64
-	workers    map[string]context.CancelFunc
-	reading    atomic.Bool
-	refreshing atomic.Bool
-	history    atomic.Pointer[monitorHistory]
+	preferences atomic.Pointer[monitorPreferences]
+	scoring     atomic.Bool
+	mu          sync.Mutex
+	sources     map[int64]int64
+	workers     map[string]context.CancelFunc
+	reading     atomic.Bool
+	refreshing  atomic.Bool
+	history     atomic.Pointer[monitorHistory]
 }
 
 // The gateway only needs the effective decision. Never overwrite an account's
@@ -177,8 +181,11 @@ func (s *monitorSnapshot) inherit(child, source int64) {
 	s.actions[child] = merged
 }
 
-func (g *OpenAIGatewayService) installMonitorActions(actions q.MonitorActions, sources map[int64]int64, trials q.TrialGroups) *monitorSnapshot {
+func (g *OpenAIGatewayService) installMonitorActions(actions q.MonitorActions, sources map[int64]int64, trials q.TrialGroups, ratings ...q.MonitorRatings) *monitorSnapshot {
 	s := &monitorSnapshot{actions: maps.Clone(actions), sources: sources, trials: trials}
+	if len(ratings) > 0 {
+		s.ratings = ratings[0]
+	}
 	for child, source := range sources {
 		s.inherit(child, source)
 	}
@@ -204,7 +211,7 @@ func (g *OpenAIGatewayService) monitorSourceGroup(ctx context.Context, group *in
 		if s == nil || len(s.actions[source]) == 0 {
 			return source
 		}
-		next := &monitorSnapshot{actions: maps.Clone(s.actions), trials: s.trials, sources: map[int64]int64{*group: source}}
+		next := &monitorSnapshot{actions: maps.Clone(s.actions), trials: s.trials, ratings: s.ratings, sources: map[int64]int64{*group: source}}
 		maps.Copy(next.sources, s.sources)
 		next.inherit(*group, source)
 		if g.monitors.CompareAndSwap(s, next) {
@@ -362,12 +369,13 @@ func (b *QualityBridge) refreshMonitorState(ctx context.Context) error {
 
 // Caller holds watch.mu until the matching policies and workers are in place.
 func (b *QualityBridge) applyMonitorUpdate(ctx context.Context, u q.MonitorUpdate, cancelMissing bool) {
-	snapshot := b.gateway.installMonitorActions(u.Actions, b.watch.sources, u.Trials)
+	snapshot := b.gateway.installMonitorActions(u.Actions, b.watch.sources, u.Trials, u.Ratings)
 	if b.cache != nil {
 		raw, _ := json.Marshal(snapshot.actions)
 		sources, _ := json.Marshal(snapshot.sources)
 		trials, _ := json.Marshal(snapshot.trials)
-		if err := b.cache.MSet(ctx, monitorKey, raw, monitorSourcesKey, sources, monitorTrialsKey, trials).Err(); err != nil {
+		ratings, _ := json.Marshal(snapshot.ratings)
+		if err := b.cache.MSet(ctx, monitorKey, raw, monitorSourcesKey, sources, monitorTrialsKey, trials, monitorRatingsKey, ratings).Err(); err != nil {
 			slog.Warn("quality actions sync failed", "error", err)
 		} else {
 			_ = b.cache.Publish(ctx, monitorKey, "refresh").Err()
@@ -386,6 +394,7 @@ func (b *QualityBridge) syncGroupMonitors(ctx context.Context, c q.Config) error
 	if err != nil {
 		return err
 	}
+	b.attachPreferences(ctx, targets)
 	b.attachMonitorHistory(ctx, targets)
 	b.watch.mu.Lock()
 	defer b.watch.mu.Unlock()

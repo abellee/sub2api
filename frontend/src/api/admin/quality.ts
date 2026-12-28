@@ -209,7 +209,13 @@ interface MonitorWindow {
 }
 export interface MonitorRow extends Point {
   Name: string
-  Members: { ID: number; Name: string; Note: string }[]
+  Members: {
+    ID: number
+    Name: string
+    Note: string
+    Ratings?: Record<string, { Score: number; Outputs: number; Failures: number; Through: number }>
+  }[]
+  TrialFocused?: boolean
   Plan: MonitorPlan
   Upstream: string
   Issue: string

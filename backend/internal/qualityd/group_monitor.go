@@ -79,7 +79,15 @@ func validateMonitors(plans []MonitorPlan) error {
 	return nil
 }
 
+type MonitorRating struct {
+	Score             float64
+	Outputs, Failures int
+	Through           int64
+}
+type MonitorRatings map[int64]map[string]map[int64]MonitorRating
+
 type MonitorMember struct {
+	Ratings   map[string]MonitorRating `json:",omitempty"`
 	Available bool
 	ID        int64
 	Name      string
@@ -138,8 +146,10 @@ type MonitorRow struct {
 	TimedCache                    TimedCacheReading
 	Trial                         *CacheTrial
 	RetryTrial                    bool
+	TrialFocused                  bool
 }
 type monitorState struct {
+	TrialFocus int64
 	SameSource bool
 	Row        MonitorRow
 	Lease      string
@@ -164,6 +174,7 @@ type TrialSource struct {
 type TrialGroups map[int64][]TrialSource
 
 type MonitorUpdate struct {
+	Ratings MonitorRatings
 	Trials  TrialGroups
 	Losses  []LossRequest
 	Traffic []TrafficRequest
@@ -326,7 +337,16 @@ func (m *MonitorRow) evaluateTraffic(now int64, round bool) {
 	ready := w.Through > 0 && w.Samples >= p.TimedCache.MinSamples
 	if ready {
 		if w.Rate < p.TimedCache.Stop {
-			stop = append(stop, w.reason(p.TimedCache.Minutes, p.TimedCache.Stop))
+			reason := w.reason(p.TimedCache.Minutes, p.TimedCache.Stop)
+			if w.Concentrated {
+				w.BelowStopSince = 0
+				low = append(low, reason+"，单一会话占未命中输入过半，先降级观察")
+			} else if w.BelowStopSince == 0 || w.Through-w.BelowStopSince < 60 {
+				w.BelowStopSince = w.Through
+				low = append(low, reason+"，先降级，下一分钟复核")
+			} else {
+				stop = append(stop, reason)
+			}
 		} else if w.Rate < p.TimedCache.Low {
 			low = append(low, w.reason(p.TimedCache.Minutes, p.TimedCache.Low))
 		}
@@ -339,6 +359,12 @@ func (m *MonitorRow) evaluateTraffic(now int64, round bool) {
 	}
 	check(&stop, "续轮缓存率低于", p.CacheStop, "%", m.CacheWindow.Stop, p.CacheStopPercent)
 	check(&stop, "平均首字高于", p.FirstStopSeconds, " 秒", m.FirstWindow.Stop, p.FirstStopPercent)
+	if len(stop) > 0 && m.passiveOnly() {
+		// No direct retest is possible. Keep a live recovery path.
+		low = append(low, stop...)
+		timeLow = false
+		stop = nil
+	}
 	if len(stop) > 0 {
 		m.stop(now, strings.Join(stop, "，"))
 		return
@@ -449,9 +475,11 @@ func (s *Server) monitorView() ([]MonitorRow, error) {
 	return rows, nil
 }
 func (states monitorStore) update() MonitorUpdate {
-	u := MonitorUpdate{Actions: MonitorActions{}, Trials: TrialGroups{}}
+	u := MonitorUpdate{Ratings: MonitorRatings{}, Actions: MonitorActions{}, Trials: TrialGroups{}}
 	usable := map[int64]bool{}
 	fallback := map[int64]int64{}
+	type memberKey struct{ group, account int64 }
+	focusedIDs := map[memberKey]bool{}
 	for _, v := range states {
 		if v.Lease != "" {
 			u.Running = append(u.Running, v.Lease)
@@ -459,10 +487,20 @@ func (states monitorStore) update() MonitorUpdate {
 		r := v.Row
 		var trial TrialSource
 		for _, a := range r.Members {
+			for model, rating := range a.Ratings {
+				if u.Ratings[r.Group] == nil {
+					u.Ratings[r.Group] = map[string]map[int64]MonitorRating{}
+				}
+				if u.Ratings[r.Group][model] == nil {
+					u.Ratings[r.Group][model] = map[int64]MonitorRating{}
+				}
+				u.Ratings[r.Group][model][a.ID] = rating
+			}
 			action := r.accountAction(a.ID)
 			if a.Available {
 				if action == MonitorTrial {
 					trial.Accounts = append(trial.Accounts, a.ID)
+					focusedIDs[memberKey{r.Group, a.ID}] = r.TrialFocused
 					if r.Trial == nil && (fallback[r.Group] == 0 || a.ID < fallback[r.Group]) {
 						fallback[r.Group] = a.ID
 					}
@@ -494,8 +532,11 @@ func (states monitorStore) update() MonitorUpdate {
 			u.Trials[group] = slices.DeleteFunc(u.Trials[group], func(t TrialSource) bool { return len(t.Accounts) == 0 })
 		}
 	}
-	for _, trials := range u.Trials {
+	for group, trials := range u.Trials {
 		sort.Slice(trials, func(i, j int) bool { return trials[i].Accounts[0] < trials[j].Accounts[0] })
+		if len(trials) > 2 {
+			u.Trials[group] = slices.DeleteFunc(trials, func(t TrialSource) bool { return !focusedIDs[memberKey{group, t.Accounts[0]}] })
+		}
 	}
 	return u
 }
@@ -645,6 +686,7 @@ func (s *Server) syncMonitors(b MonitorBatch, now int64) (MonitorUpdate, error) 
 		jobs = append(jobs, MonitorJob{DelaySeconds: int(v.Started - now), Source: k, ID: v.Lease, Recovery: v.Row.Paused, Minutes: minutes, ObserveSince: v.Row.ObserveSince})
 	}
 	states.protectLastSource(nil)
+	states.focusTrials(now)
 	if err := put(s.db, "monitor", "current", now, states); err != nil {
 		return MonitorUpdate{}, err
 	}
@@ -674,6 +716,7 @@ func (s *Server) completeMonitor(result MonitorResult, now int64) (MonitorUpdate
 	}
 	v.Row.finish(result, now)
 	states.protectLastSource(v)
+	states.focusTrials(now)
 	if err = put(s.db, "monitor", "current", now, states); err != nil {
 		return MonitorUpdate{}, err
 	}
