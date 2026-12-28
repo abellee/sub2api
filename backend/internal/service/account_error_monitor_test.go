@@ -90,7 +90,7 @@ func TestGroupErrorMonitor(t *testing.T) {
 	advance()
 	old.Finish(ctx, &OpenAIForwardResult{}, nil)
 	require.Zero(t, read(1).Samples)
-	require.True(t, routing(g.withMonitorRouting(ctx, &group, "")).trial)
+	require.Equal(t, -1, routing(g.withMonitorRouting(ctx, &group, "")).rank[1])
 	trial := begin(account)
 	_, ok = other.BeginErrorAttempt(ctx, &group, account, "")
 	require.False(t, ok)
@@ -222,5 +222,63 @@ func TestGroupErrorClassification(t *testing.T) {
 	}
 	for _, err := range []error{context.DeadlineExceeded, ErrOpenAIUpstreamStreamTruncated, &UpstreamFailoverError{StatusCode: 503, SkipAccountCooldown: true}, &OpenAIImagesUpstreamError{StatusCode: 429}} {
 		require.NotEmpty(t, errorOutcome(err))
+	}
+}
+
+func TestGroupErrorRecoveryRespectsHealthyBinding(t *testing.T) {
+	for _, advanced := range []string{"false", "true"} {
+		t.Run("advanced="+advanced, func(t *testing.T) {
+			ctx := t.Context()
+			group := int64(8)
+			g := openAIResetTestScheduler(0).service
+			g.rateLimitService = newOpenAIAdvancedSchedulerRateLimitService(advanced)
+			t.Cleanup(resetOpenAIAdvancedSchedulerSettingCacheForTest)
+			g.cfg.Gateway.Scheduling.LoadBatchEnabled = true
+			g.concurrencyService = NewConcurrencyService(schedulerTestConcurrencyCache{})
+			g.cache = &schedulerTestGatewayCache{sessionBindings: map[string]int64{}}
+			cache := redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
+			defer cache.Close()
+			b := QualityBridge{gateway: g, cache: cache}
+			p := q.DefaultErrorPolicy()
+			p.Enabled, p.Consecutive = true, 1
+			target := q.MonitorTarget{Target: q.Target{Point: q.Point{Group: group}}, Plan: q.MonitorPlan{Enabled: true, Errors: p}}
+			var accounts []Account
+			for i, host := range []string{"recovering", "healthy", "bound"} {
+				id := int64(i + 1)
+				accounts = append(accounts, Account{ID: id, GroupIDs: []int64{group}, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Status: StatusActive, Schedulable: true, Concurrency: 1000, Priority: i + 1, Credentials: map[string]any{"base_url": "https://" + host + ".invalid"}})
+				target.Members = append(target.Members, q.MonitorMember{ID: id, Available: true})
+			}
+			g.accountRepo = schedulerTestOpenAIAccountRepo{accounts: accounts}
+			require.NoError(t, b.syncErrorPolicies(ctx, map[string]q.MonitorTarget{"source": target}))
+			attempt, ok := g.BeginErrorAttempt(ctx, &group, &accounts[0], "")
+			require.True(t, ok)
+			attempt.finish("503")
+			require.True(t, routing(g.withMonitorRouting(ctx, &group, "")).skipSticky(1))
+			require.NoError(t, cache.HSet(ctx, routeKey(group)+":1", "until", time.Now().Unix()-1).Err())
+			_, err := b.ErrorStats(ctx, group, 0)
+			require.NoError(t, err)
+			pick := func(hash string, want int64) {
+				t.Helper()
+				result, _, err := g.SelectAccountWithScheduler(ctx, &group, "", hash, "gpt-5", nil, OpenAIUpstreamTransportAny, false)
+				require.NoError(t, err)
+				require.Equal(t, want, result.Account.ID)
+				result.ReleaseFunc()
+			}
+			require.NoError(t, g.setStickySessionAccountID(ctx, &group, "bound", 3, openaiStickySessionTTL))
+			pick("bound", 3)
+			pick("", 1)
+			g.installMonitorActions(q.MonitorActions{group: {1: q.MonitorTrial}}, nil, nil)
+			key := "regular"
+			for routing(g.withMonitorRouting(ctx, &group, key)).preferCacheTrial {
+				key += "a"
+			}
+			require.NoError(t, g.setStickySessionAccountID(ctx, &group, key, 3, openaiStickySessionTTL))
+			r := routing(g.withMonitorRouting(ctx, &group, key))
+			require.Equal(t, -1, r.rank[1])
+			require.True(t, r.stopped(1))
+			require.False(t, r.skipSticky(3))
+			pick(key, 3)
+			pick("", 2)
+		})
 	}
 }

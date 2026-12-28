@@ -1,0 +1,16 @@
+# Merge with the gateway and qualityd compose files. Keep the port private.
+services:
+  schedulerd:
+    image: ghcr.io/abellee/sub2api-schedulerd:${SCHEDULERD_VERSION:?set SCHEDULERD_VERSION}
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      SCHEDULERD_LISTEN: 0.0.0.0:18117
+      SCHEDULERD_TOKEN: ${SCHEDULERD_TOKEN:?set a dedicated secret of at least 32 bytes}
+  sub2api:
+    environment:
+      SCHEDULERD_URL: http://schedulerd:18117
+      SCHEDULERD_TOKEN: ${SCHEDULERD_TOKEN:?set SCHEDULERD_TOKEN}
+      SCHEDULERD_MODE: ${SCHEDULERD_MODE:-shadow}

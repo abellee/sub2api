@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/scheduling"
 	"github.com/google/uuid"
 )
 
@@ -80,6 +81,7 @@ func validateMonitors(plans []MonitorPlan) error {
 }
 
 type MonitorRating struct {
+	Bias              *float64 `json:",omitempty"`
 	Score             float64
 	Outputs, Failures int
 	Through           int64
@@ -96,7 +98,8 @@ type MonitorMember struct {
 
 // Source and lease identifiers are only exchanged on the private API.
 type MonitorTarget struct {
-	History CacheHistory
+	TrialPlan *TrialPlan `json:",omitempty"`
+	History   CacheHistory
 	Target
 	Members         []MonitorMember
 	Plan            MonitorPlan
@@ -174,13 +177,14 @@ type TrialSource struct {
 type TrialGroups map[int64][]TrialSource
 
 type MonitorUpdate struct {
-	Ratings MonitorRatings
-	Trials  TrialGroups
-	Losses  []LossRequest
-	Traffic []TrafficRequest
-	Jobs    []MonitorJob
-	Running []string
-	Actions MonitorActions
+	Candidates []scheduling.Trial `json:",omitempty"`
+	Ratings    MonitorRatings
+	Trials     TrialGroups
+	Losses     []LossRequest
+	Traffic    []TrafficRequest
+	Jobs       []MonitorJob
+	Running    []string
+	Actions    MonitorActions
 }
 
 func MonitorPassed(r Result) bool { return r.Candy == "pass" && r.Data["dubias"] == 100 }
@@ -517,7 +521,11 @@ func (states monitorStore) update() MonitorUpdate {
 			u.Actions[r.Group][a.ID] = action
 		}
 		if len(trial.Accounts) > 0 {
+			u.Candidates = append(u.Candidates, v.trialEvidence(trial.Accounts))
 			trial.Weight = r.trialWeight()
+			if r.TrialPlan != nil {
+				trial.Weight = r.TrialPlan.Weight
+			}
 			u.Trials[r.Group] = append(u.Trials[r.Group], trial)
 		}
 	}

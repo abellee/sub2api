@@ -9,6 +9,7 @@ import (
 	"time"
 
 	q "github.com/Wei-Shaw/sub2api/internal/qualityd"
+	"github.com/Wei-Shaw/sub2api/internal/scheduling"
 	"github.com/lib/pq"
 )
 
@@ -53,23 +54,8 @@ SELECT group_id, account_id, model, coalesce(n,0),coalesce(followups,0),coalesce
  coalesce(first_n,0),coalesce(median_ms,0),coalesce(slow,0),coalesce(failed,0)
  FROM usage_stats FULL JOIN failures USING(group_id,account_id,model) WHERE coalesce(model,'')<>''`
 
-type monitorEvidence struct {
-	outputs, followups, first, slow, failed int
-	cache, medianMS                         float64
-}
-
-// Scale useful ranges before applying 40/30/30. Twenty observations give
-// a metric full weight. Missing observations stay neutral, never perfect.
-func (e monitorEvidence) score() float64 {
-	blend := func(v float64, n int) float64 { return .70 + (clamp01(v)-.70)*min(1, float64(n)/20) }
-	cache := blend((e.cache-.6)/.4, e.followups)
-	first := blend(.7*5000/(5000+e.medianMS)+.3*(1-float64(e.slow)/float64(max(1, e.first))), e.first)
-	total := e.outputs + e.failed
-	success := blend(1-10*float64(e.failed)/float64(max(1, total)), total)
-	return math.Round(100*(40*cache+30*first+30*success)) / 100
-}
-
 type monitorPreferences struct {
+	trials  map[scheduling.Source]*q.TrialPlan
 	through int64
 	groups  map[int64]map[int64]map[string]q.MonitorRating
 }
@@ -93,23 +79,21 @@ func (b *QualityBridge) readPreferences(ctx context.Context, targets map[string]
 		return nil, err
 	}
 	defer rows.Close()
-	p := &monitorPreferences{end, make(map[int64]map[int64]map[string]q.MonitorRating)}
+	req := scheduling.Request{Version: scheduling.Version, Through: end}
 	for rows.Next() {
-		var group, id int64
-		var model string
-		var e monitorEvidence
-		if err = rows.Scan(&group, &id, &model, &e.outputs, &e.followups, &e.cache, &e.first, &e.medianMS, &e.slow, &e.failed); err != nil {
+		var e scheduling.Evidence
+		if err = rows.Scan(&e.Group, &e.Account, &e.Model, &e.Outputs, &e.Followups, &e.Cache, &e.First, &e.MedianMS, &e.Slow, &e.Failed); err != nil {
 			return nil, err
 		}
-		if p.groups[group] == nil {
-			p.groups[group] = map[int64]map[string]q.MonitorRating{}
-		}
-		if p.groups[group][id] == nil {
-			p.groups[group][id] = map[string]q.MonitorRating{}
-		}
-		p.groups[group][id][model] = q.MonitorRating{Score: e.score(), Outputs: e.outputs, Failures: e.failed, Through: end}
+		req.Accounts = append(req.Accounts, e)
 	}
-	return p, rows.Err()
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	if candidates := b.watch.candidates.Load(); candidates != nil {
+		req.Trials = *candidates
+	}
+	return planPreferences(ctx, req), nil
 }
 
 func (b *QualityBridge) attachPreferences(ctx context.Context, targets map[string]q.MonitorTarget) {
@@ -118,8 +102,12 @@ func (b *QualityBridge) attachPreferences(ctx context.Context, targets map[strin
 	}
 	end := time.Now().Unix() / 60 * 60
 	if p := b.watch.preferences.Load(); p != nil {
-		if end-p.through < 180 {
-			for _, t := range targets {
+		if end-p.through < scheduling.Lifetime {
+			for key, t := range targets {
+				if len(t.Members) > 0 {
+					t.TrialPlan = p.trials[scheduling.Source{Group: t.Group, ID: t.Members[0].ID}]
+					targets[key] = t
+				}
 				for i, a := range t.Members {
 					t.Members[i].Ratings = p.groups[t.Group][a.ID]
 				}
@@ -167,8 +155,11 @@ func (g *OpenAIGatewayService) monitorRatings(group *int64, model string) map[in
 }
 
 func ratingDelta(r q.MonitorRating, now int64) float64 {
-	if r.Through == 0 || now-r.Through >= 180 {
+	if r.Through == 0 || now-r.Through >= scheduling.Lifetime {
 		return 0
+	}
+	if r.Bias != nil {
+		return *r.Bias
 	}
 	return (r.Score - 70) / 100
 }

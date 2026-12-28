@@ -77,3 +77,46 @@ func TestMonitorRatingsFollowGroupAndAccount(t *testing.T) {
 	state := monitorStore{"source": {Row: MonitorRow{MonitorTarget: MonitorTarget{Target: Target{Point: Point{Group: 8}}, Members: []MonitorMember{{ID: 12, Ratings: map[string]MonitorRating{"m": rating}}}}}}}
 	require.Equal(t, rating, state.update().Ratings[8]["m"][12])
 }
+
+func TestSchedulerTrialPlanAndStaleFallback(t *testing.T) {
+	states := monitorStore{}
+	for i, key := range []string{"waiting", "history", "near", "stopped"} {
+		id := int64(i + 1)
+		row := MonitorRow{MonitorTarget: MonitorTarget{Target: Target{Point: Point{Group: 8, Account: id}}, Plan: monitorTestPlan(), Available: true, Members: []MonitorMember{{ID: id, Available: true}}, TrialPlan: &TrialPlan{Through: 990, Focused: i == 0 || i == 2, Weight: 5}}, ObserveSince: 100 + id, Trial: &CacheTrial{Samples: 7}}
+		if key == "history" {
+			row.History = CacheHistory{Rate: 98, Samples: 100}
+		}
+		if key == "near" {
+			row.Trial.Samples = 17
+			row.Trial.Rate = 96.15
+			row.VerifyFirst = true
+			row.Trial.FirstSamples = 19
+			row.Trial.FirstMS = 4060
+		}
+		if key == "stopped" {
+			row.Paused = true
+		}
+		states[key] = &monitorState{Row: row}
+	}
+	states.focusTrials(1000)
+	u := states.update()
+	require.Len(t, u.Candidates, 3)
+	require.Equal(t, MonitorStop, u.Actions[8][4])
+	require.Len(t, u.Trials[8], 2)
+	require.Equal(t, []int64{3}, u.Trials[8][1].Accounts)
+	require.Equal(t, 5., u.Trials[8][1].Weight)
+	for _, c := range u.Candidates {
+		if c.ID == 3 {
+			require.Equal(t, 17, c.Samples)
+			require.Equal(t, 19, c.FirstSamples)
+			require.Equal(t, 4060., c.FirstMS)
+		}
+	}
+	states.focusTrials(1170)
+	require.Nil(t, states["near"].Row.TrialPlan)
+	states["near"].Row.Paused = true
+	states.focusTrials(1180)
+	require.Equal(t, MonitorStop, states.update().Actions[8][3])
+	require.False(t, states["near"].Row.TrialFocused)
+	require.Len(t, states.update().Trials[8], 2)
+}

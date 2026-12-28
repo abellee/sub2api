@@ -1,6 +1,71 @@
 package qualityd
 
-import "sort"
+import (
+	"sort"
+
+	"github.com/Wei-Shaw/sub2api/internal/scheduling"
+)
+
+type TrialPlan struct {
+	Through int64
+	Focused bool
+	Weight  float64
+}
+
+// Only expose measurements for eligible trials. Source IDs are local account
+// IDs, never the upstream URL or the credential-derived monitor key.
+func (v *monitorState) trialEvidence(accounts []int64) scheduling.Trial {
+	r := v.Row
+	t := scheduling.Trial{Source: scheduling.Source{Group: r.Group, ID: r.Members[0].ID}, LastFocus: v.TrialFocus, Focused: r.TrialFocused,
+		HistorySamples: r.History.Samples, HistoryRate: r.History.Rate, Target: r.Plan.TimedCache.MinSamples, FirstMaxMS: r.Plan.FirstMaxSeconds * 1000}
+	if c := r.Trial; c != nil {
+		t.Since = r.ObserveSince
+		t.CacheMin = r.Plan.cacheThreshold()
+		t.Samples, t.Rate = c.Samples, c.Rate
+		if r.VerifyFirst {
+			t.FirstTarget = monitorRounds
+			t.FirstSamples, t.FirstMS = c.FirstSamples, c.FirstMS
+		}
+	} else {
+		t.FirstTarget = monitorRounds
+		for _, id := range accounts {
+			a := r.AccountFirst[id]
+			if t.Since == 0 || a.TrialSince < t.Since {
+				t.Since = a.TrialSince
+			}
+			if len(a.Window.Values) > t.FirstSamples {
+				t.FirstSamples, t.FirstMS = len(a.Window.Values), a.Average*1000
+			}
+		}
+	}
+	return t
+}
+
+// A membership change may remove one of the chosen sources between ticks.
+// Fall back as a whole group until the next plan covers the current pool.
+func applyTrialPlan(pool []*monitorState, now int64) bool {
+	count := 0
+	for _, v := range pool {
+		p := v.Row.TrialPlan
+		if p == nil || now-p.Through >= scheduling.Lifetime {
+			return false
+		}
+		if p.Focused {
+			count++
+		}
+	}
+	if count != min(2, len(pool)) {
+		return false
+	}
+	for _, v := range pool {
+		chosen := v.Row.TrialPlan.Focused
+		if chosen && !v.Row.TrialFocused {
+			v.TrialFocus = now
+		}
+		v.Row.TrialFocused = chosen
+	}
+	return true
+}
 
 // Keep one seat for strong history and one for the longest wait. Rotate only
 // new assignments. Existing sessions can finish on a source after it rotates out.
@@ -17,6 +82,7 @@ func (states monitorStore) focusTrials(now int64) {
 			}
 		}
 		if !pending {
+			r.TrialPlan = nil
 			r.TrialFocused = false
 			v.TrialFocus = 0
 			continue
@@ -24,6 +90,12 @@ func (states monitorStore) focusTrials(now int64) {
 		groups[r.Group] = append(groups[r.Group], v)
 	}
 	for _, pool := range groups {
+		if applyTrialPlan(pool, now) {
+			continue
+		}
+		for _, v := range pool {
+			v.Row.TrialPlan = nil
+		}
 		// Keep the original start across restarts and use account ID to resolve ties.
 		waited := func(v *monitorState) int64 {
 			if v.TrialFocus > 0 {

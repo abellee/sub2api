@@ -8,26 +8,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestQualityMonitorMetricWeights(t *testing.T) {
-	require.Equal(t, 70., monitorEvidence{}.score())
-	e := monitorEvidence{outputs: 100, followups: 80, cache: 1, first: 100, medianMS: 5000}
-	require.Equal(t, 89.5, e.score())
-	weak := e
-	weak.cache = .6
-	require.Equal(t, 40., e.score()-weak.score())
-	weak = e
-	weak.outputs, weak.failed = 90, 10
-	require.Equal(t, 30., e.score()-weak.score())
-	weak = e
-	weak.slow = 50
-	weak.medianMS = 15000
-	require.Less(t, weak.score(), e.score())
-	weak = e
-	weak.followups = 1
-	weak.cache = 0
-	require.Greater(t, weak.score(), 70.)
-}
-
 func TestQualityMonitorNewSessionShares(t *testing.T) {
 	group, child := int64(8), int64(9)
 	g := openAIResetTestScheduler(0).service

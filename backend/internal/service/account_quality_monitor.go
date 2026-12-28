@@ -20,6 +20,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	q "github.com/Wei-Shaw/sub2api/internal/qualityd"
+	"github.com/Wei-Shaw/sub2api/internal/scheduling"
 	"github.com/cespare/xxhash/v2"
 	"github.com/lib/pq"
 )
@@ -38,6 +39,7 @@ type monitorSnapshot struct {
 	sources map[int64]int64
 }
 type groupMonitoring struct {
+	candidates  atomic.Pointer[[]scheduling.Trial]
 	preferences atomic.Pointer[monitorPreferences]
 	scoring     atomic.Bool
 	mu          sync.Mutex
@@ -369,6 +371,7 @@ func (b *QualityBridge) refreshMonitorState(ctx context.Context) error {
 
 // Caller holds watch.mu until the matching policies and workers are in place.
 func (b *QualityBridge) applyMonitorUpdate(ctx context.Context, u q.MonitorUpdate, cancelMissing bool) {
+	b.watch.candidates.Store(&u.Candidates)
 	snapshot := b.gateway.installMonitorActions(u.Actions, b.watch.sources, u.Trials, u.Ratings)
 	if b.cache != nil {
 		raw, _ := json.Marshal(snapshot.actions)
