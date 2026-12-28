@@ -26,15 +26,16 @@ type GroupConcurrencyInfo struct {
 
 // AccountConcurrencyInfo represents real-time concurrency usage for a single account.
 type AccountConcurrencyInfo struct {
-	AccountID      int64   `json:"account_id"`
-	AccountName    string  `json:"account_name"`
-	Platform       string  `json:"platform"`
-	GroupID        int64   `json:"group_id"`
-	GroupName      string  `json:"group_name"`
-	CurrentInUse   int64   `json:"current_in_use"`
-	MaxCapacity    int64   `json:"max_capacity"`
-	LoadPercentage float64 `json:"load_percentage"`
-	WaitingInQueue int64   `json:"waiting_in_queue"`
+	OAuth          *OAuthConnectionStats `json:"oauth,omitempty"`
+	AccountID      int64                 `json:"account_id"`
+	AccountName    string                `json:"account_name"`
+	Platform       string                `json:"platform"`
+	GroupID        int64                 `json:"group_id"`
+	GroupName      string                `json:"group_name"`
+	CurrentInUse   int64                 `json:"current_in_use"`
+	MaxCapacity    int64                 `json:"max_capacity"`
+	LoadPercentage float64               `json:"load_percentage"`
+	WaitingInQueue int64                 `json:"waiting_in_queue"`
 }
 
 // UserConcurrencyInfo represents real-time concurrency usage for a single user.

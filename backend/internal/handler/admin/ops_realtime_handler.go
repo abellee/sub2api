@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
+	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 )
@@ -56,6 +57,11 @@ func (h *OpsHandler) GetConcurrencyStats(c *gin.Context) {
 		return
 	}
 
+	if middleware.IsDeveloper(c) {
+		for _, info := range account {
+			info.OAuth = nil
+		}
+	}
 	payload := gin.H{
 		"enabled":  true,
 		"platform": platform,

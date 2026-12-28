@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import OAuthConnections from './OAuthConnections.vue'
 import { useI18n } from 'vue-i18n'
 import { opsAPI, type OpsAccountAvailabilityStatsResponse, type OpsConcurrencyStatsResponse, type OpsUserConcurrencyStatsResponse } from '@/api/admin/ops'
 
@@ -24,6 +25,10 @@ const userConcurrency = ref<OpsUserConcurrencyStatsResponse | null>(null)
 
 // 用户视图开关
 const showByUser = ref(false)
+const showOAuth = ref(false)
+const oauthRows = computed(() => Object.values(concurrency.value?.account ?? {})
+  .flatMap(row => row.oauth ? [{ ...row, oauth: row.oauth }] : [])
+  .sort((a, b) => b.oauth.failures - a.oauth.failures || b.current_in_use - a.current_in_use || a.account_id - b.account_id))
 
 const realtimeEnabled = computed(() => {
   return (concurrency.value?.enabled ?? true) && (availability.value?.enabled ?? true)
@@ -34,7 +39,8 @@ function safeNumber(n: unknown): number {
 }
 
 // 计算显示维度
-const displayDimension = computed<'platform' | 'group' | 'account' | 'user'>(() => {
+const displayDimension = computed<'platform' | 'group' | 'account' | 'user' | 'oauth'>(() => {
+  if (showOAuth.value) return 'oauth'
   if (showByUser.value) {
     return 'user'
   }
@@ -246,6 +252,7 @@ const userRows = computed((): UserRow[] => {
 
 // 根据维度选择数据
 const displayRows = computed(() => {
+  if (displayDimension.value === 'oauth') return oauthRows.value
   if (displayDimension.value === 'user') return userRows.value
   if (displayDimension.value === 'account') return accountRows.value
   if (displayDimension.value === 'group') return groupRows.value
@@ -253,6 +260,7 @@ const displayRows = computed(() => {
 })
 
 const displayTitle = computed(() => {
+  if (displayDimension.value === 'oauth') return t('admin.ops.concurrency.oauth.title')
   if (displayDimension.value === 'user') return t('admin.ops.concurrency.byUser')
   if (displayDimension.value === 'account') return t('admin.ops.concurrency.byAccount')
   if (displayDimension.value === 'group') return t('admin.ops.concurrency.byGroup')
@@ -351,6 +359,14 @@ watch(
         {{ t('admin.ops.concurrency.title') }}
       </h3>
       <div class="flex items-center gap-2">
+        <button
+          v-if="oauthRows.length || showOAuth"
+          class="rounded-lg px-2 py-1 text-xs font-semibold"
+          :class="showOAuth ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300' : 'bg-gray-100 text-gray-600 dark:bg-dark-700 dark:text-gray-300'"
+          :aria-pressed="showOAuth"
+          :title="t('admin.ops.concurrency.oauth.title')"
+          @click="showByUser = false; showOAuth = !showOAuth"
+        >OAuth</button>
         <!-- 用户视图切换按钮 -->
         <button
           class="flex items-center justify-center rounded-lg px-2 py-1 transition-colors"
@@ -358,7 +374,7 @@ watch(
             ? 'bg-blue-100 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400'
             : 'bg-gray-100 text-gray-500 hover:bg-gray-200 hover:text-gray-700 dark:bg-dark-700 dark:text-gray-400 dark:hover:bg-dark-600 dark:hover:text-gray-300'"
           :title="showByUser ? t('admin.ops.concurrency.switchToPlatform') : t('admin.ops.concurrency.switchToUser')"
-          @click="showByUser = !showByUser"
+          @click="showOAuth = false; showByUser = !showByUser"
         >
           <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
@@ -407,6 +423,8 @@ watch(
       <div v-if="displayRows.length === 0" class="flex flex-1 items-center justify-center text-sm text-gray-500 dark:text-gray-400">
         {{ t('admin.ops.concurrency.empty') }}
       </div>
+
+      <OAuthConnections v-else-if="displayDimension === 'oauth'" :rows="oauthRows" />
 
       <!-- 用户视图 -->
       <div v-else-if="displayDimension === 'user'" class="custom-scrollbar max-h-[360px] flex-1 space-y-2 overflow-y-auto p-3">

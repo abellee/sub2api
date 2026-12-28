@@ -39,6 +39,10 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 	if s == nil || account == nil {
 		return nil, wrapOpenAIWSFallback("invalid_state", errors.New("service or account is nil"))
 	}
+	ctx, bindErr := s.bindWSIPv6(ctx, account)
+	if bindErr != nil {
+		return nil, bindErr
+	}
 	responseModelObserver := &upstreamResponseModelObserver{}
 	latencyAttempt := latencytrace.From(ctx).StartAttempt(account.ID, "ws", -1)
 

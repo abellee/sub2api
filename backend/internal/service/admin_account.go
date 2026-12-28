@@ -100,6 +100,7 @@ func cloneAccountJSONMap(value map[string]any) (map[string]any, error) {
 }
 
 var duplicateAccountDiscardedExtraKeys = map[string]struct{}{
+	OpenAIFixedIPv6Key: {},
 	// A retry identity belongs to the operation that created one copy, not to later copies.
 	duplicateAccountOperationIDExtraKey: {},
 	// Keep the copy's local name until its administrator opts into group sync.
@@ -615,6 +616,9 @@ func buildAccountForCreate(input *CreateAccountInput, accountExtra map[string]an
 		Status:      StatusActive,
 		Schedulable: true,
 	}
+	if err := account.validateOAuthIPv6(); err != nil {
+		return nil, err
+	}
 	groupSync := input.GroupSyncEnabled != nil && *input.GroupSyncEnabled
 	if groupSync && input.ProbeEnabled != nil && !*input.ProbeEnabled {
 		return nil, ErrUpstreamBillingGroupSyncRequiresProbe
@@ -1015,6 +1019,9 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 		}
 		account.Proxy = nil // 清除关联对象，防止 GORM Save 时根据 Proxy.ID 覆盖 ProxyID
 	}
+	if err := account.validateOAuthIPv6(); err != nil {
+		return nil, err
+	}
 	if !reflect.DeepEqual(previousProbeIdentity, upstreamBillingProbeIdentity(account)) && account.Extra != nil {
 		delete(account.Extra, UpstreamBillingProbeExtraKey)
 		if !isUpstreamBillingProbeAccount(account) {
@@ -1230,6 +1237,17 @@ func (s *adminServiceImpl) UpdateAccountExtra(ctx context.Context, id int64, upd
 		loadedAccount = account
 		return loadedAccount, nil
 	}
+	if _, exists := updates[OpenAIFixedIPv6Key]; exists {
+		account, err := loadAccount()
+		if err != nil {
+			return err
+		}
+		next := *account
+		next.Extra = updates
+		if err := next.validateOAuthIPv6(); err != nil {
+			return err
+		}
+	}
 	if _, exists := updates[openAILongContextBillingEnabledKey]; exists {
 		account, err := loadAccount()
 		if err != nil {
@@ -1286,6 +1304,9 @@ func (s *adminServiceImpl) UpdateAccountExtra(ctx context.Context, id int64, upd
 func (s *adminServiceImpl) BulkUpdateAccounts(ctx context.Context, input *BulkUpdateAccountsInput) (*BulkUpdateAccountsResult, error) {
 	if err := validateImageModelRouting(input.Extra); err != nil {
 		return nil, err
+	}
+	if _, exists := input.Extra[OpenAIFixedIPv6Key]; exists {
+		return nil, infraerrors.BadRequest("OPENAI_IPV6_PER_ACCOUNT", "Configure a fixed IPv6 address on the individual account")
 	}
 	// Managed probe/session state may only enter through dedicated typed endpoints.
 	input.Extra = sanitizedCodexFingerprintExtraUpdates(input.Extra)
@@ -1383,6 +1404,9 @@ func (s *adminServiceImpl) BulkUpdateAccounts(ctx context.Context, input *BulkUp
 	// 要等母账号下次改 proxy 才覆盖→漂移)。含影子即整体拒绝,提示从选择中剔除影子。
 	if input.ProxyID != nil {
 		for _, acc := range cachedTargets {
+			if acc != nil && *input.ProxyID > 0 && acc.getExtraString(OpenAIFixedIPv6Key) != "" {
+				return nil, infraerrors.BadRequest("OPENAI_IPV6_PROXY_CONFLICT", "Clear fixed IPv6 before assigning a proxy")
+			}
 			if acc != nil && acc.IsCredentialShadow() {
 				return nil, infraerrors.Newf(http.StatusBadRequest, "SPARK_SHADOW_PROXY_INHERITED",
 					"spark shadow account %d proxy is inherited from its parent and cannot be set in bulk; manage it on the parent account", acc.ID)

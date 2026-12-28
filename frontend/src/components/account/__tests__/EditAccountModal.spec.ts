@@ -1073,6 +1073,34 @@ describe('EditAccountModal', () => {
     )
   })
 
+  it.each([
+    ['', ' 2001:db8::2 ', '2001:db8::2'],
+    ['2001:db8::2', '', undefined],
+  ])('edits the fixed OAuth address from %s to %s', async (initial, value, expected) => {
+    const account = buildAccount()
+    account.type = 'oauth'
+    account.proxy_id = null
+    account.extra = initial ? { openai_fixed_ipv6: initial } : {}
+    updateAccountMock.mockReset().mockResolvedValue(account)
+    checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
+    const wrapper = mountModal(account)
+    const field = wrapper.get<HTMLInputElement>('[data-testid="oauth-ipv6"]')
+    expect(field.element.value).toBe(initial)
+    await field.setValue(value)
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    expect(updateAccountMock).toHaveBeenCalledTimes(1)
+    expect(updateAccountMock.mock.calls[0][1].extra.openai_fixed_ipv6).toBe(expected)
+  })
+
+  it('disables the fixed OAuth address for proxied accounts and hides it for API keys', () => {
+    const account = buildAccount()
+    account.type = 'oauth'
+    account.proxy_id = 5
+    const selector = '[data-testid="oauth-ipv6"]'
+    expect(mountModal(account).get<HTMLInputElement>(selector).element.disabled).toBe(true)
+    expect(mountModal(buildAccount()).find(selector).exists()).toBe(false)
+  })
+
   it('submits the Codex namespace flatten toggle when switched on', async () => {
     const account = buildAccount()
     account.type = 'oauth'

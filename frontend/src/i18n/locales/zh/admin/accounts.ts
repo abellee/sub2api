@@ -1464,6 +1464,12 @@ export default {
       affinityBufferInfinite: '不限制',
       expired: '已过期',
       proxy: '代理',
+      ipv6: {
+        title: '本账号固定 IPv6 出口（可选）',
+        proxy: '先取消账号代理，才能使用固定 IPv6。',
+        hint: '填写服务器已配置的公网 IPv6。本账号的所有会话共用该地址，连接失败时不会改用默认出口。留空使用原设置。'
+      },
+      oauthConcurrencyHint: '该账号所有会话共享此并发上限。空闲的 WebSocket 连接不等于正在处理的请求。',
       noProxy: '无代理',
       concurrency: '并发数',
       loadFactor: '负载因子',

@@ -1351,6 +1351,12 @@ export default {
       affinityBufferInfinite: 'Unlimited',
       expired: 'Expired',
       proxy: 'Proxy',
+      ipv6: {
+        title: 'Fixed IPv6 for this account (optional)',
+        proxy: 'Clear the account proxy to use a fixed IPv6 address.',
+        hint: 'Use a public IPv6 address configured on the server. All sessions on this account use it without fallback. Leave blank for normal routing.'
+      },
+      oauthConcurrencyHint: 'This limit applies across all sessions for the account. Idle WebSockets are separate from active requests.',
       noProxy: 'No Proxy',
       concurrency: 'Concurrency',
       loadFactor: 'Load Factor',

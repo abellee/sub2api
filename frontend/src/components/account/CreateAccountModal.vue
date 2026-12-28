@@ -3379,7 +3379,8 @@
           <label class="input-label mb-0">{{ t('admin.accounts.proxy') }}</label>
           <ProxyAdBanner />
         </div>
-        <ProxySelector v-model="form.proxy_id" :proxies="proxies" />
+        <ProxySelector v-model="form.proxy_id" :proxies="proxies" :disabled="form.platform === 'openai' && form.type === 'oauth' && !!fixedIPv6.trim() && !form.proxy_id" />
+        <OAuthIPv6Field v-if="form.platform === 'openai' && form.type === 'oauth'" v-model="fixedIPv6" :proxy="!!form.proxy_id" />
       </div>
 
       <ImageModelRoutingField v-if="showImageRouting" v-model="imageRouting" />
@@ -3403,6 +3404,7 @@
             class="input"
             @blur="form.concurrency = normalizePositiveIntOnBlur(form.concurrency)"
           />
+          <p v-if="form.platform === 'openai' && form.type === 'oauth'" class="input-hint">{{ t('admin.accounts.oauthConcurrencyHint') }}</p>
         </div>
         <div>
           <label class="input-label">{{ t('admin.accounts.loadFactor') }}</label>
@@ -4462,6 +4464,7 @@ import {
 } from '@/components/account/openaiImageSizeTiers'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import Icon from '@/components/icons/Icon.vue'
+import OAuthIPv6Field from './OAuthIPv6Field.vue'
 import ProxySelector from '@/components/common/ProxySelector.vue'
 import ProxyAdBanner from '@/components/common/ProxyAdBanner.vue'
 import GroupSelector from '@/components/common/GroupSelector.vue'
@@ -5103,6 +5106,7 @@ const openaiPassthroughEnabled = ref(false)
 const openaiPassthroughModelFilterEnabled = ref(false)
 // OpenAI Codex namespace 工具摊平兼容开关（仅 OAuth），缺省关闭即原样保留
 const openaiFlattenNamespacesEnabled = ref(false)
+const fixedIPv6 = ref('')
 const openAILongContextBillingEnabled = ref(false)
 const openAIIgnoreDefaultServiceTierDowngradeEnabled = ref(false)
 watch(apiKeyBaseUrl, () => {
@@ -5649,6 +5653,7 @@ watch(
     if (newPlatform !== 'openai') {
       openaiPassthroughEnabled.value = false
       openaiPassthroughModelFilterEnabled.value = false
+      fixedIPv6.value = ''
       openaiFlattenNamespacesEnabled.value = false
       openAIIgnoreDefaultServiceTierDowngradeEnabled.value = false
       openAIEndpointCapabilities.value = ['chat_completions', 'embeddings']
@@ -6127,6 +6132,7 @@ const resetForm = () => {
   autoPauseOnExpired.value = true
   openaiPassthroughEnabled.value = false
   openaiPassthroughModelFilterEnabled.value = false
+  fixedIPv6.value = ''
   openaiFlattenNamespacesEnabled.value = false
   openAILongContextBillingEnabled.value = false
   openAILongContextBillingTouched.value = false
@@ -6223,6 +6229,11 @@ const buildOpenAIExtra = (base?: Record<string, unknown>): Record<string, unknow
     extra.openai_passthrough_model_filter = true
   } else {
     delete extra.openai_passthrough_model_filter
+  }
+  if (form.type === 'oauth' && fixedIPv6.value.trim()) {
+    extra.openai_fixed_ipv6 = fixedIPv6.value.trim()
+  } else {
+    delete extra.openai_fixed_ipv6
   }
   // 缺省即保留 namespace，不写空值，避免 extra 里堆积默认项
   if (form.type === 'oauth' && openaiFlattenNamespacesEnabled.value) {

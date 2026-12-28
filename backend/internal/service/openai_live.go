@@ -472,7 +472,11 @@ func (s *OpenAIGatewayService) dialLiveSideband(ctx context.Context, record *Liv
 		return nil, err
 	}
 	target := strings.TrimRight(chatGPTLiveSidebandBaseURL, "/") + "/" + url.PathEscape(record.CallID)
-	conn, status, _, err := s.getOpenAIWSPassthroughDialer().Dial(ctx, target, headers, resolveAccountProxyURL(account))
+	ctx, err = s.bindWSIPv6(ctx, account)
+	if err != nil {
+		return nil, err
+	}
+	conn, status, _, err := s.oauthConnections.dial(ctx, s.getOpenAIWSPassthroughDialer(), account, target, headers, resolveAccountProxyURL(account))
 	if err != nil {
 		return nil, fmt.Errorf("dial live sideband (status %d): %w", status, err)
 	}

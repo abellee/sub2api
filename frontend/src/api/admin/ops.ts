@@ -313,7 +313,18 @@ export interface GroupConcurrencyInfo {
   waiting_in_queue: number
 }
 
+export interface OAuthConnectionStats {
+  http: number
+  websockets: number
+  local_ip?: string
+  last_attempt?: string
+  last_failure?: 'network' | 'auth' | 'limit' | 'server' | 'unavailable'
+  last_failure_at?: string
+  failures: number
+}
+
 export interface AccountConcurrencyInfo {
+  oauth?: OAuthConnectionStats
   account_id: number
   account_name?: string
   platform: string
@@ -696,6 +707,7 @@ export type MetricType =
   | 'group_rate_limit_ratio'
   | 'account_rate_limited_count'
   | 'account_error_count'
+  | 'openai_oauth_connection_failures'
   | 'account_error_ratio'
   | 'account_temp_unscheduled_count'
   | 'overload_account_count'

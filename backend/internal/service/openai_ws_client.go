@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -132,7 +133,9 @@ func (d *coderOpenAIWSClientDialer) Dial(
 			return true
 		},
 	}
-	if proxy := strings.TrimSpace(proxyURL); proxy != "" {
+	if source := OAuthSourceIPv6(ctx); source != "" {
+		opts.HTTPClient = &http.Client{Transport: &http.Transport{DialContext: OAuthIPv6Dialer(net.Dialer{}, source), TLSHandshakeTimeout: 10 * time.Second}}
+	} else if proxy := strings.TrimSpace(proxyURL); proxy != "" {
 		proxyClient, err := d.proxyHTTPClient(proxy)
 		if err != nil {
 			return nil, 0, nil, err
@@ -289,6 +292,7 @@ func (d *coderOpenAIWSClientDialer) SnapshotTransportMetrics() OpenAIWSTransport
 }
 
 type coderOpenAIWSClientConn struct {
+	onClose       func(error)
 	conn          *coderws.Conn
 	upstreamPings atomic.Int64
 }
@@ -341,6 +345,9 @@ func (c *coderOpenAIWSClientConn) ReadFrame(ctx context.Context) (coderws.Messag
 	}
 	msgType, payload, err := c.conn.Read(ctx)
 	if err != nil {
+		if ctx.Err() == nil {
+			c.recordDisconnect(err)
+		}
 		return coderws.MessageText, nil, err
 	}
 	return msgType, payload, nil
@@ -379,11 +386,24 @@ func (*coderOpenAIWSClientConn) RequiresReaderLoop() bool {
 	return true
 }
 
+// Report a peer disconnect only for an active request. Idle sockets in
+// the pool routinely expire, and local shutdowns finish without an error.
+func (c *coderOpenAIWSClientConn) recordDisconnect(err error) {
+	if c.onClose == nil {
+		return
+	}
+	if code := coderws.CloseStatus(err); code == coderws.StatusNormalClosure || code == coderws.StatusGoingAway {
+		err = nil
+	}
+	c.onClose(err)
+}
+
 func (c *coderOpenAIWSClientConn) Close() error {
 	if c == nil || c.conn == nil {
 		return nil
 	}
 	// Close 为幂等，忽略重复关闭错误。
+	c.recordDisconnect(nil)
 	_ = c.conn.Close(coderws.StatusNormalClosure, "")
 	_ = c.conn.CloseNow()
 	return nil
@@ -393,6 +413,7 @@ func (c *coderOpenAIWSClientConn) CloseNow() error {
 	if c == nil || c.conn == nil {
 		return nil
 	}
+	c.recordDisconnect(nil)
 	_ = c.conn.CloseNow()
 	return nil
 }
