@@ -158,6 +158,7 @@ func TestQualityMonitorPostgres(t *testing.T) {
 	require.Equal(t, &q.MonitorCache{Samples: 3, Rate: 100.0 * 170 / 600, FirstSamples: 3, FirstMS: 400}, readings[0].Window)
 	require.Equal(t, int64(600), readings[0].WindowTokens)
 	require.Equal(t, int64(170), readings[0].WindowHits)
+	require.Equal(t, int64(430), readings[0].LargestMiss)
 	require.Empty(t, readings[1].Rounds)
 	require.Equal(t, &q.MonitorCache{}, readings[1].Window)
 	job.Through = job.From
@@ -255,6 +256,25 @@ func TestQualityMonitorPostgres(t *testing.T) {
 		require.Equal(t, 96., targets["a"].History.Rate)
 		require.Equal(t, 91., targets["b"].History.Rate)
 		require.InDelta(t, time.Now().Unix(), targets["b"].History.Through, 60)
+	})
+	t.Run("group ratings include retries once and ignore client errors", func(t *testing.T) {
+		_, err := db.Exec(`CREATE TEMP TABLE ops_error_logs(id serial,group_id bigint default 8,account_id bigint,model text default 'm',created_at timestamptz default to_timestamp(980),inbound_endpoint text default '/v1/responses',error_phase text default 'upstream',error_owner text default 'provider',status_code int,upstream_status_code int,upstream_errors jsonb,is_business_limited boolean);
+  INSERT INTO ops_error_logs(account_id,status_code,upstream_status_code,upstream_errors) VALUES
+  (2,200,502,'[{"failover_result":{"attempts":[{"account_id":1,"status_code":502,"result":"failed"},{"account_id":1,"status_code":502,"result":"failed"},{"account_id":2,"result":"success"}]}}]'),
+  (2,429,429,null),(2,409,409,null),(2,499,502,null),
+  (3,200,503,'[{"account_id":1,"upstream_status_code":503}]');
+  INSERT INTO usage_logs(account_id,group_id,session_id,created_at,input_tokens,cache_read_tokens,model) VALUES
+  (1,8,'s',to_timestamp(970),100,0,'test-model'),(2,8,'s',to_timestamp(980),5,95,'test-model'),
+  (3,8,'s',to_timestamp(990),100,0,'test-model');`)
+		require.NoError(t, err)
+		p, err := b.readPreferences(t.Context(), targets, 1020)
+		require.NoError(t, err)
+		require.Equal(t, 2, p.groups[8][1]["m"].Failures)
+		require.Equal(t, 1, p.groups[8][2]["m"].Failures)
+		require.Zero(t, p.groups[8][3]["m"].Failures)
+		require.Equal(t, 1, p.groups[8][2]["test-model"].Outputs)
+		require.Greater(t, p.groups[8][2]["test-model"].Score, p.groups[8][3]["test-model"].Score)
+		require.Empty(t, p.groups[9])
 	})
 	t.Run("actual income and account costs", func(t *testing.T) {
 		_, err := db.Exec(`CREATE TEMP TABLE accounts(id bigint, schedulable boolean, status text default 'active',deleted_at timestamptz);

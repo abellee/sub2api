@@ -45,22 +45,31 @@ const monitorUsage = `WITH targets AS (
  SELECT *,session_key IS NOT NULL AND lag(created_at) OVER conversation >= created_at-interval '30 minutes' AS continued,
  lag(idx) OVER conversation IS NOT DISTINCT FROM idx AS same_source
  FROM requests WINDOW conversation AS (PARTITION BY api_key_id,model,inbound_endpoint,session_key ORDER BY created_at,id)
+), measured AS (
+ SELECT *, continued AND same_source AND tokens>0 AND hit BETWEEN 0 AND tokens AS valid,
+ created_at>=to_timestamp(window_from) AND created_at<to_timestamp(window_end) AS in_window
+ FROM history WHERE idx IS NOT NULL AND created_at>=to_timestamp(read_from) AND created_at<to_timestamp(greatest(end_at,window_end))
 ), minutes AS (
  SELECT idx, CASE WHEN created_at>=to_timestamp(greatest(start_at,since)) AND created_at<to_timestamp(end_at)
  THEN floor((extract(epoch from created_at)-start_at)/step)::int END AS bucket,
- created_at>=to_timestamp(window_from) AND created_at<to_timestamp(window_end) AS in_window,
- sum(tokens) FILTER(WHERE continued AND same_source AND tokens>0 AND hit BETWEEN 0 AND tokens) total,
- sum(hit) FILTER(WHERE continued AND same_source AND tokens>0 AND hit BETWEEN 0 AND tokens) cached,
- count(*) FILTER(WHERE continued AND same_source AND tokens>0 AND hit BETWEEN 0 AND tokens) n,
+ in_window,
+ sum(tokens) FILTER(WHERE valid) total,
+ sum(hit) FILTER(WHERE valid) cached,
+ count(*) FILTER(WHERE valid) n,
  sum(first_token_ms) FILTER(WHERE first_token_ms>0) latency, count(*) FILTER(WHERE first_token_ms>0) first_n,
  count(*) FILTER(WHERE continued AND NOT same_source) switched, count(*) FILTER(WHERE session_key IS NULL) unidentified
- FROM history WHERE idx IS NOT NULL AND created_at>=to_timestamp(read_from) AND created_at<to_timestamp(greatest(end_at,window_end)) GROUP BY idx,bucket,in_window,date_trunc('minute',created_at)
+ FROM measured GROUP BY idx,bucket,in_window,date_trunc('minute',created_at)
+), misses AS (
+ SELECT idx, max(missed) AS largest FROM (
+  SELECT idx,sum(tokens-hit) missed FROM measured WHERE valid AND in_window
+  GROUP BY idx,api_key_id,model,inbound_endpoint,session_key
+ ) sessions GROUP BY idx
 ) SELECT idx,bucket,sum(n),count(total),coalesce(100.0*sum(cached)/sum(total),0),coalesce(max(100.0*cached/total),0),
- sum(first_n),count(latency),coalesce(sum(latency)/nullif(sum(first_n),0),0),coalesce(min(latency::numeric/nullif(first_n,0)),0),0,0,0,0
+ sum(first_n),count(latency),coalesce(sum(latency)/nullif(sum(first_n),0),0),coalesce(min(latency::numeric/nullif(first_n,0)),0),0,0,0,0,0
  FROM minutes WHERE bucket IS NOT NULL GROUP BY idx,bucket
  UNION ALL
- SELECT idx,-1,sum(n),0,coalesce(100.0*sum(cached)/sum(total),0),0,sum(first_n),0,coalesce(sum(latency)/nullif(sum(first_n),0),0),0,coalesce(sum(total),0),coalesce(sum(cached),0),sum(switched),sum(unidentified)
- FROM minutes WHERE in_window GROUP BY idx`
+ SELECT idx,-1,sum(n),0,coalesce(100.0*sum(cached)/sum(total),0),0,sum(first_n),0,coalesce(sum(latency)/nullif(sum(first_n),0),0),0,coalesce(sum(total),0),coalesce(sum(cached),0),sum(switched),sum(unidentified),coalesce(max(largest),0)
+ FROM minutes LEFT JOIN misses USING(idx) WHERE in_window GROUP BY idx`
 
 func (b *QualityBridge) readTraffic(ctx context.Context, group int64, requests []q.TrafficRequest, targets map[string]q.MonitorTarget) ([]q.TrafficReading, error) {
 	readings := make([]q.TrafficReading, len(requests))
@@ -125,13 +134,14 @@ func (b *QualityBridge) readTraffic(ctx context.Context, group int64, requests [
 	defer rows.Close()
 	for rows.Next() {
 		var i, j int
-		var tokens, hits int64
+		var tokens, hits, largest int64
 		var switched, unidentified int
 		var c q.MonitorCache
-		if err := rows.Scan(&i, &j, &c.Samples, &c.Minutes, &c.Rate, &c.Peak, &c.FirstSamples, &c.FirstMinutes, &c.FirstMS, &c.BestFirstMS, &tokens, &hits, &switched, &unidentified); err != nil {
+		if err := rows.Scan(&i, &j, &c.Samples, &c.Minutes, &c.Rate, &c.Peak, &c.FirstSamples, &c.FirstMinutes, &c.FirstMS, &c.BestFirstMS, &tokens, &hits, &switched, &unidentified, &largest); err != nil {
 			return nil, err
 		}
 		if j == -1 {
+			readings[i].LargestMiss = largest
 			readings[i].Window = &c
 			readings[i].WindowTokens, readings[i].WindowHits = tokens, hits
 			readings[i].Switched, readings[i].Unidentified = switched, unidentified
@@ -196,7 +206,7 @@ func (b *QualityBridge) attachMonitorHistory(ctx context.Context, targets map[st
 		end := now / 60 * 60
 		groups := map[int64][]q.TrafficRequest{}
 		for source, t := range targets {
-			if t.Issue != "" || !t.Plan.HasCachePolicy() {
+			if !t.Plan.HasCachePolicy() {
 				continue
 			}
 			groups[t.Group] = append(groups[t.Group], q.TrafficRequest{Source: source, From: end, Through: end, Step: 60, WindowFrom: end - 86400, WindowThrough: end})
