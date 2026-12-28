@@ -92,6 +92,9 @@ func InitMediaHub(h *Handlers) error {
 			x.r2 = h.Admin.R2Buckets.Service
 		}
 		h.MediaHub.creative = x
+		if h.MediaHub.relay != nil {
+			h.MediaHub.relay.creative = x
+		}
 		h.MCPOAuth.creative = x
 	}
 	if err == nil && h.MediaHub.relay != nil && h.Gateway != nil {

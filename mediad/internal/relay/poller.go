@@ -823,8 +823,11 @@ func BuildCallbackPayload(task *Task) ([]byte, error) {
 	if task.Status == StatusFailed && task.ResponseStatus >= 400 && (task.CreativeOperation != "" || task.MonitorAttempt != "") {
 		payload["response_status"] = task.ResponseStatus
 	}
-	if task.Status == StatusFailed && task.CreativeOperation != "" {
+	if task.CreativeOperation != "" {
 		payload["creative_operation"] = task.CreativeOperation
+		payload["creative_lookup"] = task.IdempotencyKey
+	}
+	if task.Status == StatusFailed && task.CreativeOperation != "" {
 		message := firstNonEmpty(task.PrivateCause, task.ErrorMessage)
 		payload["error_message"] = message[:min(len(message), 4096)]
 	}

@@ -106,7 +106,10 @@ func TestCreativeRecoveryAccountIsPrivate(t *testing.T) {
 
 func TestCreativeSignedFailureReport(t *testing.T) {
 	ops, next := creativeOpsTest(t)
-	h := &MediaHubRelayHandler{oai: &OpenAIGatewayHandler{opsService: ops}, billingSink: mediahub.NoopSink{}}
+	db, m, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+	h := &MediaHubRelayHandler{oai: &OpenAIGatewayHandler{opsService: ops}, billingSink: mediahub.NoopSink{}, creative: &Creative{db: db}}
 	srv := mediahub.NewSettleServer(func() string { return "cb-secret" }, &mediaHubSettleChain{h: h}, time.Minute)
 	post := func(body string) {
 		ts := fmt.Sprint(time.Now().Unix())
@@ -119,8 +122,12 @@ func TestCreativeSignedFailureReport(t *testing.T) {
 	}
 	const body = `{"event":"task.completed","status":"failed","task_id":"mtask_2","creative_operation":"operation-02","inbound_endpoint":"/v1/videos/generations","user_id":"2","key_id":"4","group_id":"5","account_id":344,"response_status":400,"error_message":"invalid_image https://cdn.example/a?X-Amz-Signature=secret Bearer secret sk-secret token=secret","model":"paint"}`
 	post(`{"event":"task.completed","status":"failed","task_id":"mtask_other","user_id":"2"}`)
+	m.ExpectQuery("SELECT grant_id,coalesce").WithArgs(2, 4, 5, "operation-02", "mtask_2").
+		WillReturnRows(sqlmock.NewRows([]string{"grant", "task", "schema"}).AddRow("grant-2", "mtask_2", "paint"))
+	m.ExpectExec("UPDATE creative_mcp_jobs SET task_id").WithArgs("grant-2", "operation-02", "mtask_2", "failed", sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(1, 1))
 	post(body)
 	post(body)
+	require.NoError(t, m.ExpectationsWereMet())
 	e := next()
 	require.Equal(t, "mcp", e.ErrorSource)
 	require.Equal(t, "provider", e.ErrorOwner)

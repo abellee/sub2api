@@ -174,14 +174,21 @@ func TestCreativeURLFallback(t *testing.T) {
 			if err != nil || json.Unmarshal(raw, &cb) != nil {
 				t.Fatal(err)
 			}
+			if tc.name == "non creative" {
+				if cb["creative_operation"] != nil || cb["creative_lookup"] != nil {
+					t.Fatal(string(raw))
+				}
+			} else if cb["creative_operation"] != "operation-02" || cb["creative_lookup"] != saved.IdempotencyKey || saved.IdempotencyKey == "" {
+				t.Fatal(string(raw))
+			}
 			if tc.wantStatus == StatusFailed && tc.name != "non creative" {
-				if cb["creative_operation"] != "operation-02" || cb["response_status"] != float64(400) {
+				if cb["response_status"] != float64(400) {
 					t.Fatal(string(raw))
 				}
 				if tc.name == "second refusal" && cb["error_message"] != "image URLs are not supported, only base64 images" {
 					t.Fatal(string(raw))
 				}
-			} else if cb["creative_operation"] != nil || cb["response_status"] != nil {
+			} else if cb["response_status"] != nil {
 				t.Fatal(string(raw))
 			}
 			for range tc.creates {

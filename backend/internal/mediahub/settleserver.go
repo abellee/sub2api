@@ -37,6 +37,7 @@ type settleEvent struct {
 	VideoSources      map[string]string `json:"video_sources"`
 	Manual            bool              `json:"manual"`
 	CreativeOperation string            `json:"creative_operation"`
+	CreativeLookup    string            `json:"creative_lookup"`
 	ResponseStatus    int               `json:"response_status"`
 	InboundEndpoint   string            `json:"inbound_endpoint"`
 	UpstreamEndpoint  string            `json:"upstream_endpoint"`
@@ -217,6 +218,7 @@ func (s *SettleServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		VideoSources:      ev.VideoSources,
 		Manual:            ev.Manual,
 		CreativeOperation: ev.CreativeOperation,
+		CreativeLookup:    ev.CreativeLookup,
 		ResponseStatus:    ev.ResponseStatus,
 		ErrorMessage:      ev.ErrorMessage,
 		TaskID:            ev.TaskID,
