@@ -165,17 +165,6 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 		}
 
 		ctx := context.WithValue(c.Request.Context(), ctxkey.UserID, apiKey.User.ID)
-		matchingGroupID := apiKey.GroupID
-		if apiKey.Group != nil {
-			id := apiKey.Group.PolicyGroupID()
-			matchingGroupID = &id
-		}
-		ctx, matchingErr := apiKeyService.WithAccountMatching(ctx, apiKey.User.ID, matchingGroupID)
-		if matchingErr != nil {
-			RecordGatewayTrialCause(c, matchingErr)
-			AbortWithError(c, http.StatusServiceUnavailable, "ACCOUNT_MATCHING_UNAVAILABLE", "Unable to load account matching rules")
-			return
-		}
 		// 请求头覆写变量（{{user_id}} 等）的取值来源：只在此处由已认证的 Key 建立。
 		ctx = service.WithHeaderOverrideRequestScope(ctx, apiKey.User.ID, apiKey.ID, apiKey.GroupID)
 		c.Request = c.Request.WithContext(ctx)

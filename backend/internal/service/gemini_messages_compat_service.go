@@ -245,7 +245,9 @@ func (s *GeminiMessagesCompatService) tryStickySessionHit(
 
 	// 检查账号是否需要清理粘性会话
 	// Check if sticky session should be cleared
-	if shouldClearStickySession(account, requestedModel) || (s.cfg.SimpleModeGroupIsolationEnabled() && !account.matchesSchedulingGroup(groupID)) {
+	// 旧会话可能指向其他组的账号，不能靠续期一直沿用。
+	checkGroup := s.cfg.SimpleModeGroupIsolationEnabled() || (groupID != nil && !s.cfg.UsesSharedSimpleModePool())
+	if shouldClearStickySession(account, requestedModel) || (checkGroup && !account.matchesSchedulingGroup(groupID)) {
 		_ = s.cache.DeleteSessionAccountID(ctx, derefGroupID(groupID), cacheKey)
 		return nil
 	}
@@ -451,9 +453,6 @@ func (s *GeminiMessagesCompatService) GetAntigravityGatewayService() *Antigravit
 }
 
 func (s *GeminiMessagesCompatService) getSchedulableAccount(ctx context.Context, accountID int64) (*Account, error) {
-	if !AccountMatchingAllows(ctx, accountID) {
-		return nil, ErrNoAvailableAccounts
-	}
 	if s.schedulerSnapshot != nil {
 		return s.schedulerSnapshot.GetAccount(ctx, accountID)
 	}
@@ -461,10 +460,6 @@ func (s *GeminiMessagesCompatService) getSchedulableAccount(ctx context.Context,
 }
 
 func (s *GeminiMessagesCompatService) listSchedulableAccountsOnce(ctx context.Context, groupID *int64, platform string, hasForcePlatform bool) ([]Account, error) {
-	if accounts, matched, err := listAccountMatchingAccounts(ctx, s.accountRepo, platform, platform == PlatformGemini && !hasForcePlatform); matched {
-		return accounts, err
-	}
-
 	if s.schedulerSnapshot != nil {
 		accounts, _, err := s.schedulerSnapshot.ListSchedulableAccounts(ctx, groupID, platform, hasForcePlatform)
 		return accounts, err

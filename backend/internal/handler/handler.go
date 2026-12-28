@@ -14,7 +14,6 @@ type AdminHandlers struct {
 	R2Buckets                *admin.R2BucketHandler
 	ThreeNetworkOptimization *admin.ThreeNetworkOptimizationHandler
 
-	AccountMatching        *admin.AccountMatchingHandler
 	Dashboard              *admin.DashboardHandler
 	User                   *admin.UserHandler
 	Group                  *admin.GroupHandler

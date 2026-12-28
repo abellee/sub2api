@@ -90,7 +90,7 @@ func (s *OpenAIGatewayService) CanForwardOpenAIRequestFilteredRetry(ctx context.
 	privacy := group.RequirePrivacySet || s.openAIGroupRequiresPrivacySet(ctx, &group.ID)
 	checkUpstream := s.needsUpstreamChannelRestrictionCheck(ctx, &group.ID)
 	eligible := func(a *Account) bool {
-		return s.OpenAIRequestFilteredHost(a) != "" && s.openAIAccountMatchesSchedulingGroup(ctx, a, &group.ID) &&
+		return s.OpenAIRequestFilteredHost(a) != "" && s.openAIAccountMatchesSchedulingGroup(a, &group.ID) &&
 			(!privacy || a.IsPrivacySet()) &&
 			isOpenAICompatibleAccountEligibleForRequest(ctx, a, PlatformOpenAI, model, false, capability) &&
 			!s.isOpenAIAccountRequestRuntimeBlocked(a, model) && !s.isOpenAIAccountBlockedBySchedulingThreshold(ctx, a) &&

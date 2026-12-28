@@ -15,7 +15,6 @@ import (
 func ProvideAdminHandlers(
 	r2BucketHandler *admin.R2BucketHandler,
 	threeNetworkOptimizationHandler *admin.ThreeNetworkOptimizationHandler,
-	accountMatchingHandler *admin.AccountMatchingHandler,
 	dashboardHandler *admin.DashboardHandler,
 	userHandler *admin.UserHandler,
 	groupHandler *admin.GroupHandler,
@@ -73,7 +72,6 @@ func ProvideAdminHandlers(
 		R2Buckets:                r2BucketHandler,
 		ThreeNetworkOptimization: threeNetworkOptimizationHandler,
 
-		AccountMatching:        accountMatchingHandler,
 		Dashboard:              dashboardHandler,
 		User:                   userHandler,
 		Group:                  groupHandler,
@@ -292,7 +290,6 @@ func ProvideHandlers(
 var ProviderSet = wire.NewSet(
 	admin.NewR2BucketHandler,
 	admin.NewThreeNetworkOptimizationHandler,
-	admin.NewAccountMatchingHandler,
 	// Top-level handlers
 	NewAuthHandler,
 	NewUserHandler,
