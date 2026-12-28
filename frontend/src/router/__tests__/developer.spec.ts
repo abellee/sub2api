@@ -6,7 +6,7 @@ describe('developer admin links', () => {
     expect(isDeveloperRestricted('/admin/' + path)).toBe(true)
   })
 
-  it.each(['/orders', '/redeem', '/admin/groups', '/admin/users', '/admin/usage', '/admin/account-matching'])('keeps %s', (path) => {
+  it.each(['/orders', '/redeem', '/admin/groups', '/admin/users', '/admin/usage'])('keeps %s', (path) => {
     expect(isDeveloperRestricted(path)).toBe(false)
   })
 })

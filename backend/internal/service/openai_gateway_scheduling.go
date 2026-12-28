@@ -489,9 +489,6 @@ func openAICompatibleAccountEligibilityFailureReasonBeforeProfit(ctx context.Con
 	if account == nil {
 		return "account_nil"
 	}
-	if !AccountMatchingAllows(ctx, account.ID) {
-		return "account_matching_restricted"
-	}
 	// account_model composite routes publish an alias that only accounts with an
 	// explicit model mapping own. Both scheduler modes (advanced and legacy) must
 	// enforce ownership before any priority/sticky/transport consideration; a
@@ -1090,7 +1087,7 @@ func (s *OpenAIGatewayService) shouldPreserveStickyOnUnsupportedModel(
 		return false
 	}
 	latest := s.recheckSelectedOpenAIAccountFromDB(ctx, account, groupID, platform, "", requireCompact, requiredCapability)
-	if latest == nil || !s.openAIAccountMatchesSchedulingGroup(ctx, latest, groupID) {
+	if latest == nil || !s.openAIAccountMatchesSchedulingGroup(latest, groupID) {
 		return false
 	}
 	if !latest.SupportsOpenAIImageCapability(requiredImageCapability) {
@@ -1182,7 +1179,7 @@ func (s *OpenAIGatewayService) tryStickySessionHit(ctx context.Context, groupID 
 		_ = s.deleteStickySessionAccountID(ctx, groupID, sessionHash)
 		return nil, false
 	}
-	if !s.openAIAccountMatchesSchedulingGroup(ctx, account, groupID) {
+	if !s.openAIAccountMatchesSchedulingGroup(account, groupID) {
 		_ = s.deleteStickySessionAccountID(ctx, groupID, sessionHash)
 		return nil, false
 	}
@@ -1438,7 +1435,7 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 							} else {
 								_ = s.deleteStickySessionAccountID(ctx, groupID, sessionHash)
 							}
-						} else if !s.openAIAccountMatchesSchedulingGroup(ctx, account, groupID) {
+						} else if !s.openAIAccountMatchesSchedulingGroup(account, groupID) {
 							_ = s.deleteStickySessionAccountID(ctx, groupID, sessionHash)
 						} else if s.isOpenAIAccountRequestRuntimeBlocked(account, requestedModel) {
 							_ = s.deleteStickySessionAccountID(ctx, groupID, sessionHash)
@@ -1792,16 +1789,6 @@ func (s *OpenAIGatewayService) listSchedulableAccountsSinglePlatform(ctx context
 	if compositePoolPlatformDenied(ctx, platform) {
 		return nil, nil
 	}
-	if accounts, matched, err := listAccountMatchingAccounts(ctx, s.accountRepo, platform, false); matched {
-		if err != nil {
-			return nil, err
-		}
-		accounts = s.filterOpenAIAccountsBySchedulingThreshold(ctx, accounts)
-		if platform == PlatformGrok {
-			accounts = s.filterGrokFreeQuotaAccountsForOpenAI(ctx, accounts)
-		}
-		return accounts, nil
-	}
 
 	if s.schedulerSnapshot != nil {
 		accounts, _, err := s.schedulerSnapshot.ListSchedulableAccounts(ctx, groupID, platform, false)
@@ -1941,7 +1928,7 @@ func (s *OpenAIGatewayService) recheckSelectedOpenAIAccountFromDBBeforeProfit(ct
 	if err != nil || latest == nil {
 		return nil
 	}
-	if !s.openAIAccountMatchesSchedulingGroup(ctx, latest, groupID) {
+	if !s.openAIAccountMatchesSchedulingGroup(latest, groupID) {
 		return nil
 	}
 	if s.openAIGroupRequiresPrivacySet(ctx, groupID) && !latest.IsPrivacySet() {
@@ -1965,10 +1952,7 @@ func (s *OpenAIGatewayService) recheckSelectedOpenAIAccountFromDBBeforeProfit(ct
 	return latest
 }
 
-func (s *OpenAIGatewayService) openAIAccountMatchesSchedulingGroup(ctx context.Context, account *Account, groupID *int64) bool {
-	if allowed, matched := accountMatchingOverridesMembership(ctx, account); matched {
-		return allowed
-	}
+func (s *OpenAIGatewayService) openAIAccountMatchesSchedulingGroup(account *Account, groupID *int64) bool {
 	if s != nil && s.cfg.UsesSharedSimpleModePool() {
 		return account != nil
 	}
@@ -1976,9 +1960,6 @@ func (s *OpenAIGatewayService) openAIAccountMatchesSchedulingGroup(ctx context.C
 }
 
 func (s *OpenAIGatewayService) getSchedulableAccount(ctx context.Context, accountID int64) (*Account, error) {
-	if !AccountMatchingAllows(ctx, accountID) {
-		return nil, ErrNoAvailableAccounts
-	}
 	var (
 		account *Account
 		err     error
@@ -2013,7 +1994,6 @@ func (s *OpenAIGatewayService) filterGrokFreeQuotaAccountsForOpenAI(ctx context.
 }
 
 func (s *OpenAIGatewayService) filterOpenAIAccountsBySchedulingThreshold(ctx context.Context, accounts []Account) []Account {
-	accounts = filterAccountMatching(ctx, accounts)
 	if len(accounts) == 0 {
 		return accounts
 	}

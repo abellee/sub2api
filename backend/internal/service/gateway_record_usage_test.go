@@ -118,27 +118,21 @@ func TestGatewayServiceRecordUsage_BillingUsesDetachedContext(t *testing.T) {
 	require.NoError(t, quotaSvc.lastQuotaCtxErr)
 }
 
-func TestGatewayRecordUsageInputRoutingBeforeForceCacheBilling(t *testing.T) {
-	routing, store, _ := newInputRoutingTestService(t)
-	ctx, err := routing.apply(context.Background(), 2, 10, nil)
-	require.NoError(t, err)
+func TestGatewayRecordUsageForceCacheBillingPreservesTotalInput(t *testing.T) {
+	ctx := context.Background()
 	usageRepo := &openAIRecordUsageLogRepoStub{}
 	svc := newGatewayRecordUsageServiceForTest(usageRepo, &openAIRecordUsageUserRepoStub{}, &openAIRecordUsageSubRepoStub{})
-	err = svc.RecordUsage(ctx, &RecordUsageInput{
+	err := svc.RecordUsage(ctx, &RecordUsageInput{
 		Result: &ForwardResult{RequestID: "ordinary-before-discount", Model: "claude-sonnet-4", Usage: ClaudeUsage{InputTokens: 100001, OutputTokens: 1, CacheReadInputTokens: 800000}},
 		APIKey: &APIKey{ID: 7}, User: &User{ID: 2}, Account: &Account{ID: 701}, ForceCacheBilling: true,
 	})
 	require.NoError(t, err)
 	require.Equal(t, 0, usageRepo.lastLog.InputTokens, "billing reclassification is preserved")
-	require.Equal(t, 100001, store.input, "routing uses original ordinary input, excluding cache")
-	require.Equal(t, 1, store.output, "routing uses actual output")
-	require.Equal(t, 1, store.writes)
+	require.Equal(t, 900001, usageRepo.lastLog.CacheReadTokens)
 }
 
-func TestGatewayRecordUsageInputRoutingPerRequestText(t *testing.T) {
-	routing, store, _ := newInputRoutingTestService(t)
-	ctx, err := routing.apply(context.Background(), 2, 10, nil)
-	require.NoError(t, err)
+func TestGatewayRecordUsagePerRequestTextPriceIndependentOfInput(t *testing.T) {
+	ctx := context.Background()
 	usageRepo := &openAIRecordUsageLogRepoStub{}
 	svc := newGatewayRecordUsageServiceForTest(usageRepo, &openAIRecordUsageUserRepoStub{}, &openAIRecordUsageSubRepoStub{})
 	svc.resolver = NewModelPricingResolver(nil, svc.billingService)
@@ -148,14 +142,13 @@ func TestGatewayRecordUsageInputRoutingPerRequestText(t *testing.T) {
 		ID: groupID, Platform: PlatformGemini, Hydrated: true, RateMultiplier: 1,
 		ModelPricing: []ChannelModelPricing{{Models: []string{"gemini-3.8-flash"}, BillingMode: BillingModePerRequest, PerRequestPrice: &price}},
 	}}
-	for i, inputTokens := range []int{150000, 160000, 170000, 10, 20, 30} {
-		err = svc.RecordUsage(ctx, &RecordUsageInput{
+	for i, inputTokens := range []int{150000, 10} {
+		err := svc.RecordUsage(ctx, &RecordUsageInput{
 			Result: &ForwardResult{RequestID: fmt.Sprintf("per-request-text-%d", i), Model: "gemini-3.8-flash", Usage: ClaudeUsage{InputTokens: inputTokens, OutputTokens: 100, CacheReadInputTokens: 200000}},
 			APIKey: key, User: &User{ID: 2}, Account: &Account{ID: 20, Platform: PlatformGemini},
 		})
 		require.NoError(t, err)
-		require.Equal(t, i+1, store.writes, "both high and recovery usage must be observed")
-		require.Equal(t, inputTokens, store.input, "exclude cached input")
+		require.Equal(t, inputTokens, usageRepo.lastLog.InputTokens)
 		require.Equal(t, string(BillingModePerRequest), *usageRepo.lastLog.BillingMode)
 		require.InDelta(t, price, usageRepo.lastLog.ActualCost, 1e-12, "keep per-request billing")
 	}
