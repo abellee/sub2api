@@ -812,6 +812,12 @@ export default {
       },
       concurrency: {
         oauth: {
+          requests: '请求延迟',
+          hideRequests: '收起请求',
+          timingHint: '每秒刷新进行中的请求和最近结束的 5 次请求。首次响应按 HTTP 首字节或 WS 首帧计算。',
+          firstResponse: '首次响应',
+          elapsed: '进行中 · 已用',
+          duration: '已结束 · 总耗时',
           title: 'OpenAI OAuth 出口',
           hint: 'HTTP 为本进程正在处理的请求数，WS 含空闲连接。本机 IP 是最近一次连接的源地址，经代理或地址转换后可能变化。',
           unavailable: 'IPv6 出口不可用或配置冲突',

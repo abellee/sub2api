@@ -313,6 +313,23 @@ export interface GroupConcurrencyInfo {
   waiting_in_queue: number
 }
 
+export interface OAuthRequestLatency {
+  sequence: number
+  request_id?: string
+  transport: 'HTTP' | 'WS'
+  started_at: string
+  active: boolean
+  elapsed_ms: number
+  first_response_ms?: number
+}
+
+export async function getOAuthRequests(accountId: number, signal: AbortSignal) {
+  const { data } = await apiClient.get<{ enabled: boolean; requests?: OAuthRequestLatency[] }>(
+    '/admin/ops/oauth-requests', { params: { account_id: accountId }, signal }
+  )
+  return data
+}
+
 export interface OAuthConnectionStats {
   http: number
   websockets: number
@@ -1368,6 +1385,7 @@ export const opsAPI = {
   getErrorDistribution,
   getOpenAITokenStats,
   getConcurrencyStats,
+  getOAuthRequests,
   getUserConcurrencyStats,
   getAccountAvailabilityStats,
   getRealtimeTrafficSummary,

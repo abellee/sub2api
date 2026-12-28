@@ -811,6 +811,12 @@ export default {
       },
       concurrency: {
         oauth: {
+          requests: 'Request latency',
+          hideRequests: 'Hide requests',
+          timingHint: 'Active requests and the last 5 finished attempts refresh every second. First response measures the first HTTP byte or WS frame.',
+          firstResponse: 'First response',
+          elapsed: 'Active · Elapsed',
+          duration: 'Ended · Total',
           title: 'OpenAI OAuth connections',
           hint: 'HTTP counts active requests in this process. WS includes idle sockets. The last local address can differ from the public IP after a proxy or NAT.',
           unavailable: 'IPv6 unavailable or conflicting settings',

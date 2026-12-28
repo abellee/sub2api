@@ -190,7 +190,7 @@ func TestOAuthIPv6Ops(t *testing.T) {
 	g := &OpenAIGatewayService{}
 	ops := &OpsService{accountRepo: ipv6StatsRepo{}, openAIGatewayService: g}
 	ctx := context.Background()
-	_, a := g.oauthConnections.start(ctx, 2, true)
+	_, a, _ := g.oauthConnections.start(ctx, 2, true)
 	for _, status := range []int{200, 400, 401, 403, 429, 503} {
 		g.oauthConnections.result(a, status, nil)
 	}

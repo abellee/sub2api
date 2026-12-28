@@ -72,7 +72,7 @@ func OAuthIPv6Dialer(d net.Dialer, ip string) func(context.Context, string, stri
 func (s *OpenAIGatewayService) bindWSIPv6(ctx context.Context, account *Account) (context.Context, error) {
 	bound, err := account.bindOAuthIPv6(ctx, "", s.pluginManager)
 	if err != nil {
-		_, a := s.oauthConnections.start(ctx, account.ID, true)
+		_, a, _ := s.oauthConnections.start(ctx, account.ID, true)
 		s.oauthConnections.result(a, 0, err)
 	}
 	return bound, err

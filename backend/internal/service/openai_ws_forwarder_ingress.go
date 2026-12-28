@@ -1177,6 +1177,8 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 				upstreamPayload = listPayload
 			}
 		}
+		timer := s.startOAuthWSTurn(ctx, account)
+		defer timer.finish()
 		if err := lease.WriteJSONWithContextTimeout(ctx, json.RawMessage(upstreamPayload), s.openAIWSWriteTimeout()); err != nil {
 			latencyAttempt.Mark("upload_failed")
 			latencyAttempt.Done(0, true)
@@ -1242,6 +1244,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			}
 
 			eventType, eventResponseID, _ := parseOpenAIWSEventEnvelope(upstreamMessage)
+			timer.firstResponse()
 			latencyAttempt.Mark("first_stream_event")
 			responseModelObserver.ObserveOpenAI(upstreamMessage, eventType)
 			if responseID == "" && eventResponseID != "" {

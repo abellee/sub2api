@@ -30,6 +30,8 @@ type oauthFailureBucket struct {
 
 type oauthAccountConnections struct {
 	OAuthConnectionStats
+	active map[uint64]*oauthRequestTimer
+	recent []OAuthRequestLatency
 	// Longest Ops window is 60 completed minutes plus the current minute.
 	failures [61]oauthFailureBucket
 }
@@ -38,30 +40,16 @@ type oauthConnectionMonitor struct {
 	mu        sync.Mutex
 	accounts  map[int64]*oauthAccountConnections
 	lastSweep time.Time
+	sequence  uint64
 }
 
-func (m *oauthConnectionMonitor) start(ctx context.Context, id int64, ws bool) (context.Context, *oauthAccountConnections) {
-	now := time.Now().UTC()
+func (m *oauthConnectionMonitor) start(ctx context.Context, id int64, ws bool) (context.Context, *oauthAccountConnections, *oauthRequestTimer) {
+	var timer *oauthRequestTimer
 	m.mu.Lock()
-	if m.accounts == nil {
-		m.accounts = make(map[int64]*oauthAccountConnections)
-	}
-	if now.Sub(m.lastSweep) >= time.Hour {
-		for key, a := range m.accounts {
-			if a.HTTP == 0 && a.WebSockets == 0 && now.Sub(*a.LastAttempt) > 2*time.Hour && (a.LastFailureAt == nil || now.Sub(*a.LastFailureAt) > 2*time.Hour) {
-				delete(m.accounts, key)
-			}
-		}
-		m.lastSweep = now
-	}
-	a := m.accounts[id]
-	if a == nil {
-		a = &oauthAccountConnections{}
-		m.accounts[id] = a
-	}
-	a.LastAttempt = &now
+	a := m.accountLocked(id, time.Now())
 	if !ws {
 		a.HTTP++
+		timer = m.newRequestLocked(ctx, a, "HTTP")
 	}
 	m.mu.Unlock()
 	trace := &httptrace.ClientTrace{GotConn: func(info httptrace.GotConnInfo) {
@@ -72,7 +60,32 @@ func (m *oauthConnectionMonitor) start(ctx context.Context, id int64, ws bool) (
 			m.mu.Unlock()
 		}
 	}}
-	return httptrace.WithClientTrace(ctx, trace), a
+	if timer != nil {
+		trace.GotFirstResponseByte = timer.firstResponse
+	}
+	return httptrace.WithClientTrace(ctx, trace), a, timer
+}
+
+func (m *oauthConnectionMonitor) accountLocked(id int64, now time.Time) *oauthAccountConnections {
+	if m.accounts == nil {
+		m.accounts = make(map[int64]*oauthAccountConnections)
+	}
+	if now.Sub(m.lastSweep) >= time.Hour {
+		for key, a := range m.accounts {
+			if a.HTTP == 0 && a.WebSockets == 0 && len(a.active) == 0 && now.Sub(*a.LastAttempt) > 2*time.Hour && (a.LastFailureAt == nil || now.Sub(*a.LastFailureAt) > 2*time.Hour) {
+				delete(m.accounts, key)
+			}
+		}
+		m.lastSweep = now
+	}
+	a := m.accounts[id]
+	if a == nil {
+		a = &oauthAccountConnections{}
+		m.accounts[id] = a
+	}
+	stamp := now.UTC()
+	a.LastAttempt = &stamp
+	return a
 }
 
 func (m *oauthConnectionMonitor) result(a *oauthAccountConnections, status int, err error) {
@@ -153,7 +166,7 @@ func (s *OpenAIGatewayService) observeOAuthHTTP(req *http.Request, proxy string,
 		return send(req, proxy, account)
 	}
 	m := &s.oauthConnections
-	ctx, a := m.start(req.Context(), account.ID, false)
+	ctx, a, timer := m.start(req.Context(), account.ID, false)
 	ctx, err := account.bindOAuthIPv6(ctx, proxy, s.pluginManager)
 	var resp *http.Response
 	if err == nil {
@@ -166,6 +179,7 @@ func (s *OpenAIGatewayService) observeOAuthHTTP(req *http.Request, proxy string,
 	m.result(a, status, err)
 	finish := func() {
 		m.mu.Lock()
+		timer.finishLocked()
 		a.HTTP--
 		m.mu.Unlock()
 	}
@@ -189,7 +203,7 @@ func (m *oauthConnectionMonitor) dial(ctx context.Context, d openAIWSClientDiale
 	if m == nil || account == nil || !account.IsOpenAIOAuth() {
 		return d.Dial(ctx, url, headers, proxy)
 	}
-	ctx, a := m.start(ctx, account.ID, true)
+	ctx, a, _ := m.start(ctx, account.ID, true)
 	conn, status, h, err := d.Dial(ctx, url, headers, proxy)
 	if err != nil {
 		m.result(a, status, err)

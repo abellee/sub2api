@@ -1228,6 +1228,12 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 			cancel()
 		},
 	}
+	// Client writes and upstream events run in separate goroutines. Only
+	// one accepted turn can be in flight on this passthrough connection.
+	var currentTurn atomic.Pointer[oauthRequestTimer]
+	currentTurn.Store(s.startOAuthWSTurn(ctx, account))
+	finishTurn := func() { currentTurn.Swap(nil).finish() }
+	defer finishTurn()
 	upstreamFirstMessageSent := false
 	firstWriteCtx, cancelFirstWrite := context.WithTimeout(ctx, s.openAIWSWriteTimeout())
 	firstWriteErr := relayUpstreamFrameConn.WriteFrame(firstWriteCtx, coderws.MessageText, firstClientMessage)
@@ -1272,6 +1278,7 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 			FirstTurnStartedAt: firstTurnStartedAt,
 			IsFirstTokenEvent:  openAIWSFirstTokenEventFunc(s.openAITTFTMode(ctx)),
 			TakeNextTurnStartedAt: func() time.Time {
+				currentTurn.Swap(s.startOAuthWSTurn(ctx, account)).finish()
 				startedAt := acceptedTurnStartedAt.Swap(nil)
 				if startedAt == nil {
 					return time.Time{}
@@ -1294,6 +1301,7 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 				)
 			},
 			OnTurnComplete: func(turn openaiwsv2.RelayTurnResult) {
+				finishTurn()
 				turnNo := int(completedTurns.Add(1))
 				if hooks != nil && hooks.TurnStarted != nil && !turn.StartedAt.IsZero() {
 					hooks.TurnStarted(turnNo, turn.StartedAt)
@@ -1356,6 +1364,7 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 					markOpenAIWSClientVisibleFailure(c, eventType, payload)
 				}
 				if msgType == coderws.MessageText && openAIWSPassthroughIsTerminalOutput(payload) {
+					finishTurn()
 					turnLifecycle.finishTerminalWrite(writeErr == nil, clientFrameConn.markTurnCompleted)
 				}
 			},
@@ -1375,6 +1384,10 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 				_ = clientConn.CloseNow()
 			},
 			BeforeWriteClient: func(msgType coderws.MessageType, payload []byte, wroteDownstream bool) error {
+				currentTurn.Load().firstResponse()
+				if msgType == coderws.MessageBinary && openAIWSPassthroughIsTerminalOutput(payload) {
+					finishTurn()
+				}
 				if msgType != coderws.MessageText {
 					return nil
 				}
