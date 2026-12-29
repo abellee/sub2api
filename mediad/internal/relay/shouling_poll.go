@@ -68,6 +68,12 @@ func (t *Tracker) videoDue(task *Task, normal time.Duration, deadline time.Time)
 func (task *Task) videoWindowEnabled() bool {
 	return task.Video != nil && task.Video.Subscribed && task.autoQuery()
 }
+
+// Extending the wait invalidates a final check made before the new deadline.
+func (task *Task) videoChecked(window time.Duration) bool {
+	return task.Video.FinalChecked && !task.Video.LastQuery.Before(task.CreatedAt.Add(window))
+}
+
 func (v *videoWatch) pendingTerminal() bool { return v.pending() && v.Inbox.terminal() }
 
 // One task worker handles both notifications and timer queries. A notification
@@ -78,7 +84,8 @@ func (t *Tracker) prepareVideoQuery(task *Task, normal time.Duration, deadline t
 	if task.ErrorCode == "lookup_conflict" {
 		return true, false
 	}
-	if !task.autoQuery() || v.FinalChecked {
+	videoWindow := t.store.videoWindow()
+	if !task.autoQuery() || task.videoChecked(videoWindow) {
 		return false, false
 	}
 	if v.pending() {
@@ -135,6 +142,7 @@ func (t *Tracker) prepareVideoQuery(task *Task, normal time.Duration, deadline t
 		return false, true
 	}
 	v.Handled = v.Inbox.Status
+	v.FinalChecked = false
 	v.Queries++
 	v.LastQuery = now
 	return true, false
@@ -174,10 +182,11 @@ func (t *Tracker) videoResultSource(task *Task) {
 func (t *Tracker) dueVideoRecovery(now time.Time) []string {
 	t.store.mu.RLock()
 	defer t.store.mu.RUnlock()
+	videoWindow := t.store.videoWindow()
 	var ids []string
 	for id, x := range t.store.tasks {
 		v := x.Video
-		if x.Status != StatusRecoveryRequired || !x.videoWindowEnabled() || v.FinalChecked {
+		if x.Status != StatusRecoveryRequired || !x.videoWindowEnabled() || x.videoChecked(videoWindow) {
 			continue
 		}
 		due := !v.Dormant && !now.Before(t.videoDue(x, 0, time.Time{}))

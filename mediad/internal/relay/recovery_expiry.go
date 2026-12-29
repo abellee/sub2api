@@ -26,6 +26,7 @@ func (s *MemoryStore) ExpireRecovery(now time.Time, resultRoot string, logger *l
 			}
 		}
 	}()
+	videoWindow := s.videoWindow()
 	var expired []string
 	for id, prev := range s.tasks {
 		if prev.ErrorCode == "recovery_expired" {
@@ -41,15 +42,14 @@ func (s *MemoryStore) ExpireRecovery(now time.Time, resultRoot string, logger *l
 		if prev.RecoveryAt != nil {
 			since = *prev.RecoveryAt
 		}
-		if now.Before(since.Add(recoveryLifetime)) {
-			continue
-		}
 		reason := "verification exceeded 30 minutes"
 		if prev.videoWindowEnabled() {
-			if !prev.Video.FinalChecked || prev.Video.pending() {
+			if !prev.videoChecked(videoWindow) || prev.Video.pending() {
 				continue
 			}
-			reason = "video verification exceeded 48 hours"
+			reason = fmt.Sprintf("video verification exceeded the %d-hour limit", videoWindow/time.Hour)
+		} else if now.Before(since.Add(recoveryLifetime)) {
+			continue
 		}
 		record := map[string]any{"task_id": id, "user_id": prev.UserID, "key_id": prev.KeyID, "group_id": prev.GroupID, "model": prev.Model, "schema_id": prev.SchemaID, "previous_status": prev.Status, "reason": reason, "previous_reason": expiryReason(prev, prev.ErrorMessage), "private_cause": expiryReason(prev, prev.PrivateCause), "upstream_status": prev.ResponseStatus, "inbound_endpoint": prev.InboundEndpoint, "upstream_endpoint": prev.UpstreamEndpoint, "created_at": prev.CreatedAt, "recovery_at": since, "expired_at": now}
 

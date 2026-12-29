@@ -20,7 +20,6 @@ import (
 )
 
 const shoulingURL = "https://media.tokenfree.dev/shouling/callback"
-const videoWindow = 48 * time.Hour
 
 // A subscription is per provider key. Two accounts may share one key.
 // The callback path is fixed, so verify against the small set of configured secrets.

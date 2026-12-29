@@ -247,6 +247,19 @@ func (t *Tracker) trackLoop(taskID string) {
 		if t.runtimeSettings != nil {
 			settingsChanged = t.runtimeSettings.Changed()
 		}
+		interval, deadline := t.pollSettings()
+		if q := schema.Upstream.Query; q != nil {
+			if q.PollIntervalSeconds > 0 {
+				interval = time.Duration(q.PollIntervalSeconds) * time.Second
+			}
+			if q.MaxPollSeconds > 0 {
+				deadline = time.Duration(q.MaxPollSeconds) * time.Second
+			}
+		}
+		started := task.PollStartedAt
+		if started.IsZero() {
+			started = task.CreatedAt
+		}
 		recovering := task.Status == StatusRecoveryRequired
 		queryCtx := t.ctx
 		cancelQuery := func() {}
@@ -282,21 +295,7 @@ func (t *Tracker) trackLoop(taskID string) {
 			}
 			lastRecoveryQuery = now
 			queryCtx, cancelQuery = context.WithDeadline(t.ctx, expires)
-		}
-		interval, deadline := t.pollSettings()
-		if q := schema.Upstream.Query; q != nil {
-			if q.PollIntervalSeconds > 0 {
-				interval = time.Duration(q.PollIntervalSeconds) * time.Second
-			}
-			if q.MaxPollSeconds > 0 {
-				deadline = time.Duration(q.MaxPollSeconds) * time.Second
-			}
-		}
-		started := task.PollStartedAt
-		if started.IsZero() {
-			started = task.CreatedAt
-		}
-		if task.Video != nil && (!recovering || task.videoWindowEnabled()) {
+		} else if task.Video != nil {
 			proceed, again := t.prepareVideoQuery(task, interval, started.Add(deadline), settingsChanged)
 			if again {
 				continue
@@ -409,7 +408,7 @@ func (t *Tracker) trackLoop(taskID string) {
 		}
 		body = nil
 		release()
-		if task.videoWindowEnabled() && recovering && !t.now().Before(task.CreatedAt.Add(videoWindow)) {
+		if recovering && task.videoWindowEnabled() && !task.Video.LastQuery.Before(task.CreatedAt.Add(t.store.videoWindow())) {
 			task.Video.FinalChecked = true
 			t.saveResult(task)
 			return

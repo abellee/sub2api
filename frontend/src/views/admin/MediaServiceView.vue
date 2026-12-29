@@ -116,7 +116,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import CreativeMCP from '@/components/admin/CreativeMCP.vue'
@@ -145,11 +145,13 @@ const mainFields: Field[] = [
   { key: 'enabled', type: 'checkbox' }, { key: 'mediad_base_url', type: 'url' }, secret('management_token'), secret('relay_secret'), secret('callback_secret'),
   { key: 'bindings_path' }, numeric('forward_timeout_seconds', 86400), numeric('sync_wait_seconds', 86400), numeric('management_timeout_seconds', 600)
 ]
-const runtimeFields: Field[] = [
+const runtimeFields = computed<Field[]>(() => [
   { key: 'listen' }, { key: 'data_dir' }, { key: 'result_dir' }, { key: 'download_base_url', type: 'url' }, numeric('max_file_mib', 10240), numeric('max_sync_seconds', 86400), { key: 'max_concurrent', type: 'number' }, { key: 'memory_limit_mib', type: 'number', min: 0 },
-  numeric('poll_interval_seconds', 3600), { key: 'recovery_poll_interval_seconds', type: 'number', min: 0, max: 1800 }, numeric('max_poll_seconds', 604800), numeric('download_timeout_seconds', 86400), numeric('download_attempts', 100), { key: 'file_retention_minutes', type: 'number', min: 0 }, { key: 'disk_usage_threshold_percent', type: 'number', min: 0, max: 100 }, numeric('task_retention_hours', 87600), numeric('gc_minutes', 1440),
+  numeric('poll_interval_seconds', 3600), { key: 'recovery_poll_interval_seconds', type: 'number', min: 0, max: 1800 }, numeric('max_poll_seconds', 604800),
+  ...(runtimeView.value?.settings.video_callback_wait_hours !== undefined ? [numeric('video_callback_wait_hours', 87600)] : []),
+  numeric('download_timeout_seconds', 86400), numeric('download_attempts', 100), { key: 'file_retention_minutes', type: 'number', min: 0 }, { key: 'disk_usage_threshold_percent', type: 'number', min: 0, max: 100 }, numeric('task_retention_hours', 87600), numeric('gc_minutes', 1440),
   { key: 'persist_credentials', type: 'checkbox' }, { key: 'log_level' }, secret('relay_secret'), secret('management_token')
-]
+])
 const fieldLabel = (key: string) => t(`mediaService.fields.${key}`)
 const fieldHelp = (key: string) => t(`mediaService.help.${key}`)
 const pretty = (value: unknown) => JSON.stringify(value, null, 2)
@@ -165,7 +167,7 @@ function applyMain(view: ConfigView) { mainView.value = view; main.value = { ...
 async function saveMain() { await action(async () => { applyMain(await api.saveConfig(clean(main.value))); notice.value = mainView.value?.restart_required ? t('mediaService.mainSavedRestart') : t('mediaService.saved') }) }
 async function saveRuntime() {
   await action(async () => {
-    const settings = Object.fromEntries(runtimeFields.map(({ key }) => [key, runtime.value[key]]))
+    const settings = Object.fromEntries(runtimeFields.value.map(({ key }) => [key, runtime.value[key]]))
     runtimeView.value = await api.agent<ConfigView>('PUT', '/config', settings)
     runtime.value = { ...runtimeView.value.settings, relay_secret: '', management_token: '' }
     notice.value = runtimeView.value.restart_required ? t('mediaService.runtimeSavedRestart') : t('mediaService.saved')
