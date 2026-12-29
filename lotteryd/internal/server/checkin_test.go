@@ -114,3 +114,18 @@ func TestPointsCheckInSettingsAndAdminRecharge(t *testing.T) {
 	defer resp.Body.Close()
 	require.Equal(t, 409, resp.StatusCode)
 }
+
+func TestDeveloperCannotManageUserPointsOrItems(t *testing.T) {
+	handler := New(nil, "checkin-test", "test").Handler()
+	for _, route := range []struct{ method, path string }{
+		{"GET", "/v1/admin/users/2/points"}, {"POST", "/v1/admin/users/2/points"},
+		{"GET", "/v1/admin/users/2/points/transactions"},
+		{"GET", "/v1/admin/users/2/items"}, {"POST", "/v1/admin/users/2/items"},
+	} {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest(route.method, route.path, nil)
+		r.Header.Set("Authorization", "Bearer "+signJWT("checkin-test", 2, "developer"))
+		handler.ServeHTTP(w, r)
+		require.Equal(t, http.StatusForbidden, w.Code, route)
+	}
+}

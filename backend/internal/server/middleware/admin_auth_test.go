@@ -292,3 +292,21 @@ func TestDeveloperAdminRoutes(t *testing.T) {
 	user.Role = service.RoleUser
 	require.Equal(t, 403, req("usage"))
 }
+
+func TestDeveloperUserManagementRoutes(t *testing.T) {
+	for _, route := range []struct {
+		method, path string
+		allow        bool
+	}{
+		{"GET", "users", true}, {"PUT", "users/:id", true}, {"POST", "users/batch-limits", true},
+		{"POST", "users/batch-disable", true}, {"PUT", "users/:id/attributes", true},
+		{"DELETE", "users/:id", false}, {"POST", "users/:id/balance", false},
+		{"GET", "users/:id/balance-history", false}, {"GET", "users/:id/api-keys", false},
+		{"PUT", "api-keys/:id", false}, {"POST", "users/:id/replace-group", false},
+		{"GET", "users/:id/platform-quotas", false}, {"PUT", "users/:id/platform-quotas", false},
+		{"POST", "users/:id/platform-quotas/reset", false}, {"POST", "users/:id/chat-group/binding", false},
+		{"POST", "users/:id/auth-identities", false}, {"POST", "qqbot/chat-group/bind", false},
+	} {
+		require.Equal(t, route.allow, developerRouteAllowed(route.method, "/api/v1/admin/"+route.path), route)
+	}
+}

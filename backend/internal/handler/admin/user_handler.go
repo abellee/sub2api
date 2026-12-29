@@ -250,8 +250,15 @@ func (h *UserHandler) GetByID(c *gin.Context) {
 		return
 	}
 
+	// User selectors also resolve deleted users. They only need a label.
+	developer := middleware.IsDeveloper(c)
+	includeDeleted := c.Query("include_deleted") == "true"
+	if developer && !includeDeleted {
+		response.Forbidden(c, "Only administrators can view user profiles")
+		return
+	}
 	var user *service.User
-	if c.Query("include_deleted") == "true" {
+	if includeDeleted {
 		user, err = h.adminService.GetUserIncludeDeleted(c.Request.Context(), userID)
 	} else {
 		user, err = h.adminService.GetUser(c.Request.Context(), userID)
@@ -261,6 +268,10 @@ func (h *UserHandler) GetByID(c *gin.Context) {
 		return
 	}
 
+	if developer {
+		response.Success(c, gin.H{"id": user.ID, "username": user.Username, "email": user.Email, "deleted_at": user.DeletedAt})
+		return
+	}
 	response.Success(c, adminUserResponse(c, h.concurrencyService.UserWithCurrentLimit(c.Request.Context(), user)))
 }
 
@@ -365,6 +376,12 @@ func (h *UserHandler) Update(c *gin.Context) {
 
 	// 编辑普通用户时，开发人员不能授予后台权限，也不能改动管理员的登录信息。
 	developer := middleware.IsDeveloper(c)
+	if developer && (req.Balance != nil || req.AllowedGroups != nil || req.OriginalAllowedGroups != nil ||
+		req.RestrictPublicGroups != nil || req.GroupRates != nil || req.ChatGroupUserID != nil ||
+		req.ChatGroupJoinedAt.Set || req.ChatGroupBoundAt.Set || req.ChatGroupLeftAt.Set) {
+		response.Forbidden(c, "Only administrators can manage balances, groups and chat bindings")
+		return
+	}
 	if req.Role != "" && req.Role != service.RoleAdmin && userID == getAdminIDFromContext(c) && !developer {
 		response.BadRequest(c, "cannot demote yourself from admin")
 		return
@@ -423,17 +440,6 @@ func (h *UserHandler) Delete(c *gin.Context) {
 		return
 	}
 
-	if middleware.IsDeveloper(c) {
-		target, err := h.adminService.GetUser(c.Request.Context(), userID)
-		if err != nil {
-			response.ErrorFrom(c, err)
-			return
-		}
-		if service.CanAccessAdmin(target.Role) {
-			response.Forbidden(c, "Only administrators can delete staff accounts")
-			return
-		}
-	}
 	err = h.adminService.DeleteUser(c.Request.Context(), userID)
 	if err != nil {
 		response.ErrorFrom(c, err)

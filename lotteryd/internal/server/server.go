@@ -163,7 +163,7 @@ func (s *Server) requireAdmin(next authedHandler) http.Handler {
 			fail(w, http.StatusUnauthorized, 401, err.Error())
 			return
 		}
-		if !app.CanAccessAdmin(claims.Role) {
+		if !app.CanAccessAdmin(claims.Role) || (claims.Role == "developer" && strings.Contains(r.Pattern, " /v1/admin/users/{userID}/")) {
 			fail(w, http.StatusForbidden, 403, "admin role required")
 			return
 		}

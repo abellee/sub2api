@@ -783,6 +783,7 @@ interface Props {
   serverSideSort?: boolean
   defaultSortKey?: string
   defaultSortOrder?: 'asc' | 'desc'
+  showBalanceHistory?: boolean
   showAccountBilling?: boolean
   showUpstreamEndpoint?: boolean
   skeletonRows?: number
@@ -795,6 +796,7 @@ const props = withDefaults(defineProps<Props>(), {
   serverSideSort: false,
   defaultSortKey: '',
   defaultSortOrder: 'asc',
+  showBalanceHistory: true,
   showAccountBilling: true,
   showUpstreamEndpoint: true,
   skeletonRows: 5,
@@ -850,7 +852,7 @@ function userLabel(row: AdminUsageLog): string {
 function userLabelTitle(row: AdminUsageLog): string {
   const notes = resolvedUserNotes(row)
   if (notes && row.user?.email) return row.user.email
-  return t('admin.usage.clickToViewBalance')
+  return t(props.showBalanceHistory ? 'admin.usage.clickToViewBalance' : 'common.view')
 }
 
 const openUserContextMenu = (event: MouseEvent, userId: number, email: string) => {
@@ -1104,7 +1106,7 @@ const hydrateAccountHover = async (row: AdminUsageLog) => {
 }
 
 const hydrateUserNotes = async (rows: AdminUsageLog[]) => {
-  if (!showUserColumn.value) return
+  if (!props.showBalanceHistory || !showUserColumn.value) return
   const pending = new Set<number>()
   for (const row of rows) {
     const id = row.user?.id ?? row.user_id

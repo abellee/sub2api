@@ -48,7 +48,8 @@ vi.mock('@/api/admin', () => ({
   }
 }))
 
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ isDeveloper: false }) }))
+const auth = vi.hoisted(() => ({ isDeveloper: false }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
 
 vi.mock('@/stores/app', () => ({
   useAppStore: () => ({
@@ -62,6 +63,7 @@ vi.mock('vue-i18n', async () => {
   return {
     ...actual,
     useI18n: () => ({
+      locale: { value: 'en' },
       t: (key: string, params?: { count?: number }) =>
         params?.count === undefined ? key : `${key}:${params.count}`
     })
@@ -111,6 +113,7 @@ const DataTableStub = {
         <slot :name="'header-' + col.key" :column="col" />
       </template>
       <div v-for="row in data" :key="row.id">
+        <div :data-test="'balance-' + row.id"><slot name="cell-balance" :value="row.balance" :row="row" /></div>
         <slot name="cell-last_used_at" :value="row.last_used_at" :row="row" />
         <div :data-test="'actions-' + row.id"><slot name="cell-actions" :row="row" /></div>
       </div>
@@ -184,6 +187,23 @@ const getToggleStatusButton = (wrapper: ReturnType<typeof mountBulkDeleteView>, 
 }
 
 describe('admin UsersView', () => {
+  it('keeps ordinary edits available without the developer more menu or alternative actions', async () => {
+    auth.isDeveloper = true
+    const wrapper = mountBulkDeleteView()
+    try {
+      await flushPromises()
+      expect(wrapper.find('.action-menu-trigger').exists()).toBe(false)
+      expect(wrapper.find('.action-menu-content').exists()).toBe(false)
+      expect(wrapper.get('[data-test="actions-42"]').findAll('button')).toHaveLength(2)
+      expect(wrapper.get('[data-test="balance-42"]').text()).toContain('$0.00')
+      expect(wrapper.find('[data-test="balance-42"] button').exists()).toBe(false)
+      await wrapper.get('[data-test="select-42"]').trigger('click')
+      expect(wrapper.find('[data-test="bulk-delete-users"]').exists()).toBe(false)
+    } finally {
+      wrapper.unmount()
+      auth.isDeveloper = false
+    }
+  })
   it('opens the selected user profile from the more menu', async () => {
     const wrapper = mountBulkDeleteView(); await flushPromises()
     await wrapper.get('[data-test="actions-42"] .action-menu-trigger').trigger('click'); await flushPromises()
