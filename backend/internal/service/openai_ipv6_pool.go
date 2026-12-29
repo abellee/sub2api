@@ -310,16 +310,17 @@ func (p *oauthIPv6Pool) save() error {
 	if err != nil {
 		return err
 	}
-	defer os.Remove(tmp.Name())
 	_, err = tmp.Write(data)
-	closeErr := tmp.Close()
+	if closeErr := tmp.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil {
+		err = os.Rename(tmp.Name(), p.file)
+	}
 	if err != nil {
-		return err
+		return errors.Join(err, os.Remove(tmp.Name()))
 	}
-	if closeErr != nil {
-		return closeErr
-	}
-	return os.Rename(tmp.Name(), p.file)
+	return nil
 }
 
 type ipv6Plan struct {

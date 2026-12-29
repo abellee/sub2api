@@ -110,7 +110,7 @@ func TestOAuthIPv6StreamFailure(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "https://example.test/", nil)
 	send := func(*http.Request, string, *Account) (*http.Response, error) {
 		reader, writer := io.Pipe()
-		writer.CloseWithError(io.ErrUnexpectedEOF)
+		require.NoError(t, writer.CloseWithError(io.ErrUnexpectedEOF))
 		return &http.Response{StatusCode: 200, Body: reader}, nil
 	}
 	resp, err := g.observeOAuthHTTP(req, "", a, send)
@@ -136,7 +136,7 @@ func TestOAuthIPv6Loopback(t *testing.T) {
 			if err != nil {
 				return
 			}
-			defer c.CloseNow()
+			defer func() { _ = c.CloseNow() }()
 			if r.URL.Path == "/interrupt" {
 				return
 			}
@@ -146,7 +146,7 @@ func TestOAuthIPv6Loopback(t *testing.T) {
 		host, _, _ := net.SplitHostPort(r.RemoteAddr)
 		_, _ = w.Write([]byte(host))
 	}))
-	srv.Listener.Close()
+	require.NoError(t, srv.Listener.Close())
 	srv.Listener = l
 	srv.Start()
 	defer srv.Close()
@@ -167,14 +167,14 @@ func TestOAuthIPv6Loopback(t *testing.T) {
 	stats := mon.snapshot(2, time.Time{}, time.Now())
 	require.Equal(t, 1, stats.WebSockets)
 	require.Equal(t, "::1", stats.LocalIP)
-	conn.Close()
-	conn.Close()
+	_ = conn.Close()
+	_ = conn.Close()
 	require.Zero(t, mon.snapshot(2, time.Time{}, time.Now()).WebSockets)
 	conn, _, _, err = mon.dial(ctx, newDefaultOpenAIWSClientDialer(), a, "ws"+strings.TrimPrefix(srv.URL, "http")+"/interrupt", nil, "")
 	require.NoError(t, err)
 	_, _, err = conn.(*coderOpenAIWSClientConn).ReadFrame(ctx)
 	require.Error(t, err)
-	conn.Close()
+	_ = conn.Close()
 	stats = mon.snapshot(2, time.Now().Add(-time.Minute), time.Now().Add(time.Minute))
 	require.Zero(t, stats.WebSockets)
 	require.Equal(t, 1, stats.Failures)
