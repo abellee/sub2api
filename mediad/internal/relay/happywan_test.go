@@ -12,7 +12,7 @@ import (
 func TestHappyWanPollStoresTotalForCallbackRetries(t *testing.T) {
 	const logs = `{"success":true,"data":[
   {"type":2,"model_name":"jm-happywan-480p","other":"{\"task_id\":\"task_other\",\"usage_facts\":{\"video_seconds\":51}}"},
-  {"type":2,"model_name":"jm-happywan-480p","other":"{\"task_id\":\"task_match\",\"usage_facts\":{\"video_seconds\":8.010123}}"}
+  {"type":2,"model_name":"jm-happywan-480p","other":"{\"task_id\":\"task_match\",\"usage_facts\":{\"video_seconds\":\"8.010123\"}}"}
  ]}`
 	dir := t.TempDir()
 	store, err := NewDiskStore(dir)

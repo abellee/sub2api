@@ -16,7 +16,7 @@ import (
 )
 
 func TestVideoContentEndToEnd(t *testing.T) {
-	for _, mode := range []string{"seconds", "duration_seconds", "duration", "existing_url", "unauthorized", "json_content"} {
+	for _, mode := range []string{"seconds", "duration_seconds", "duration", "text_duration", "existing_url", "unauthorized", "json_content"} {
 		t.Run(mode, func(t *testing.T) {
 			var creates, contentRequests, callbacks atomic.Int32
 			movie := "\x00\x00\x00\x18ftypisom-test-video"
@@ -33,7 +33,7 @@ func TestVideoContentEndToEnd(t *testing.T) {
 					io.WriteString(w, `{"id":"up-video","status":"queued"}`)
 				case "/v1/videos/up-video":
 					if mode == "existing_url" {
-						io.WriteString(w, `{"status":"completed","video":{"url":"/existing.mp4","duration":3}}`)
+						io.WriteString(w, `{"status":"completed","video":{"url":"/existing.mp4","duration":"3"}}`)
 					} else {
 						io.WriteString(w, `{"status":"completed","progress":100}`)
 					}
@@ -126,7 +126,11 @@ func TestVideoContentEndToEnd(t *testing.T) {
 			if mode == "duration" || mode == "duration_seconds" {
 				field = mode
 			}
-			body, _ := json.Marshal(map[string]any{"model": "h3-base-extrafast-768p", "prompt": "a red ball", field: 2})
+			var duration any = float64(2)
+			if mode == "text_duration" {
+				field, duration = "duration", "2"
+			}
+			body, _ := json.Marshal(map[string]any{"model": "h3-base-extrafast-768p", "prompt": "a red ball", field: duration})
 			w := httptest.NewRecorder()
 			mux.ServeHTTP(w, signedRequest(t, "POST", "/relay/video-content/v1/videos", body, map[string]string{HeaderUpstreamURL: up.URL, HeaderModel: "h3-base-upstream", HeaderRequestedModel: "h3-base-extrafast-768p", HeaderUserID: "2", HeaderProtocol: "grok_video", "Content-Type": "application/json"}))
 			if w.Code != 202 {
@@ -148,8 +152,15 @@ func TestVideoContentEndToEnd(t *testing.T) {
 				}
 				return
 			}
-			if task.Status != StatusSucceeded || len(task.Files) != 1 || !task.Files[0].Remote || task.Files[0].ContentType != "video/mp4" || task.Parameters["duration"] != float64(2) {
+			if task.Status != StatusSucceeded || len(task.Files) != 1 || !task.Files[0].Remote || task.Files[0].ContentType != "video/mp4" || task.Parameters["duration"] != duration {
 				t.Fatal("video was not staged", task)
+			}
+			wantSource := "request"
+			if mode == "existing_url" {
+				wantSource = "upstream"
+			}
+			if task.DurationSource != wantSource {
+				t.Fatalf("duration source = %q, want %q", task.DurationSource, wantSource)
 			}
 			if mode == "existing_url" && contentRequests.Load() != 0 {
 				t.Fatal("unexpected content fallback")

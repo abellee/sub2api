@@ -8,27 +8,15 @@ import (
 	"strings"
 )
 
-func extractTaskUsage(schema *Schema, task *Task, body []byte) (float64, string, error) {
-	quantity, unit, err := ExtractUsage(schema, body)
-	if err == nil || schema.Response.Usage.FallbackParameter == "" {
-		return quantity, unit, err
+func videoSeconds(value any) float64 {
+	n, _ := value.(float64)
+	if s, ok := value.(string); ok {
+		n, _ = strconv.ParseFloat(strings.TrimSpace(s), 64)
 	}
-	path, ok := schema.Response.Usage.Quantity.(string)
-	if !ok {
-		return quantity, unit, err
+	if n > 0 && n <= math.MaxInt32 {
+		return n
 	}
-	var response any
-	if json.Unmarshal(body, &response) != nil {
-		return quantity, unit, err
-	}
-	if _, exists := ResolvePath(response, path); exists {
-		return quantity, unit, err
-	}
-	value, ok := task.Parameters[schema.Response.Usage.FallbackParameter].(float64)
-	if !ok || value <= 0 || math.IsNaN(value) || math.IsInf(value, 0) {
-		return quantity, unit, err
-	}
-	return value, unit, nil
+	return 0
 }
 
 // ResolvePath 按点路径取值,支持数组下标:"data.result.data.image_urls"、"items.0.url"。
@@ -144,11 +132,12 @@ func ClassifyStatus(schema *Schema, status string) string {
 // Quantity 为数字时用固定量;为字符串时按点路径提取:
 // 数值直接用,数组取长度(如 image_urls 的张数)。
 func ExtractUsage(schema *Schema, respBody []byte) (float64, string, error) {
+	return extractTaskUsage(schema, nil, respBody)
+}
+
+func extractTaskUsage(schema *Schema, task *Task, respBody []byte) (float64, string, error) {
 	spec := schema.Response.Usage
-	unit := spec.Unit
-	if unit == "" {
-		unit = UnitImage
-	}
+	unit := usageUnit(schema)
 	switch q := spec.Quantity.(type) {
 	case float64:
 		return q, unit, nil
@@ -164,9 +153,33 @@ func ExtractUsage(schema *Schema, respBody []byte) (float64, string, error) {
 		if err := json.Unmarshal(respBody, &data); err != nil {
 			return 0, unit, fmt.Errorf("usage source response is not JSON: %w", err)
 		}
-		v, ok := ResolvePath(data, q)
-		if !ok {
-			return 0, unit, fmt.Errorf("usage path %q not found", q)
+		v, found := ResolvePath(data, q)
+		if !found {
+			// Only a missing field permits fallback. Never replace an invalid provider value.
+			if task == nil || spec.FallbackParameter == "" {
+				return 0, unit, fmt.Errorf("usage path %q not found", q)
+			}
+			v = task.Parameters[spec.FallbackParameter]
+			if unit != UnitSecond {
+				n, ok := v.(float64)
+				if !ok || n <= 0 || math.IsNaN(n) || math.IsInf(n, 0) {
+					return 0, unit, fmt.Errorf("usage path %q not found", q)
+				}
+				return n, unit, nil
+			}
+		}
+		if unit == UnitSecond {
+			n := videoSeconds(v)
+			if n == 0 {
+				return 0, unit, fmt.Errorf("invalid video duration for %q", q)
+			}
+			if task != nil {
+				task.DurationSource = "upstream"
+				if !found {
+					task.DurationSource = "request"
+				}
+			}
+			return n, unit, nil
 		}
 		switch n := v.(type) {
 		case float64:

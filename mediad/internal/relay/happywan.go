@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"io"
-	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -68,11 +67,13 @@ func (t *Tracker) happyWanSeconds(task *Task, model string) float64 {
 		var details struct {
 			TaskID string `json:"task_id"`
 			Facts  struct {
-				Seconds float64 `json:"video_seconds"`
+				Seconds any `json:"video_seconds"`
 			} `json:"usage_facts"`
 		}
-		if json.Unmarshal([]byte(row.Other), &details) == nil && details.TaskID == task.UpstreamTaskID && details.Facts.Seconds > 0 && details.Facts.Seconds <= math.MaxInt32 {
-			return details.Facts.Seconds
+		if json.Unmarshal([]byte(row.Other), &details) == nil && details.TaskID == task.UpstreamTaskID {
+			if seconds := videoSeconds(details.Facts.Seconds); seconds > 0 {
+				return seconds
+			}
 		}
 	}
 	return 0

@@ -152,6 +152,9 @@ func TestGrokVideoDurationFallback(t *testing.T) {
 	}{
 		{`{"video":{"url":"https://example.com/v.mp4"}}`, 6, false},
 		{`{"video":{"duration":8}}`, 8, false},
+		{`{"video":{"duration":" 8.25 "}}`, 8.25, false},
+		{`{"video":{"duration":"NaN"}}`, 0, true},
+		{`{"video":{"duration":"0"}}`, 0, true},
 		{`{"video":{"duration":"bad"}}`, 0, true},
 		{`{"video":{"duration":null}}`, 0, true},
 	} {
@@ -160,6 +163,31 @@ func TestGrokVideoDurationFallback(t *testing.T) {
 			t.Fatal(tc.body, quantity, unit, err)
 		}
 	}
+	for _, v := range []any{"4", " 4.0 ", float64(4)} {
+		task.Parameters["duration"] = v
+		q, unit, err := extractTaskUsage(schema, task, []byte(`{"status":"completed"}`))
+		if err != nil || q != 4 || unit != UnitSecond {
+			t.Fatalf("duration=%#v: got %v %s %v", v, q, unit, err)
+		}
+	}
+	for _, v := range []any{"", "4s", "NaN", "Inf", "-1", "0", "2147483648", true, nil} {
+		task.Parameters["duration"] = v
+		if _, _, err := extractTaskUsage(schema, task, []byte(`{}`)); err == nil {
+			t.Fatalf("accepted invalid fallback %#v", v)
+		}
+	}
+	task.Parameters["duration"] = "4"
+	if _, _, err := extractTaskUsage(schema, task, []byte(`{"video":{"duration":"bad"}}`)); err == nil {
+		t.Fatal("invalid upstream duration replaced by request")
+	}
+	if _, _, err := ExtractUsage(schema, []byte(`{}`)); err == nil {
+		t.Fatal("missing upstream duration during manual review")
+	}
+	schema.Response.Usage.FallbackParameter = ""
+	if _, _, err := extractTaskUsage(schema, task, []byte(`{}`)); err == nil {
+		t.Fatal("used request without configured fallback")
+	}
+	schema.Response.Usage.FallbackParameter = "duration"
 	task.Parameters = nil
 	if _, _, err := extractTaskUsage(schema, task, []byte(`{"video":{}}`)); err == nil {
 		t.Fatal("missing duration guessed")

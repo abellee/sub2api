@@ -23,6 +23,7 @@ type Task struct {
 	VideoArchives     map[string]videoArchive `json:"video_archives,omitempty"`
 	ArchiveError      string                  `json:"archive_error,omitempty"`
 	ManualSettlement  *manualSettlement       `json:"manual_settlement,omitempty"`
+	DurationSource    string                  `json:"duration_source,omitempty"`
 	CreativeOperation string                  `json:"creative_operation,omitempty"`
 	RequestData       *payloadRef             `json:"request_data,omitempty"`
 	ResponseData      *payloadRef             `json:"response_data,omitempty"`

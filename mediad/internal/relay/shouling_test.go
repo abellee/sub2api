@@ -41,6 +41,59 @@ func signedVideoBody(tr *Tracker, secret, eventID string, b []byte, timestamp ti
 	return w
 }
 
+func TestVideoOverviewIncludesUntrackedVideoWithoutCountingEvents(t *testing.T) {
+	store := NewMemoryStore(nil)
+	tr := NewTracker(store, nil, nil, nil)
+	defer tr.Stop()
+	h := NewManagementHandler(nil, store, tr, "admin")
+	now := time.Now()
+	old := testVideo(now.Add(-7 * time.Minute))
+	old.ID, old.UpstreamTaskID = "mtask_old", "provider_old"
+	old.Video, old.QueryByTaskID = nil, false
+	old.Status, old.CompletedAt, old.CallbackState = StatusSucceeded, &now, CallbackConfirmed
+	old.Parameters = map[string]any{"duration": "4"}
+	old.Usage = &Usage{Unit: UnitSecond, Quantity: 4}
+	old.ManualSettlement = &manualSettlement{AdminID: 2, Seconds: 4}
+	live := testVideo(now)
+	live.Video.Source = "callback"
+	live.Video.Inbox = videoInbox{ProviderID: "provider_new", Status: "completed", IDs: []string{"event"}}
+	live.Usage = &Usage{Unit: UnitSecond, Quantity: 4, VideoTotalSeconds: 8.25}
+	image := &Task{ID: "mtask_image", Schema: testSchema(), UserID: "2"}
+	for _, task := range []*Task{old, live, image} {
+		if err := store.Create(task); err != nil {
+			t.Fatal(err)
+		}
+	}
+	search := func(q string) []videoRow {
+		t.Helper()
+		w := httptest.NewRecorder()
+		h.videoOverview(w, httptest.NewRequest("GET", "/management/shouling?q="+q, nil))
+		var result struct {
+			Tasks                           []videoRow
+			Notified, Polled, Unknown, Late int
+		}
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &result) != nil || strings.Contains(w.Body.String(), "test-key") ||
+			result.Notified != 1 || result.Polled != 0 || result.Unknown != 0 || result.Late != 0 {
+			t.Fatal(q, w.Body.String())
+		}
+		return result.Tasks
+	}
+	if rows := search(""); len(rows) != 2 || rows[0].ID != live.ID || rows[0].Events != 1 || rows[0].UsageSeconds != 8.25 || rows[0].DurationSource != "bill" || rows[1].ID != old.ID {
+		t.Fatalf("unexpected list: %+v", rows)
+	}
+	for _, q := range []string{old.ID, old.UpstreamTaskID} {
+		rows := search(q)
+		if len(rows) != 1 || rows[0].ID != old.ID || rows[0].State != "untracked" || rows[0].Source != "" ||
+			rows[0].RequestedSeconds != 4 || rows[0].UsageSeconds != 4 || rows[0].DurationSource != "manual" ||
+			rows[0].Callback != CallbackConfirmed || rows[0].Seconds != 420 {
+			t.Fatalf("search %s: %+v", q, rows)
+		}
+	}
+	if saved, _ := store.Get(old.ID); saved.Video != nil || saved.CallbackState != CallbackConfirmed {
+		t.Fatal("listing altered the original task")
+	}
+}
+
 func TestShoulingLookupSchedule(t *testing.T) {
 	now := time.Now()
 	task := testVideo(now)
