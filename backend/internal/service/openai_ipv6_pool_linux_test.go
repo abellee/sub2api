@@ -18,10 +18,10 @@ func TestOAuthIPv6DynamicInterface(t *testing.T) {
 	}
 	ctx := t.Context()
 	now := time.Now().UTC()
-	p, f := testOAuthIPv6Pool(t, `{"strategy":"key","cidr":"2001:db8:1234::/64","interface":"v6test0"}`)
-	f.rows = append(f.rows, OAuthIPv6Account{ID: 3, Pool: json.RawMessage(`{"strategy":"session","cidr":"2001:db8:1234::/64","interface":"v6test0"}`)})
+	p, f := testOAuthIPv6Pool(t, `{"strategy":"key"}`)
+	f.rows = append(f.rows, OAuthIPv6Account{ID: 3, Type: AccountTypeAPIKey, Pool: json.RawMessage(`{"strategy":"session"}`)})
 	p.net = linuxIPv6Network{}
-	configureIPv6Test(t, p, OAuthIPv6PoolSettings{InitialSize: 3, MinFree: 2, GrowBy: 2, IdleMinutes: 1, MaxSize: 5})
+	configureIPv6Test(t, p, OAuthIPv6PoolSettings{Scope: "all", CIDR: "2001:db8:1234::/64", Interface: "v6test0", IntervalMinutes: 60, InitialSize: 3, MinFree: 2, GrowBy: 2, IdleMinutes: 1, MaxSize: 5})
 	check := func(after time.Duration, want int) {
 		require.NoError(t, p.reconcile(ctx, now.Add(after)))
 		snap, err := p.net.snapshot(ctx)

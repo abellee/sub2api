@@ -58,6 +58,7 @@ vi.mock('@/api/admin', () => ({
       refreshAntigravityToken: vi.fn().mockResolvedValue({ access_token: 'test-access-token' }),
     },
     settings: {
+      getOAuthIPv6PoolSettings: vi.fn().mockResolvedValue({ scope: 'oauth', cidr: '2001:db8::/64' }),
       getWebSearchEmulationConfig: vi.fn().mockResolvedValue({ enabled: false, providers: [] }),
       getSettings: vi.fn().mockResolvedValue({}),
     },
@@ -549,20 +550,38 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     const wrapper = mountModal()
     await selectButtonByText(wrapper, 'OpenAI')
     expect(wrapper.find('[name="ipv6-cidr"]').exists()).toBe(false)
-    await wrapper.get('[data-testid="oauth-ipv6-enabled"]').setValue(true)
+    await flushPromises()
     await wrapper.get('[data-testid="oauth-ipv6-strategy"]').setValue('session')
-    await wrapper.get('[name="ipv6-cidr"]').setValue('2001:db8::/64')
+    expect(wrapper.find('[name="ipv6-cidr"]').exists()).toBe(false)
     expect(wrapper.find('[name="ipv6-interval"]').exists()).toBe(false)
     await wrapper.get('form#create-account-form input[type="text"]').setValue('Codex import')
     await wrapper.get('form#create-account-form').trigger('submit.prevent')
     await wrapper.get('[data-testid="import-codex-session"]').trigger('click')
     await flushPromises()
     expect(importCodexSessionMock.mock.calls[0]?.[0]?.extra?.openai_ipv6_pool).toEqual({
-      strategy: 'session', cidr: '2001:db8::/64'
+      strategy: 'session'
     })
     const apiKey = await submitApiKeyAccount('openai')
-    expect(apiKey.find('[data-testid="oauth-ipv6-enabled"]').exists()).toBe(false)
+    expect(apiKey.find('[data-testid="oauth-ipv6-strategy"]').exists()).toBe(false)
     expect(createAccountMock.mock.calls[0]?.[0]?.extra).not.toHaveProperty('openai_ipv6_pool')
+  })
+
+  it('allows selecting an IPv6 strategy for a new OpenAI API Key account in scope', async () => {
+    const { adminAPI } = await import('@/api/admin')
+    vi.mocked(adminAPI.settings.getOAuthIPv6PoolSettings).mockResolvedValueOnce({
+      scope: 'apikey', cidr: '2001:db8::/64', interface: '', interval_minutes: 60,
+      initial_size: 100, min_free: 20, grow_by: 100, idle_minutes: 60, max_size: 5000
+    })
+    const wrapper = mountModal()
+    await selectButtonByText(wrapper, 'OpenAI')
+    await selectButtonByText(wrapper, 'API Key')
+    await flushPromises()
+    await wrapper.get('[data-testid="oauth-ipv6-strategy"]').setValue('key')
+    await wrapper.get('form#create-account-form input[type="text"]').setValue('OpenAI Key')
+    await wrapper.get('form#create-account-form input[type="password"]').setValue('test-api-key')
+    await wrapper.get('form#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(createAccountMock.mock.calls[0][0].extra.openai_ipv6_pool).toEqual({ strategy: 'key' })
   })
 
   it('shows the Codex request compression toggle only for OpenAI OAuth accounts', async () => {

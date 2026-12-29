@@ -19,6 +19,7 @@ import (
 
 type OAuthIPv6Account struct {
 	ID    int64
+	Type  string
 	Fixed string
 	Pool  json.RawMessage
 }
@@ -111,6 +112,16 @@ func (p *oauthIPv6Pool) requestGrowth() {
 	}
 }
 
+func (p *oauthIPv6Pool) matches(current ipv6Assignment, cfg oauthIPv6Config) bool {
+	if current.batch == nil {
+		return false
+	}
+	if p.limits.CIDR != "" {
+		return current.config.Strategy == cfg.Strategy
+	}
+	return current.config == cfg
+}
+
 // The worker alone configures addresses. A request can only take a ready address.
 func (p *oauthIPv6Pool) acquire(ctx context.Context, id int64, raw any) (string, func()) {
 	if p == nil {
@@ -141,7 +152,7 @@ func (p *oauthIPv6Pool) acquire(ctx context.Context, id int64, raw any) (string,
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	current := p.assigned[id]
-	if current.batch == nil || current.config != cfg {
+	if !p.matches(current, cfg) {
 		return "", nil
 	}
 	b := current.batch
@@ -156,7 +167,7 @@ func (p *oauthIPv6Pool) acquire(ctx context.Context, id int64, raw any) (string,
 		busy, err := p.inUse(ctx)
 		p.mu.Lock()
 		current = p.assigned[id]
-		if err != nil || current.batch == nil || current.config != cfg {
+		if err != nil || !p.matches(current, cfg) {
 			return "", nil
 		}
 		b = current.batch
@@ -323,6 +334,10 @@ func (p *oauthIPv6Pool) reconcile(ctx context.Context, now time.Time) error {
 	if err != nil {
 		return err
 	}
+	limits, err := p.settings.GetOAuthIPv6PoolSettings(ctx)
+	if err != nil {
+		return err
+	}
 	groups := map[ipv6PoolID]*ipv6Plan{}
 	fixed := map[netip.Addr]bool{}
 	var problems []error
@@ -334,12 +349,21 @@ func (p *oauthIPv6Pool) reconcile(ctx context.Context, now time.Time) error {
 			}
 			continue
 		}
-		if len(row.Pool) == 0 {
+		if len(row.Pool) == 0 || !limits.appliesTo(row.Type) {
 			continue
 		}
 		cfg, e := parseOAuthIPv6Config(row.Pool)
 		if e != nil {
 			problems = append(problems, fmt.Errorf("account %d: %w", row.ID, e))
+			continue
+		}
+		if limits.CIDR != "" {
+			cfg.CIDR, cfg.Interface = limits.CIDR, limits.Interface
+			if cfg.Strategy == ipv6Shared {
+				cfg.IntervalMinutes = limits.IntervalMinutes
+			}
+		} else if cfg.CIDR == "" {
+			problems = append(problems, fmt.Errorf("account %d: IPv6 subnet not configured", row.ID))
 			continue
 		}
 		dev := cfg.Interface
@@ -367,11 +391,10 @@ func (p *oauthIPv6Pool) reconcile(ctx context.Context, now time.Time) error {
 		}
 	}
 	if len(groups)+len(p.state.Batches)+len(p.state.Retired) == 0 {
+		p.mu.Lock()
+		p.limits = limits
+		p.mu.Unlock()
 		return errors.Join(problems...)
-	}
-	limits, err := p.settings.GetOAuthIPv6PoolSettings(ctx)
-	if err != nil {
-		return err
 	}
 	snap, err := p.net.snapshot(ctx)
 	if err != nil {

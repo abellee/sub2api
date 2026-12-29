@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -62,7 +63,7 @@ func (f *ipv6Fixture) busy(context.Context) (map[netip.Addr]bool, error) {
 
 func testOAuthIPv6Pool(t *testing.T, raw string) (*oauthIPv6Pool, *ipv6Fixture) {
 	t.Helper()
-	f := &ipv6Fixture{rows: []OAuthIPv6Account{{ID: 2, Pool: json.RawMessage(raw)}}, addresses: map[ipv6Address]bool{}, busyIPs: map[netip.Addr]bool{}}
+	f := &ipv6Fixture{rows: []OAuthIPv6Account{{ID: 2, Type: AccountTypeOAuth, Pool: json.RawMessage(raw)}}, addresses: map[ipv6Address]bool{}, busyIPs: map[netip.Addr]bool{}}
 	return &oauthIPv6Pool{net: f, source: f, file: filepath.Join(t.TempDir(), "state.json"), refs: map[netip.Addr]int{}, leases: map[netip.Addr]ipv6Lease{}, wake: make(chan struct{}, 1)}, f
 }
 
@@ -89,7 +90,7 @@ func TestOAuthIPv6PoolValidation(t *testing.T) {
 	require.Error(t, a.validateOAuthIPv6())
 	a.ProxyID = nil
 	a.Type = AccountTypeAPIKey
-	require.Error(t, a.validateOAuthIPv6())
+	require.NoError(t, a.validateOAuthIPv6())
 	a.Type = AccountTypeOAuth
 	a.Platform = PlatformAnthropic
 	require.Error(t, a.validateOAuthIPv6())
@@ -110,7 +111,105 @@ func configureIPv6Test(t *testing.T, p *oauthIPv6Pool, limits OAuthIPv6PoolSetti
 }
 
 func ipv6TestAccount(row OAuthIPv6Account) *Account {
-	return &Account{ID: row.ID, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Extra: map[string]any{OpenAIIPv6PoolKey: row.Pool}}
+	return &Account{ID: row.ID, Platform: PlatformOpenAI, Type: row.Type, Extra: map[string]any{OpenAIIPv6PoolKey: row.Pool}}
+}
+
+func TestOAuthIPv6GlobalScope(t *testing.T) {
+	ctx := t.Context()
+	now := time.Now().UTC()
+	p, f := testOAuthIPv6Pool(t, `{"strategy":"key"}`)
+	f.rows = append(f.rows,
+		OAuthIPv6Account{ID: 3, Type: AccountTypeAPIKey, Pool: json.RawMessage(`{"strategy":"key"}`)},
+		OAuthIPv6Account{ID: 4, Type: AccountTypeAPIKey, Pool: json.RawMessage(`{"strategy":"shared","cidr":"2001:db8:1::/64","interval_minutes":50}`)})
+	settings := defaultOAuthIPv6PoolSettings()
+	settings.CIDR, settings.Interface, settings.IntervalMinutes = "2001:db8::/64", "eth0", 5
+	upstream := &ipv6HTTPStub{}
+	g := &OpenAIGatewayService{oauthIPv6: p, httpUpstream: upstream}
+	apply := func(scope string, elapsed time.Duration) {
+		settings.Scope = scope
+		configureIPv6Test(t, p, settings)
+		require.NoError(t, p.reconcile(ctx, now.Add(elapsed)))
+	}
+	lookup := func(i int) string {
+		a := ipv6TestAccount(f.rows[i])
+		bound, done, err := g.bindWSIPv6(WithOAuthIPv6Session(ctx, a, 2, "ws"), a)
+		require.NoError(t, err)
+		if done != nil {
+			done()
+		}
+		return OAuthSourceIPv6(bound)
+	}
+	apply(AccountTypeOAuth, 0)
+	key := lookup(0)
+	require.NotEmpty(t, key)
+	require.Empty(t, lookup(1))
+	apply("all", time.Minute)
+	require.Len(t, p.state.Batches, 1)
+	require.Equal(t, key, lookup(1))
+	shared := lookup(2)
+	require.NotEmpty(t, shared)
+	require.NotEqual(t, key, shared)
+	require.True(t, netip.MustParsePrefix(settings.CIDR).Contains(netip.MustParseAddr(shared)))
+	a := ipv6TestAccount(f.rows[1])
+	req := httptest.NewRequestWithContext(WithOAuthIPv6Session(ctx, a, 2, "http"), http.MethodGet, "https://example.test/", nil)
+	resp, err := g.doOpenAIUpstream(req, "", a)
+	require.NoError(t, err)
+	require.Equal(t, key, upstream.ip)
+	require.Equal(t, 1, p.refs[netip.MustParseAddr(key)])
+	stats := func() OAuthConnectionStats {
+		return g.oauthConnections.snapshot(a.ID, time.Time{}, time.Now().Add(time.Minute))
+	}
+	require.Zero(t, stats().HTTP)
+	_, err = io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	require.Empty(t, p.refs)
+	require.NoError(t, resp.Body.Close())
+	require.Empty(t, p.refs)
+	_, err = g.doOpenAIUpstream(req, "http://proxy.test", a)
+	require.ErrorIs(t, err, ErrOAuthIPv6Unavailable)
+	require.Zero(t, stats().Failures)
+	tester := &AccountTestService{openaiGatewayService: g}
+	resp, err = tester.doOpenAIAccountTestUpstream(httptest.NewRequest(http.MethodGet, "https://example.test/", nil), "", a, true)
+	require.NoError(t, err)
+	require.NotEmpty(t, upstream.ip)
+	require.NotEqual(t, key, upstream.ip)
+	require.NoError(t, resp.Body.Close())
+	require.Empty(t, p.refs)
+	apply(AccountTypeAPIKey, 6*time.Minute)
+	require.Empty(t, lookup(0))
+	require.Equal(t, key, lookup(1))
+	require.NotEqual(t, shared, lookup(2))
+	f.rows = f.rows[1:]
+	apply(AccountTypeOAuth, 7*time.Minute)
+	require.Empty(t, f.addresses)
+	apply(AccountTypeOAuth, 8*time.Minute)
+	resp, err = g.doOpenAIUpstream(req, "", a)
+	require.NoError(t, err)
+	require.Empty(t, upstream.ip)
+	require.NoError(t, resp.Body.Close())
+	apply("all", 9*time.Minute)
+	require.NotEmpty(t, lookup(0))
+}
+
+func TestOAuthIPv6AdminScope(t *testing.T) {
+	ctx := t.Context()
+	a := &Account{Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Extra: map[string]any{OpenAIIPv6PoolKey: map[string]any{"strategy": "session"}}}
+	s := &adminServiceImpl{}
+	require.Error(t, s.validateAccountIPv6(ctx, a, nil))
+	repo := &ipv6SettingsRepo{value: `{"scope":"all"}`}
+	s.settingService = &SettingService{settingRepo: repo}
+	require.Error(t, s.validateAccountIPv6(ctx, a, nil))
+	legacy := oauthIPv6Config{Strategy: ipv6Session, CIDR: "2001:db8:1::/64"}
+	require.NoError(t, s.validateAccountIPv6(ctx, a, legacy))
+	require.Equal(t, legacy, a.Extra[OpenAIIPv6PoolKey])
+	repo.value = `{"scope":"apikey","cidr":"2001:db8::/64"}`
+	require.NoError(t, s.validateAccountIPv6(ctx, a, nil))
+	require.Equal(t, oauthIPv6Config{Strategy: ipv6Session}, a.Extra[OpenAIIPv6PoolKey])
+	a.Type = AccountTypeOAuth
+	require.Error(t, s.validateAccountIPv6(ctx, a, nil))
+	require.NoError(t, s.validateAccountIPv6(ctx, a, legacy))
+	a.Extra[OpenAIIPv6PoolKey] = oauthIPv6Config{Strategy: ipv6Key}
+	require.Error(t, s.validateAccountIPv6(ctx, a, legacy))
 }
 
 func TestOAuthIPv6CommonPool(t *testing.T) {
@@ -118,10 +217,10 @@ func TestOAuthIPv6CommonPool(t *testing.T) {
 	now := time.Now().UTC()
 	p, f := testOAuthIPv6Pool(t, `{"strategy":"session","cidr":"2001:db8::/64"}`)
 	f.rows = append(f.rows,
-		OAuthIPv6Account{ID: 3, Pool: json.RawMessage(`{"strategy":"key","cidr":"2001:db8::/64"}`)},
-		OAuthIPv6Account{ID: 4, Pool: json.RawMessage(`{"strategy":"key","cidr":"2001:db8::/64","interface":"eth0"}`)},
-		OAuthIPv6Account{ID: 5, Pool: json.RawMessage(`{"strategy":"shared","cidr":"2001:db8::/64","interval_minutes":15}`)},
-		OAuthIPv6Account{ID: 6, Pool: json.RawMessage(`{"strategy":"key","cidr":"2001:db8:1::/64"}`)})
+		OAuthIPv6Account{ID: 3, Type: AccountTypeOAuth, Pool: json.RawMessage(`{"strategy":"key","cidr":"2001:db8::/64"}`)},
+		OAuthIPv6Account{ID: 4, Type: AccountTypeOAuth, Pool: json.RawMessage(`{"strategy":"key","cidr":"2001:db8::/64","interface":"eth0"}`)},
+		OAuthIPv6Account{ID: 5, Type: AccountTypeOAuth, Pool: json.RawMessage(`{"strategy":"shared","cidr":"2001:db8::/64","interval_minutes":15}`)},
+		OAuthIPv6Account{ID: 6, Type: AccountTypeOAuth, Pool: json.RawMessage(`{"strategy":"key","cidr":"2001:db8:1::/64"}`)})
 	require.NoError(t, p.reconcile(ctx, now))
 	require.Len(t, p.state.Batches, 2)
 	require.Len(t, f.addresses, 200)
@@ -175,7 +274,7 @@ func TestOAuthIPv6DynamicGrowth(t *testing.T) {
 			ctx := t.Context()
 			now := time.Now().UTC()
 			p, f := testOAuthIPv6Pool(t, fmt.Sprintf(`{"strategy":"%s","cidr":"2001:db8::/64"}`, strategy))
-			configureIPv6Test(t, p, OAuthIPv6PoolSettings{InitialSize: 3, MinFree: 2, GrowBy: 3, IdleMinutes: 10, MaxSize: 7})
+			configureIPv6Test(t, p, OAuthIPv6PoolSettings{Scope: AccountTypeOAuth, IntervalMinutes: 60, InitialSize: 3, MinFree: 2, GrowBy: 3, IdleMinutes: 10, MaxSize: 7})
 			a := ipv6TestAccount(f.rows[0])
 			get := func(i int) (string, func()) {
 				return p.acquire(WithOAuthIPv6Session(ctx, a, int64(i), fmt.Sprint(i)), a.ID, f.rows[0].Pool)
@@ -238,7 +337,7 @@ func TestOAuthIPv6DynamicGrowth(t *testing.T) {
 func TestOAuthIPv6RefillFailureRestartAndCleanup(t *testing.T) {
 	ctx := t.Context()
 	p, f := testOAuthIPv6Pool(t, `{"strategy":"key","cidr":"2001:db8::/65"}`)
-	configureIPv6Test(t, p, OAuthIPv6PoolSettings{InitialSize: 2, MinFree: 2, GrowBy: 2, IdleMinutes: 60, MaxSize: 4})
+	configureIPv6Test(t, p, OAuthIPv6PoolSettings{Scope: AccountTypeOAuth, IntervalMinutes: 60, InitialSize: 2, MinFree: 2, GrowBy: 2, IdleMinutes: 60, MaxSize: 4})
 	now := time.Now().UTC()
 	manual := ipv6Address{netip.MustParseAddr("2001:db8::1"), "eth0"}
 	f.addresses[manual] = false

@@ -826,6 +826,18 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/admin/ipv6',
+    name: 'AdminIPv6',
+    component: () => import('@/views/admin/IPv6View.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: true,
+      title: 'IPv6 Egress',
+      titleKey: 'admin.accounts.ipv6.title',
+      descriptionKey: 'admin.accounts.ipv6.description'
+    }
+  },
+  {
     path: '/admin/proxies',
     name: 'AdminProxies',
     component: () => import('@/views/admin/ProxiesView.vue'),

@@ -617,9 +617,6 @@ func buildAccountForCreate(input *CreateAccountInput, accountExtra map[string]an
 		Status:      StatusActive,
 		Schedulable: true,
 	}
-	if err := account.validateOAuthIPv6(); err != nil {
-		return nil, err
-	}
 	groupSync := input.GroupSyncEnabled != nil && *input.GroupSyncEnabled
 	if groupSync && input.ProbeEnabled != nil && !*input.ProbeEnabled {
 		return nil, ErrUpstreamBillingGroupSyncRequiresProbe
@@ -732,6 +729,9 @@ func (s *adminServiceImpl) CreateAccount(ctx context.Context, input *CreateAccou
 	if err != nil {
 		return nil, err
 	}
+	if err := s.validateAccountIPv6(ctx, account, nil); err != nil {
+		return nil, err
+	}
 	// B2-③ 保存期无价门禁：ollama_cloud 账号的可出站模型名必须全部可定价。
 	if err := validateOllamaCloudAccountModelPricingGate(s.billingService, account); err != nil {
 		return nil, err
@@ -797,6 +797,7 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 	if account.Platform == PlatformOllamaCloud && input.Type != "" && input.Type != AccountTypeAPIKey {
 		return nil, errors.New("ollama_cloud accounts only support apikey credentials")
 	}
+	previousIPv6 := account.Extra[OpenAIIPv6PoolKey]
 	// B2-③ 保存期无价门禁的触发判定快照：必须在应用本次请求的变更之前采集。
 	prevPlatform := account.Platform
 	prevOutboundSet := append([]string(nil), ollamaCloudOutboundModelNames(account)...)
@@ -1020,7 +1021,7 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 		}
 		account.Proxy = nil // 清除关联对象，防止 GORM Save 时根据 Proxy.ID 覆盖 ProxyID
 	}
-	if err := account.validateOAuthIPv6(); err != nil {
+	if err := s.validateAccountIPv6(ctx, account, previousIPv6); err != nil {
 		return nil, err
 	}
 	if !reflect.DeepEqual(previousProbeIdentity, upstreamBillingProbeIdentity(account)) && account.Extra != nil {
@@ -1247,7 +1248,7 @@ func (s *adminServiceImpl) UpdateAccountExtra(ctx context.Context, id int64, upd
 		next.Extra = make(map[string]any)
 		maps.Copy(next.Extra, account.Extra)
 		maps.Copy(next.Extra, updates)
-		if err := next.validateOAuthIPv6(); err != nil {
+		if err := s.validateAccountIPv6(ctx, &next, account.Extra[OpenAIIPv6PoolKey]); err != nil {
 			return err
 		}
 		for _, key := range []string{OpenAIFixedIPv6Key, OpenAIIPv6PoolKey} {

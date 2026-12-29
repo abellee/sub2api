@@ -39,9 +39,9 @@ vi.mock('@/api/admin', () => ({
     },
     settings: {
       getOAuthIPv6PoolSettings: vi.fn().mockResolvedValue({
+        scope: 'oauth', cidr: '2001:db8::/64', interval_minutes: 60, interface: '',
         initial_size: 100, min_free: 20, grow_by: 100, idle_minutes: 60, max_size: 5000
       }),
-      updateOAuthIPv6PoolSettings: vi.fn(async (settings) => ({ ...settings })),
       getWebSearchEmulationConfig: vi.fn().mockResolvedValue({ enabled: false, providers: [] }),
       getSettings: vi.fn().mockResolvedValue({})
     },
@@ -1087,86 +1087,61 @@ describe('EditAccountModal', () => {
     checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
     const wrapper = mountModal(account)
     expect(wrapper.text()).toContain('2001:db8::2')
-    if (!enabled) await wrapper.get('[data-testid="oauth-ipv6-enabled"]').setValue(false)
+    if (!enabled) await wrapper.get('[data-testid="oauth-ipv6-strategy"]').setValue('')
     await wrapper.get('form#edit-account-form').trigger('submit.prevent')
     const extra = updateAccountMock.mock.calls[0][1].extra
     expect(extra.openai_fixed_ipv6).toBe(enabled ? '2001:db8::2' : undefined)
     expect(extra.openai_ipv6_pool).toBeUndefined()
   })
 
-  it('assigns a shared address automatically at the configured interval', async () => {
-    const account = buildAccount()
-    account.type = 'oauth'
-    account.proxy_id = null
-    account.extra = {}
+  it.each(['oauth', 'apikey'])('saves just the selected strategy for %s accounts in scope', async (type) => {
+    const account = { ...buildAccount(), type }
+    const settings = await adminAPI.settings.getOAuthIPv6PoolSettings()
+    vi.mocked(adminAPI.settings.getOAuthIPv6PoolSettings).mockResolvedValueOnce({ ...settings, scope: 'all' })
     updateAccountMock.mockReset().mockResolvedValue(account)
     checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
     const wrapper = mountModal(account)
-    await wrapper.get('[data-testid="oauth-ipv6-enabled"]').setValue(true)
-    expect(wrapper.find('[name="ipv6-size"]').exists()).toBe(false)
-    await wrapper.get('[name="ipv6-cidr"]').setValue('2001:db8::/64')
-    await wrapper.get('[name="ipv6-interval"]').setValue('15')
+    await flushPromises()
+    const strategy = wrapper.get<HTMLSelectElement>('[data-testid="oauth-ipv6-strategy"]')
+    expect(strategy.findAll('option').map(option => option.element.value)).toEqual(['', 'session', 'shared', 'key'])
+    expect(strategy.element.disabled).toBe(false)
+    await strategy.setValue('shared')
+    expect(wrapper.find('[name^="ipv6-"]').exists()).toBe(false)
     await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
     const extra = updateAccountMock.mock.calls[0][1].extra
-    expect(extra.openai_ipv6_pool).toEqual({ strategy: 'shared', cidr: '2001:db8::/64', interval_minutes: 15 })
+    expect(extra.openai_ipv6_pool).toEqual({ strategy: 'shared' })
     expect(extra.openai_fixed_ipv6).toBeUndefined()
-    const edited = mountModal({ ...account, extra })
-    expect(edited.get<HTMLInputElement>('[name="ipv6-interval"]').element.value).toBe('15')
   })
 
-  it('offers three IPv6 strategies and submits only the selected configuration', async () => {
-    const account = buildAccount()
-    account.type = 'oauth'
-    account.proxy_id = null
-    account.extra = { openai_fixed_ipv6: '2001:db8::2' }
+  it('keeps an out-of-scope selection until explicitly cleared', async () => {
+    const account = { ...buildAccount(), extra: { openai_ipv6_pool: { strategy: 'key' } } }
     updateAccountMock.mockReset().mockResolvedValue(account)
     checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
     const wrapper = mountModal(account)
-    await wrapper.get('[data-testid="oauth-ipv6-auto"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('admin.accounts.ipv6.paused')
     const strategy = wrapper.get<HTMLSelectElement>('[data-testid="oauth-ipv6-strategy"]')
-    expect(strategy.findAll('option')).toHaveLength(3)
-    expect(strategy.element.value).toBe('shared')
-    expect(wrapper.find('[name="ipv6-interval"]').exists()).toBe(true)
-    await strategy.setValue('session')
-    expect(wrapper.find('[name="ipv6-interval"]').exists()).toBe(false)
-    expect(strategy.findAll('option').map(option => option.element.value)).toEqual(['session', 'shared', 'key'])
-    await strategy.setValue('key')
-    expect(wrapper.find('[name="ipv6-interval"]').exists()).toBe(false)
-    const details = wrapper.get<HTMLDetailsElement>('[data-testid="ipv6-pool"]')
-    details.element.open = true
-    await details.trigger('toggle')
-    await flushPromises()
-    expect(wrapper.get<HTMLInputElement>('[name="ipv6-initial_size"]').element.value).toBe('100')
-    await wrapper.get('[name="ipv6-min_free"]').setValue('15')
-    await wrapper.get('[name="ipv6-grow_by"]').setValue('50')
-    await wrapper.get('[name="ipv6-idle_minutes"]').setValue('30')
-    await wrapper.get('[name="ipv6-max_size"]').setValue('2000')
-    await wrapper.get('[data-testid="ipv6-pool-save"]').trigger('click')
-    await flushPromises()
-    expect(adminAPI.settings.updateOAuthIPv6PoolSettings).toHaveBeenCalledWith({
-      initial_size: 100, min_free: 15, grow_by: 50, idle_minutes: 30, max_size: 2000
-    })
-    expect(updateAccountMock).not.toHaveBeenCalled()
-    await wrapper.get('[name="ipv6-cidr"]').setValue('2001:db8::/64')
+    expect(strategy.element.value).toBe('key')
+    expect(strategy.get<HTMLOptionElement>('option[value="session"]').element.disabled).toBe(true)
     await wrapper.get('form#edit-account-form').trigger('submit.prevent')
-    const extra = updateAccountMock.mock.calls[0][1].extra
-    expect(extra.openai_fixed_ipv6).toBeUndefined()
-    expect(extra.openai_ipv6_pool).toEqual({ strategy: 'key', cidr: '2001:db8::/64' })
-    const edited = mountModal({ ...account, extra })
-    expect(edited.get<HTMLSelectElement>('[data-testid="oauth-ipv6-strategy"]').element.value).toBe('key')
-    await edited.get('[data-testid="oauth-ipv6-enabled"]').setValue(false)
-    expect(edited.find('[data-testid="oauth-ipv6-strategy"]').exists()).toBe(false)
+    await flushPromises()
+    expect(updateAccountMock.mock.calls[0][1].extra.openai_ipv6_pool).toEqual({ strategy: 'key' })
+    const edited = mountModal(account)
+    await flushPromises()
+    await edited.get('[data-testid="oauth-ipv6-strategy"]').setValue('')
     await edited.get('form#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
     expect(updateAccountMock.mock.calls[1][1].extra).not.toHaveProperty('openai_ipv6_pool')
   })
 
-  it('disables IPv6 for proxied accounts and hides it for API keys', () => {
-    const account = buildAccount()
-    account.type = 'oauth'
-    account.proxy_id = 5
-    const selector = '[data-testid="oauth-ipv6-enabled"]'
-    expect(mountModal(account).get<HTMLInputElement>(selector).element.disabled).toBe(true)
-    expect(mountModal(buildAccount()).find(selector).exists()).toBe(false)
+  it('disables IPv6 with a proxy and hides it outside the configured scope', async () => {
+    const selector = '[data-testid="oauth-ipv6-strategy"]'
+    const proxied = mountModal({ ...buildAccount(), type: 'oauth', proxy_id: 5 })
+    const hidden = mountModal(buildAccount())
+    await flushPromises()
+    expect(proxied.get<HTMLSelectElement>(selector).element.disabled).toBe(true)
+    expect(hidden.find(selector).exists()).toBe(false)
   })
 
   it('submits the Codex namespace flatten toggle when switched on', async () => {

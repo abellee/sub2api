@@ -35,7 +35,7 @@ func (s *AccountTestService) doOpenAIAccountTestUpstream(
 	account *Account,
 	useTLSFallback bool,
 ) (*http.Response, error) {
-	if account != nil && account.IsOpenAIOAuth() && hasOAuthIPv6Setting(account.Extra) {
+	if s.openaiGatewayService.usesOpenAIIPv6(account) {
 		if s.openaiGatewayService == nil {
 			return nil, ErrOAuthIPv6Unavailable
 		}

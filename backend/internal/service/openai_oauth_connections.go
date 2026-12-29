@@ -162,11 +162,16 @@ func (s *OpenAIGatewayService) doOpenAIDirectHTTP(req *http.Request, proxy strin
 }
 
 func (s *OpenAIGatewayService) observeOAuthHTTP(req *http.Request, proxy string, account *Account, send func(*http.Request, string, *Account) (*http.Response, error)) (*http.Response, error) {
-	if account == nil || !account.IsOpenAIOAuth() {
+	if account == nil || (!account.IsOpenAIOAuth() && (!account.IsOpenAIApiKey() || account.Extra[OpenAIIPv6PoolKey] == nil)) {
 		return send(req, proxy, account)
 	}
 	m := &s.oauthConnections
-	ctx, a, timer := m.start(req.Context(), account.ID, false)
+	ctx := req.Context()
+	var a *oauthAccountConnections
+	var timer *oauthRequestTimer
+	if account.IsOpenAIOAuth() {
+		ctx, a, timer = m.start(ctx, account.ID, false)
+	}
 	ctx, release, err := s.bindOAuthIPv6(ctx, account, proxy)
 	var resp *http.Response
 	if err == nil {
@@ -176,10 +181,17 @@ func (s *OpenAIGatewayService) observeOAuthHTTP(req *http.Request, proxy string,
 	if resp != nil {
 		status = resp.StatusCode
 	}
-	m.result(a, status, err)
+	if a != nil {
+		m.result(a, status, err)
+	} else if release == nil {
+		return resp, err
+	}
 	finish := func() {
 		if release != nil {
 			release()
+		}
+		if a == nil {
+			return
 		}
 		m.mu.Lock()
 		timer.finishLocked()
@@ -192,7 +204,7 @@ func (s *OpenAIGatewayService) observeOAuthHTTP(req *http.Request, proxy string,
 		once := sync.Once{}
 		resp.Body = &oauthHTTPBody{ReadCloser: resp.Body, done: func(readErr error) {
 			once.Do(func() {
-				if status < 400 && readErr != nil && !errors.Is(readErr, io.EOF) && !errors.Is(ctx.Err(), context.Canceled) {
+				if a != nil && status < 400 && readErr != nil && !errors.Is(readErr, io.EOF) && !errors.Is(ctx.Err(), context.Canceled) {
 					m.result(a, 0, readErr)
 				}
 				finish()

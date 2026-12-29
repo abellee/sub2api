@@ -25,7 +25,7 @@ func (h *SettingHandler) UpdateOAuthIPv6PoolSettings(c *gin.Context) {
 		response.BadRequest(c, "Invalid IPv6 pool settings")
 		return
 	}
-	if err := h.settingService.SetOAuthIPv6PoolSettings(c.Request.Context(), v); err != nil {
+	if err := h.settingService.SetOAuthIPv6PoolSettings(c.Request.Context(), &v); err != nil {
 		response.ErrorFrom(c, err)
 		return
 	}

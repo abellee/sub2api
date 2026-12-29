@@ -885,6 +885,7 @@ const adminNavItems = computed((): NavItem[] => {
     { path: '/admin/announcements', label: t('nav.announcements'), icon: BellIcon },
     { path: '/admin/push-notifications', label: t('nav.pushNotifications'), icon: BellIcon },
     { path: '/admin/proxies', label: t('nav.proxies'), icon: ServerIcon },
+    { path: '/admin/ipv6', label: t('admin.accounts.ipv6.title'), icon: GlobeIcon },
     { path: '/admin/three-network-optimization', label: t('admin.threeNetwork.title'), icon: GlobeIcon },
     { path: '/admin/content-safety-billing', label: t('admin.contentSafetyBilling.title'), icon: ShieldIcon },
     {

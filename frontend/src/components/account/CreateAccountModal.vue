@@ -3379,8 +3379,8 @@
           <label class="input-label mb-0">{{ t('admin.accounts.proxy') }}</label>
           <ProxyAdBanner />
         </div>
-        <ProxySelector v-model="form.proxy_id" :proxies="proxies" :disabled="form.platform === 'openai' && form.type === 'oauth' && ipv6.enabled && !form.proxy_id" />
-        <OAuthIPv6Field v-if="form.platform === 'openai' && form.type === 'oauth'" v-model="ipv6" :proxy="!!form.proxy_id" />
+        <ProxySelector v-model="form.proxy_id" :proxies="proxies" :disabled="form.platform === 'openai' && (form.type === 'oauth' || form.type === 'apikey') && !!ipv6.strategy && !form.proxy_id" />
+        <OAuthIPv6Field v-if="form.platform === 'openai' && (form.type === 'oauth' || form.type === 'apikey')" v-model="ipv6" :account-type="form.type" :proxy="!!form.proxy_id" />
       </div>
 
       <ImageModelRoutingField v-if="showImageRouting" v-model="imageRouting" />
@@ -5470,6 +5470,7 @@ const resolvedRateMultiplier = computed(() => resolveNonNegativeNumberInput(form
 const showImageRouting = computed(() => supportsImageRouting(form.platform, form.type))
 watch([() => form.platform, () => form.type], ([platform, type]) => {
   imageRouting.value = readImageRouting(platform, type)
+  ipv6.value = oauthIPv6Form()
 })
 
 // Helper to check if current type needs OAuth flow
@@ -5654,7 +5655,6 @@ watch(
     if (newPlatform !== 'openai') {
       openaiPassthroughEnabled.value = false
       openaiPassthroughModelFilterEnabled.value = false
-      ipv6.value = oauthIPv6Form()
       openaiFlattenNamespacesEnabled.value = false
       openAIIgnoreDefaultServiceTierDowngradeEnabled.value = false
       openAIEndpointCapabilities.value = ['chat_completions', 'embeddings']
@@ -6231,7 +6231,7 @@ const buildOpenAIExtra = (base?: Record<string, unknown>): Record<string, unknow
   } else {
     delete extra.openai_passthrough_model_filter
   }
-  applyOAuthIPv6(extra, form.type === 'oauth' ? ipv6.value : undefined)
+  applyOAuthIPv6(extra, form.type === 'oauth' || form.type === 'apikey' ? ipv6.value : undefined)
   // 缺省即保留 namespace，不写空值，避免 extra 里堆积默认项
   if (form.type === 'oauth' && openaiFlattenNamespacesEnabled.value) {
     extra.openai_responses_flatten_namespaces = true

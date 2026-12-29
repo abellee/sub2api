@@ -1221,9 +1221,9 @@ func (r *accountRepository) ListAllWithFilters(ctx context.Context, platform, ac
 
 // Read only egress settings, including fixed addresses reserved by disabled accounts.
 func (r *accountRepository) OAuthIPv6Accounts(ctx context.Context) ([]service.OAuthIPv6Account, error) {
-	rows, err := r.sql.QueryContext(ctx, `SELECT id, COALESCE(extra->>'openai_fixed_ipv6',''),
+	rows, err := r.sql.QueryContext(ctx, `SELECT id, type, COALESCE(extra->>'openai_fixed_ipv6',''),
 		CASE WHEN proxy_id IS NULL AND status='active' THEN extra->'openai_ipv6_pool' END
-		FROM accounts WHERE deleted_at IS NULL AND platform='openai' AND type='oauth'
+		FROM accounts WHERE deleted_at IS NULL AND platform='openai' AND type IN ('oauth','apikey')
 		AND (extra ? 'openai_fixed_ipv6' OR extra ? 'openai_ipv6_pool') ORDER BY id`)
 	if err != nil {
 		return nil, err
@@ -1233,7 +1233,7 @@ func (r *accountRepository) OAuthIPv6Accounts(ctx context.Context) ([]service.OA
 	for rows.Next() {
 		var a service.OAuthIPv6Account
 		var raw []byte
-		if err := rows.Scan(&a.ID, &a.Fixed, &raw); err != nil {
+		if err := rows.Scan(&a.ID, &a.Type, &a.Fixed, &raw); err != nil {
 			return nil, err
 		}
 		a.Pool = raw
