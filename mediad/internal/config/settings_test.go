@@ -23,6 +23,7 @@ func TestSettingsPersistRedactAndLiveUpdate(t *testing.T) {
 	next.MaxSyncSeconds = 90
 	next.PollIntervalSeconds = 2
 	next.RecoveryPollIntervalSeconds = 60
+	next.VideoCallbackWaitHours = 6
 	next.MaxPollSeconds = 300
 	next.DownloadTimeoutSeconds = 45
 	next.DownloadAttempts = 5
@@ -59,7 +60,7 @@ func TestSettingsPersistRedactAndLiveUpdate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if reopened.Active().MaxConcurrent != 1000000 || reopened.Active().MemoryLimitMiB != 2048 || reopened.Active().DiskUsageThresholdPercent != 85 || reopened.Active().ManagementToken != "private-management" || reopened.View()["restart_required"].(bool) {
+	if reopened.Active().VideoCallbackWaitHours != 6 || reopened.Active().MaxConcurrent != 1000000 || reopened.Active().MemoryLimitMiB != 2048 || reopened.Active().DiskUsageThresholdPercent != 85 || reopened.Active().ManagementToken != "private-management" || reopened.View()["restart_required"].(bool) {
 		t.Fatal("saved configuration was not applied at restart")
 	}
 	next = reopened.Active()
@@ -82,6 +83,27 @@ func TestDiskUsageThresholdValidationAndDefault(t *testing.T) {
 		s.DiskUsageThresholdPercent = n
 		if err := s.Validate(); (err == nil) != (n >= 0 && n <= 100) {
 			t.Fatal(n, err)
+		}
+	}
+}
+
+func TestVideoCallbackWaitLegacySettingsAndLimits(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(path, []byte(`{"max_poll_seconds":3600}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	store, err := OpenSettings(path, Config{PersistCredentials: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := store.Active()
+	if s.VideoCallbackWaitHours != 48 || s.MaxPollSeconds != 3600 {
+		t.Fatal("legacy settings changed")
+	}
+	for _, hours := range []int{-1, 0, 1, 48, 87600, 87601} {
+		s.VideoCallbackWaitHours = hours
+		if err := s.Validate(); (err == nil) != (hours >= 1 && hours <= 87600) {
+			t.Fatal(hours, err)
 		}
 	}
 }

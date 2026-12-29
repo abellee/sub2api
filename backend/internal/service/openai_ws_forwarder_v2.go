@@ -39,6 +39,13 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 	if s == nil || account == nil {
 		return nil, wrapOpenAIWSFallback("invalid_state", errors.New("service or account is nil"))
 	}
+	ctx, releaseIPv6, bindErr := s.bindWSIPv6(withIPv6Model(ctx, account, mappedModel), account)
+	if releaseIPv6 != nil {
+		defer releaseIPv6()
+	}
+	if bindErr != nil {
+		return nil, bindErr
+	}
 	responseModelObserver := &upstreamResponseModelObserver{}
 	latencyAttempt := latencytrace.From(ctx).StartAttempt(account.ID, "ws", -1)
 
@@ -348,6 +355,8 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 		return nil, err
 	}
 
+	timer := s.startOAuthWSTurn(ctx, account)
+	defer timer.finish()
 	if err := lease.WriteJSONWithContextTimeout(ctx, payload, s.openAIWSWriteTimeout()); err != nil {
 		latencyAttempt.Mark("upload_failed")
 		latencyAttempt.Done(0, true)
@@ -623,6 +632,7 @@ readLoop:
 		}
 
 		eventType, eventResponseID, responseField := parseOpenAIWSEventEnvelope(message)
+		timer.firstResponse()
 		latencyAttempt.Mark("first_stream_event")
 		if eventType == "" {
 			continue

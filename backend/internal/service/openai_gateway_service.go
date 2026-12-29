@@ -472,6 +472,8 @@ var ErrNoAvailableCompactAccounts = errors.New("no available accounts support /r
 
 // OpenAIGatewayService handles OpenAI API gateway operations
 type OpenAIGatewayService struct {
+	oauthConnections      oauthConnectionMonitor
+	oauthIPv6             *oauthIPv6Pool
 	quality               qualityScores
 	monitors              monitorActions
 	errorMonitor          atomic.Pointer[errorMonitor]
@@ -626,6 +628,9 @@ func NewOpenAIGatewayService(
 	if openAITokenProvider != nil {
 		openAITokenProvider.SetAccountRuntimeBlocker(svc)
 	}
+	if source, ok := accountRepo.(ipv6PlanReader); ok {
+		svc.oauthIPv6 = startOAuthIPv6Pool(source, settingService)
+	}
 	svc.logOpenAIWSModeBootstrap()
 	return svc
 }
@@ -767,6 +772,10 @@ func (s *OpenAIGatewayService) billingDeps() *billingDeps {
 func (s *OpenAIGatewayService) CloseOpenAIWSPool() {
 	if s == nil {
 		return
+	}
+	if p := s.oauthIPv6; p != nil {
+		p.cancel()
+		<-p.done
 	}
 	s.openaiCompatSessionResponses.Close()
 	s.openaiCompatAnthropicDigestSessions.Close()

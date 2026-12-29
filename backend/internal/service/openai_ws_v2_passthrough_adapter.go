@@ -937,6 +937,13 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 		proxyURL = account.Proxy.URL()
 	}
 
+	ctx, releaseIPv6, bindErr := s.bindWSIPv6(withIPv6Model(ctx, account, capturedSessionModel), account)
+	if releaseIPv6 != nil {
+		defer releaseIPv6()
+	}
+	if bindErr != nil {
+		return bindErr
+	}
 	dialer := s.getOpenAIWSPassthroughDialer()
 	if dialer == nil {
 		return errors.New("openai ws passthrough dialer is nil")
@@ -952,7 +959,7 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 			return fmt.Errorf("refresh ws authentication headers: %w", err)
 		}
 		dialCtx, cancelDial := context.WithTimeout(ctx, s.openAIWSDialTimeout())
-		upstreamConn, statusCode, handshakeHeaders, err = dialer.Dial(dialCtx, wsURL, headers, proxyURL)
+		upstreamConn, statusCode, handshakeHeaders, err = s.oauthConnections.dial(dialCtx, dialer, account, wsURL, headers, proxyURL)
 		cancelDial()
 		if err == nil {
 			recordOpenAIWSUpstreamMessageLimit(account.ID, handshakeHeaders)
@@ -1178,6 +1185,11 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 			if model == "" {
 				model = capturedSessionModel
 			}
+			if isResponseCreate || eventType == "session.update" {
+				if err := s.checkWSIPv6Model(ctx, account, model); err != nil {
+					return payload, nil, err
+				}
+			}
 			if isResponseCreate && model != "" && model != strings.TrimSpace(gjson.GetBytes(payload, "model").String()) {
 				payload = s.ReplaceModelInBody(payload, model)
 			}
@@ -1228,6 +1240,12 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 			cancel()
 		},
 	}
+	// Client writes and upstream events run in separate goroutines. Only
+	// one accepted turn can be in flight on this passthrough connection.
+	var currentTurn atomic.Pointer[oauthRequestTimer]
+	currentTurn.Store(s.startOAuthWSTurn(ctx, account))
+	finishTurn := func() { currentTurn.Swap(nil).finish() }
+	defer finishTurn()
 	upstreamFirstMessageSent := false
 	firstWriteCtx, cancelFirstWrite := context.WithTimeout(ctx, s.openAIWSWriteTimeout())
 	firstWriteErr := relayUpstreamFrameConn.WriteFrame(firstWriteCtx, coderws.MessageText, firstClientMessage)
@@ -1272,6 +1290,7 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 			FirstTurnStartedAt: firstTurnStartedAt,
 			IsFirstTokenEvent:  openAIWSFirstTokenEventFunc(s.openAITTFTMode(ctx)),
 			TakeNextTurnStartedAt: func() time.Time {
+				currentTurn.Swap(s.startOAuthWSTurn(ctx, account)).finish()
 				startedAt := acceptedTurnStartedAt.Swap(nil)
 				if startedAt == nil {
 					return time.Time{}
@@ -1294,6 +1313,7 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 				)
 			},
 			OnTurnComplete: func(turn openaiwsv2.RelayTurnResult) {
+				finishTurn()
 				turnNo := int(completedTurns.Add(1))
 				if hooks != nil && hooks.TurnStarted != nil && !turn.StartedAt.IsZero() {
 					hooks.TurnStarted(turnNo, turn.StartedAt)
@@ -1356,6 +1376,7 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 					markOpenAIWSClientVisibleFailure(c, eventType, payload)
 				}
 				if msgType == coderws.MessageText && openAIWSPassthroughIsTerminalOutput(payload) {
+					finishTurn()
 					turnLifecycle.finishTerminalWrite(writeErr == nil, clientFrameConn.markTurnCompleted)
 				}
 			},
@@ -1375,6 +1396,10 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 				_ = clientConn.CloseNow()
 			},
 			BeforeWriteClient: func(msgType coderws.MessageType, payload []byte, wroteDownstream bool) error {
+				currentTurn.Load().firstResponse()
+				if msgType == coderws.MessageBinary && openAIWSPassthroughIsTerminalOutput(payload) {
+					finishTurn()
+				}
 				if msgType != coderws.MessageText {
 					return nil
 				}

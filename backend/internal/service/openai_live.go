@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"path"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
@@ -45,6 +46,16 @@ type liveFrameConn interface {
 	ReadFrame(ctx context.Context) (coderws.MessageType, []byte, error)
 	WriteFrame(ctx context.Context, msgType coderws.MessageType, payload []byte) error
 	Close() error
+}
+
+type leasedLiveFrameConn struct {
+	liveFrameConn
+	release func()
+}
+
+func (c *leasedLiveFrameConn) Close() error {
+	defer c.release()
+	return c.liveFrameConn.Close()
 }
 
 func liveSidebandReadError(err error) error {
@@ -145,6 +156,10 @@ func (s *OpenAIGatewayService) CreateLiveCall(
 		return nil, err
 	}
 
+	model := strings.TrimSpace(gjson.GetBytes(request.Session, "model").String())
+	if model == "" {
+		model = "gpt-live"
+	}
 	excluded := make(map[int64]struct{})
 	// Live 按通话时长计费，不属于 token 利润门的语义范围：显式豁免，避免
 	// 防御性装门按文本 D 过滤 Live 账号池且门与计费时刻不同源。
@@ -213,7 +228,8 @@ func (s *OpenAIGatewayService) CreateLiveCall(
 			excluded[account.ID] = struct{}{}
 			continue
 		}
-		created, createErr := s.createUpstreamLiveCall(ctx, account, request, attestation)
+		callCtx := WithOAuthIPv6Session(ctx, account, identity.APIKeyID, leaseID)
+		created, createErr := s.createUpstreamLiveCall(withIPv6Model(callCtx, account, model), account, request, attestation)
 		attemptMonitor.Finish(ctx, &OpenAIForwardResult{}, createErr)
 		selection.ReleaseFunc()
 		if createErr != nil {
@@ -227,10 +243,6 @@ func (s *OpenAIGatewayService) CreateLiveCall(
 		}
 
 		now := time.Now()
-		model := strings.TrimSpace(gjson.GetBytes(request.Session, "model").String())
-		if model == "" {
-			model = "gpt-live"
-		}
 		record := &LiveCallRecord{
 			CallID:                created.CallID,
 			CallHash:              hashLiveCallID(created.CallID),
@@ -472,7 +484,17 @@ func (s *OpenAIGatewayService) dialLiveSideband(ctx context.Context, record *Liv
 		return nil, err
 	}
 	target := strings.TrimRight(chatGPTLiveSidebandBaseURL, "/") + "/" + url.PathEscape(record.CallID)
-	conn, status, _, err := s.getOpenAIWSPassthroughDialer().Dial(ctx, target, headers, resolveAccountProxyURL(account))
+	ctx = WithOAuthIPv6Session(ctx, account, record.APIKeyID, record.LeaseID)
+	ctx, releaseIPv6, err := s.bindWSIPv6(withIPv6Model(ctx, account, record.Model), account)
+	defer func() {
+		if releaseIPv6 != nil {
+			releaseIPv6()
+		}
+	}()
+	if err != nil {
+		return nil, err
+	}
+	conn, status, _, err := s.oauthConnections.dial(ctx, s.getOpenAIWSPassthroughDialer(), account, target, headers, resolveAccountProxyURL(account))
 	if err != nil {
 		return nil, fmt.Errorf("dial live sideband (status %d): %w", status, err)
 	}
@@ -480,6 +502,10 @@ func (s *OpenAIGatewayService) dialLiveSideband(ctx context.Context, record *Liv
 	if !ok {
 		_ = conn.Close()
 		return nil, errors.New("live sideband transport does not support raw frames")
+	}
+	if releaseIPv6 != nil {
+		raw = &leasedLiveFrameConn{raw, sync.OnceFunc(releaseIPv6)}
+		releaseIPv6 = nil
 	}
 	return raw, nil
 }

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { isDeveloperRestricted } from '@/utils/adminAccess'
 
 describe('developer admin links', () => {
-  it.each(['accounts', 'channels/pricing', 'channels/monitor', 'channels/visibility', 'payment-service', 'orders', 'orders/dashboard', 'orders/plans', 'redeem', 'promo-codes', 'ACCOUNTS/'])('rejects /admin/%s', (path) => {
+  it.each(['accounts', 'ipv6', 'channels/pricing', 'channels/monitor', 'channels/visibility', 'payment-service', 'orders', 'orders/dashboard', 'orders/plans', 'redeem', 'promo-codes', 'ACCOUNTS/'])('rejects /admin/%s', (path) => {
     expect(isDeveloperRestricted('/admin/' + path)).toBe(true)
   })
 

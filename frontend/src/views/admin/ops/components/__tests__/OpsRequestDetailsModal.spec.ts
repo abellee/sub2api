@@ -75,18 +75,18 @@ describe('Ops request latency details', () => {
     wrapper.unmount()
   })
 
-  it.each([true, false])('shows TTFT rather than total duration (desktop: %s)', async (desktop) => {
+  it.each([true, false])('shows TTFT followed by total duration (desktop: %s)', async (desktop) => {
     viewport.desktop = desktop
     const wrapper = await openDetails('ttft_desc')
     expect(listRequestDetails).toHaveBeenCalledWith(expect.objectContaining({ sort: 'ttft_desc' }))
     expect(wrapper.text()).toContain('admin.ops.ttftLabel')
     expect(wrapper.text()).toContain('800 ms')
     expect(wrapper.text()).toContain('0 ms')
-    expect(wrapper.text()).not.toContain('12000 ms')
-    expect(wrapper.text()).not.toContain('9000 ms')
-    expect(wrapper.text()).not.toContain('5000 ms')
+    expect(wrapper.text()).toContain('12000 ms')
+    expect(wrapper.text()).toContain('9000 ms')
+    expect(wrapper.text()).toContain('5000 ms')
     if (desktop) expect(wrapper.findAll('tbody tr')[2].findAll('td')[5].text()).toBe('-')
-    else expect(wrapper.text()).toContain('admin.ops.ttftLabel: -')
+    else expect(wrapper.text()).toContain('admin.ops.ttftLabel -')
     wrapper.unmount()
   })
 
@@ -105,7 +105,8 @@ describe('Ops request latency details', () => {
     expect(listRequestDetails).toHaveBeenCalledWith(expect.objectContaining({ sort: 'duration_desc' }))
     expect(wrapper.text()).toContain('admin.ops.requestDetails.table.duration')
     expect(wrapper.text()).toContain('12000 ms')
-    expect(wrapper.text()).not.toContain('800 ms')
+    expect(wrapper.text()).toContain('800 ms')
+    expect(wrapper.get('tbody tr').findAll('td').slice(5, 7).map(td => td.text())).toEqual(['12000 ms', '800 ms'])
     wrapper.unmount()
   })
 })

@@ -227,7 +227,7 @@ func (h *OpenAIGatewayHandler) Embeddings(c *gin.Context) {
 				}
 			}()
 			return service.ForwardWithAccountRetries(c.Request.Context(), c, func() (*service.OpenAIForwardResult, error) {
-				return h.gatewayService.ForwardEmbeddings(c.Request.Context(), c, account, forwardBody, "")
+				return h.gatewayService.ForwardEmbeddings(service.WithOAuthIPv6Session(c.Request.Context(), account, apiKey.ID, ""), c, account, forwardBody, "")
 			})
 		}()
 		finishErrorAttempt(c, attempt, result, err)

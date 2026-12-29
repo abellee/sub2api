@@ -13,6 +13,8 @@ import (
 	"sync"
 )
 
+const DefaultVideoCallbackWaitHours = 48
+
 // Settings covers all service settings. Location of this file is the only bootstrap setting.
 type Settings struct {
 	UpstreamFields              []UpstreamField `json:"upstream_fields"`
@@ -27,6 +29,7 @@ type Settings struct {
 	MemoryLimitMiB              int64           `json:"memory_limit_mib"`
 	PollIntervalSeconds         int             `json:"poll_interval_seconds"`
 	RecoveryPollIntervalSeconds int             `json:"recovery_poll_interval_seconds"`
+	VideoCallbackWaitHours      int             `json:"video_callback_wait_hours"`
 	MaxPollSeconds              int             `json:"max_poll_seconds"`
 	DownloadTimeoutSeconds      int             `json:"download_timeout_seconds"`
 	DownloadAttempts            int             `json:"download_attempts"`
@@ -100,7 +103,12 @@ func DefaultSettings(cfg Config) Settings {
 			Domain: "shoulingai.du4s.com", Path: "/v1/videos", Field: "client_task_id",
 			Type: "variable", Value: "{task_id}", Enabled: true, QueryByTaskID: true,
 		}},
-		Listen: cfg.Listen, DataDir: cfg.DataDir, ResultDir: root, DownloadBaseURL: cfg.DownloadBaseURL, MaxFileMiB: maxFile, MaxSyncSeconds: maxSync, MaxConcurrent: 8, PollIntervalSeconds: 5, MaxPollSeconds: 1800, DownloadTimeoutSeconds: 120, DownloadAttempts: 3, TaskRetentionHours: 24, FileRetentionMinutes: 60, GCMinutes: 30, PersistCredentials: cfg.PersistCredentials, LogLevel: cfg.LogLevel, RelaySecret: cfg.RelaySecret, ManagementToken: cfg.ManagementToken}
+		Listen: cfg.Listen, DataDir: cfg.DataDir, ResultDir: root, DownloadBaseURL: cfg.DownloadBaseURL,
+		MaxFileMiB: maxFile, MaxSyncSeconds: maxSync, MaxConcurrent: 8,
+		PollIntervalSeconds: 5, MaxPollSeconds: 1800, VideoCallbackWaitHours: DefaultVideoCallbackWaitHours,
+		DownloadTimeoutSeconds: 120, DownloadAttempts: 3, TaskRetentionHours: 24, FileRetentionMinutes: 60, GCMinutes: 30,
+		PersistCredentials: cfg.PersistCredentials, LogLevel: cfg.LogLevel, RelaySecret: cfg.RelaySecret, ManagementToken: cfg.ManagementToken,
+	}
 }
 
 func (s Settings) Validate() error {
@@ -139,6 +147,7 @@ func (s Settings) Validate() error {
 		{"max_file_mib", s.MaxFileMiB, 1, 10240}, {"max_sync_seconds", s.MaxSyncSeconds, 1, 86400},
 		{"poll_interval_seconds", s.PollIntervalSeconds, 1, 3600},
 		{"recovery_poll_interval_seconds", s.RecoveryPollIntervalSeconds, 0, 1800},
+		{"video_callback_wait_hours", s.VideoCallbackWaitHours, 1, 87600},
 		{"max_poll_seconds", s.MaxPollSeconds, 1, 604800}, {"download_timeout_seconds", s.DownloadTimeoutSeconds, 1, 86400},
 		{"download_attempts", s.DownloadAttempts, 1, 100}, {"task_retention_hours", s.TaskRetentionHours, 1, 87600}, {"gc_minutes", s.GCMinutes, 1, 1440},
 	}

@@ -355,6 +355,7 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 			if isPoolAttempt {
 				forwardCtx = attemptPolicy.AttemptCtx
 			}
+			forwardCtx = service.WithOAuthIPv6Session(forwardCtx, account, apiKey.ID, qualitySessionHash)
 			forwardCtx = compositePoolReasoningEffortContext(forwardCtx, c, apiKey, account, body, false)
 			return service.ForwardConversationWithAccountRetries(forwardCtx, c, body, conversationForwardModel(account, channelMapping, reqModel), func(attemptCtx context.Context, c *gin.Context) (*service.OpenAIForwardResult, error) {
 				return h.gatewayService.ForwardAsChatCompletions(attemptCtx, c, account, forwardBody, promptCacheKey, "")

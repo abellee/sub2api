@@ -42,6 +42,7 @@ func (h *ManagementHandler) Register(mux *http.ServeMux) {
 	mux.Handle("POST /management/files/delete", h.auth(h.handleLibrary))
 	if h.Settings != nil {
 		h.tracker.runtimeSettings = h.Settings
+		h.store.settings = h.Settings
 		ConfigureMemoryLimit(h.Settings.Active().MemoryLimitMiB)
 		mux.Handle("GET /management/config", h.auth(h.handleConfig))
 		mux.Handle("PUT /management/config", h.auth(h.handleConfig))

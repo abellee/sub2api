@@ -1678,7 +1678,33 @@ export async function resetWebSearchUsage(payload: {
   );
 }
 
+export interface OAuthIPv6PoolSettings {
+  scope: "all" | "apikey" | "oauth";
+  model_brands: string[];
+  cidr: string;
+  interface: string;
+  interval_minutes: number;
+  legacy_multiple?: boolean;
+  initial_size: number;
+  min_free: number;
+  grow_by: number;
+  idle_minutes: number;
+  max_size: number;
+}
+
+const oauthIPv6PoolPath = "/admin/settings/openai-oauth-ipv6-pool";
+
+export async function getOAuthIPv6PoolSettings() {
+  return (await apiClient.get<OAuthIPv6PoolSettings>(oauthIPv6PoolPath)).data;
+}
+
+export async function updateOAuthIPv6PoolSettings(settings: OAuthIPv6PoolSettings) {
+  return (await apiClient.put<OAuthIPv6PoolSettings>(oauthIPv6PoolPath, settings)).data;
+}
+
 export const settingsAPI = {
+  getOAuthIPv6PoolSettings,
+  updateOAuthIPv6PoolSettings,
   getSettings,
   updateSettings,
   testSmtpConnection,

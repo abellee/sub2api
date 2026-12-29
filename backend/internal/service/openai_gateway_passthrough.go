@@ -381,7 +381,7 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 		upstreamPassthroughModel = actualModel
 		beginUpstreamResponseModelObservation(c)
 		SetOpsUpstreamModel(c, actualModel)
-		upstreamCtx, releaseUpstreamCtx := detachUpstreamContext(ctx)
+		upstreamCtx, releaseUpstreamCtx := detachUpstreamContext(withIPv6Model(ctx, account, actualModel))
 		syncOpenAIResponsesInstructionsEcho(c, body)
 		upstreamReq, buildErr := s.buildUpstreamRequestOpenAIPassthrough(upstreamCtx, c, account, body, token)
 		releaseUpstreamCtx()

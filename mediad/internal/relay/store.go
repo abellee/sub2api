@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"mediad/internal/config"
 )
 
 // Task 是异步任务在媒体服务侧的注册记录。
@@ -27,8 +29,10 @@ type Task struct {
 	ResultData        *payloadRef             `json:"result_data,omitempty"`
 	ResponseSummary   []byte                  `json:"response_summary,omitempty"`
 	RecoveryAt        *time.Time              `json:"recovery_at,omitempty"`
-	// Private diagnostic for the final attempt. A dash means that attempt had no archived HTTP response.
-	ErrorArchive      string           `json:"error_archive,omitempty"`
+	// Keep submission errors separate from later queries. A dash means no archived response.
+	CreateErrorArchive string `json:"create_error_archive,omitempty"`
+	ErrorArchive       string `json:"error_archive,omitempty"`
+
 	PrivateCause      string           `json:"private_cause,omitempty"`
 	InboundEndpoint   string           `json:"inbound_endpoint,omitempty"`
 	UpstreamEndpoint  string           `json:"upstream_endpoint,omitempty"`
@@ -115,6 +119,7 @@ type Store interface {
 // MemoryStore 是 Store 的内存实现。onDirty 在每次变更后触发,
 // 供服务层做防抖快照持久化。
 type MemoryStore struct {
+	settings  *config.SettingsStore
 	upstream  *upstreamIndex
 	mu        sync.RWMutex
 	tasks     map[string]*Task
@@ -425,10 +430,19 @@ func (s *MemoryStore) GCFiles(minutes int, root string) (int, error) {
 	return removed, nil
 }
 
+func (s *MemoryStore) videoWindow() time.Duration {
+	hours := config.DefaultVideoCallbackWaitHours
+	if s.settings != nil {
+		hours = s.settings.Active().VideoCallbackWaitHours
+	}
+	return time.Duration(hours) * time.Hour
+}
+
 // GC 清理完成时间超过 ttl 的任务。由服务层定时调用。
 func (s *MemoryStore) GC(ttl time.Duration) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	videoWindow := s.videoWindow()
 	for owner, feed := range s.libraries {
 		if time.Since(feed.lastSeen) > 5*time.Minute {
 			delete(s.libraries, owner)

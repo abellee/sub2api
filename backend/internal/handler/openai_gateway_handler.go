@@ -1113,6 +1113,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			if isPoolAttempt {
 				forwardCtx = attemptPolicy.AttemptCtx
 			}
+			forwardCtx = service.WithOAuthIPv6Session(forwardCtx, account, apiKey.ID, qualitySessionHash)
 			// A profit refresh can replace the admitted snapshot without
 			// rechecking group, privacy or model authorization. Fail closed.
 			if filteredSource != "" {
@@ -1735,6 +1736,7 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 	sessionHash := h.gatewayService.GenerateSessionHash(c, body)
 	promptCacheKey := h.gatewayService.ExtractSessionID(c, body)
 	sessionHash, promptCacheKey = resolveOpenAIMessagesMetadataSession(c, sessionHash, promptCacheKey, reqModel, body)
+	ipv6SessionHash := sessionHash
 	if h.rejectIfCyberSessionBlocked(c, apiKey, body, reqModel, cyberBlockFormatAnthropic) {
 		return
 	}
@@ -1922,6 +1924,7 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 			if isPoolAttemptMsg {
 				forwardCtx = attemptPolicyMsg.AttemptCtx
 			}
+			forwardCtx = service.WithOAuthIPv6Session(forwardCtx, account, apiKey.ID, ipv6SessionHash)
 			forwardCtx = compositePoolReasoningEffortContext(forwardCtx, c, apiKey, account, body, true)
 			return service.ForwardConversationWithAccountRetries(forwardCtx, c, body, conversationForwardModel(account, channelMappingMsg, reqModel), func(attemptCtx context.Context, c *gin.Context) (*service.OpenAIForwardResult, error) {
 				return h.gatewayService.ForwardAsAnthropic(attemptCtx, c, account, forwardBody, promptCacheKey, defaultMappedModel)
@@ -4170,7 +4173,8 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 			if a, ok := monitoredTurns.Load(1); ok {
 				account = a.(*service.ErrorAttempt).Managed(account)
 			}
-			err := h.gatewayService.ProxyResponsesWebSocketFromClient(wsAttemptCtx, c, wsConn, account, token, wsFirstMessage, hooks)
+			ipv6Ctx := service.WithOAuthIPv6Session(wsAttemptCtx, account, apiKey.ID, qualitySessionHash)
+			err := h.gatewayService.ProxyResponsesWebSocketFromClient(ipv6Ctx, c, wsConn, account, token, wsFirstMessage, hooks)
 			monitoredTurns.Range(func(k, v any) bool {
 				if a, ok := monitoredTurns.LoadAndDelete(k); ok {
 					a.(*service.ErrorAttempt).Finish(ctx, nil, err)

@@ -100,6 +100,8 @@ func cloneAccountJSONMap(value map[string]any) (map[string]any, error) {
 }
 
 var duplicateAccountDiscardedExtraKeys = map[string]struct{}{
+	OpenAIFixedIPv6Key: {},
+	OpenAIIPv6PoolKey:  {},
 	// A retry identity belongs to the operation that created one copy, not to later copies.
 	duplicateAccountOperationIDExtraKey: {},
 	// Keep the copy's local name until its administrator opts into group sync.
@@ -727,6 +729,9 @@ func (s *adminServiceImpl) CreateAccount(ctx context.Context, input *CreateAccou
 	if err != nil {
 		return nil, err
 	}
+	if err := s.validateAccountIPv6(ctx, account, nil); err != nil {
+		return nil, err
+	}
 	// B2-③ 保存期无价门禁：ollama_cloud 账号的可出站模型名必须全部可定价。
 	if err := validateOllamaCloudAccountModelPricingGate(s.billingService, account); err != nil {
 		return nil, err
@@ -792,6 +797,7 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 	if account.Platform == PlatformOllamaCloud && input.Type != "" && input.Type != AccountTypeAPIKey {
 		return nil, errors.New("ollama_cloud accounts only support apikey credentials")
 	}
+	previousIPv6 := account.Extra[OpenAIIPv6PoolKey]
 	// B2-③ 保存期无价门禁的触发判定快照：必须在应用本次请求的变更之前采集。
 	prevPlatform := account.Platform
 	prevOutboundSet := append([]string(nil), ollamaCloudOutboundModelNames(account)...)
@@ -1015,6 +1021,9 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 		}
 		account.Proxy = nil // 清除关联对象，防止 GORM Save 时根据 Proxy.ID 覆盖 ProxyID
 	}
+	if err := s.validateAccountIPv6(ctx, account, previousIPv6); err != nil {
+		return nil, err
+	}
 	if !reflect.DeepEqual(previousProbeIdentity, upstreamBillingProbeIdentity(account)) && account.Extra != nil {
 		delete(account.Extra, UpstreamBillingProbeExtraKey)
 		if !isUpstreamBillingProbeAccount(account) {
@@ -1230,6 +1239,24 @@ func (s *adminServiceImpl) UpdateAccountExtra(ctx context.Context, id int64, upd
 		loadedAccount = account
 		return loadedAccount, nil
 	}
+	if hasOAuthIPv6Setting(updates) {
+		account, err := loadAccount()
+		if err != nil {
+			return err
+		}
+		next := *account
+		next.Extra = make(map[string]any)
+		maps.Copy(next.Extra, account.Extra)
+		maps.Copy(next.Extra, updates)
+		if err := s.validateAccountIPv6(ctx, &next, account.Extra[OpenAIIPv6PoolKey]); err != nil {
+			return err
+		}
+		for _, key := range []string{OpenAIFixedIPv6Key, OpenAIIPv6PoolKey} {
+			if _, ok := updates[key]; ok {
+				updates[key] = next.Extra[key]
+			}
+		}
+	}
 	if _, exists := updates[openAILongContextBillingEnabledKey]; exists {
 		account, err := loadAccount()
 		if err != nil {
@@ -1286,6 +1313,9 @@ func (s *adminServiceImpl) UpdateAccountExtra(ctx context.Context, id int64, upd
 func (s *adminServiceImpl) BulkUpdateAccounts(ctx context.Context, input *BulkUpdateAccountsInput) (*BulkUpdateAccountsResult, error) {
 	if err := validateImageModelRouting(input.Extra); err != nil {
 		return nil, err
+	}
+	if hasOAuthIPv6Setting(input.Extra) {
+		return nil, infraerrors.BadRequest("OPENAI_IPV6_PER_ACCOUNT", "Configure IPv6 on the individual account")
 	}
 	// Managed probe/session state may only enter through dedicated typed endpoints.
 	input.Extra = sanitizedCodexFingerprintExtraUpdates(input.Extra)
@@ -1383,6 +1413,9 @@ func (s *adminServiceImpl) BulkUpdateAccounts(ctx context.Context, input *BulkUp
 	// 要等母账号下次改 proxy 才覆盖→漂移)。含影子即整体拒绝,提示从选择中剔除影子。
 	if input.ProxyID != nil {
 		for _, acc := range cachedTargets {
+			if acc != nil && *input.ProxyID > 0 && hasOAuthIPv6Setting(acc.Extra) {
+				return nil, infraerrors.BadRequest("OPENAI_IPV6_PROXY_CONFLICT", "Clear IPv6 settings before assigning a proxy")
+			}
 			if acc != nil && acc.IsCredentialShadow() {
 				return nil, infraerrors.Newf(http.StatusBadRequest, "SPARK_SHADOW_PROXY_INHERITED",
 					"spark shadow account %d proxy is inherited from its parent and cannot be set in bulk; manage it on the parent account", acc.ID)

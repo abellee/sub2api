@@ -1219,6 +1219,29 @@ func (r *accountRepository) ListAllWithFilters(ctx context.Context, platform, ac
 	return r.accountsToService(ctx, accounts)
 }
 
+// Read only egress settings, including fixed addresses reserved by disabled accounts.
+func (r *accountRepository) OAuthIPv6Accounts(ctx context.Context) ([]service.OAuthIPv6Account, error) {
+	rows, err := r.sql.QueryContext(ctx, `SELECT id, type, COALESCE(extra->>'openai_fixed_ipv6',''),
+		CASE WHEN proxy_id IS NULL AND status='active' THEN extra->'openai_ipv6_pool' END
+		FROM accounts WHERE deleted_at IS NULL AND platform='openai' AND type IN ('oauth','apikey')
+		AND (extra ? 'openai_fixed_ipv6' OR extra ? 'openai_ipv6_pool') ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var result []service.OAuthIPv6Account
+	for rows.Next() {
+		var a service.OAuthIPv6Account
+		var raw []byte
+		if err := rows.Scan(&a.ID, &a.Type, &a.Fixed, &raw); err != nil {
+			return nil, err
+		}
+		a.Pool = raw
+		result = append(result, a)
+	}
+	return result, rows.Err()
+}
+
 func (r *accountRepository) ListOpsAccountsForStats(ctx context.Context, platformFilter string, groupIDFilter *int64) ([]service.Account, error) {
 	if r == nil || r.client == nil {
 		return []service.Account{}, nil
@@ -1237,6 +1260,7 @@ func (r *accountRepository) ListOpsAccountsForStats(ctx context.Context, platfor
 			dbaccount.FieldID,
 			dbaccount.FieldName,
 			dbaccount.FieldPlatform,
+			dbaccount.FieldType,
 			dbaccount.FieldConcurrency,
 			dbaccount.FieldLoadFactor,
 			dbaccount.FieldStatus,

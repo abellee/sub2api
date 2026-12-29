@@ -29,9 +29,10 @@
           <p v-if="item.upstream_task_id" class="break-all text-xs text-gray-500">{{ tr('provider') }} <span class="select-all font-mono">{{ item.upstream_task_id }}</span></p>
           <MediaVideoLinks v-for="(video, index) in item.videos" :key="index" :source="video.upstream_url" :r2="video.r2_url" />
         </div>
-        <div class="space-y-1">
+        <div class="min-w-0 space-y-1">
           <span class="rounded px-2 py-1 text-xs font-medium" :class="item.kind === 'failed' ? 'bg-red-50 text-red-800 dark:bg-red-950 dark:text-red-200' : 'bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-200'">{{ tr(item.kind) }}</span>
           <p>{{ reason(item) }}</p>
+          <MediaUpstreamErrors :errors="item.upstream_errors" />
           <p v-if="item.archive_error" class="text-red-600">{{ tr(item.archive_error) }}</p>
           <p v-else-if="item.busy && item.videos?.some(video => !video.r2_url)" class="text-xs text-gray-500">{{ tr('savingVideo') }}</p>
           <p v-if="item.kind === 'settlement'" class="text-xs text-gray-500">{{ t('mediaService.issues.attempts', { n: item.attempts }) }}</p>
@@ -72,6 +73,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import BaseDialog from '@/components/common/BaseDialog.vue'
+import MediaUpstreamErrors from './MediaUpstreamErrors.vue'
 import MediaVideoLinks from './MediaVideoLinks.vue'
 import { formatDateTime } from '@/utils/format'
 import { mediaServiceAPI as api, type IssuePage, type MediaIssue } from '@/api/admin/mediaService'

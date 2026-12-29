@@ -24,6 +24,10 @@ func testVideo(now time.Time) *Task {
 }
 func signedVideo(tr *Tracker, secret string, e videoEvent, timestamp time.Time) *httptest.ResponseRecorder {
 	b, _ := json.MarshalIndent(e, "", "  ")
+	return signedVideoBody(tr, secret, e.ID, b, timestamp)
+}
+
+func signedVideoBody(tr *Tracker, secret, eventID string, b []byte, timestamp time.Time) *httptest.ResponseRecorder {
 	r := httptest.NewRequest("POST", "/shouling/callback", strings.NewReader(string(b)))
 	stamp := fmt.Sprint(timestamp.Unix())
 	mac := hmac.New(sha256.New, []byte(secret))
@@ -31,7 +35,7 @@ func signedVideo(tr *Tracker, secret string, e videoEvent, timestamp time.Time) 
 	mac.Write(b)
 	r.Header.Set("X-Video-Timestamp", stamp)
 	r.Header.Set("X-Video-Signature", fmt.Sprintf("sha256=%x", mac.Sum(nil)))
-	r.Header.Set("X-Video-Event-ID", e.ID)
+	r.Header.Set("X-Video-Event-ID", eventID)
 	w := httptest.NewRecorder()
 	tr.receiveVideo(w, r)
 	return w
@@ -268,6 +272,89 @@ func TestShoulingNotStartedRequiresMissingOriginal(t *testing.T) {
 	}
 }
 
+func TestVideoCallbackWaitAppliesToExistingTasks(t *testing.T) {
+	var queries atomic.Int32
+	tr, task, management := recoveryPollFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" || r.URL.Path != "/tasks/existing" {
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+		}
+		queries.Add(1)
+		io.WriteString(w, `{"status":"unknown","submission_status":"submit_unknown"}`)
+	})
+	task.Video = &videoWatch{Subscribed: true, Dormant: true}
+	task.QueryByTaskID = true
+	task.CreatedAt = task.RecoveryAt.Add(-time.Hour)
+	if err := tr.store.Update(task); err != nil {
+		t.Fatal(err)
+	}
+	now := task.CreatedAt.Add(3 * time.Hour)
+	tr.now = func() time.Time { return now }
+	save := func(hours int) {
+		t.Helper()
+		setRecoveryPoll(t, management, fmt.Sprintf(`{"video_callback_wait_hours":%d}`, hours))
+		awaitRecoveryWorkerExit(t, tr)
+	}
+	check := func() *Task {
+		t.Helper()
+		tr.ExpireRecovery()
+		awaitRecoveryWorkerExit(t, tr)
+		got, _ := tr.store.Get(task.ID)
+		return got
+	}
+
+	save(2)
+	if queries.Load() != 1 {
+		t.Fatal("shortening the wait did not trigger a final lookup")
+	}
+	// An administrator can extend the deadline between the last query and cleanup.
+	save(6)
+	if got := check(); got.Status != StatusRecoveryRequired || queries.Load() != 1 {
+		t.Fatal("expired using the previous deadline", got.Status, queries.Load())
+	}
+	now = task.CreatedAt.Add(6 * time.Hour)
+	check()
+	got := check()
+	if got.ErrorCode != "recovery_expired" || !strings.Contains(got.ErrorMessage, "6-hour") || queries.Load() != 2 {
+		t.Fatal("new deadline did not trigger exactly one final lookup", got.ErrorMessage, queries.Load())
+	}
+}
+
+func TestVideoCallbackWaitShorterThanRecovery(t *testing.T) {
+	tr, task, management := recoveryPollFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"status":"processing"}`)
+	})
+	task.Video = &videoWatch{Subscribed: true}
+	if err := tr.store.Update(task); err != nil {
+		t.Fatal(err)
+	}
+	tr.now = func() time.Time { return *task.RecoveryAt }
+	setRecoveryPoll(t, management, `{"video_callback_wait_hours":1}`)
+	awaitRecoveryWorkerExit(t, tr)
+	tr.ExpireRecovery()
+	awaitRecoveryWorkerExit(t, tr)
+	got, _ := tr.store.Get(task.ID)
+	if got.ErrorCode != "recovery_expired" || got.Video.Queries != 1 {
+		t.Fatal("unexpected extra recovery period", got.Status, got.Video.Queries)
+	}
+}
+
+func TestVideoCallbackWaitProtectsFailedRecords(t *testing.T) {
+	tr, _, management := recoveryPollFixture(t, nil)
+	task := testVideo(time.Now().Add(-3 * time.Hour))
+	task.Status, task.CallbackState, task.FilesAcknowledged = StatusFailed, CallbackConfirmed, true
+	if err := tr.store.Create(task); err != nil {
+		t.Fatal(err)
+	}
+	if tr.store.GC(time.Hour) != 0 {
+		t.Fatal("removed a failed video while waiting for a late callback")
+	}
+	setRecoveryPoll(t, management, `{"video_callback_wait_hours":2}`)
+	awaitRecoveryWorkerExit(t, tr)
+	if tr.store.GC(time.Hour) != 1 {
+		t.Fatal("expired video was still protected by the old deadline")
+	}
+}
+
 func TestShoulingRecoveryWindowAndLateSuccess(t *testing.T) {
 	now := time.Now()
 	for _, mode := range []string{"late", "expired", "failed"} {
@@ -306,7 +393,7 @@ func TestShoulingRecoveryWindowAndLateSuccess(t *testing.T) {
 				t.Fatal(got.Status, got.Video)
 			}
 			if mode == "expired" {
-				tr.now = func() time.Time { return now.Add(videoWindow) }
+				tr.now = func() time.Time { return task.CreatedAt.Add(48 * time.Hour) }
 				tr.ExpireRecovery()
 				awaitRecoveryWorkerExit(t, tr)
 				tr.ExpireRecovery()

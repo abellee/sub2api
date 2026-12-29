@@ -879,6 +879,7 @@ func (s *OpenAIGatewayService) forwardOpenAICodexVideoRead(
 		)
 	}
 	SetOpsUpstreamModel(c, upstreamModel)
+	ctx = withIPv6Model(ctx, account, upstreamModel)
 
 	token, _, err := s.GetAccessToken(ctx, account)
 	if err != nil {
@@ -1542,7 +1543,7 @@ func (s *OpenAIGatewayService) doOpenAIVideoDirectHTTP(
 			}
 		}
 	}
-	resp, err := s.httpUpstream.Do(req, proxyURL, account.ID, account.Concurrency)
+	resp, err := s.doOpenAIDirectHTTP(req, proxyURL, account)
 	if err != nil {
 		return nil, err
 	}

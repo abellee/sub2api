@@ -28,6 +28,7 @@ var validOpsAlertMetricTypes = []string{
 	"group_rate_limit_ratio",
 	"account_rate_limited_count",
 	"account_error_count",
+	"openai_oauth_connection_failures",
 	"account_error_ratio",
 	"account_temp_unscheduled_count",
 	"overload_account_count",

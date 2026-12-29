@@ -190,6 +190,11 @@ func (s *OpsService) GetConcurrencyStats(
 			if info.MaxCapacity > 0 {
 				info.LoadPercentage = float64(info.CurrentInUse) / float64(info.MaxCapacity) * 100
 			}
+			if acc.IsOpenAIOAuth() && s.openAIGatewayService != nil {
+				end := collectedAt.Truncate(time.Minute).Add(time.Minute)
+				stats := s.openAIGatewayService.oauthConnections.snapshot(acc.ID, end.Add(-5*time.Minute), end)
+				info.OAuth = &stats
+			}
 			account[acc.ID] = info
 		}
 

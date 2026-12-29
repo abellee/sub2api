@@ -121,7 +121,7 @@ func (t *Tracker) submit(task *Task, schema *Schema) {
 		t.recovery(task, "missing saved upstream request")
 		return
 	}
-	task.ErrorArchive, task.PrivateCause, task.ResponseStatus = "-", "", 0
+	task.CreateErrorArchive, task.ErrorArchive, task.PrivateCause, task.ResponseStatus = "-", "-", "", 0
 	task.Status = StatusSubmitting
 	if err := t.store.Update(task); err != nil {
 		t.logger.Printf("[mediad] persist before submit %s: %v", task.ID, err)

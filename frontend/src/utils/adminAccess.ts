@@ -1,5 +1,5 @@
 const restrictedSections = new Set([
-  'accounts', 'channels', 'payment-service', 'orders', 'redeem', 'promo-codes'
+  'accounts', 'ipv6', 'channels', 'payment-service', 'orders', 'redeem', 'promo-codes'
 ])
 
 export function isDeveloperRestricted(path: string): boolean {

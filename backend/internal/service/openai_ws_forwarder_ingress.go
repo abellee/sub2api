@@ -64,6 +64,18 @@ func newOpenAIWSDownstreamWriteContext(controlCtx context.Context, hooks *OpenAI
 	return context.WithTimeout(writeParent, timeout)
 }
 
+// A live upstream socket cannot change its source address between turns.
+func (s *OpenAIGatewayService) checkWSIPv6Model(ctx context.Context, account *Account, model string) error {
+	if account.Extra[OpenAIIPv6PoolKey] == nil {
+		return nil
+	}
+	usePool := s.usesOpenAIIPv6(withIPv6Model(ctx, account, model), account)
+	if usePool != (OAuthSourceIPv6(ctx) != "") {
+		return NewOpenAIWSClientCloseError(coderws.StatusTryAgainLater, "IPv6 egress changed for this model, please reconnect", nil)
+	}
+	return nil
+}
+
 func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 	ctx context.Context,
 	c *gin.Context,
@@ -941,6 +953,13 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 	}
 
 	firstRoutingFields := gjson.GetManyBytes(firstPayload.payloadRaw, "model", "service_tier")
+	ctx, releaseIPv6, bindErr := s.bindWSIPv6(withIPv6Model(ctx, account, firstRoutingFields[0].String()), account)
+	if releaseIPv6 != nil {
+		defer releaseIPv6()
+	}
+	if bindErr != nil {
+		return bindErr
+	}
 	wsHeaders, _, buildHdrErr := s.buildOpenAIWSHeaders(
 		ctx,
 		c,
@@ -1173,6 +1192,8 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 				upstreamPayload = listPayload
 			}
 		}
+		timer := s.startOAuthWSTurn(ctx, account)
+		defer timer.finish()
 		if err := lease.WriteJSONWithContextTimeout(ctx, json.RawMessage(upstreamPayload), s.openAIWSWriteTimeout()); err != nil {
 			latencyAttempt.Mark("upload_failed")
 			latencyAttempt.Done(0, true)
@@ -1238,6 +1259,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			}
 
 			eventType, eventResponseID, _ := parseOpenAIWSEventEnvelope(upstreamMessage)
+			timer.firstResponse()
 			latencyAttempt.Mark("first_stream_event")
 			responseModelObserver.ObserveOpenAI(upstreamMessage, eventType)
 			if responseID == "" && eventResponseID != "" {
@@ -2216,6 +2238,9 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			return parseErr
 		}
 		nextRoutingFields := gjson.GetManyBytes(nextPayload.payloadRaw, "model", "service_tier")
+		if err := s.checkWSIPv6Model(ctx, account, nextRoutingFields[0].String()); err != nil {
+			return err
+		}
 		if nextPayload.promptCacheKey != "" {
 			// ingress 会话在整个客户端 WS 生命周期内复用同一上游连接；
 			// prompt_cache_key 对握手头的更新仅在未来需要重新建连时生效。

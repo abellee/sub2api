@@ -201,6 +201,14 @@ const metricDefinitions = computed(() => {
 
     // Account-level metrics
     {
+      type: 'openai_oauth_connection_failures',
+      group: 'account',
+      label: t('admin.ops.alertRules.metrics.oauthFailures'),
+      description: t('admin.ops.alertRules.metricDescriptions.oauthFailures'),
+      recommendedOperator: '>=',
+      recommendedThreshold: 3
+    },
+    {
       type: 'account_rate_limited_count',
       group: 'account',
       label: t('admin.ops.alertRules.metrics.accountRateLimitedCount'),

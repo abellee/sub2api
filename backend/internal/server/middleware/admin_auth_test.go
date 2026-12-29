@@ -283,7 +283,7 @@ func TestDeveloperAdminRoutes(t *testing.T) {
 	for _, path := range []string{"dashboard/snapshot-v2", "usage", "usage/stats", "users", "groups", "ops", "account-options", "channel-monitor-v2/snapshot"} {
 		require.Equal(t, 200, req(path), path)
 	}
-	for _, path := range []string{"accounts", "accounts/1", "accounts/data", "openai/accounts/1/quota", "channels", "channel-monitors", "channel-monitor-v2/config", "payment/service", "payment/orders", "payment/plans", "redeem-codes/export", "promo-codes", "settings/admin-api-key", "settings/admin-api-keys", "backups", "data-management/backups"} {
+	for _, path := range []string{"accounts", "accounts/1", "accounts/data", "openai/accounts/1/quota", "channels", "channel-monitors", "channel-monitor-v2/config", "payment/service", "payment/orders", "payment/plans", "redeem-codes/export", "promo-codes", "settings/admin-api-key", "settings/admin-api-keys", "settings/openai-oauth-ipv6-pool", "backups", "data-management/backups"} {
 		require.Equal(t, 403, req(path), path)
 	}
 	// Request permissions follow the current role, even if the JWT still carries the old one.

@@ -2,6 +2,13 @@ import help from './mediaServiceHelp'
 export default {
   mediaService: {
     help,
+    upstreamErrors: {
+      create: '上游提交报错',
+      query: '上游查单报错',
+      callback: '上游回调报错',
+      download: '上游下载报错',
+      upstream: '上游报错',
+    },
     shouling: {
       hint: '输入主站的上游账号 ID。同一密钥只需开通一次，关闭回调会影响共用该密钥的所有账号。新任务须已配置 client_task_id。',
       account: '上游账号 ID',
@@ -173,7 +180,7 @@ export default {
     fields: {
       enabled: '启用媒体中转', mediad_base_url: '微服务地址', management_token: '管理令牌', relay_secret: '中转签名密钥', callback_secret: '通知签名密钥', bindings_path: '分组绑定文件路径',
       forward_timeout_seconds: '主站请求等待上限（秒）', sync_wait_seconds: '生图同步等待时长（秒）', management_timeout_seconds: '管理请求等待上限（秒）',
-      listen: '微服务监听地址', data_dir: '微服务任务状态目录', result_dir: '微服务文件存储目录', download_base_url: '对外下载地址', max_file_mib: '单个结果文件上限（MiB）', max_sync_seconds: '默认生成等待上限（秒）', max_concurrent: '同时处理任务数', memory_limit_mib: '内存预算（MiB，0 为自动）', recovery_poll_interval_seconds: '待核验查询间隔（秒，0 为关闭）', poll_interval_seconds: '默认查询间隔（秒）', max_poll_seconds: '默认查询最长等待（秒）', download_timeout_seconds: '单次文件下载等待（秒）', download_attempts: '文件下载重试次数', file_retention_minutes: '文件保留时长（分钟，0 为永久）', disk_usage_threshold_percent: '磁盘占用清理阈值（%，0 为关闭）', task_retention_hours: '可清理任务记录保留（小时）', gc_minutes: '任务记录清理间隔（分钟）', persist_credentials: '保存凭证以支持重启恢复', log_level: '日志级别'
+      listen: '微服务监听地址', data_dir: '微服务任务状态目录', result_dir: '微服务文件存储目录', download_base_url: '对外下载地址', max_file_mib: '单个结果文件上限（MiB）', max_sync_seconds: '默认生成等待上限（秒）', max_concurrent: '同时处理任务数', memory_limit_mib: '内存预算（MiB，0 为自动）', video_callback_wait_hours: '视频回调最长等待时间（小时）', recovery_poll_interval_seconds: '待核验查询间隔（秒，0 为关闭）', poll_interval_seconds: '默认查询间隔（秒）', max_poll_seconds: '默认查询最长等待（秒）', download_timeout_seconds: '单次文件下载等待（秒）', download_attempts: '文件下载重试次数', file_retention_minutes: '文件保留时长（分钟，0 为永久）', disk_usage_threshold_percent: '磁盘占用清理阈值（%，0 为关闭）', task_retention_hours: '可清理任务记录保留（小时）', gc_minutes: '任务记录清理间隔（分钟）', persist_credentials: '保存凭证以支持重启恢复', log_level: '日志级别'
     }
   }
 }

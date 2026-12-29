@@ -40,15 +40,22 @@
         <table class="w-full text-left text-sm">
           <thead><tr><th v-for="col in columns" :key="col" class="whitespace-nowrap p-2">{{ tr(col) }}</th></tr></thead>
           <tbody>
-            <tr v-for="row in report.tasks" :key="row.task_id" class="border-t dark:border-dark-700">
-              <td class="p-2 text-xs"><code>{{ row.task_id }}</code><br /><code class="text-gray-500">{{ row.upstream_task_id || '—' }}</code><br />#{{ row.account_id }} · {{ stamp(row.created_at) }}</td>
-              <td class="p-2">{{ state(row.state) }}<div v-if="row.late" class="text-amber-600">{{ tr('late') }}</div></td>
-              <td class="p-2">{{ state(row.source) }}</td>
-              <td class="p-2 tabular-nums">{{ row.queries }} / {{ row.events }}</td>
-              <td class="p-2 tabular-nums">{{ row.seconds }}s</td>
-              <td class="p-2">{{ state(row.generation) }}<div v-if="row.reason" class="text-xs text-red-600">{{ row.reason }}</div></td>
-              <td class="p-2">{{ state(row.callback_state) }}</td>
-            </tr>
+            <template v-for="row in report.tasks" :key="row.task_id">
+              <tr class="border-t dark:border-dark-700">
+                <td class="p-2 text-xs"><code>{{ row.task_id }}</code><br /><code class="text-gray-500">{{ row.upstream_task_id || '—' }}</code><br />#{{ row.account_id }} · {{ stamp(row.created_at) }}</td>
+                <td class="p-2">{{ state(row.state) }}<div v-if="row.late" class="text-amber-600">{{ tr('late') }}</div></td>
+                <td class="p-2">{{ state(row.source) }}</td>
+                <td class="p-2 tabular-nums">{{ row.queries }} / {{ row.events }}</td>
+                <td class="p-2 tabular-nums">{{ row.seconds }}s</td>
+                <td class="p-2">{{ state(row.generation) }}<div v-if="row.reason" class="text-xs text-red-600">{{ row.reason }}</div></td>
+                <td class="p-2">{{ state(row.callback_state) }}</td>
+              </tr>
+              <tr v-if="row.upstream_errors?.length">
+                <td :colspan="columns.length" class="px-2 pb-3">
+                  <MediaUpstreamErrors :errors="row.upstream_errors" />
+                </td>
+              </tr>
+            </template>
           </tbody>
         </table>
         <p v-if="!report.tasks.length" class="py-4 text-sm text-gray-500">{{ t('mediaService.noTasks') }}</p>
@@ -60,7 +67,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { mediaServiceAPI as api } from '@/api/admin/mediaService'
+import { mediaServiceAPI as api, type MediaUpstreamError } from '@/api/admin/mediaService'
+import MediaUpstreamErrors from './MediaUpstreamErrors.vue'
 
 interface Subscription {
   account_id: number
@@ -71,6 +79,7 @@ interface Subscription {
   error: string
 }
 interface Video {
+  upstream_errors?: MediaUpstreamError[]
   account_id: number
   task_id: string
   upstream_task_id: string

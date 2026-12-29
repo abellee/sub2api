@@ -51,12 +51,14 @@ const accountNameById = ref<Map<number, string>>(new Map())
 
 const close = () => emit('update:modelValue', false)
 
-const showTTFT = computed(() => props.preset.sort === 'ttft_desc')
-const latencyLabel = computed(() => t(showTTFT.value ? 'admin.ops.ttftLabel' : 'admin.ops.requestDetails.table.duration'))
+const latencyColumns = computed(() => {
+  const duration = { key: 'duration_ms', label: t('admin.ops.requestDetails.table.duration') } as const
+  const firstToken = { key: 'first_token_ms', label: t('admin.ops.ttftLabel') } as const
+  return props.preset.sort === 'ttft_desc' ? [firstToken, duration] : [duration, firstToken]
+})
 
-function formatLatency(row: OpsRequestDetail): string {
-  const value = showTTFT.value ? row.first_token_ms : row.duration_ms
-  return typeof value === 'number' ? `${value} ms` : '-'
+function formatLatency(value?: number | null): string {
+  return typeof value === 'number' ? String(value) + ' ms' : '-'
 }
 
 const rangeLabel = computed(() => {
@@ -247,7 +249,9 @@ function accountLabel(row: OpsRequestDetail): string {
                     {{ t('admin.ops.requestDetails.table.account') }}: {{ accountLabel(row) }}
                   </div>
                   <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-600 dark:text-gray-300">
-                    <span>{{ latencyLabel }}: {{ formatLatency(row) }}</span>
+                    <span v-for="col in latencyColumns" :key="col.key" class="tabular-nums">
+                      {{ col.label }} {{ formatLatency(row[col.key]) }}
+                    </span>
                     <span>{{ row.status_code ?? '-' }}</span>
                   </div>
                   <div v-if="row.request_id" class="flex items-center gap-2">
@@ -288,8 +292,8 @@ function accountLabel(row: OpsRequestDetail): string {
                   <th class="px-4 py-3 text-left text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
                     {{ t('admin.ops.requestDetails.table.account') }}
                   </th>
-                  <th class="px-4 py-3 text-left text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-                    {{ latencyLabel }}
+                  <th v-for="col in latencyColumns" :key="col.key" class="whitespace-nowrap px-4 py-3 text-left text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                    {{ col.label }}
                   </th>
                   <th class="px-4 py-3 text-left text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
                     {{ t('admin.ops.requestDetails.table.status') }}
@@ -321,8 +325,8 @@ function accountLabel(row: OpsRequestDetail): string {
                   <td class="max-w-[180px] truncate px-4 py-3 text-xs text-gray-600 dark:text-gray-300" :title="accountLabel(row)">
                     {{ accountLabel(row) }}
                   </td>
-                  <td class="whitespace-nowrap px-4 py-3 text-xs text-gray-600 dark:text-gray-300">
-                    {{ formatLatency(row) }}
+                  <td v-for="col in latencyColumns" :key="col.key" class="whitespace-nowrap px-4 py-3 text-xs tabular-nums text-gray-600 dark:text-gray-300">
+                    {{ formatLatency(row[col.key]) }}
                   </td>
                   <td class="whitespace-nowrap px-4 py-3 text-xs text-gray-600 dark:text-gray-300">
                     {{ row.status_code ?? '-' }}

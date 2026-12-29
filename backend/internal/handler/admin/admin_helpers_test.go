@@ -232,6 +232,9 @@ func TestOpsAlertRuleValidation(t *testing.T) {
 	validated, err := validateOpsAlertRulePayload(raw)
 	require.NoError(t, err)
 	require.Equal(t, "High error rate", validated.Name)
+	raw["metric_type"] = json.RawMessage(`"openai_oauth_connection_failures"`)
+	_, err = validateOpsAlertRulePayload(raw)
+	require.NoError(t, err)
 
 	_, err = validateOpsAlertRulePayload(map[string]json.RawMessage{})
 	require.Error(t, err)

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
+	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 )
@@ -56,6 +57,11 @@ func (h *OpsHandler) GetConcurrencyStats(c *gin.Context) {
 		return
 	}
 
+	if middleware.IsDeveloper(c) {
+		for _, info := range account {
+			info.OAuth = nil
+		}
+	}
 	payload := gin.H{
 		"enabled":  true,
 		"platform": platform,
@@ -66,6 +72,30 @@ func (h *OpsHandler) GetConcurrencyStats(c *gin.Context) {
 		payload["timestamp"] = collectedAt.UTC()
 	}
 	response.Success(c, payload)
+}
+
+// GetOAuthRequests reads a single account's timers without loading the
+// account list or querying usage logs on each refresh.
+func (h *OpsHandler) GetOAuthRequests(c *gin.Context) {
+	if middleware.IsDeveloper(c) {
+		response.Forbidden(c, "Account details require administrator access")
+		return
+	}
+	if h.opsService == nil {
+		response.Error(c, http.StatusServiceUnavailable, "Ops service not available")
+		return
+	}
+	id, err := strconv.ParseInt(c.Query("account_id"), 10, 64)
+	if err != nil || id <= 0 {
+		response.BadRequest(c, "Invalid account_id")
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	if !h.opsService.IsRealtimeMonitoringEnabled(c.Request.Context()) {
+		response.Success(c, gin.H{"enabled": false})
+		return
+	}
+	response.Success(c, gin.H{"enabled": true, "requests": h.opsService.OAuthRequestLatencies(id)})
 }
 
 // GetUserConcurrencyStats returns real-time concurrency usage for all active users.

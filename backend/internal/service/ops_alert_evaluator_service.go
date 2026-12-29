@@ -500,6 +500,21 @@ func (s *OpsAlertEvaluatorService) computeRuleMetric(
 		return float64(countAccountsByCondition(availability.Accounts, func(acc *AccountAvailability) bool {
 			return acc.IsRateLimited
 		})), true
+	case "openai_oauth_connection_failures":
+		if s == nil || s.opsService == nil || s.opsService.openAIGatewayService == nil || (platform != "" && platform != PlatformOpenAI) {
+			return 0, false
+		}
+		accounts, err := s.opsService.listAllAccountsForOps(ctx, PlatformOpenAI, groupID)
+		if err != nil {
+			return 0, false
+		}
+		total := 0
+		for i := range accounts {
+			if accounts[i].IsOpenAIOAuth() {
+				total += s.opsService.openAIGatewayService.oauthConnections.snapshot(accounts[i].ID, start, end).Failures
+			}
+		}
+		return float64(total), true
 	case "account_error_count":
 		if s == nil || s.opsService == nil {
 			return 0, false

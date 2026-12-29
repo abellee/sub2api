@@ -1166,7 +1166,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 				// promptCacheKey 传 ""（内部按 cache_control / metadata 会话种子兜底）；
 				// defaultMappedModel 与 OpenAI handler Messages 路径同源。
 				openAIResult, delegateErr := h.openAIGatewayService.ForwardAsAnthropic(
-					requestCtx, c, account, attemptBody, "",
+					service.WithOAuthIPv6Session(requestCtx, account, apiKey.ID, sessionHash), c, account, attemptBody, "",
 					strings.TrimSpace(resolveOpenAIMessagesDispatchMappedModel(c, schedAPIKey, reqModel)))
 				delegated = true
 				delegatedResult = openAIResult
