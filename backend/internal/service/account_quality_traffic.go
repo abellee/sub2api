@@ -60,15 +60,15 @@ const monitorUsage = `WITH targets AS (
  count(*) FILTER(WHERE continued AND NOT same_source) switched, count(*) FILTER(WHERE session_key IS NULL) unidentified
  FROM measured GROUP BY idx,bucket,in_window,date_trunc('minute',created_at)
 ), misses AS (
- SELECT idx, max(missed) AS largest FROM (
-  SELECT idx,sum(tokens-hit) missed FROM measured WHERE valid AND in_window
-  GROUP BY idx,api_key_id,model,inbound_endpoint,session_key
- ) sessions GROUP BY idx
+ SELECT DISTINCT ON (idx) idx,sum(tokens-hit) AS largest,sum(tokens) AS largest_tokens,count(*) AS largest_samples
+ FROM measured WHERE valid AND in_window
+ GROUP BY idx,api_key_id,model,inbound_endpoint,session_key
+ ORDER BY idx,largest DESC
 ) SELECT idx,bucket,sum(n),count(total),coalesce(100.0*sum(cached)/sum(total),0),coalesce(max(100.0*cached/total),0),
- sum(first_n),count(latency),coalesce(sum(latency)/nullif(sum(first_n),0),0),coalesce(min(latency::numeric/nullif(first_n,0)),0),0,0,0,0,0
+ sum(first_n),count(latency),coalesce(sum(latency)/nullif(sum(first_n),0),0),coalesce(min(latency::numeric/nullif(first_n,0)),0),0,0,0,0,0,0,0
  FROM minutes WHERE bucket IS NOT NULL GROUP BY idx,bucket
  UNION ALL
- SELECT idx,-1,sum(n),0,coalesce(100.0*sum(cached)/sum(total),0),0,sum(first_n),0,coalesce(sum(latency)/nullif(sum(first_n),0),0),0,coalesce(sum(total),0),coalesce(sum(cached),0),sum(switched),sum(unidentified),coalesce(max(largest),0)
+ SELECT idx,-1,sum(n),0,coalesce(100.0*sum(cached)/sum(total),0),0,sum(first_n),0,coalesce(sum(latency)/nullif(sum(first_n),0),0),0,coalesce(sum(total),0),coalesce(sum(cached),0),sum(switched),sum(unidentified),coalesce(max(largest),0),coalesce(max(largest_tokens),0),coalesce(max(largest_samples),0)
  FROM minutes LEFT JOIN misses USING(idx) WHERE in_window GROUP BY idx`
 
 func (b *QualityBridge) readTraffic(ctx context.Context, group int64, requests []q.TrafficRequest, targets map[string]q.MonitorTarget) ([]q.TrafficReading, error) {
@@ -134,14 +134,16 @@ func (b *QualityBridge) readTraffic(ctx context.Context, group int64, requests [
 	defer rows.Close()
 	for rows.Next() {
 		var i, j int
-		var tokens, hits, largest int64
+		var tokens, hits, largest, largestTokens int64
+		var largestSamples int
 		var switched, unidentified int
 		var c q.MonitorCache
-		if err := rows.Scan(&i, &j, &c.Samples, &c.Minutes, &c.Rate, &c.Peak, &c.FirstSamples, &c.FirstMinutes, &c.FirstMS, &c.BestFirstMS, &tokens, &hits, &switched, &unidentified, &largest); err != nil {
+		if err := rows.Scan(&i, &j, &c.Samples, &c.Minutes, &c.Rate, &c.Peak, &c.FirstSamples, &c.FirstMinutes, &c.FirstMS, &c.BestFirstMS, &tokens, &hits, &switched, &unidentified, &largest, &largestTokens, &largestSamples); err != nil {
 			return nil, err
 		}
 		if j == -1 {
 			readings[i].LargestMiss = largest
+			readings[i].LargestTokens, readings[i].LargestSamples = largestTokens, largestSamples
 			readings[i].Window = &c
 			readings[i].WindowTokens, readings[i].WindowHits = tokens, hits
 			readings[i].Switched, readings[i].Unidentified = switched, unidentified

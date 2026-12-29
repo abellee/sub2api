@@ -149,6 +149,7 @@ type MonitorRow struct {
 	TimedCache                    TimedCacheReading
 	Trial                         *CacheTrial
 	RetryTrial                    bool
+	CacheOnly                     bool `json:",omitempty"`
 	TrialFocused                  bool
 }
 type monitorState struct {
@@ -171,8 +172,9 @@ const (
 
 // One routing ticket per source, regardless of how many accounts share its key.
 type TrialSource struct {
-	Accounts []int64
-	Weight   float64
+	Accounts     []int64
+	Weight       float64
+	ExtraPercent int `json:",omitempty"`
 }
 type TrialGroups map[int64][]TrialSource
 
@@ -243,12 +245,15 @@ func (m *MonitorRow) observe(now int64, note string) {
 		}
 	}
 	m.RetryTrial = false
+	if !needsTrial {
+		m.CacheOnly = false
+	}
 }
 
 func (m *MonitorRow) stop(now int64, reason string) {
 	m.Paused, m.Demoted = true, false
 	m.AccountThrough = 0
-	m.Trial, m.RetryTrial = nil, false
+	m.Trial, m.RetryTrial, m.CacheOnly = nil, false, false
 	m.RestoreAt, m.ObserveSince = 0, 0
 	m.Next = now + int64(m.Plan.RetestMinutes)*60
 	m.Reason, m.Note = reason, ""
@@ -339,7 +344,14 @@ func (m *MonitorRow) evaluateTraffic(now int64, round bool) {
 	var stop, low []string
 	w := &m.TimedCache
 	ready := w.Through > 0 && w.Samples >= p.TimedCache.MinSamples
-	if ready {
+	// A single conversation can distort the raw rate. Never clear an existing
+	// demotion on an undersized remainder. The 20-round checks stay independent.
+	lowWindow := ready && w.Rate < max(p.TimedCache.Low, p.TimedCache.Stop)
+	if other := w.Other; other != nil {
+		ready = other.Samples >= p.TimedCache.MinSamples
+		lowWindow = ready && other.Rate < max(p.TimedCache.Low, p.TimedCache.Stop)
+	}
+	if lowWindow {
 		if w.Rate < p.TimedCache.Stop {
 			reason := w.reason(p.TimedCache.Minutes, p.TimedCache.Stop)
 			if w.Concentrated {
@@ -351,7 +363,7 @@ func (m *MonitorRow) evaluateTraffic(now int64, round bool) {
 			} else {
 				stop = append(stop, reason)
 			}
-		} else if w.Rate < p.TimedCache.Low {
+		} else {
 			low = append(low, w.reason(p.TimedCache.Minutes, p.TimedCache.Low))
 		}
 	}
@@ -363,7 +375,8 @@ func (m *MonitorRow) evaluateTraffic(now int64, round bool) {
 	}
 	check(&stop, "续轮缓存率低于", p.CacheStop, "%", m.CacheWindow.Stop, p.CacheStopPercent)
 	check(&stop, "平均首字高于", p.FirstStopSeconds, " 秒", m.FirstWindow.Stop, p.FirstStopPercent)
-	if len(stop) > 0 && m.passiveOnly() {
+	hadStop := len(stop) > 0
+	if hadStop && m.passiveOnly() {
 		// No direct retest is possible. Keep a live recovery path.
 		low = append(low, stop...)
 		timeLow = false
@@ -382,7 +395,11 @@ func (m *MonitorRow) evaluateTraffic(now int64, round bool) {
 		// A passing time window can only release a demotion caused by that window alone.
 		w.Demoted = timeLow && len(low) == 1 && (!m.Demoted || w.Demoted)
 		if !m.Demoted {
+			m.CacheOnly = p.HasCachePolicy()
 			m.RestoreAt = now + int64(p.RestoreMinutes)*60
+		}
+		if m.VerifyFirst || hadStop {
+			m.CacheOnly = false
 		}
 		m.Demoted = true
 		m.RetryTrial = p.HasCachePolicy() || m.VerifyFirst
@@ -469,6 +486,9 @@ func (s *Server) monitorView() ([]MonitorRow, error) {
 	for _, v := range states {
 		if slices.Contains(s.cfg.Monitors, v.Row.Plan) {
 			row := v.Row
+			if row.Trial != nil {
+				row.Trial.EarlySamples = row.earlySamples(time.Now().Unix())
+			}
 			if row.Warning {
 				row.Paused = false
 			}
@@ -522,6 +542,9 @@ func (states monitorStore) update() MonitorUpdate {
 		}
 		if len(trial.Accounts) > 0 {
 			u.Candidates = append(u.Candidates, v.trialEvidence(trial.Accounts))
+			if r.Trial != nil {
+				trial.ExtraPercent = r.Trial.ExtraPercent
+			}
 			trial.Weight = r.trialWeight()
 			if r.TrialPlan != nil {
 				trial.Weight = r.TrialPlan.Weight
@@ -575,6 +598,13 @@ func (s *Server) syncMonitors(b MonitorBatch, now int64) (MonitorUpdate, error) 
 		if (v.Row.Paused || v.Row.Demoted) && v.Row.Reason == "" {
 			v.Row.Reason, v.Row.Note = v.Row.Note, ""
 		}
+		// Older rows persisted only the reason. Recognize the timed low line
+		// specifically, never a stop, failed retest or first-token demotion.
+		if v.Row.Trial != nil && !v.Row.CacheOnly && !v.Row.VerifyFirst && v.Row.Plan.TimedCache.Low > 0 &&
+			strings.HasPrefix(v.Row.Reason, "近 ") && strings.HasSuffix(v.Row.Reason, "次请求）") && strings.Contains(v.Row.Reason, "分钟续轮缓存率") &&
+			strings.Contains(v.Row.Reason, fmt.Sprintf("低于 %g%%（", v.Row.Plan.TimedCache.Low)) {
+			v.Row.CacheOnly = true
+		}
 		// Changing the retry preference does not invalidate prior measurements.
 		v.Row.Plan.RetryDubias = t.Plan.RetryDubias
 		v.Row.Plan.Errors = t.Plan.Errors
@@ -588,7 +618,7 @@ func (s *Server) syncMonitors(b MonitorBatch, now int64) (MonitorUpdate, error) 
 		if v.Row.Plan != t.Plan || targetChanged {
 			// A new representative must not silently clear an existing quarantine.
 			oldRow := v.Row
-			v = &monitorState{SameSource: v.SameSource, Row: MonitorRow{Paused: oldRow.Paused, Warning: oldRow.Warning, Demoted: oldRow.Demoted, Reason: oldRow.Reason, ObserveSince: oldRow.ObserveSince, RetryTrial: oldRow.RetryTrial}}
+			v = &monitorState{SameSource: v.SameSource, Row: MonitorRow{Paused: oldRow.Paused, Warning: oldRow.Warning, Demoted: oldRow.Demoted, Reason: oldRow.Reason, ObserveSince: oldRow.ObserveSince, RetryTrial: oldRow.RetryTrial, CacheOnly: oldRow.CacheOnly}}
 			v.Row.TimedCache.Since = oldRow.TimedCache.Since
 			v.Row.VerifyFirst = oldRow.VerifyFirst && t.Plan.FirstMaxSeconds > 0
 			if oldRow.Plan.FirstMaxSeconds == t.Plan.FirstMaxSeconds && oldRow.Plan.FirstLowPercent == t.Plan.FirstLowPercent && oldRow.Model == t.Model {

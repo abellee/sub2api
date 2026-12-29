@@ -22,7 +22,13 @@ func (p TimedCachePolicy) validate() error {
 	return nil
 }
 
+type OtherSessions struct {
+	Samples int
+	Rate    float64
+}
+
 type TimedCacheReading struct {
+	Other          *OtherSessions `json:",omitempty"`
 	Since, Through int64
 	Samples        int
 	Rate           float64
@@ -38,6 +44,8 @@ func (w TimedCacheReading) reason(minutes int, threshold float64) string {
 // Trial totals are incremental. Low-volume groups can collect samples across
 // many windows without repeatedly scanning all usage since the retest.
 type CacheTrial struct {
+	ExtraPercent           int `json:",omitempty"`
+	EarlySamples           int `json:",omitempty"`
 	FirstSamples           int
 	FirstMS                float64
 	Switched, Unidentified int
@@ -68,6 +76,22 @@ func (p MonitorPlan) cacheThreshold() float64 {
 	return max(p.CacheMin, p.CacheStop, p.TimedCache.Low, p.TimedCache.Stop)
 }
 
+// History can shorten a successful cache-only trial. Never fail a trial
+// early, count historical hits as new, or relax a stop or latency check.
+func (m *MonitorRow) strongHistory(now int64) bool {
+	h := m.History
+	return m.CacheOnly && !m.VerifyFirst && h.Through > 0 && now-h.Through < 3600 &&
+		h.Samples >= max(100, m.Plan.TimedCache.MinSamples) && h.Rate >= max(95, m.Plan.cacheThreshold())
+}
+
+func (m *MonitorRow) earlySamples(now int64) int {
+	n := m.Plan.TimedCache.MinSamples
+	if n <= 10 || !m.strongHistory(now) {
+		return 0
+	}
+	return max(10, (n+1)/2)
+}
+
 func (m *MonitorRow) recordTrial(r TrafficReading, now int64) {
 	t := m.Trial
 	if r.Window.Samples > 0 && r.WindowTokens == 0 {
@@ -89,7 +113,13 @@ func (m *MonitorRow) recordTrial(r TrafficReading, now int64) {
 		t.FirstMS = (t.FirstMS*float64(t.FirstSamples) + r.Window.FirstMS*float64(r.Window.FirstSamples)) / float64(n)
 		t.FirstSamples = n
 	}
-	cacheReady := m.Plan.HasCachePolicy() && t.Tokens > 0 && t.Samples >= m.Plan.TimedCache.MinSamples
+	target := m.Plan.TimedCache.MinSamples
+	if t.Rate >= max(95, m.Plan.cacheThreshold()) {
+		if early := m.earlySamples(now); early > 0 {
+			target = early
+		}
+	}
+	cacheReady := m.Plan.HasCachePolicy() && t.Tokens > 0 && t.Samples >= target
 	firstReady := m.VerifyFirst && t.FirstSamples >= monitorRounds
 	result := fmt.Sprintf("试运行 %d 次真实续轮，缓存率 %.2f%%", t.Samples, t.Rate)
 	if cacheReady && t.Rate < max(m.Plan.CacheStop, m.Plan.TimedCache.Stop) && !m.passiveOnly() && t.MissUpperBound <= (t.Tokens-t.Hits)/2 {
@@ -135,11 +165,12 @@ type TrafficRequest struct {
 type TrafficReading struct {
 	AccountMS map[int64][]int64
 	TrafficRequest
-	Rounds                   []MonitorCache
-	Window                   *MonitorCache
-	WindowTokens, WindowHits int64
-	LargestMiss              int64
-	Switched, Unidentified   int
+	Rounds                     []MonitorCache
+	Window                     *MonitorCache
+	WindowTokens, WindowHits   int64
+	LargestMiss, LargestTokens int64
+	LargestSamples             int
+	Switched, Unidentified     int
 }
 type TrafficBatch struct {
 	SameSource bool
@@ -199,6 +230,17 @@ func (m *MonitorRow) recordNormalTraffic(reading TrafficReading, now int64) {
 		}
 		w.Concentrated = reading.LargestMiss > (reading.WindowTokens-reading.WindowHits)/2
 		w.Through, w.Samples, w.Rate = reading.WindowThrough, reading.Window.Samples, reading.Window.Rate
+		w.Other = nil
+		policy := m.Plan.TimedCache
+		// Older bridges report only the miss count. Keep the old decision in that case.
+		if w.Concentrated && reading.LargestSamples > 0 && w.Samples >= policy.MinSamples && w.Rate < max(policy.Low, policy.Stop) {
+			w.BelowStopSince = 0
+			w.Other = &OtherSessions{Samples: w.Samples - reading.LargestSamples}
+			if tokens := reading.WindowTokens - reading.LargestTokens; tokens > 0 {
+				hits := reading.WindowHits - (reading.LargestTokens - reading.LargestMiss)
+				w.Other.Rate = 100 * float64(hits) / float64(tokens)
+			}
+		}
 	}
 	if len(reading.Rounds) == 0 && reading.Window != nil {
 		m.evaluateTraffic(now, false)

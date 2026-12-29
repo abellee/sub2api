@@ -74,6 +74,9 @@ func (states monitorStore) focusTrials(now int64) {
 	groups := map[int64][]*monitorState{}
 	for _, v := range states {
 		r := &v.Row
+		if r.Trial != nil {
+			r.Trial.ExtraPercent = 0
+		}
 		pending := false
 		for _, m := range r.Members {
 			if m.Available && r.accountAction(m.ID) == MonitorTrial {
@@ -91,6 +94,7 @@ func (states monitorStore) focusTrials(now int64) {
 	}
 	for _, pool := range groups {
 		if applyTrialPlan(pool, now) {
+			boostCacheTrial(pool, now)
 			continue
 		}
 		for _, v := range pool {
@@ -138,5 +142,34 @@ func (states monitorStore) focusTrials(now int64) {
 			}
 			v.Row.TrialFocused = i < 2
 		}
+		boostCacheTrial(pool, now)
+	}
+}
+
+// Keep the ordinary draw for every kind of trial. Only one focused source
+// receives the extra share, regardless of how many clones it has.
+func boostCacheTrial(pool []*monitorState, now int64) {
+	var best *MonitorRow
+	for _, v := range pool {
+		r := &v.Row
+		t := r.Trial
+		if !r.TrialFocused || t == nil || !r.strongHistory(now) || t.Samples >= 5 && t.Rate < r.Plan.cacheThreshold() {
+			continue
+		}
+		if len(pool) < 3 && now-r.ObserveSince < 10*60 {
+			continue
+		}
+		if best == nil || t.Samples > best.Trial.Samples ||
+			t.Samples == best.Trial.Samples && r.Members[0].ID < best.Members[0].ID {
+			best = r
+		}
+	}
+	if best == nil {
+		return
+	}
+	wait := now - best.ObserveSince
+	best.Trial.ExtraPercent = 5
+	if wait >= 30*60 || len(pool) >= 3 && wait >= 10*60 {
+		best.Trial.ExtraPercent = 10
 	}
 }

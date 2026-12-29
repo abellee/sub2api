@@ -230,11 +230,14 @@ func (g *OpenAIGatewayService) groupErrorRouting(ctx context.Context, group *int
 	return r
 }
 func (r errorRouting) hasRestrictions() bool { return len(r.rank) > 0 || r.limitedTrials != nil }
+func (r errorRouting) limitedTrial(id int64) bool {
+	return r.limitedTrials[id] == q.MonitorTrial && !slices.Contains(r.trialAccounts, id)
+}
 func (r errorRouting) skipSticky(id int64) bool {
-	return r.rank[id] > 0 || r.limitedTrials[id] == q.MonitorTrial
+	return r.rank[id] > 0 || r.limitedTrial(id)
 }
 func (r errorRouting) stopped(id int64) bool {
-	return r.rank[id] > 100 || r.limitedTrials[id] == q.MonitorTrial
+	return r.rank[id] > 100 || r.limitedTrial(id)
 }
 func (r errorRouting) priority(id int64, action string) int {
 	if action == q.MonitorLow {
