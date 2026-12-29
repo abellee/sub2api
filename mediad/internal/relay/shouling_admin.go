@@ -8,6 +8,9 @@ import (
 )
 
 type videoRow struct {
+	task           *Task
+	UpstreamErrors []videoError `json:"upstream_errors,omitempty"`
+
 	ID         string    `json:"task_id"`
 	ProviderID string    `json:"upstream_task_id"`
 	AccountID  int64     `json:"account_id"`
@@ -69,10 +72,15 @@ func (h *ManagementHandler) videoOverview(w http.ResponseWriter, r *http.Request
 		if task.CompletedAt != nil {
 			end = *task.CompletedAt
 		}
-		rows = append(rows, videoRow{ID: task.ID, ProviderID: providerID, AccountID: task.AccountID, Created: task.CreatedAt, State: state, Generation: task.Status, Source: v.Source, Queries: v.Queries, Events: len(v.Inbox.IDs), Seconds: int(end.Sub(task.CreatedAt).Seconds()), Callback: task.CallbackState, Late: v.Inbox.Late, Reason: task.ErrorCode})
+		rows = append(rows, videoRow{task: task, ID: task.ID, ProviderID: providerID, AccountID: task.AccountID, Created: task.CreatedAt, State: state, Generation: task.Status, Source: v.Source, Queries: v.Queries, Events: len(v.Inbox.IDs), Seconds: int(end.Sub(task.CreatedAt).Seconds()), Callback: task.CallbackState, Late: v.Inbox.Late, Reason: task.ErrorCode})
 	}
 	h.store.mu.RUnlock()
 	sort.Slice(rows, func(i, j int) bool { return rows[i].Created.After(rows[j].Created) })
+	rows = rows[:min(len(rows), 100)]
+	// Only access diagnostics for visible rows, outside the store lock.
+	for i := range rows {
+		rows[i].UpstreamErrors = h.store.videoErrors(rows[i].task)
+	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, 200, map[string]any{"accounts": accounts, "tasks": rows[:min(len(rows), 100)], "notified": notified, "polled": polled, "late": late, "unknown": unknown})
+	writeJSON(w, 200, map[string]any{"accounts": accounts, "tasks": rows, "notified": notified, "polled": polled, "late": late, "unknown": unknown})
 }

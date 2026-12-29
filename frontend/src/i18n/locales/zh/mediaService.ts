@@ -2,6 +2,13 @@ import help from './mediaServiceHelp'
 export default {
   mediaService: {
     help,
+    upstreamErrors: {
+      create: '上游提交报错',
+      query: '上游查单报错',
+      callback: '上游回调报错',
+      download: '上游下载报错',
+      upstream: '上游报错',
+    },
     shouling: {
       hint: '输入主站的上游账号 ID。同一密钥只需开通一次，关闭回调会影响共用该密钥的所有账号。新任务须已配置 client_task_id。',
       account: '上游账号 ID',

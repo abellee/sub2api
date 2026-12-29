@@ -18,8 +18,10 @@ type manualSettlement struct {
 	Seconds int       `json:"seconds,omitempty"`
 }
 
-// Only return operational fields. Upstream errors and callback URLs can contain secrets.
+// Keep raw upstream responses and callback URLs out of the admin list.
 type taskIssue struct {
+	UpstreamErrors []videoError `json:"upstream_errors,omitempty"`
+
 	Videos       []videoArchive `json:"videos,omitempty"`
 	ArchiveError string         `json:"archive_error,omitempty"`
 	ID           string         `json:"task_id"`
@@ -99,6 +101,7 @@ func issueKind(t *Task) string {
 func (h *ManagementHandler) issue(t *Task) taskIssue {
 	v := taskIssue{ID: t.ID, UpstreamID: t.UpstreamTaskID, UserID: t.UserID, GroupID: t.GroupID, Model: t.Model, CreatedAt: t.CreatedAt, Kind: issueKind(t), Attempts: t.CallbackAttempts}
 	schema, ok := h.tracker.taskSchema(t)
+	v.UpstreamErrors = h.store.videoErrors(t)
 	v.ArchiveError = t.ArchiveError
 	if len(t.Files) == 0 {
 		for _, a := range t.VideoArchives {
@@ -183,7 +186,7 @@ func (h *ManagementHandler) issue(t *Task) taskIssue {
 		if t.ResponseStatus >= 400 {
 			v.HTTPStatus = t.ResponseStatus
 		}
-		// Classify the saved error without exposing arbitrary provider text to the UI.
+		// Keep the local classification independent of the provider message.
 		msg := strings.ToLower(t.ErrorMessage + " " + t.PrivateCause + " " + string(t.ResponseSummary))
 		switch {
 		case strings.Contains(msg, "moderation"), strings.Contains(msg, "content_policy"), strings.Contains(msg, "违规"):

@@ -2,6 +2,13 @@ import help from './mediaServiceHelp'
 export default {
   mediaService: {
     help,
+    upstreamErrors: {
+      create: 'Submission error',
+      query: 'Status query error',
+      callback: 'Provider callback error',
+      download: 'Download error',
+      upstream: 'Provider error',
+    },
     shouling: {
       hint: 'Enter an upstream account ID. Configure each provider key once. Changes affect all accounts sharing the key. New tasks require client_task_id.',
       account: 'Upstream account ID',

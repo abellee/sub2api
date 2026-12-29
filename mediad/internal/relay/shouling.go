@@ -187,6 +187,8 @@ func (h *ManagementHandler) configureVideo(w http.ResponseWriter, r *http.Reques
 }
 
 type videoEvent struct {
+	failureBody []byte
+
 	ID         string `json:"event_id"`
 	Event      string `json:"event"`
 	Challenge  string `json:"challenge"`
@@ -244,6 +246,9 @@ func (t *Tracker) receiveVideo(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(400)
 		return
 	}
+	if status == "failed" || status == "submit_unknown" {
+		e.failureBody = body
+	}
 	code, wake := t.store.recordVideo(key, e, now)
 	if wake {
 		t.activeMu.Lock()
@@ -271,6 +276,8 @@ func (t *Tracker) receiveVideo(w http.ResponseWriter, r *http.Request) {
 
 // The receiver records events and the notification worker acknowledges them. The worker owns all generation and billing transitions.
 type videoInbox struct {
+	Failure *videoError `json:"failure,omitempty"`
+
 	Notifications []taskNotice `json:"notifications,omitempty"`
 	IDs           []string     `json:"ids,omitempty"`
 	Status        string       `json:"status,omitempty"`
@@ -320,6 +327,10 @@ func (s *MemoryStore) recordVideo(key string, e videoEvent, now time.Time) (int,
 		i.Notifications = append(i.Notifications, taskNotice{Stage: e.Status, At: now})
 	}
 	i.Status, i.ProviderID, i.At = e.Status, e.ProviderID, now
+	i.Failure = nil
+	if len(e.failureBody) > 0 {
+		i.Failure = parseVideoError(task, "callback", 0, e.failureBody)
+	}
 	i.Late = e.Status == "completed" && (task.Status == StatusFailed || task.Status == StatusRecoveryRequired)
 	if task.Status == StatusFailed && i.Late && task.UpstreamTaskID == "" {
 		task.UpstreamTaskID = e.ProviderID

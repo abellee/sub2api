@@ -41,6 +41,35 @@ describe('Media service administration', () => {
     expect(api.shouling).toHaveBeenCalledWith(2, 'enable')
     expect(api.agent).toHaveBeenLastCalledWith('GET', '/shouling?q=')
   })
+  it.each(['shouling', 'issues'])('shows provider errors by stage in %s without changing the task', async (tab) => {
+    const row = {
+      task_id: 'mtask_2', user_id: '2', created_at: '2026-12-28T11:41:53Z', kind: 'timeout', reason: 'poll', state: 'submit_unknown',
+      upstream_errors: [
+        { phase: 'create', http_status: 502, code: 'plugin_submit_response_failed', message: 'Submission not confirmed' },
+        { phase: 'callback', code: 'video_generation_failed', message: '素材未通过审核，请更换素材后重试' },
+        { phase: 'query', http_status: 200, code: 'submit_unknown', message: 'Do not resubmit. <b>hint</b>' },
+      ],
+    }
+    api.agent.mockResolvedValue({ accounts: [], tasks: [row, { ...row, task_id: 'mtask_old', upstream_errors: undefined }], page: 1, total: 2, counts: { timeout: 2 }, page_size: 25 })
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.get('[data-testid="tab-' + tab + '"]').trigger('click')
+    await flushPromises()
+    const errors = wrapper.findAll('[data-testid="media-upstream-errors"]')
+    expect(errors).toHaveLength(1)
+    const items = errors[0].findAll('li')
+    expect(items).toHaveLength(3)
+    for (const [index, error] of row.upstream_errors.entries()) {
+      const text = items[index].text()
+      expect(text).toContain('mediaService.upstreamErrors.' + error.phase)
+      expect(text).toContain(error.code)
+      expect(text).toContain(error.message)
+      if (error.http_status) expect(text).toContain('HTTP ' + error.http_status)
+    }
+    expect(errors[0].find('b').exists()).toBe(false)
+    expect(api.settleTask).not.toHaveBeenCalled()
+    expect(api.shouling).not.toHaveBeenCalled()
+  })
   it('edits upstream fields without posting unrelated settings and clears lookup on type change', async () => {
     const rule = { domain: 'shoulingai.du4s.com', path: '/v1/videos', field: 'client_task_id', type: 'variable', value: '{task_id}', enabled: true, query_by_task_id: true }
     api.agent.mockImplementation(async (_method, _path, data) => ({ settings: { max_concurrent: 8, upstream_fields: data?.upstream_fields ?? [{ ...rule }] } }))

@@ -29,8 +29,10 @@ type Task struct {
 	ResultData        *payloadRef             `json:"result_data,omitempty"`
 	ResponseSummary   []byte                  `json:"response_summary,omitempty"`
 	RecoveryAt        *time.Time              `json:"recovery_at,omitempty"`
-	// Private diagnostic for the final attempt. A dash means that attempt had no archived HTTP response.
-	ErrorArchive      string           `json:"error_archive,omitempty"`
+	// Keep submission errors separate from later queries. A dash means no archived response.
+	CreateErrorArchive string `json:"create_error_archive,omitempty"`
+	ErrorArchive       string `json:"error_archive,omitempty"`
+
 	PrivateCause      string           `json:"private_cause,omitempty"`
 	InboundEndpoint   string           `json:"inbound_endpoint,omitempty"`
 	UpstreamEndpoint  string           `json:"upstream_endpoint,omitempty"`

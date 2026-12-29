@@ -24,6 +24,10 @@ func testVideo(now time.Time) *Task {
 }
 func signedVideo(tr *Tracker, secret string, e videoEvent, timestamp time.Time) *httptest.ResponseRecorder {
 	b, _ := json.MarshalIndent(e, "", "  ")
+	return signedVideoBody(tr, secret, e.ID, b, timestamp)
+}
+
+func signedVideoBody(tr *Tracker, secret, eventID string, b []byte, timestamp time.Time) *httptest.ResponseRecorder {
 	r := httptest.NewRequest("POST", "/shouling/callback", strings.NewReader(string(b)))
 	stamp := fmt.Sprint(timestamp.Unix())
 	mac := hmac.New(sha256.New, []byte(secret))
@@ -31,7 +35,7 @@ func signedVideo(tr *Tracker, secret string, e videoEvent, timestamp time.Time) 
 	mac.Write(b)
 	r.Header.Set("X-Video-Timestamp", stamp)
 	r.Header.Set("X-Video-Signature", fmt.Sprintf("sha256=%x", mac.Sum(nil)))
-	r.Header.Set("X-Video-Event-ID", e.ID)
+	r.Header.Set("X-Video-Event-ID", eventID)
 	w := httptest.NewRecorder()
 	tr.receiveVideo(w, r)
 	return w

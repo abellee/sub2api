@@ -89,7 +89,7 @@ func (s *MemoryStore) ExpireRecovery(now time.Time, resultRoot string, logger *l
 		task.DownloadToken = ""
 		task.UpstreamURL = ""
 		task.PrivateCause = ""
-		task.ErrorArchive = "-"
+		task.CreateErrorArchive, task.ErrorArchive = "-", "-"
 		task.CallbackState = CallbackPending
 		task.CallbackAttempts = 0
 		task.LastCallbackError = ""

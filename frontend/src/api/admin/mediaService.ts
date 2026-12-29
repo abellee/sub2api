@@ -31,7 +31,14 @@ export interface CreativeDailyStats {
   unclassified: number
 }
 const base = '/admin/media-service'
+export interface MediaUpstreamError {
+  phase: 'create' | 'query' | 'callback' | 'download' | 'upstream'
+  http_status?: number
+  code?: string
+  message?: string
+}
 export interface MediaIssue {
+  upstream_errors?: MediaUpstreamError[]
   videos?: { upstream_url: string; r2_url?: string }[]
   archive_error?: string
   task_id: string
