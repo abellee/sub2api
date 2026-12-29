@@ -100,12 +100,6 @@ func (b *QualityBridge) installErrorPolicies(ctx context.Context, groups map[int
 	}
 	return err
 }
-func (g *OpenAIGatewayService) loadErrorPolicies(ctx context.Context, cache *redis.Client) {
-	var groups map[int64]errorGroup
-	if raw, err := cache.Get(ctx, policyKey).Bytes(); err == nil && json.Unmarshal(raw, &groups) == nil {
-		g.errorMonitor.Store(&errorMonitor{cache, groups})
-	}
-}
 func (g *OpenAIGatewayService) errorGroup(group *int64) (*errorMonitor, errorGroup) {
 	if g != nil && group != nil {
 		if m := g.errorMonitor.Load(); m != nil {

@@ -22,7 +22,7 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-func provideGatewayApplication(cfg *config.Config, client *ent.Client, db *sql.DB, cache *redis.Client,
+func provideGatewayApplication(buildInfo handler.BuildInfo, cfg *config.Config, client *ent.Client, db *sql.DB, cache *redis.Client,
 	gateway *handler.GatewayHandler, openAI *handler.OpenAIGatewayHandler,
 	auth middleware.APIKeyAuthMiddleware, keys *service.APIKeyService, subscriptions *service.SubscriptionService,
 	ops *service.OpsService, settings *service.SettingService, resolver *service.CompositeRouteResolver,
@@ -38,6 +38,8 @@ func provideGatewayApplication(cfg *config.Config, client *ent.Client, db *sql.D
 	}
 	upstream.SetContentSafetyBilling(safety)
 	trial := gatewaytrial.New(cache, config.RestrictedTrial(), routes.GatewayLookup(keys))
+	build := buildInfo.GatewayBuild()
+	trial.Build = &build
 	lanes.OnConflict = func(requestID string, err error) {
 		trial.Trip("billing_conflict", handler.NewGatewayFailure(requestID, "usage_billing_request_conflict", err.Error()))
 	}
@@ -45,7 +47,11 @@ func provideGatewayApplication(cfg *config.Config, client *ent.Client, db *sql.D
 	engine := server.ProvideRouter(cfg, h, nil, nil, nil, auth, nil, nil, keys, subscriptions, ops, settings, resolver, cache)
 	srv := server.ProvideHTTPServer(cfg, engine)
 	ctx, cancel := context.WithCancel(context.Background())
-	go upstream.FollowQualityRanks(ctx, cache)
+	rulesDone, err := upstream.FollowQualityRanks(ctx, cache)
+	if err != nil {
+		cancel()
+		return nil, err
+	}
 	srv.Handler = trial.Wrap(srv.Handler)
 	srv.RegisterOnShutdown(cancel)
 	healthClient := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
@@ -82,6 +88,7 @@ func provideGatewayApplication(cfg *config.Config, client *ent.Client, db *sql.D
 	return &Application{Server: srv, PromptAudit: prompts, PluginManager: plugins, CostGuard: guard, Cleanup: func() {
 		cancel()
 		<-done
+		<-rulesDone
 		usage.Stop()
 		lanes.Stop()
 		deferred.Stop()

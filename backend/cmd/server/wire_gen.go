@@ -357,7 +357,7 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 	inflationMonitorHandler := handler.NewInflationMonitorHandler(inflationMonitorService)
 	qualityBridge := service.StartQualityBridge(db, accountRepository, iqDetectService, openAIGatewayService, redisClient, channelMonitorV2Service)
 	qualityHandler := handler.NewQualityHandler(qualityBridge, adminService)
-	handlers := handler.ProvideHandlers(db, secretEncryptor, authHandler, userHandler, mcpoAuthHandler, apiKeyHandler, usageHandler, redeemHandler, subscriptionHandler, announcementHandler, channelMonitorUserHandler, iqDetectPublicHandler, channelMonitorV2Handler, adminHandlers, gatewayHandler, openAIGatewayHandler, handlerSettingHandler, totpHandler, passkeyHandler, handlerPaymentHandler, paymentWebhookHandler, availableChannelHandler, modelPlazaHandler, asyncImageHandler, batchImageHandler, publicTransitHandler, idempotencyCoordinator, idempotencyCleanupService, openAIQuotaAutoResetService, inflationMonitorHandler, qualityHandler, concurrencyService)
+	handlers := handler.ProvideHandlers(buildInfo, db, secretEncryptor, authHandler, userHandler, mcpoAuthHandler, apiKeyHandler, usageHandler, redeemHandler, subscriptionHandler, announcementHandler, channelMonitorUserHandler, iqDetectPublicHandler, channelMonitorV2Handler, adminHandlers, gatewayHandler, openAIGatewayHandler, handlerSettingHandler, totpHandler, passkeyHandler, handlerPaymentHandler, paymentWebhookHandler, availableChannelHandler, modelPlazaHandler, asyncImageHandler, batchImageHandler, publicTransitHandler, idempotencyCoordinator, idempotencyCleanupService, openAIQuotaAutoResetService, inflationMonitorHandler, qualityHandler, concurrencyService)
 	jwtAuthMiddleware := middleware.NewJWTAuthMiddleware(authService, userService, settingService, auditLogService)
 	optionalJWTAuthMiddleware := middleware.NewOptionalJWTAuthMiddleware(authService, userService, settingService, auditLogService)
 	adminAuthMiddleware := middleware.NewAdminAuthMiddleware(authService, userService, settingService, auditLogService)
@@ -550,7 +550,7 @@ func initializeGateway(buildInfo handler.BuildInfo) (*Application, error) {
 		return nil, err
 	}
 	opsIngressRejectAggregator := service.ProvideOpsIngressRejectAggregator(opsRepository, opsService)
-	application, err := provideGatewayApplication(configConfig, client, db, redisClient, gatewayHandler, openAIGatewayHandler, apiKeyAuthMiddleware, apiKeyService, subscriptionService, opsService, settingService, compositeRouteResolver, promptService, pluginManager, costGuardService, billingCacheService, contentSafetyBillingService, pricingService, usageRecordWorkerPool, usageBillingLaneCombiner, balanceNotifyService, opsSystemLogSink, opsIngressRejectAggregator, contentModerationService, deferredService, timingWheelService, openAIGatewayService)
+	application, err := provideGatewayApplication(buildInfo, configConfig, client, db, redisClient, gatewayHandler, openAIGatewayHandler, apiKeyAuthMiddleware, apiKeyService, subscriptionService, opsService, settingService, compositeRouteResolver, promptService, pluginManager, costGuardService, billingCacheService, contentSafetyBillingService, pricingService, usageRecordWorkerPool, usageBillingLaneCombiner, balanceNotifyService, opsSystemLogSink, opsIngressRejectAggregator, contentModerationService, deferredService, timingWheelService, openAIGatewayService)
 	if err != nil {
 		return nil, err
 	}

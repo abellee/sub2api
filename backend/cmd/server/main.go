@@ -198,6 +198,7 @@ func runMainServer(rt *graceful.Runtime) {
 
 	buildInfo := handler.BuildInfo{
 		Version:   Version,
+		Commit:    Commit,
 		BuildType: BuildType,
 	}
 

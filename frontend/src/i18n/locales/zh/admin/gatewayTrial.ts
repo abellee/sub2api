@@ -1,6 +1,8 @@
 export default {
   gatewayTrial: {
     title: '网关管理', description: '切换文本接口和模型列表的新请求。正在进行的请求继续由原实例处理。',
+    version: '版本', versionMissing: '独立网关未上报版本，请核对部署镜像。',
+    versionMismatch: '两个网关的版本或提交不同，请核对独立网关是否已同步。',
     mode: '当前网关模式', mixed: '内置网关 + 独立网关', configure: '更改分流策略',
     reason: '切回原因', manual: '已手动切回内置网关。', trigger: '相关错误',
     requestID: '请求 ID', clientID: '客户端请求 ID', code: '错误码', raw: '原始错误内容',

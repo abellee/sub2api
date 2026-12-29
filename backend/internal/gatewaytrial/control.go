@@ -45,7 +45,13 @@ type Alert struct {
 	Warning  string `json:"warning,omitempty"`
 	WarnedAt int64  `json:"warned_at,omitempty"`
 }
+type Build struct {
+	Version string `json:"version"`
+	Commit  string `json:"commit,omitempty"`
+}
+
 type Status struct {
+	Build *Build `json:"standalone_build,omitempty"`
 	Alert
 	Signal string `json:"signal,omitempty"`
 	Policy
@@ -72,6 +78,7 @@ type Failure struct {
 	At              int64  `json:"at"`
 }
 type heartbeat struct {
+	Build         *Build `json:",omitempty"`
 	Epoch         string
 	SupportsWave  bool
 	Restricted    bool
@@ -168,7 +175,7 @@ func (s selection) waveAt(now int64) WaveStatus {
 }
 
 func status(s selection, h heartbeat) Status {
-	st := Status{Policy: Policy{Mode: Builtin}, Ready: h.Epoch != "", Restricted: h.Epoch == "" || h.Restricted, Active: h.Active, Total: h.Total, LastMinute: h.LastMinute}
+	st := Status{Build: h.Build, Policy: Policy{Mode: Builtin}, Ready: h.Epoch != "", Restricted: h.Epoch == "" || h.Restricted, Active: h.Active, Total: h.Total, LastMinute: h.LastMinute}
 	if h.SupportsWave && !st.Restricted {
 		st.Wave = &WaveStatus{Steps: waveSteps, Minutes: waveMinutes}
 	}

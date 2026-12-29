@@ -25,10 +25,12 @@ func TestGatewayTrialAdmin(t *testing.T) {
 		if c.GetHeader("grant") != "ok" {
 			c.AbortWithStatus(http.StatusForbidden)
 		}
-	}, &traffic)
+	}, &traffic, gatewaytrial.Build{Version: "v2", Commit: "abc123"})
 	w := httptest.NewRecorder()
 	engine.ServeHTTP(w, httptest.NewRequest("GET", "/admin/gateway-trial", nil))
 	require.Contains(t, w.Body.String(), `"builtin":{"active":1,"total":1,"last_minute":1}`)
+	require.Contains(t, w.Body.String(), `"builtin_build":{"version":"v2","commit":"abc123"}`)
+	require.NotContains(t, w.Body.String(), "standalone_build")
 	traffic.Finish()
 	do := func(method, body, grant string) int {
 		w := httptest.NewRecorder()

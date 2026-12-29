@@ -1,6 +1,8 @@
 export default {
   gatewayTrial: {
     title: 'Gateway management', description: 'Route new text and model list requests. Existing requests stay on their original instance.',
+    version: 'Version', versionMissing: 'The standalone gateway did not report its version. Check the deployed image.',
+    versionMismatch: 'Gateway versions or commits differ. Check whether the standalone gateway is up to date.',
     mode: 'Current gateway mode', mixed: 'Built-in + standalone', configure: 'Change routing policy',
     reason: 'Rollback reason', manual: 'Manually switched to the built-in gateway.', trigger: 'Related error',
     requestID: 'Request ID', clientID: 'Client request ID', code: 'Error code', raw: 'Original error',

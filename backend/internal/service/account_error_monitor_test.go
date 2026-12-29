@@ -25,7 +25,7 @@ func TestGroupErrorMonitor(t *testing.T) {
 	target := q.MonitorTarget{Target: q.Target{Point: q.Point{Group: group}}, Plan: q.MonitorPlan{Group: group, Enabled: true, Errors: p}, Members: []q.MonitorMember{{ID: 1, Available: true}, {ID: 2, Available: true}}}
 	require.NoError(t, bridge.syncErrorPolicies(ctx, map[string]q.MonitorTarget{"a": target}))
 	other := openAIResetTestScheduler(0).service
-	other.loadErrorPolicies(ctx, cache)
+	require.NoError(t, other.loadMonitorActions(ctx, cache))
 	account := &Account{ID: 1, Platform: PlatformOpenAI, Priority: 1, Concurrency: 10, Schedulable: true, Status: StatusActive, Type: AccountTypeAPIKey, GroupIDs: []int64{group}}
 	a2 := *account
 	a2.ID = 2

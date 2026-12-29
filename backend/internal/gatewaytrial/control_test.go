@@ -97,6 +97,7 @@ func TestEmergencyRollback(t *testing.T) {
 }
 func TestTripAndRearm(t *testing.T) {
 	g, _ := testRuntime(t)
+	g.Build = &Build{Version: "v1", Commit: "abc123"}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	done := make(chan struct{})
@@ -105,6 +106,9 @@ func TestTripAndRearm(t *testing.T) {
 	require.Eventually(t, func() bool {
 		return Switch(ctx, g.Cache, p) == nil && decision(g, "GET", "/v1/models", "Bearer fixture") == Standalone
 	}, time.Second, 10*time.Millisecond)
+	live, err := Current(ctx, g.Cache)
+	require.NoError(t, err)
+	require.Equal(t, g.Build, live.Build)
 	for range 8 {
 		g.Observe(&Failure{Status: 503})
 		g.Observe(nil)

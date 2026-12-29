@@ -40,7 +40,7 @@ func RegisterGatewayDecision(r *gin.Engine, cache *redis.Client, keys *service.A
 	})
 }
 
-func registerGatewayTrial(admin *gin.RouterGroup, cache *redis.Client, step middleware.StepUpAuthMiddleware, builtin *gatewaytrial.Traffic) {
+func registerGatewayTrial(admin *gin.RouterGroup, cache *redis.Client, step middleware.StepUpAuthMiddleware, builtin *gatewaytrial.Traffic, build gatewaytrial.Build) {
 	const path = "/gateway-trial"
 	admin.GET(path, func(c *gin.Context) {
 		c.Header("Cache-Control", "no-store")
@@ -51,8 +51,9 @@ func registerGatewayTrial(admin *gin.RouterGroup, cache *redis.Client, step midd
 		}
 		response.Success(c, struct {
 			gatewaytrial.Status
-			Builtin gatewaytrial.TrafficSnapshot `json:"builtin"`
-		}{st, builtin.Snapshot()})
+			Builtin      gatewaytrial.TrafficSnapshot `json:"builtin"`
+			BuiltinBuild gatewaytrial.Build           `json:"builtin_build"`
+		}{st, builtin.Snapshot(), build})
 	})
 	admin.PUT(path, gin.HandlerFunc(step), func(c *gin.Context) {
 		var p gatewaytrial.Policy

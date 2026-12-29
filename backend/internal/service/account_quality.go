@@ -6,8 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	q "github.com/Wei-Shaw/sub2api/internal/qualityd"
-	"github.com/redis/go-redis/v9"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -17,6 +16,9 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	q "github.com/Wei-Shaw/sub2api/internal/qualityd"
+	"github.com/redis/go-redis/v9"
 )
 
 type qualityProtocolKey struct{}
@@ -100,7 +102,9 @@ func StartQualityBridge(db *sql.DB, repo AccountRepository, iq *IQDetectService,
 		defer close(b.done)
 		if cache != nil && gateway != nil {
 			b.watch.mu.Lock()
-			gateway.loadMonitorActions(ctx, cache)
+			if err := gateway.loadMonitorActions(ctx, cache); err != nil {
+				slog.Warn("quality snapshot restore failed", "error", err)
+			}
 			if snapshot := gateway.monitors.Load(); snapshot != nil {
 				b.watch.sources = snapshot.sources
 			}
@@ -175,59 +179,63 @@ func (b *QualityBridge) call(ctx context.Context, path string, in, out any) erro
 	return nil
 }
 
-func (g *OpenAIGatewayService) loadMonitorActions(ctx context.Context, cache *redis.Client) {
-	g.loadErrorPolicies(ctx, cache)
-	values, err := cache.MGet(ctx, monitorKey, monitorSourcesKey, monitorTrialsKey, monitorRatingsKey).Result()
-	if err != nil {
-		return
-	}
+// Read the published rules together. Missing keys are valid on a fresh installation
+// or when only group monitoring is enabled. Never install a partially decoded update.
+func (g *OpenAIGatewayService) loadMonitorActions(ctx context.Context, cache *redis.Client) error {
 	var snapshot monitorSnapshot
-	if raw, ok := values[0].(string); !ok || json.Unmarshal([]byte(raw), &snapshot.actions) != nil {
-		return
+	var groups map[int64]errorGroup
+	var ranks []q.Rank
+	keys := []string{monitorKey, monitorSourcesKey, monitorTrialsKey, monitorRatingsKey, policyKey, qualityCacheKey}
+	values, err := cache.MGet(ctx, keys...).Result()
+	if err != nil {
+		return err
 	}
-	if raw, ok := values[1].(string); ok && json.Unmarshal([]byte(raw), &snapshot.sources) != nil {
-		return
+	for i, dest := range []any{&snapshot.actions, &snapshot.sources, &snapshot.trials, &snapshot.ratings, &groups, &ranks} {
+		if raw, ok := values[i].(string); ok {
+			if err := json.Unmarshal([]byte(raw), dest); err != nil {
+				return fmt.Errorf("decode %s: %w", keys[i], err)
+			}
+		}
 	}
-	if raw, ok := values[2].(string); ok && json.Unmarshal([]byte(raw), &snapshot.trials) != nil {
-		return
-	}
-	if raw, ok := values[3].(string); ok && json.Unmarshal([]byte(raw), &snapshot.ratings) != nil {
-		snapshot.ratings = nil
-	}
+	g.errorMonitor.Store(&errorMonitor{cache, groups})
 	g.monitors.Store(&snapshot)
+	g.installQualityRanks(ranks)
+	return nil
 }
 
-// FollowQualityRanks consumes the main process's snapshot without submitting probes or duplicating observations.
-func (g *OpenAIGatewayService) FollowQualityRanks(ctx context.Context, cache *redis.Client) {
+// FollowQualityRanks subscribes before the first read so the gateway can accept
+// requests as soon as this returns, without running probes or scoring jobs.
+func (g *OpenAIGatewayService) FollowQualityRanks(ctx context.Context, cache *redis.Client) (<-chan struct{}, error) {
 	subscription := cache.Subscribe(ctx, monitorKey)
-	defer func() {
-		if err := subscription.Close(); err != nil {
-			slog.Warn("quality monitor unsubscribe failed", "error", err)
+	if err := g.loadMonitorActions(ctx, cache); err != nil {
+		_ = subscription.Close()
+		return nil, fmt.Errorf("gateway quality snapshot: %w", err)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer subscription.Close()
+		changes := subscription.Channel()
+		ticker := time.NewTicker(5 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case _, ok := <-changes:
+				if !ok {
+					changes = nil
+				}
+			case <-ticker.C:
+			}
+			if err := g.loadMonitorActions(ctx, cache); err != nil && ctx.Err() == nil {
+				slog.Warn("gateway keeping previous quality snapshot", "error", err)
+			}
 		}
 	}()
-	changes := subscription.Channel()
-	ticker := time.NewTicker(5 * time.Second)
-	defer ticker.Stop()
-	for {
-		g.loadMonitorActions(ctx, cache)
-		raw, err := cache.Get(ctx, qualityCacheKey).Bytes()
-		var ranks []q.Rank
-		if errors.Is(err, redis.Nil) {
-			g.quality.Store(nil)
-		} else if err == nil && json.Unmarshal(raw, &ranks) == nil {
-			g.installQualityRanks(ranks)
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case _, ok := <-changes:
-			if !ok {
-				changes = nil
-			}
-		case <-ticker.C:
-		}
-	}
+	return done, nil
 }
+
 func (g *OpenAIGatewayService) installQualityRanks(list []q.Rank) {
 	ranks := qualitySnapshot{}
 	for _, r := range list {

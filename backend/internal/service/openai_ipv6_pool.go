@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/config"
 )
 
 type OAuthIPv6Account struct {
@@ -236,6 +238,11 @@ func (p *oauthIPv6Pool) acquireFor(ctx context.Context, id int64, cfg oauthIPv6C
 }
 
 func startOAuthIPv6Pool(source ipv6PlanReader, settings *SettingService) *oauthIPv6Pool {
+	socket := os.Getenv("SUB2API_IPV6_SOCKET")
+	// A second local manager could reclaim leases owned by the builtin gateway.
+	if socket == "" && config.GatewayOnly() {
+		return nil
+	}
 	dir := os.Getenv("DATA_DIR")
 	if dir == "" {
 		dir = "./data"
@@ -243,7 +250,7 @@ func startOAuthIPv6Pool(source ipv6PlanReader, settings *SettingService) *oauthI
 	ctx, cancel := context.WithCancel(context.Background())
 	p := newIPv6Pool(filepath.Join(dir, "oauth-ipv6.json"))
 	p.source, p.settings, p.cancel = source, settings, cancel
-	p.socket = os.Getenv("SUB2API_IPV6_SOCKET")
+	p.socket = socket
 	go p.run(ctx)
 	return p
 }

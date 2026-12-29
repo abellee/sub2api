@@ -2,7 +2,12 @@
 name: sub2api-gateway-trial
 services:
   gatewayd:
-    image: ${GATEWAY_IMAGE:?set the pinned backend image built from Dockerfile.backend}
+    # Reuse the release pin by default. An explicit GATEWAY_IMAGE allows a separate rollout.
+    image: ${GATEWAY_IMAGE:-${BACKEND_IMAGE:?set the pinned backend image built from Dockerfile.backend}}
+    ulimits:
+      nofile:
+        soft: 100000
+        hard: 100000
     network_mode: host
     user: "1000:1000"
     restart: unless-stopped

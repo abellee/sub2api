@@ -40,7 +40,7 @@ func RegisterAdminRoutes(
 	admin.Use(h.Admin.Account.ScopedAdminKeyAccounts)
 	{
 		if len(trialCache) > 0 && trialCache[0] != nil {
-			registerGatewayTrial(admin, trialCache[0], stepUpAuth, &h.BuiltinTraffic)
+			registerGatewayTrial(admin, trialCache[0], stepUpAuth, &h.BuiltinTraffic, h.GatewayBuild)
 		}
 		if h.Domains != nil {
 			domains := admin.Group("/domains")

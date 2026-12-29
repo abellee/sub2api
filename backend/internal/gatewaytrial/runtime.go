@@ -16,6 +16,7 @@ import (
 type Lookup func(context.Context, http.Header) (int64, error)
 
 type Runtime struct {
+	Build      *Build
 	Cache      *redis.Client
 	Restricted bool
 	Lookup     Lookup
@@ -83,7 +84,7 @@ func (g *Runtime) Run(ctx context.Context, probe func(context.Context) *Failure)
 	timer := time.NewTimer(0)
 	defer timer.Stop()
 	var last time.Time
-	h := heartbeat{Restricted: g.Restricted, SupportsWave: true}
+	h := heartbeat{Build: g.Build, Restricted: g.Restricted, SupportsWave: true}
 	for {
 		select {
 		case <-ctx.Done():

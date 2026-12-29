@@ -17,13 +17,22 @@
 
 ## 从旧版本升级
 
-保持内置模式，等独立网关的在途请求结束。先更新主站，再用同一个后端镜像重建独立网关。确认两者的镜像版本、提交号一致，且都能访问同一个 IPv6 管理服务。前端更新时同步替换单独挂载的 `gateway-trial.conf`，检查生效的 Nginx 配置中分流查询指向主站且没有 `@trial_builtin`。只换前端镜像不会替换宿主机上的配置。旧独立进程仍会改写 Redis 策略，整套更新完成前不要启用分流。
+保持内置模式，等独立网关的在途请求结束。先更新主站，再用同一个后端镜像重建独立网关。确认两者的镜像版本、提交号一致，且都能访问同一个 IPv6 管理服务。前端更新时同步替换单独挂载的 `gateway-trial.conf`，检查生效的 Nginx 配置中分流查询优先指向本机 8095，只有查询连接失败或超时才向主站重查，且没有 `@trial_builtin`。只换前端镜像不会替换宿主机上的配置。旧独立进程仍会改写 Redis 策略，整套更新完成前不要启用分流。
+
+独立网关可以单独更新。默认复用本次发布固定的 `BACKEND_IMAGE`，单独指定 `GATEWAY_IMAGE` 会覆盖它。旧部署若一直固定了 `GATEWAY_IMAGE`，请同步更新该值，或在共用发布配置后移除该值。镜像参数改动不会自动重启容器。排空流量后，使用独立网关的 Compose 文件和对应环境文件更新单个服务，主站无需跟随重启。
+
+    docker compose -f gateway-trial.compose.yml config --images
+    docker compose -f gateway-trial.compose.yml pull gatewayd
+    docker compose -f gateway-trial.compose.yml up -d --no-deps gatewayd
+    docker compose -f gateway-trial.compose.yml exec gatewayd gatewayctl status
+
+在「网关管理」核对两个运行实例的版本和提交号。版本或提交不同、旧网关未上报版本时，页面会提示核对，不会修改分流。离线时不展示过期版本。`gatewayctl status` 的 `standalone_build` 来自独立网关心跳。
 
 ## 首次部署
 
 1. 使用同一提交构建 Dockerfile.backend、Dockerfile.frontend。业务后端继续使用默认角色并设置 CONCURRENCY_SKIP_STARTUP_CLEANUP=true，避免滚动时清除其他进程仍在使用的并发记录。保留内置网关的完整容量。gatewayctl 位于后端镜像的 /usr/local/bin 下。
 2. 用部署环境现有的私密配置准备 GATEWAY_ENV_FILE，确保 PostgreSQL、Redis 逻辑库、加密配置、代理信任和审计客户端配置与业务后端一致。确认共享的数据目录存在 model_pricing.json、内容安全扣费数据库及所需的配置文件。数据库迁移、价格下载、内容安全补偿、质量探测和定时清理由主站负责。独立网关订阅缓存变化，读取共享价格文件与 Redis 评分，独立运行处理请求所需的队列。不要把本机 SQLite 文件复制成两套。
-3. 对使用 Linux 主机网络的前端，使用 deploy/split/gateway-trial.compose.yml。设置 GATEWAY_IMAGE、GATEWAY_ENV_FILE、BACKEND_DATA_DIR、GATEWAY_STATE_DIR 和 AUDIT_CONFIG_DIR。主站和独立网关均只读挂载 `/run/sub2api-ipv6d`，通过 `manager.sock` 共用地址池。未部署 IPv6 服务的环境应同时移除该挂载和 `SUB2API_IPV6_SOCKET`。审计配置指向 /audit-client-config 下已有配置，独立进程的审计暂存目录、诊断端口和插件运行目录须单独使用。确认 8095 和 18125 仅用于本实例，UID 1000 有相应写权限。仓库通用的桥接网络示例不能直接使用主机回环地址。
+3. 对使用 Linux 主机网络的前端，使用 deploy/split/gateway-trial.compose.yml。设置 BACKEND_IMAGE 或 GATEWAY_IMAGE，并设置 GATEWAY_ENV_FILE、BACKEND_DATA_DIR、GATEWAY_STATE_DIR 和 AUDIT_CONFIG_DIR。主站和独立网关均只读挂载 `/run/sub2api-ipv6d`，通过 `manager.sock` 共用地址池。未使用动态 IPv6 池的环境可同时移除该挂载和 `SUB2API_IPV6_SOCKET`。独立网关不会自行管理本地地址池，缺少套接字时需要动态地址的请求会失败。审计配置指向 /audit-client-config 下已有配置，独立进程的审计暂存目录、诊断端口和插件运行目录须单独使用。确认 8095 和 18125 仅用于本实例，UID 1000 有相应写权限。仓库通用的桥接网络示例不能直接使用主机回环地址。
 4. 在独立网关上线前先执行 gatewayctl switch builtin。启动 gatewayd 后确认 gatewayctl status 返回 ready=true、restricted=true、mode=builtin。检查插件、审计和数据库连接，保留原后端健康检查。管理页显示当前策略和两个网关各自收到的请求量。
 5. 只在同机前端容器中把 deploy/split/gateway-trial.conf 只读挂载到 /etc/nginx/sub2api-trial/gateway-trial.conf。按原发布流程校验 Nginx 配置并切换前端。未挂载时保持原路由。外层 OpenResty 配置无需变动。
 6. 经过实际入口验证时，仅允许使用用户 2 的身份、Key 和任务。没有适用样本的项目记为未验证。开启前记录 total，开启后通过用户 2 的模型列表和计数变化确认分流。切回后确认新请求不再增加该计数。未经授权不要发起付费生成。
@@ -31,6 +40,10 @@
     gatewayctl switch users 2
     gatewayctl status
     gatewayctl switch builtin
+
+## 调度规则同步
+
+主站后台负责把分组监测结果写入 Redis。独立网关先订阅变更，再读入停调和降级、分组继承、缓存试用和恢复比例、模型评分、报错策略及旧版排名，完成后才接收请求。未启用的规则可以为空。首次读取或解析失败会阻止启动。运行中收到变更会立即重读，每 5 秒另行刷新一次。刷新失败会保留上次的规则并记录日志。独立网关直接使用这些规则选账号，共享报错恢复进度、并发和计费数据，无需启动另一套监测和评分任务。
 
 ## 后台查看模式、告警和切回原因
 
@@ -62,7 +75,7 @@
 
 只接管 GET /v1/models、/backend-api/codex/models，以及 POST /v1/messages、/v1/messages/count_tokens、/v1/chat/completions、/v1/responses、/v1/embeddings、/backend-api/codex/responses 和配置中列出的无版本别名。按请求路径和方法判断，不检查模型能力。通过 Responses 等文本入口触发的工具仍随该入口处理。WebSocket、Gemini 原生、媒体专用入口、实时语音、管理接口及其他未列出的路由保留原样。
 
-Nginx 在转发请求体前向主站发送不带请求体的内部查询。主站从 Redis 读取分流策略，明确返回 `builtin` 或 `standalone`。查询失败、超时或无法读取策略时请求失败。已选中的独立网关不可用时，不会重发请求。独立网关宕机后仍可由主站手动切回。挂载期间即使选择内置模式也有一次分流查询。
+Nginx 在转发请求体前向独立网关发送不带请求体的内部查询。独立网关直接从 Redis 读取分流策略，主站离线时也能处理分给自己的请求。只有查询返回 502 或 504 时，Nginx 才向主站重查同一策略，便于管理员在独立网关宕机后手动切回。无法取得明确的 `builtin` 或 `standalone` 判定时请求失败。业务请求只发送一次，选中的网关报错时不会转投另一端。挂载期间即使选择内置模式也有一次分流查询。
 
 每 2 秒检查 HTTP、数据库和 Redis，心跳有效期 6 秒。正常退出主动撤销本实例心跳。进程崩溃后状态显示可能滞后最多一个心跳有效期。启动或更改独立分流仍要求心跳正常。如果重启后新进程不支持原来的分流范围，命中的请求会报错，请手动更改策略。上游错误和用户余额不足不计入连续故障，即使后台将余额不足的返回码设为 503。普通重复记账被去重时不触发切回。指纹冲突表示需要核对，不证明实际发生重复扣费。
 

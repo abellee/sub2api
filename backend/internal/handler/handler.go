@@ -57,6 +57,7 @@ type AdminHandlers struct {
 
 // Handlers contains all HTTP handlers
 type Handlers struct {
+	GatewayBuild     gatewaytrial.Build
 	Domains          *DomainHandler
 	Trial            *gatewaytrial.Runtime
 	BuiltinTraffic   gatewaytrial.Traffic
@@ -94,6 +95,11 @@ type Handlers struct {
 
 // BuildInfo contains build-time information
 type BuildInfo struct {
+	Commit    string
 	Version   string
 	BuildType string // "source" for manual builds, "release" for CI builds
+}
+
+func (b BuildInfo) GatewayBuild() gatewaytrial.Build {
+	return gatewaytrial.Build{Version: b.Version, Commit: b.Commit}
 }
