@@ -21,7 +21,7 @@ type OAuthIPv6Account struct {
 	ID    int64
 	Type  string
 	Fixed string
-	Pool  json.RawMessage
+	Pool  json.RawMessage `json:",omitempty"`
 }
 
 type ipv6PlanReader interface {
@@ -75,6 +75,7 @@ type ipv6Network interface {
 }
 
 type oauthIPv6Pool struct {
+	socket   string
 	mu       sync.Mutex
 	assigned map[int64]ipv6Assignment
 	leases   map[netip.Addr]ipv6Lease
@@ -148,6 +149,13 @@ func (p *oauthIPv6Pool) acquire(ctx context.Context, id int64, raw any) (string,
 		cfg.Strategy = ipv6Session
 	}
 	caller, _ := ctx.Value(oauthIPv6SessionKey{}).(ipv6Caller)
+	if p.socket != "" {
+		return p.remoteAcquire(ctx, id, cfg.Strategy, caller)
+	}
+	return p.acquireFor(ctx, id, cfg, caller)
+}
+
+func (p *oauthIPv6Pool) acquireFor(ctx context.Context, id int64, cfg oauthIPv6Config, caller ipv6Caller) (string, func()) {
 	owner := ipv6Owner{Strategy: cfg.Strategy, ID: id}
 	switch cfg.Strategy {
 	case ipv6Session:
@@ -233,54 +241,59 @@ func startOAuthIPv6Pool(source ipv6PlanReader, settings *SettingService) *oauthI
 		dir = "./data"
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	p := &oauthIPv6Pool{
-		refs:     make(map[netip.Addr]int),
-		leases:   make(map[netip.Addr]ipv6Lease),
-		wake:     make(chan struct{}, 1),
-		settings: settings,
-		file:     filepath.Join(dir, "oauth-ipv6.json"),
-		net:      linuxIPv6Network{},
-		source:   source,
-		cancel:   cancel,
-		done:     make(chan struct{}),
-	}
-	go func() {
-		defer close(p.done)
-		ticker := time.NewTicker(15 * time.Second)
-		defer ticker.Stop()
-		loaded := false
-		lastErr := ""
-		for {
-			task, stop := context.WithTimeout(ctx, 90*time.Second)
-			var err error
-			if !loaded {
-				err = p.load()
-				loaded = err == nil
-			}
-			if err == nil {
-				err = p.reconcile(task, time.Now().UTC())
-			}
-			stop()
-			if ctx.Err() != nil {
-				return
-			}
-			if err != nil {
-				if lastErr != err.Error() {
-					slog.Warn("OAuth IPv6 pool", "error", err)
-				}
-				lastErr = err.Error()
-			} else {
-				lastErr = ""
-			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-			case <-p.wake:
-			}
-		}
-	}()
+	p := newIPv6Pool(filepath.Join(dir, "oauth-ipv6.json"))
+	p.source, p.settings, p.cancel = source, settings, cancel
+	p.socket = os.Getenv("SUB2API_IPV6_SOCKET")
+	go p.run(ctx)
 	return p
+}
+
+func newIPv6Pool(file string) *oauthIPv6Pool {
+	return &oauthIPv6Pool{
+		refs:   make(map[netip.Addr]int),
+		leases: make(map[netip.Addr]ipv6Lease),
+		wake:   make(chan struct{}, 1),
+		file:   file,
+		net:    linuxIPv6Network{},
+		done:   make(chan struct{}),
+	}
+}
+
+func (p *oauthIPv6Pool) run(ctx context.Context) {
+	defer close(p.done)
+	ticker := time.NewTicker(15 * time.Second)
+	defer ticker.Stop()
+	loaded := p.socket != ""
+	lastErr := ""
+	for {
+		task, stop := context.WithTimeout(ctx, 90*time.Second)
+		var err error
+		if !loaded {
+			err = p.load()
+			loaded = err == nil
+		}
+		if err == nil {
+			err = p.reconcile(task, time.Now().UTC())
+		}
+		stop()
+		if ctx.Err() != nil {
+			return
+		}
+		if err != nil {
+			if lastErr != err.Error() {
+				slog.Warn("OAuth IPv6 pool", "error", err)
+			}
+			lastErr = err.Error()
+		} else {
+			lastErr = ""
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		case <-p.wake:
+		}
+	}
 }
 
 func (p *oauthIPv6Pool) load() error {
@@ -351,6 +364,13 @@ func (p *oauthIPv6Pool) reconcile(ctx context.Context, now time.Time) error {
 	if err != nil {
 		return err
 	}
+	if p.socket != "" {
+		return p.syncRemote(ctx, ipv6Update{At: now, Accounts: rows, Settings: limits})
+	}
+	return p.applyPlan(ctx, now, rows, limits)
+}
+
+func (p *oauthIPv6Pool) applyPlan(ctx context.Context, now time.Time, rows []OAuthIPv6Account, limits OAuthIPv6PoolSettings) error {
 	groups := map[ipv6PoolID]*ipv6Plan{}
 	fixed := map[netip.Addr]bool{}
 	var problems []error
@@ -382,6 +402,7 @@ func (p *oauthIPv6Pool) reconcile(ctx context.Context, now time.Time) error {
 		dev := cfg.Interface
 		if dev == "" {
 			if defaultDev == "" {
+				var err error
 				defaultDev, err = p.net.defaultDevice(ctx)
 				if err != nil {
 					return err
