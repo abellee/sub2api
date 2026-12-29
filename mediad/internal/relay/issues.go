@@ -132,7 +132,7 @@ func (h *ManagementHandler) issue(t *Task) taskIssue {
 		switch {
 		case v.NeedsSeconds:
 			v.Reason = "duration"
-			if _, ok := t.Parameters["duration"].(string); ok {
+			if s, ok := t.Parameters["duration"].(string); ok && videoSeconds(s) == 0 {
 				v.Reason = "textDuration"
 			}
 		case t.Usage == nil || t.Usage.Quantity <= 0:

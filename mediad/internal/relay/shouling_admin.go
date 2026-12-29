@@ -8,8 +8,10 @@ import (
 )
 
 type videoRow struct {
-	task           *Task
-	UpstreamErrors []videoError `json:"upstream_errors,omitempty"`
+	UpstreamErrors   []videoError `json:"upstream_errors,omitempty"`
+	RequestedSeconds float64      `json:"requested_seconds,omitempty"`
+	UsageSeconds     float64      `json:"usage_seconds,omitempty"`
+	DurationSource   string       `json:"duration_source,omitempty"`
 
 	ID         string    `json:"task_id"`
 	ProviderID string    `json:"upstream_task_id"`
@@ -36,50 +38,75 @@ func (h *ManagementHandler) videoOverview(w http.ResponseWriter, r *http.Request
 	hooks.mu.RUnlock()
 	sort.Slice(accounts, func(i, j int) bool { return accounts[i]["account_id"].(int64) < accounts[j]["account_id"].(int64) })
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
-	rows := make([]videoRow, 0)
+	type match struct {
+		task              *Task
+		providerID, state string
+	}
+	var matches []match
 	var notified, polled, late, unknown int
 	now := h.now()
 	h.store.mu.RLock()
 	for _, task := range h.store.tasks {
 		v := task.Video
-		if v == nil {
-			continue
-		}
-		if v.Subscribed {
-			switch v.Source {
-			case "callback":
-				notified++
-			case "poll":
-				polled++
+		providerID, state := task.UpstreamTaskID, "untracked"
+		if v != nil {
+			providerID = firstNonEmpty(providerID, v.Inbox.ProviderID)
+			if v.Subscribed {
+				switch v.Source {
+				case "callback":
+					notified++
+				case "poll":
+					polled++
+				}
+			}
+			if v.Inbox.Late {
+				late++
+			}
+			state = v.Inbox.Status
+			if v.Unknown && !v.Inbox.terminal() && (task.Status == StatusProcessing || task.Status == StatusRecoveryRequired) {
+				state = "submit_unknown"
+				unknown++
+			} else if state == "" && providerID != "" {
+				state = "accepted"
 			}
 		}
-		if v.Inbox.Late {
-			late++
-		}
-		state := v.Inbox.Status
-		if v.Unknown && !v.Inbox.terminal() && (task.Status == StatusProcessing || task.Status == StatusRecoveryRequired) {
-			state = "submit_unknown"
-			unknown++
-		}
-		providerID := firstNonEmpty(task.UpstreamTaskID, v.Inbox.ProviderID)
 		if !strings.Contains(task.ID, q) && !strings.Contains(providerID, q) {
 			continue
 		}
-		if state == "" && providerID != "" {
-			state = "accepted"
+		if v != nil || h.tracker.isVideoTask(task) {
+			matches = append(matches, match{task, providerID, state})
 		}
+	}
+	h.store.mu.RUnlock()
+	sort.Slice(matches, func(i, j int) bool { return matches[i].task.CreatedAt.After(matches[j].task.CreatedAt) })
+	matches = matches[:min(len(matches), 100)]
+	rows := make([]videoRow, 0, len(matches))
+	for _, m := range matches {
+		task := m.task
 		end := now
 		if task.CompletedAt != nil {
 			end = *task.CompletedAt
 		}
-		rows = append(rows, videoRow{task: task, ID: task.ID, ProviderID: providerID, AccountID: task.AccountID, Created: task.CreatedAt, State: state, Generation: task.Status, Source: v.Source, Queries: v.Queries, Events: len(v.Inbox.IDs), Seconds: int(end.Sub(task.CreatedAt).Seconds()), Callback: task.CallbackState, Late: v.Inbox.Late, Reason: task.ErrorCode})
-	}
-	h.store.mu.RUnlock()
-	sort.Slice(rows, func(i, j int) bool { return rows[i].Created.After(rows[j].Created) })
-	rows = rows[:min(len(rows), 100)]
-	// Only access diagnostics for visible rows, outside the store lock.
-	for i := range rows {
-		rows[i].UpstreamErrors = h.store.videoErrors(rows[i].task)
+		row := videoRow{
+			ID: task.ID, ProviderID: m.providerID, AccountID: task.AccountID, Created: task.CreatedAt,
+			State: m.state, Generation: task.Status, Callback: task.CallbackState, Reason: task.ErrorCode,
+			Seconds: int(end.Sub(task.CreatedAt).Seconds()), RequestedSeconds: videoSeconds(task.Parameters["duration"]),
+			UpstreamErrors: h.store.videoErrors(task),
+		}
+		if v := task.Video; v != nil {
+			row.Source, row.Queries, row.Events, row.Late = v.Source, v.Queries, len(v.Inbox.IDs), v.Inbox.Late
+		}
+		if u := task.Usage; u != nil && u.Unit == UnitSecond {
+			row.UsageSeconds, row.DurationSource = u.Quantity, task.DurationSource
+			switch {
+			case task.ManualSettlement != nil && task.ManualSettlement.Seconds > 0:
+				row.DurationSource = "manual"
+			case u.VideoTotalSeconds > 0:
+				row.UsageSeconds = u.VideoTotalSeconds
+				row.DurationSource = "bill"
+			}
+		}
+		rows = append(rows, row)
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, 200, map[string]any{"accounts": accounts, "tasks": rows, "notified": notified, "polled": polled, "late": late, "unknown": unknown})

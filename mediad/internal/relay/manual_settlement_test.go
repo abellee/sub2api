@@ -325,8 +325,12 @@ func TestManualIssuesAndMissingSeconds(t *testing.T) {
 		t.Fatal(raw)
 	}
 	raw = f.request(t, "issues?kind=settlement&q=ORIGINAL", "", 200)
-	if json.Unmarshal([]byte(raw), &page) != nil || page.Total != 1 || !page.Tasks[0].NeedsSeconds || page.Tasks[0].Reason != "textDuration" {
+	if json.Unmarshal([]byte(raw), &page) != nil || page.Total != 1 || !page.Tasks[0].NeedsSeconds || page.Tasks[0].Reason != "duration" {
 		t.Fatal(raw)
+	}
+	task.Parameters = map[string]any{"duration": "5s"}
+	if reason := NewManagementHandler(nil, store, f.tr, "test").issue(task).Reason; reason != "textDuration" {
+		t.Fatal(reason)
 	}
 	if raw = f.request(t, "issues?q=mtask_failed", "", 200); !strings.Contains(raw, `"reason":"invalid"`) {
 		t.Fatal(raw)

@@ -45,7 +45,12 @@
                 <td class="p-2 text-xs"><code>{{ row.task_id }}</code><br /><code class="text-gray-500">{{ row.upstream_task_id || '—' }}</code><br />#{{ row.account_id }} · {{ stamp(row.created_at) }}</td>
                 <td class="p-2">{{ state(row.state) }}<div v-if="row.late" class="text-amber-600">{{ tr('late') }}</div></td>
                 <td class="p-2">{{ state(row.source) }}</td>
-                <td class="p-2 tabular-nums">{{ row.queries }} / {{ row.events }}</td>
+                <td class="whitespace-nowrap p-2 tabular-nums">{{ row.state === 'untracked' ? '—' : `${row.queries} / ${row.events}` }}</td>
+                <td class="whitespace-nowrap p-2 tabular-nums">
+                  <div v-if="row.requested_seconds && row.duration_source !== 'request'" class="text-xs text-gray-500">{{ tr('requested') }} {{ row.requested_seconds }}s</div>
+                  <div v-if="row.usage_seconds">{{ tr(row.duration_source || 'usage') }} {{ row.usage_seconds }}s</div>
+                  <span v-if="!row.requested_seconds && !row.usage_seconds">—</span>
+                </td>
                 <td class="p-2 tabular-nums">{{ row.seconds }}s</td>
                 <td class="p-2">{{ state(row.generation) }}<div v-if="row.reason" class="text-xs text-red-600">{{ row.reason }}</div></td>
                 <td class="p-2">{{ state(row.callback_state) }}</td>
@@ -88,6 +93,9 @@ interface Video {
   source: string
   queries: number
   events: number
+  requested_seconds?: number
+  usage_seconds?: number
+  duration_source?: 'request' | 'upstream' | 'manual' | 'bill'
   seconds: number
   late: boolean
   generation: string
@@ -107,7 +115,7 @@ const tr = (key: string) => t('mediaService.shouling.' + key)
 const state = (key: string) => key && te('mediaService.shouling.' + key) ? tr(key) : key || '—'
 const errorText = (key: string) => key.startsWith('HTTP ') ? key : state(key)
 const stamp = (value: string) => value && !value.startsWith('0001') ? new Date(value).toLocaleString() : '—'
-const columns = ['task', 'received', 'source', 'counts', 'elapsed', 'result', 'settlement']
+const columns = ['task', 'received', 'source', 'counts', 'duration', 'elapsed', 'result', 'settlement']
 const report = ref<Report>()
 const account = ref<number>()
 const valid = computed(() => Number.isSafeInteger(account.value) && Number(account.value) > 0)

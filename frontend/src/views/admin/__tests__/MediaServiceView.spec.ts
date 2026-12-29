@@ -41,6 +41,32 @@ describe('Media service administration', () => {
     expect(api.shouling).toHaveBeenCalledWith(2, 'enable')
     expect(api.agent).toHaveBeenLastCalledWith('GET', '/shouling?q=')
   })
+  it('finds a historical video and separates its duration from elapsed time without implying callback events', async () => {
+    const row = {
+      task_id: 'mtask_old', upstream_task_id: 'provider_old', account_id: 2, state: 'untracked', source: '',
+      requested_seconds: 4, usage_seconds: 4, duration_source: 'manual', seconds: 420, queries: 0, events: 0,
+      generation: 'succeeded', callback_state: 'confirmed',
+    }
+    api.agent.mockResolvedValue({ accounts: [], tasks: [row], notified: 0, polled: 0, late: 0, unknown: 0 })
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.get('[data-testid="tab-shouling"]').trigger('click')
+    await flushPromises()
+    const search = wrapper.findAll('form')[1]
+    await search.get('input').setValue('provider_old')
+    await search.trigger('submit')
+    await flushPromises()
+    expect(api.agent).toHaveBeenLastCalledWith('GET', '/shouling?q=provider_old')
+    const line = wrapper.get('tbody tr').text()
+    expect(line).toContain('mtask_old')
+    expect(line).toContain('mediaService.shouling.untracked')
+    expect(line).not.toContain('0 / 0')
+    expect(line).toContain('mediaService.shouling.requested 4s')
+    expect(line).toContain('mediaService.shouling.manual 4s')
+    expect(line).toContain('420s')
+    expect(line).toContain('mediaService.shouling.confirmed')
+    expect(api.settleTask).not.toHaveBeenCalled()
+  })
   it.each(['shouling', 'issues'])('shows provider errors by stage in %s without changing the task', async (tab) => {
     const row = {
       task_id: 'mtask_2', user_id: '2', created_at: '2026-12-28T11:41:53Z', kind: 'timeout', reason: 'poll', state: 'submit_unknown',

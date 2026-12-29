@@ -314,7 +314,7 @@ func (t *Tracker) processResponse(task *Task, schema *Schema, release func()) {
 		task.Response = nil
 	}
 	if schema.Mode == "sync" {
-		quantity, unit, err := ExtractUsage(schema, body)
+		quantity, unit, err := extractTaskUsage(schema, task, body)
 		if err == nil && quantity == 0 && schema.Response.Usage.Quantity == "$result_files" {
 			task.ResponseStatus = 200
 			t.complete(task, StatusFailed, nil, nil, "upstream returned no images")
