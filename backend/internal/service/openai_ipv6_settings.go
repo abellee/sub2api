@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"net/netip"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 )
@@ -176,6 +178,13 @@ func (s *SettingService) SetOAuthIPv6PoolSettings(ctx context.Context, v *OAuthI
 	v.LegacyMultiple = false
 	if err := v.validate(); err != nil {
 		return err
+	}
+	if socket := os.Getenv("SUB2API_IPV6_SOCKET"); socket != "" {
+		task, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		if _, _, err := ipv6Exchange(task, socket, ipv6RPC{Check: v}); err != nil {
+			return infraerrors.BadRequest("IPV6_POOL_NETWORK", "IPv6 管理服务校验失败: "+err.Error())
+		}
 	}
 	data, err := json.Marshal(v)
 	if err != nil {

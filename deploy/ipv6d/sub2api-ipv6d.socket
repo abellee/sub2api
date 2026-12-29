@@ -1,0 +1,12 @@
+[Unit]
+Description=Sub2API IPv6 manager socket
+
+[Socket]
+ListenStream=/run/sub2api-ipv6d/manager.sock
+SocketUser=1000
+SocketMode=0600
+DirectoryMode=0755
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target
