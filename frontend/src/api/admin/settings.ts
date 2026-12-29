@@ -1680,6 +1680,7 @@ export async function resetWebSearchUsage(payload: {
 
 export interface OAuthIPv6PoolSettings {
   scope: "all" | "apikey" | "oauth";
+  model_brands: string[];
   cidr: string;
   interface: string;
   interval_minutes: number;

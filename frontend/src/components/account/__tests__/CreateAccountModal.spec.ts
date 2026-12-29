@@ -569,7 +569,7 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
   it('allows selecting an IPv6 strategy for a new OpenAI API Key account in scope', async () => {
     const { adminAPI } = await import('@/api/admin')
     vi.mocked(adminAPI.settings.getOAuthIPv6PoolSettings).mockResolvedValueOnce({
-      scope: 'apikey', cidr: '2001:db8::/64', interface: '', interval_minutes: 60,
+      scope: 'apikey', model_brands: [], cidr: '2001:db8::/64', interface: '', interval_minutes: 60,
       initial_size: 100, min_free: 20, grow_by: 100, idle_minutes: 60, max_size: 5000
     })
     const wrapper = mountModal()

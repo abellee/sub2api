@@ -34,12 +34,14 @@ func (s *AccountTestService) doOpenAIAccountTestUpstream(
 	proxyURL string,
 	account *Account,
 	useTLSFallback bool,
+	model string,
 ) (*http.Response, error) {
-	if s.openaiGatewayService.usesOpenAIIPv6(account) {
+	ctx := withIPv6Model(request.Context(), account, model)
+	if s.openaiGatewayService.usesOpenAIIPv6(ctx, account) {
 		if s.openaiGatewayService == nil {
 			return nil, ErrOAuthIPv6Unavailable
 		}
-		return s.openaiGatewayService.doOpenAIDirectHTTP(request, proxyURL, account)
+		return s.openaiGatewayService.doOpenAIDirectHTTP(request.WithContext(ctx), proxyURL, account)
 	}
 	if s.pluginManager != nil {
 		response, handled, err := s.pluginManager.RoundTripOpenAIOAuth(request.Context(), request, proxyURL, account)

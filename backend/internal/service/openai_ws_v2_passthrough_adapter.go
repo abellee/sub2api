@@ -937,6 +937,13 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 		proxyURL = account.Proxy.URL()
 	}
 
+	ctx, releaseIPv6, bindErr := s.bindWSIPv6(withIPv6Model(ctx, account, capturedSessionModel), account)
+	if releaseIPv6 != nil {
+		defer releaseIPv6()
+	}
+	if bindErr != nil {
+		return bindErr
+	}
 	dialer := s.getOpenAIWSPassthroughDialer()
 	if dialer == nil {
 		return errors.New("openai ws passthrough dialer is nil")
@@ -1177,6 +1184,11 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 			model := openAIWSPassthroughPolicyModelForFrame(account, payload)
 			if model == "" {
 				model = capturedSessionModel
+			}
+			if isResponseCreate || eventType == "session.update" {
+				if err := s.checkWSIPv6Model(ctx, account, model); err != nil {
+					return payload, nil, err
+				}
 			}
 			if isResponseCreate && model != "" && model != strings.TrimSpace(gjson.GetBytes(payload, "model").String()) {
 				payload = s.ReplaceModelInBody(payload, model)

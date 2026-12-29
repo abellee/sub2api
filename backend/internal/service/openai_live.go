@@ -156,6 +156,10 @@ func (s *OpenAIGatewayService) CreateLiveCall(
 		return nil, err
 	}
 
+	model := strings.TrimSpace(gjson.GetBytes(request.Session, "model").String())
+	if model == "" {
+		model = "gpt-live"
+	}
 	excluded := make(map[int64]struct{})
 	// Live 按通话时长计费，不属于 token 利润门的语义范围：显式豁免，避免
 	// 防御性装门按文本 D 过滤 Live 账号池且门与计费时刻不同源。
@@ -224,7 +228,8 @@ func (s *OpenAIGatewayService) CreateLiveCall(
 			excluded[account.ID] = struct{}{}
 			continue
 		}
-		created, createErr := s.createUpstreamLiveCall(WithOAuthIPv6Session(ctx, account, identity.APIKeyID, leaseID), account, request, attestation)
+		callCtx := WithOAuthIPv6Session(ctx, account, identity.APIKeyID, leaseID)
+		created, createErr := s.createUpstreamLiveCall(withIPv6Model(callCtx, account, model), account, request, attestation)
 		attemptMonitor.Finish(ctx, &OpenAIForwardResult{}, createErr)
 		selection.ReleaseFunc()
 		if createErr != nil {
@@ -238,10 +243,6 @@ func (s *OpenAIGatewayService) CreateLiveCall(
 		}
 
 		now := time.Now()
-		model := strings.TrimSpace(gjson.GetBytes(request.Session, "model").String())
-		if model == "" {
-			model = "gpt-live"
-		}
 		record := &LiveCallRecord{
 			CallID:                created.CallID,
 			CallHash:              hashLiveCallID(created.CallID),
@@ -484,7 +485,7 @@ func (s *OpenAIGatewayService) dialLiveSideband(ctx context.Context, record *Liv
 	}
 	target := strings.TrimRight(chatGPTLiveSidebandBaseURL, "/") + "/" + url.PathEscape(record.CallID)
 	ctx = WithOAuthIPv6Session(ctx, account, record.APIKeyID, record.LeaseID)
-	ctx, releaseIPv6, err := s.bindWSIPv6(ctx, account)
+	ctx, releaseIPv6, err := s.bindWSIPv6(withIPv6Model(ctx, account, record.Model), account)
 	defer func() {
 		if releaseIPv6 != nil {
 			releaseIPv6()

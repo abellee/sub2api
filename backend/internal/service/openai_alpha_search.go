@@ -64,6 +64,7 @@ func (s *OpenAIGatewayService) forwardAlphaSearchWithGameplayObservation(ctx con
 		return nil, err
 	}
 	SetOpsUpstreamModel(c, upstreamModel)
+	ctx = withIPv6Model(ctx, account, upstreamModel)
 
 	// Codex Personal Access Token（at-...）目前可访问 ChatGPT Codex
 	// /responses，但会被 standalone /alpha/search 的 access enforcement

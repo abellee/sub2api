@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
 
@@ -169,7 +171,7 @@ func TestOAuthIPv6GlobalScope(t *testing.T) {
 	require.ErrorIs(t, err, ErrOAuthIPv6Unavailable)
 	require.Zero(t, stats().Failures)
 	tester := &AccountTestService{openaiGatewayService: g}
-	resp, err = tester.doOpenAIAccountTestUpstream(httptest.NewRequest(http.MethodGet, "https://example.test/", nil), "", a, true)
+	resp, err = tester.doOpenAIAccountTestUpstream(httptest.NewRequest(http.MethodGet, "https://example.test/", nil), "", a, true, "gpt-5")
 	require.NoError(t, err)
 	require.NotEmpty(t, upstream.ip)
 	require.NotEqual(t, key, upstream.ip)
@@ -189,6 +191,78 @@ func TestOAuthIPv6GlobalScope(t *testing.T) {
 	require.NoError(t, resp.Body.Close())
 	apply("all", 9*time.Minute)
 	require.NotEmpty(t, lookup(0))
+}
+
+func TestOAuthIPv6BrandSelection(t *testing.T) {
+	settings := defaultOAuthIPv6PoolSettings()
+	for brand, model := range map[string]string{
+		PlatformOpenAI: "gpt-5", PlatformAnthropic: "anthropic/claude-sonnet-4", PlatformGemini: "models/gemini-2.5-pro",
+		PlatformGrok: "grok-4", PlatformKimi: "kimi-k2", PlatformZhipu: "glm-4", PlatformDeepseek: "deepseek-chat",
+		PlatformMiniMax: "MiniMax-M2", PlatformTypeSafe: "jev-latest", "other": "custom-private-model",
+	} {
+		settings.ModelBrands = []string{brand, brand}
+		require.NoError(t, settings.validate())
+		require.Equal(t, []string{brand}, settings.ModelBrands)
+		require.True(t, settings.matchesModel(model), model)
+		require.Equal(t, brand == PlatformOpenAI, settings.matchesModel("text-embedding-3-small"))
+	}
+	settings.ModelBrands = nil
+	require.True(t, settings.matchesModel("unknown"))
+	require.True(t, settings.matchesModel("gpt-5"))
+}
+
+func TestOAuthIPv6MappedModelRouting(t *testing.T) {
+	p, f := testOAuthIPv6Pool(t, `{"strategy":"key"}`)
+	f.rows[0].Type = AccountTypeAPIKey
+	settings := defaultOAuthIPv6PoolSettings()
+	settings.CIDR, settings.Scope = "2001:db8::/64", "all"
+	settings.ModelBrands = []string{PlatformOpenAI, PlatformGemini}
+	configureIPv6Test(t, p, settings)
+	ctx := t.Context()
+	require.NoError(t, p.reconcile(ctx, time.Now()))
+	upstream := &ipv6HTTPStub{}
+	g := &OpenAIGatewayService{cfg: &config.Config{}, oauthIPv6: p, httpUpstream: upstream}
+	a := ipv6TestAccount(f.rows[0])
+	a.Credentials = map[string]any{"api_key": "test", "model_mapping": map[string]any{
+		"local-alias": "text-embedding-3-small", "gpt-local": "private-embedding",
+	}}
+	ctx = WithOAuthIPv6Session(ctx, a, 2, "")
+	forward := func(model string) string {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequestWithContext(ctx, http.MethodPost, "/v1/embeddings", nil)
+		body := []byte(fmt.Sprintf(`{"model":%q,"input":"example"}`, model))
+		_, err := g.ForwardEmbeddings(ctx, c, a, body, "")
+		require.NoError(t, err)
+		require.Empty(t, p.refs)
+		return upstream.ip
+	}
+	require.Empty(t, forward("gpt-local"))
+	require.Empty(t, p.leases)
+	ip := forward("local-alias")
+	require.NotEmpty(t, ip)
+	require.Equal(t, ip, forward("gemini-embedding-001"))
+	require.Len(t, p.leases, 1)
+
+	ws, release, err := g.bindWSIPv6(withIPv6Model(ctx, a, "gpt-5"), a)
+	require.NoError(t, err)
+	require.Equal(t, ip, OAuthSourceIPv6(ws))
+	require.NoError(t, g.checkWSIPv6Model(ws, a, "gemini-2.5-pro"))
+	require.ErrorContains(t, g.checkWSIPv6Model(ws, a, "claude-3-opus"), "reconnect")
+	release()
+	ws, release, err = g.bindWSIPv6(withIPv6Model(ctx, a, "claude-3-opus"), a)
+	require.NoError(t, err)
+	require.Nil(t, release)
+	require.Empty(t, OAuthSourceIPv6(ws))
+	require.ErrorContains(t, g.checkWSIPv6Model(ws, a, "gpt-5"), "reconnect")
+	settings.ModelBrands = nil
+	configureIPv6Test(t, p, settings)
+	require.NoError(t, p.reconcile(ctx, time.Now()))
+	require.Equal(t, ip, forward("gpt-local"))
+	settings.Scope = AccountTypeOAuth
+	settings.ModelBrands = []string{PlatformOpenAI}
+	configureIPv6Test(t, p, settings)
+	require.NoError(t, p.reconcile(ctx, time.Now()))
+	require.Empty(t, forward("local-alias"))
 }
 
 func TestOAuthIPv6AdminScope(t *testing.T) {

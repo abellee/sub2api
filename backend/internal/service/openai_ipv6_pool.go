@@ -95,6 +95,7 @@ type oauthIPv6SessionKey struct{}
 type ipv6Caller struct {
 	keyID   int64
 	session string
+	model   string
 }
 
 // Keep the caller's key ID even if the request carries no session ID.
@@ -102,7 +103,18 @@ func WithOAuthIPv6Session(ctx context.Context, a *Account, apiKeyID int64, hash 
 	if a == nil || a.Extra[OpenAIIPv6PoolKey] == nil {
 		return ctx
 	}
-	return context.WithValue(ctx, oauthIPv6SessionKey{}, ipv6Caller{apiKeyID, isolateOpenAISessionID(apiKeyID, hash)})
+	return context.WithValue(ctx, oauthIPv6SessionKey{}, ipv6Caller{keyID: apiKeyID, session: isolateOpenAISessionID(apiKeyID, hash)})
+}
+
+// The model controls eligibility only. Switching between selected brands
+// must not split an existing key or session lease.
+func withIPv6Model(ctx context.Context, a *Account, model string) context.Context {
+	if a == nil || a.Extra[OpenAIIPv6PoolKey] == nil {
+		return ctx
+	}
+	caller, _ := ctx.Value(oauthIPv6SessionKey{}).(ipv6Caller)
+	caller.model = model
+	return context.WithValue(ctx, oauthIPv6SessionKey{}, caller)
 }
 
 func (p *oauthIPv6Pool) requestGrowth() {

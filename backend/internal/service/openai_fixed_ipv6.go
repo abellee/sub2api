@@ -88,7 +88,7 @@ func (s *adminServiceImpl) validateAccountIPv6(ctx context.Context, a *Account, 
 	return nil
 }
 
-func (s *OpenAIGatewayService) usesOpenAIIPv6(a *Account) bool {
+func (s *OpenAIGatewayService) usesOpenAIIPv6(ctx context.Context, a *Account) bool {
 	if a == nil || (!a.IsOpenAIOAuth() && !a.IsOpenAIApiKey()) {
 		return false
 	}
@@ -100,9 +100,11 @@ func (s *OpenAIGatewayService) usesOpenAIIPv6(a *Account) bool {
 	}
 	p := s.oauthIPv6
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	limits := p.limits
+	p.mu.Unlock()
 	// Before the first sync, a configured account must not fall back to default egress.
-	return p.limits.Scope == "" || p.limits.appliesTo(a.Type)
+	caller, _ := ctx.Value(oauthIPv6SessionKey{}).(ipv6Caller)
+	return limits.Scope == "" || (limits.appliesTo(a.Type) && limits.matchesModel(caller.model))
 }
 
 func OAuthSourceIPv6(ctx context.Context) string {
@@ -115,7 +117,7 @@ func OAuthSourceIPv6(ctx context.Context) string {
 
 // Bind only direct traffic. A proxy or a plugin opens its own upstream socket.
 func (s *OpenAIGatewayService) bindOAuthIPv6(ctx context.Context, a *Account, proxy string) (context.Context, func(), error) {
-	if !s.usesOpenAIIPv6(a) {
+	if !s.usesOpenAIIPv6(ctx, a) {
 		return ctx, nil, nil
 	}
 	if a.ProxyID != nil || proxy != "" || s.pluginManager.ShouldRouteOpenAIOAuth(a) {

@@ -412,6 +412,7 @@ func (s *OpenAIGatewayService) forwardAnthropicWithGameplayObservation(
 		// 既有 body/session/conversation 行为。身份头在 post-build 阶段统一恢复。
 		setOpenAICompatMessagesBridgeContext(c, true)
 	}
+	ctx = withIPv6Model(ctx, account, upstreamModel)
 	buildMessagesUpstreamReq := func(payload []byte) (*http.Request, error) {
 		upstreamCtx, releaseUpstreamCtx := detachUpstreamContext(ctx)
 		var req *http.Request

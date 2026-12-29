@@ -9,7 +9,7 @@ vi.mock('@/api/admin', () => ({
   adminAPI: {
     settings: {
       getOAuthIPv6PoolSettings: vi.fn(async () => ({
-        scope: 'oauth', cidr: '', interface: '', interval_minutes: 60,
+        scope: 'oauth', model_brands: [], cidr: '', interface: '', interval_minutes: 60,
         initial_size: 100, min_free: 20, grow_by: 100, idle_minutes: 60, max_size: 5000
       })),
       updateOAuthIPv6PoolSettings: vi.fn(async (settings) => ({ ...settings }))
@@ -24,6 +24,10 @@ describe('IPv6 egress settings', () => {
     const scope = wrapper.get<HTMLSelectElement>('[name="ipv6-scope"]')
     expect(scope.element.value).toBe('oauth')
     expect(scope.findAll('option').map(option => option.element.value)).toEqual(['all', 'apikey', 'oauth'])
+    expect(wrapper.get('[name="ipv6-all-brands"]').attributes('aria-pressed')).toBe('true')
+    await wrapper.get('[name="ipv6-brand"][value="openai"]').setValue(true)
+    await wrapper.get('[name="ipv6-brand"][value="anthropic"]').setValue(true)
+    expect(wrapper.get('[name="ipv6-all-brands"]').attributes('aria-pressed')).toBe('false')
     await scope.setValue('apikey')
     await wrapper.get('[name="ipv6-cidr"]').setValue('2001:db8::/64')
     await wrapper.get('[name="ipv6-interface"]').setValue('eth0')
@@ -35,10 +39,27 @@ describe('IPv6 egress settings', () => {
     await wrapper.get('form').trigger('submit')
     await flushPromises()
     expect(adminAPI.settings.updateOAuthIPv6PoolSettings).toHaveBeenCalledWith({
-      scope: 'apikey', cidr: '2001:db8::/64', interface: 'eth0', interval_minutes: 15,
+      scope: 'apikey', model_brands: ['openai', 'anthropic'], cidr: '2001:db8::/64', interface: 'eth0', interval_minutes: 15,
       initial_size: 100, min_free: 15, grow_by: 50, idle_minutes: 30, max_size: 2000
     })
     expect(wrapper.get('[role="status"]').text()).toContain('admin.accounts.ipv6.saved')
+  })
+
+  it('restores selected brands and can switch back to all brands', async () => {
+    const api = adminAPI.settings
+    const settings = await api.getOAuthIPv6PoolSettings()
+    vi.mocked(api.getOAuthIPv6PoolSettings).mockResolvedValueOnce({
+      ...settings, cidr: '2001:db8::/64', model_brands: ['gemini', 'other']
+    })
+    const wrapper = mount(IPv6View)
+    await flushPromises()
+    expect(wrapper.get<HTMLInputElement>('[value="gemini"]').element.checked).toBe(true)
+    expect(wrapper.get<HTMLInputElement>('[value="other"]').element.checked).toBe(true)
+    await wrapper.get('[name="ipv6-all-brands"]').trigger('click')
+    expect(wrapper.findAll('[name="ipv6-brand"]:checked')).toHaveLength(0)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(api.updateOAuthIPv6PoolSettings).toHaveBeenLastCalledWith(expect.objectContaining({ model_brands: [] }))
   })
 
   it('allows retrying a failed load without offering to overwrite settings', async () => {

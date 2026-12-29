@@ -465,6 +465,7 @@ func (s *OpenAIGatewayService) forwardOpenAIAPIKeyVideoRead(
 		)
 	}
 	SetOpsUpstreamModel(c, upstreamModel)
+	ctx = withIPv6Model(ctx, account, upstreamModel)
 
 	token, _, err := s.GetAccessToken(ctx, account)
 	if err != nil {

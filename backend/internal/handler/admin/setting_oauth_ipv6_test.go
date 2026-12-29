@@ -30,11 +30,12 @@ func TestOAuthIPv6PoolSettings(t *testing.T) {
 		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 		return string(resp.Data)
 	}
-	require.JSONEq(t, `{"scope":"oauth","cidr":"","interface":"","interval_minutes":60,"initial_size":100,"min_free":20,"grow_by":100,"idle_minutes":60,"max_size":5000}`, call(http.MethodGet, "", 200))
-	valid := `{"scope":"all","cidr":"2001:db8::/64","interface":"eth0","interval_minutes":15,"initial_size":20,"min_free":10,"grow_by":30,"idle_minutes":120,"max_size":300}`
+	require.JSONEq(t, `{"scope":"oauth","model_brands":[],"cidr":"","interface":"","interval_minutes":60,"initial_size":100,"min_free":20,"grow_by":100,"idle_minutes":60,"max_size":5000}`, call(http.MethodGet, "", 200))
+	valid := `{"scope":"all","model_brands":["openai","gemini"],"cidr":"2001:db8::/64","interface":"eth0","interval_minutes":15,"initial_size":20,"min_free":10,"grow_by":30,"idle_minutes":120,"max_size":300}`
 	require.JSONEq(t, valid, call(http.MethodPut, strings.Replace(valid, "2001:db8::/64", "2001:db8::2/64", 1), 200))
 	for _, invalid := range []string{
 		strings.Replace(valid, "all", "invalid", 1),
+		strings.Replace(valid, "gemini", "unknown", 1),
 		strings.Replace(valid, "eth0", "lo", 1),
 		strings.Replace(valid, "2001:db8::/64", "", 1),
 		strings.Replace(valid, "2001:db8::/64", "fd00::/64", 1),
@@ -46,4 +47,7 @@ func TestOAuthIPv6PoolSettings(t *testing.T) {
 		call(http.MethodPut, bad, 400)
 	}
 	require.JSONEq(t, valid, call(http.MethodGet, "", 200))
+	all := strings.Replace(valid, `["openai","gemini"]`, `[]`, 1)
+	require.JSONEq(t, all, call(http.MethodPut, all, 200))
+	require.JSONEq(t, all, call(http.MethodGet, "", 200))
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/netip"
 	"regexp"
+	"slices"
 	"strings"
 
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
@@ -73,27 +74,56 @@ func normalizeIPv6Network(c oauthIPv6Config) (oauthIPv6Config, error) {
 
 // Scope refers to the upstream account type. The key strategy uses the caller's key.
 type OAuthIPv6PoolSettings struct {
-	Scope           string `json:"scope"`
-	CIDR            string `json:"cidr"`
-	Interface       string `json:"interface"`
-	IntervalMinutes int    `json:"interval_minutes"`
-	LegacyMultiple  bool   `json:"legacy_multiple,omitempty"`
-	InitialSize     int    `json:"initial_size"`
-	MinFree         int    `json:"min_free"`
-	GrowBy          int    `json:"grow_by"`
-	IdleMinutes     int    `json:"idle_minutes"`
-	MaxSize         int    `json:"max_size"`
+	Scope           string   `json:"scope"`
+	ModelBrands     []string `json:"model_brands"`
+	CIDR            string   `json:"cidr"`
+	Interface       string   `json:"interface"`
+	IntervalMinutes int      `json:"interval_minutes"`
+	LegacyMultiple  bool     `json:"legacy_multiple,omitempty"`
+	InitialSize     int      `json:"initial_size"`
+	MinFree         int      `json:"min_free"`
+	GrowBy          int      `json:"grow_by"`
+	IdleMinutes     int      `json:"idle_minutes"`
+	MaxSize         int      `json:"max_size"`
 }
 
 func defaultOAuthIPv6PoolSettings() OAuthIPv6PoolSettings {
-	return OAuthIPv6PoolSettings{Scope: AccountTypeOAuth, IntervalMinutes: 60, InitialSize: 100, MinFree: 20, GrowBy: 100, IdleMinutes: 60, MaxSize: 5000}
+	return OAuthIPv6PoolSettings{
+		Scope: AccountTypeOAuth, ModelBrands: []string{}, IntervalMinutes: 60,
+		InitialSize: 100, MinFree: 20, GrowBy: 100, IdleMinutes: 60, MaxSize: 5000,
+	}
 }
 
 func (v OAuthIPv6PoolSettings) appliesTo(accountType string) bool {
 	return v.Scope == "all" || v.Scope == accountType
 }
 
+// Empty means all brands, including custom model IDs and future additions.
+func (v OAuthIPv6PoolSettings) matchesModel(model string) bool {
+	if len(v.ModelBrands) == 0 {
+		return true
+	}
+	brand, ok := DetectModelPlatform(model)
+	if !ok {
+		brand = "other"
+	}
+	return slices.Contains(v.ModelBrands, brand)
+}
+
 func (v *OAuthIPv6PoolSettings) validate() error {
+	brands := make([]string, 0, len(v.ModelBrands))
+	for _, brand := range v.ModelBrands {
+		switch brand {
+		case PlatformOpenAI, PlatformAnthropic, PlatformGemini, PlatformGrok, PlatformKimi,
+			PlatformZhipu, PlatformDeepseek, PlatformMiniMax, PlatformTypeSafe, "other":
+			if !slices.Contains(brands, brand) {
+				brands = append(brands, brand)
+			}
+		default:
+			return infraerrors.BadRequest("IPV6_POOL_BRAND", "请选择有效的模型品牌")
+		}
+	}
+	v.ModelBrands = brands
 	switch {
 	case v.Scope != "all" && v.Scope != AccountTypeOAuth && v.Scope != AccountTypeAPIKey:
 		return infraerrors.BadRequest("IPV6_POOL_SCOPE", "请选择适用的 OpenAI 账号类型")

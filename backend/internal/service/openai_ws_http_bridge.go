@@ -600,6 +600,7 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 		actualModel = canonicalOpenAIAccountSchedulingModel(account, originalModel)
 	}
 	SetOpsUpstreamModel(c, actualModel)
+	ctx = withIPv6Model(ctx, account, actualModel)
 
 	proxyURL := ""
 	if account.ProxyID != nil && account.Proxy != nil {

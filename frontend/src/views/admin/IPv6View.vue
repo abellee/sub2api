@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { adminAPI } from '@/api/admin'
 import type { OAuthIPv6PoolSettings } from '@/api/admin/settings'
 import AppLayout from '@/components/layout/AppLayout.vue'
+import { platformDisplayName } from '@/constants/platformCatalog'
 
 const { t } = useI18n()
 const settings = ref<OAuthIPv6PoolSettings>()
@@ -11,6 +12,19 @@ const pending = ref(false)
 const error = ref('')
 const saved = ref(false)
 const fields = ['initial_size', 'min_free', 'grow_by', 'idle_minutes', 'max_size'] as const
+
+const brands = ['openai', 'anthropic', 'gemini', 'grok', 'kimi', 'zhipu', 'deepseek', 'minimax', 'typesafe', 'other']
+
+function brandLabel(brand: string) {
+  if (brand === 'other') return t('admin.accounts.ipv6.otherBrands')
+  if (brand === 'anthropic') return 'Anthropic / Claude'
+  return platformDisplayName(brand)
+}
+
+function selectAllBrands() {
+  if (settings.value) settings.value.model_brands = []
+  saved.value = false
+}
 
 async function syncSettings(save = false) {
   pending.value = true
@@ -50,6 +64,29 @@ onMounted(() => syncSettings())
             </select>
             <span class="input-hint">{{ t('admin.accounts.ipv6.scopeHint') }}</span>
           </label>
+          <fieldset>
+            <legend class="input-label">{{ t('admin.accounts.ipv6.brands') }}</legend>
+            <div class="flex flex-wrap gap-2">
+              <button
+                type="button" name="ipv6-all-brands" class="btn btn-sm"
+                :class="settings.model_brands.length ? 'btn-secondary' : 'btn-primary'"
+                :aria-pressed="!settings.model_brands.length" @click="selectAllBrands"
+              >
+                {{ t('admin.accounts.ipv6.allBrands') }}
+              </button>
+              <label
+                v-for="brand in brands" :key="brand"
+                class="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm"
+                :class="settings.model_brands.includes(brand)
+                  ? 'border-primary-500 bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300'
+                  : 'border-gray-200 dark:border-dark-700'"
+              >
+                <input v-model="settings.model_brands" type="checkbox" name="ipv6-brand" :value="brand" />
+                {{ brandLabel(brand) }}
+              </label>
+            </div>
+            <p class="input-hint">{{ t('admin.accounts.ipv6.brandsHint') }}</p>
+          </fieldset>
           <div class="grid gap-4 sm:grid-cols-2">
             <label class="block">
               <span class="input-label">{{ t('admin.accounts.ipv6.cidr') }}</span>

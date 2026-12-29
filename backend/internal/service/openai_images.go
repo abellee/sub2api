@@ -791,6 +791,7 @@ func (s *OpenAIGatewayService) forwardOpenAIImagesAPIKey(
 		}
 	}
 	SetOpsUpstreamModel(c, upstreamModel)
+	ctx = withIPv6Model(ctx, account, upstreamModel)
 	logger.LegacyPrintf(
 		"service.openai_gateway",
 		"[OpenAI] Images request routing request_model=%s upstream_model=%s endpoint=%s account_type=%s",
