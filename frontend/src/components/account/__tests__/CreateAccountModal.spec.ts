@@ -552,13 +552,13 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     await wrapper.get('[data-testid="oauth-ipv6-enabled"]').setValue(true)
     await wrapper.get('[data-testid="oauth-ipv6-strategy"]').setValue('session')
     await wrapper.get('[name="ipv6-cidr"]').setValue('2001:db8::/64')
-    await wrapper.get('[name="ipv6-size"]').setValue('8')
+    expect(wrapper.find('[name="ipv6-interval"]').exists()).toBe(false)
     await wrapper.get('form#create-account-form input[type="text"]').setValue('Codex import')
     await wrapper.get('form#create-account-form').trigger('submit.prevent')
     await wrapper.get('[data-testid="import-codex-session"]').trigger('click')
     await flushPromises()
     expect(importCodexSessionMock.mock.calls[0]?.[0]?.extra?.openai_ipv6_pool).toEqual({
-      strategy: 'session', cidr: '2001:db8::/64', batch_size: 8
+      strategy: 'session', cidr: '2001:db8::/64'
     })
     const apiKey = await submitApiKeyAccount('openai')
     expect(apiKey.find('[data-testid="oauth-ipv6-enabled"]').exists()).toBe(false)

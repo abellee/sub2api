@@ -224,7 +224,7 @@ func (h *OpenAIGatewayHandler) AlphaSearch(c *gin.Context) {
 				defer accountRelease()
 			}
 			return service.ForwardWithAccountRetries(c.Request.Context(), c, func() (*service.OpenAIForwardResult, error) {
-				return h.gatewayService.ForwardAlphaSearch(c.Request.Context(), c, account, forwardBody)
+				return h.gatewayService.ForwardAlphaSearch(service.WithOAuthIPv6Session(c.Request.Context(), account, apiKey.ID, sessionHash), c, account, forwardBody)
 			})
 		}()
 		finishErrorAttempt(c, attempt, result, err)

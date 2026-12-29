@@ -30,7 +30,7 @@ func TestOAuthIPv6Accounts(t *testing.T) {
 }
 
 func TestOAuthIPv6SchedulerExtra(t *testing.T) {
-	extra := map[string]any{service.OpenAIIPv6PoolKey: map[string]any{"strategy": "rotation", "cidr": "2001:db8::/64"}}
+	extra := map[string]any{service.OpenAIIPv6PoolKey: map[string]any{"strategy": "key", "cidr": "2001:db8::/64"}}
 	require.Equal(t, extra, filterSchedulerExtra(extra))
 }
 

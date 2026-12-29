@@ -63,25 +63,24 @@ func (f *ipv6Fixture) busy(context.Context) (map[netip.Addr]bool, error) {
 func testOAuthIPv6Pool(t *testing.T, raw string) (*oauthIPv6Pool, *ipv6Fixture) {
 	t.Helper()
 	f := &ipv6Fixture{rows: []OAuthIPv6Account{{ID: 2, Pool: json.RawMessage(raw)}}, addresses: map[ipv6Address]bool{}, busyIPs: map[netip.Addr]bool{}}
-	return &oauthIPv6Pool{net: f, source: f, file: filepath.Join(t.TempDir(), "state.json"), refs: map[netip.Addr]int{}, sessions: map[netip.Addr]ipv6SessionLease{}}, f
+	return &oauthIPv6Pool{net: f, source: f, file: filepath.Join(t.TempDir(), "state.json"), refs: map[netip.Addr]int{}, leases: map[netip.Addr]ipv6Lease{}, wake: make(chan struct{}, 1)}, f
 }
 
 func TestOAuthIPv6PoolValidation(t *testing.T) {
 	a := &Account{ID: 2, Platform: PlatformOpenAI, Type: AccountTypeOAuth}
 	for _, bad := range []string{
 		`{}`, `{"strategy":"shared","cidr":"2001:db8::/127"}`, `{"strategy":"shared","cidr":"2001:db8::/64","interval_minutes":0}`,
-		`{"strategy":"rotation","cidr":"127.0.0.1/8"}`, `{"strategy":"rotation","cidr":"fd00::/64"}`,
+		`{"strategy":"key","cidr":"127.0.0.1/8"}`, `{"strategy":"session","cidr":"fd00::/64"}`,
 		`{"strategy":"rotation","cidr":"2001:db8::/121"}`, `{"strategy":"rotation","cidr":"2001:db8::/64","interval_minutes":0}`,
-		`{"strategy":"session","cidr":"2001:db8::/64","batch_size":1}`, `{"strategy":"shared","cidr":"2001:db8::/64","interface":"eth0;test"}`,
+		`{"strategy":"session","cidr":"2001:db8::/128"}`, `{"strategy":"shared","cidr":"2001:db8::/64","interface":"eth0;test"}`,
 	} {
 		a.Extra = map[string]any{OpenAIIPv6PoolKey: json.RawMessage(bad)}
 		require.Error(t, a.validateOAuthIPv6(), bad)
 	}
-	a.Extra = map[string]any{OpenAIIPv6PoolKey: map[string]any{"strategy": "rotation", "cidr": " 2001:db8::1/64 "}}
+	a.Extra = map[string]any{OpenAIIPv6PoolKey: map[string]any{"strategy": "shared", "cidr": " 2001:db8::1/64 "}}
 	require.NoError(t, a.validateOAuthIPv6())
 	cfg := a.Extra[OpenAIIPv6PoolKey].(oauthIPv6Config)
 	require.Equal(t, "2001:db8::/64", cfg.CIDR)
-	require.Equal(t, 100, cfg.BatchSize)
 	require.Equal(t, 60, cfg.IntervalMinutes)
 	a.Extra[OpenAIFixedIPv6Key] = "2001:db8::1"
 	require.Error(t, a.validateOAuthIPv6())
@@ -96,152 +95,218 @@ func TestOAuthIPv6PoolValidation(t *testing.T) {
 	require.Error(t, a.validateOAuthIPv6())
 }
 
-func TestOAuthIPv6BatchRotation(t *testing.T) {
-	ctx := context.Background()
+type ipv6SettingsRepo struct {
+	SettingRepository
+	value string
+}
+
+func (r *ipv6SettingsRepo) GetValue(context.Context, string) (string, error) { return r.value, nil }
+
+func configureIPv6Test(t *testing.T, p *oauthIPv6Pool, limits OAuthIPv6PoolSettings) {
+	t.Helper()
+	data, err := json.Marshal(limits)
+	require.NoError(t, err)
+	p.settings = &SettingService{settingRepo: &ipv6SettingsRepo{value: string(data)}}
+}
+
+func ipv6TestAccount(row OAuthIPv6Account) *Account {
+	return &Account{ID: row.ID, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Extra: map[string]any{OpenAIIPv6PoolKey: row.Pool}}
+}
+
+func TestOAuthIPv6CommonPool(t *testing.T) {
+	ctx := t.Context()
 	now := time.Now().UTC()
-	p, f := testOAuthIPv6Pool(t, `{"strategy":"rotation","cidr":"2001:db8::/120"}`)
+	p, f := testOAuthIPv6Pool(t, `{"strategy":"session","cidr":"2001:db8::/64"}`)
+	f.rows = append(f.rows,
+		OAuthIPv6Account{ID: 3, Pool: json.RawMessage(`{"strategy":"key","cidr":"2001:db8::/64"}`)},
+		OAuthIPv6Account{ID: 4, Pool: json.RawMessage(`{"strategy":"key","cidr":"2001:db8::/64","interface":"eth0"}`)},
+		OAuthIPv6Account{ID: 5, Pool: json.RawMessage(`{"strategy":"shared","cidr":"2001:db8::/64","interval_minutes":15}`)},
+		OAuthIPv6Account{ID: 6, Pool: json.RawMessage(`{"strategy":"key","cidr":"2001:db8:1::/64"}`)})
+	require.NoError(t, p.reconcile(ctx, now))
+	require.Len(t, p.state.Batches, 2)
+	require.Len(t, f.addresses, 200)
+	gateway := &OpenAIGatewayService{oauthIPv6: p, httpUpstream: &ipv6HTTPStub{}}
+	bind := func(i int, id int64, session string) string {
+		a := ipv6TestAccount(f.rows[i])
+		bound, release, err := gateway.bindWSIPv6(WithOAuthIPv6Session(ctx, a, id, session), a)
+		require.NoError(t, err)
+		release()
+		return OAuthSourceIPv6(bound)
+	}
+	session := bind(0, 2, "a")
+	require.Equal(t, session, bind(0, 2, "a"))
+	require.NotEqual(t, session, bind(0, 2, "b"))
+	require.NotEqual(t, session, bind(0, 3, "a"))
+	key := bind(1, 2, "")
+	require.NotEqual(t, session, key)
+	require.Equal(t, key, bind(1, 2, "b"))
+	require.Equal(t, key, bind(2, 2, "other"))
+	require.NotEqual(t, key, bind(2, 3, "other"))
+	require.NotEqual(t, key, bind(4, 2, "other"))
+	one := bind(3, 2, "a")
+	require.NotEqual(t, key, one)
+	require.Equal(t, one, bind(3, 3, "b"))
+	a := ipv6TestAccount(f.rows[3])
+	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "https://example.test/", nil)
+	resp, err := gateway.doOpenAIDirectHTTP(req, "", a)
+	require.NoError(t, err)
+	require.NoError(t, p.reconcile(ctx, now.Add(14*time.Minute)))
+	require.Equal(t, one, bind(3, 3, "b"))
+	require.NoError(t, p.reconcile(ctx, now.Add(15*time.Minute)))
+	require.NotEqual(t, one, bind(3, 2, "a"))
+	require.Equal(t, key, bind(2, 2, "changed"))
+	require.Equal(t, session, bind(0, 2, "a"))
+	require.Len(t, p.state.Retired, 1)
+	require.Equal(t, one, p.state.Retired[0].IP.String())
+	require.NoError(t, resp.Body.Close())
+	old := netip.MustParseAddr(one)
+	f.busyIPs[old] = true
+	require.NoError(t, p.reconcile(ctx, now.Add(16*time.Minute)))
+	require.Len(t, p.state.Retired, 1)
+	delete(f.busyIPs, old)
+	require.NoError(t, p.reconcile(ctx, now.Add(17*time.Minute)))
+	require.Empty(t, p.state.Retired)
+	require.NotContains(t, f.addresses, ipv6Address{old, "eth0"})
+}
+
+func TestOAuthIPv6DynamicGrowth(t *testing.T) {
+	for _, strategy := range []string{ipv6Session, ipv6Key} {
+		t.Run(strategy, func(t *testing.T) {
+			ctx := t.Context()
+			now := time.Now().UTC()
+			p, f := testOAuthIPv6Pool(t, fmt.Sprintf(`{"strategy":"%s","cidr":"2001:db8::/64"}`, strategy))
+			configureIPv6Test(t, p, OAuthIPv6PoolSettings{InitialSize: 3, MinFree: 2, GrowBy: 3, IdleMinutes: 10, MaxSize: 7})
+			a := ipv6TestAccount(f.rows[0])
+			get := func(i int) (string, func()) {
+				return p.acquire(WithOAuthIPv6Session(ctx, a, int64(i), fmt.Sprint(i)), a.ID, f.rows[0].Pool)
+			}
+			require.NoError(t, p.reconcile(ctx, now))
+			require.Len(t, f.addresses, 3)
+			ips := map[string]bool{}
+			first, hold := get(1)
+			require.NotEmpty(t, first)
+			ips[first] = true
+			require.Empty(t, p.wake)
+			take := func(i int) string {
+				ip, done := get(i)
+				require.NotEmpty(t, ip)
+				require.False(t, ips[ip])
+				ips[ip] = true
+				done()
+				return ip
+			}
+			second := take(2)
+			require.Len(t, p.wake, 1)
+			<-p.wake
+			require.Equal(t, 3, f.addCount, "requests do not configure the NIC")
+			require.NoError(t, p.reconcile(ctx, now.Add(time.Second)))
+			require.Len(t, f.addresses, 6)
+			take(3)
+			take(4)
+			take(5)
+			require.Len(t, p.wake, 1)
+			require.NoError(t, p.reconcile(ctx, now.Add(2*time.Second)))
+			require.Len(t, f.addresses, 7)
+			take(6)
+			take(7)
+			full, done := get(8)
+			require.Empty(t, full)
+			require.Nil(t, done)
+			again, done := get(1)
+			require.Equal(t, first, again)
+			done()
+			f.busyIPs[netip.MustParseAddr(second)] = true
+			require.NoError(t, p.reconcile(ctx, now.Add(9*time.Minute)))
+			require.Len(t, p.leases, 7)
+			require.NoError(t, p.reconcile(ctx, now.Add(11*time.Minute)))
+			require.Len(t, p.leases, 2)
+			require.Len(t, f.addresses, 4)
+			require.Contains(t, p.leases, netip.MustParseAddr(first))
+			require.Contains(t, p.leases, netip.MustParseAddr(second))
+			hold()
+			delete(f.busyIPs, netip.MustParseAddr(second))
+			require.NoError(t, p.reconcile(ctx, now.Add(22*time.Minute)))
+			require.Empty(t, p.leases)
+			require.Len(t, f.addresses, 3)
+			free, release := get(8)
+			require.NotEmpty(t, free)
+			release()
+		})
+	}
+}
+
+func TestOAuthIPv6RefillFailureRestartAndCleanup(t *testing.T) {
+	ctx := t.Context()
+	p, f := testOAuthIPv6Pool(t, `{"strategy":"key","cidr":"2001:db8::/65"}`)
+	configureIPv6Test(t, p, OAuthIPv6PoolSettings{InitialSize: 2, MinFree: 2, GrowBy: 2, IdleMinutes: 60, MaxSize: 4})
+	now := time.Now().UTC()
 	manual := ipv6Address{netip.MustParseAddr("2001:db8::1"), "eth0"}
 	f.addresses[manual] = false
-	f.rows = append(f.rows, OAuthIPv6Account{ID: 3, Pool: f.rows[0].Pool})
 	require.NoError(t, p.reconcile(ctx, now))
-	require.Len(t, f.addresses, 101)
-	require.Len(t, p.state.Batches, 1)
-	first := p.state.Batches[0].Addresses
-	for _, a := range first {
-		require.True(t, netip.MustParsePrefix("2001:db8::/120").Contains(a.IP))
-	}
-	require.NoError(t, p.reconcile(ctx, now.Add(59*time.Minute)))
-	require.Equal(t, 100, f.addCount)
-	upstream := &ipv6HTTPStub{}
-	gateway := &OpenAIGatewayService{oauthIPv6: p, httpUpstream: upstream}
-	a := &Account{ID: 2, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Extra: map[string]any{OpenAIIPv6PoolKey: f.rows[0].Pool}}
-	resp, err := gateway.doOpenAIDirectHTTP(httptest.NewRequest(http.MethodGet, "https://example.test/", nil), "", a)
-	require.NoError(t, err)
-	httpIP := netip.MustParseAddr(upstream.ip)
-	require.Equal(t, first[0].IP, httpIP)
-	f.busyIPs[first[2].IP] = true
-	other, closeOther := p.acquire(ctx, 3, f.rows[1].Pool)
-	require.Equal(t, first[1].IP.String(), other)
-	closeOther()
-	f.rows = append(f.rows, OAuthIPv6Account{ID: 4, Fixed: first[1].IP.String()})
-	require.NoError(t, p.reconcile(ctx, now.Add(time.Hour)))
-	require.Len(t, p.state.Retired, 3)
-	require.Len(t, f.addresses, 104)
-	require.True(t, f.addresses[ipv6Address{httpIP, "eth0"}])
-	wsCtx, release, err := gateway.bindWSIPv6(ctx, a)
-	require.NoError(t, err)
-	require.NotEqual(t, upstream.ip, OAuthSourceIPv6(wsCtx))
-	require.NoError(t, resp.Body.Close())
-	delete(f.busyIPs, first[2].IP)
+	a := ipv6TestAccount(f.rows[0])
+	ctx = WithOAuthIPv6Session(ctx, a, 2, "")
+	original, release := p.acquire(ctx, 2, f.rows[0].Pool)
+	require.NotEmpty(t, original)
+	release()
+	old := maps.Clone(f.addresses)
+	f.failAt = 4
+	require.Error(t, p.reconcile(ctx, now.Add(time.Minute)))
+	require.Equal(t, old, f.addresses)
+	f.readyErr = errors.New("duplicate address")
+	require.Error(t, p.reconcile(ctx, now.Add(2*time.Minute)))
+	require.Equal(t, old, f.addresses)
+	f.readyErr = nil
+	require.NoError(t, p.reconcile(ctx, now.Add(3*time.Minute)))
+	require.Len(t, f.addresses, 5)
+	p.state = ipv6State{}
+	p.leases = nil
+	p.assigned = nil
+	require.NoError(t, p.load())
+	require.NoError(t, p.reconcile(ctx, now.Add(4*time.Minute)))
+	same, finish := p.acquire(ctx, 2, f.rows[0].Pool)
+	require.Equal(t, original, same)
 	f.rows = nil
 	f.checkErr = errors.New("socket list unavailable")
-	require.Error(t, p.reconcile(ctx, now.Add(61*time.Minute)))
-	require.Len(t, f.addresses, 104)
+	require.Error(t, p.reconcile(ctx, now.Add(5*time.Minute)))
+	require.Len(t, f.addresses, 5)
 	f.checkErr = nil
-	require.NoError(t, p.reconcile(ctx, now.Add(62*time.Minute)))
+	require.NoError(t, p.reconcile(ctx, now.Add(6*time.Minute)))
 	require.Len(t, f.addresses, 2)
-	require.Contains(t, f.addresses, manual)
-	_, _, err = gateway.bindWSIPv6(ctx, a)
-	require.ErrorIs(t, err, ErrOAuthIPv6Unavailable)
-	release()
-	require.NoError(t, p.reconcile(ctx, now.Add(63*time.Minute)))
+	finish()
+	require.NoError(t, p.reconcile(ctx, now.Add(7*time.Minute)))
 	require.Equal(t, map[ipv6Address]bool{manual: false}, f.addresses)
 }
 
-func TestOAuthIPv6RotateFailureAndRestart(t *testing.T) {
-	ctx := context.Background()
-	p, f := testOAuthIPv6Pool(t, `{"strategy":"rotation","cidr":"2001:db8::/65","interval_minutes":5,"batch_size":4}`)
-	now := time.Now().UTC()
-	require.NoError(t, p.reconcile(ctx, now))
-	old := maps.Clone(f.addresses)
-	p.state = ipv6State{}
-	p.assigned = nil
-	require.NoError(t, p.load())
-	require.NoError(t, p.reconcile(ctx, now.Add(time.Minute)))
-	require.Equal(t, old, f.addresses)
-	f.failAt = 6
-	require.Error(t, p.reconcile(ctx, now.Add(5*time.Minute)))
-	require.Equal(t, old, f.addresses)
-	f.readyErr = errors.New("duplicate")
-	require.Error(t, p.reconcile(ctx, now.Add(6*time.Minute)))
-	require.Equal(t, old, f.addresses)
-	require.True(t, old[p.assigned[2].Addresses[0]])
-	f.readyErr = nil
-	require.NoError(t, p.reconcile(ctx, now.Add(7*time.Minute)))
-	require.Len(t, f.addresses, 4)
-	for a := range f.addresses {
-		require.False(t, old[a])
-		require.True(t, netip.MustParsePrefix("2001:db8::/65").Contains(a.IP))
+func TestOAuthIPv6ConcurrentKey(t *testing.T) {
+	p, f := testOAuthIPv6Pool(t, `{"strategy":"key","cidr":"2001:db8::/64"}`)
+	require.NoError(t, p.reconcile(t.Context(), time.Now()))
+	f.busyIPs[p.state.Batches[0].Addresses[0].IP] = true
+	want := p.state.Batches[0].Addresses[1].IP.String()
+	a := ipv6TestAccount(f.rows[0])
+	out := make(chan string, 32)
+	for i := range 32 {
+		ctx := WithOAuthIPv6Session(t.Context(), a, 2, fmt.Sprint(i))
+		go func() {
+			ip, release := p.acquire(ctx, 2, f.rows[0].Pool)
+			if release != nil {
+				release()
+			}
+			out <- ip
+		}()
 	}
-}
-
-func TestOAuthIPv6SessionAndShared(t *testing.T) {
-	p, f := testOAuthIPv6Pool(t, `{"strategy":"session","cidr":"2001:db8::/64","batch_size":2}`)
-	f.rows = append(f.rows, OAuthIPv6Account{ID: 3, Pool: json.RawMessage(`{"strategy":"shared","cidr":"2001:db8::/64","interval_minutes":15}`)})
-	ctx := context.Background()
-	now := time.Now().UTC()
-	require.NoError(t, p.reconcile(ctx, now))
-	require.Len(t, f.addresses, 3)
-	g := &OpenAIGatewayService{oauthIPv6: p, httpUpstream: &ipv6HTTPStub{}}
-	bind := func(id, key int64, session string) (string, func(), error) {
-		a := &Account{ID: id, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Extra: map[string]any{OpenAIIPv6PoolKey: f.rows[id-2].Pool}}
-		bound, done, err := g.bindWSIPv6(WithOAuthIPv6Session(ctx, a, key, session), a)
-		return OAuthSourceIPv6(bound), done, err
+	for range 32 {
+		require.Equal(t, want, <-out)
 	}
-	a, done, err := bind(2, 2, "a")
-	require.NoError(t, err)
-	same, again, err := bind(2, 2, "a")
-	require.NoError(t, err)
-	require.Equal(t, a, same)
-	again()
-	b, closeB, err := bind(2, 2, "b")
-	require.NoError(t, err)
-	require.NotEqual(t, a, b)
-	closeB()
-	_, _, err = bind(2, 3, "a")
-	require.ErrorIs(t, err, ErrOAuthIPv6Unavailable)
-	done()
-	ip := netip.MustParseAddr(b)
-	lease := p.sessions[ip]
-	lease.last = now.Add(-2 * time.Hour)
-	p.sessions[ip] = lease
-	f.busyIPs[ip] = true
-	_, _, err = bind(2, 3, "a")
-	require.ErrorIs(t, err, ErrOAuthIPv6Unavailable)
-	delete(f.busyIPs, ip)
-	c, closeC, err := bind(2, 3, "a")
-	require.NoError(t, err)
-	require.Equal(t, b, c)
-	closeC()
-	one, release, err := bind(3, 2, "a")
-	require.NoError(t, err)
-	require.NoError(t, p.reconcile(ctx, now.Add(14*time.Minute)))
-	two, closeTwo, err := bind(3, 2, "b")
-	require.NoError(t, err)
-	closeTwo()
-	require.Equal(t, one, two)
-	require.Equal(t, 3, f.addCount)
-	require.NoError(t, p.reconcile(ctx, now.Add(15*time.Minute)))
-	three, closeThree, err := bind(3, 2, "a")
-	require.NoError(t, err)
-	closeThree()
-	require.NotEqual(t, one, three)
-	require.Len(t, f.addresses, 4)
-	release()
-	require.NoError(t, p.reconcile(ctx, now.Add(16*time.Minute)))
-	require.Len(t, f.addresses, 3)
-	delete(f.addresses, p.assigned[3].Addresses[0])
-	require.NoError(t, p.reconcile(ctx, now.Add(17*time.Minute)))
-	require.NotEqual(t, three, p.assigned[3].Addresses[0].IP.String())
-	require.Len(t, f.addresses, 3)
+	require.Len(t, p.leases, 1)
+	require.Empty(t, p.refs)
 }
 
 func TestOAuthIPv6AllocationExcludesOccupied(t *testing.T) {
-	for _, strategy := range []string{ipv6Session, ipv6Shared, ipv6Rotation} {
+	for _, strategy := range []string{ipv6Session, ipv6Shared, ipv6Key} {
 		t.Run(strategy, func(t *testing.T) {
 			ctx := context.Background()
 			now := time.Now().UTC()
-			p, f := testOAuthIPv6Pool(t, fmt.Sprintf(`{"strategy":"%s","cidr":"2001:db8::/125","batch_size":2}`, strategy))
+			p, f := testOAuthIPv6Pool(t, fmt.Sprintf(`{"strategy":"%s","cidr":"2001:db8::/125"}`, strategy))
 			ip := func(i int) netip.Addr { return netip.MustParseAddr(fmt.Sprintf("2001:db8::%d", i)) }
 			f.addresses[ipv6Address{ip(1), "eth0"}] = false
 			f.busyIPs[ip(2)] = true
@@ -255,11 +320,11 @@ func TestOAuthIPv6AllocationExcludesOccupied(t *testing.T) {
 			f.busyIPs[ip(6)], f.busyIPs[ip(7)] = true, true
 			require.Error(t, p.reconcile(ctx, now))
 			require.Zero(t, f.addCount)
-			require.Nil(t, p.assigned[2])
+			require.Nil(t, p.assigned[2].batch)
 			delete(f.busyIPs, ip(6))
 			delete(f.busyIPs, ip(7))
 			require.NoError(t, p.reconcile(ctx, now))
-			for _, addr := range p.assigned[2].Addresses {
+			for _, addr := range p.assigned[2].batch.Addresses {
 				require.Contains(t, []netip.Addr{ip(6), ip(7)}, addr.IP)
 			}
 			got, _ := p.acquire(ctx, 2, json.RawMessage(`{"strategy":"shared","cidr":"2001:db8:1::/64"}`))

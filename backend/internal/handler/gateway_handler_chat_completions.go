@@ -498,7 +498,7 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 			// failover 错误信封都由该链完成，错误信封已是 OpenAI CC 风格，不再二次
 			// 包装。defaultMappedModel 传 ""，与 OpenAI handler CC 路径一致。
 			openAIResult, delegateErr := h.openAIGatewayService.ForwardAsChatCompletions(
-				attemptCtx, c, account, forwardBody, poolPromptCacheKey, "")
+				service.WithOAuthIPv6Session(attemptCtx, account, apiKey.ID, sessionHash), c, account, forwardBody, poolPromptCacheKey, "")
 			delegated = true
 			delegatedResult = openAIResult
 			result = adaptOpenAIForwardResultToForwardResult(openAIResult)

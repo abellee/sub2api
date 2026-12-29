@@ -38,6 +38,10 @@ vi.mock('@/api/admin', () => ({
       checkMixedChannelRisk: checkMixedChannelRiskMock
     },
     settings: {
+      getOAuthIPv6PoolSettings: vi.fn().mockResolvedValue({
+        initial_size: 100, min_free: 20, grow_by: 100, idle_minutes: 60, max_size: 5000
+      }),
+      updateOAuthIPv6PoolSettings: vi.fn(async (settings) => ({ ...settings })),
       getWebSearchEmulationConfig: vi.fn().mockResolvedValue({ enabled: false, providers: [] }),
       getSettings: vi.fn().mockResolvedValue({})
     },
@@ -61,6 +65,7 @@ vi.mock('vue-i18n', async () => {
   }
 })
 
+import { adminAPI } from '@/api/admin'
 import EditAccountModal from '../EditAccountModal.vue'
 
 const BaseDialogStub = defineComponent({
@@ -1123,22 +1128,32 @@ describe('EditAccountModal', () => {
     expect(strategy.element.value).toBe('shared')
     expect(wrapper.find('[name="ipv6-interval"]').exists()).toBe(true)
     await strategy.setValue('session')
-    expect(wrapper.find('[name="ipv6-size"]').exists()).toBe(true)
     expect(wrapper.find('[name="ipv6-interval"]').exists()).toBe(false)
-    await strategy.setValue('rotation')
-    const interval = wrapper.get<HTMLInputElement>('[name="ipv6-interval"]')
-    const size = wrapper.get<HTMLInputElement>('[name="ipv6-size"]')
-    expect(interval.element.value).toBe('60')
-    expect(size.element.value).toBe('100')
-    await interval.setValue('30')
-    await size.setValue('25')
+    expect(strategy.findAll('option').map(option => option.element.value)).toEqual(['session', 'shared', 'key'])
+    await strategy.setValue('key')
+    expect(wrapper.find('[name="ipv6-interval"]').exists()).toBe(false)
+    const details = wrapper.get<HTMLDetailsElement>('[data-testid="ipv6-pool"]')
+    details.element.open = true
+    await details.trigger('toggle')
+    await flushPromises()
+    expect(wrapper.get<HTMLInputElement>('[name="ipv6-initial_size"]').element.value).toBe('100')
+    await wrapper.get('[name="ipv6-min_free"]').setValue('15')
+    await wrapper.get('[name="ipv6-grow_by"]').setValue('50')
+    await wrapper.get('[name="ipv6-idle_minutes"]').setValue('30')
+    await wrapper.get('[name="ipv6-max_size"]').setValue('2000')
+    await wrapper.get('[data-testid="ipv6-pool-save"]').trigger('click')
+    await flushPromises()
+    expect(adminAPI.settings.updateOAuthIPv6PoolSettings).toHaveBeenCalledWith({
+      initial_size: 100, min_free: 15, grow_by: 50, idle_minutes: 30, max_size: 2000
+    })
+    expect(updateAccountMock).not.toHaveBeenCalled()
     await wrapper.get('[name="ipv6-cidr"]').setValue('2001:db8::/64')
     await wrapper.get('form#edit-account-form').trigger('submit.prevent')
     const extra = updateAccountMock.mock.calls[0][1].extra
     expect(extra.openai_fixed_ipv6).toBeUndefined()
-    expect(extra.openai_ipv6_pool).toEqual({ strategy: 'rotation', cidr: '2001:db8::/64', interval_minutes: 30, batch_size: 25 })
+    expect(extra.openai_ipv6_pool).toEqual({ strategy: 'key', cidr: '2001:db8::/64' })
     const edited = mountModal({ ...account, extra })
-    expect(edited.get<HTMLInputElement>('[name="ipv6-size"]').element.value).toBe('25')
+    expect(edited.get<HTMLSelectElement>('[data-testid="oauth-ipv6-strategy"]').element.value).toBe('key')
     await edited.get('[data-testid="oauth-ipv6-enabled"]').setValue(false)
     expect(edited.find('[data-testid="oauth-ipv6-strategy"]').exists()).toBe(false)
     await edited.get('form#edit-account-form').trigger('submit.prevent')

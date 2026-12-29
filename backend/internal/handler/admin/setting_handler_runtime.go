@@ -10,6 +10,28 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+func (h *SettingHandler) GetOAuthIPv6PoolSettings(c *gin.Context) {
+	v, err := h.settingService.GetOAuthIPv6PoolSettings(c.Request.Context())
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, v)
+}
+
+func (h *SettingHandler) UpdateOAuthIPv6PoolSettings(c *gin.Context) {
+	var v service.OAuthIPv6PoolSettings
+	if err := c.ShouldBindJSON(&v); err != nil {
+		response.BadRequest(c, "Invalid IPv6 pool settings")
+		return
+	}
+	if err := h.settingService.SetOAuthIPv6PoolSettings(c.Request.Context(), v); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, v)
+}
+
 // GetAdminAPIKey 获取管理员 API Key 状态
 // GET /api/v1/admin/settings/admin-api-key
 func (h *SettingHandler) GetAdminAPIKey(c *gin.Context) {

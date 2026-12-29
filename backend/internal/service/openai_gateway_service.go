@@ -629,7 +629,7 @@ func NewOpenAIGatewayService(
 		openAITokenProvider.SetAccountRuntimeBlocker(svc)
 	}
 	if source, ok := accountRepo.(ipv6PlanReader); ok {
-		svc.oauthIPv6 = startOAuthIPv6Pool(source)
+		svc.oauthIPv6 = startOAuthIPv6Pool(source, settingService)
 	}
 	svc.logOpenAIWSModeBootstrap()
 	return svc
