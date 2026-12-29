@@ -2,7 +2,7 @@ export default {
   gatewayTrial: {
     title: 'Gateway management', description: 'Route new text and model list requests. Existing requests stay on their original instance.',
     mode: 'Current gateway mode', mixed: 'Built-in + standalone', configure: 'Change routing policy',
-    reason: 'Rollback reason', manual: 'Manually switched to the built-in gateway.', trigger: 'Request that triggered rollback',
+    reason: 'Rollback reason', manual: 'Manually switched to the built-in gateway.', trigger: 'Related error',
     requestID: 'Request ID', clientID: 'Client request ID', code: 'Error code', raw: 'Original error',
     response: 'Error returned to the client', truncated: 'Truncated', empty: 'No error body was returned', privacy: 'Credentials are masked. Restarting the trial clears this record.',
     builtin: 'Built-in gateway', standalone: 'Standalone gateway', users: 'Selected users', canary: 'Percentage of users',
@@ -15,9 +15,11 @@ export default {
     canaryHint: 'Each user stays on the same gateway. Request share can differ from user share because activity varies.',
     restricted: 'Only user 2 can use this deployment. Enable GATEWAY_TRIAL_ALLOW_PUBLIC and recreate the standalone gateway to unlock other policies.',
     scope: 'Only text and model list requests are eligible. Media, WebSocket and other routes stay on the built-in gateway.',
-    health_failed: 'Health checks failed until the gateway heartbeat expired. Traffic returned to the built-in gateway.',
-    expired: 'Gateway restarted or missed heartbeats. Traffic returned to the built-in gateway.', local_errors: 'Five consecutive local 5xx errors triggered automatic rollback.',
-    billing_conflict: 'Billing request conflict triggered automatic rollback. Check the charges.',
+    manualOnly: 'Automatic rollback is paused. Switch back manually if the gateway fails.', warning: 'Standalone gateway alert',
+    health_failed: 'Health checks failed until the gateway heartbeat expired.',
+    expired: 'Gateway restarted or missed heartbeats.', local_errors: 'Five consecutive local 5xx errors.',
+    scope_changed: 'The current deployment cannot serve the selected policy. Matching requests will fail. Change the policy or switch back manually.',
+    billing_conflict: 'Billing request conflict. Check the charges.',
     rollback: 'Switch back immediately', apply: 'Apply routing policy', saved: 'Routing policy updated', failed: 'Unable to read or update gateway status',
     ids: 'User IDs (comma separated)', percent: 'Percentage of users (1–99%)', confirm: 'Route new requests in this scope to the standalone gateway?',
     refresh: 'Refresh'

@@ -16,6 +16,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/securityaudit"
 	"github.com/Wei-Shaw/sub2api/internal/server"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
+	"github.com/Wei-Shaw/sub2api/internal/server/routes"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
@@ -36,13 +37,7 @@ func provideGatewayApplication(cfg *config.Config, client *ent.Client, db *sql.D
 		return nil, errors.New("gateway requires a loopback SERVER_HOST")
 	}
 	upstream.SetContentSafetyBilling(safety)
-	trial := gatewaytrial.New(cache, config.RestrictedTrial(), func(ctx context.Context, h http.Header) int64 {
-		k, err := keys.GetByKey(ctx, middleware.GatewayCredential(h))
-		if err != nil || k == nil {
-			return 0
-		}
-		return k.UserID
-	})
+	trial := gatewaytrial.New(cache, config.RestrictedTrial(), routes.GatewayLookup(keys))
 	lanes.OnConflict = func(requestID string, err error) {
 		trial.Trip("billing_conflict", handler.NewGatewayFailure(requestID, "usage_billing_request_conflict", err.Error()))
 	}

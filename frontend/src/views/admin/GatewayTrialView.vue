@@ -71,12 +71,23 @@
             <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">{{ label('refreshHint') }}</p>
           </div>
         </div>
-        <div v-if="status?.mode === 'builtin' && status.reason" role="alert" class="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm dark:border-amber-800 dark:bg-amber-900/10">
-          <div class="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 class="font-semibold text-amber-900 dark:text-amber-200">{{ label('reason') }}</h2>
-            <time v-if="status.rolled_back_at" class="text-xs text-gray-500">{{ formatTime(status.rolled_back_at) }}</time>
-          </div>
-          <p>{{ label(status.reason) }}</p>
+        <p v-if="status && status.mode !== 'builtin'" class="text-sm text-gray-500">{{ label('manualOnly') }}</p>
+        <div v-if="status && (status.warning || status.signal || status.reason)" role="alert" class="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm dark:border-amber-800 dark:bg-amber-900/10">
+          <template v-if="status.reason">
+            <div class="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 class="font-semibold">{{ label('reason') }}</h2>
+              <time v-if="status.rolled_back_at" class="text-xs text-gray-500">{{ formatTime(status.rolled_back_at) }}</time>
+            </div>
+            <p>{{ label(status.reason) }}</p>
+          </template>
+          <template v-if="status.warning || status.signal">
+            <div class="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 class="font-semibold text-amber-900 dark:text-amber-200">{{ label('warning') }}</h2>
+              <time v-if="status.warned_at" class="text-xs text-gray-500">{{ formatTime(status.warned_at) }}</time>
+            </div>
+            <p v-if="status.warning">{{ label(status.warning) }}</p>
+            <p v-if="status.signal">{{ label(status.signal) }}</p>
+          </template>
           <details v-for="(failure, index) in failures" :key="failure.request_id + '-' + failure.at" :open="index === 0"
             class="min-w-0 rounded-lg border border-amber-200 bg-white p-3 dark:border-dark-600 dark:bg-dark-800">
             <summary class="cursor-pointer break-words">
@@ -159,6 +170,9 @@ type Status = Policy & Traffic & {
   restricted: boolean
   builtin?: Traffic
   wave?: { steps: number[]; minutes: number; step?: number; next_at?: number }
+  warning?: string
+  warned_at?: number
+  signal?: string
   reason?: string
   rolled_back_at?: number
   failures?: Failure[]

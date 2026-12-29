@@ -1,5 +1,5 @@
 // Package gatewaytrial controls a single local standby gateway. No API keys or
-// request bodies are stored here. A selection is valid only for a live lease.
+// request bodies are stored here. Only an explicit switch changes the selected policy.
 package gatewaytrial
 
 import (
@@ -16,6 +16,8 @@ import (
 const (
 	policyKey    = "{gateway-trial}:policy:v1"
 	heartbeatKey = "{gateway-trial}:ready:v1"
+	ownerKey     = "{gateway-trial}:owner:v1"
+	warningKey   = "{gateway-trial}:warning:v1"
 	failuresKey  = "{gateway-trial}:failures:v1"
 	Builtin      = "builtin"
 	Users        = "users"
@@ -39,7 +41,13 @@ type selection struct {
 	Reason       string `json:"reason,omitempty"`
 	RolledBackAt int64  `json:"rolled_back_at,omitempty"`
 }
+type Alert struct {
+	Warning  string `json:"warning,omitempty"`
+	WarnedAt int64  `json:"warned_at,omitempty"`
+}
 type Status struct {
+	Alert
+	Signal string `json:"signal,omitempty"`
 	Policy
 	Wave         *WaveStatus `json:"wave,omitempty"`
 	Ready        bool        `json:"ready"`
@@ -69,7 +77,6 @@ type heartbeat struct {
 	Restricted    bool
 	Active, Total int64
 	LastMinute    *int64
-	Reason        string
 }
 
 func (p Policy) valid() bool {
@@ -160,43 +167,42 @@ func (s selection) waveAt(now int64) WaveStatus {
 	return w
 }
 
-func (s selection) live(h heartbeat) bool {
-	return s.Epoch != "" && s.Epoch == h.Epoch && s.valid() && s.permits(h) &&
-		(s.Mode != Wave || s.StartedAt > 0)
-}
-
 func status(s selection, h heartbeat) Status {
 	st := Status{Policy: Policy{Mode: Builtin}, Ready: h.Epoch != "", Restricted: h.Epoch == "" || h.Restricted, Active: h.Active, Total: h.Total, LastMinute: h.LastMinute}
 	if h.SupportsWave && !st.Restricted {
 		st.Wave = &WaveStatus{Steps: waveSteps, Minutes: waveMinutes}
 	}
-	if s.Mode == Builtin {
+	if s.Mode == "" || s.Mode == Builtin {
 		st.Reason, st.RolledBackAt = s.Reason, s.RolledBackAt
-	} else if s.Epoch != "" {
-		if s.live(h) {
-			st.Policy = s.Policy
-			if s.Mode == Wave {
-				w := s.waveAt(time.Now().UnixMilli())
-				st.Wave, st.Percent = &w, w.Steps[w.Step-1]
-			}
-		} else {
-			st.Reason = h.Reason
-			if st.Reason == "" {
-				st.Reason = "expired"
-			}
-		}
+		return st
+	}
+	st.Policy = s.Policy
+	if h.Epoch != "" && !s.permits(h) {
+		st.Signal = "scope_changed"
+	} else if h.Epoch != s.Epoch {
+		st.Signal = "expired"
+	}
+	if s.Mode == Wave {
+		w := s.waveAt(time.Now().UnixMilli())
+		st.Wave, st.Percent = &w, w.Steps[w.Step-1]
 	}
 	return st
 }
+
 func Current(ctx context.Context, r *redis.Client) (Status, error) {
 	// Only the status endpoint needs the error bodies. Routing reads remain small.
-	v, err := r.MGet(ctx, policyKey, heartbeatKey, failuresKey).Result()
+	v, err := r.MGet(ctx, policyKey, heartbeatKey, failuresKey, warningKey).Result()
 	s, h, err := decode(v, err)
 	if err != nil {
 		return Status{}, err
 	}
 	st := status(s, h)
-	if raw, ok := v[2].(string); ok && st.Mode == Builtin && st.Reason != "" {
+	if raw, ok := v[3].(string); ok {
+		if err := json.Unmarshal([]byte(raw), &st.Alert); err != nil {
+			return Status{}, err
+		}
+	}
+	if raw, ok := v[2].(string); ok && (st.Warning != "" || st.Reason != "") {
 		err = json.Unmarshal([]byte(raw), &st.Failures)
 	}
 	return st, err
@@ -218,26 +224,31 @@ func Switch(ctx context.Context, r *redis.Client, p Policy) error {
 			return ErrNotReady
 		}
 		s.Epoch = h.Epoch
-		if p.Mode == Wave {
-			s.StartedAt = time.Now().UnixMilli()
-		}
+		s.StartedAt = time.Now().UnixMilli()
 	}
 	raw, _ := json.Marshal(s)
-	applied, err := switchPolicy.Run(ctx, r, []string{policyKey, failuresKey, heartbeatKey}, s.Epoch, raw).Int()
+	applied, err := switchPolicy.Run(ctx, r, []string{policyKey, failuresKey, heartbeatKey, warningKey}, s.Epoch, raw).Int()
 	if err == nil && applied == 0 {
 		return ErrNotReady
 	}
 	return err
 }
 
-// Repeating an emergency rollback preserves the original diagnosis. Recheck
-// the lease atomically so that a concurrent trip cannot lose its diagnostics.
+// Keep the diagnosis on manual rollback. Only a new trial clears it.
 var switchPolicy = redis.NewScript(`
 if ARGV[1] == '' then
     local old = redis.call('GET', KEYS[1])
     if old then
         local ok, s = pcall(cjson.decode, old)
-        if ok and type(s) == 'table' and s.mode == 'builtin' then return 1 end
+        if ok and type(s) == 'table' then
+            if s.mode == 'builtin' then return 1 end
+            if s.epoch and not redis.call('GET', KEYS[4]) then
+                local live, h = pcall(cjson.decode, redis.call('GET', KEYS[3]) or '{}')
+                if not live or type(h) ~= 'table' or h.Epoch ~= s.epoch then
+                    redis.call('SET', KEYS[4], '{"warning":"expired"}')
+                end
+            end
+        end
     end
 else
     local h = redis.call('GET', KEYS[3])
@@ -246,35 +257,38 @@ else
         local old = redis.call('GET', KEYS[1])
         if old then
             local s = cjson.decode(old)
-            if s.mode == 'wave' and s.epoch == ARGV[1] and (s.started_at or 0) > 0 then return 1 end
+            if s.mode == 'wave' and (s.started_at or 0) > 0 then return 1 end
         end
     end
+    redis.call('DEL', KEYS[2], KEYS[4])
 end
 redis.call('SET', KEYS[1], ARGV[2])
-redis.call('DEL', KEYS[2])
 return 1`)
 
-// A late failure from an old process must never replace a newer switch.
-var saveRollback = redis.NewScript(`
+// Diagnostics never write the routing policy or invalidate the heartbeat.
+// A replacement gateway can report failures on an inherited selection.
+var saveWarning = redis.NewScript(`
 local raw = redis.call('GET', KEYS[1])
-if not raw or cjson.decode(raw).epoch ~= ARGV[1] then return 0 end
-redis.call('SET', KEYS[1], ARGV[2])
-redis.call('SET', KEYS[2], ARGV[3])
+if not raw then return 0 end
+local s = cjson.decode(raw)
+if s.mode == 'builtin' or (s.started_at or 0) > tonumber(ARGV[2]) then return 0 end
 local h = redis.call('GET', KEYS[3])
-if h and cjson.decode(h).Epoch == ARGV[1] then redis.call('DEL', KEYS[3]) end
+local epoch = h and cjson.decode(h).Epoch or redis.call("GET", KEYS[5]) or s.epoch
+if epoch ~= ARGV[1] then return 0 end
+redis.call('SET', KEYS[4], ARGV[3])
+redis.call('SET', KEYS[2], ARGV[4])
 return 1`)
 
-type rollback struct {
-	epoch    string
-	reason   string
-	at       int64
+type warning struct {
+	epoch string
+	Alert
 	failures []Failure
 }
 
-func (b rollback) save(ctx context.Context, r *redis.Client) error {
-	policy, _ := json.Marshal(selection{Policy: Policy{Mode: Builtin}, Reason: b.reason, RolledBackAt: b.at})
+func (b warning) save(ctx context.Context, r *redis.Client) error {
+	alert, _ := json.Marshal(b.Alert)
 	details, _ := json.Marshal(b.failures)
-	return saveRollback.Run(ctx, r, []string{policyKey, failuresKey, heartbeatKey}, b.epoch, policy, details).Err()
+	return saveWarning.Run(ctx, r, []string{policyKey, failuresKey, heartbeatKey, warningKey, ownerKey}, b.epoch, b.WarnedAt, alert, details).Err()
 }
 
 const heartbeatTTL = 6 * time.Second

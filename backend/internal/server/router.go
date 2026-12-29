@@ -56,6 +56,10 @@ func SetupRouter(
 	}
 	refreshFrameOrigins() // 启动时初始化
 
+	if !config.GatewayOnly() {
+		routes.RegisterGatewayDecision(r, redisClient, apiKeyService)
+	}
+
 	// 应用中间件
 	r.Use(drain.TrackWebSocketSessions())
 	r.Use(middleware2.RequestLogger())
@@ -82,7 +86,6 @@ func SetupRouter(
 
 	if config.GatewayOnly() {
 		routes.RegisterCommonRoutes(r)
-		routes.RegisterRechargeRoutes(r, handlers.Payment, apiKeyAuth, middleware2.NewPanelRateLimiter(redisClient, settingService))
 		routes.RegisterGatewayRoutes(r, handlers, apiKeyAuth, apiKeyService, subscriptionService, opsService, settingService, compositeResolver, cfg)
 		return r
 	}

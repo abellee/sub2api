@@ -1,15 +1,44 @@
 package routes
 
 import (
+	"context"
 	"errors"
 	"net/http"
+	"net/netip"
 
 	"github.com/Wei-Shaw/sub2api/internal/gatewaytrial"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
+	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 	"github.com/redis/go-redis/v9"
 )
+
+func GatewayLookup(keys *service.APIKeyService) gatewaytrial.Lookup {
+	return func(ctx context.Context, h http.Header) (int64, error) {
+		k, err := keys.GetByKey(ctx, middleware.GatewayCredential(h))
+		if errors.Is(err, service.ErrAPIKeyNotFound) {
+			return 0, nil
+		}
+		if err != nil {
+			return 0, err
+		}
+		return k.UserID, nil
+	}
+}
+
+// Only the local frontend makes this bodyless subrequest, without forwarding headers.
+func RegisterGatewayDecision(r *gin.Engine, cache *redis.Client, keys *service.APIKeyService) {
+	lookup := GatewayLookup(keys)
+	r.GET("/_gateway_decide", func(c *gin.Context) {
+		addr, err := netip.ParseAddrPort(c.Request.RemoteAddr)
+		if err != nil || (!addr.Addr().IsLoopback() && !addr.Addr().IsPrivate()) || c.GetHeader("X-Forwarded-For") != "" {
+			c.Status(http.StatusNotFound)
+			return
+		}
+		gatewaytrial.Decide(c.Writer, c.Request, cache, lookup)
+	})
+}
 
 func registerGatewayTrial(admin *gin.RouterGroup, cache *redis.Client, step middleware.StepUpAuthMiddleware, builtin *gatewaytrial.Traffic) {
 	const path = "/gateway-trial"
