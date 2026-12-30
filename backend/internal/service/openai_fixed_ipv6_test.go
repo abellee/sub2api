@@ -209,3 +209,16 @@ func TestOAuthIPv6Ops(t *testing.T) {
 	require.True(t, ok)
 	require.Zero(t, value)
 }
+
+func TestOAuthIPv6StandaloneWithoutManager(t *testing.T) {
+	t.Setenv("SUB2API_ROLE", "gateway")
+	t.Setenv("SUB2API_IPV6_SOCKET", "")
+	g := &OpenAIGatewayService{oauthIPv6: startOAuthIPv6Pool(nil, nil)}
+	require.Nil(t, g.oauthIPv6)
+	a := &Account{Platform: PlatformOpenAI, Type: AccountTypeOAuth}
+	_, _, err := g.bindOAuthIPv6(t.Context(), a, "")
+	require.NoError(t, err)
+	a.Extra = map[string]any{OpenAIIPv6PoolKey: oauthIPv6Config{Strategy: ipv6Key}}
+	_, _, err = g.bindOAuthIPv6(t.Context(), a, "")
+	require.ErrorIs(t, err, ErrOAuthIPv6Unavailable)
+}

@@ -148,6 +148,14 @@ const time = (ms?: number) => (ms != null && ms > 0 ? (ms / 1000).toFixed(2) + '
 function trialThreshold(p: MonitorPlan) {
   return Math.max(p.CacheMin, p.CacheStop, p.TimedCache.Low, p.TimedCache.Stop)
 }
+function otherSessions(r: MonitorRow) {
+  const other = r.TimedCache?.Other
+  if (!other) return ''
+  const policy = r.Plan.TimedCache
+  if (other.Samples < policy.MinSamples) return `其余 ${other.Samples} 次样本不足，继续观察`
+  const outcome = other.Rate >= Math.max(policy.Low, policy.Stop) ? '达标，本窗口不降级' : '仍偏低，降级观察'
+  return `其余 ${other.Samples} 次缓存率 ${other.Rate.toFixed(2)}%，${outcome}`
+}
 function showTraffic(r: MonitorRow) {
   return !r.Paused && !(r.Warning && r.Running)
 }
@@ -312,9 +320,10 @@ function nextCheck(r: MonitorRow) {
               <b>降级或停调后的缓存试运行</b>
               <p v-if="!trialThreshold(plan)">未开启缓存率阈值，跳过缓存验证。</p>
               <template v-else>
-                <p>停调复检通过或降级到期后，各试运行来源共享约 5% 的新会话。没有正常来源时，保留一个来源接收正常流量。</p>
+                <p>各试运行来源共享约 5% 的新会话。仅因缓存降级且历史表现好的来源，等待满 10 分钟或组内有至少 3 个来源试运行时，可额外分到 5% 至 10%。全组最多 15%。没有正常来源时，保留一个来源接收正常流量。</p>
                 <p>每组优先验证两个来源，兼顾等待时间和近 24 小时续轮缓存率。启用独立调度后，会优先验证本次表现达标、接近收满样本的来源。历史数据不计入本次样本。</p>
                 <p>每分钟累计同一来源的真实续轮。收满「缓存时间窗」设置的 {{ plan.TimedCache.MinSamples }} 次后，缓存率达到 {{ trialThreshold(plan) }}% 即通过缓存验证。因首字降级的来源还须通过首字验证。</p>
+                <p>近 24 小时至少 {{ Math.max(100, plan.TimedCache.MinSamples) }} 次续轮且缓存率达到 {{ Math.max(95, trialThreshold(plan)) }}% 视为历史表现好。<template v-if="plan.TimedCache.MinSamples > 10">仅因缓存降级时，新的 {{ Math.max(10, Math.ceil(plan.TimedCache.MinSamples / 2)) }} 次续轮也达到此值，可提前恢复。未达到时继续收集，按原标准判断。</template></p>
                 <p>常规和时间窗的同类阈值取较高值。低于停调线且能确认异常分散在多个会话时重新停调，否则先降级。无法直连的来源通过真实请求验证恢复。</p>
               </template>
             </div>
@@ -341,7 +350,8 @@ function nextCheck(r: MonitorRow) {
               <div class="q-note space-y-1">
                 <p>同一会话 30 分钟内的连续请求才算续轮。切换来源后的首轮跳过，同一来源换账号仍计入。优先使用客户端会话标识，缺失时使用调度会话摘要。</p>
                 <p>每分钟按来源统计，用命中缓存的输入 Token 总数除以输入 Token 总数。请求数不足时不触发，等于阈值时不触发该项。</p>
-                <p>低于时间窗停调线先降级，连续两分钟样本充足且低于停调线才停调。单一会话占未命中输入过半时只降级。近 20 轮规则独立判断。最后一个可用来源只提醒。恢复时间和复检间隔沿用「性能降级」和「质量停调」的设置。</p>
+                <p>单一会话占未命中输入过半时，先看其余续轮。其余样本不足就继续观察，达标就不降级，仍低于阈值才降级。原始缓存率照常显示。</p>
+                <p>未命中分散时，低于时间窗停调线先降级，连续两分钟样本充足且低于停调线才停调。近 20 轮规则独立判断。最后一个可用来源只提醒。恢复时间和复检间隔沿用「性能降级」和「质量停调」的设置。</p>
               </div>
             </div>
             <button v-if="tab===0" class="self-start text-red-600" @click="remove">移除监测</button>
@@ -401,7 +411,7 @@ function nextCheck(r: MonitorRow) {
           </small>
           <small v-if="r.Note">{{ r.Note }}</small>
           <small v-if="(r.Trial || r.Demoted) && r.History?.Samples">
-            近 24 小时同来源续轮 {{ r.History.Rate.toFixed(2) }}% · {{ r.History.Samples }} 次，仅供试运行排序
+            近 24 小时同来源续轮 {{ r.History.Rate.toFixed(2) }}% · {{ r.History.Samples }} 次，不计入试运行样本
           </small>
           <small v-if="r.Issue">{{ r.Issue }}，真实用量仍参与评分</small>
           <small v-if="r.TrialFocused">优先分配试运行会话</small>
@@ -473,7 +483,9 @@ function nextCheck(r: MonitorRow) {
       <div v-if="r.Trial" class="q-note my-3">
         <small>
           {{ r.Trial.Unrestricted ? '没有其他正常来源，保留调度' : '各来源共享约 5% 的新会话' }}
+          <template v-if="r.Trial.ExtraPercent"> · 本来源额外分配约 {{ r.Trial.ExtraPercent }}%</template>
           <template v-if="trialThreshold(r.Plan)"> · 缓存率须达到 {{ trialThreshold(r.Plan) }}%</template>
+          <template v-if="r.Trial.EarlySamples"> · 满 {{ r.Trial.EarlySamples }} 次且达到 {{ Math.max(95, trialThreshold(r.Plan)) }}% 可提前恢复</template>
           <template v-if="r.VerifyFirst"> · 首字达标后才能恢复</template>
           <template v-if="r.Trial.Switched"> · 已跳过跨来源首轮 {{ r.Trial.Switched }} 次</template>
           <template v-if="r.Trial.Unidentified"> · 无法识别会话 {{ r.Trial.Unidentified }} 次</template>
@@ -495,6 +507,7 @@ function nextCheck(r: MonitorRow) {
           <span v-if="r.Plan.TimedCache.Low"> · 低于 {{ r.Plan.TimedCache.Low }}% 降级</span>
           <span v-if="r.Plan.TimedCache.Stop"> · 低于 {{ r.Plan.TimedCache.Stop }}% 停调</span>
         </small>
+        <small v-if="r.TimedCache?.Other" class="block">单一会话占未命中输入过半。{{ otherSessions(r) }}</small>
       </div>
       <small v-if="r.Last?.Error" class="bad">{{ r.Last.Error }}</small>
       <small v-for="item in windows(r)" :key="item.name">

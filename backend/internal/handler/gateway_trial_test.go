@@ -68,7 +68,7 @@ func TestGatewayTrialErrorCapture(t *testing.T) {
 	require.Eventually(t, func() bool {
 		var err error
 		st, err = gatewaytrial.Current(ctx, client)
-		return err == nil && st.Reason == "local_errors"
+		return err == nil && st.Warning == "local_errors" && st.Mode == gatewaytrial.Users && st.Ready && st.RolledBackAt == 0
 	}, time.Second, 10*time.Millisecond)
 	require.Len(t, st.Failures, 5)
 	require.Equal(t, "panic", st.Failures[0].Code)

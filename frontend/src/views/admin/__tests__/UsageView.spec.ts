@@ -997,6 +997,10 @@ describe('admin UsageView Excel export', () => {
       expect(headers).not.toContain('usage.accountBilled')
       expect(headers).toContain('usage.userBilled')
       expect(sheetAddAoa.mock.calls[0][1][0]).toHaveLength(headers.length)
+      getById.mockClear()
+      await wrapper.get('[data-test="usage-table"] .user-click').trigger('click')
+      await flushPromises()
+      expect(getById).not.toHaveBeenCalled()
     } finally {
       wrapper.unmount()
       auth.isDeveloper = false

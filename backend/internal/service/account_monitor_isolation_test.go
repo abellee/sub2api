@@ -46,7 +46,7 @@ func TestQualityMonitorIsolationGroups(t *testing.T) {
 	_, err := b.exchangeMonitors(ctx, "monitor-result", q.MonitorResult{})
 	require.NoError(t, err)
 	g := openAIResetTestScheduler(0).service
-	g.loadMonitorActions(ctx, cache)
+	require.NoError(t, g.loadMonitorActions(ctx, cache))
 	require.Equal(t, source, g.monitorSourceGroup(ctx, &miss))
 	require.Equal(t, map[int64]string{source: q.MonitorStop, isolated: q.MonitorStop, miss: q.MonitorStop}, g.AccountMonitorActions(1, a.GroupIDs))
 	require.True(t, g.monitorStopped(&isolated, 2))
@@ -66,12 +66,12 @@ func TestQualityMonitorIsolationGroups(t *testing.T) {
 	require.NoError(t, err)
 	_, err = b.exchangeMonitors(ctx, "monitor-traffic", q.TrafficBatch{})
 	require.NoError(t, err)
-	g.loadMonitorActions(ctx, cache)
+	require.NoError(t, g.loadMonitorActions(ctx, cache))
 	require.Equal(t, map[int64]string{isolated: q.MonitorLow}, g.AccountMonitorActions(1, a.GroupIDs))
 	require.True(t, g.monitorStopped(&isolated, 2))
 	_, err = b.exchangeMonitors(ctx, "monitors", q.MonitorBatch{})
 	require.NoError(t, err)
-	g.loadMonitorActions(ctx, cache)
+	require.NoError(t, g.loadMonitorActions(ctx, cache))
 	require.Equal(t, []q.TrialSource{{Accounts: []int64{1}, Weight: 4}}, g.monitors.Load().trials[source])
 	require.Equal(t, q.MonitorTrial, g.groupActions(&isolated)[1])
 	// First request after automatic creation, before the next membership refresh.
@@ -98,7 +98,7 @@ func TestGroupErrorIsolationGroups(t *testing.T) {
 	}
 	require.NoError(t, b.syncErrorPolicies(ctx, map[string]q.MonitorTarget{"source": target(source), "local": target(isolated)}))
 	gateway := openAIResetTestScheduler(0).service
-	gateway.loadErrorPolicies(ctx, cache)
+	require.NoError(t, gateway.loadMonitorActions(ctx, cache))
 	gateway.installMonitorActions(nil, map[int64]int64{isolated: source, miss: source}, nil)
 	a := &Account{ID: 1, GroupIDs: []int64{source, isolated, miss, other}, Status: StatusActive, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Schedulable: true, Concurrency: 10}
 	gateway.accountRepo = schedulerTestOpenAIAccountRepo{accounts: []Account{*a}}
@@ -231,7 +231,7 @@ func TestQualityMonitorSaveRestoresGroupAndFollowers(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, g.monitorStopped(&miss, 1))
 	follower := openAIResetTestScheduler(0).service
-	follower.loadMonitorActions(ctx, cache)
+	require.NoError(t, follower.loadMonitorActions(ctx, cache))
 	require.True(t, follower.monitorStopped(&child, 1))
 	off := p
 	off.Enabled = false
@@ -245,7 +245,7 @@ func TestQualityMonitorSaveRestoresGroupAndFollowers(t *testing.T) {
 	require.True(t, allowed)
 	require.Nil(t, a)
 	require.Empty(t, cache.Keys(ctx, routeKey(group)+"*").Val())
-	follower.loadMonitorActions(ctx, cache)
+	require.NoError(t, follower.loadMonitorActions(ctx, cache))
 	for _, gateway := range []*OpenAIGatewayService{g, follower} {
 		require.Empty(t, gateway.AccountMonitorActions(1, []int64{group, child, miss}))
 		require.Empty(t, gateway.groupErrorRouting(ctx, &group).rank)
@@ -258,6 +258,85 @@ func TestQualityMonitorSaveRestoresGroupAndFollowers(t *testing.T) {
 	save("config", cfg)
 	require.ErrorIs(t, keep.Err(), context.Canceled)
 	require.Empty(t, cache.Keys(ctx, routeKey(child)+"*").Val())
-	follower.loadMonitorActions(ctx, cache)
+	require.NoError(t, follower.loadMonitorActions(ctx, cache))
 	require.Empty(t, follower.groupErrorRouting(ctx, &child).rank)
+}
+
+func TestQualityMonitorStandaloneStartupAndRefresh(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cache := redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
+	defer cache.Close()
+	defer cancel()
+	group, child := int64(8), int64(9)
+	main := QualityBridge{gateway: &OpenAIGatewayService{}, cache: cache}
+	main.watch.sources = map[int64]int64{child: group}
+	update := q.MonitorUpdate{
+		Actions: q.MonitorActions{group: {1: q.MonitorStop, 2: q.MonitorTrial, 3: q.MonitorLow}},
+		Trials:  q.TrialGroups{group: {{Accounts: []int64{2}, Weight: 4, ExtraPercent: 10}}},
+		Ratings: q.MonitorRatings{group: {"m": {2: {Through: time.Now().Unix(), Score: 83}}}},
+	}
+	main.applyMonitorUpdate(ctx, update, true)
+	p := q.DefaultErrorPolicy()
+	p.Enabled, p.KeepLast, p.Consecutive = true, false, 1
+	require.NoError(t, main.installErrorPolicies(ctx, map[int64]errorGroup{group: {p, map[int64]bool{3: true}}}))
+	g := &OpenAIGatewayService{}
+	done, err := g.FollowQualityRanks(ctx, cache)
+	require.NoError(t, err)
+	// No legacy ranks and no wait for the first poll or notification.
+	require.Equal(t, main.gateway.groupActions(&child), g.groupActions(&child))
+	require.True(t, g.monitorStopped(&child, 1))
+	require.Equal(t, update.Trials, g.monitors.Load().trials)
+	require.Equal(t, update.Ratings[group]["m"], g.monitorRatings(&child, "m"))
+	account := &Account{ID: 3, Concurrency: 1}
+	attempt, ok := g.BeginErrorAttempt(ctx, &group, account, "")
+	require.True(t, ok)
+	require.NotNil(t, attempt)
+	attempt.finish("503")
+	_, ok = main.gateway.BeginErrorAttempt(ctx, &child, account, "")
+	require.False(t, ok)
+
+	// A recovery and a disabled error policy reach both gateways without a restart.
+	main.applyMonitorUpdate(ctx, q.MonitorUpdate{}, true)
+	require.NoError(t, main.installErrorPolicies(ctx, map[int64]errorGroup{}))
+	require.Eventually(t, func() bool {
+		m, _ := g.errorGroup(&group)
+		return m == nil && len(g.groupActions(&child)) == 0 && len(g.monitors.Load().trials) == 0 && len(g.monitorRatings(&child, "m")) == 0
+	}, 2*time.Second, 10*time.Millisecond)
+	_, ok = g.BeginErrorAttempt(ctx, &child, account, "")
+	require.True(t, ok)
+
+	// The old rank feed has no notification. The periodic refresh must still pick it up.
+	point := q.Point{Group: group, Account: 2, Model: "m", Protocol: "responses"}
+	raw, err := json.Marshal([]q.Rank{{Point: point, Excluded: true, Until: time.Now().Unix() + 60}})
+	require.NoError(t, err)
+	require.NoError(t, cache.Set(ctx, qualityCacheKey, raw, 0).Err())
+	require.Eventually(t, func() bool {
+		rank, ok := g.qualityRank(WithQualityProtocol(ctx, "responses"), OpenAIAccountScheduleRequest{GroupID: &group, RequestedModel: "m"}, 2)
+		return ok && rank.Excluded
+	}, 7*time.Second, 50*time.Millisecond)
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("standalone subscriber did not stop")
+	}
+}
+
+func TestQualityMonitorStandaloneInvalidSnapshot(t *testing.T) {
+	ctx := t.Context()
+	cache := redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
+	defer cache.Close()
+	g := &OpenAIGatewayService{}
+	require.NoError(t, g.loadMonitorActions(ctx, cache))
+	require.NoError(t, cache.Set(ctx, monitorKey, `{"8":{"1":"stop"}}`, 0).Err())
+	require.NoError(t, g.loadMonitorActions(ctx, cache))
+	previous := g.monitors.Load()
+	require.NoError(t, cache.MSet(ctx, monitorKey, "{}", monitorRatingsKey, "broken").Err())
+	require.ErrorContains(t, g.loadMonitorActions(ctx, cache), monitorRatingsKey)
+	require.Same(t, previous, g.monitors.Load())
+	fresh := &OpenAIGatewayService{}
+	done, err := fresh.FollowQualityRanks(ctx, cache)
+	require.ErrorContains(t, err, monitorRatingsKey)
+	require.Nil(t, done)
+	require.Nil(t, fresh.monitors.Load())
 }

@@ -29,7 +29,7 @@
         <label class="input-label">{{ t('admin.users.username') }}</label>
         <input v-model="form.username" type="text" class="input" />
       </div>
-      <div>
+      <div v-if="!authStore.isDeveloper">
         <label :for="'UserEditModal-chat-group-user-id'" class="input-label">{{ t('admin.users.chatGroupUserId') }}</label>
         <input :id="'UserEditModal-chat-group-user-id'" v-model="form.chat_group_user_id" type="text" maxlength="255" class="input" :placeholder="t('admin.users.enterChatGroupUserId')" data-test="chat-group-user-id" />
       </div>
@@ -162,8 +162,9 @@ const handleUpdateUser = async () => {
   const userId = props.user.id
   submitting.value = true
   try {
-    const data: any = { email: form.email, username: form.username, chat_group_user_id: form.chat_group_user_id, notes: form.notes, role: form.role, rpm_limit: form.rpm_limit }
+    const data: any = { email: form.email, username: form.username, notes: form.notes, role: form.role, rpm_limit: form.rpm_limit }
     if (!props.user.adaptive_concurrency) data.concurrency = form.concurrency
+    if (!authStore.isDeveloper) data.chat_group_user_id = form.chat_group_user_id
     if (form.password.trim()) data.password = form.password.trim()
     // 提升为管理员属敏感操作：后端返回 STEP_UP_REQUIRED 时弹 TOTP 验证并重试
     await stepUp.run(() => adminAPI.users.update(userId, data))

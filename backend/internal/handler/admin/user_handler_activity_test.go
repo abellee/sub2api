@@ -7,9 +7,11 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -144,4 +146,34 @@ func TestUserHandlerAdaptiveConcurrencyList(t *testing.T) {
 	require.Equal(t, 5, row.AdaptiveWindowSeconds)
 	require.Equal(t, &service.ConcurrencyRange{Min: 50, Max: 600}, row.AdaptiveConcurrency)
 	require.Equal(t, 3, adminSvc.users[0].Concurrency)
+}
+
+func TestDeveloperUserDetailsAndEdits(t *testing.T) {
+	svc := newStubAdminService()
+	svc.users = []service.User{{ID: 2, Role: service.RoleUser, Email: "fixture@example.test", Balance: 15}}
+	h := NewUserHandler(svc, nil, nil, nil, nil, nil, nil)
+	engine := gin.New()
+	engine.Use(func(c *gin.Context) { c.Set(string(middleware.ContextKeyUserRole), service.RoleDeveloper) })
+	engine.GET("/users/:id", h.GetByID)
+	engine.PUT("/users/:id", h.Update)
+	do := func(method, path, body string, status int) string {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		engine.ServeHTTP(w, req)
+		require.Equal(t, status, w.Code, body)
+		return w.Body.String()
+	}
+	do("GET", "/users/2", "", 403)
+	label := do("GET", "/users/2?include_deleted=true", "", 200)
+	require.Contains(t, label, "fixture@example.test")
+	require.NotContains(t, label, "balance")
+	for _, body := range []string{
+		`{"balance":0}`, `{"allowed_groups":[]}`, `{"original_allowed_groups":[]}`,
+		`{"restrict_public_groups":false}`, `{"group_rates":{"2":null}}`, `{"chat_group_user_id":""}`,
+		`{"chat_group_joined_at":null}`, `{"chat_group_left_at":null}`, `{"chat_group_bound_at":null}`,
+	} {
+		do("PUT", "/users/2", body, 403)
+	}
+	do("PUT", "/users/2", `{"notes":"ok","status":"disabled","concurrency":2}`, 200)
 }

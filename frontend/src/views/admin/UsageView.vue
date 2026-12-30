@@ -151,6 +151,7 @@
 
         <div v-show="activeTab === 'usage'" class="overflow-hidden rounded-b-2xl">
           <UsageTable
+            :show-balance-history="!authStore.isDeveloper"
             :show-account-billing="showAccountCost"
             flat
             :data="usageLogs"
@@ -184,7 +185,7 @@
             :rows="errRows" :total="errTotal" :loading="errLoading"
             :page="errPage" :page-size="errPageSize"
             :visible-column-keys="errVisibleColumnKeys"
-            user-clickable
+            :user-clickable="!authStore.isDeveloper"
             @userClick="handleUserClick"
             @openErrorDetail="openError"
             @sort="onErrSort"
@@ -335,7 +336,8 @@ const modelNameOptions = computed(() =>
   Array.from(new Set(requestedModelStats.value.map((m) => m.model).filter(Boolean))).sort()
 )
 
-const handleUserClick = async (userId: number) => {
+const handleUserClick = async (userId: number, email = '') => {
+  if (authStore.isDeveloper) return handleUserFilterClick(userId, email)
   try {
     const user = await adminAPI.users.getById(userId, true)
     balanceHistoryUser.value = user

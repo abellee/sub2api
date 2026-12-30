@@ -51,6 +51,10 @@
             <div v-for="row in traffic" :key="row.name" :data-test="'traffic-' + row.name"
               class="rounded-xl p-4" :class="row.name === 'standalone' ? 'bg-primary-50 dark:bg-primary-900/20' : 'bg-gray-50 dark:bg-dark-900'">
               <h3 class="font-medium">{{ label(row.name) }}</h3>
+              <p class="mt-1 break-all text-xs text-gray-500 dark:text-gray-400" :title="row.build?.commit">
+                {{ label('version') }} {{ row.build?.version || '—' }}
+                <code v-if="row.build?.commit">· {{ row.build.commit.slice(0, 9) }}</code>
+              </p>
               <dl class="mt-3 grid grid-cols-2 gap-3 text-sm tabular-nums">
                 <div v-for="metric in metrics" :key="metric">
                   <dt class="text-gray-500 dark:text-gray-400">{{ label(metric) }}</dt>
@@ -60,6 +64,7 @@
               <p class="mt-3 text-xs text-gray-500 dark:text-gray-400">{{ label('total') }} {{ count(row.values?.total) }}</p>
             </div>
           </div>
+          <p v-if="buildNotice" class="text-sm text-amber-800 dark:text-amber-300" role="status">{{ label(buildNotice) }}</p>
           <div>
             <div class="flex items-center justify-between text-sm">
               <span>{{ label('share') }}</span>
@@ -71,12 +76,23 @@
             <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">{{ label('refreshHint') }}</p>
           </div>
         </div>
-        <div v-if="status?.mode === 'builtin' && status.reason" role="alert" class="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm dark:border-amber-800 dark:bg-amber-900/10">
-          <div class="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 class="font-semibold text-amber-900 dark:text-amber-200">{{ label('reason') }}</h2>
-            <time v-if="status.rolled_back_at" class="text-xs text-gray-500">{{ formatTime(status.rolled_back_at) }}</time>
-          </div>
-          <p>{{ label(status.reason) }}</p>
+        <p v-if="status && status.mode !== 'builtin'" class="text-sm text-gray-500">{{ label('manualOnly') }}</p>
+        <div v-if="status && (status.warning || status.signal || status.reason)" role="alert" class="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm dark:border-amber-800 dark:bg-amber-900/10">
+          <template v-if="status.reason">
+            <div class="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 class="font-semibold">{{ label('reason') }}</h2>
+              <time v-if="status.rolled_back_at" class="text-xs text-gray-500">{{ formatTime(status.rolled_back_at) }}</time>
+            </div>
+            <p>{{ label(status.reason) }}</p>
+          </template>
+          <template v-if="status.warning || status.signal">
+            <div class="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 class="font-semibold text-amber-900 dark:text-amber-200">{{ label('warning') }}</h2>
+              <time v-if="status.warned_at" class="text-xs text-gray-500">{{ formatTime(status.warned_at) }}</time>
+            </div>
+            <p v-if="status.warning">{{ label(status.warning) }}</p>
+            <p v-if="status.signal">{{ label(status.signal) }}</p>
+          </template>
           <details v-for="(failure, index) in failures" :key="failure.request_id + '-' + failure.at" :open="index === 0"
             class="min-w-0 rounded-lg border border-amber-200 bg-white p-3 dark:border-dark-600 dark:bg-dark-800">
             <summary class="cursor-pointer break-words">
@@ -154,11 +170,17 @@ type Failure = {
   truncated?: boolean
 }
 type Traffic = { active: number; total: number; last_minute?: number }
+type Build = { version: string; commit?: string }
 type Status = Policy & Traffic & {
+  builtin_build?: Build
+  standalone_build?: Build
   ready: boolean
   restricted: boolean
   builtin?: Traffic
   wave?: { steps: number[]; minutes: number; step?: number; next_at?: number }
+  warning?: string
+  warned_at?: number
+  signal?: string
   reason?: string
   rolled_back_at?: number
   failures?: Failure[]
@@ -176,9 +198,20 @@ const wavePlan = computed(() => wave.value ? t('admin.gatewayTrial.wavePlan', {
 const metrics = ['active', 'last_minute'] as const
 const count = (value?: number) => value?.toLocaleString() ?? '—'
 const traffic = computed(() => [
-  { name: 'standalone', values: status.value?.ready ? status.value : undefined },
-  { name: 'builtin', values: status.value?.builtin }
+  { name: 'standalone', values: status.value?.ready ? status.value : undefined, build: status.value?.standalone_build },
+  { name: 'builtin', values: status.value?.builtin, build: status.value?.builtin_build }
 ])
+const buildNotice = computed(() => {
+  const current = status.value
+  if (!current?.ready || !current.builtin_build?.version) return ''
+  const main = current.builtin_build
+  const gateway = current.standalone_build
+  if (!gateway?.version) return 'versionMissing'
+  if (main.version !== gateway.version || (main.commit && gateway.commit && main.commit !== gateway.commit)) {
+    return 'versionMismatch'
+  }
+  return ''
+})
 const share = computed(() => {
   const standalone = status.value?.ready ? status.value.last_minute : undefined
   const builtin = status.value?.builtin?.last_minute

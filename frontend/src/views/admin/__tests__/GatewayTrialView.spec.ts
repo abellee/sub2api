@@ -14,6 +14,28 @@ function view() {
 }
 
 describe('Gateway trial', () => {
+  it('compares live gateway builds without changing routing or hiding warnings', async () => {
+    const build = { version: 'v2', commit: 'abcdef123456' }
+    const data = { mode: 'standalone', ready: true, builtin_build: build, warning: 'local_errors' }
+    api.get.mockResolvedValueOnce({ data })
+      .mockResolvedValueOnce({ data: { ...data, standalone_build: { version: 'v1' } } })
+      .mockResolvedValueOnce({ data: { ...data, standalone_build: { ...build, commit: 'other' } } })
+      .mockResolvedValueOnce({ data: { ...data, standalone_build: build } })
+      .mockResolvedValueOnce({ data: { ...data, ready: false } })
+    const wrapper = view()
+    await flushPromises()
+    expect(wrapper.get('[role="status"]').text()).toContain('versionMissing')
+    expect(wrapper.get('[data-test="traffic-builtin"]').text()).toContain('abcdef123')
+    for (const version of ['v1', 'other', 'v2', '—']) {
+      await wrapper.get('header button').trigger('click')
+      await flushPromises()
+      expect(wrapper.get('[data-test="traffic-standalone"]').text()).toContain(version)
+      expect(wrapper.text().includes('versionMismatch')).toBe(version === 'v1' || version === 'other')
+      expect(wrapper.text()).not.toContain('versionMissing')
+      expect(wrapper.get('[role="alert"]').text()).toContain('local_errors')
+    }
+    expect(api.put).not.toHaveBeenCalled()
+  })
   it('limits activation to the trial and rolls back without confirmation', async () => {
     api.get.mockResolvedValue({ data: { mode: 'builtin', restricted: true, ready: true } })
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
@@ -64,6 +86,28 @@ describe('Gateway trial', () => {
     await flushPromises()
     expect(wrapper.find('details').exists()).toBe(false)
     expect(wrapper.get('[data-test="current-mode"]').text()).toContain('mixed')
+  })
+  it('shows active warnings and preserves the evidence on manual rollback while offline', async () => {
+    const warning = { warning: 'local_errors', warned_at: 1234, ready: false, failures: [
+      { request_id: 'req-5', status: 503, raw_error: 'queue busy', at: 1234 }
+    ] }
+    api.get.mockResolvedValueOnce({ data: { ...warning, mode: 'standalone', signal: 'expired' } })
+      .mockResolvedValue({ data: { ...warning, mode: 'builtin', reason: 'manual', rolled_back_at: 2345 } })
+    const wrapper = view()
+    await flushPromises()
+    expect(wrapper.get('[data-test="current-mode"]').text()).toContain('standalone')
+    expect(wrapper.get('section').text()).toContain('manualOnly')
+    expect(wrapper.get('[role="alert"]').text()).toContain('local_errors')
+    expect(wrapper.get('[role="alert"]').text()).toContain('expired')
+    expect(wrapper.get('[role="alert"] time').text()).toBe(new Date(1234).toLocaleString())
+    expect(wrapper.get('details').text()).toContain('req-5')
+    expect(api.put).not.toHaveBeenCalled()
+    await wrapper.get('[data-test="rollback"]').trigger('click')
+    await flushPromises()
+    expect(api.put).toHaveBeenCalledWith('/admin/gateway-trial', { mode: 'builtin' })
+    expect(wrapper.get('[role="alert"]').text()).toContain('manual')
+    expect(wrapper.get('[role="alert"]').text()).toContain('local_errors')
+    expect(wrapper.get('details').text()).toContain('queue busy')
   })
   it('shows the billing request without inventing an HTTP code', async () => {
     api.get.mockResolvedValue({ data: { mode: 'builtin', ready: false, reason: 'billing_conflict', failures: [

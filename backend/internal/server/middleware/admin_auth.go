@@ -213,7 +213,7 @@ func validateJWTForAdmin(
 	}
 
 	// 检查管理员权限
-	if !service.CanAccessAdmin(user.Role) || (user.Role == service.RoleDeveloper && !developerRouteAllowed(c.FullPath())) {
+	if !service.CanAccessAdmin(user.Role) || (user.Role == service.RoleDeveloper && !developerRouteAllowed(c.Request.Method, c.FullPath())) {
 		AbortWithError(c, 403, "FORBIDDEN", "Admin access required")
 		return false
 	}

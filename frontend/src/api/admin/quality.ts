@@ -235,10 +235,10 @@ export interface MonitorRow extends Point {
     Reason: string
   }> | null
   VerifyFirst?: boolean
-  Trial?: { FirstSamples?: number; FirstMS?: number; Through: number; Samples: number; Rate: number; Unrestricted: boolean; Switched?: number; Unidentified?: number } | null
+  Trial?: { EarlySamples?: number; ExtraPercent?: number; FirstSamples?: number; FirstMS?: number; Through: number; Samples: number; Rate: number; Unrestricted: boolean; Switched?: number; Unidentified?: number } | null
   RetryTrial?: boolean
   TrafficThrough?: number
-  TimedCache?: { Through: number; Samples: number; Rate: number }
+  TimedCache?: { Through: number; Samples: number; Rate: number; Other?: { Samples: number; Rate: number } }
   CacheWindow: MonitorWindow
   FirstWindow: MonitorWindow
   ObserveSince: number

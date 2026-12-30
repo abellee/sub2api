@@ -2,7 +2,12 @@
 name: sub2api-gateway-trial
 services:
   gatewayd:
-    image: ${GATEWAY_IMAGE:?set the pinned backend image built from Dockerfile.backend}
+    # Reuse the release pin by default. An explicit GATEWAY_IMAGE allows a separate rollout.
+    image: ${GATEWAY_IMAGE:-${BACKEND_IMAGE:?set the pinned backend image built from Dockerfile.backend}}
+    ulimits:
+      nofile:
+        soft: 100000
+        hard: 100000
     network_mode: host
     user: "1000:1000"
     restart: unless-stopped
@@ -18,12 +23,19 @@ services:
       SERVER_PORT: "8095"
       SERVER_TRUSTED_PROXIES: 127.0.0.1/32
       CONCURRENCY_SKIP_STARTUP_CLEANUP: "true"
+      SUB2API_IPV6_SOCKET: /run/sub2api-ipv6d/manager.sock
       DATA_DIR: /app/data
       PRICING_DATA_DIR: /app/data
       PLUGINS_DATA_DIR: /app/gateway-state/plugins
       AUDIT_SPOOL_DIR: /app/gateway-state/audit
       AUDIT_DIAG_LISTEN: 127.0.0.1:18125
     volumes:
+      - type: bind
+        source: /run/sub2api-ipv6d
+        target: /run/sub2api-ipv6d
+        read_only: true
+        bind:
+          create_host_path: false
       - type: bind
         source: ${BACKEND_DATA_DIR:?set existing backend data directory}
         target: /app/data

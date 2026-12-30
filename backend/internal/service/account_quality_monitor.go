@@ -79,9 +79,8 @@ func (g *OpenAIGatewayService) AccountMonitorActions(accountID int64, groupIDs [
 	return result
 }
 
-// Share a single 5% cohort across all trial sources. A stable session stays
-// in the same cohort across turns, retries and gateway instances. Existing
-// sticky bindings get the first chance, and error cooldowns still win.
+// The first 5% stays shared. An adjacent, disjoint slice can only prefer
+// the selected cache recovery source. Existing bindings and cooldowns win.
 func (r *errorRouting) applyCacheTrial(actions map[int64]string, sessionHash string, trials []q.TrialSource) {
 	if len(actions) == 0 {
 		return
@@ -91,7 +90,8 @@ func (r *errorRouting) applyCacheTrial(actions map[int64]string, sessionHash str
 		if action != q.MonitorTrial {
 			continue
 		}
-		if sessionHash != "" && hash%100 < 5 {
+		bucket := int(hash % 100)
+		if sessionHash != "" && bucket < 5 {
 			r.preferCacheTrial = true
 			// Use different bits from the cohort draw and stable source order on all gateways.
 			total := 0.0
@@ -110,6 +110,15 @@ func (r *errorRouting) applyCacheTrial(actions map[int64]string, sessionHash str
 		}
 		// Keep the immutable sampling decision separate from error cooldowns.
 		r.limitedTrials = actions
+		if sessionHash != "" && bucket < 15 {
+			for _, t := range trials {
+				if bucket < 5+t.ExtraPercent {
+					r.preferCacheTrial = true
+					r.trialAccounts = t.Accounts
+					break
+				}
+			}
+		}
 		return
 	}
 }

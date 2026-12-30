@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"net/http"
 	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -13,7 +14,7 @@ func IsDeveloper(c *gin.Context) bool {
 }
 
 // 只检查 Gin 匹配的路由模板，避免把用户端的兑换、购买和订单查询一起禁用。
-func developerRouteAllowed(path string) bool {
+func developerRouteAllowed(method, path string) bool {
 	_, route, admin := strings.Cut(path, "/admin/")
 	if !admin {
 		return true
@@ -30,8 +31,16 @@ func developerRouteAllowed(path string) bool {
 	case "backups", "data-management":
 		// 完整数据库备份包含账号凭证、管理密钥和成本。
 		return strings.HasPrefix(sub, "image-storage")
+	case "api-keys", "qqbot":
+		return false
 	case "users":
-		return !strings.HasSuffix(sub, "/auth-identities")
+		switch sub {
+		case ":id":
+			return method == http.MethodPut || method == http.MethodGet
+		case ":id/auth-identities", ":id/chat-group/binding", ":id/balance", ":id/balance-history",
+			":id/api-keys", ":id/replace-group", ":id/platform-quotas", ":id/platform-quotas/reset":
+			return false
+		}
 	case "proxies":
 		return !strings.HasSuffix(sub, "/accounts")
 	}

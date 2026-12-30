@@ -57,7 +57,7 @@ const mountModal = (concurrency: number) => mount(UserEditModal, {
 })
 
 describe('UserEditModal concurrency', () => {
-  it('allows admins to select developer and hides role changes for developers', () => {
+  it('allows admins to select developer and hides role changes for developers', async () => {
     const wrapper = mountModal(1)
     expect(wrapper.find('select-stub').exists()).toBe(true)
     expect((wrapper.vm as any).roleOptions.map((o: { value: string }) => o.value)).toContain('developer')
@@ -66,6 +66,10 @@ describe('UserEditModal concurrency', () => {
     try {
       const limited = mountModal(1)
       expect(limited.find('select-stub').exists()).toBe(false)
+      expect(limited.find('[data-test="chat-group-user-id"]').exists()).toBe(false)
+      await limited.get('form').trigger('submit')
+      await flushPromises()
+      expect(update.mock.calls[0][1]).not.toHaveProperty('chat_group_user_id')
       limited.unmount()
     } finally {
       auth.isDeveloper = false

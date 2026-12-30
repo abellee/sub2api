@@ -185,6 +185,13 @@ describe('分组监测', () => {
     for (const part of ['近 5 分钟续轮缓存率', '0.00%', '7 次续轮请求', '样本不足', '低于 65.5% 降级', '低于 40% 停调']) {
       expect(text).toContain(part)
     }
+    const reading = { Samples: 12, Rate: 31, Through: 720, Other: { Samples: 9, Rate: 97.21 } }
+    await w.setProps({ state: { Config: saved, Monitors: [{ ...row, TimedCache: reading }] } as unknown as State })
+    expect(w.get('article').text()).toContain('31.00%')
+    expect(w.get('article').text()).toContain('其余 9 次缓存率 97.21%，达标，本窗口不降级')
+    const few = { ...reading, Other: { Samples: 0, Rate: 0 } }
+    await w.setProps({ state: { Config: saved, Monitors: [{ ...row, TimedCache: few }] } as unknown as State })
+    expect(w.get('article').text()).toContain('其余 0 次样本不足，继续观察')
     w.unmount()
     save.mockRestore()
     confirm.mockRestore()
@@ -248,6 +255,10 @@ describe('分组监测', () => {
       expect(text).toContain(label)
     }
     expect(text).not.toContain('近 5 分钟续轮缓存率')
+    const boosted = { ...row, TrialFocused: true, Trial: { ...row.Trial, EarlySamples: 10, ExtraPercent: 5, Rate: 98 } }
+    await w.setProps({ state: { ...state, Monitors: [boosted] } as unknown as State })
+    expect(w.text()).toContain('本来源额外分配约 5%')
+    expect(w.text()).toContain('满 10 次且达到 95% 可提前恢复')
     await w.setProps({ state: { ...state, Monitors: [{ ...row, Trial: { ...row.Trial, Unrestricted: true, Samples: 0 } }] } as unknown as State })
     expect(w.text()).toContain('没有其他正常来源，保留调度')
     expect(w.get('article .grid').text()).toMatch(/试运行真实续轮缓存率\s*无数据/)

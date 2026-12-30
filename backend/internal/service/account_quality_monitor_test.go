@@ -166,6 +166,21 @@ func TestQualityMonitorPostgres(t *testing.T) {
 	readings, err = b.readTraffic(t.Context(), 8, []q.TrafficRequest{job}, targets)
 	require.NoError(t, err)
 	require.Equal(t, &q.MonitorCache{Samples: 2, Rate: 18, FirstSamples: 2, FirstMS: 550}, readings[0].Window)
+	t.Run("largest session aggregates all of its turns across clones", func(t *testing.T) {
+		_, err := db.Exec(`INSERT INTO usage_logs(account_id,group_id,session_id,created_at,input_tokens,cache_read_tokens) VALUES
+			(1,28,'a',to_timestamp(900),10,0),(2,28,'a',to_timestamp(910),140,110),(1,28,'a',to_timestamp(920),180,20),
+			(1,28,'b',to_timestamp(905),30,0),(2,28,'b',to_timestamp(915),190,810)`)
+		require.NoError(t, err)
+		req := q.TrafficRequest{Source: "a", From: 900, Through: 900, WindowFrom: 900, WindowThrough: 960, Step: 60}
+		got, err := b.readTraffic(t.Context(), 28, []q.TrafficRequest{req}, targets)
+		require.NoError(t, err)
+		require.Equal(t, 3, got[0].Window.Samples)
+		require.Equal(t, int64(1450), got[0].WindowTokens)
+		require.Equal(t, int64(940), got[0].WindowHits)
+		require.Equal(t, int64(320), got[0].LargestMiss)
+		require.Equal(t, int64(450), got[0].LargestTokens)
+		require.Equal(t, 2, got[0].LargestSamples)
+	})
 	t.Run("per-account first tokens use the latest valid requests in order", func(t *testing.T) {
 		_, err := db.Exec(`INSERT INTO usage_logs(account_id,group_id,created_at,first_token_ms)
     SELECT 1,19,to_timestamp(1200),n FROM generate_series(1,24) n;
@@ -556,4 +571,37 @@ func TestQualityMonitorMovableContinuation(t *testing.T) {
 	if selection.ReleaseFunc != nil {
 		selection.ReleaseFunc()
 	}
+}
+
+func TestQualityMonitorExtraCacheShare(t *testing.T) {
+	g := openAIResetTestScheduler(0).service
+	parent, child := int64(27), int64(28)
+	actions := q.MonitorActions{parent: {1: q.MonitorTrial, 2: q.MonitorTrial, 3: q.MonitorTrial}, child: {2: q.MonitorStop}}
+	trials := q.TrialGroups{parent: {{Accounts: []int64{1, 2}, Weight: 1, ExtraPercent: 10}, {Accounts: []int64{3}, Weight: 1}}}
+	g.installMonitorActions(actions, map[int64]int64{child: parent}, trials)
+	var shared, extra int
+	for i := range 40000 {
+		session := strconv.Itoa(i)
+		r := routing(g.withMonitorRouting(t.Context(), &child, session))
+		if !r.preferCacheTrial {
+			require.True(t, r.stopped(1) && r.stopped(3))
+			continue
+		}
+		if !r.stopped(3) {
+			shared++
+			continue
+		}
+		extra++
+		require.False(t, r.stopped(1) || r.skipSticky(1))
+		require.True(t, r.skipSticky(3))
+		require.True(t, g.monitorStopped(&child, 2))
+		require.False(t, r.stopped(4))
+		r.rank = map[int64]int{1: 101}
+		require.True(t, r.stopped(1) && r.skipSticky(1))
+	}
+	require.InDelta(t, 2000, shared, 170)
+	require.InDelta(t, 4000, extra, 230)
+	r := routing(g.withMonitorRouting(t.Context(), &parent, ""))
+	require.False(t, r.preferCacheTrial)
+	require.True(t, r.stopped(1))
 }

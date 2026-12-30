@@ -254,7 +254,7 @@
             </button>
 
             <button
-              v-if="selectedCount > 0"
+              v-if="canManageUserDetails && selectedCount > 0"
               class="btn btn-danger flex-1 md:flex-initial"
               data-test="bulk-delete-users"
               :disabled="bulkDeleting"
@@ -348,8 +348,9 @@
               <!-- 专属分组行 -->
               <span
                 v-if="getUserGroups(row).exclusive.length > 0"
-                class="group/ex relative inline-flex cursor-pointer items-center gap-1 whitespace-nowrap text-xs"
-                @click.stop="toggleExpandedGroup(row.id)"
+                class="group/ex relative inline-flex items-center gap-1 whitespace-nowrap text-xs"
+                :class="{ 'cursor-pointer': canManageUserDetails }"
+                @click.stop="canManageUserDetails && toggleExpandedGroup(row.id)"
               >
                 <Icon name="shield" size="xs" class="h-3.5 w-3.5 text-purple-500 dark:text-purple-400" />
                 <span class="font-medium text-purple-600 dark:text-purple-400">{{ getUserGroups(row).exclusive.length }}</span>
@@ -366,7 +367,7 @@
                 </div>
                 <!-- 点击展开分组操作菜单 -->
                 <div
-                  v-if="expandedGroupUserId === row.id"
+                  v-if="canManageUserDetails && expandedGroupUserId === row.id"
                   class="absolute left-0 top-full z-50 mt-1.5 min-w-[160px] overflow-hidden rounded-lg border border-gray-200 bg-white py-1 text-xs shadow-xl dark:border-dark-600 dark:bg-dark-700"
                 >
                   <div class="border-b border-gray-100 px-3 py-1.5 text-[10px] font-medium uppercase tracking-wider text-gray-400 dark:border-dark-600 dark:text-dark-400">
@@ -434,7 +435,8 @@
           </template>
 
           <template #cell-balance="{ value, row }">
-            <div class="space-y-1">
+            <span v-if="!canManageUserDetails" class="font-medium">${{ value.toFixed(2) }}</span>
+            <div v-else class="space-y-1">
               <div class="flex items-center gap-2">
                 <div class="group relative">
                   <button
@@ -649,6 +651,7 @@
 
               <!-- More Actions Menu Trigger -->
               <button
+                v-if="canManageUserDetails"
                 @click="openActionMenu(row, $event)"
                 class="action-menu-trigger flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:hover:bg-dark-700 dark:hover:text-white"
                 :class="{ 'bg-gray-100 text-gray-900 dark:bg-dark-700 dark:text-white': activeMenuId === row.id }"
@@ -686,7 +689,7 @@
     <!-- Action Menu (Teleported) -->
     <Teleport to="body">
       <div
-        v-if="activeMenuId !== null && menuPosition"
+        v-if="canManageUserDetails && activeMenuId !== null && menuPosition"
         class="action-menu-content fixed z-[9999] max-h-[calc(100dvh-16px)] w-48 overflow-y-auto rounded-xl bg-white shadow-lg ring-1 ring-black/5 dark:bg-dark-800 dark:ring-white/10"
         :style="{ top: menuPosition.top + 'px', left: menuPosition.left + 'px' }"
       >
@@ -771,7 +774,7 @@
 
               <!-- Delete (not for admin) -->
               <button
-                v-if="user.role !== 'admin' && (!authStore.isDeveloper || user.role === 'user')"
+                v-if="user.role !== 'admin'"
                 @click="handleDelete(user); closeActionMenu()"
                 class="flex w-full items-center gap-2 px-4 py-2 text-sm text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/20"
               >
@@ -784,18 +787,7 @@
       </div>
     </Teleport>
 
-    <ConfirmDialog :show="showDeleteDialog" :title="t('admin.users.deleteUser')" :message="t('admin.users.deleteConfirm', { email: deletingUser?.email })" :danger="true" @confirm="confirmDelete" @cancel="showDeleteDialog = false" />
-    <ConfirmDialog
-      :show="bulkDeleteIds.length > 0"
-      :title="t('admin.users.bulkDelete.title')"
-      :message="t('admin.users.bulkDelete.confirm', { count: bulkDeleteIds.length })"
-      :confirm-text="t('common.delete')"
-      danger
-      @confirm="confirmBulkDelete"
-      @cancel="bulkDeleteIds = []"
-    />
     <UserCreateModal :show="showCreateModal" @close="showCreateModal = false" @success="loadUsers" />
-    <UserProfileModal v-if="profileUser" :key="profileUser.id" :user="profileUser" @close="profileUser = null" @updated="loadUsers" />
     <UserEditModal :show="showEditModal" :user="editingUser" @close="closeEditModal" @success="loadUsers" />
     <BulkEditUserModal
       :show="showBulkEditModal"
@@ -803,19 +795,32 @@
       @close="showBulkEditModal = false"
       @success="handleBulkLimitsSuccess"
     />
-    <UserPlatformQuotaModal
-      :show="showPlatformQuotaModal"
-      :user="platformQuotaUser"
-      @close="closePlatformQuotaModal"
-      @success="loadUsers"
-    />
-    <UserApiKeysModal :show="showApiKeysModal" :user="viewingUser" @close="closeApiKeysModal" />
-    <UserAllowedGroupsModal :show="showAllowedGroupsModal" :user="allowedGroupsUser" @close="closeAllowedGroupsModal" @success="refreshUsersAndGroups" />
-    <UserBalanceModal :show="showBalanceModal" :user="balanceUser" :operation="balanceOperation" @close="closeBalanceModal" @success="loadUsers" />
-    <UserBalanceHistoryModal :show="showBalanceHistoryModal" :user="balanceHistoryUser" @close="closeBalanceHistoryModal" @deposit="handleDepositFromHistory" @withdraw="handleWithdrawFromHistory" />
-    <PointsModal v-if="pointsHistoryUser" :show="true" :user-id="pointsHistoryUser.id" admin @close="pointsHistoryUser = null" @loaded="userPoints[pointsHistoryUser.id] = $event" />
-    <UserItemsModal v-if="itemsUser" :show="true" :user-id="itemsUser.id" :user-label="itemsUser.username || itemsUser.email" admin @close="itemsUser = null" />
-    <GroupReplaceModal :show="showGroupReplaceModal" :user="groupReplaceUser" :old-group="groupReplaceOldGroup" :all-groups="allGroups" @close="closeGroupReplaceModal" @success="loadUsers" />
+    <template v-if="canManageUserDetails">
+      <ConfirmDialog :show="showDeleteDialog" :title="t('admin.users.deleteUser')" :message="t('admin.users.deleteConfirm', { email: deletingUser?.email })" :danger="true" @confirm="confirmDelete" @cancel="showDeleteDialog = false" />
+      <ConfirmDialog
+        :show="bulkDeleteIds.length > 0"
+        :title="t('admin.users.bulkDelete.title')"
+        :message="t('admin.users.bulkDelete.confirm', { count: bulkDeleteIds.length })"
+        :confirm-text="t('common.delete')"
+        danger
+        @confirm="confirmBulkDelete"
+        @cancel="bulkDeleteIds = []"
+      />
+      <UserProfileModal v-if="profileUser" :key="profileUser.id" :user="profileUser" @close="profileUser = null" @updated="loadUsers" />
+      <UserPlatformQuotaModal
+        :show="showPlatformQuotaModal"
+        :user="platformQuotaUser"
+        @close="closePlatformQuotaModal"
+        @success="loadUsers"
+      />
+      <UserApiKeysModal :show="showApiKeysModal" :user="viewingUser" @close="closeApiKeysModal" />
+      <UserAllowedGroupsModal :show="showAllowedGroupsModal" :user="allowedGroupsUser" @close="closeAllowedGroupsModal" @success="refreshUsersAndGroups" />
+      <UserBalanceModal :show="showBalanceModal" :user="balanceUser" :operation="balanceOperation" @close="closeBalanceModal" @success="loadUsers" />
+      <UserBalanceHistoryModal :show="showBalanceHistoryModal" :user="balanceHistoryUser" @close="closeBalanceHistoryModal" @deposit="handleDepositFromHistory" @withdraw="handleWithdrawFromHistory" />
+      <PointsModal v-if="pointsHistoryUser" :show="true" :user-id="pointsHistoryUser.id" admin @close="pointsHistoryUser = null" @loaded="userPoints[pointsHistoryUser.id] = $event" />
+      <UserItemsModal v-if="itemsUser" :show="true" :user-id="itemsUser.id" :user-label="itemsUser.username || itemsUser.email" admin @close="itemsUser = null" />
+      <GroupReplaceModal :show="showGroupReplaceModal" :user="groupReplaceUser" :old-group="groupReplaceOldGroup" :all-groups="allGroups" @close="closeGroupReplaceModal" @success="loadUsers" />
+    </template>
     <UserAttributesConfigModal :show="showAttributesModal" @close="handleAttributesModalClose" />
   </AppLayout>
 </template>
@@ -868,6 +873,7 @@ import UserBalanceHistoryModal from '@/components/admin/user/UserBalanceHistoryM
 import GroupReplaceModal from '@/components/admin/user/GroupReplaceModal.vue'
 
 const authStore = useAuthStore()
+const canManageUserDetails = computed(() => !authStore.isDeveloper)
 const appStore = useAppStore()
 
 // Generate dynamic attribute columns from enabled definitions
@@ -928,7 +934,7 @@ const allColumns = computed<Column[]>(() => [
   { key: 'groups', label: t('admin.users.columns.groups'), sortable: false },
   { key: 'subscriptions', label: t('admin.users.columns.subscriptions'), sortable: false },
   { key: 'balance', label: t('admin.users.columns.balance'), sortable: true },
-  { key: 'balance_platform_quota', label: t('admin.users.columns.balancePlatformQuota'), sortable: false },
+  ...(canManageUserDetails.value ? [{ key: 'balance_platform_quota', label: t('admin.users.columns.balancePlatformQuota'), sortable: false }] : []),
   { key: 'usage', label: t('admin.users.columns.usage'), sortable: false },
   { key: 'usage_anthropic', label: t('admin.users.columns.usageAnthropic'), sortable: false },
   { key: 'usage_openai', label: t('admin.users.columns.usageOpenAI'), sortable: false },
@@ -1057,7 +1063,7 @@ const hasVisibleUsageColumn = computed(
   () => !hiddenColumns.has('usage') || PLATFORM_USAGE_COLUMNS.some((k) => !hiddenColumns.has(k))
 )
 const hasVisibleGroupsColumn = computed(() => !hiddenColumns.has('groups'))
-const hasVisiblePlatformQuotaColumn = computed(() => !hiddenColumns.has('balance_platform_quota'))
+const hasVisiblePlatformQuotaColumn = computed(() => canManageUserDetails.value && !hiddenColumns.has('balance_platform_quota'))
 const hasVisibleAttributeColumns = computed(() =>
   attributeDefinitions.value.some((def) => def.enabled && !hiddenColumns.has(`attr_${def.id}`))
 )
@@ -1376,7 +1382,7 @@ const loadUsersSecondaryData = async (
 
   const tasks: Promise<void>[] = []
 
-  if (!hiddenColumns.has('balance')) {
+  if (canManageUserDetails.value && !hiddenColumns.has('balance')) {
     tasks.push((async () => {
       for (let offset = 0; offset < userIds.length; offset += 6) {
         if (signal?.aborted || (expectedSeq !== undefined && expectedSeq !== secondaryDataSeq)) return

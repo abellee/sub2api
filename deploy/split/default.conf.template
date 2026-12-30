@@ -11,7 +11,7 @@ map $http_accept $models_api {
 
 # Only an exact affirmative result from the private, bodyless subrequest can switch upstream.
 map $upstream_http_x_trial_decision $trial_destination {
-    default http://${BACKEND_UPSTREAM};
+    builtin http://${BACKEND_UPSTREAM};
     standalone http://127.0.0.1:8095;
 }
 

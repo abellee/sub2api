@@ -216,6 +216,7 @@ func ProvideAdminSettingHandler(settingService *service.SettingService, emailSer
 
 // ProvideHandlers creates the Handlers struct
 func ProvideHandlers(
+	buildInfo BuildInfo,
 	mediaDB *sql.DB,
 	domainSecrets service.SecretEncryptor,
 	authHandler *AuthHandler,
@@ -253,6 +254,7 @@ func ProvideHandlers(
 	authHandler.concurrency = concurrency
 	userHandler.concurrency = concurrency
 	return &Handlers{
+		GatewayBuild:     buildInfo.GatewayBuild(),
 		InflationMonitor: inflationMonitorHandler,
 		Quality:          qualityHandler,
 		MediaLinks:       mediahub.NewResultLinkStore(mediaDB),
