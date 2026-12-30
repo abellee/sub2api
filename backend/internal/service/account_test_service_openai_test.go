@@ -543,6 +543,37 @@ func TestAccountTestService_OpenAI429WithoutResetSignalDoesNotMutateRuntimeState
 	require.Nil(t, account.RateLimitResetAt)
 }
 
+func TestAccountTestService_OpenAIIPv6RetestAfterRevocation(t *testing.T) {
+	for _, mode := range []string{AccountTestModeDefault, AccountTestModeCompact} {
+		t.Run(mode, func(t *testing.T) {
+			pool, f := testOAuthIPv6Pool(t, `{"strategy":"session"}`)
+			limits := defaultOAuthIPv6PoolSettings()
+			limits.CIDR, limits.InitialSize, limits.MinFree = "2001:db8::/64", 4, 1
+			require.NoError(t, pool.applyPlan(t.Context(), time.Now(), f.rows, limits))
+			a := ipv6TestAccount(f.rows[0])
+			a.Status, a.Schedulable = StatusError, false
+			a.Credentials = map[string]any{"access_token": "test-token"}
+			repo := &openAIAccountTestRepo{}
+			upstream := &httpUpstreamRecorder{resp: newJSONResponse(http.StatusUnauthorized,
+				`{"error":{"code":"token_revoked","message":"private-id"}}`)}
+			g := &OpenAIGatewayService{oauthIPv6: pool, httpUpstream: upstream}
+			svc := &AccountTestService{accountRepo: repo, openaiGatewayService: g}
+			ctx, rec := newTestContext()
+			err := svc.testOpenAIAccountConnection(ctx, a, "gpt-5.4", "", mode)
+			require.ErrorContains(t, err, "401")
+			require.Contains(t, rec.Body.String(), "重新授权")
+			require.NotContains(t, rec.Body.String(), "private-id")
+			require.Contains(t, repo.setErrorMsg, "重新授权")
+			require.Len(t, upstream.requests, 1)
+			require.NotEmpty(t, OAuthSourceIPv6(upstream.lastReq.Context()))
+			require.Empty(t, pool.refs)
+			require.Empty(t, pool.leases)
+			require.False(t, a.IsSchedulable())
+			require.Zero(t, repo.clearedErrorID)
+		})
+	}
+}
+
 func TestAccountTestService_OpenAI401SetsPermanentErrorOnly(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	ctx, _ := newTestContext()

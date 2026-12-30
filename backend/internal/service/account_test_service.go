@@ -1117,12 +1117,7 @@ func (s *AccountTestService) testOpenAIAccountConnection(c *gin.Context, account
 		if resp.StatusCode == http.StatusTooManyRequests {
 			s.reconcileOpenAI429State(ctx, account, resp.Header, body)
 		}
-		// 401 Unauthorized: 标记账号为永久错误
-		if resp.StatusCode == http.StatusUnauthorized && s.accountRepo != nil {
-			errMsg := fmt.Sprintf("Authentication failed (401): %s", string(body))
-			_ = s.accountRepo.SetError(ctx, account.ID, errMsg)
-		}
-		return s.sendErrorAndEnd(c, fmt.Sprintf("API returned %d: %s", resp.StatusCode, string(body)))
+		return s.openAIProbeError(c, account, resp.StatusCode, body)
 	}
 
 	// Process SSE stream
@@ -2479,11 +2474,7 @@ func (s *AccountTestService) testOpenAICompactConnection(c *gin.Context, account
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		if resp.StatusCode == http.StatusUnauthorized && s.accountRepo != nil {
-			errMsg := fmt.Sprintf("Authentication failed (401): %s", string(body))
-			_ = s.accountRepo.SetError(ctx, account.ID, errMsg)
-		}
-		return s.sendErrorAndEnd(c, fmt.Sprintf("API returned %d: %s", resp.StatusCode, string(body)))
+		return s.openAIProbeError(c, account, resp.StatusCode, body)
 	}
 
 	if !compactionFound {
@@ -2493,6 +2484,18 @@ func (s *AccountTestService) testOpenAICompactConnection(c *gin.Context, account
 	s.sendEvent(c, TestEvent{Type: "content", Text: "Compact probe succeeded (native remote compaction v2)"})
 	s.sendEvent(c, TestEvent{Type: "test_complete", Success: true})
 	return nil
+}
+
+func (s *AccountTestService) openAIProbeError(c *gin.Context, account *Account, status int, body []byte) error {
+	if status == http.StatusUnauthorized {
+		if account.IsOpenAIOAuth() && quotaTokenRevoked(body) {
+			body = []byte("OpenAI 授权已失效，请在账号管理中重新授权后再测试。")
+		}
+		if s.accountRepo != nil {
+			_ = s.accountRepo.SetError(c.Request.Context(), account.ID, fmt.Sprintf("Authentication failed (401): %s", body))
+		}
+	}
+	return s.sendErrorAndEnd(c, fmt.Sprintf("API returned %d: %s", status, body))
 }
 
 func (s *AccountTestService) reconcileOpenAI429State(ctx context.Context, account *Account, headers http.Header, body []byte) {
