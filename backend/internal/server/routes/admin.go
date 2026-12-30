@@ -114,6 +114,7 @@ func RegisterAdminRoutes(
 			quality.GET("/state", h.Quality.Proxy)
 			quality.GET("/monitor-errors", h.Quality.ErrorStats)
 			quality.POST("/monitor-errors/reset", h.Quality.ErrorStats)
+			quality.POST("/monitor-restore", h.Quality.RestoreMonitor)
 			quality.GET("/diagnosis", h.Quality.Diagnose)
 			quality.POST("/admit", h.Quality.Admit)
 			quality.GET("/series", h.Quality.Proxy)

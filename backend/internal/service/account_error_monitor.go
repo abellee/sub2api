@@ -153,7 +153,7 @@ func (g *OpenAIGatewayService) withMonitorRouting(ctx context.Context, group *in
 		}
 	}
 	if group != nil {
-		if snapshot := g.monitors.Load(); snapshot != nil {
+		if snapshot := g.currentMonitors(); snapshot != nil {
 			trials := snapshot.trials[*group]
 			if source != 0 && len(snapshot.trials[source]) > 0 {
 				trials = snapshot.trials[source]
@@ -178,10 +178,15 @@ func (g *OpenAIGatewayService) groupErrorRouting(ctx context.Context, group *int
 	}
 	r := errorRouting{rank: map[int64]int{}}
 	now := time.Now().Unix()
+	snapshot := g.currentMonitors()
 	var remaining bool
 	var first int64
 	for id, available := range v.Members {
-		if g.monitorStopped(group, id) {
+		if snapshot != nil && snapshot.actions[*group][id] == q.MonitorStop {
+			continue
+		}
+		if snapshot.restored(*group, id, now) {
+			remaining = remaining || available
 			continue
 		}
 		var state [3]int64
@@ -278,7 +283,11 @@ func (g *OpenAIGatewayService) BeginErrorAttempt(ctx context.Context, group *int
 		if gid == source {
 			op = "inherit"
 		}
-		n, err := m.call(ctx, gid, a.ID, op, token, "", a.Concurrency, "").Int()
+		mode := ""
+		if g.currentMonitors().restored(gid, a.ID, time.Now().Unix()) {
+			mode = "temporary"
+		}
+		n, err := m.call(ctx, gid, a.ID, op, token, "", a.Concurrency, mode).Int()
 		if n == -1 && v.Policy.KeepLast && g.groupErrorRouting(ctx, &gid).last == a.ID {
 			n, err = m.call(ctx, gid, a.ID, op, token, "", a.Concurrency, "last").Int()
 		}

@@ -30,13 +30,16 @@ const monitorKey = "account-quality:v1:monitors"
 const monitorSourcesKey = monitorKey + ":sources"
 const monitorTrialsKey = monitorKey + ":trials"
 const monitorRatingsKey = monitorKey + ":ratings"
+const monitorTemporaryKey = monitorKey + ":temporary"
 
 type monitorActions = atomic.Pointer[monitorSnapshot]
 type monitorSnapshot struct {
-	ratings q.MonitorRatings
-	trials  q.TrialGroups
-	actions q.MonitorActions
-	sources map[int64]int64
+	temporary  *monitorTemporary
+	nextExpiry int64
+	ratings    q.MonitorRatings
+	trials     q.TrialGroups
+	actions    q.MonitorActions
+	sources    map[int64]int64
 }
 type groupMonitoring struct {
 	candidates  atomic.Pointer[[]scheduling.Trial]
@@ -54,7 +57,7 @@ type groupMonitoring struct {
 // schedulable flag, cooldown, or an administrator's priority change.
 func (g *OpenAIGatewayService) groupActions(group *int64) map[int64]string {
 	if g != nil && group != nil {
-		if snapshot := g.monitors.Load(); snapshot != nil {
+		if snapshot := g.currentMonitors(); snapshot != nil {
 			return snapshot.actions[*group]
 		}
 	}
@@ -63,7 +66,7 @@ func (g *OpenAIGatewayService) groupActions(group *int64) map[int64]string {
 
 // AccountMonitorActions returns only restrictions for the account's current groups.
 func (g *OpenAIGatewayService) AccountMonitorActions(accountID int64, groupIDs []int64) map[int64]string {
-	snapshot := g.monitors.Load()
+	snapshot := g.currentMonitors()
 	if snapshot == nil {
 		return nil
 	}
@@ -192,15 +195,14 @@ func (s *monitorSnapshot) inherit(child, source int64) {
 	s.actions[child] = merged
 }
 
-func (g *OpenAIGatewayService) installMonitorActions(actions q.MonitorActions, sources map[int64]int64, trials q.TrialGroups, ratings ...q.MonitorRatings) *monitorSnapshot {
-	s := &monitorSnapshot{actions: maps.Clone(actions), sources: sources, trials: trials}
-	if len(ratings) > 0 {
-		s.ratings = ratings[0]
+func newMonitorSnapshot(u q.MonitorUpdate, sources map[int64]int64) *monitorSnapshot {
+	s := &monitorSnapshot{actions: maps.Clone(u.Actions), sources: sources, trials: u.Trials, ratings: u.Ratings}
+	if len(u.TemporaryUntil) > 0 {
+		s.temporary = &monitorTemporary{Until: u.TemporaryUntil, Local: u.Actions}
 	}
 	for child, source := range sources {
 		s.inherit(child, source)
 	}
-	g.monitors.Store(s)
 	return s
 }
 
@@ -210,7 +212,7 @@ func (g *OpenAIGatewayService) monitorSourceGroup(ctx context.Context, group *in
 		return 0
 	}
 	for {
-		s := g.monitors.Load()
+		s := g.currentMonitors()
 		if s != nil && s.sources[*group] != 0 {
 			return s.sources[*group]
 		}
@@ -222,10 +224,12 @@ func (g *OpenAIGatewayService) monitorSourceGroup(ctx context.Context, group *in
 		if s == nil || len(s.actions[source]) == 0 {
 			return source
 		}
-		next := &monitorSnapshot{actions: maps.Clone(s.actions), trials: s.trials, ratings: s.ratings, sources: map[int64]int64{*group: source}}
+		next := *s
+		next.actions = maps.Clone(s.actions)
+		next.sources = map[int64]int64{*group: source}
 		maps.Copy(next.sources, s.sources)
 		next.inherit(*group, source)
-		if g.monitors.CompareAndSwap(s, next) {
+		if g.monitors.CompareAndSwap(s, &next) {
 			return source
 		}
 	}
@@ -381,13 +385,17 @@ func (b *QualityBridge) refreshMonitorState(ctx context.Context) error {
 // Caller holds watch.mu until the matching policies and workers are in place.
 func (b *QualityBridge) applyMonitorUpdate(ctx context.Context, u q.MonitorUpdate, cancelMissing bool) {
 	b.watch.candidates.Store(&u.Candidates)
-	snapshot := b.gateway.installMonitorActions(u.Actions, b.watch.sources, u.Trials, u.Ratings)
+	snapshot := newMonitorSnapshot(u, b.watch.sources)
+	// Publish the full restrictions for older gateways. Each updated gateway
+	// applies the separate deadlines locally, even if synchronization stops.
+	b.gateway.monitors.Store(snapshot.at(time.Now().Unix()))
 	if b.cache != nil {
 		raw, _ := json.Marshal(snapshot.actions)
 		sources, _ := json.Marshal(snapshot.sources)
 		trials, _ := json.Marshal(snapshot.trials)
 		ratings, _ := json.Marshal(snapshot.ratings)
-		if err := b.cache.MSet(ctx, monitorKey, raw, monitorSourcesKey, sources, monitorTrialsKey, trials, monitorRatingsKey, ratings).Err(); err != nil {
+		temporary, _ := json.Marshal(snapshot.temporary)
+		if err := b.cache.MSet(ctx, monitorKey, raw, monitorSourcesKey, sources, monitorTrialsKey, trials, monitorRatingsKey, ratings, monitorTemporaryKey, temporary).Err(); err != nil {
 			slog.Warn("quality actions sync failed", "error", err)
 		} else {
 			_ = b.cache.Publish(ctx, monitorKey, "refresh").Err()

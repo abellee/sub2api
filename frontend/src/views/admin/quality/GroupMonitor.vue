@@ -102,6 +102,53 @@ const savedPlan = computed(() => props.state.Config.Monitors?.find(p => p.Group 
 const enabled = computed(() => savedPlan.value?.Enabled)
 const savedPolicy = computed(() => savedPlan.value?.Errors)
 const errors = useGroupErrors(() => props.active && enabled.value && savedPolicy.value?.Enabled ? selected.value : 0)
+type Member = MonitorRow['Members'][number]
+const restoring = ref<{ group: number; member: Member }>()
+const minutes = ref(30)
+const submitting = ref(false)
+const restoreError = ref('')
+const validMinutes = computed(() => Number.isInteger(minutes.value) && minutes.value >= 1 && minutes.value <= 10080)
+const now = ref(Math.floor(Date.now() / 1000))
+// Show the server's deadline immediately, until the next monitor snapshot arrives.
+const recent = ref<Record<string, number>>({})
+watch(() => props.state.Monitors, () => { recent.value = {} })
+function until(r: MonitorRow, id: number) {
+  const end = recent.value[r.Group + '/' + id] ?? r.TemporaryUntil?.[id] ?? 0
+  return end > now.value ? end : 0
+}
+function restoredCount(r: MonitorRow) {
+  return r.Members.filter(a => until(r, a.ID)).length
+}
+function affected(r: MonitorRow) {
+  const shared = r.Paused || r.Demoted || (r.Trial && !r.Trial.Unrestricted)
+  return r.Members.flatMap(a => {
+    const first = r.AccountFirst?.[a.ID]
+    const limited = !r.Warning && !r.Trial && (first?.RestoreAt || first?.TrialSince)
+    const stage = errors.value?.data[a.ID]?.Stage
+    const end = until(r, a.ID)
+    return shared || limited || stage || end ? [{ ...a, first, stage, end }] : []
+  })
+}
+function startRestore(member: Member) {
+  restoring.value = { group: selected.value, member }
+  minutes.value = 30
+  restoreError.value = ''
+}
+async function submitRestore() {
+  if (!restoring.value || !validMinutes.value || submitting.value) return
+  const { group, member } = restoring.value
+  submitting.value = true
+  restoreError.value = ''
+  try {
+    const { Until } = await quality.restoreMonitor(group, member.ID, minutes.value)
+    recent.value[group + '/' + member.ID] = Until
+    restoring.value = undefined
+  } catch (e) {
+    restoreError.value = extractApiErrorMessage(e, '临时恢复失败，请稍后重试')
+  } finally {
+    submitting.value = false
+  }
+}
 function accountLimits(r: MonitorRow) {
   return r.Members.flatMap(a => {
     const first = r.AccountFirst?.[a.ID]
@@ -110,8 +157,8 @@ function accountLimits(r: MonitorRow) {
 }
 function demotedCount(r: MonitorRow) {
   if (r.Paused) return 0
-  if (r.Demoted) return r.Members.length
-  return accountLimits(r).filter(a => a.RestoreAt).length
+  if (r.Demoted) return r.Members.length - restoredCount(r)
+  return accountLimits(r).filter(a => a.RestoreAt && !until(r, a.ID)).length
 }
 const rows = computed(() =>
   (props.state.Monitors ?? [])
@@ -119,6 +166,13 @@ const rows = computed(() =>
     .sort((a, b) => Number(!!b.Warning) - Number(!!a.Warning) || Number(!!b.Paused) - Number(!!a.Paused) || Number(!!b.Trial) - Number(!!a.Trial) || demotedCount(b) - demotedCount(a)),
 )
 const count = (items: MonitorRow[]) => items.reduce((sum, r) => sum + r.Members.length, 0)
+watch(() => props.active && rows.value.some(r => restoredCount(r)), (running, _, cleanup) => {
+  if (!running) return
+  const tick = () => { now.value = Math.floor(Date.now() / 1000) }
+  tick()
+  const timer = setInterval(tick, 1000)
+  cleanup(() => clearInterval(timer))
+}, { immediate: true })
 function add() {
   const group = selected.value
   const p = props.config.Plans.find((v) => v.Group === group)
@@ -157,7 +211,7 @@ function otherSessions(r: MonitorRow) {
   return `其余 ${other.Samples} 次缓存率 ${other.Rate.toFixed(2)}%，${outcome}`
 }
 function showTraffic(r: MonitorRow) {
-  return !r.Paused && !(r.Warning && r.Running)
+  return restoredCount(r) > 0 || (!r.Paused && !(r.Warning && r.Running))
 }
 function windows(r: MonitorRow) {
   if (r.Trial || !showTraffic(r)) return []
@@ -171,6 +225,8 @@ function timedEnabled(r: MonitorRow) {
   return r.Plan.TimedCache?.Low > 0 || r.Plan.TimedCache?.Stop > 0
 }
 function label(r: MonitorRow) {
+  const restored = restoredCount(r)
+  if (restored) return restored === r.Members.length ? '临时恢复中' : `临时恢复 ${restored} 个账号`
   if (r.Warning) return '仅提醒，继续调度'
   if (r.Paused) return '本组已停调'
   if (r.Trial) return r.VerifyFirst ? '首字试运行中' : '缓存试运行中'
@@ -388,7 +444,7 @@ function nextCheck(r: MonitorRow) {
         去重后可检测<strong>{{ rows.filter((r) => !r.Issue).length }}</strong>
       </div>
       <div>
-        质量停调账号<strong>{{ count(rows.filter((r) => r.Paused)) }}</strong>
+        质量停调账号<strong>{{ rows.reduce((sum, r) => sum + (r.Paused ? r.Members.length - restoredCount(r) : 0), 0) }}</strong>
       </div>
       <div>
         性能降级账号<strong>{{ rows.reduce((sum, r) => sum + demotedCount(r), 0) }}</strong>
@@ -405,7 +461,7 @@ function nextCheck(r: MonitorRow) {
           {{ r.Members.length }} 个账号<small>{{ r.Upstream || r.Plan.Model }} · {{ r.Plan.Protocol }}</small>
         </div>
         <div>
-          <b :class="{ bad: r.Warning || r.Paused || demotedCount(r) > 0 }">{{ label(r) }}</b>
+          <b :class="{ bad: !restoredCount(r) && (r.Warning || r.Paused || demotedCount(r) > 0) }">{{ label(r) }}</b>
           <small v-if="r.Reason" :class="{ bad: r.Warning || r.Paused || r.Demoted }">
             {{ r.Warning ? '提醒原因' : r.Paused ? '停调原因' : r.Demoted ? '降级原因' : '上次限制原因' }} · {{ r.Reason }}
           </small>
@@ -434,10 +490,20 @@ function nextCheck(r: MonitorRow) {
           </small>
         </div>
       </details>
-      <div v-for="a in accountLimits(r)" :key="a.ID" class="q-note my-2">
-        <b :class="{ bad: a.RestoreAt }">#{{ a.ID }} {{ a.Name }} · {{ a.RestoreAt ? '首字降级' : '首字试运行' }}</b>
-        <small v-if="a.RestoreAt">{{ a.Reason }} · 预计试运行 {{ date(a.RestoreAt) }}</small>
-        <small v-else>已收集 {{ a.Window.Values?.length ?? 0 }}/20 次 · 平均首字 {{ time(a.Average * 1000) }} · 上次限制原因 {{ a.Reason }}</small>
+      <div v-for="a in affected(r)" :key="a.ID" class="q-note q-between my-2">
+        <div class="min-w-0">
+          <b>#{{ a.ID }} {{ a.Name }}<template v-if="a.first?.RestoreAt || a.first?.TrialSince"> · {{ a.first.RestoreAt ? '首字降级' : '首字试运行' }}</template></b>
+          <span v-if="r.Paused"> · 质量停调</span>
+          <span v-else-if="r.Demoted"> · 性能降级</span>
+          <span v-else-if="r.Trial && !r.Trial.Unrestricted"> · 试运行</span>
+          <span v-if="a.stage"> · {{ a.stage === -1 ? '报错冷却' : '报错恢复阶段 ' + a.stage }}</span>
+          <small v-if="a.first?.RestoreAt">{{ a.first.Reason }} · 预计试运行 {{ date(a.first.RestoreAt) }}</small>
+          <small v-else-if="a.first?.TrialSince">已收集 {{ a.first.Window.Values?.length ?? 0 }}/20 次 · 平均首字 {{ time(a.first.Average * 1000) }} · 上次限制原因 {{ a.first.Reason }}</small>
+        </div>
+        <span v-if="a.end" class="font-medium text-emerald-600 dark:text-emerald-400">
+          临时恢复至 {{ date(a.end) }} · 剩余 {{ Math.ceil((a.end - now) / 60) }} 分钟
+        </span>
+        <button v-else type="button" class="btn btn-sm btn-secondary shrink-0" @click="startRestore(a)">临时恢复</button>
       </div>
       <div
         v-if="r.Last || r.Cache || r.Trial || errors"
@@ -454,7 +520,7 @@ function nextCheck(r: MonitorRow) {
           <small>糖果题</small><b :class="{ bad: r.Last?.Candy === 'wrong' }">{{ r.Last ? verdict[r.Last.Candy] : '—' }}</b>
         </div>
         <AccountErrors v-if="errors && savedPolicy" :key="selected" class="order-first lg:order-none"
-          :policy="savedPolicy" :members="r.Members" :stats="errors" />
+          :policy="savedPolicy" :members="r.Members" :stats="errors" :until="id => until(r, id)" @restore="startRestore" />
         <div v-if="r.Trial && trialThreshold(r.Plan)">
           <small>试运行真实续轮缓存率</small>
           <b>{{ r.Trial.Samples ? r.Trial.Rate.toFixed(2) + '%' : '无数据' }}</b>
@@ -532,5 +598,23 @@ function nextCheck(r: MonitorRow) {
     <p v-if="!rows.length" class="q-empty">
       {{ state.Local ? '本地预览不执行监测。' : '暂无组内账号数据，保存后等待网关同步。' }}
     </p>
+    <BaseDialog v-if="restoring" :show="true" title="临时恢复" width="narrow" :show-close-button="!submitting"
+      @close="!submitting && (restoring = undefined)">
+      <form class="quality-page space-y-4 text-sm" @submit.prevent="submitRestore">
+        <b class="break-all">{{ name(restoring.group) }} · #{{ restoring.member.ID }} {{ restoring.member.Name }}</b>
+        <label class="block">恢复时长（分钟）
+          <input v-model.number="minutes" type="number" min="1" max="10080" step="1" required
+            aria-label="恢复时长（分钟）" class="input mt-1" :disabled="submitting" />
+        </label>
+        <p v-if="!validMinutes" class="bad" role="alert">请输入 1～10080 之间的整数。</p>
+        <p>期间继续监测，暂不执行本组对该账号的质量和报错限制。到期按最新监测结果调度。</p>
+        <p>派生组同步生效。其他分组的独立限制、全局开关和限流保持不变。</p>
+        <p v-if="restoreError" class="bad" role="alert">{{ restoreError }}</p>
+        <div class="flex justify-end gap-2">
+          <button type="button" class="btn btn-secondary" :disabled="submitting" @click="restoring = undefined">取消</button>
+          <button type="submit" class="btn btn-primary" :disabled="!validMinutes || submitting">{{ submitting ? '提交中…' : '确认恢复' }}</button>
+        </div>
+      </form>
+    </BaseDialog>
   </section>
 </template>

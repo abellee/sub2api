@@ -185,12 +185,12 @@ func (g *OpenAIGatewayService) loadMonitorActions(ctx context.Context, cache *re
 	var snapshot monitorSnapshot
 	var groups map[int64]errorGroup
 	var ranks []q.Rank
-	keys := []string{monitorKey, monitorSourcesKey, monitorTrialsKey, monitorRatingsKey, policyKey, qualityCacheKey}
+	keys := []string{monitorKey, monitorSourcesKey, monitorTrialsKey, monitorRatingsKey, policyKey, qualityCacheKey, monitorTemporaryKey}
 	values, err := cache.MGet(ctx, keys...).Result()
 	if err != nil {
 		return err
 	}
-	for i, dest := range []any{&snapshot.actions, &snapshot.sources, &snapshot.trials, &snapshot.ratings, &groups, &ranks} {
+	for i, dest := range []any{&snapshot.actions, &snapshot.sources, &snapshot.trials, &snapshot.ratings, &groups, &ranks, &snapshot.temporary} {
 		if raw, ok := values[i].(string); ok {
 			if err := json.Unmarshal([]byte(raw), dest); err != nil {
 				return fmt.Errorf("decode %s: %w", keys[i], err)
@@ -198,7 +198,7 @@ func (g *OpenAIGatewayService) loadMonitorActions(ctx context.Context, cache *re
 		}
 	}
 	g.errorMonitor.Store(&errorMonitor{cache, groups})
-	g.monitors.Store(&snapshot)
+	g.monitors.Store(snapshot.at(time.Now().Unix()))
 	g.installQualityRanks(ranks)
 	return nil
 }

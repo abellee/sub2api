@@ -16,6 +16,16 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func (g *OpenAIGatewayService) installMonitorActions(actions q.MonitorActions, sources map[int64]int64, trials q.TrialGroups, ratings ...q.MonitorRatings) *monitorSnapshot {
+	u := q.MonitorUpdate{Actions: actions, Trials: trials}
+	if len(ratings) > 0 {
+		u.Ratings = ratings[0]
+	}
+	s := newMonitorSnapshot(u, sources)
+	g.monitors.Store(s)
+	return s
+}
+
 func TestQualityMonitorDeduplicatesGroup(t *testing.T) {
 	p := q.MonitorPlan{Group: 8, Enabled: true, Model: "gpt-5", Protocol: "responses", Minutes: 10, CacheMin: 70}
 	makeAccount := func(id int64, base, key string) *Account {

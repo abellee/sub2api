@@ -135,6 +135,7 @@ type MonitorResult struct {
 }
 type MonitorRow struct {
 	MonitorTarget
+	TemporaryUntil                map[int64]int64 `json:",omitempty"`
 	AccountFirst                  map[int64]*AccountFirst
 	AccountThrough                int64
 	VerifyFirst                   bool
@@ -179,14 +180,15 @@ type TrialSource struct {
 type TrialGroups map[int64][]TrialSource
 
 type MonitorUpdate struct {
-	Candidates []scheduling.Trial `json:",omitempty"`
-	Ratings    MonitorRatings
-	Trials     TrialGroups
-	Losses     []LossRequest
-	Traffic    []TrafficRequest
-	Jobs       []MonitorJob
-	Running    []string
-	Actions    MonitorActions
+	TemporaryUntil map[int64]map[int64]int64 `json:",omitempty"`
+	Candidates     []scheduling.Trial        `json:",omitempty"`
+	Ratings        MonitorRatings
+	Trials         TrialGroups
+	Losses         []LossRequest
+	Traffic        []TrafficRequest
+	Jobs           []MonitorJob
+	Running        []string
+	Actions        MonitorActions
 }
 
 func MonitorPassed(r Result) bool { return r.Candy == "pass" && r.Data["dubias"] == 100 }
@@ -250,12 +252,20 @@ func (m *MonitorRow) observe(now int64, note string) {
 	}
 }
 
+func (m *MonitorRow) retestAt(now int64) int64 {
+	minutes := m.Plan.RetestMinutes
+	if m.hasTemporary(now) {
+		minutes = min(minutes, m.Plan.Minutes)
+	}
+	return now + int64(minutes)*60
+}
+
 func (m *MonitorRow) stop(now int64, reason string) {
 	m.Paused, m.Demoted = true, false
 	m.AccountThrough = 0
 	m.Trial, m.RetryTrial, m.CacheOnly = nil, false, false
 	m.RestoreAt, m.ObserveSince = 0, 0
-	m.Next = now + int64(m.Plan.RetestMinutes)*60
+	m.Next = m.retestAt(now)
 	m.Reason, m.Note = reason, ""
 }
 
@@ -286,7 +296,7 @@ func (m *MonitorRow) finish(v MonitorResult, now int64) {
 	}
 	interval := int64(m.Plan.Minutes) * 60
 	if m.Paused {
-		m.Next = now + int64(m.Plan.RetestMinutes)*60
+		m.Next = m.retestAt(now)
 	} else {
 		m.Next = now + interval
 	}
@@ -340,6 +350,10 @@ func (m *MonitorRow) evaluateTraffic(now int64, round bool) {
 	}
 	if round && firstEnabled && c.FirstMS > 0 {
 		m.FirstWindow.record(c.FirstMS/1000, p.FirstMaxSeconds, p.FirstStopSeconds, false)
+	}
+	// Live samples during a temporary restore cannot replace a full retest.
+	if m.Paused {
+		return
 	}
 	var stop, low []string
 	w := &m.TimedCache
@@ -509,6 +523,15 @@ func (states monitorStore) update() MonitorUpdate {
 			u.Running = append(u.Running, v.Lease)
 		}
 		r := v.Row
+		if len(r.TemporaryUntil) > 0 {
+			if u.TemporaryUntil == nil {
+				u.TemporaryUntil = make(map[int64]map[int64]int64)
+			}
+			if u.TemporaryUntil[r.Group] == nil {
+				u.TemporaryUntil[r.Group] = make(map[int64]int64)
+			}
+			maps.Copy(u.TemporaryUntil[r.Group], r.TemporaryUntil)
+		}
 		var trial TrialSource
 		for _, a := range r.Members {
 			for model, rating := range a.Ratings {
@@ -620,6 +643,7 @@ func (s *Server) syncMonitors(b MonitorBatch, now int64) (MonitorUpdate, error) 
 			oldRow := v.Row
 			v = &monitorState{SameSource: v.SameSource, Row: MonitorRow{Paused: oldRow.Paused, Warning: oldRow.Warning, Demoted: oldRow.Demoted, Reason: oldRow.Reason, ObserveSince: oldRow.ObserveSince, RetryTrial: oldRow.RetryTrial, CacheOnly: oldRow.CacheOnly}}
 			v.Row.TimedCache.Since = oldRow.TimedCache.Since
+			v.Row.TemporaryUntil = oldRow.TemporaryUntil
 			v.Row.VerifyFirst = oldRow.VerifyFirst && t.Plan.FirstMaxSeconds > 0
 			if oldRow.Plan.FirstMaxSeconds == t.Plan.FirstMaxSeconds && oldRow.Plan.FirstLowPercent == t.Plan.FirstLowPercent && oldRow.Model == t.Model {
 				v.Row.AccountFirst, v.Row.AccountThrough = oldRow.AccountFirst, oldRow.AccountThrough
@@ -656,6 +680,9 @@ func (s *Server) syncMonitors(b MonitorBatch, now int64) (MonitorUpdate, error) 
 			t.History = v.Row.History
 		}
 		v.Row.MonitorTarget = t
+		maps.DeleteFunc(v.Row.TemporaryUntil, func(id, until int64) bool {
+			return until <= now || !slices.ContainsFunc(t.Members, func(a MonitorMember) bool { return a.ID == id })
+		})
 		// Rows written before first-token trials only retained the reason.
 		if t.Plan.FirstMaxSeconds > 0 && (v.Row.Demoted || v.Row.Trial != nil) && strings.Contains(v.Row.Reason, "平均首字高于") {
 			v.Row.VerifyFirst = true

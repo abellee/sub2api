@@ -26,7 +26,7 @@ func (m *MonitorRow) syncAccountFirst(now int64) {
 	maps.DeleteFunc(m.AccountFirst, func(id int64, _ *AccountFirst) bool {
 		return !slices.ContainsFunc(m.Members, func(a MonitorMember) bool { return a.ID == id })
 	})
-	if m.Paused {
+	if m.Paused && !m.hasTemporary(now) {
 		m.AccountThrough = 0
 		return
 	}
@@ -80,7 +80,7 @@ func (m *MonitorRow) recordAccountFirst(r TrafficReading, now int64) {
 			m.AccountFirst[id] = a
 		}
 		// A reading already in flight when a trial began must not prove recovery.
-		if a.RestoreAt > 0 || a.TrialSince > r.AccountStart(id) {
+		if a.RestoreAt > 0 && m.TemporaryUntil[id] <= now || a.TrialSince > r.AccountStart(id) {
 			continue
 		}
 		p := m.Plan
@@ -92,7 +92,7 @@ func (m *MonitorRow) recordAccountFirst(r TrafficReading, now int64) {
 			total += math.Round(v * 1000)
 		}
 		a.Average = total / (1000 * float64(len(a.Window.Values)))
-		if len(a.Window.Values) < monitorRounds {
+		if a.RestoreAt > 0 || len(a.Window.Values) < monitorRounds {
 			continue
 		}
 		slow := a.Average > p.FirstMaxSeconds

@@ -12,6 +12,80 @@ const groups = [
 const name = (id: number) => groups.find((g) => g.id === id)!.name
 const plan = { Group: 8, Model: 'gpt-5', Protocol: 'chat', Enabled: true, Minutes: 10, CacheMin: 70 }
 describe('分组监测', () => {
+  it('同来源仅临时恢复选中账号，时长校验、刷新及到期状态正确', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    const end = Math.floor(Date.now() / 1000) + 120
+    const restore = vi.spyOn(quality, 'restoreMonitor').mockResolvedValue({ Until: end })
+    const config = editable({ Monitors: [plan], Schemes: [], Digest: {} } as unknown as Config)
+    const row = { Group: 8, Plan: config.Monitors![0], Paused: true, Reason: '糖果题答错',
+      Members: [{ ID: 1, Name: '主号' }, { ID: 2, Name: '副号' }] }
+    const state = { Config: config, Monitors: [row, { ...row, Paused: false, Members: [{ ID: 3, Name: '正常' }] }] } as unknown as State
+    const w = mount(GroupMonitor, { global: { stubs: { teleport: true } }, props: { config, state, groups, name } })
+    try {
+      const buttons = () => w.findAll('button').filter(b => b.text() === '临时恢复')
+      expect(buttons()).toHaveLength(2)
+      await buttons()[1].trigger('click')
+      expect(w.get('[role=dialog]').text()).toContain('甲组 · #2 副号')
+      expect(w.get('[role=dialog]').text()).toContain('继续监测')
+      const input = w.get('[aria-label="恢复时长（分钟）"]')
+      for (const invalid of ['0', '1.5', '10081', '']) {
+        await input.setValue(invalid)
+        expect(w.get('button[type=submit]').attributes('disabled')).toBeDefined()
+        await w.get('form').trigger('submit')
+      }
+      expect(restore).not.toHaveBeenCalled()
+      await input.setValue('2')
+      await w.get('form').trigger('submit')
+      await flushPromises()
+      expect(restore).toHaveBeenCalledTimes(1)
+      expect(restore).toHaveBeenCalledWith(8, 2, 2)
+      expect(w.text()).toContain('剩余 2 分钟')
+      expect(w.text()).toMatch(/质量停调账号\s*1/)
+      expect(buttons()).toHaveLength(1)
+      await w.setProps({ state: { ...state, Monitors: [{ ...row, TemporaryUntil: { 2: end } }] } as unknown as State })
+      await vi.advanceTimersByTimeAsync(60000)
+      expect(w.text()).toContain('剩余 1 分钟')
+      await vi.advanceTimersByTimeAsync(60000)
+      expect(buttons()).toHaveLength(2)
+      expect(w.text()).toMatch(/质量停调账号\s*2/)
+      expect(w.text()).not.toContain('临时恢复至')
+    } finally {
+      w.unmount()
+      restore.mockRestore()
+      vi.useRealTimers()
+    }
+  })
+  it('报错冷却和单账号降级各自显示入口，失败保留输入，取消不解除报错', async () => {
+    const config = editable({ Monitors: [plan], Schemes: [], Digest: {} } as unknown as Config)
+    const p = config.Monitors![0]
+    p.Errors.Enabled = true
+    const state = { Config: config, Monitors: [{ Group: 8, Plan: p,
+      Members: [{ ID: 1, Name: '慢号' }, { ID: 2, Name: '报错号' }, { ID: 3, Name: '正常' }],
+      AccountFirst: { 1: { RestoreAt: 720, Average: 24, Window: {} } } }] } as unknown as State
+    const stats = vi.spyOn(quality, 'errorStats').mockResolvedValue({ 2: { Stage: -1, Until: 1000, Total: 2, Failed: 2, Samples: 0, Wins: 0, History: [] } })
+    const restore = vi.spyOn(quality, 'restoreMonitor').mockRejectedValue(new Error('请求失败'))
+    const w = mount(GroupMonitor, { global: { stubs: { teleport: true } }, props: { config, state, groups, name } })
+    try {
+      await flushPromises()
+      expect(w.findAll('button').filter(b => b.text() === '临时恢复')).toHaveLength(2)
+      await w.get('article .grid button').trigger('click')
+      await w.findAll('[role=dialog] button').find(b => b.text() === '临时恢复')!.trigger('click')
+      expect(w.get('form').text()).toContain('#2 报错号')
+      await w.get('form input').setValue('90')
+      await w.get('form').trigger('submit')
+      await flushPromises()
+      expect(restore).toHaveBeenCalledWith(8, 2, 90)
+      expect(w.get('form [role=alert]').text()).toBeTruthy()
+      expect((w.get('form input').element as HTMLInputElement).value).toBe('90')
+      await w.findAll('form button').find(b => b.text() === '取消')!.trigger('click')
+      expect(stats).toHaveBeenCalledTimes(1)
+      expect(w.text()).not.toContain('临时恢复至')
+    } finally {
+      w.unmount()
+      stats.mockRestore()
+      restore.mockRestore()
+    }
+  })
   it.each(['关闭监测', '移除监测'])('%s时说明恢复范围，取消后不提交', async (action) => {
     const config = reactive(editable({ Monitors: [plan], Schemes: [], Digest: {} } as unknown as Config))
     const state = { Config: editable(config) } as State
