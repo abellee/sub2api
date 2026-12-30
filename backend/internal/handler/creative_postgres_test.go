@@ -294,11 +294,21 @@ func (f *creativeGrantFixture) GetByID(_ context.Context, id int64) (*service.Us
 	return &service.User{ID: id, TokenVersionResolved: true, Status: service.StatusActive}, nil
 }
 
+type creativeR2Settings struct {
+	service.R2AccountRepository
+	limit int
+}
+
+func (s *creativeR2Settings) GetMultiple(context.Context, []string) (map[string]string, error) {
+	return map[string]string{"r2_api_upload": fmt.Sprintf(`{"concurrency":%d}`, s.limit)}, nil
+}
+
 func testCreativeUpload(t *testing.T, db *sql.DB) {
 	const base = "https://example.test/api/v1/mcp"
 	fixture := &creativeGrantFixture{grant: service.MCPOAuthGrant{ID: "grant-2", UserID: 2, Scope: service.MCPScopeUser, Resource: base + "/media", ExpiresAt: time.Now().Add(time.Hour)}}
 	oauth := NewMCPOAuthHandler(service.NewMCPOAuthService(fixture, fixture), nil, nil, nil, &config.Config{MCP: config.MCPConfig{PublicURL: base}})
-	x := Creative{db: db, oauth: oauth, r2: &service.R2BucketService{}, hub: &MediaHubController{relay: &MediaHubRelayHandler{}}}
+	settings := &creativeR2Settings{limit: 2}
+	x := Creative{db: db, oauth: oauth, r2: service.NewR2BucketService(settings, nil, &config.Config{}, db), hub: &MediaHubController{relay: &MediaHubRelayHandler{}}}
 	p := &service.MCPPrincipal{Scope: service.MCPScopeUser, UserID: 2, GrantID: "grant-2"}
 	ctx := context.Background()
 	_, err := db.Exec(`INSERT INTO creative_mcp_config(config) VALUES('{"enabled":true,"upload":{"enabled":true,"max_mib":512,"minutes":43200}}')`)
@@ -308,6 +318,24 @@ func testCreativeUpload(t *testing.T, db *sql.DB) {
 	require.Equal(t, base+"/reference/client.py", item.(gin.H)["client_url"])
 	require.NotContains(t, item, "upload_token")
 	require.EqualValues(t, 512<<20, item.(gin.H)["max_bytes"])
+	require.Equal(t, 2, item.(gin.H)["max_files"])
+	batch := func(values ...string) error {
+		_, err := x.execute(ctx, p, "media_prepare_upload", creation.Input{UploadChallenges: values})
+		return err
+	}
+	a, b, c := strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64)
+	require.ErrorContains(t, batch(a, b, c), "2 个文件")
+	require.Error(t, batch(a, "bad"))
+	require.Error(t, batch(a, a))
+	_, err = x.execute(ctx, p, "media_prepare_upload", creation.Input{UploadChallenge: a, UploadChallenges: []string{b}})
+	require.Error(t, err)
+	settings.limit = 3
+	require.NoError(t, batch(a, b, c))
+	fresh := strings.Repeat("d", 64)
+	require.Error(t, batch(fresh, a))
+	var count int
+	require.NoError(t, db.QueryRow("SELECT count(*) FROM creative_mcp_uploads").Scan(&count))
+	require.Equal(t, 3, count)
 	proof := strings.Repeat("b", 64)
 	challenge := fmt.Sprintf("%x", sha256.Sum256([]byte(proof)))
 	approve := func() error {
@@ -316,18 +344,20 @@ func testCreativeUpload(t *testing.T, db *sql.DB) {
 	}
 	require.NoError(t, approve())
 	require.Error(t, approve())
-	request := func(token string) int {
+	request := func(action, token string) int {
 		w := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(w)
 		c.Request = httptest.NewRequest("POST", "/", strings.NewReader(`{"size":536870913}`))
 		c.Request.Header.Set("X-Upload-Token", token)
-		c.Params = gin.Params{{Key: "action", Value: "begin"}}
+		c.Params = gin.Params{{Key: "action", Value: action}}
 		x.UploadReference(c)
-		return w.Code
+		return c.Writer.Status()
 	}
-	require.Equal(t, 200, request(challenge))
-	require.Equal(t, 400, request(proof))
+	require.Equal(t, 202, request("begin", challenge))
+	require.Equal(t, 202, request("ready", challenge))
+	require.Equal(t, 204, request("ready", proof))
+	require.Equal(t, 400, request("begin", proof))
 	now := time.Now()
 	fixture.grant.RevokedAt = &now
-	require.Equal(t, 403, request(proof))
+	require.Equal(t, 403, request("begin", proof))
 }

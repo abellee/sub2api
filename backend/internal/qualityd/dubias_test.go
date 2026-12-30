@@ -259,7 +259,12 @@ func TestMonitorOAuthHeaderlessResponses(t *testing.T) {
 	in := Input{Prompt: "candy?", Answer: "1", Job: Job{Plan: Plan{Model: "m", Protocol: "responses", Tokens: 2048, Rounds: 1}}}
 	in.Responses = func(_ context.Context, body map[string]any, _ string) (*http.Response, error) {
 		answer := "123"
-		if body["input"].([]any)[0].(map[string]any)["content"] == in.Prompt {
+		input, ok := body["input"].([]any)
+		require.True(t, ok)
+		require.NotEmpty(t, input)
+		message, ok := input[0].(map[string]any)
+		require.True(t, ok)
+		if message["content"] == in.Prompt {
 			answer = "<final_answer>1</final_answer>"
 		}
 		resp := fingerprintStream("event: response.created\ndata: {\"response\":{\"status\":\"in_progress\"}}\n\n" +

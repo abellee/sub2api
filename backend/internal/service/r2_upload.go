@@ -134,6 +134,20 @@ func (s *R2BucketService) reserve(ctx context.Context, j *r2Job, req R2UploadReq
 		if err := settings.API.reserve(ctx, tx, *apiUser, j.size); err != nil {
 			return err
 		}
+	} else if grant, ok := strings.CutPrefix(j.owner, "mcp:"); ok {
+		// Count actual transfers across this user's MCP grants under the same
+		// lock as the reservation. Waiting for approval does not use a slot.
+		var active int
+		err := tx.QueryRowContext(ctx, `SELECT count(*) FROM r2_uploads
+            WHERE finished_at IS NULL AND expires_at>statement_timestamp()
+            AND owner_id IN (SELECT 'mcp:'||id FROM mcp_oauth_grants
+                WHERE user_id=(SELECT user_id FROM mcp_oauth_grants WHERE id=$1))`, grant).Scan(&active)
+		if err != nil {
+			return err
+		}
+		if active >= settings.API.Concurrency {
+			return infraerrors.TooManyRequests("UPLOAD_CONCURRENCY", "请先完成或取消正在上传的文件")
+		}
 	}
 	var best int64
 	for _, a := range accounts {

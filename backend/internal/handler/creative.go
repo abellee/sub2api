@@ -315,7 +315,7 @@ func (x *Creative) execute(ctx context.Context, p *service.MCPPrincipal, tool st
 		return nil, creativeIssue("创作服务暂未开放")
 	}
 	if tool == "media_prepare_upload" {
-		return x.prepareUpload(ctx, p, cfg.Upload, a.UploadChallenge)
+		return x.prepareUpload(ctx, p, cfg.Upload, a.UploadChallenge, a.UploadChallenges)
 	}
 	user := p.Owner
 	if user == nil {

@@ -196,19 +196,20 @@ type Input struct {
 	IncludeText bool     `json:"include_text,omitempty"`
 	Dimensions  string   `json:"-"`
 
-	UploadChallenge string   `json:"challenge,omitempty"`
-	Group           string   `json:"group,omitempty"`
-	Operation       string   `json:"operation_id,omitempty"`
-	Task            string   `json:"task_id,omitempty"`
-	Model           string   `json:"model,omitempty"`
-	Prompt          string   `json:"prompt,omitempty"`
-	References      []string `json:"references,omitempty"`
-	Size            string   `json:"size,omitempty"`
-	Resolution      string   `json:"resolution,omitempty"`
-	Ratio           string   `json:"aspect_ratio,omitempty"`
-	Count           int      `json:"count,omitempty"`
-	Duration        int      `json:"duration_seconds,omitempty"`
-	Limit           int      `json:"limit,omitempty"`
+	UploadChallenge  string   `json:"challenge,omitempty"`
+	UploadChallenges []string `json:"challenges,omitempty"`
+	Group            string   `json:"group,omitempty"`
+	Operation        string   `json:"operation_id,omitempty"`
+	Task             string   `json:"task_id,omitempty"`
+	Model            string   `json:"model,omitempty"`
+	Prompt           string   `json:"prompt,omitempty"`
+	References       []string `json:"references,omitempty"`
+	Size             string   `json:"size,omitempty"`
+	Resolution       string   `json:"resolution,omitempty"`
+	Ratio            string   `json:"aspect_ratio,omitempty"`
+	Count            int      `json:"count,omitempty"`
+	Duration         int      `json:"duration_seconds,omitempty"`
+	Limit            int      `json:"limit,omitempty"`
 }
 
 func (a Input) Kind(tool string) (string, error) {

@@ -72,6 +72,9 @@ func TestR2PostgresDirectUpload(t *testing.T) {
 	require.NoError(t, err)
 	_, err = db.Exec(string(apiMigration))
 	require.NoError(t, err)
+	_, err = db.Exec(`CREATE TABLE mcp_oauth_grants(id text PRIMARY KEY, user_id bigint);
+        INSERT INTO mcp_oauth_grants VALUES ('grant-2',2),('grant-2b',2)`)
+	require.NoError(t, err)
 	ctx := context.Background()
 	var deleted, aborted, completed atomic.Int32
 	var failDelete atomic.Bool
@@ -300,9 +303,51 @@ func TestR2PostgresDirectUpload(t *testing.T) {
 				repo.data[k] = string(raw)
 			}
 		}
+		t.Run("MCP concurrent grants", func(t *testing.T) { testR2MCPConcurrency(t, s) })
 		testR2APIUpload(t, s, &failDelete)
 		t.Run("reference video", func(t *testing.T) { testR2ReferenceVideo(t, s) })
 	})
+}
+
+func testR2MCPConcurrency(t *testing.T, s *R2BucketService) {
+	ctx := context.Background()
+	cfg := defaultR2APISettings()
+	cfg.Concurrency = 2
+	require.NoError(t, s.SetSettings(ctx, 5, nil, nil, &cfg))
+	until := time.Now().Add(time.Hour)
+	begin := func(owner, id string) error {
+		_, err := s.BeginUpload(ctx, owner, id, R2UploadRequest{Size: 4}, &until)
+		return err
+	}
+	type result struct {
+		owner, id string
+		err       error
+	}
+	out := make(chan result, 8)
+	for i := range cap(out) {
+		owner := []string{"mcp:grant-2", "mcp:grant-2b"}[i%2]
+		id := fmt.Sprintf("mcp-batch-%d", i)
+		go func() { out <- result{owner, id, begin(owner, id)} }()
+	}
+	var active []result
+	for range cap(out) {
+		got := <-out
+		if got.err != nil {
+			require.Equal(t, "UPLOAD_CONCURRENCY", infraerrors.Reason(got.err))
+			continue
+		}
+		active = append(active, got)
+	}
+	require.Len(t, active, 2)
+	_, err := s.EndUpload(ctx, active[0].owner, active[0].id, true)
+	require.NoError(t, err)
+	require.NoError(t, begin("mcp:grant-2", "mcp-next"))
+	_, err = s.EndUpload(ctx, active[1].owner, active[1].id, false)
+	require.NoError(t, err)
+	require.NoError(t, begin("mcp:grant-2b", "mcp-last"))
+	_, err = s.db.Exec("UPDATE r2_uploads SET expires_at=now() WHERE id='mcp-next'")
+	require.NoError(t, err)
+	require.NoError(t, begin("mcp:grant-2b", "mcp-after-expiry"))
 }
 
 func testR2APIUpload(t *testing.T, s *R2BucketService, failDelete *atomic.Bool) {

@@ -134,6 +134,44 @@ func TestCreativeDirectUploadSecrets(t *testing.T) {
 		t.Fatal(w.Body.String())
 	}
 }
+func TestCreativeBatchUpload(t *testing.T) {
+	args := `{"challenges":["` + strings.Repeat("a", 64) + `","` + strings.Repeat("b", 64) + `"]}`
+	var approvals atomic.Int32
+	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/auth") {
+			w.WriteHeader(204)
+			return
+		}
+		data, _ := io.ReadAll(r.Body)
+		if string(data) == "{}" {
+			io.WriteString(w, `{"client_url":"https://example.test/client.py","max_files":2,"upload_token":"private-value"}`)
+			return
+		}
+		if string(data) != args {
+			t.Errorf("unexpected batch: %s", data)
+		}
+		approvals.Add(1)
+		io.WriteString(w, `{"approved":true,"urls":["private-value"]}`)
+	}))
+	defer host.Close()
+	h := (bridge{host.URL, "test-secret", host.Client()}).handler("")
+	for _, input := range []string{"{}", args} {
+		r := httptest.NewRequest("POST", "http://localhost/api/v1/mcp/media", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"media_prepare_upload","arguments":`+input+`}}`))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Accept", "application/json, text/event-stream")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		body := w.Body.String()
+		content := gjson.Get(body, "result.structuredContent")
+		if strings.Contains(body, "private-value") || (input == "{}" && content.Get("max_files").Int() != 2) || (input == args && !content.Get("approved").Bool()) {
+			t.Fatal(body)
+		}
+	}
+	if approvals.Load() != 1 {
+		t.Fatal("expected one approval for the batch")
+	}
+}
+
 func TestCreativeDisabledUploadMessage(t *testing.T) {
 	const message = "暂时无法上传你的图片或文件，请先自行上传，用浏览器确认 HTTPS 链接能打开后发给我。"
 	main := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
