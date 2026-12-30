@@ -247,6 +247,68 @@ func fingerprintStream(raw string) *http.Response {
 	return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(raw))}
 }
 
+func TestMonitorOAuthHeaderlessResponses(t *testing.T) {
+	mockDubias(t, func(outputs []lmfpd.Output, _ bool) (*lmfpd.Analysis, error) {
+		require.Len(t, outputs, 3)
+		for _, output := range outputs {
+			require.Equal(t, "123", output.Text)
+		}
+		prob := .99
+		return &lmfpd.Analysis{Decision: "scored", UsedOutputs: 3, Probability: &prob, Results: []lmfpd.AnalysisResult{{Model: "m"}}}, nil
+	}, nil)
+	in := Input{Prompt: "candy?", Answer: "1", Job: Job{Plan: Plan{Model: "m", Protocol: "responses", Tokens: 2048, Rounds: 1}}}
+	in.Responses = func(_ context.Context, body map[string]any, _ string) (*http.Response, error) {
+		answer := "123"
+		if body["input"].([]any)[0].(map[string]any)["content"] == in.Prompt {
+			answer = "<final_answer>1</final_answer>"
+		}
+		resp := fingerprintStream("event: response.created\ndata: {\"response\":{\"status\":\"in_progress\"}}\n\n" +
+			"event: response.completed\n" +
+			`data: {"response":{"output":[{"type":"message","content":[{"type":"output_text","text":"` + answer + `"}]}],"usage":{"input_tokens":10,"output_tokens":2}}}` + "\n\n")
+		resp.Header = nil
+		return resp, nil
+	}
+	r := MonitorProbe(t.Context(), in, nil)
+	require.Empty(t, r.Error)
+	require.True(t, MonitorPassed(r))
+	require.Equal(t, 5, r.Calls)
+	require.Equal(t, 50, r.Input)
+	require.Equal(t, 10, r.Output)
+	require.Len(t, r.Turns, 1)
+	require.Positive(t, r.Turns[0].First)
+}
+
+func TestMonitorOAuthResponseFormats(t *testing.T) {
+	const item = `data: {"type":"response.output_item.done","item":{"type":"message","content":[{"type":"output_text","text":"ok"}]}}` + "\n\n"
+	const delta = `data: {"type":"response.output_text.delta","delta":"ok"}` + "\n\n"
+	const done = `data: {"type":"response.done","response":{"status":"completed"}}`
+	for _, tc := range []struct{ name, header, body, answer, failure string }{
+		{"item only", "application/json", "\r\n: ping\n\n" + item + done, "ok", ""},
+		{"no duplicate", "", delta + item + done, "ok", ""},
+		{"terminal text", "", "event: response.done\ndata: " + `{"response":{"output_text":"ok"}}`, "ok", ""},
+		{"json mislabeled", "text/event-stream", `{"output_text":"data: ok"}`, "data: ok", ""},
+		{"no terminal", "", delta, "ok", "流式响应缺少结束标记"},
+		{"cancelled", "", item + `data: {"type":"response.done","response":{"status":"cancelled"}}`, "", "上游已取消响应"},
+		{"reasoning only", "", `data: {"type":"response.output_item.done","item":{"type":"reasoning","content":[{"text":"secret"}]}}` + "\n\n" + done, "", "上游未返回可见正文"},
+		{"empty", "", "", "", "上游返回空响应"},
+		{"invalid", "", "error secret", "", "上游响应格式无法识别"},
+		{"broken stream", "", "data: {\"type\":\"response.completed\"", "", "上游流式响应格式异常"},
+		{"truncated json", "", `{"output_text":"ok"`, "", "上游响应格式无法识别"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := Input{Job: Job{Plan: Plan{Protocol: "responses"}}}
+			in.Responses = func(context.Context, map[string]any, string) (*http.Response, error) {
+				resp := fingerprintStream(tc.body)
+				resp.Header.Set("Content-Type", tc.header)
+				return resp, nil
+			}
+			turn, answer := in.call(t.Context(), nil, "probe", 0)
+			require.Equal(t, tc.answer, answer)
+			require.Equal(t, tc.failure, turn.Error)
+		})
+	}
+}
+
 func TestDubiasMonitorRetry(t *testing.T) {
 	for _, tc := range []struct {
 		name        string

@@ -130,18 +130,55 @@ func (t *Turn) responseFailure(ev, obj gjson.Result, typ string) {
 }
 
 func responseBody(obj gjson.Result) string {
+	if full := obj.Get("output_text"); full.Type == gjson.String && strings.TrimSpace(full.Str) != "" {
+		return full.Str
+	}
 	var text strings.Builder
 	for _, item := range obj.Get("output").Array() {
-		if kind := item.Get("type").String(); kind != "" && kind != "message" {
-			continue
-		}
-		for _, part := range item.Get("content").Array() {
-			if kind := part.Get("type").String(); kind == "" || kind == "output_text" || kind == "text" {
-				text.WriteString(part.Get("text").String())
-			}
-		}
+		appendMessageText(&text, item)
 	}
 	return text.String()
+}
+
+func appendMessageText(text *strings.Builder, item gjson.Result) {
+	if kind := item.Get("type").String(); kind != "" && kind != "message" {
+		return
+	}
+	for _, part := range item.Get("content").Array() {
+		if kind := part.Get("type").String(); kind == "" || kind == "output_text" || kind == "text" {
+			text.WriteString(part.Get("text").String())
+		}
+	}
+}
+
+// Codex can omit or mislabel Content-Type. Inspect just the first field so
+// streaming probes still measure first output without waiting for EOF.
+func oauthProbeStream(r *bufio.Reader) (bool, string) {
+	for {
+		b, err := r.ReadByte()
+		if err == io.EOF {
+			return false, "上游返回空响应"
+		}
+		if err != nil {
+			return false, "读取上游响应失败"
+		}
+		if b == ' ' || b == '\r' || b == '\n' || b == '\t' {
+			continue
+		}
+		_ = r.UnreadByte()
+		if b == '{' {
+			return false, ""
+		}
+		for _, field := range []string{":", "data:", "event:", "id:", "retry:"} {
+			if b == field[0] {
+				prefix, _ := r.Peek(len(field))
+				if string(prefix) == field {
+					return true, ""
+				}
+			}
+		}
+		return false, "上游响应格式无法识别"
+	}
 }
 
 func (in Input) call(ctx context.Context, messages []message, session string, limit int) (t Turn, answer string) {
@@ -222,13 +259,27 @@ func (in Input) call(ctx context.Context, messages []message, session string, li
 		t.transient = t.Owner == "provider" && (resp.StatusCode == 502 || resp.StatusCode == 503 || resp.StatusCode == 504)
 		return
 	}
-	var text strings.Builder
+	reader := io.LimitReader(resp.Body, 8<<20)
+	stream := strings.Contains(strings.ToLower(resp.Header.Get("Content-Type")), "event-stream")
+	if in.Responses != nil {
+		buffered := bufio.NewReader(reader)
+		stream, t.Error = oauthProbeStream(buffered)
+		if t.Error != "" {
+			t.Duration = elapsed()
+			return
+		}
+		reader = buffered
+	}
+	var text, items strings.Builder
 	done := false
-	stream := strings.Contains(resp.Header.Get("Content-Type"), "event-stream")
 	var event string
 	parse := func(raw string) {
 		if raw == "[DONE]" {
 			done = true
+			return
+		}
+		if in.Responses != nil && stream && raw != "" && !gjson.Valid(raw) {
+			t.Error = "上游流式响应格式异常"
 			return
 		}
 		ev := gjson.Parse(raw)
@@ -245,7 +296,11 @@ func (in Input) call(ctx context.Context, messages []message, session string, li
 		}
 		status := obj.Get("status").String()
 		finish := ev.Get("choices.0.finish_reason").String()
+		completed := typ == "response.completed" || typ == "response.done"
 		switch {
+		case typ == "response.cancelled" || typ == "response.canceled" || status == "cancelled" || status == "canceled":
+			t.Error = "上游已取消响应"
+			return
 		case typ == "error" || typ == "response.failed" || typ == "response.incomplete",
 			status == "failed" || status == "incomplete",
 			ev.Get("error").IsObject() || obj.Get("error").IsObject():
@@ -257,7 +312,7 @@ func (in Input) call(ctx context.Context, messages []message, session string, li
 		case finish == "length":
 			t.Error = "回答被截断"
 			return
-		case typ == "response.completed" || finish == "stop":
+		case completed || finish == "stop":
 			done = true
 		}
 		delta := ev.Get("choices.0.delta.content").String()
@@ -267,10 +322,15 @@ func (in Input) call(ctx context.Context, messages []message, session string, li
 		if stream && typ == "response.output_text.done" && text.Len() == 0 {
 			delta = ev.Get("text").String()
 		}
-		if stream && typ == "response.completed" {
+		if stream && typ == "response.output_item.done" && text.Len() == 0 {
+			appendMessageText(&items, ev.Get("item"))
+		}
+		if stream && completed {
 			if full := responseBody(obj); full != "" {
 				text.Reset()
 				delta = full
+			} else if text.Len() == 0 {
+				delta = items.String()
 			}
 		}
 		if !stream {
@@ -290,7 +350,6 @@ func (in Input) call(ctx context.Context, messages []message, session string, li
 			text.WriteString(delta)
 		}
 	}
-	reader := io.LimitReader(resp.Body, 8<<20)
 	if stream {
 		sc := bufio.NewScanner(reader)
 		sc.Buffer(make([]byte, 65536), 8<<20)
@@ -311,15 +370,22 @@ func (in Input) call(ctx context.Context, messages []message, session string, li
 			t.Error, t.transient = "流式连接中断", true
 		}
 	} else {
-		raw, _ := io.ReadAll(reader)
-		parse(string(raw))
+		raw, readErr := io.ReadAll(reader)
+		switch {
+		case readErr != nil:
+			t.Error = "读取上游响应失败"
+		case !gjson.ValidBytes(raw):
+			t.Error = "上游响应格式无法识别"
+		default:
+			parse(string(raw))
+		}
 	}
 	t.Duration = elapsed()
 	answer = text.String()
 	if t.Error == "" && (!done || strings.TrimSpace(answer) == "") {
-		t.Error = "未收到完整正文"
-		if stream && !done && text.Len() > 0 {
-			t.Error, t.transient = "流式响应缺少结束标记", true
+		t.Error = "上游未返回可见正文"
+		if stream && !done {
+			t.Error, t.transient = "流式响应缺少结束标记", text.Len() > 0
 		}
 	}
 	if c, e := codec(); e == nil {
