@@ -128,6 +128,7 @@ type errorRoutingKey struct{}
 type errorRouting struct {
 	rank             map[int64]int
 	last             int64
+	cacheBinding     int64
 	limitedTrials    map[int64]string
 	preferCacheTrial bool
 	trialAccounts    []int64
@@ -153,9 +154,9 @@ func (g *OpenAIGatewayService) withMonitorRouting(ctx context.Context, group *in
 		}
 	}
 	if group != nil {
-		if snapshot := g.monitors.Load(); snapshot != nil {
+		if snapshot := g.currentMonitors(); snapshot != nil {
 			trials := snapshot.trials[*group]
-			if source != 0 && len(snapshot.trials[source]) > 0 {
+			if len(trials) == 0 && source != 0 {
 				trials = snapshot.trials[source]
 			}
 			r.applyCacheTrial(snapshot.actions[*group], sessionHash, trials)
@@ -178,10 +179,15 @@ func (g *OpenAIGatewayService) groupErrorRouting(ctx context.Context, group *int
 	}
 	r := errorRouting{rank: map[int64]int{}}
 	now := time.Now().Unix()
+	snapshot := g.currentMonitors()
 	var remaining bool
 	var first int64
 	for id, available := range v.Members {
-		if g.monitorStopped(group, id) {
+		if snapshot != nil && snapshot.actions[*group][id] == q.MonitorStop {
+			continue
+		}
+		if snapshot.restored(*group, id, now) {
+			remaining = remaining || available
 			continue
 		}
 		var state [3]int64
@@ -224,17 +230,45 @@ func (g *OpenAIGatewayService) groupErrorRouting(ctx context.Context, group *int
 	return r
 }
 func (r errorRouting) hasRestrictions() bool { return len(r.rank) > 0 || r.limitedTrials != nil }
+
+// Only the actual session/response owner can bypass cache sampling.
+// A restriction in either group for any other reason still wins.
+func (g *OpenAIGatewayService) withCacheBinding(ctx context.Context, group *int64, id int64) context.Context {
+	if group == nil || id <= 0 {
+		return ctx
+	}
+	s := g.currentMonitors()
+	if s == nil || s.decisions == nil || (!s.decisions.CacheOnly[*group][id] && !s.decisions.CacheOnly[s.sources[*group]][id]) {
+		return ctx
+	}
+	r := routing(ctx)
+	if _, recovering := r.rank[id]; recovering {
+		return ctx
+	}
+	now := time.Now().Unix()
+	for _, gid := range [2]int64{*group, s.sources[*group]} {
+		if s.decisions.Local[gid][id] != "" && !s.restored(gid, id, now) && !s.decisions.CacheOnly[gid][id] {
+			return ctx
+		}
+	}
+	r.cacheBinding = id
+	return context.WithValue(ctx, errorRoutingKey{}, r)
+}
+
 func (r errorRouting) limitedTrial(id int64) bool {
-	return r.limitedTrials[id] == q.MonitorTrial && !slices.Contains(r.trialAccounts, id)
+	return id != r.cacheBinding && r.limitedTrials[id] == q.MonitorTrial && !slices.Contains(r.trialAccounts, id)
 }
 func (r errorRouting) skipSticky(id int64) bool {
 	return r.rank[id] > 0 || r.limitedTrial(id)
+}
+func (g *OpenAIGatewayService) skipDemotedBinding(ctx context.Context, group *int64, id int64) bool {
+	return routing(ctx).cacheBinding != id && g.monitorLow(group, id)
 }
 func (r errorRouting) stopped(id int64) bool {
 	return r.rank[id] > 100 || r.limitedTrial(id)
 }
 func (r errorRouting) priority(id int64, action string) int {
-	if action == q.MonitorLow {
+	if action == q.MonitorLow && id != r.cacheBinding {
 		return 100
 	}
 	if action == q.MonitorTrial && r.preferCacheTrial && r.rank[id] == 0 {
@@ -278,7 +312,11 @@ func (g *OpenAIGatewayService) BeginErrorAttempt(ctx context.Context, group *int
 		if gid == source {
 			op = "inherit"
 		}
-		n, err := m.call(ctx, gid, a.ID, op, token, "", a.Concurrency, "").Int()
+		mode := ""
+		if g.currentMonitors().restored(gid, a.ID, time.Now().Unix()) {
+			mode = "temporary"
+		}
+		n, err := m.call(ctx, gid, a.ID, op, token, "", a.Concurrency, mode).Int()
 		if n == -1 && v.Policy.KeepLast && g.groupErrorRouting(ctx, &gid).last == a.ID {
 			n, err = m.call(ctx, gid, a.ID, op, token, "", a.Concurrency, "last").Int()
 		}

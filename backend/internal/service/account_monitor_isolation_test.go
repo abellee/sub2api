@@ -81,6 +81,10 @@ func TestQualityMonitorIsolationGroups(t *testing.T) {
 	require.NoError(t, err)
 	_, err = g.SelectAccountForModel(auth, &miss, "", "gpt-5")
 	require.ErrorIs(t, err, ErrNoAvailableAccounts)
+	ratings := q.MonitorRatings{source: {"m": {1: {Score: 89, Through: time.Now().Unix()}}}}
+	g.installMonitorActions(nil, nil, nil, ratings)
+	g.withMonitorRouting(auth, &miss, "")
+	require.Equal(t, ratings[source]["m"], g.monitorRatings(&miss, "m"))
 }
 
 func TestGroupErrorIsolationGroups(t *testing.T) {
@@ -269,11 +273,17 @@ func TestQualityMonitorStandaloneStartupAndRefresh(t *testing.T) {
 	defer cancel()
 	group, child := int64(8), int64(9)
 	main := QualityBridge{gateway: &OpenAIGatewayService{}, cache: cache}
-	main.watch.sources = map[int64]int64{child: group}
+	independent, waiting := int64(10), int64(11)
+	main.watch.sources = map[int64]int64{child: group, independent: group, waiting: group}
 	update := q.MonitorUpdate{
-		Actions: q.MonitorActions{group: {1: q.MonitorStop, 2: q.MonitorTrial, 3: q.MonitorLow}},
-		Trials:  q.TrialGroups{group: {{Accounts: []int64{2}, Weight: 4, ExtraPercent: 10}}},
-		Ratings: q.MonitorRatings{group: {"m": {2: {Through: time.Now().Unix(), Score: 83}}}},
+		Actions:   q.MonitorActions{group: {1: q.MonitorStop, 2: q.MonitorTrial, 3: q.MonitorLow}},
+		CacheOnly: map[int64]map[int64]bool{group: {2: true}},
+		Trials:    q.TrialGroups{group: {{Accounts: []int64{2}, Weight: 4, ExtraPercent: 10}}},
+		Ratings: q.MonitorRatings{
+			group:       {"m": {2: {Through: time.Now().Unix(), Score: 83}}},
+			independent: {"m": {2: {Through: time.Now().Unix(), Score: 60}}},
+			waiting:     {},
+		},
 	}
 	main.applyMonitorUpdate(ctx, update, true)
 	p := q.DefaultErrorPolicy()
@@ -286,7 +296,15 @@ func TestQualityMonitorStandaloneStartupAndRefresh(t *testing.T) {
 	require.Equal(t, main.gateway.groupActions(&child), g.groupActions(&child))
 	require.True(t, g.monitorStopped(&child, 1))
 	require.Equal(t, update.Trials, g.monitors.Load().trials)
-	require.Equal(t, update.Ratings[group]["m"], g.monitorRatings(&child, "m"))
+	route := g.withMonitorRouting(ctx, &child, "")
+	require.True(t, routing(route).stopped(2))
+	require.False(t, routing(g.withCacheBinding(route, &child, 2)).stopped(2))
+	for _, gateway := range []*OpenAIGatewayService{main.gateway, g} {
+		require.Equal(t, update.Ratings[group]["m"], gateway.monitorRatings(&child, "m"))
+		require.Equal(t, update.Ratings[independent]["m"], gateway.monitorRatings(&independent, "m"))
+		require.Empty(t, gateway.monitorRatings(&waiting, "m"))
+		require.True(t, gateway.monitorStopped(&independent, 1))
+	}
 	account := &Account{ID: 3, Concurrency: 1}
 	attempt, ok := g.BeginErrorAttempt(ctx, &group, account, "")
 	require.True(t, ok)

@@ -231,6 +231,8 @@ func TestGroupErrorRecoveryRespectsHealthyBinding(t *testing.T) {
 			ctx := t.Context()
 			group := int64(8)
 			g := openAIResetTestScheduler(0).service
+			// Keep the unbound control deterministic when both healthy accounts qualify.
+			g.cfg.Gateway.OpenAIWS.LBTopK = 1
 			g.rateLimitService = newOpenAIAdvancedSchedulerRateLimitService(advanced)
 			t.Cleanup(resetOpenAIAdvancedSchedulerSettingCacheForTest)
 			g.cfg.Gateway.Scheduling.LoadBatchEnabled = true

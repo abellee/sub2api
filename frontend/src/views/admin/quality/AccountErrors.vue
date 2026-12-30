@@ -4,7 +4,8 @@ import { date, type MonitorPlan, type MonitorRow, type ErrorStats } from '@/api/
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import type { GroupErrors } from './useGroupErrors'
 
-const props = defineProps<{ policy: MonitorPlan['Errors']; members: MonitorRow['Members']; stats: GroupErrors }>()
+const props = defineProps<{ policy: MonitorPlan['Errors']; members: MonitorRow['Members']; stats: GroupErrors; until: (id: number) => number }>()
+const emit = defineEmits<{ restore: [member: MonitorRow['Members'][number]] }>()
 const opened = ref(false)
 const accounts = computed(() => props.members.map(a => ({ ...a, stats: props.stats.data[a.ID] })))
 const summary = computed(() => {
@@ -50,7 +51,11 @@ function progress(s: ErrorStats) {
             <template v-if="a.stats">
               <span>{{ a.stats.Total }} 次请求 · {{ errors(a.stats.Failed, a.stats.Total) }}</span>
               <span :class="{ bad: a.stats.Stage !== 0 }">{{ progress(a.stats) }}</span>
-              <button v-if="a.stats.Stage" class="btn btn-sm btn-secondary" :disabled="stats.busy" @click="stats.load(a.ID)">解除报错限制</button>
+              <div v-if="a.stats.Stage" class="flex flex-wrap items-center gap-2">
+                <span v-if="until(a.ID)">临时恢复至 {{ date(until(a.ID)) }}</span>
+                <button v-else class="btn btn-sm btn-secondary" @click="opened = false; emit('restore', a)">临时恢复</button>
+                <button class="btn btn-sm btn-secondary" :disabled="stats.busy" @click="stats.load(a.ID)">解除报错限制</button>
+              </div>
             </template>
             <small v-else>等待同步</small>
           </div>

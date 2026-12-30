@@ -114,6 +114,7 @@ func RegisterAdminRoutes(
 			quality.GET("/state", h.Quality.Proxy)
 			quality.GET("/monitor-errors", h.Quality.ErrorStats)
 			quality.POST("/monitor-errors/reset", h.Quality.ErrorStats)
+			quality.POST("/monitor-restore", h.Quality.RestoreMonitor)
 			quality.GET("/diagnosis", h.Quality.Diagnose)
 			quality.POST("/admit", h.Quality.Admit)
 			quality.GET("/series", h.Quality.Proxy)
@@ -763,6 +764,7 @@ func registerSettingsRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpA
 		adminSettings.DELETE("/admin-api-key", gin.HandlerFunc(stepUpAuth), h.Admin.Setting.DeleteAdminAPIKey)
 		// 529过载冷却配置
 		adminSettings.GET("/openai-oauth-ipv6-pool", h.Admin.Setting.GetOAuthIPv6PoolSettings)
+		adminSettings.GET("/openai-oauth-ipv6-pool/status", h.Admin.Setting.GetOAuthIPv6PoolStatus)
 		adminSettings.PUT("/openai-oauth-ipv6-pool", h.Admin.Setting.UpdateOAuthIPv6PoolSettings)
 
 		adminSettings.GET("/overload-cooldown", h.Admin.Setting.GetOverloadCooldownSettings)

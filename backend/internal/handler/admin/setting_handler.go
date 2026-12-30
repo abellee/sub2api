@@ -51,6 +51,7 @@ func firstNonEmpty(values ...string) string {
 
 // SettingHandler 系统设置处理器
 type SettingHandler struct {
+	IPv6Gateway              *service.OpenAIGatewayService
 	contentSafetyBilling     *service.ContentSafetyBillingService
 	settingService           *service.SettingService
 	emailService             *service.EmailService

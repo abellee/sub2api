@@ -52,6 +52,8 @@ type ipv6Owner struct {
 
 type ipv6Lease struct {
 	Owner ipv6Owner
+	Since time.Time
+	KeyID int64
 	Last  time.Time
 }
 
@@ -82,6 +84,9 @@ type oauthIPv6Pool struct {
 	assigned map[int64]ipv6Assignment
 	leases   map[netip.Addr]ipv6Lease
 	refs     map[netip.Addr]int
+	active   map[netip.Addr]map[ipv6Client]ipv6Activity
+	retiring []ipv6Address
+	synced   time.Time
 	limits   OAuthIPv6PoolSettings
 	wake     chan struct{}
 	// Only the worker writes state and modifies the network.
@@ -210,7 +215,8 @@ func (p *oauthIPv6Pool) acquireFor(ctx context.Context, id int64, cfg oauthIPv6C
 			}
 			if owner.Strategy != "" {
 				b.owners[owner] = ip
-				p.leases[ip] = ipv6Lease{Owner: owner, Last: time.Now().UTC()}
+				now := time.Now().UTC()
+				p.leases[ip] = ipv6Lease{Owner: owner, Since: now, Last: now, KeyID: caller.keyID}
 			}
 			b.free--
 			if b.free == p.limits.MinFree-1 && len(b.Addresses) < p.limits.MaxSize {
@@ -219,9 +225,12 @@ func (p *oauthIPv6Pool) acquireFor(ctx context.Context, id int64, cfg oauthIPv6C
 		}
 	}
 	p.refs[ip]++
+	client := ipv6Client{Account: id, Key: caller.keyID, Session: caller.session}
+	p.recordClient(ip, client)
 	return ip.String(), func() {
 		p.mu.Lock()
 		defer p.mu.Unlock()
+		p.releaseClient(ip, client)
 		p.refs[ip]--
 		if p.refs[ip] != 0 {
 			return
@@ -378,6 +387,11 @@ func (p *oauthIPv6Pool) reconcile(ctx context.Context, now time.Time) error {
 }
 
 func (p *oauthIPv6Pool) applyPlan(ctx context.Context, now time.Time, rows []OAuthIPv6Account, limits OAuthIPv6PoolSettings) error {
+	defer func() {
+		p.mu.Lock()
+		p.retiring = slices.Clone(p.state.Retired)
+		p.mu.Unlock()
+	}()
 	groups := map[ipv6PoolID]*ipv6Plan{}
 	fixed := map[netip.Addr]bool{}
 	var problems []error
@@ -434,6 +448,7 @@ func (p *oauthIPv6Pool) applyPlan(ctx context.Context, now time.Time, rows []OAu
 	if len(groups)+len(p.state.Batches)+len(p.state.Retired) == 0 {
 		p.mu.Lock()
 		p.limits = limits
+		p.synced = now
 		p.mu.Unlock()
 		return errors.Join(problems...)
 	}
@@ -579,7 +594,7 @@ func (p *oauthIPv6Pool) publish(groups map[ipv6PoolID]*ipv6Plan, limits OAuthIPv
 				retire[old] = true
 			}
 			b.owners[owner] = ip
-			next.Leases[ip] = ipv6Lease{Owner: owner, Last: now}
+			next.Leases[ip] = ipv6Lease{Owner: owner, Since: now, Last: now}
 		}
 		size := len(b.Addresses) - len(retire)
 		// Keep the warm reserve after the burst. A lower cap never evicts a lease.
@@ -626,6 +641,7 @@ func (p *oauthIPv6Pool) publish(groups map[ipv6PoolID]*ipv6Plan, limits OAuthIPv
 		}
 	}
 	p.assigned = assigned
+	p.synced = now
 	p.leases = maps.Clone(next.Leases)
 	p.limits = limits
 	return sameAddresses && !maps.Equal(previous.Leases, next.Leases), nil

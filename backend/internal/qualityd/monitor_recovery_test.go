@@ -166,3 +166,16 @@ func TestLegacyCacheTrialRecovery(t *testing.T) {
 		require.Equal(t, 7, r.Trial.Samples)
 	}
 }
+
+func TestCacheOnlyBindingRestrictions(t *testing.T) {
+	r := MonitorRow{MonitorTarget: MonitorTarget{Target: Target{Point: Point{Group: 27}}, Members: []MonitorMember{{ID: 1, Available: true}, {ID: 2, Available: true}}}, Demoted: true, CacheOnly: true, AccountFirst: map[int64]*AccountFirst{2: {RestoreAt: 120}}}
+	states := monitorStore{"a": {Row: r}}
+	require.Equal(t, map[int64]bool{1: true}, states.update().CacheOnly[27])
+	row := &states["a"].Row
+	row.Demoted, row.Trial = false, &CacheTrial{}
+	require.Equal(t, map[int64]bool{1: true}, states.update().CacheOnly[27])
+	row.VerifyFirst = true
+	require.Empty(t, states.update().CacheOnly)
+	row.stop(100, "failed")
+	require.Empty(t, states.update().CacheOnly)
+}

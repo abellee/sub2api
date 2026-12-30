@@ -27,7 +27,7 @@ func developerRouteAllowed(method, path string) bool {
 	case "channel-monitor-v2":
 		return sub != "config"
 	case "settings":
-		return sub != "openai-oauth-ipv6-pool" && !strings.HasPrefix(sub, "admin-api-key")
+		return !strings.HasPrefix(sub, "openai-oauth-ipv6-pool") && !strings.HasPrefix(sub, "admin-api-key")
 	case "backups", "data-management":
 		// 完整数据库备份包含账号凭证、管理密钥和成本。
 		return strings.HasPrefix(sub, "image-storage")

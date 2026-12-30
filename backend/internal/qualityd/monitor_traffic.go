@@ -185,7 +185,7 @@ func (m *MonitorRow) passiveOnly() bool { return m.Issue != "" }
 func (m *MonitorRow) trafficRequest(source string, now int64) (TrafficRequest, bool) {
 	p := m.Plan
 	legacy := p.CacheMin > 0 || p.CacheStop > 0 || p.FirstMaxSeconds > 0 || p.FirstStopSeconds > 0
-	if m.Paused || !legacy && !p.TimedCache.enabled() {
+	if m.Paused && !m.hasTemporary(now) || !legacy && !p.TimedCache.enabled() {
 		return TrafficRequest{}, false
 	}
 	step := int64(p.Minutes) * 60
@@ -249,7 +249,7 @@ func (m *MonitorRow) recordNormalTraffic(reading TrafficReading, now int64) {
 		m.Cache = &reading.Rounds[i]
 		m.TrafficThrough += reading.Step
 		m.evaluateTraffic(now, true)
-		if m.Paused || m.Cache == nil {
+		if m.Paused && !m.hasTemporary(now) || m.Cache == nil {
 			break // Stop or trial recovery starts a fresh window.
 		}
 	}
@@ -273,7 +273,8 @@ func (s *Server) recordTraffic(b TrafficBatch, now int64) (MonitorUpdate, error)
 		if v.SameSource && !b.SameSource {
 			continue
 		}
-		if m.Paused || m.TrafficThrough != reading.From || m.ObserveSince != reading.Since || reading.Step != int64(m.Plan.Minutes)*60 || reading.Through > now || reading.Through != reading.From+int64(len(reading.Rounds))*reading.Step {
+		paused := m.Paused
+		if paused && !m.hasTemporary(now) || m.TrafficThrough != reading.From || m.ObserveSince != reading.Since || reading.Step != int64(m.Plan.Minutes)*60 || reading.Through > now || reading.Through != reading.From+int64(len(reading.Rounds))*reading.Step {
 			continue
 		}
 		if reading.WindowThrough > now {
@@ -289,7 +290,7 @@ func (s *Server) recordTraffic(b TrafficBatch, now int64) (MonitorUpdate, error)
 		} else {
 			m.recordNormalTraffic(reading, now)
 		}
-		if m.Paused {
+		if m.Paused && !paused {
 			// A normal probe already in progress cannot release a traffic stop.
 			v.Lease = ""
 			m.Running = false

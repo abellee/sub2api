@@ -71,6 +71,24 @@ func (h *QualityHandler) Diagnose(c *gin.Context) {
 	response.Success(c, report)
 }
 
+func (h *QualityHandler) RestoreMonitor(c *gin.Context) {
+	var in struct {
+		Group   int64 `binding:"required,gt=0"`
+		Account int64 `binding:"required,gt=0"`
+		Minutes int
+	}
+	if err := c.ShouldBindJSON(&in); err != nil {
+		response.BadRequest(c, "请选择分组、账号并填写恢复时长")
+		return
+	}
+	until, err := h.bridge.RestoreMonitor(c.Request.Context(), in.Group, in.Account, in.Minutes)
+	if err != nil {
+		response.BadRequest(c, err.Error())
+		return
+	}
+	response.Success(c, gin.H{"Until": until})
+}
+
 func (h *QualityHandler) ErrorStats(c *gin.Context) {
 	var in struct {
 		Group   int64 `form:"group" binding:"required,gt=0"`

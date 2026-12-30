@@ -30,13 +30,16 @@ const monitorKey = "account-quality:v1:monitors"
 const monitorSourcesKey = monitorKey + ":sources"
 const monitorTrialsKey = monitorKey + ":trials"
 const monitorRatingsKey = monitorKey + ":ratings"
+const monitorTemporaryKey = monitorKey + ":temporary"
 
 type monitorActions = atomic.Pointer[monitorSnapshot]
 type monitorSnapshot struct {
-	ratings q.MonitorRatings
-	trials  q.TrialGroups
-	actions q.MonitorActions
-	sources map[int64]int64
+	decisions  *monitorDecisions
+	nextExpiry int64
+	ratings    q.MonitorRatings
+	trials     q.TrialGroups
+	actions    q.MonitorActions
+	sources    map[int64]int64
 }
 type groupMonitoring struct {
 	candidates  atomic.Pointer[[]scheduling.Trial]
@@ -54,7 +57,7 @@ type groupMonitoring struct {
 // schedulable flag, cooldown, or an administrator's priority change.
 func (g *OpenAIGatewayService) groupActions(group *int64) map[int64]string {
 	if g != nil && group != nil {
-		if snapshot := g.monitors.Load(); snapshot != nil {
+		if snapshot := g.currentMonitors(); snapshot != nil {
 			return snapshot.actions[*group]
 		}
 	}
@@ -63,7 +66,7 @@ func (g *OpenAIGatewayService) groupActions(group *int64) map[int64]string {
 
 // AccountMonitorActions returns only restrictions for the account's current groups.
 func (g *OpenAIGatewayService) AccountMonitorActions(accountID int64, groupIDs []int64) map[int64]string {
-	snapshot := g.monitors.Load()
+	snapshot := g.currentMonitors()
 	if snapshot == nil {
 		return nil
 	}
@@ -192,15 +195,14 @@ func (s *monitorSnapshot) inherit(child, source int64) {
 	s.actions[child] = merged
 }
 
-func (g *OpenAIGatewayService) installMonitorActions(actions q.MonitorActions, sources map[int64]int64, trials q.TrialGroups, ratings ...q.MonitorRatings) *monitorSnapshot {
-	s := &monitorSnapshot{actions: maps.Clone(actions), sources: sources, trials: trials}
-	if len(ratings) > 0 {
-		s.ratings = ratings[0]
+func newMonitorSnapshot(u q.MonitorUpdate, sources map[int64]int64) *monitorSnapshot {
+	s := &monitorSnapshot{actions: maps.Clone(u.Actions), sources: sources, trials: u.Trials, ratings: u.Ratings}
+	if len(u.TemporaryUntil) > 0 || len(u.CacheOnly) > 0 {
+		s.decisions = &monitorDecisions{Until: u.TemporaryUntil, Local: u.Actions, CacheOnly: u.CacheOnly}
 	}
 	for child, source := range sources {
 		s.inherit(child, source)
 	}
-	g.monitors.Store(s)
 	return s
 }
 
@@ -210,7 +212,7 @@ func (g *OpenAIGatewayService) monitorSourceGroup(ctx context.Context, group *in
 		return 0
 	}
 	for {
-		s := g.monitors.Load()
+		s := g.currentMonitors()
 		if s != nil && s.sources[*group] != 0 {
 			return s.sources[*group]
 		}
@@ -219,13 +221,15 @@ func (g *OpenAIGatewayService) monitorSourceGroup(ctx context.Context, group *in
 			return 0
 		}
 		source := current.SyncIsolationSourceGroupID
-		if s == nil || len(s.actions[source]) == 0 {
+		if s == nil || (len(s.actions[source]) == 0 && len(s.ratings[source]) == 0) {
 			return source
 		}
-		next := &monitorSnapshot{actions: maps.Clone(s.actions), trials: s.trials, ratings: s.ratings, sources: map[int64]int64{*group: source}}
+		next := *s
+		next.actions = maps.Clone(s.actions)
+		next.sources = map[int64]int64{*group: source}
 		maps.Copy(next.sources, s.sources)
 		next.inherit(*group, source)
-		if g.monitors.CompareAndSwap(s, next) {
+		if g.monitors.CompareAndSwap(s, &next) {
 			return source
 		}
 	}
@@ -256,37 +260,49 @@ func monitorTargets(gateway *OpenAIGatewayService, token string, plans []q.Monit
 		if !a.Schedulable || !a.IsActive() {
 			continue
 		}
+		base, key := a.GetOpenAIBaseURL(), a.GetOpenAIProtocolAPIKey()
+		identity := monitorSource(token, base, key)
+		if identity == "" {
+			// Keep the existing per-account history across OAuth token rotations.
+			identity = fmt.Sprintf("unsupported-%d", a.ID)
+		}
+		oauth := a.IsOpenAIOAuth()
 		for _, p := range plans {
 			if !p.Enabled || !slices.Contains(a.GroupIDs, p.Group) {
 				continue
 			}
-			base, key := a.GetOpenAIBaseURL(), a.GetOpenAIProtocolAPIKey()
-			source := monitorSource(token, base, key)
-			if source == "" {
-				source = fmt.Sprintf("unsupported-%d", a.ID)
-			}
-			source = fmt.Sprintf("%d/%s", p.Group, source)
+			source := fmt.Sprintf("%d/%s", p.Group, identity)
 			t := targets[source]
 			t.Group = p.Group
 			t.Plan = p
+			supported := a.IsModelSupported(p.Model)
 			available := a.IsSchedulable() && (a.Type != AccountTypeAPIKey || key != "") && a.IsOpenAICompatible() &&
-				a.IsModelSupported(p.Model) && a.GetModelRateLimitRemainingTime(p.Model) == 0 && !gateway.isOpenAIAccountModelRuntimeBlocked(a, p.Model)
+				supported && a.GetModelRateLimitRemainingTime(p.Model) == 0 && !gateway.isOpenAIAccountModelRuntimeBlocked(a, p.Model)
 			t.Available = t.Available || available
 			m := q.MonitorMember{ID: a.ID, Name: a.Name, Available: available}
 			switch {
-			case a.Type != AccountTypeAPIKey || !a.IsOpenAICompatible() || key == "":
-				m.Note = "需要 OpenAI 兼容 API Key"
-			case a.ProxyID != nil:
+			case oauth && !a.IsShadow() && !a.IsOpenAIAgentIdentity() && a.GetOpenAIAccessToken() == "" && a.GetOpenAIRefreshToken() == "":
+				m.Note = "缺少 OAuth 授权，请重新授权"
+			case oauth && a.ProxyID != nil && a.Proxy == nil:
+				m.Note = "账号代理不可用"
+			case !oauth && (a.Type != AccountTypeAPIKey || !a.IsOpenAICompatible() || key == ""):
+				m.Note = "需要 OpenAI OAuth 或兼容 API Key"
+			case !oauth && a.ProxyID != nil:
 				m.Note = "代理账号无法直连检测"
-			case q.CheckURL(base) != nil:
+			case !oauth && q.CheckURL(base) != nil:
 				m.Note = "需要直连 HTTPS 地址"
-			case !a.IsModelSupported(p.Model):
+			case !supported:
 				m.Note = "不支持所选模型"
 			default:
 				if representatives[source] == nil {
 					representatives[source] = a
 					t.Target = q.Target{Point: q.Point{Account: a.ID, Group: p.Group, Model: p.Model, Protocol: p.Protocol}, Name: a.Name}
 					t.Upstream = a.GetMappedModel(p.Model)
+					if oauth {
+						t.OAuth = true
+						t.Protocol = "responses"
+						t.Upstream = normalizeOpenAIModelForUpstream(a, t.Upstream)
+					}
 				}
 			}
 			t.Members = append(t.Members, m)
@@ -381,13 +397,17 @@ func (b *QualityBridge) refreshMonitorState(ctx context.Context) error {
 // Caller holds watch.mu until the matching policies and workers are in place.
 func (b *QualityBridge) applyMonitorUpdate(ctx context.Context, u q.MonitorUpdate, cancelMissing bool) {
 	b.watch.candidates.Store(&u.Candidates)
-	snapshot := b.gateway.installMonitorActions(u.Actions, b.watch.sources, u.Trials, u.Ratings)
+	snapshot := newMonitorSnapshot(u, b.watch.sources)
+	// Publish the full restrictions for older gateways. Each updated gateway
+	// applies the separate deadlines locally, even if synchronization stops.
+	b.gateway.monitors.Store(snapshot.at(time.Now().Unix()))
 	if b.cache != nil {
 		raw, _ := json.Marshal(snapshot.actions)
 		sources, _ := json.Marshal(snapshot.sources)
 		trials, _ := json.Marshal(snapshot.trials)
 		ratings, _ := json.Marshal(snapshot.ratings)
-		if err := b.cache.MSet(ctx, monitorKey, raw, monitorSourcesKey, sources, monitorTrialsKey, trials, monitorRatingsKey, ratings).Err(); err != nil {
+		temporary, _ := json.Marshal(snapshot.decisions)
+		if err := b.cache.MSet(ctx, monitorKey, raw, monitorSourcesKey, sources, monitorTrialsKey, trials, monitorRatingsKey, ratings, monitorTemporaryKey, temporary).Err(); err != nil {
 			slog.Warn("quality actions sync failed", "error", err)
 		} else {
 			_ = b.cache.Publish(ctx, monitorKey, "refresh").Err()
@@ -443,6 +463,12 @@ func (b *QualityBridge) syncGroupMonitors(ctx context.Context, c q.Config) error
 			defer b.wg.Done()
 			defer cancel()
 			defer func() { b.watch.mu.Lock(); delete(b.watch.workers, job.ID); b.watch.mu.Unlock() }()
+			send := func(r q.Result, partial bool) {
+				v := q.MonitorResult{Source: job.Source, Result: r, Partial: partial}
+				if _, e := b.exchangeMonitors(ctx, "monitor-result", v); e != nil && ctx.Err() == nil {
+					slog.Warn("quality monitor result failed", "account", a.ID, "error", e)
+				}
+			}
 			if job.DelaySeconds > 0 {
 				select {
 				case <-run.Done():
@@ -452,20 +478,25 @@ func (b *QualityBridge) syncGroupMonitors(ctx context.Context, c q.Config) error
 				// The operator may have switched the account off while this job was queued.
 				current, err := b.repo.GetByID(run, a.ID)
 				if err != nil || current == nil || !current.Schedulable || !current.IsActive() {
+					send(monitorProbeUnavailable(t, job.ID, "账号不可用，本轮未检测"), false)
 					return
 				}
+				if t.OAuth {
+					if !current.IsOpenAIOAuth() || !current.IsSchedulable() || !current.IsModelSupported(t.Model) || normalizeOpenAIModelForUpstream(current, current.GetMappedModel(t.Model)) != t.Upstream {
+						send(monitorProbeUnavailable(t, job.ID, "账号状态或模型已变更，本轮未检测"), false)
+						return
+					}
+					a = current
+				}
 			}
-			p := q.Plan{Group: t.Group, Model: t.Model, Protocol: t.Protocol, Tokens: 2048, Rounds: 1, Candy: "score", Dubias: true}
-			in := q.Input{RetryDubias: t.Plan.RetryDubias, Job: q.Job{Target: t.Target, Plan: p, ID: job.ID}, Upstream: t.Upstream, URL: a.GetOpenAIBaseURL(), Key: a.GetOpenAIProtocolAPIKey()}
+			in, issue := b.monitorProbeInput(run, t, a, job.ID)
+			if issue != "" {
+				send(monitorProbeUnavailable(t, job.ID, issue), false)
+				return
+			}
 			if d, e := b.iq.GetDetectionModels(run); e == nil && len(d.CandyPrompt) <= 32768 {
 				in.Prompt = d.CandyPrompt
 				in.Answer = d.CandyAnswer
-			}
-			send := func(r q.Result, partial bool) {
-				v := q.MonitorResult{Source: job.Source, Result: r, Partial: partial}
-				if _, e := b.exchangeMonitors(ctx, "monitor-result", v); e != nil && ctx.Err() == nil {
-					slog.Warn("quality monitor result failed", "account", a.ID, "error", e)
-				}
 			}
 			r := q.MonitorProbe(run, in, func(r q.Result) { send(r, true) })
 			send(r, false)

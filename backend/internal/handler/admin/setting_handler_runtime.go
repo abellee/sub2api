@@ -10,6 +10,16 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+func (h *SettingHandler) GetOAuthIPv6PoolStatus(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	status, err := h.IPv6Gateway.IPv6PoolStatus(c.Request.Context())
+	if err != nil {
+		response.Error(c, 503, "IPv6 pool status unavailable")
+		return
+	}
+	response.Success(c, status)
+}
+
 func (h *SettingHandler) GetOAuthIPv6PoolSettings(c *gin.Context) {
 	v, err := h.settingService.GetOAuthIPv6PoolSettings(c.Request.Context())
 	if err != nil {

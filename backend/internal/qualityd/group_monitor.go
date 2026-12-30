@@ -81,6 +81,7 @@ func validateMonitors(plans []MonitorPlan) error {
 }
 
 type MonitorRating struct {
+	SourceID          int64    `json:",omitempty"`
 	Bias              *float64 `json:",omitempty"`
 	Score             float64
 	Outputs, Failures int
@@ -98,6 +99,7 @@ type MonitorMember struct {
 
 // Source and lease identifiers are only exchanged on the private API.
 type MonitorTarget struct {
+	OAuth     bool       `json:",omitempty"`
 	TrialPlan *TrialPlan `json:",omitempty"`
 	History   CacheHistory
 	Target
@@ -135,6 +137,7 @@ type MonitorResult struct {
 }
 type MonitorRow struct {
 	MonitorTarget
+	TemporaryUntil                map[int64]int64 `json:",omitempty"`
 	AccountFirst                  map[int64]*AccountFirst
 	AccountThrough                int64
 	VerifyFirst                   bool
@@ -153,12 +156,13 @@ type MonitorRow struct {
 	TrialFocused                  bool
 }
 type monitorState struct {
-	TrialFocus int64
-	SameSource bool
-	Row        MonitorRow
-	Lease      string
-	Until      int64
-	Started    int64
+	SharedSource string `json:",omitempty"`
+	TrialFocus   int64
+	SameSource   bool
+	Row          MonitorRow
+	Lease        string
+	Until        int64
+	Started      int64
 }
 type monitorStore map[string]*monitorState
 
@@ -179,14 +183,16 @@ type TrialSource struct {
 type TrialGroups map[int64][]TrialSource
 
 type MonitorUpdate struct {
-	Candidates []scheduling.Trial `json:",omitempty"`
-	Ratings    MonitorRatings
-	Trials     TrialGroups
-	Losses     []LossRequest
-	Traffic    []TrafficRequest
-	Jobs       []MonitorJob
-	Running    []string
-	Actions    MonitorActions
+	CacheOnly      map[int64]map[int64]bool  `json:",omitempty"`
+	TemporaryUntil map[int64]map[int64]int64 `json:",omitempty"`
+	Candidates     []scheduling.Trial        `json:",omitempty"`
+	Ratings        MonitorRatings
+	Trials         TrialGroups
+	Losses         []LossRequest
+	Traffic        []TrafficRequest
+	Jobs           []MonitorJob
+	Running        []string
+	Actions        MonitorActions
 }
 
 func MonitorPassed(r Result) bool { return r.Candy == "pass" && r.Data["dubias"] == 100 }
@@ -250,12 +256,20 @@ func (m *MonitorRow) observe(now int64, note string) {
 	}
 }
 
+func (m *MonitorRow) retestAt(now int64) int64 {
+	minutes := m.Plan.RetestMinutes
+	if m.hasTemporary(now) {
+		minutes = min(minutes, m.Plan.Minutes)
+	}
+	return now + int64(minutes)*60
+}
+
 func (m *MonitorRow) stop(now int64, reason string) {
 	m.Paused, m.Demoted = true, false
 	m.AccountThrough = 0
 	m.Trial, m.RetryTrial, m.CacheOnly = nil, false, false
 	m.RestoreAt, m.ObserveSince = 0, 0
-	m.Next = now + int64(m.Plan.RetestMinutes)*60
+	m.Next = m.retestAt(now)
 	m.Reason, m.Note = reason, ""
 }
 
@@ -286,7 +300,7 @@ func (m *MonitorRow) finish(v MonitorResult, now int64) {
 	}
 	interval := int64(m.Plan.Minutes) * 60
 	if m.Paused {
-		m.Next = now + int64(m.Plan.RetestMinutes)*60
+		m.Next = m.retestAt(now)
 	} else {
 		m.Next = now + interval
 	}
@@ -340,6 +354,10 @@ func (m *MonitorRow) evaluateTraffic(now int64, round bool) {
 	}
 	if round && firstEnabled && c.FirstMS > 0 {
 		m.FirstWindow.record(c.FirstMS/1000, p.FirstMaxSeconds, p.FirstStopSeconds, false)
+	}
+	// Live samples during a temporary restore cannot replace a full retest.
+	if m.Paused {
+		return
 	}
 	var stop, low []string
 	w := &m.TimedCache
@@ -505,16 +523,26 @@ func (states monitorStore) update() MonitorUpdate {
 	type memberKey struct{ group, account int64 }
 	focusedIDs := map[memberKey]bool{}
 	for _, v := range states {
-		if v.Lease != "" {
+		if v.Lease != "" && !slices.Contains(u.Running, v.Lease) {
 			u.Running = append(u.Running, v.Lease)
 		}
 		r := v.Row
+		// An empty group still owns its ratings while it gathers samples.
+		if u.Ratings[r.Group] == nil {
+			u.Ratings[r.Group] = map[string]map[int64]MonitorRating{}
+		}
+		if len(r.TemporaryUntil) > 0 {
+			if u.TemporaryUntil == nil {
+				u.TemporaryUntil = make(map[int64]map[int64]int64)
+			}
+			if u.TemporaryUntil[r.Group] == nil {
+				u.TemporaryUntil[r.Group] = make(map[int64]int64)
+			}
+			maps.Copy(u.TemporaryUntil[r.Group], r.TemporaryUntil)
+		}
 		var trial TrialSource
 		for _, a := range r.Members {
 			for model, rating := range a.Ratings {
-				if u.Ratings[r.Group] == nil {
-					u.Ratings[r.Group] = map[string]map[int64]MonitorRating{}
-				}
 				if u.Ratings[r.Group][model] == nil {
 					u.Ratings[r.Group][model] = map[int64]MonitorRating{}
 				}
@@ -539,6 +567,17 @@ func (states monitorStore) update() MonitorUpdate {
 				u.Actions[r.Group] = map[int64]string{}
 			}
 			u.Actions[r.Group][a.ID] = action
+			// Individual first-token restrictions still apply under a source trial.
+			first := r.AccountFirst[a.ID]
+			if r.CacheOnly && !r.VerifyFirst && !r.Paused && (first == nil || first.RestoreAt == 0 && first.TrialSince == 0) {
+				if u.CacheOnly == nil {
+					u.CacheOnly = make(map[int64]map[int64]bool)
+				}
+				if u.CacheOnly[r.Group] == nil {
+					u.CacheOnly[r.Group] = make(map[int64]bool)
+				}
+				u.CacheOnly[r.Group][a.ID] = true
+			}
 		}
 		if len(trial.Accounts) > 0 {
 			u.Candidates = append(u.Candidates, v.trialEvidence(trial.Accounts))
@@ -585,7 +624,7 @@ func (s *Server) syncMonitors(b MonitorBatch, now int64) (MonitorUpdate, error) 
 	states := monitorStore{}
 	var due []string
 	var traffic []TrafficRequest
-	var active int
+	active := make(map[string]bool)
 	var lastStart int64
 	for source, t := range b.Targets {
 		if len(t.Members) == 0 || t.Group != t.Plan.Group || !t.Plan.Enabled || !slices.Contains(s.cfg.Monitors, t.Plan) {
@@ -614,12 +653,18 @@ func (s *Server) syncMonitors(b MonitorBatch, now int64) (MonitorUpdate, error) 
 			v.Row.Plan.TimedCache = t.Plan.TimedCache
 			v.Row.TimedCache = TimedCacheReading{Since: v.Row.TimedCache.Since, Demoted: v.Row.TimedCache.Demoted && t.Plan.TimedCache.Low > 0}
 		}
+		// Enabling probes for an existing OAuth account keeps its live windows and trials.
+		if t.OAuth && v.Row.Issue != "" && v.Row.Account == 0 && len(v.Row.Members) == 1 && v.Row.Members[0].ID == t.Account {
+			v.Row.Target, v.Row.Upstream = t.Target, t.Upstream
+			v.Row.Next = now
+		}
 		targetChanged := v.Row.Upstream != t.Upstream || v.Row.Protocol != t.Protocol || v.Row.Account != t.Account || v.Row.Model != t.Model
 		if v.Row.Plan != t.Plan || targetChanged {
 			// A new representative must not silently clear an existing quarantine.
 			oldRow := v.Row
 			v = &monitorState{SameSource: v.SameSource, Row: MonitorRow{Paused: oldRow.Paused, Warning: oldRow.Warning, Demoted: oldRow.Demoted, Reason: oldRow.Reason, ObserveSince: oldRow.ObserveSince, RetryTrial: oldRow.RetryTrial, CacheOnly: oldRow.CacheOnly}}
 			v.Row.TimedCache.Since = oldRow.TimedCache.Since
+			v.Row.TemporaryUntil = oldRow.TemporaryUntil
 			v.Row.VerifyFirst = oldRow.VerifyFirst && t.Plan.FirstMaxSeconds > 0
 			if oldRow.Plan.FirstMaxSeconds == t.Plan.FirstMaxSeconds && oldRow.Plan.FirstLowPercent == t.Plan.FirstLowPercent && oldRow.Model == t.Model {
 				v.Row.AccountFirst, v.Row.AccountThrough = oldRow.AccountFirst, oldRow.AccountThrough
@@ -656,6 +701,9 @@ func (s *Server) syncMonitors(b MonitorBatch, now int64) (MonitorUpdate, error) 
 			t.History = v.Row.History
 		}
 		v.Row.MonitorTarget = t
+		maps.DeleteFunc(v.Row.TemporaryUntil, func(id, until int64) bool {
+			return until <= now || !slices.ContainsFunc(t.Members, func(a MonitorMember) bool { return a.ID == id })
+		})
 		// Rows written before first-token trials only retained the reason.
 		if t.Plan.FirstMaxSeconds > 0 && (v.Row.Demoted || v.Row.Trial != nil) && strings.Contains(v.Row.Reason, "平均首字高于") {
 			v.Row.VerifyFirst = true
@@ -679,7 +727,7 @@ func (s *Server) syncMonitors(b MonitorBatch, now int64) (MonitorUpdate, error) 
 		v.Row.syncAccountFirst(now)
 		states[source] = v
 		if v.Lease != "" {
-			active++
+			active[v.Lease] = true
 		}
 		lastStart = max(lastStart, v.Started)
 		if b.IndependentTraffic {
@@ -687,7 +735,7 @@ func (s *Server) syncMonitors(b MonitorBatch, now int64) (MonitorUpdate, error) 
 				traffic = append(traffic, request)
 			}
 		}
-		if t.Issue == "" && v.Lease == "" && v.Row.Next <= now {
+		if t.Issue == "" && (!t.OAuth || t.Available) && v.Lease == "" && v.Row.Next <= now {
 			due = append(due, source)
 		}
 	}
@@ -713,8 +761,33 @@ func (s *Server) syncMonitors(b MonitorBatch, now int64) (MonitorUpdate, error) 
 		return a.Account < b.Account
 	})
 	jobs := []MonitorJob{}
-	for _, k := range due[:max(0, min(len(due), b.Slots, MonitorConcurrency-active))] {
+	// Share only probes dispatched together. Each group still owns its live
+	// traffic, thresholds, next check and ability to cancel its own result.
+	type probeKey struct {
+		account                   int64
+		model, upstream, protocol string
+		retry                     bool
+	}
+	shared := make(map[probeKey]string)
+	slots := min(b.Slots, MonitorConcurrency-len(active))
+	for _, k := range due {
 		v := states[k]
+		v.SharedSource = ""
+		if r := v.Row; r.OAuth {
+			key := probeKey{r.Account, r.Model, r.Upstream, r.Protocol, r.Plan.RetryDubias}
+			if source, ok := shared[key]; ok {
+				leader := states[source]
+				v.SharedSource, v.Lease, v.Started, v.Until = source, leader.Lease, leader.Started, leader.Until
+				v.Row.Running = true
+				continue
+			}
+			if len(jobs) < slots {
+				shared[key] = k
+			}
+		}
+		if len(jobs) >= slots {
+			continue
+		}
 		v.Lease = uuid.NewString()
 		v.Started = max(now, lastStart+8)
 		lastStart = v.Started
@@ -741,19 +814,27 @@ func (s *Server) completeMonitor(result MonitorResult, now int64) (MonitorUpdate
 	if err != nil {
 		return MonitorUpdate{}, err
 	}
-	v := states[result.Source]
-	if v == nil || v.Lease == "" || v.Lease != result.Result.ID || !slices.Contains(s.cfg.Monitors, v.Row.Plan) {
+	if result.Result.ID == "" || result.Partial && result.Result.Candy != "wrong" {
 		return states.update(), nil
 	}
-	if result.Partial && result.Result.Candy != "wrong" {
+	var changed *monitorState
+	for source, v := range states {
+		if v.Lease != result.Result.ID || (source != result.Source && v.SharedSource != result.Source) || !slices.Contains(s.cfg.Monitors, v.Row.Plan) {
+			continue
+		}
+		local := result
+		local.Result.Target = v.Row.Target
+		if !result.Partial {
+			v.Lease, v.SharedSource = "", ""
+			v.Row.Running = false
+		}
+		v.Row.finish(local, now)
+		changed = v
+	}
+	if changed == nil {
 		return states.update(), nil
 	}
-	if !result.Partial {
-		v.Lease = ""
-		v.Row.Running = false
-	}
-	v.Row.finish(result, now)
-	states.protectLastSource(v)
+	states.protectLastSource(changed)
 	states.focusTrials(now)
 	if err = put(s.db, "monitor", "current", now, states); err != nil {
 		return MonitorUpdate{}, err

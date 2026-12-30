@@ -21,7 +21,7 @@ func TestIPv6ManagerRollingGateways(t *testing.T) {
 	p, fixture := testOAuthIPv6Pool(t, `{"strategy":"key"}`)
 	limits := defaultOAuthIPv6PoolSettings()
 	limits.CIDR = "2001:db8:100::/64"
-	limits.InitialSize = 5
+	limits.InitialSize = 100
 	limits.MinFree = 1
 	m := &ipv6Manager{pool: p, prefix: netip.MustParsePrefix(limits.CIDR), device: "eth0"}
 	socket := filepath.Join(t.TempDir(), "pool.sock")
@@ -57,6 +57,13 @@ func TestIPv6ManagerRollingGateways(t *testing.T) {
 	other, release2 := b.acquire(caller, row.ID, row.Pool)
 	require.Equal(t, ip, other)
 	require.NotNil(t, release2)
+	status, err := (&OpenAIGatewayService{oauthIPv6: b}).IPv6PoolStatus(ctx)
+	require.NoError(t, err)
+	require.Len(t, status.Addresses, 100)
+	require.Equal(t, ip, status.Addresses[0].IP.String())
+	require.Equal(t, 2, status.Addresses[0].Requests)
+	require.Equal(t, int64(2), status.Addresses[0].Key)
+	require.Equal(t, 2, status.Addresses[0].Clients[0].Requests)
 	release()
 	plan.Accounts = nil
 	plan.At = time.Now()

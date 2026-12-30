@@ -208,6 +208,7 @@ interface MonitorWindow {
   Stop: number
 }
 export interface MonitorRow extends Point {
+  TemporaryUntil?: Record<number, number>
   Name: string
   Members: {
     ID: number
@@ -527,6 +528,9 @@ export interface Measurements {
 }
 const pointParams = (p: Point) => ({ group: p.Group, account: p.Account, model: p.Model, protocol: p.Protocol })
 export const quality = {
+  async restoreMonitor(Group: number, Account: number, Minutes: number) {
+    return (await apiClient.post<{ Until: number }>('/admin/quality/monitor-restore', { Group, Account, Minutes })).data
+  },
   async errorStats(group:number,account?:number) {
     const path='/admin/quality/monitor-errors'
     type Rows = Record<number,ErrorStats>

@@ -42,14 +42,15 @@ if op=='inherit' and stage==0 then return 2 end
 if op=='start' or op=='inherit' then
     redis.call('ZREMRANGEBYSCORE',active,'-inf',now)
     local cap=tonumber(ARGV[7])
-    if stage==-1 then
+    local temporary=ARGV[8]=='temporary'
+    if stage==-1 and not temporary then
         if ARGV[8]~='last' then return -1 end
         cap=1
-    elseif stage>0 then
+    elseif stage>0 and not temporary then
         if stage==1 then cap=p.FirstConcurrency
         else cap=math.max(p.FirstConcurrency,math.floor(cap*p.Steps[stage-1].ConcurrencyPercent/100)) end
     end
-    if stage~=0 then
+    if stage~=0 and not temporary then
         local original=tonumber(ARGV[7])
         if original>0 then cap=math.min(cap,original) end
         redis.call('ZREMRANGEBYSCORE',recovering,'-inf',now)
@@ -68,8 +69,8 @@ if op=='start' or op=='inherit' then
 end
 if op=='finish' then
     -- A stage change invalidates old leases. Duplicate callbacks are also ignored.
-    redis.call('ZREM',recovering,token)
-    if redis.call('ZREM',active,token)==0 or outcome=='' or stage==-1 then return 0 end
+    local limited=redis.call('ZREM',recovering,token)
+    if redis.call('ZREM',active,token)==0 or outcome=='' or (stage==-1 and limited==1) then return 0 end
 end
 local cutoff=now-p.WindowSeconds
 redis.call('ZREMRANGEBYSCORE',total,'-inf',cutoff)
@@ -90,6 +91,8 @@ if not ok then
     log(outcome)
 end
 redis.call('HSET',meta,'streak',streak)
+-- Temporary traffic is measured even during cooldown. Keep the original deadline.
+if stage==-1 then return 1 end
 if stage==0 then redis.call('EXPIRE',meta,p.WindowSeconds) else redis.call('PERSIST',meta) end
 local n,f=redis.call('ZCARD',total),redis.call('ZCARD',errors)
 local reason=nil

@@ -8,6 +8,7 @@ import (
 	"hash/fnv"
 	"log/slog"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -412,6 +413,7 @@ func (s *defaultOpenAIAccountScheduler) attemptPreviousResponseLayer(
 		return nil, true, err
 	}
 	if selection != nil && selection.Account != nil {
+		ctx := s.service.withCacheBinding(ctx, req.GroupID, selection.Account.ID)
 		compatible, _ := s.isAccountRequestCompatibleReason(withOpenAIImageSizeStickyAccount(ctx, selection.Account.ID), selection.Account, req)
 		hasGroupMetadata := len(selection.Account.GroupIDs) > 0 || len(selection.Account.AccountGroups) > 0
 		groupCompatible := !hasGroupMetadata || selection.Account.matchesSchedulingGroup(req.GroupID)
@@ -547,7 +549,10 @@ func (s *defaultOpenAIAccountScheduler) selectBySessionHash(
 	if accountID <= 0 {
 		return nil, false, nil
 	}
-	if routing(ctx).skipSticky(accountID) || !req.DisableStickyEscape && s.service.monitorLow(req.GroupID, accountID) {
+	if accountID != req.GuardianParentAccountID {
+		ctx = s.service.withCacheBinding(ctx, req.GroupID, accountID)
+	}
+	if routing(ctx).skipSticky(accountID) || !req.DisableStickyEscape && s.service.skipDemotedBinding(ctx, req.GroupID, accountID) {
 		return nil, false, nil
 	}
 	if req.ExcludedIDs != nil {
@@ -685,14 +690,15 @@ func (s *defaultOpenAIAccountScheduler) shouldEscapeStickyAccount(accountID int6
 }
 
 type openAIAccountCandidateScore struct {
-	account   *Account
-	loadInfo  *AccountLoadInfo
-	loadKnown bool
-	score     float64
-	priority  int
-	errorRate float64
-	ttft      float64
-	hasTTFT   bool
+	cacheSource int64
+	account     *Account
+	loadInfo    *AccountLoadInfo
+	loadKnown   bool
+	score       float64
+	priority    int
+	errorRate   float64
+	ttft        float64
+	hasTTFT     bool
 }
 
 type openAIAccountCandidateHeap []openAIAccountCandidateScore
@@ -1064,7 +1070,11 @@ func (s *defaultOpenAIAccountScheduler) buildOpenAIAccountLoadPlan(
 			weights.Reset*resetFactor +
 			weights.QuotaHeadroom*quotaHeadroomFactor +
 			weights.UpstreamCost*(upstreamCostFactor-openAIUpstreamCostNeutralFactor)
-		item.score += 5 * ratingDelta(ratings[item.account.ID], now.Unix())
+		rating := ratings[item.account.ID]
+		item.score += 5 * ratingDelta(rating, now.Unix())
+		if rating.SourceID != 0 && currentMonitorRating(rating, now.Unix()) && plan.recovery.rank[item.account.ID] == 0 && s.service.groupActions(req.GroupID)[item.account.ID] == "" {
+			item.cacheSource = rating.SourceID
+		}
 		// Quality only adjusts the score of an already eligible account.
 		if rank, ok := s.service.qualityRank(ctx, req, item.account.ID); ok && rank.Boost > 0 {
 			item.score += rank.Boost * (rank.Score/100 - 0.5)
@@ -1090,6 +1100,44 @@ func (s *defaultOpenAIAccountScheduler) buildOpenAIAccountLoadPlan(
 
 	plan.selectionOrder = s.buildOpenAISelectionOrder(req, plan)
 	return plan
+}
+
+// A source gets one draw even if its clones fill the top K. Keep spare
+// accounts for retries. Only admit peers from outside K at comparable
+// load and priority, and never expand across a cost preference.
+func distinctCacheSources(ranked, pool []openAIAccountCandidateScore, costOrdered bool) ([]openAIAccountCandidateScore, []openAIAccountCandidateScore) {
+	if len(ranked) < 2 || !slices.ContainsFunc(ranked, func(c openAIAccountCandidateScore) bool { return c.cacheSource != 0 }) {
+		return ranked, nil
+	}
+	seen := make(map[int64]bool)
+	var leaders, backups []openAIAccountCandidateScore
+	for _, c := range ranked {
+		if c.cacheSource != 0 && seen[c.cacheSource] {
+			backups = append(backups, c)
+			continue
+		}
+		seen[c.cacheSource] = true
+		leaders = append(leaders, c)
+	}
+	if len(backups) == 0 || costOrdered || len(ranked) == len(pool) {
+		return leaders, backups
+	}
+	first := ranked[0]
+	best := make(map[int64]openAIAccountCandidateScore)
+	for _, c := range pool {
+		if c.cacheSource == 0 || seen[c.cacheSource] || c.priority != first.priority || first.score-c.score > 1 || c.loadInfo.LoadRate > first.loadInfo.LoadRate+20 || c.loadInfo.LoadRate >= 100 {
+			continue
+		}
+		if old, ok := best[c.cacheSource]; !ok || isOpenAIAccountCandidateBetter(c, old) {
+			best[c.cacheSource] = c
+		}
+	}
+	peers := make([]openAIAccountCandidateScore, 0, len(best))
+	for _, c := range best {
+		peers = append(peers, c)
+	}
+	leaders = append(leaders, selectTopKOpenAICandidates(peers, len(backups))...)
+	return leaders, backups[:len(ranked)-len(leaders)]
 }
 
 func (s *defaultOpenAIAccountScheduler) buildOpenAISelectionOrder(
@@ -1124,7 +1172,11 @@ func (s *defaultOpenAIAccountScheduler) buildOpenAISelectionOrder(
 			}
 		}
 		if len(primary) == 0 {
-			primary = buildOpenAIWeightedSelectionOrder(ranked, req)
+			leaders, backups := distinctCacheSources(ranked, pool, plan.includeOverflowFallback)
+			if len(leaders) == 1 {
+				leaders, backups = ranked, nil
+			}
+			primary = append(buildOpenAIWeightedSelectionOrder(leaders, req), backups...)
 		}
 		if !plan.includeOverflowFallback || groupTopK >= len(pool) {
 			return primary
@@ -1553,6 +1605,13 @@ func (s *defaultOpenAIAccountScheduler) selectByLoadBalance(
 	req OpenAIAccountScheduleRequest,
 ) (*AccountSelectionResult, int, int, float64, error) {
 	budget := newOpenAISelectionProbeBudget()
+	if req.StickyWeighted {
+		owner := req.StickyPreviousAccountID
+		if owner == 0 {
+			owner = req.StickyAccountID
+		}
+		ctx = s.service.withCacheBinding(ctx, req.GroupID, owner)
+	}
 	accounts, err := s.service.listSchedulableAccounts(ctx, req.GroupID, req.Platform)
 	if err != nil {
 		return nil, 0, 0, 0, err
@@ -2496,6 +2555,7 @@ func (s *OpenAIGatewayService) selectLegacyAccountByPreviousResponse(
 	}
 	account := selection.Account
 	scheduler := &defaultOpenAIAccountScheduler{service: s, stats: newOpenAIAccountRuntimeStats()}
+	ctx = s.withCacheBinding(ctx, groupID, account.ID)
 	compatible, _ := scheduler.isAccountRequestCompatibleReason(withOpenAIImageSizeStickyAccount(ctx, account.ID), account, OpenAIAccountScheduleRequest{
 		GroupID:                 groupID,
 		Platform:                platform,
@@ -2571,6 +2631,7 @@ func (s *OpenAIGatewayService) selectAccountWithSchedulerOnce(
 			}
 			fallbackScheduler := &defaultOpenAIAccountScheduler{service: s, stats: newOpenAIAccountRuntimeStats()}
 			selection, _, err := fallbackScheduler.selectBySessionHash(ctx, OpenAIAccountScheduleRequest{
+				GuardianParentAccountID: guardianParentAccountID,
 				GroupID:                 groupID,
 				Platform:                platform,
 				SessionHash:             sessionHash,

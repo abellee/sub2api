@@ -1,10 +1,12 @@
 package service
 
 import (
+	"strconv"
 	"testing"
 	"time"
 
 	q "github.com/Wei-Shaw/sub2api/internal/qualityd"
+	"github.com/Wei-Shaw/sub2api/internal/scheduling"
 	"github.com/stretchr/testify/require"
 )
 
@@ -56,4 +58,63 @@ func TestQualityMonitorHealthyStickyBeatsRating(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, int64(1), got.ID)
 	}
+}
+
+func TestQualityMonitorCacheSmoothing(t *testing.T) {
+	t.Setenv("SCHEDULERD_MODE_FILE", "")
+	t.Setenv("SCHEDULERD_MODE", "off")
+	key := scheduling.Key{Group: 27, Account: 1, Model: "m"}
+	target := q.MonitorTarget{Plan: q.MonitorPlan{TimedCache: q.TimedCachePolicy{MinSamples: 20, Low: 85}}, Members: []q.MonitorMember{{ID: 1}, {ID: 2}}}
+	plan := func(through int64, samples int, hits int64, old *monitorPreferences) *monitorPreferences {
+		req := scheduling.Request{Through: through, Accounts: []scheduling.Evidence{{Key: key}}}
+		return planSourcePreferences(t.Context(), req, map[scheduling.Key]*sourceCacheTotals{key: {target: target, indices: map[int64]int{1: 0}, samples: samples, hits: hits, inputs: 100}}, old)
+	}
+	small := plan(60, 19, 100, nil)
+	require.Empty(t, small.cacheRates)
+	require.Equal(t, 70., small.groups[27][1]["m"].Score)
+	good := plan(120, 20, 96, small)
+	require.Equal(t, good.groups[27][1]["m"], good.groups[27][2]["m"])
+	dip := plan(180, 20, 80, good)
+	require.InDelta(t, .92, dip.cacheRates[key], 1e-9)
+	require.Less(t, dip.groups[27][1]["m"].Score, good.groups[27][1]["m"].Score)
+	require.Equal(t, .80, plan(300, 20, 80, good).cacheRates[key])
+	require.Empty(t, plan(180, 0, 0, good).cacheRates)
+}
+
+func TestQualityMonitorSourceShares(t *testing.T) {
+	group := int64(27)
+	now := time.Now().Unix()
+	s := openAIResetTestScheduler(0)
+	s.service.cfg.Gateway.OpenAIWS.LBTopK = 2
+	accounts := []*Account{{ID: 1}, {ID: 2}, {ID: 3}, {ID: 4}}
+	ratings := q.MonitorRatings{group: {"m": {}}}
+	for _, a := range accounts {
+		ratings[group]["m"][a.ID] = q.MonitorRating{Through: now, Score: 86, SourceID: 1}
+	}
+	ratings[group]["m"][4] = q.MonitorRating{Through: now, Score: 76, SourceID: 4}
+	s.service.installMonitorActions(nil, nil, nil, ratings)
+	var legacy, advanced int
+	for i := range 5000 {
+		pool := append([]*Account(nil), accounts...)
+		preferMonitorAccount(pool, monitorAccountLoad, ratings[group]["m"], nil, errorRouting{}, openAILegacyUpstreamRateOrder{})
+		if pool[0].ID != 4 {
+			legacy++
+		}
+		req := OpenAIAccountScheduleRequest{GroupID: &group, RequestedModel: "m", SessionHash: strconv.Itoa(i)}
+		plan := s.buildOpenAIAccountLoadPlan(t.Context(), req, accounts, nil)
+		if plan.selectionOrder[0].account.ID != 4 {
+			advanced++
+		}
+	}
+	require.InDelta(t, .6225, float64(legacy)/5000, .04)
+	require.InDelta(t, .60, float64(advanced)/5000, .04)
+	req := OpenAIAccountScheduleRequest{GroupID: &group, RequestedModel: "m"}
+	plan := s.buildOpenAIAccountLoadPlan(t.Context(), req, accounts, map[int64]*AccountLoadInfo{4: {LoadRate: 60}})
+	for _, c := range plan.selectionOrder {
+		require.NotEqual(t, int64(4), c.account.ID)
+	}
+	s.service.cfg.Gateway.OpenAIWS.LBTopK = 4
+	plan = s.buildOpenAIAccountLoadPlan(t.Context(), req, accounts, nil)
+	require.Len(t, plan.selectionOrder, 4)
+	require.NotEqual(t, plan.selectionOrder[0].cacheSource, plan.selectionOrder[1].cacheSource)
 }

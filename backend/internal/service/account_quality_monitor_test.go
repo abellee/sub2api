@@ -13,8 +13,43 @@ import (
 	"time"
 
 	q "github.com/Wei-Shaw/sub2api/internal/qualityd"
+	"github.com/Wei-Shaw/sub2api/internal/scheduling"
 	"github.com/stretchr/testify/require"
 )
+
+func (g *OpenAIGatewayService) installMonitorActions(actions q.MonitorActions, sources map[int64]int64, trials q.TrialGroups, ratings ...q.MonitorRatings) *monitorSnapshot {
+	u := q.MonitorUpdate{Actions: actions, Trials: trials}
+	if len(ratings) > 0 {
+		u.Ratings = ratings[0]
+	}
+	s := newMonitorSnapshot(u, sources)
+	g.monitors.Store(s)
+	return s
+}
+
+func TestQualityMonitorOAuth(t *testing.T) {
+	a := &Account{ID: 2, GroupIDs: []int64{8}, Schedulable: true, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Status: StatusActive, Credentials: map[string]any{"access_token": "test-private"}}
+	p := q.MonitorPlan{Enabled: true, Group: 8, Model: "gpt-5", Protocol: "chat"}
+	targets, reps := monitorTargets(nil, "local", []q.MonitorPlan{p}, []*Account{a})
+	target := targets["8/unsupported-2"]
+	require.True(t, target.OAuth && target.Available)
+	require.Equal(t, "responses", target.Protocol)
+	require.Empty(t, target.Issue)
+	require.Len(t, reps, 1)
+	raw, err := json.Marshal(targets)
+	require.NoError(t, err)
+	require.NotContains(t, string(raw), "test-private")
+	upstream := &ipv6HTTPStub{}
+	bridge := &QualityBridge{gateway: &OpenAIGatewayService{httpUpstream: upstream}}
+	in, issue := bridge.monitorProbeInput(t.Context(), target, a, "job")
+	require.Empty(t, issue)
+	require.Empty(t, in.Key)
+	require.NotNil(t, in.Responses)
+	resp, err := in.Responses(t.Context(), map[string]any{"model": target.Upstream, "input": []any{map[string]any{"role": "user", "content": "hello"}}, "stream": true}, "probe")
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+	require.Equal(t, 1, upstream.calls)
+}
 
 func TestQualityMonitorDeduplicatesGroup(t *testing.T) {
 	p := q.MonitorPlan{Group: 8, Enabled: true, Model: "gpt-5", Protocol: "responses", Minutes: 10, CacheMin: 70}
@@ -288,8 +323,53 @@ func TestQualityMonitorPostgres(t *testing.T) {
 		require.Equal(t, 1, p.groups[8][2]["m"].Failures)
 		require.Zero(t, p.groups[8][3]["m"].Failures)
 		require.Equal(t, 1, p.groups[8][2]["test-model"].Outputs)
-		require.Greater(t, p.groups[8][2]["test-model"].Score, p.groups[8][3]["test-model"].Score)
+		require.Equal(t, p.groups[8][2]["test-model"].Score, p.groups[8][3]["test-model"].Score, "one followup cannot bias cache selection")
+		_, err = db.Exec(`INSERT INTO usage_logs(account_id,group_id,session_id,created_at,input_tokens,cache_read_tokens,model)
+		SELECT CASE WHEN n%2=0 THEN 1 ELSE 2 END,8,'clones',to_timestamp(900+n),
+		CASE WHEN n%2=0 THEN 2 ELSE 10 END,CASE WHEN n%2=0 THEN 98 ELSE 190 END,'new-model'
+		FROM generate_series(0,20) n`)
+		require.NoError(t, err)
+		p, err = b.readPreferences(t.Context(), targets, 1020)
+		require.NoError(t, err)
+		require.InDelta(t, .96, p.cacheRates[scheduling.Key{Group: 8, Account: 1, Model: "new-model"}], 1e-9)
+		require.Equal(t, int64(1), p.groups[8][2]["new-model"].SourceID)
+		require.Zero(t, p.groups[8][2]["test-model"].SourceID)
 		require.Empty(t, p.groups[9])
+	})
+	t.Run("each monitored group scores shared accounts using its own samples", func(t *testing.T) {
+		t.Setenv("SCHEDULERD_MODE_FILE", "")
+		t.Setenv("SCHEDULERD_MODE", "off")
+		plans := []q.MonitorPlan{
+			{Group: 41, Enabled: true, Model: "m", CacheMin: 80},
+			{Group: 42, Enabled: true, Model: "m"},
+			{Group: 43, Enabled: true, Model: "m", TimedCache: q.TimedCachePolicy{MinSamples: 21}},
+			{Group: 44, Enabled: false, Model: "m"},
+		}
+		a := Account{ID: 1, GroupIDs: []int64{41, 42, 43, 44}, Status: StatusActive, Platform: PlatformOpenAI,
+			Type: AccountTypeAPIKey, Schedulable: true, Credentials: map[string]any{"base_url": "https://provider.invalid", "api_key": "test"}}
+		clone := a
+		clone.ID = 2
+		pool, _ := monitorTargets(nil, "local", plans, []*Account{&a, &clone})
+		require.Len(t, pool, 3)
+		_, err := db.Exec(`INSERT INTO usage_logs(account_id,group_id,session_id,created_at,input_tokens,cache_read_tokens,model)
+			SELECT 1+n%2,g,'shared',to_timestamp(20000+n),100-hit,hit,model
+			FROM (VALUES (41,'m',65),(42,'m',97),(42,'other',74),(43,'m',99),(44,'m',100)) v(g,model,hit)
+			CROSS JOIN generate_series(0,20) n`)
+		require.NoError(t, err)
+		p, err := b.readPreferences(t.Context(), pool, 20100)
+		require.NoError(t, err)
+		require.Equal(t, map[scheduling.Key]float64{
+			{Group: 41, Account: 1, Model: "m"}:     .65,
+			{Group: 42, Account: 1, Model: "m"}:     .97,
+			{Group: 42, Account: 1, Model: "other"}: .74,
+		}, p.cacheRates)
+		for _, id := range []int64{1, 2} {
+			require.Equal(t, int64(1), p.groups[42][id]["m"].SourceID)
+			require.Zero(t, p.groups[43][id]["m"].SourceID)
+			require.Less(t, p.groups[41][id]["m"].Score, p.groups[43][id]["m"].Score)
+			require.Less(t, p.groups[43][id]["m"].Score, p.groups[42][id]["m"].Score)
+		}
+		require.NotContains(t, p.groups, int64(44))
 	})
 	t.Run("actual income and account costs", func(t *testing.T) {
 		_, err := db.Exec(`CREATE TEMP TABLE accounts(id bigint, schedulable boolean, status text default 'active',deleted_at timestamptz);
@@ -409,6 +489,10 @@ func TestQualityMonitorCacheTrialRouting(t *testing.T) {
 	r := errorRouting{rank: map[int64]int{1: 101}}
 	r.applyCacheTrial(g.groupActions(&group), sampled, nil)
 	require.True(t, r.stopped(1))
+	g.installMonitorActions(q.MonitorActions{group: {1: q.MonitorTrial}, child: {2: q.MonitorTrial}}, map[int64]int64{child: group},
+		q.TrialGroups{group: {{Accounts: []int64{1}, Weight: 1}}, child: {{Accounts: []int64{2}, Weight: 1}}})
+	require.Equal(t, []int64{2}, routing(g.withMonitorRouting(ctx, &child, sampled)).trialAccounts)
+	require.Equal(t, []int64{1}, routing(g.withMonitorRouting(ctx, &group, sampled)).trialAccounts)
 	g.installMonitorActions(q.MonitorActions{group: {1: q.MonitorTrial}, child: {1: q.MonitorStop}}, map[int64]int64{child: group}, nil)
 	require.True(t, g.monitorStopped(&child, 1))
 }
@@ -604,4 +688,86 @@ func TestQualityMonitorExtraCacheShare(t *testing.T) {
 	r := routing(g.withMonitorRouting(t.Context(), &parent, ""))
 	require.False(t, r.preferCacheTrial)
 	require.True(t, r.stopped(1))
+}
+
+func TestQualityMonitorCacheOnlyKeepsOwner(t *testing.T) {
+	for _, mode := range []string{"legacy", "batch", "advanced", "weighted"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx := t.Context()
+			group := int64(27)
+			g := openAIResetTestScheduler(0).service
+			g.rateLimitService = newOpenAIAdvancedSchedulerRateLimitService(strconv.FormatBool(mode == "advanced" || mode == "weighted"), strconv.FormatBool(mode == "weighted"))
+			t.Cleanup(resetOpenAIAdvancedSchedulerSettingCacheForTest)
+			g.cfg.Gateway.Scheduling.LoadBatchEnabled = mode != "legacy"
+			g.concurrencyService = NewConcurrencyService(schedulerTestConcurrencyCache{})
+			g.cache = &schedulerTestGatewayCache{sessionBindings: map[string]int64{}}
+			g.openaiWSStateStore = NewOpenAIWSStateStore(g.cache)
+			a := Account{ID: 1, GroupIDs: []int64{group}, Status: StatusActive, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Schedulable: true, Concurrency: 10}
+			b := a
+			b.ID = 2
+			g.accountRepo = schedulerTestOpenAIAccountRepo{accounts: []Account{a, b}}
+			key := "regular"
+			g.installMonitorActions(q.MonitorActions{group: {1: q.MonitorTrial}}, nil, nil)
+			for !routing(g.withMonitorRouting(ctx, &group, key)).stopped(1) {
+				key += "x"
+			}
+			install := func(action string, cacheOnly bool) {
+				u := q.MonitorUpdate{Actions: q.MonitorActions{group: {1: action}}}
+				if cacheOnly {
+					u.CacheOnly = map[int64]map[int64]bool{group: {1: true}}
+				}
+				g.monitors.Store(newMonitorSnapshot(u, nil))
+			}
+			pick := func(previous, session string, excluded map[int64]struct{}, want int64) {
+				t.Helper()
+				selection, _, err := g.SelectAccountWithScheduler(ctx, &group, previous, session, "gpt-5", excluded, OpenAIUpstreamTransportAny, false)
+				require.NoError(t, err)
+				require.Equal(t, want, selection.Account.ID)
+				if selection.ReleaseFunc != nil {
+					selection.ReleaseFunc()
+				}
+			}
+			bind := func() { require.NoError(t, g.setStickySessionAccountID(ctx, &group, key, 1, openaiStickySessionTTL)) }
+			install(q.MonitorTrial, true)
+			pick("", key, nil, 2)
+			bind()
+			for _, action := range []string{q.MonitorLow, q.MonitorTrial, q.MonitorLow, q.MonitorTrial} {
+				install(action, true)
+				pick("", key, nil, 1)
+				got, err := g.SelectAccountForModel(ctx, &group, key, "gpt-5")
+				require.NoError(t, err)
+				require.Equal(t, int64(1), got.ID)
+				require.NoError(t, g.openaiWSStateStore.BindResponseAccount(ctx, group, "resp_cache_owner", 1, time.Hour))
+				pick("resp_cache_owner", "", nil, 1)
+			}
+			pick("", key, map[int64]struct{}{1: {}}, 2)
+			for _, action := range []string{q.MonitorStop, q.MonitorTrial, q.MonitorLow} {
+				install(action, false)
+				bind()
+				pick("", key, nil, 2)
+			}
+		})
+	}
+}
+
+func TestQualityMonitorCacheOnlyIsolation(t *testing.T) {
+	g := openAIResetTestScheduler(0).service
+	group, child := int64(27), int64(28)
+	u := q.MonitorUpdate{
+		Actions:   q.MonitorActions{group: {1: q.MonitorTrial, 2: q.MonitorTrial}, child: {2: q.MonitorLow}},
+		CacheOnly: map[int64]map[int64]bool{group: {1: true, 2: true}},
+	}
+	g.monitors.Store(newMonitorSnapshot(u, map[int64]int64{child: group}))
+	ctx := g.withMonitorRouting(t.Context(), &child, "")
+	r := routing(g.withCacheBinding(ctx, &child, 1))
+	require.False(t, r.stopped(1))
+	require.True(t, r.stopped(2))
+	require.True(t, routing(ctx).stopped(1))
+	require.True(t, routing(g.withCacheBinding(ctx, &child, 2)).stopped(2))
+	for _, rank := range []int{-1, 0, 90, 101} {
+		r := routing(ctx)
+		r.rank = map[int64]int{1: rank}
+		recovery := context.WithValue(ctx, errorRoutingKey{}, r)
+		require.True(t, routing(g.withCacheBinding(recovery, &child, 1)).stopped(1))
+	}
 }
