@@ -261,7 +261,7 @@ func (s *Server) recordTraffic(b TrafficBatch, now int64) (MonitorUpdate, error)
 		return MonitorUpdate{}, err
 	}
 	if b.Revision != s.cfg.Revision {
-		return states.update(), nil
+		return s.monitorUpdate(states), nil
 	}
 	var stopped *monitorState
 	for _, reading := range b.Readings {
@@ -302,7 +302,7 @@ func (s *Server) recordTraffic(b TrafficBatch, now int64) (MonitorUpdate, error)
 	if err = put(s.db, "monitor", "current", now, states); err != nil {
 		return MonitorUpdate{}, err
 	}
-	return states.update(), nil
+	return s.monitorUpdate(states), nil
 }
 
 // Keep the quarantine for full retests but suppress its routing action while

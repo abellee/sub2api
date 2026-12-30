@@ -16,18 +16,20 @@ func TestOAuthIPv6Accounts(t *testing.T) {
 	defer db.Close()
 	repo := newAccountRepositoryWithSQL(nil, db, nil)
 	pool := `{"strategy":"shared","cidr":"2001:db8::/64"}`
-	mock.ExpectQuery("SELECT id, type, COALESCE.*proxy_id IS NULL AND status='active'.*deleted_at IS NULL AND platform='openai' AND type IN \\('oauth','apikey'\\)").
+	mock.ExpectQuery(`SELECT id, type, COALESCE.*proxy_id IS NULL AND status IN \('active','error'\) THEN extra->'openai_ipv6_pool'.*deleted_at IS NULL AND platform='openai' AND type IN \('oauth','apikey'\)`).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "type", "fixed", "pool"}).
 			AddRow(2, "apikey", "", []byte(pool)).
-			AddRow(3, "oauth", "2001:db8::1", nil))
+			AddRow(3, "oauth", "2001:db8::1", nil).
+			AddRow(4, "oauth", "", []byte(`{"strategy":"session"}`)))
 	rows, err := repo.OAuthIPv6Accounts(t.Context())
 	require.NoError(t, err)
-	require.Len(t, rows, 2)
+	require.Len(t, rows, 3)
 	require.Equal(t, service.AccountTypeAPIKey, rows[0].Type)
 	require.Equal(t, service.AccountTypeOAuth, rows[1].Type)
 	require.JSONEq(t, pool, string(rows[0].Pool))
 	require.Equal(t, "2001:db8::1", rows[1].Fixed)
 	require.Empty(t, rows[1].Pool)
+	require.JSONEq(t, `{"strategy":"session"}`, string(rows[2].Pool))
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 

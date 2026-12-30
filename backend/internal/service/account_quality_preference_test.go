@@ -31,7 +31,10 @@ func TestQualityMonitorNewSessionShares(t *testing.T) {
 		}
 	}
 	require.InDelta(t, 7310, preferred, 300)
+	a.Platform, a.Type = PlatformOpenAI, AccountTypeOAuth
+	b.Platform, b.Type = PlatformOpenAI, AccountTypeAPIKey
 	for range 100 {
+		require.Equal(t, a.ID, choose(nil, errorRouting{oauthFirst: true}))
 		require.Equal(t, int64(1), choose(map[int64]string{2: q.MonitorLow}, errorRouting{}))
 		require.Equal(t, int64(1), choose(nil, errorRouting{rank: map[int64]int{2: 90}}))
 	}

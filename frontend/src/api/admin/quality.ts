@@ -147,6 +147,7 @@ export interface MonitorPlan {
   Errors: typeof errorDefaults
   TimedCache: { Minutes: number; MinSamples: number; Low: number; Stop: number }
   RetryDubias?: boolean
+  OAuthFirst?: boolean
   Group: number
   Enabled: boolean
   Model: string
@@ -168,6 +169,7 @@ export const monitorDefaults = {
   Errors: errorDefaults,
   TimedCache: { Minutes: 10, MinSamples: 20, Low: 0, Stop: 0 },
   RetryDubias: false,
+  OAuthFirst: false,
   CacheLowPercent: 80, CacheStopPercent: 80, FirstLowPercent: 80, FirstStopPercent: 80,
   CacheStop: 0, FirstMaxSeconds: 0, FirstStopSeconds: 0, RestoreMinutes: 30, RetestMinutes: 5,
 }

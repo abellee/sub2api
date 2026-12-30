@@ -20,6 +20,7 @@ type MonitorPlan struct {
 	Errors                                                               ErrorPolicy
 	TimedCache                                                           TimedCachePolicy
 	RetryDubias                                                          bool
+	OAuthFirst                                                           bool
 	Group                                                                int64
 	Enabled                                                              bool
 	Model, Protocol                                                      string
@@ -183,6 +184,7 @@ type TrialSource struct {
 type TrialGroups map[int64][]TrialSource
 
 type MonitorUpdate struct {
+	OAuthFirst     map[int64]bool            `json:",omitempty"`
 	CacheOnly      map[int64]map[int64]bool  `json:",omitempty"`
 	TemporaryUntil map[int64]map[int64]int64 `json:",omitempty"`
 	Candidates     []scheduling.Trial        `json:",omitempty"`
@@ -456,11 +458,19 @@ func (c Config) pruneMonitors(db storage, now int64) error {
 	if err := fetch(db, "monitor", "current", &states); err != nil {
 		return err
 	}
-	before := len(states)
-	maps.DeleteFunc(states, func(_ string, v *monitorState) bool {
-		return !c.monitorsGroup(v.Row.Group)
-	})
-	if len(states) == before {
+	changed := false
+	for key, v := range states {
+		i := slices.IndexFunc(c.Monitors, func(p MonitorPlan) bool { return p.Group == v.Row.Group && p.Enabled })
+		if i < 0 {
+			delete(states, key)
+			changed = true
+		} else if first := c.Monitors[i].OAuthFirst; v.Row.Plan.OAuthFirst != first {
+			// Keep the running probe and its history valid across routing-only edits.
+			v.Row.Plan.OAuthFirst = first
+			changed = true
+		}
+	}
+	if !changed {
 		return nil
 	}
 	return put(db, "monitor", "current", now, states)
@@ -481,7 +491,7 @@ func (s *Server) monitorSnapshot() (MonitorSnapshot, error) {
 	if err != nil {
 		return MonitorSnapshot{}, err
 	}
-	snapshot := MonitorSnapshot{MonitorUpdate: states.update()}
+	snapshot := MonitorSnapshot{MonitorUpdate: s.monitorUpdate(states)}
 	for _, p := range s.cfg.Monitors {
 		if p.Enabled && p.Errors.Enabled {
 			snapshot.ErrorGroups = append(snapshot.ErrorGroups, p.Group)
@@ -516,6 +526,19 @@ func (s *Server) monitorView() ([]MonitorRow, error) {
 	sort.Slice(rows, func(i, j int) bool { return rows[i].Members[0].ID < rows[j].Members[0].ID })
 	return rows, nil
 }
+
+// Routing preferences belong to the group even before the first account sync.
+func (s *Server) monitorUpdate(states monitorStore) MonitorUpdate {
+	u := states.update()
+	u.OAuthFirst = make(map[int64]bool, len(s.cfg.Monitors))
+	for _, p := range s.cfg.Monitors {
+		if p.Enabled {
+			u.OAuthFirst[p.Group] = p.OAuthFirst
+		}
+	}
+	return u
+}
+
 func (states monitorStore) update() MonitorUpdate {
 	u := MonitorUpdate{Ratings: MonitorRatings{}, Actions: MonitorActions{}, Trials: TrialGroups{}}
 	usable := map[int64]bool{}
@@ -619,7 +642,7 @@ func (s *Server) syncMonitors(b MonitorBatch, now int64) (MonitorUpdate, error) 
 		return MonitorUpdate{}, err
 	}
 	if len(old) == 0 && len(b.Targets) == 0 && len(s.losses) == 0 {
-		return old.update(), nil
+		return s.monitorUpdate(old), nil
 	}
 	states := monitorStore{}
 	var due []string
@@ -801,7 +824,7 @@ func (s *Server) syncMonitors(b MonitorBatch, now int64) (MonitorUpdate, error) 
 	if err := put(s.db, "monitor", "current", now, states); err != nil {
 		return MonitorUpdate{}, err
 	}
-	u := states.update()
+	u := s.monitorUpdate(states)
 	u.Jobs = jobs
 	u.Traffic = traffic
 	if b.CheckLosses {
@@ -815,7 +838,7 @@ func (s *Server) completeMonitor(result MonitorResult, now int64) (MonitorUpdate
 		return MonitorUpdate{}, err
 	}
 	if result.Result.ID == "" || result.Partial && result.Result.Candy != "wrong" {
-		return states.update(), nil
+		return s.monitorUpdate(states), nil
 	}
 	var changed *monitorState
 	for source, v := range states {
@@ -832,14 +855,14 @@ func (s *Server) completeMonitor(result MonitorResult, now int64) (MonitorUpdate
 		changed = v
 	}
 	if changed == nil {
-		return states.update(), nil
+		return s.monitorUpdate(states), nil
 	}
 	states.protectLastSource(changed)
 	states.focusTrials(now)
 	if err = put(s.db, "monitor", "current", now, states); err != nil {
 		return MonitorUpdate{}, err
 	}
-	return states.update(), nil
+	return s.monitorUpdate(states), nil
 }
 
 // Compare just the edited group so unrelated saves can proceed concurrently.

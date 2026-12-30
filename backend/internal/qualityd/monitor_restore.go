@@ -57,7 +57,7 @@ func (s *Server) restoreMonitor(in MonitorRestore, now int64) (MonitorUpdate, er
 		if err := put(s.db, "monitor", "current", now, states); err != nil {
 			return MonitorUpdate{}, err
 		}
-		return states.update(), nil
+		return s.monitorUpdate(states), nil
 	}
 	return MonitorUpdate{}, errors.New("账号不在当前监测组内，请刷新查看")
 }

@@ -126,6 +126,7 @@ func (m *errorMonitor) call(ctx context.Context, group, id int64, op, token, out
 // admission script handles races with a stop while waiting for a slot.
 type errorRoutingKey struct{}
 type errorRouting struct {
+	oauthFirst       bool
 	rank             map[int64]int
 	last             int64
 	cacheBinding     int64
@@ -155,6 +156,12 @@ func (g *OpenAIGatewayService) withMonitorRouting(ctx context.Context, group *in
 	}
 	if group != nil {
 		if snapshot := g.currentMonitors(); snapshot != nil {
+			// A separately monitored child owns its setting, including explicit off.
+			first, local := snapshot.oauthFirst[*group]
+			if !local && source != 0 {
+				first = snapshot.oauthFirst[source]
+			}
+			r.oauthFirst = first
 			trials := snapshot.trials[*group]
 			if len(trials) == 0 && source != 0 {
 				trials = snapshot.trials[source]
@@ -162,7 +169,7 @@ func (g *OpenAIGatewayService) withMonitorRouting(ctx context.Context, group *in
 			r.applyCacheTrial(snapshot.actions[*group], sessionHash, trials)
 		}
 	}
-	if !r.hasRestrictions() && !r.preferCacheTrial {
+	if !r.hasRestrictions() && !r.preferCacheTrial && !r.oauthFirst {
 		return ctx
 	}
 	return context.WithValue(ctx, errorRoutingKey{}, r)
@@ -267,6 +274,20 @@ func (g *OpenAIGatewayService) skipDemotedBinding(ctx context.Context, group *in
 func (r errorRouting) stopped(id int64) bool {
 	return r.rank[id] > 100 || r.limitedTrial(id)
 }
+
+const monitorPreferredOAuthTier = -1
+
+// Keep sampled recovery traffic ahead of normal selection and never promote
+// a restricted account. The same tiers apply before top-K and in legacy mode.
+func (r errorRouting) accountTier(a *Account, actions map[int64]string) int {
+	action := actions[a.ID]
+	level := r.priority(a.ID, action)
+	if r.oauthFirst && level == 0 && action == "" && a.IsOpenAIOAuth() {
+		return monitorPreferredOAuthTier
+	}
+	return level * 2 // Leave an intermediate tier between sampled trials and normal accounts.
+}
+
 func (r errorRouting) priority(id int64, action string) int {
 	if action == q.MonitorLow && id != r.cacheBinding {
 		return 100

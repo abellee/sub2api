@@ -34,8 +34,7 @@ const (
 const (
 	openAIAdvancedSchedulerSettingCacheTTL  = 5 * time.Second
 	openAIAdvancedSchedulerSettingDBTimeout = 2 * time.Second
-	// ponytail: cap probes added when cost ordering expands configured Top-K;
-	// use bulk acquisition if a measured workload needs a higher ceiling.
+	// Bound slot and DB probes when cost or OAuth ordering expands top-K.
 	openAIAccountSelectionProbeLimit = 64
 )
 
@@ -1144,7 +1143,11 @@ func (s *defaultOpenAIAccountScheduler) buildOpenAISelectionOrder(
 	req OpenAIAccountScheduleRequest,
 	plan openAIAccountLoadPlan,
 ) []openAIAccountCandidateScore {
-	rankPool := func(pool []openAIAccountCandidateScore) []openAIAccountCandidateScore {
+	var actions map[int64]string
+	if s != nil {
+		actions = s.service.groupActions(req.GroupID)
+	}
+	rankPool := func(pool []openAIAccountCandidateScore, tryAllOAuth bool) []openAIAccountCandidateScore {
 		if len(pool) == 0 || plan.topK <= 0 {
 			return nil
 		}
@@ -1178,7 +1181,9 @@ func (s *defaultOpenAIAccountScheduler) buildOpenAISelectionOrder(
 			}
 			primary = append(buildOpenAIWeightedSelectionOrder(leaders, req), backups...)
 		}
-		if !plan.includeOverflowFallback || groupTopK >= len(pool) {
+		// If the leading OAuth accounts are full, try the rest of that tier
+		// before falling back to another credential type.
+		if (!plan.includeOverflowFallback && !tryAllOAuth) || groupTopK >= len(pool) {
 			return primary
 		}
 
@@ -1201,18 +1206,24 @@ func (s *defaultOpenAIAccountScheduler) buildOpenAISelectionOrder(
 	// subject to their normal score instead of moving them just for a trial.
 	if req.StickyWeighted && (req.StickyAccountID > 0 || req.StickyPreviousAccountID > 0) {
 		plan.recovery.preferCacheTrial = false
+		// A valid weighted binding keeps its existing scoring rules. If the
+		// owner is unavailable, rank the replacement as a new session.
+		if plan.recovery.oauthFirst && slices.ContainsFunc(plan.candidates, func(c openAIAccountCandidateScore) bool {
+			return c.account.ID == req.StickyAccountID || c.account.ID == req.StickyPreviousAccountID
+		}) {
+			plan.recovery.oauthFirst = false
+		}
 	}
 	// Partition before top-K so a downgraded account remains a fallback even
 	// when a high weighted score or a sticky bonus would put it first.
 	buildSelectionOrder := func(pool []openAIAccountCandidateScore) []openAIAccountCandidateScore {
-		if s == nil || len(s.service.groupActions(req.GroupID)) == 0 && len(plan.recovery.rank) == 0 {
-			return rankPool(pool)
+		if !plan.recovery.oauthFirst && len(actions) == 0 && len(plan.recovery.rank) == 0 {
+			return rankPool(pool, false)
 		}
 		buckets := map[int][]openAIAccountCandidateScore{}
 		var tiers []int
 		for _, v := range pool {
-			id := v.account.ID
-			level := plan.recovery.priority(id, s.service.groupActions(req.GroupID)[id])
+			level := plan.recovery.accountTier(v.account, actions)
 			if buckets[level] == nil {
 				tiers = append(tiers, level)
 			}
@@ -1221,7 +1232,7 @@ func (s *defaultOpenAIAccountScheduler) buildOpenAISelectionOrder(
 		sort.Ints(tiers)
 		var ordered []openAIAccountCandidateScore
 		for _, level := range tiers {
-			ordered = append(ordered, rankPool(buckets[level])...)
+			ordered = append(ordered, rankPool(buckets[level], level == monitorPreferredOAuthTier)...)
 		}
 		return ordered
 	}
@@ -1244,7 +1255,7 @@ func (s *defaultOpenAIAccountScheduler) buildOpenAISelectionOrder(
 			selectionOrder = append(selectionOrder, sortOpenAICompactRetryCandidates(plan.staleSnapshotCompactRetry)...)
 		}
 		if s != nil {
-			monitorOrder(s.service.groupActions(req.GroupID), selectionOrder, func(v openAIAccountCandidateScore) int64 { return v.account.ID }, plan.recovery)
+			monitorOrder(actions, selectionOrder, func(v openAIAccountCandidateScore) *Account { return v.account }, plan.recovery)
 		}
 		return selectionOrder
 	}
@@ -1698,7 +1709,7 @@ func (s *defaultOpenAIAccountScheduler) selectByLoadBalance(
 		}
 	}
 
-	if req.SubscriptionPriority && !routing(ctx).hasRestrictions() {
+	if r := routing(ctx); req.SubscriptionPriority && !r.hasRestrictions() && !r.oauthFirst {
 		subscriptionAccounts, regularAccounts := partitionOpenAIChatGPTSubscriptionAccounts(filtered)
 		if len(subscriptionAccounts) > 0 {
 			attempt := s.trySelectByLoadBalancePool(ctx, req, subscriptionAccounts, loadMap, budget)
@@ -1769,7 +1780,7 @@ func (s *defaultOpenAIAccountScheduler) trySelectByLoadBalancePool(
 	budget *openAISelectionProbeBudget,
 ) openAIAccountLoadSelectionAttempt {
 	plan := s.buildOpenAIAccountLoadPlan(ctx, req, filtered, loadMap)
-	if openAICostOverflowExpanded(req, plan) {
+	if plan.limitSelectionProbes(req) {
 		budget.enableLimit()
 	}
 	attempt := openAIAccountLoadSelectionAttempt{
@@ -1808,7 +1819,7 @@ func (s *defaultOpenAIAccountScheduler) trySelectByLoadBalancePool(
 		loadReq := buildOpenAIAccountLoadRequest(filtered)
 		if freshLoadMap, loadErr := s.service.concurrencyService.GetAccountsLoadBatchFresh(ctx, loadReq); loadErr == nil {
 			freshPlan := s.buildOpenAIAccountLoadPlan(ctx, req, filtered, freshLoadMap)
-			if openAICostOverflowExpanded(req, freshPlan) {
+			if freshPlan.limitSelectionProbes(req) {
 				budget.enableLimit()
 			}
 			if len(freshPlan.selectionOrder) > 0 {
@@ -1835,6 +1846,10 @@ func (s *defaultOpenAIAccountScheduler) trySelectByLoadBalancePool(
 	}
 
 	return attempt
+}
+
+func (plan openAIAccountLoadPlan) limitSelectionProbes(req OpenAIAccountScheduleRequest) bool {
+	return plan.recovery.oauthFirst && len(plan.selectionOrder) > openAIAccountSelectionProbeLimit || openAICostOverflowExpanded(req, plan)
 }
 
 func openAICostOverflowExpanded(req OpenAIAccountScheduleRequest, plan openAIAccountLoadPlan) bool {

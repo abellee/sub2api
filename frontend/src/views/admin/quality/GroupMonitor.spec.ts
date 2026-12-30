@@ -208,6 +208,7 @@ describe('分组监测', () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
     const saved = editable(config)
     saved.Monitors![1].Minutes=7
+    saved.Monitors![1].OAuthFirst = true
     const save = vi.spyOn(quality, 'saveMonitor').mockResolvedValue(saved)
     const minutes = () => w.findAll('input[type=number]')[0]
     expect(w.find('[role=dialog]').exists()).toBe(false)
@@ -217,14 +218,21 @@ describe('分组监测', () => {
     await w.get('[aria-label="Close modal"]').trigger('click')
     await w.get('[aria-label=乙组设置]').trigger('click')
     await minutes().setValue('7')
+    const oauth = w.get<HTMLInputElement>('[aria-label="OAuth 账号优先"]')
+    expect(oauth.element.checked).toBe(false)
+    await oauth.setValue(true)
+    expect(w.text()).not.toContain('OAuth 优先')
     await w.get('[aria-label=倒挂检测间隔]').setValue('12')
     await w.get('[aria-label=倒挂统计窗口]').setValue('45')
     saved.Monitors![1].Loss = { Interval: 12, Minutes: 45 }
     await w.findAll('button').find((b) => b.text() === '保存本组')!.trigger('click')
     await flushPromises()
     expect(w.text()).not.toContain('乙组 · 待保存')
-    expect(save).toHaveBeenCalledWith(9, state.Config.Monitors![1], { ...state.Config.Monitors![1], Minutes: 7, Loss: { Interval: 12, Minutes: 45 } })
+    expect(save).toHaveBeenCalledWith(9, state.Config.Monitors![1], { ...state.Config.Monitors![1], OAuthFirst: true, Minutes: 7, Loss: { Interval: 12, Minutes: 45 } })
+    await w.setProps({ state: { Config: saved } as State })
+    expect(w.text()).toContain('OAuth 优先')
     await w.get('[aria-label=甲组设置]').trigger('click')
+    expect(w.get<HTMLInputElement>('[aria-label="OAuth 账号优先"]').element.checked).toBe(false)
     expect((minutes().element as HTMLInputElement).value).toBe('3')
     await w.findAll('button').find((b) => b.text() === '撤销本组修改')!.trigger('click')
     expect((minutes().element as HTMLInputElement).value).toBe('10')
