@@ -620,6 +620,43 @@ func TestMonitorStaggerAndTrafficIdempotency(t *testing.T) {
 	}
 }
 
+func TestGroupMonitorOAuthFirstEdit(t *testing.T) {
+	s, err := Open(t.Context(), filepath.Join(t.TempDir(), "quality.db"), "", "")
+	require.NoError(t, err)
+	defer s.Close()
+	p := monitorTestPlan()
+	c, err := s.saveMonitor(MonitorEdit{Group: p.Group, Plan: &p})
+	require.NoError(t, err)
+	target := MonitorTarget{Plan: p, Target: Target{Point: Point{Group: p.Group, Account: 2, Model: p.Model, Protocol: p.Protocol}}, Members: []MonitorMember{{ID: 2, Available: true}}, Available: true}
+	batch := MonitorBatch{Revision: c.Revision, Slots: 1, Targets: map[string]MonitorTarget{"a": target}}
+	u, err := s.syncMonitors(batch, 1000)
+	require.NoError(t, err)
+	require.Len(t, u.Jobs, 1)
+	next := p
+	next.OAuthFirst = true
+	c, err = s.saveMonitor(MonitorEdit{Group: p.Group, Before: &p, Plan: &next})
+	require.NoError(t, err)
+	rows, err := s.monitorView()
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	require.True(t, rows[0].Running)
+	u, err = s.completeMonitor(MonitorResult{Source: "a", Result: fullMonitorPass(u.Jobs[0].ID)}, 1010)
+	require.NoError(t, err)
+	require.True(t, u.OAuthFirst[p.Group])
+	u, err = s.recordTraffic(TrafficBatch{Revision: c.Revision}, 1020)
+	require.NoError(t, err)
+	require.True(t, u.OAuthFirst[p.Group])
+	_, err = s.saveMonitor(MonitorEdit{Group: p.Group, Before: &next, Plan: &p})
+	require.NoError(t, err)
+	rows, err = s.monitorView()
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	require.False(t, rows[0].Plan.OAuthFirst)
+	require.NotNil(t, rows[0].Last)
+	require.True(t, MonitorPassed(*rows[0].Last))
+	require.Equal(t, int64(1610), rows[0].Next)
+}
+
 func TestMonitorGroupSaveIsolation(t *testing.T) {
 	s, err := Open(context.Background(), filepath.Join(t.TempDir(), "q.db"), "", "")
 	require.NoError(t, err)

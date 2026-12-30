@@ -31,9 +31,11 @@ const monitorSourcesKey = monitorKey + ":sources"
 const monitorTrialsKey = monitorKey + ":trials"
 const monitorRatingsKey = monitorKey + ":ratings"
 const monitorTemporaryKey = monitorKey + ":temporary"
+const monitorOAuthFirstKey = monitorKey + ":oauth-first"
 
 type monitorActions = atomic.Pointer[monitorSnapshot]
 type monitorSnapshot struct {
+	oauthFirst map[int64]bool
 	decisions  *monitorDecisions
 	nextExpiry int64
 	ratings    q.MonitorRatings
@@ -142,17 +144,12 @@ func selectWithTrialFallback[T any](ctx context.Context, choose func(context.Con
 	return choose(context.WithValue(ctx, errorRoutingKey{}, r))
 }
 
-func monitorOrder[T any](actions map[int64]string, accounts []T, id func(T) int64, recovery ...errorRouting) {
-	var r errorRouting
-	if len(recovery) > 0 {
-		r = recovery[0]
-	}
-	if len(actions) == 0 && len(r.rank) == 0 {
+func monitorOrder[T any](actions map[int64]string, accounts []T, account func(T) *Account, r errorRouting) {
+	if !r.oauthFirst && len(actions) == 0 && len(r.rank) == 0 {
 		return
 	}
 	sort.SliceStable(accounts, func(i, j int) bool {
-		a, b := id(accounts[i]), id(accounts[j])
-		return r.priority(a, actions[a]) < r.priority(b, actions[b])
+		return r.accountTier(account(accounts[i]), actions) < r.accountTier(account(accounts[j]), actions)
 	})
 }
 func (g *OpenAIGatewayService) monitorStopped(group *int64, id int64) bool {
@@ -196,7 +193,7 @@ func (s *monitorSnapshot) inherit(child, source int64) {
 }
 
 func newMonitorSnapshot(u q.MonitorUpdate, sources map[int64]int64) *monitorSnapshot {
-	s := &monitorSnapshot{actions: maps.Clone(u.Actions), sources: sources, trials: u.Trials, ratings: u.Ratings}
+	s := &monitorSnapshot{actions: maps.Clone(u.Actions), sources: sources, trials: u.Trials, ratings: u.Ratings, oauthFirst: u.OAuthFirst}
 	if len(u.TemporaryUntil) > 0 || len(u.CacheOnly) > 0 {
 		s.decisions = &monitorDecisions{Until: u.TemporaryUntil, Local: u.Actions, CacheOnly: u.CacheOnly}
 	}
@@ -407,7 +404,8 @@ func (b *QualityBridge) applyMonitorUpdate(ctx context.Context, u q.MonitorUpdat
 		trials, _ := json.Marshal(snapshot.trials)
 		ratings, _ := json.Marshal(snapshot.ratings)
 		temporary, _ := json.Marshal(snapshot.decisions)
-		if err := b.cache.MSet(ctx, monitorKey, raw, monitorSourcesKey, sources, monitorTrialsKey, trials, monitorRatingsKey, ratings, monitorTemporaryKey, temporary).Err(); err != nil {
+		oauthFirst, _ := json.Marshal(snapshot.oauthFirst)
+		if err := b.cache.MSet(ctx, monitorKey, raw, monitorSourcesKey, sources, monitorTrialsKey, trials, monitorRatingsKey, ratings, monitorTemporaryKey, temporary, monitorOAuthFirstKey, oauthFirst).Err(); err != nil {
 			slog.Warn("quality actions sync failed", "error", err)
 		} else {
 			_ = b.cache.Publish(ctx, monitorKey, "refresh").Err()

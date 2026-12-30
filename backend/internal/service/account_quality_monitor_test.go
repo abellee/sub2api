@@ -51,6 +51,98 @@ func TestQualityMonitorOAuth(t *testing.T) {
 	require.Equal(t, 1, upstream.calls)
 }
 
+func TestQualityMonitorOAuthFirst(t *testing.T) {
+	ctx := t.Context()
+	group, other := int64(8), int64(9)
+	key := Account{ID: 1, GroupIDs: []int64{group, other}, Status: StatusActive, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Schedulable: true, Concurrency: 1, Priority: 1}
+	oauth := key
+	oauth.ID, oauth.Type, oauth.Priority = 2, AccountTypeOAuth, 100
+	s := openAIResetTestScheduler(0)
+	g := s.service
+	g.accountRepo = schedulerTestOpenAIAccountRepo{accounts: []Account{key, oauth}}
+	g.cache = &schedulerTestGatewayCache{sessionBindings: map[string]int64{}}
+	set := func(actions q.MonitorActions) {
+		g.monitors.Store(newMonitorSnapshot(q.MonitorUpdate{OAuthFirst: map[int64]bool{group: true}, Actions: actions}, nil))
+	}
+	choose := func(id int64, session string, excluded map[int64]struct{}, want int64) {
+		t.Helper()
+		got, err := g.SelectAccountForModelWithExclusions(ctx, &id, session, "gpt-5.1", excluded)
+		require.NoError(t, err)
+		require.Equal(t, want, got.ID)
+	}
+	choose(group, "bound", nil, key.ID)
+	set(nil)
+	choose(group, "bound", nil, key.ID)
+	choose(group, "", nil, oauth.ID)
+	choose(other, "", nil, key.ID)
+	choose(group, "", map[int64]struct{}{oauth.ID: {}}, key.ID)
+	for _, action := range []string{q.MonitorStop, q.MonitorLow, q.MonitorTrial} {
+		set(q.MonitorActions{group: {oauth.ID: action}})
+		choose(group, "", nil, key.ID)
+	}
+	set(nil)
+	r := routing(g.withMonitorRouting(ctx, &group, ""))
+	req := OpenAIAccountScheduleRequest{GroupID: &group}
+	plan := openAIAccountLoadPlan{recovery: r, topK: 1, candidates: []openAIAccountCandidateScore{{account: &key, score: 99}, {account: &oauth, score: 1}}}
+	order := s.buildOpenAISelectionOrder(req, plan)
+	require.Len(t, order, 2)
+	require.Same(t, &oauth, order[0].account)
+	require.Same(t, &key, order[1].account)
+	req.StickyWeighted, req.StickyAccountID = true, key.ID
+	require.Same(t, &key, s.buildOpenAISelectionOrder(req, plan)[0].account)
+	req.StickyAccountID = 77
+	require.Same(t, &oauth, s.buildOpenAISelectionOrder(req, plan)[0].account)
+	plan.recovery.rank = map[int64]int{oauth.ID: 5}
+	require.Same(t, &key, s.buildOpenAISelectionOrder(req, plan)[0].account)
+	plan.recovery = r
+	plan.recovery.preferCacheTrial = true
+	set(q.MonitorActions{group: {key.ID: q.MonitorTrial}})
+	require.Same(t, &key, s.buildOpenAISelectionOrder(OpenAIAccountScheduleRequest{GroupID: &group}, plan)[0].account)
+}
+
+func TestQualityMonitorOAuthFirstCapacity(t *testing.T) {
+	group := int64(8)
+	key := Account{ID: 1, GroupIDs: []int64{group}, Status: StatusActive, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Schedulable: true, Concurrency: 1, Priority: 1}
+	first, second := key, key
+	first.ID, first.Type, first.Priority = 2, AccountTypeOAuth, 20
+	second.ID, second.Type, second.Priority = 3, AccountTypeOAuth, 50
+	for _, mode := range []string{"advanced", "legacy", "legacy without batch"} {
+		t.Run(mode, func(t *testing.T) {
+			s := openAIResetTestScheduler(0)
+			g := s.service
+			g.cfg = newSchedulerTestSubscriptionPriorityConfig()
+			g.cfg.Gateway.Scheduling.LoadBatchEnabled = mode == "legacy"
+			g.accountRepo = schedulerTestOpenAIAccountRepo{accounts: []Account{key, first, second}}
+			g.cache = &schedulerTestGatewayCache{sessionBindings: map[string]int64{}}
+			g.monitors.Store(newMonitorSnapshot(q.MonitorUpdate{OAuthFirst: map[int64]bool{group: true}}, nil))
+			var attempts []int64
+			slots := map[int64]bool{first.ID: false, second.ID: true, key.ID: true}
+			g.concurrencyService = NewConcurrencyService(schedulerTestConcurrencyCache{acquireResults: slots, acquiredIDs: &attempts})
+			choose := func(want int64, order []int64) {
+				t.Helper()
+				attempts = nil
+				ctx := t.Context()
+				var result *AccountSelectionResult
+				var err error
+				if mode == "advanced" {
+					req := OpenAIAccountScheduleRequest{GroupID: &group, Platform: PlatformOpenAI, RequestedModel: "gpt-5.1", RequiredTransport: OpenAIUpstreamTransportAny, SubscriptionPriority: true}
+					result, _, _, _, err = s.selectByLoadBalance(g.withMonitorRouting(ctx, &group, ""), req)
+				} else {
+					result, err = g.SelectAccountWithLoadAwareness(ctx, &group, "", "gpt-5.1", nil)
+				}
+				require.NoError(t, err)
+				require.True(t, result.Acquired)
+				result.ReleaseFunc()
+				require.Equal(t, want, result.Account.ID)
+				require.Equal(t, order, attempts)
+			}
+			choose(second.ID, []int64{first.ID, second.ID})
+			slots[second.ID] = false
+			choose(key.ID, []int64{first.ID, second.ID, key.ID})
+		})
+	}
+}
+
 func TestQualityMonitorDeduplicatesGroup(t *testing.T) {
 	p := q.MonitorPlan{Group: 8, Enabled: true, Model: "gpt-5", Protocol: "responses", Minutes: 10, CacheMin: 70}
 	makeAccount := func(id int64, base, key string) *Account {
@@ -108,7 +200,7 @@ func TestQualityMonitorGroupIsolationAndFallback(t *testing.T) {
 	req.GroupID = &two
 	require.Same(t, a, s.buildOpenAISelectionOrder(req, plan)[0].account)
 	legacy := []*Account{a, b}
-	monitorOrder(g.groupActions(&one), legacy, func(a *Account) int64 { return a.ID })
+	monitorOrder(g.groupActions(&one), legacy, func(a *Account) *Account { return a }, errorRouting{})
 	require.Same(t, b, legacy[0])
 	a.Priority = 4
 	a.Schedulable = false

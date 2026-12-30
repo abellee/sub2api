@@ -249,6 +249,9 @@ func preferMonitorAccount[T any](pool []T, account func(T) (*Account, int), rati
 	best, winner := math.Inf(1), 0
 	for i, item := range pool {
 		a, busy := account(item)
+		if recovery.oauthFirst && first.IsOpenAIOAuth() != a.IsOpenAIOAuth() {
+			continue
+		}
 		if a.Priority != first.Priority || rates.compare(first, a) != 0 || actions[a.ID] != "" || recovery.rank[a.ID] != 0 || busy > load+20 {
 			continue
 		}

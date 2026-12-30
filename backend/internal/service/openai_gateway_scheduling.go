@@ -1273,7 +1273,7 @@ func (s *OpenAIGatewayService) selectBestAccount(ctx context.Context, groupID *i
 		return s.isBetterAccount(a, b)
 	})
 	actions := s.groupActions(groupID)
-	monitorOrder(actions, eligible, func(a *Account) int64 { return a.ID }, routing(ctx))
+	monitorOrder(actions, eligible, func(a *Account) *Account { return a }, routing(ctx))
 	if !requireCompact {
 		preferMonitorAccount(eligible, monitorAccountLoad, s.monitorRatings(groupID, requestedModel), actions, routing(ctx), rateOrder)
 	}
@@ -1348,7 +1348,7 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 		}
 	}
 	ctx = withOpenAIImageSizeStickyAccount(ctx, stickyAccountID)
-	if s.concurrencyService == nil || !cfg.LoadBatchEnabled {
+	if s.concurrencyService == nil || (!cfg.LoadBatchEnabled && !routing(ctx).oauthFirst) {
 		account, stickyHit, preserveSticky, err := s.selectAccountForModelWithExclusionsStickyHit(ctx, groupID, platform, sessionHash, requestedModel, excludedIDs, requireCompact, stickyAccountID, requiredCapability, requiredImageCapability, preferLowUpstreamRate, requiredTransport)
 		if err != nil {
 			return nil, err
@@ -1532,14 +1532,6 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 		rateOrder = newOpenAILegacyUpstreamRateOrder(candidates, time.Now(), s.openAIOAuthSchedulingRateMultiplier(ctx))
 	}
 
-	accountLoads := make([]AccountWithConcurrency, 0, len(candidates))
-	for _, acc := range candidates {
-		accountLoads = append(accountLoads, AccountWithConcurrency{
-			ID:             acc.ID,
-			MaxConcurrency: acc.EffectiveLoadFactor(),
-		})
-	}
-
 	tryAcquireFromLoadMap := func(loadMap map[int64]*AccountLoadInfo) (*AccountSelectionResult, bool, error) {
 		var available []accountWithLoad
 		for _, acc := range candidates {
@@ -1605,7 +1597,7 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 		}
 
 		actions := s.groupActions(groupID)
-		monitorOrder(actions, selectionOrder, func(a accountWithLoad) int64 { return a.account.ID }, routing(ctx))
+		monitorOrder(actions, selectionOrder, func(a accountWithLoad) *Account { return a.account }, routing(ctx))
 		if !requireCompact && requiredImageCapability == "" {
 			preferMonitorAccount(selectionOrder, func(a accountWithLoad) (*Account, int) { return a.account, a.loadInfo.LoadRate }, s.monitorRatings(groupID, requestedModel), actions, routing(ctx), rateOrder)
 		}
@@ -1636,8 +1628,14 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 		return nil, true, nil
 	}
 
-	loadMap, err := s.concurrencyService.GetAccountsLoadBatch(ctx, accountLoads)
-	if err != nil {
+	// Without batch loads, try slots in priority order before offering a wait.
+	var loadMap map[int64]*AccountLoadInfo
+	var accountLoads []AccountWithConcurrency
+	if cfg.LoadBatchEnabled {
+		accountLoads = buildOpenAIAccountLoadRequest(candidates)
+		loadMap, err = s.concurrencyService.GetAccountsLoadBatch(ctx, accountLoads)
+	}
+	if !cfg.LoadBatchEnabled || err != nil {
 		ordered := append([]*Account(nil), candidates...)
 		sortAccountsByPriorityAndLastUsed(ordered, false)
 		if rateOrder.enabled {
@@ -1649,7 +1647,7 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 			ordered = prioritizeOpenAICompactAccounts(ordered)
 		}
 		actions := s.groupActions(groupID)
-		monitorOrder(actions, ordered, func(a *Account) int64 { return a.ID }, routing(ctx))
+		monitorOrder(actions, ordered, func(a *Account) *Account { return a }, routing(ctx))
 		if !requireCompact && requiredImageCapability == "" {
 			preferMonitorAccount(ordered, monitorAccountLoad, s.monitorRatings(groupID, requestedModel), actions, routing(ctx), rateOrder)
 		}
@@ -1704,7 +1702,7 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 		candidates = prioritizeOpenAICompactAccounts(candidates)
 	}
 	actions := s.groupActions(groupID)
-	monitorOrder(actions, candidates, func(a *Account) int64 { return a.ID }, routing(ctx))
+	monitorOrder(actions, candidates, func(a *Account) *Account { return a }, routing(ctx))
 	if !requireCompact && requiredImageCapability == "" {
 		preferMonitorAccount(candidates, monitorAccountLoad, s.monitorRatings(groupID, requestedModel), actions, routing(ctx), rateOrder)
 	}

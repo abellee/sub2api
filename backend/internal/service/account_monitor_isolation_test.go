@@ -210,6 +210,13 @@ func TestQualityMonitorSaveRestoresGroupAndFollowers(t *testing.T) {
 	u, err := b.exchangeMonitors(ctx, "monitors", q.MonitorBatch{Revision: cfg.Revision, Targets: targets, Slots: 4})
 	require.NoError(t, err)
 	require.Len(t, u.Jobs, 4)
+	next := p
+	next.OAuthFirst = true
+	save("monitor", q.MonitorEdit{Group: group, Before: &p, Plan: &next})
+	p = next
+	require.True(t, routing(g.withMonitorRouting(ctx, &group, "")).oauthFirst)
+	require.True(t, routing(g.withMonitorRouting(ctx, &miss, "")).oauthFirst)
+	require.False(t, routing(g.withMonitorRouting(ctx, &child, "")).oauthFirst)
 	require.NoError(t, b.syncErrorPolicies(ctx, targets))
 	begin := func(gid, id int64) *ErrorAttempt {
 		t.Helper()
@@ -237,6 +244,8 @@ func TestQualityMonitorSaveRestoresGroupAndFollowers(t *testing.T) {
 	follower := openAIResetTestScheduler(0).service
 	require.NoError(t, follower.loadMonitorActions(ctx, cache))
 	require.True(t, follower.monitorStopped(&child, 1))
+	require.True(t, routing(follower.withMonitorRouting(ctx, &miss, "")).oauthFirst)
+	require.False(t, routing(follower.withMonitorRouting(ctx, &child, "")).oauthFirst)
 	off := p
 	off.Enabled = false
 	cfg = save("monitor", q.MonitorEdit{Group: group, Before: &p, Plan: &off})
@@ -251,6 +260,8 @@ func TestQualityMonitorSaveRestoresGroupAndFollowers(t *testing.T) {
 	require.Empty(t, cache.Keys(ctx, routeKey(group)+"*").Val())
 	require.NoError(t, follower.loadMonitorActions(ctx, cache))
 	for _, gateway := range []*OpenAIGatewayService{g, follower} {
+		require.False(t, routing(gateway.withMonitorRouting(ctx, &group, "")).oauthFirst)
+		require.False(t, routing(gateway.withMonitorRouting(ctx, &miss, "")).oauthFirst)
 		require.Empty(t, gateway.AccountMonitorActions(1, []int64{group, child, miss}))
 		require.Empty(t, gateway.groupErrorRouting(ctx, &group).rank)
 		require.True(t, gateway.groupErrorRouting(ctx, &child).stopped(1))

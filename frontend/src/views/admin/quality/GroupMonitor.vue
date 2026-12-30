@@ -307,6 +307,15 @@ function nextCheck(r: MonitorRow) {
               /></label>
             </div>
             <fieldset v-if="tab===0" class="min-w-0 rounded-xl border border-gray-200 p-4 dark:border-dark-700">
+              <legend class="px-1 font-semibold">调度优先级</legend>
+              <label class="flex items-center gap-2">
+                <input v-model="plan.OAuthFirst" type="checkbox" class="q-check" aria-label="OAuth 账号优先" />
+                OAuth 账号优先
+              </label>
+              <small class="mt-2 block">启用监测后，新会话优先使用本组正常可用的 OAuth 账号，没有可用名额时再选其他账号。已有会话沿用原绑定规则，停调、降级和试运行限制仍然生效。</small>
+              <small class="mt-1 block">未单独启用监测的隔离组和无缓组沿用本组设置。</small>
+            </fieldset>
+            <fieldset v-if="tab===0" class="min-w-0 rounded-xl border border-gray-200 p-4 dark:border-dark-700">
               <legend class="px-1 font-semibold">账号倒挂提醒</legend>
               <div class="grid gap-3 sm:grid-cols-2">
                 <label>检测间隔（分钟）
@@ -434,6 +443,7 @@ function nextCheck(r: MonitorRow) {
     <div class="q-between">
       <div class="q-line">
         <h2>监测结果 · {{ name(selected) }}</h2>
+        <span v-if="savedPlan?.OAuthFirst" class="rounded-full bg-emerald-50 px-2 py-1 text-xs font-medium text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300">OAuth 优先</span>
         <AccountLosses v-if="active && savedPlan?.Loss?.Interval && rows.length" :key="selected" :group="name(selected)"
           :minutes="savedPlan.Loss.Minutes" :rows="rows" :report="state.Losses?.[selected]" />
       </div>
