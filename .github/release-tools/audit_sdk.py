@@ -16,7 +16,7 @@ import tempfile
 SDK_PATH = 'backend/audit-sdk'
 MAX_PAYLOAD = 2 * 1024 * 1024
 # Leave room for GitHub's secret encryption overhead.
-MAX_PARTS = 14
+MAX_PARTS = 15
 MAX_ENCODED = MAX_PARTS * 46000
 
 
