@@ -10,14 +10,14 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from audit_sdk import main, restore
+from audit_sdk import MAX_PARTS, main, restore
 
 
 class PrivateSDKRestoreTest(unittest.TestCase):
     def test_cli_restores_all_secret_parts(self):
         commit, archive, expected = self.fixture()
         encoded = self.encoded(commit, archive)
-        for count in (6, 7, 9, 10, 11):
+        for count in (6, 7, 9, 10, 11, 14, MAX_PARTS):
             with self.subTest(parts=count), tempfile.TemporaryDirectory() as directory:
                 size = (len(encoded) + count - 1) // count
                 parts = {'AUDIT_SDK_BUNDLE' if i == 0 else f'AUDIT_SDK_BUNDLE_PART{i + 1}':

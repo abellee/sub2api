@@ -1,7 +1,7 @@
 # Audit SDK ordered asynchronous handoff
 
-The main-site source pins SDK `2026.12.24.1`, commit
-`40595fa9f53e4ccd83af1a56d5b38bd3f35ad187`. This updates the source dependency;
+The main-site source pins SDK `2026.12.29.1`, commit
+`27f27537af2f1c745509d705c2be68a245eadeb5`. This updates the source dependency;
 running services adopt it only after rebuilding and deploying the main site.
 The SDK reuses existing Relay connection settings and collection policies.
 Upgrading the main-site image does not update Relay or Console.
@@ -30,10 +30,20 @@ maintenance reclaims dead files and compacts fragmented payloads every five
 seconds within bounded work budgets, preserving unconfirmed data. See
 [disk admission and reclamation](../audit-sdk/docs/releases/sdk-2026.12.11.1.md).
 
-The [current SDK](../audit-sdk/docs/releases/sdk-2026.12.24.1.md) reads existing
-uncompressed queues. Once the SDK writes S2 blocks, the previous main-site SDK
-cannot reopen the queue directly. Follow the [rollback procedure](../audit-sdk/docs/releases/sdk-2026.12.22.2.md)
-to drain compressed records and restore the V1 marker before downgrading.
+The [current SDK](../audit-sdk/docs/releases/sdk-2026.12.29.1.md) can temporarily
+raise its Linux intake budget under low memory pressure. The Relay and cgroup
+limits still apply. Relay can also enable [gzip for batch uploads](../audit-sdk/docs/releases/sdk-2026.12.27.1.md)
+without restarting the gateway.
+
+**Rollback to 2026.12.24.1** requires planning before the first start. The SDK
+reads V1 and V2 queues and switches to V3 before reusing matching data within
+one request. Set `AUDIT_SDK_DISABLE_FRAME_DEDUP=true` before starting the new
+binary if the old binary must be able to reopen the queue immediately.
+Once V3 is in use, run the new SDK with `AUDIT_SDK_DISABLE_PAYLOAD_COMPRESSION=true`,
+drain compressed and referenced frames, then restart the new SDK with the same
+flag. Verify that `.queue-journal-v1` reads `AUDIT-SDK-POSTGRES-1` before
+downgrading. Never edit the marker or delete the queue. See the
+[queue format and rollback guide](../audit-sdk/docs/releases/sdk-2026.12.28.1.md).
 
 The gateway calls `CaptureRequest`, `Part`, `ObserveUpstream` and `Complete`.
 Those calls copy mutable bytes/headers, establish context and assign request
