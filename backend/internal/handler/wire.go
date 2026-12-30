@@ -62,6 +62,7 @@ func ProvideAdminHandlers(
 	claudeResetCredits *service.ClaudeResetCreditService,
 ) *AdminHandlers {
 	settingHandler.SetContentSafetyBilling(contentSafetyBilling)
+	settingHandler.IPv6Gateway = openAIGateway
 	openAIGateway.SetContentSafetyBilling(contentSafetyBilling)
 	accountHandler.SetMonitorActionsReader(openAIGateway.AccountMonitorActions)
 	accountHandler.SetUpstreamBillingProbeService(upstreamBillingProbe)

@@ -21,6 +21,7 @@ type ipv6Update struct {
 }
 
 type ipv6RPC struct {
+	Status   bool                   `json:",omitempty"`
 	Update   *ipv6Update            `json:",omitempty"`
 	Check    *OAuthIPv6PoolSettings `json:",omitempty"`
 	Account  int64
@@ -30,8 +31,9 @@ type ipv6RPC struct {
 }
 
 type ipv6Reply struct {
-	IP    string
-	Error string
+	Status *IPv6PoolStatus `json:",omitempty"`
+	IP     string
+	Error  string
 }
 
 func ipv6Exchange(ctx context.Context, socket string, req ipv6RPC) (ipv6Reply, net.Conn, error) {
@@ -43,7 +45,11 @@ func ipv6Exchange(ctx context.Context, socket string, req ipv6RPC) (ipv6Reply, n
 	var reply ipv6Reply
 	stop := context.AfterFunc(ctx, func() { _ = c.Close() })
 	if err = json.NewEncoder(c).Encode(req); err == nil {
-		err = json.NewDecoder(io.LimitReader(c, 4096)).Decode(&reply)
+		limit := int64(4096)
+		if req.Status {
+			limit = 64 << 20
+		}
+		err = json.NewDecoder(io.LimitReader(c, limit)).Decode(&reply)
 	}
 	if !stop() {
 		err = ctx.Err()
@@ -138,6 +144,10 @@ func (m *ipv6Manager) handle(ctx context.Context, c net.Conn) {
 	var reply ipv6Reply
 	var err error
 	switch {
+	case req.Status:
+		task, cancel := context.WithTimeout(ctx, 5*time.Second)
+		reply.Status, err = m.pool.status(task)
+		cancel()
 	case req.Check != nil:
 		err = m.check(req.Check)
 	case req.Update != nil:

@@ -231,6 +231,19 @@ describe('分组监测', () => {
     confirm.mockRestore()
     save.mockRestore()
   })
+  it('未开缓存阈值也参与评分，切换分组显示各自的最少续轮数', async () => {
+    const config = editable({ Monitors: [plan, { ...plan, Group: 9, CacheMin: 0 }], Schemes: [], Digest: {} } as unknown as Config)
+    config.Monitors![1].TimedCache.MinSamples = 12
+    const state = { Config: editable(config) } as State
+    const w = mount(GroupMonitor, { global: { stubs: { teleport: true } }, props: { config: reactive(config), state, groups, name } })
+    await w.get('[aria-label=甲组设置]').trigger('click')
+    expect(w.text()).toContain('满 20 次续轮后缓存率参与评分')
+    await w.get('[aria-label="Close modal"]').trigger('click')
+    await w.get('[aria-label=乙组设置]').trigger('click')
+    expect(w.text()).toContain('满 12 次续轮后缓存率参与评分')
+    await w.findAll('button').find(b => b.text() === '缓存时间窗')!.trigger('click')
+    expect(w.text()).toContain('未设置缓存率阈值，缓存率仍参与新会话评分')
+  })
   it('按组保存时间窗及两档阈值，展示有效请求数和真实零命中', async () => {
     const config = reactive(editable({ Monitors: [plan], Schemes: [], Digest: {} } as unknown as Config))
     const saved = editable(config)

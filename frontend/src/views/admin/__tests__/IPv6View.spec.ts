@@ -8,6 +8,15 @@ vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<mai
 vi.mock('@/api/admin', () => ({
   adminAPI: {
     settings: {
+      getOAuthIPv6PoolStatus: vi.fn(async () => ({
+        at: 1000, synced: 995, limits: { max_size: 100, interface: 'eth0', cidr: '2001:db8::/64' },
+        addresses: [
+          { ip: '2001:db8::1', strategy: 'session', session: 'abcdef02', account: 2, since: 900, due: 1030, requests: 0 },
+          { ip: '2001:db8::2', strategy: 'shared', account: 3, since: 950, due: 1060, requests: 1,
+            clients: [{ account: 3, key: 2, session: 'active02', requests: 1, since: 994 }] },
+          { ip: '2001:db8::3', strategy: '', requests: 0 }
+        ]
+      })),
       getOAuthIPv6PoolSettings: vi.fn(async () => ({
         scope: 'oauth', model_brands: [], cidr: '', interface: '', interval_minutes: 60,
         initial_size: 100, min_free: 20, grow_by: 100, idle_minutes: 60, max_size: 5000
@@ -18,6 +27,26 @@ vi.mock('@/api/admin', () => ({
 }))
 
 describe('IPv6 egress settings', () => {
+  it('shows live bindings, separates rotation and recycling and preserves edits on refresh', async () => {
+    const wrapper = mount(IPv6View)
+    await flushPromises()
+    expect(wrapper.text()).toContain('abcdef02')
+    expect(wrapper.text()).toContain('active02')
+    expect(wrapper.text()).toContain('00:00:30')
+    expect(wrapper.text()).toContain('00:01:00')
+    expect(wrapper.text()).toContain('admin.accounts.ipv6.pool.rotate')
+    expect(wrapper.text()).toContain('admin.accounts.ipv6.pool.reclaim')
+    await wrapper.get('[name="ipv6-search"]').setValue('ACTIVE02')
+    expect(wrapper.text()).toContain('2001:db8::2')
+    expect(wrapper.text()).not.toContain('2001:db8::1')
+    await wrapper.get('[name="ipv6-cidr"]').setValue('draft')
+    vi.mocked(adminAPI.settings.getOAuthIPv6PoolStatus).mockRejectedValueOnce(new Error('offline'))
+    await wrapper.get('[name="ipv6-refresh"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('admin.accounts.ipv6.pool.failed')
+    expect(wrapper.get<HTMLInputElement>('[name="ipv6-cidr"]').element.value).toBe('draft')
+    wrapper.unmount()
+  })
   it('loads and saves scope, network, shared interval and pool limits together', async () => {
     const wrapper = mount(IPv6View)
     await flushPromises()

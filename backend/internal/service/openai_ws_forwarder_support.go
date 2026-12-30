@@ -478,7 +478,7 @@ func (s *OpenAIGatewayService) selectAccountByPreviousResponseIDForCapability(
 	}
 	// A movable continuation can fall back to the regular candidate order.
 	// Never drop the binding of a response owned by a specific account.
-	if canMove && !openAICompositePoolActive(ctx) && s.monitorLow(groupID, accountID) {
+	if canMove && !openAICompositePoolActive(ctx) && s.skipDemotedBinding(s.withCacheBinding(ctx, groupID, accountID), groupID, accountID) {
 		return nil, nil
 	}
 
@@ -604,7 +604,7 @@ func (s *OpenAIGatewayService) resolveAccountByPreviousResponseIDForCapability(
 		s.getOpenAIWSProtocolResolver().Resolve(account).Transport != OpenAIUpstreamTransportResponsesWebsocketV2 {
 		return 0, nil, "", nil
 	}
-	if s.monitorStopped(groupID, account.ID) || routing(ctx).stopped(account.ID) {
+	if s.monitorStopped(groupID, account.ID) || routing(s.withCacheBinding(ctx, groupID, account.ID)).stopped(account.ID) {
 		return 0, nil, "", nil
 	}
 	if previousResponseOwnerPermanentlyUnusable(ctx, account) {

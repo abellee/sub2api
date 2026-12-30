@@ -48,6 +48,46 @@ func TestGroupMonitorSettings(t *testing.T) {
 		require.Error(t, c.Validate())
 	}
 }
+func TestGroupMonitorOAuthSharesDueChecks(t *testing.T) {
+	s, err := Open(t.Context(), filepath.Join(t.TempDir(), "quality.db"), "", "")
+	require.NoError(t, err)
+	defer func() { _ = s.Close() }()
+	cfg := s.cfg
+	a, b := monitorTestPlan(), monitorTestPlan()
+	b.Group, b.Minutes = 9, 2
+	cfg.Monitors = []MonitorPlan{a, b}
+	require.NoError(t, s.save(cfg))
+	batch := MonitorBatch{Revision: s.cfg.Revision, Slots: 1, Targets: map[string]MonitorTarget{}}
+	for key, plan := range map[string]MonitorPlan{"a": a, "b": b} {
+		batch.Targets[key] = MonitorTarget{Plan: plan, Target: Target{Point: Point{Group: plan.Group}}, Members: []MonitorMember{{ID: 2}}, Issue: "passive"}
+	}
+	u, err := s.syncMonitors(batch, 1000)
+	require.NoError(t, err)
+	require.Empty(t, u.Jobs)
+	for key, r := range batch.Targets {
+		r.OAuth, r.Available, r.Issue, r.Account, r.Model, r.Protocol = true, true, "", 2, "m", "responses"
+		batch.Targets[key] = r
+	}
+	u, err = s.syncMonitors(batch, 1010)
+	require.NoError(t, err)
+	require.Len(t, u.Jobs, 1)
+	job := u.Jobs[0]
+	_, err = s.completeMonitor(MonitorResult{Source: job.Source, Result: fullMonitorPass(job.ID)}, 1020)
+	require.NoError(t, err)
+	states, err := s.monitorStore()
+	require.NoError(t, err)
+	for key, v := range states {
+		require.False(t, v.Row.Running)
+		require.NotNil(t, v.Row.Last)
+		require.Equal(t, batch.Targets[key].Group, v.Row.Last.Group)
+		require.Equal(t, int64(1020+60*v.Row.Plan.Minutes), v.Row.Next)
+	}
+	u, err = s.syncMonitors(batch, 1140)
+	require.NoError(t, err)
+	require.Len(t, u.Jobs, 1)
+	require.Equal(t, "b", u.Jobs[0].Source)
+}
+
 func TestGroupMonitorLeaseFailureAndRecovery(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "quality.db")
 	s, err := Open(context.Background(), path, "", "")

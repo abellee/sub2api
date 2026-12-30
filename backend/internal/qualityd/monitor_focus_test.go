@@ -75,7 +75,11 @@ func TestMonitorConcentratedAndPassiveTraffic(t *testing.T) {
 func TestMonitorRatingsFollowGroupAndAccount(t *testing.T) {
 	rating := MonitorRating{Score: 90, Through: 100}
 	state := monitorStore{"source": {Row: MonitorRow{MonitorTarget: MonitorTarget{Target: Target{Point: Point{Group: 8}}, Members: []MonitorMember{{ID: 12, Ratings: map[string]MonitorRating{"m": rating}}}}}}}
-	require.Equal(t, rating, state.update().Ratings[8]["m"][12])
+	state["waiting"] = &monitorState{Row: MonitorRow{MonitorTarget: MonitorTarget{Target: Target{Point: Point{Group: 9}}, Members: []MonitorMember{{ID: 12}}}}}
+	ratings := state.update().Ratings
+	require.Equal(t, rating, ratings[8]["m"][12])
+	require.Contains(t, ratings, int64(9))
+	require.Empty(t, ratings[9])
 }
 
 func TestSchedulerTrialPlanAndStaleFallback(t *testing.T) {

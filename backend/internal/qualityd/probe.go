@@ -24,7 +24,9 @@ import (
 
 // Input only lives for the lifetime of a single run. Never serialize it in a result.
 type Input struct {
-	RetryDubias                        bool `json:"-"`
+	// Only the gateway can supply a local, authenticated Responses transport.
+	Responses                          func(context.Context, map[string]any, string) (*http.Response, error) `json:"-"`
+	RetryDubias                        bool                                                                  `json:"-"`
 	URL, Key, Prompt, Answer, Upstream string
 	Job                                Job
 }
@@ -174,23 +176,36 @@ func (in Input) call(ctx context.Context, messages []message, session string, li
 			body["reasoning"] = map[string]string{"effort": p.Effort}
 		}
 	}
-	base := strings.TrimRight(in.URL, "/")
-	if !strings.HasSuffix(base, "/v1") {
-		base += "/v1"
-	}
-	b, _ := json.Marshal(body)
-	req, err := http.NewRequestWithContext(ctx, "POST", base+path, bytes.NewReader(b))
-	if err != nil {
-		t.Error = "地址无效"
-		return
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "text/event-stream, application/json")
-	req.Header.Set("Authorization", "Bearer "+in.Key)
-	req.Header.Set("session_id", session)
 	started := time.Now()
 	elapsed := func() int { return max(1, int(time.Since(started).Milliseconds())) }
-	resp, err := Client.Do(req)
+	var resp *http.Response
+	var err error
+	if in.Responses != nil {
+		run, cancel := context.WithTimeout(ctx, 150*time.Second)
+		defer cancel()
+		input := make([]any, 0, len(messages))
+		for _, m := range messages {
+			input = append(input, map[string]any{"role": m.Role, "content": m.Content})
+		}
+		body["input"] = input
+		resp, err = in.Responses(run, body, session)
+	} else {
+		base := strings.TrimRight(in.URL, "/")
+		if !strings.HasSuffix(base, "/v1") {
+			base += "/v1"
+		}
+		b, _ := json.Marshal(body)
+		req, e := http.NewRequestWithContext(ctx, "POST", base+path, bytes.NewReader(b))
+		if e != nil {
+			t.Error = "地址无效"
+			return
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "text/event-stream, application/json")
+		req.Header.Set("Authorization", "Bearer "+in.Key)
+		req.Header.Set("session_id", session)
+		resp, err = Client.Do(req)
+	}
 	if err != nil {
 		t.Error = "连接失败或超时"
 		return
@@ -467,7 +482,7 @@ func (r *Result) checkCandy(ctx context.Context, in Input) {
 func MonitorProbe(ctx context.Context, in Input, wrong func(Result)) (r Result) {
 	r = Result{Target: in.Job.Target, ID: in.Job.ID, Data: map[string]float64{}, Candy: "unknown"}
 	defer func() { r.At = time.Now().Unix() }()
-	if CheckURL(in.URL) != nil || strings.TrimSpace(in.Key) == "" {
+	if in.Responses == nil && (CheckURL(in.URL) != nil || strings.TrimSpace(in.Key) == "") {
 		r.Error = "地址或密钥无效"
 		return
 	}

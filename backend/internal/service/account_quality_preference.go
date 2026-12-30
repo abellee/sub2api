@@ -30,7 +30,7 @@ const monitorPreferencesSQL = `WITH targets AS (
  FROM recent WINDOW w AS (PARTITION BY group_id,api_key_id,model,inbound_endpoint,sk ORDER BY created_at,id)
 ), usage_stats AS (
  SELECT group_id,account_id,model,count(*) n,count(*) FILTER(WHERE followup) followups,
- coalesce(1.0*sum(hit) FILTER(WHERE followup)/nullif(sum(tokens) FILTER(WHERE followup),0),0) cache,
+ coalesce(sum(hit) FILTER(WHERE followup),0) hits, coalesce(sum(tokens) FILTER(WHERE followup),0) inputs,
  count(*) FILTER(WHERE first_token_ms>0) first_n,
  coalesce(percentile_disc(.5) WITHIN GROUP (ORDER BY first_token_ms) FILTER(WHERE first_token_ms>0),0) median_ms,
  count(*) FILTER(WHERE first_token_ms>15000) slow
@@ -50,25 +50,28 @@ const monitorPreferencesSQL = `WITH targets AS (
  SELECT group_id,account_id,model,count(distinct id) failed FROM errors JOIN targets USING(group_id,account_id)
  WHERE code=429 OR code BETWEEN 500 AND 599 GROUP BY group_id,account_id,model
 )
-SELECT group_id, account_id, model, coalesce(n,0),coalesce(followups,0),coalesce(cache,0),
+SELECT group_id, account_id, model, coalesce(n,0),coalesce(followups,0),coalesce(hits,0),coalesce(inputs,0),
  coalesce(first_n,0),coalesce(median_ms,0),coalesce(slow,0),coalesce(failed,0)
  FROM usage_stats FULL JOIN failures USING(group_id,account_id,model) WHERE coalesce(model,'')<>''`
 
 type monitorPreferences struct {
-	trials  map[scheduling.Source]*q.TrialPlan
-	through int64
-	groups  map[int64]map[int64]map[string]q.MonitorRating
+	cacheRates map[scheduling.Key]float64
+	trials     map[scheduling.Source]*q.TrialPlan
+	through    int64
+	groups     map[int64]map[int64]map[string]q.MonitorRating
 }
 
 func (b *QualityBridge) readPreferences(ctx context.Context, targets map[string]q.MonitorTarget, end int64) (*monitorPreferences, error) {
 	var groups, accounts, sources, filter []int64
 	seen := map[int64]bool{}
+	monitored := make(map[scheduling.Source]*q.MonitorTarget)
 	for _, t := range targets {
 		if !seen[t.Group] {
 			filter = append(filter, t.Group)
 			seen[t.Group] = true
 		}
 		for _, a := range t.Members {
+			monitored[scheduling.Source{Group: t.Group, ID: a.ID}] = &t
 			groups = append(groups, t.Group)
 			accounts = append(accounts, a.ID)
 			sources = append(sources, t.Members[0].ID)
@@ -80,11 +83,24 @@ func (b *QualityBridge) readPreferences(ctx context.Context, targets map[string]
 	}
 	defer rows.Close()
 	req := scheduling.Request{Version: scheduling.Version, Through: end}
+	totals := make(map[scheduling.Key]*sourceCacheTotals)
 	for rows.Next() {
 		var e scheduling.Evidence
-		if err = rows.Scan(&e.Group, &e.Account, &e.Model, &e.Outputs, &e.Followups, &e.Cache, &e.First, &e.MedianMS, &e.Slow, &e.Failed); err != nil {
+		var hits, inputs int64
+		if err = rows.Scan(&e.Group, &e.Account, &e.Model, &e.Outputs, &e.Followups, &hits, &inputs, &e.First, &e.MedianMS, &e.Slow, &e.Failed); err != nil {
 			return nil, err
 		}
+		target := monitored[scheduling.Source{Group: e.Group, ID: e.Account}]
+		key := scheduling.Key{Group: e.Group, Account: target.Members[0].ID, Model: e.Model}
+		if totals[key] == nil {
+			totals[key] = &sourceCacheTotals{target: *target, indices: make(map[int64]int)}
+		}
+		c := totals[key]
+		c.samples += e.Followups
+		c.inputs += inputs
+		c.hits += hits
+		c.indices[e.Account] = len(req.Accounts)
+		e.Followups = 0
 		req.Accounts = append(req.Accounts, e)
 	}
 	if err = rows.Err(); err != nil {
@@ -93,7 +109,56 @@ func (b *QualityBridge) readPreferences(ctx context.Context, targets map[string]
 	if candidates := b.watch.candidates.Load(); candidates != nil {
 		req.Trials = *candidates
 	}
-	return planPreferences(ctx, req), nil
+	return planSourcePreferences(ctx, req, totals, b.watch.preferences.Load()), nil
+}
+
+type sourceCacheTotals struct {
+	target       q.MonitorTarget
+	indices      map[int64]int
+	samples      int
+	hits, inputs int64
+}
+
+// Pool only cache evidence, keeping latency and failures per account.
+// Use completed 30-minute windows and move a quarter of the way to each
+// new reading. A missing or expired observation starts a fresh series.
+func planSourcePreferences(ctx context.Context, req scheduling.Request, totals map[scheduling.Key]*sourceCacheTotals, previous *monitorPreferences) *monitorPreferences {
+	rates := make(map[scheduling.Key]float64)
+	for key, c := range totals {
+		minimum := c.target.Plan.TimedCache.MinSamples
+		if minimum == 0 {
+			minimum = 20
+		}
+		if c.samples < minimum || c.inputs == 0 {
+			continue
+		}
+		rate := float64(c.hits) / float64(c.inputs)
+		if previous != nil && req.Through-previous.through < scheduling.Lifetime {
+			if old, ok := previous.cacheRates[key]; ok {
+				rate = .75*old + .25*rate
+			}
+		}
+		rates[key] = rate
+		for _, a := range c.target.Members {
+			i, exists := c.indices[a.ID]
+			if !exists {
+				i = len(req.Accounts)
+				req.Accounts = append(req.Accounts, scheduling.Evidence{Key: scheduling.Key{Group: key.Group, Account: a.ID, Model: key.Model}})
+			}
+			req.Accounts[i].Cache, req.Accounts[i].Followups = rate, c.samples
+		}
+	}
+	p := planPreferences(ctx, req)
+	p.cacheRates = rates
+	for key := range rates {
+		for _, a := range totals[key].target.Members {
+			models := p.groups[key.Group][a.ID]
+			r := models[key.Model]
+			r.SourceID = key.Account
+			models[key.Model] = r
+		}
+	}
+	return p
 }
 
 func (b *QualityBridge) attachPreferences(ctx context.Context, targets map[string]q.MonitorTarget) {
@@ -147,15 +212,18 @@ func (g *OpenAIGatewayService) monitorRatings(group *int64, model string) map[in
 	if s == nil {
 		return nil
 	}
-	id := *group
-	if parent := s.sources[id]; parent != 0 {
-		id = parent
+	if local, monitored := s.ratings[*group]; monitored {
+		return local[model]
 	}
-	return s.ratings[id][model]
+	return s.ratings[s.sources[*group]][model]
+}
+
+func currentMonitorRating(r q.MonitorRating, now int64) bool {
+	return r.Through > 0 && now-r.Through < scheduling.Lifetime
 }
 
 func ratingDelta(r q.MonitorRating, now int64) float64 {
-	if r.Through == 0 || now-r.Through >= scheduling.Lifetime {
+	if !currentMonitorRating(r, now) {
 		return 0
 	}
 	if r.Bias != nil {
@@ -177,14 +245,23 @@ func preferMonitorAccount[T any](pool []T, account func(T) (*Account, int), rati
 	now := time.Now().Unix()
 	base := ratingDelta(ratings[first.ID], now)
 	varied := false
+	seen := make(map[int64]bool)
 	best, winner := math.Inf(1), 0
 	for i, item := range pool {
 		a, busy := account(item)
 		if a.Priority != first.Priority || rates.compare(first, a) != 0 || actions[a.ID] != "" || recovery.rank[a.ID] != 0 || busy > load+20 {
 			continue
 		}
-		delta := ratingDelta(ratings[a.ID], now)
-		varied = varied || delta != base
+		rating := ratings[a.ID]
+		if rating.SourceID != 0 && currentMonitorRating(rating, now) {
+			// One draw per source, using its first eligible (least busy) peer.
+			if seen[rating.SourceID] {
+				continue
+			}
+			seen[rating.SourceID] = true
+		}
+		delta := ratingDelta(rating, now)
+		varied = varied || delta != base || len(seen) > 1
 		// An exponential race gives 20 extra points about 2.7 times the share.
 		draw := rand.ExpFloat64() * math.Exp(-5*delta)
 		if draw < best {

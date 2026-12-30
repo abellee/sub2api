@@ -69,6 +69,65 @@ func testOAuthIPv6Pool(t *testing.T, raw string) (*oauthIPv6Pool, *ipv6Fixture) 
 	return &oauthIPv6Pool{net: f, source: f, file: filepath.Join(t.TempDir(), "state.json"), refs: map[netip.Addr]int{}, leases: map[netip.Addr]ipv6Lease{}, wake: make(chan struct{}, 1)}, f
 }
 
+func TestOAuthIPv6Status(t *testing.T) {
+	ctx := t.Context()
+	for _, strategy := range []string{ipv6Session, ipv6Key, ipv6Shared} {
+		t.Run(strategy, func(t *testing.T) {
+			p, f := testOAuthIPv6Pool(t, `{"strategy":"`+strategy+`"}`)
+			limits := defaultOAuthIPv6PoolSettings()
+			limits.CIDR = "2001:db8::/64"
+			limits.InitialSize, limits.MinFree = 4, 1
+			now := time.Now().UTC()
+			require.NoError(t, p.applyPlan(ctx, now, f.rows, limits))
+			caller := ipv6Caller{keyID: 2, session: "hash-1"}
+			cfg := oauthIPv6Config{Strategy: strategy}
+			ip, release := p.acquireFor(ctx, 2, cfg, caller)
+			require.NotEmpty(t, ip)
+			caller.session = "hash-2"
+			other, done := p.acquireFor(ctx, 2, cfg, caller)
+			require.NotEmpty(t, other)
+			status := func() ipv6AddressStatus {
+				v, err := p.status(ctx)
+				require.NoError(t, err)
+				for _, r := range v.Addresses {
+					if r.IP.String() == ip {
+						return r
+					}
+				}
+				t.Fatal("missing address")
+				return ipv6AddressStatus{}
+			}
+			active := status()
+			require.Positive(t, active.Since)
+			if strategy == ipv6Session {
+				require.NotEqual(t, ip, other)
+				require.Equal(t, "hash-1", active.Session)
+				require.Equal(t, int64(2), active.Key)
+			} else {
+				require.Equal(t, ip, other)
+				require.Len(t, active.Clients, 2)
+			}
+			if strategy == ipv6Shared {
+				require.Equal(t, now.Unix()+3600, active.Due)
+			} else {
+				require.Zero(t, active.Due)
+			}
+			done()
+			release()
+			idle := status()
+			require.Empty(t, idle.Clients)
+			require.Equal(t, active.Since, idle.Since)
+			if strategy != ipv6Shared {
+				require.Equal(t, idle.Last+3600, idle.Due)
+			}
+			require.NoError(t, p.applyPlan(ctx, now.Add(time.Second), f.rows, limits))
+			reload := newIPv6Pool(p.file)
+			require.NoError(t, reload.load())
+			require.Equal(t, active.Since, reload.leases[active.IP].Since.Unix())
+		})
+	}
+}
+
 func TestOAuthIPv6PoolValidation(t *testing.T) {
 	a := &Account{ID: 2, Platform: PlatformOpenAI, Type: AccountTypeOAuth}
 	for _, bad := range []string{

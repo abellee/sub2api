@@ -190,7 +190,7 @@ func (g *OpenAIGatewayService) loadMonitorActions(ctx context.Context, cache *re
 	if err != nil {
 		return err
 	}
-	for i, dest := range []any{&snapshot.actions, &snapshot.sources, &snapshot.trials, &snapshot.ratings, &groups, &ranks, &snapshot.temporary} {
+	for i, dest := range []any{&snapshot.actions, &snapshot.sources, &snapshot.trials, &snapshot.ratings, &groups, &ranks, &snapshot.decisions} {
 		if raw, ok := values[i].(string); ok {
 			if err := json.Unmarshal([]byte(raw), dest); err != nil {
 				return fmt.Errorf("decode %s: %w", keys[i], err)

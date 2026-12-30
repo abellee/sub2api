@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { adminAPI } from '@/api/admin'
 import type { OAuthIPv6PoolSettings } from '@/api/admin/settings'
 import AppLayout from '@/components/layout/AppLayout.vue'
+import IPv6PoolPanel from './IPv6PoolPanel.vue'
 import { platformDisplayName } from '@/constants/platformCatalog'
 
 const { t } = useI18n()
@@ -47,7 +48,8 @@ onMounted(() => syncSettings())
 
 <template>
   <AppLayout>
-    <div class="mx-auto max-w-4xl space-y-5">
+    <div class="mx-auto max-w-7xl space-y-5">
+      <IPv6PoolPanel v-if="settings" />
       <p v-if="pending && !settings" role="status">{{ t('common.loading') }}</p>
       <form v-if="settings" class="space-y-5" @submit.prevent="syncSettings(true)" @input="saved = false">
         <fieldset class="card space-y-4 p-5 sm:p-6" :disabled="pending">

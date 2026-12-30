@@ -1694,6 +1694,37 @@ export interface OAuthIPv6PoolSettings {
 
 const oauthIPv6PoolPath = "/admin/settings/openai-oauth-ipv6-pool";
 
+export interface IPv6Client {
+  account: number;
+  key: number;
+  session: string;
+  since: number;
+  requests: number;
+}
+
+export interface IPv6Address extends IPv6Client {
+  ip: string;
+  cidr: string;
+  interface: string;
+  strategy: "" | "key" | "session" | "shared";
+  last: number;
+  due: number;
+  busy: boolean;
+  retiring: boolean;
+  clients?: IPv6Client[];
+}
+
+export interface IPv6PoolStatus {
+  at: number;
+  synced: number;
+  limits: OAuthIPv6PoolSettings;
+  addresses: IPv6Address[];
+}
+
+export async function getOAuthIPv6PoolStatus() {
+  return (await apiClient.get<IPv6PoolStatus>(oauthIPv6PoolPath + "/status", { timeout: 8000 })).data;
+}
+
 export async function getOAuthIPv6PoolSettings() {
   return (await apiClient.get<OAuthIPv6PoolSettings>(oauthIPv6PoolPath)).data;
 }
@@ -1704,6 +1735,7 @@ export async function updateOAuthIPv6PoolSettings(settings: OAuthIPv6PoolSetting
 
 export const settingsAPI = {
   getOAuthIPv6PoolSettings,
+  getOAuthIPv6PoolStatus,
   updateOAuthIPv6PoolSettings,
   getSettings,
   updateSettings,

@@ -12,19 +12,20 @@ import (
 
 // Keep the original decisions before inheritance so restoring a parent
 // never hides a child's own restriction, or vice versa.
-type monitorTemporary struct {
-	Until map[int64]map[int64]int64
-	Local q.MonitorActions
+type monitorDecisions struct {
+	CacheOnly map[int64]map[int64]bool
+	Until     map[int64]map[int64]int64
+	Local     q.MonitorActions
 }
 
 func (s *monitorSnapshot) at(now int64) *monitorSnapshot {
-	if s.temporary == nil {
+	if s.decisions == nil || len(s.decisions.Until) == 0 {
 		return s
 	}
 	next := *s
-	next.actions = maps.Clone(s.temporary.Local)
+	next.actions = maps.Clone(s.decisions.Local)
 	next.nextExpiry = 0
-	for group, ids := range s.temporary.Until {
+	for group, ids := range s.decisions.Until {
 		local := maps.Clone(next.actions[group])
 		for id, until := range ids {
 			if until <= now {
@@ -44,8 +45,8 @@ func (s *monitorSnapshot) at(now int64) *monitorSnapshot {
 	for child, source := range next.sources {
 		next.inherit(child, source)
 	}
-	if next.nextExpiry == 0 {
-		next.temporary = nil
+	if next.nextExpiry == 0 && len(s.decisions.CacheOnly) == 0 {
+		next.decisions = nil
 	}
 	return &next
 }
@@ -64,7 +65,7 @@ func (g *OpenAIGatewayService) currentMonitors() *monitorSnapshot {
 }
 
 func (s *monitorSnapshot) restored(group, id, now int64) bool {
-	return s != nil && s.temporary != nil && s.temporary.Until[group][id] > now
+	return s != nil && s.decisions != nil && s.decisions.Until[group][id] > now
 }
 
 func (b *QualityBridge) RestoreMonitor(ctx context.Context, group, id int64, minutes int) (int64, error) {
