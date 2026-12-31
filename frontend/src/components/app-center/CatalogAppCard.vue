@@ -1,103 +1,64 @@
 <template>
-  <article
-    class="card overflow-hidden border border-gray-200 dark:border-dark-700"
-    data-testid="app-card"
-  >
-    <div class="flex flex-wrap items-start justify-between gap-3 border-b border-gray-100 p-5 dark:border-dark-700">
-      <div class="flex min-w-0 flex-1 basis-60 items-start gap-3">
-        <img
-          v-if="app.icon_url"
-          :src="app.icon_url"
-          alt=""
-          class="h-12 w-12 flex-shrink-0 rounded-lg bg-white object-contain"
-          referrerpolicy="no-referrer"
-        />
-        <div
-          v-else
-          class="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-lg bg-gray-100 text-sm font-semibold text-gray-500 dark:bg-dark-700"
-        >
-          {{ (app.name || '?').slice(0, 1).toUpperCase() }}
-        </div>
-        <div class="min-w-0">
-          <div class="flex flex-wrap items-center gap-2">
-            <h3 class="truncate text-base font-semibold text-gray-900 dark:text-white">
-              {{ app.name || t('appCenter.empty') }}
-            </h3>
-            <span v-if="app.category" class="rounded-md bg-primary-50 px-2 py-1 text-xs text-primary-700 dark:bg-primary-900/30 dark:text-primary-300">{{ app.category }}</span>
-            <span v-if="app.version" class="font-mono text-xs text-gray-500">
-              {{ t('admin.appCatalog.version') }} {{ app.version }}
-            </span>
-          </div>
-          <div
-            v-if="app.description"
-            class="app-catalog-intro markdown-body mt-2 line-clamp-4 text-sm text-gray-600 dark:text-gray-300"
-            data-testid="app-intro-preview"
-            v-html="renderCatalogMarkdown(app.description)"
+  <article class="card flex min-w-0 flex-col overflow-hidden" data-testid="app-card">
+    <div class="flex-1 space-y-4 p-5">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex min-w-0 flex-1 basis-44 items-center gap-3">
+          <img
+            v-if="logo"
+            :src="logo"
+            alt=""
+            class="h-12 w-12 shrink-0 rounded-xl bg-white object-contain ring-1 ring-[var(--tf-console-line)]"
+            :class="{ 'p-2': !app.icon_url?.trim() }"
+            referrerpolicy="no-referrer"
           />
-          <div
-            v-if="app.official_url || app.github_url || (!showDownloadAction && app.download_page_url)"
-            class="mt-3 flex flex-wrap gap-3 text-xs"
-          >
-            <a
-              v-if="app.official_url"
-              :href="app.official_url"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="text-primary-600 hover:underline dark:text-primary-400"
-            >
-              {{ t('admin.appCatalog.official') }}
-            </a>
-            <a
-              v-if="app.github_url"
-              :href="app.github_url"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="text-primary-600 hover:underline dark:text-primary-400"
-            >
-              {{ t('admin.appCatalog.github') }}
-            </a>
-            <a
-              v-if="!showDownloadAction && app.download_page_url"
-              :href="app.download_page_url"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="text-primary-600 hover:underline dark:text-primary-400"
-            >
-              {{ t('admin.appCatalog.download') }}
-            </a>
+          <div v-else class="catalog-badge grid h-12 w-12 shrink-0 place-items-center rounded-xl text-lg font-semibold">
+            {{ (app.name || '?').slice(0, 1).toUpperCase() }}
+          </div>
+          <div class="min-w-0 space-y-1.5 [overflow-wrap:anywhere]">
+            <h3 class="text-base font-semibold">{{ app.name || t('appCenter.empty') }}</h3>
+            <div v-if="app.category || (app.version && !app.downloads?.length)" class="flex flex-wrap items-center gap-2 text-xs">
+              <span v-if="app.category" class="catalog-badge rounded-md px-2 py-0.5">{{ app.category }}</span>
+              <span v-if="app.version && !app.downloads?.length" class="catalog-muted">{{ t('admin.appCatalog.version') }} {{ app.version }}</span>
+            </div>
           </div>
         </div>
+        <div class="ml-auto flex flex-wrap justify-end gap-2">
+          <button type="button" class="btn btn-secondary btn-sm" data-testid="view-app-button" @click="$emit('details')">
+            {{ t('admin.appCatalog.details') }}
+          </button>
+          <slot name="actions" />
+        </div>
       </div>
-      <div class="flex flex-shrink-0 flex-wrap justify-end gap-2">
-        <button
-          type="button"
-          class="btn btn-secondary btn-sm"
-          data-testid="view-app-button"
-          @click="$emit('details')"
-        >
-          {{ t('admin.appCatalog.details') }}
-        </button>
-        <slot name="actions" />
-      </div>
+      <div
+        v-if="app.description"
+        class="app-catalog-intro markdown-body catalog-muted line-clamp-4 [overflow-wrap:anywhere]"
+        data-testid="app-intro-preview"
+        v-html="renderCatalogMarkdown(app.description)"
+      />
     </div>
 
     <slot name="monitor" />
-    <div class="flex flex-wrap items-center justify-between gap-2 px-5 py-3 text-xs text-gray-500">
-      <span data-testid="app-updated-at">
-        {{ t('admin.appCatalog.lastUpdated') }}:
-        {{ app.updated_at ? formatDateTime(app.updated_at) : t('common.notAvailable') }}
-      </span>
+    <div class="space-y-4 border-t border-[var(--tf-console-line)] p-5">
+      <div class="catalog-muted flex flex-wrap items-center justify-between gap-3 text-xs">
+        <span class="inline-flex items-center gap-1.5" data-testid="app-updated-at">
+          <Icon name="clock" size="sm" />
+          {{ t('admin.appCatalog.lastUpdated') }}
+          <time v-if="app.updated_at" :datetime="app.updated_at">{{ formatDateTime(app.updated_at) }}</time>
+          <span v-else>{{ t('common.notAvailable') }}</span>
+        </span>
+        <CatalogLinks :app="app" :include-download-page="!showDownloadAction" />
+        <a
+          v-if="!app.downloads?.length && showDownloadAction && downloadUrl"
+          :href="downloadUrl"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="btn btn-primary btn-sm"
+          data-testid="download-page-button"
+        >
+          {{ t('appCenter.openDownloadPage') }}
+        </a>
+      </div>
       <CatalogDownload v-if="app.downloads?.length" :app="app" />
-      <a
-        v-else-if="showDownloadAction && downloadUrl"
-        :href="downloadUrl"
-        target="_blank"
-        rel="noopener noreferrer"
-        class="btn btn-primary btn-sm"
-        data-testid="download-page-button"
-      >
-        {{ t('appCenter.openDownloadPage') }}
-      </a>
     </div>
   </article>
 </template>
@@ -106,8 +67,11 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { CatalogApp } from '@/api/appCatalog'
+import Icon from '@/components/icons/Icon.vue'
+import { catalogLogo } from './catalogPresets'
 import { formatDateTime } from '@/utils/format'
 import { renderCatalogMarkdown } from './catalogMarkdown'
+import CatalogLinks from './CatalogLinks.vue'
 import CatalogDownload from './CatalogDownload.vue'
 import '@/styles/announcement-markdown.css'
 
@@ -123,10 +87,24 @@ defineEmits<{
 }>()
 
 const { t } = useI18n()
+const logo = computed(() => catalogLogo(props.app))
 const downloadUrl = computed(() => props.app.download_page_url?.trim() || '')
 </script>
 
 <style scoped>
+.catalog-badge {
+  background: var(--tf-console-active-bg);
+  color: var(--tf-console-active-ink);
+}
+
+.catalog-muted {
+  color: var(--studio-muted, rgb(var(--tf-console-neutral-500)));
+}
+
+.app-catalog-intro {
+  font-size: 14px;
+}
+
 .app-catalog-intro :deep(h1),
 .app-catalog-intro :deep(h2),
 .app-catalog-intro :deep(h3),

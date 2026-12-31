@@ -47,7 +47,7 @@ describe('用户侧应用中心', () => {
     listCatalogApps.mockResolvedValue({ items: [
       { id: 1, name: 'Editor', category: '编程', download_page_url: 'https://example.com', downloads: [
         { slot: 'mac', label: 'macOS', version: '1.2.3', size: 3000 },
-        { slot: 'win', label: 'Windows', version: '1.2.3', size: 2000 },
+        { slot: 'win', label: 'Windows', version: '1.2.4', size: 2097152 },
       ] },
       { id: 2, name: 'Other' },
     ] })
@@ -58,7 +58,16 @@ describe('用户侧应用中心', () => {
     await tabs[1].trigger('click')
     expect(wrapper.findAll('[data-testid="app-card"]')).toHaveLength(1)
     expect(wrapper.find('[data-testid="download-page-button"]').exists()).toBe(false)
-    await wrapper.get('select').setValue('win')
+    expect(wrapper.find('select').exists()).toBe(false)
+    const trigger = wrapper.get('.select-trigger')
+    expect(trigger.attributes('aria-label')).toBe('admin.appCatalog.platform')
+    await trigger.trigger('click')
+    const options = wrapper.findAll('[role="option"]')
+    expect(options).toHaveLength(2)
+    expect(options[1].text()).toContain('1.2.4')
+    await options[1].trigger('click')
+    expect(trigger.text()).toContain('Windows')
+    expect(wrapper.get('[data-testid="installer-download"]').text()).toContain('2.0 MiB')
     expect(wrapper.get('[data-testid="installer-download"]').attributes('href')).toMatch(/\/app-catalog\/1\/download\/win$/)
     await tabs[2].trigger('click')
     expect(wrapper.text()).toContain('Other')
@@ -67,11 +76,41 @@ describe('用户侧应用中心', () => {
     expect(wrapper.findAll('[data-testid="app-card"]')).toHaveLength(2)
   })
 
+  it('已添加的三个桌面应用不用重新保存即可显示内置图标，详情沿用同一张图', async () => {
+    listCatalogApps.mockResolvedValue({ items: [
+      { id: 1, official_url: 'https://openai.com/codex', name: 'Codex', icon_url: '' },
+      { id: 2, official_url: 'https://antigravity.google/', name: 'Antigravity' },
+      { id: 3, official_url: 'https://code.claude.com/docs/en/desktop', name: 'Claude Code Desktop' },
+    ] })
+    const wrapper = mountView()
+    await flushPromises()
+    const logos = wrapper.findAll('[data-testid="app-card"] img').map(img => img.attributes('src'))
+    expect(new Set(logos).size).toBe(3)
+    for (const logo of logos) expect(logo).toMatch(/^(\/|data:image)/)
+    await wrapper.get('[data-testid="view-app-button"]').trigger('click')
+    expect(wrapper.get('[data-testid="detail-logo"] img').attributes('src')).toBe(logos[0])
+  })
+
+  it('自定义图标优先，单个安装包在卡片和详情里直接下载', async () => {
+    listCatalogApps.mockResolvedValue({ items: [{
+      id: 4, name: 'Codex', official_url: 'https://openai.com/codex/', icon_url: 'https://cdn.example/custom.png',
+      downloads: [{ slot: 'mac', label: 'macOS', version: '1.2.3', size: 1048576 }],
+    }] })
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.get('[data-testid="app-card"] img').attributes('src')).toBe('https://cdn.example/custom.png')
+    await wrapper.get('[data-testid="view-app-button"]').trigger('click')
+    expect(wrapper.find('.select-trigger').exists()).toBe(false)
+    const links = wrapper.findAll('[data-testid="installer-download"]')
+    expect(links).toHaveLength(2)
+    for (const link of links) expect(link.attributes('href')).toMatch(/\/app-catalog\/4\/download\/mac$/)
+  })
+
   it('无应用时显示空状态', async () => {
     const wrapper = mountView()
     await flushPromises()
 
-    expect(wrapper.get('[data-testid="app-center-page"]').text()).toContain('appCenter.title')
+    expect(wrapper.get('[data-testid="app-center-page"]').text()).toContain('appCenter.description')
     expect(wrapper.get('[data-testid="app-center-empty"]').text()).toContain('appCenter.empty')
     expect(wrapper.find('[data-testid="app-card"]').exists()).toBe(false)
   })
