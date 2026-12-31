@@ -7,75 +7,47 @@
     @close="$emit('close')"
   >
     <div v-if="app" class="space-y-5" data-testid="app-detail-body">
-      <div v-if="detailLogo || detailScreenshots.length" class="space-y-3">
+      <div class="flex items-center gap-4">
         <button
           v-if="detailLogo"
           type="button"
-          class="flex w-full cursor-zoom-in items-center justify-center overflow-hidden rounded-xl bg-gray-50 p-6 dark:bg-dark-800"
+          class="h-16 w-16 shrink-0 cursor-zoom-in overflow-hidden rounded-xl bg-white ring-1 ring-[var(--tf-console-line)]"
+          :class="{ 'p-2.5': !app.icon_url?.trim() }"
           data-testid="detail-logo"
           @click="openLightbox(detailGallery, 0)"
         >
           <img
             :src="detailLogo"
             :alt="t('admin.appCatalog.logo')"
-            class="max-h-40 max-w-full object-contain"
+            class="h-full w-full object-contain"
             referrerpolicy="no-referrer"
           />
         </button>
-        <div v-if="detailScreenshots.length" class="flex gap-2 overflow-x-auto">
-          <button
-            v-for="(shot, index) in detailScreenshots"
-            :key="shot"
-            type="button"
-            class="block h-24 w-40 flex-shrink-0 cursor-zoom-in overflow-hidden rounded-md bg-gray-100 dark:bg-dark-800"
-            data-testid="app-screenshot-thumb"
-            @click="openLightbox(detailGallery, detailScreenshotOffset + index)"
-          >
-            <img :src="shot" alt="" class="h-full w-full object-cover" referrerpolicy="no-referrer" />
-          </button>
+        <div class="min-w-0 space-y-2 [overflow-wrap:anywhere]">
+          <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
+            <span v-if="app.version && !app.downloads?.length">{{ t('admin.appCatalog.version') }} {{ app.version }}</span>
+            <span>
+              {{ t('admin.appCatalog.lastUpdated') }}
+              {{ app.updated_at ? formatDateTime(app.updated_at) : t('common.notAvailable') }}
+            </span>
+          </div>
+          <CatalogLinks :app="app" :include-download-page="!showDownloadAction" class="text-sm" />
         </div>
       </div>
 
-      <div class="flex flex-wrap items-center gap-2">
-        <h3 class="text-lg font-semibold text-gray-900 dark:text-white">
-          {{ app.name || t('appCenter.empty') }}
-        </h3>
-        <span v-if="app.version" class="font-mono text-xs text-gray-500">
-          {{ t('admin.appCatalog.version') }} {{ app.version }}
-        </span>
-      </div>
+      <CatalogDownload v-if="app.downloads?.length" :app="app" />
 
-      <div
-        v-if="app.official_url || app.github_url || (!showDownloadAction && app.download_page_url)"
-        class="flex flex-wrap gap-3 text-sm"
-      >
-        <a
-          v-if="app.official_url"
-          :href="app.official_url"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="text-primary-600 hover:underline dark:text-primary-400"
+      <div v-if="detailScreenshots.length" class="flex gap-2 overflow-x-auto">
+        <button
+          v-for="(shot, index) in detailScreenshots"
+          :key="shot"
+          type="button"
+          class="block h-24 w-40 flex-shrink-0 cursor-zoom-in overflow-hidden rounded-md bg-gray-100 dark:bg-dark-800"
+          data-testid="app-screenshot-thumb"
+          @click="openLightbox(detailGallery, detailScreenshotOffset + index)"
         >
-          {{ t('admin.appCatalog.official') }}
-        </a>
-        <a
-          v-if="app.github_url"
-          :href="app.github_url"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="text-primary-600 hover:underline dark:text-primary-400"
-        >
-          {{ t('admin.appCatalog.github') }}
-        </a>
-        <a
-          v-if="!showDownloadAction && app.download_page_url"
-          :href="app.download_page_url"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="text-primary-600 hover:underline dark:text-primary-400"
-        >
-          {{ t('admin.appCatalog.download') }}
-        </a>
+          <img :src="shot" alt="" class="h-full w-full object-cover" referrerpolicy="no-referrer" />
+        </button>
       </div>
 
       <div
@@ -95,19 +67,13 @@
           v-html="renderCatalogMarkdown(app.changelog)"
         />
       </section>
-
-      <p class="text-xs text-gray-500">
-        {{ t('admin.appCatalog.lastUpdated') }}:
-        {{ app.updated_at ? formatDateTime(app.updated_at) : t('common.notAvailable') }}
-      </p>
     </div>
     <template #footer>
       <button type="button" class="btn btn-secondary" @click="$emit('close')">
         {{ t('common.close') }}
       </button>
-      <CatalogDownload v-if="app?.downloads?.length" :app="app" />
       <a
-        v-else-if="showDownloadAction && downloadUrl"
+        v-if="!app?.downloads?.length && showDownloadAction && downloadUrl"
         :href="downloadUrl"
         target="_blank"
         rel="noopener noreferrer"
@@ -160,6 +126,7 @@
           :src="lightbox.shots[lightbox.index]"
           :alt="t('admin.appCatalog.screenshotLightboxAlt')"
           class="max-h-[90vh] max-w-[90vw] rounded-lg object-contain shadow-2xl"
+          :class="{ 'bg-white p-4': detailLogo && lightbox.index === 0 }"
           data-testid="lightbox-image"
           referrerpolicy="no-referrer"
         />
@@ -192,6 +159,8 @@ import BaseDialog from '@/components/common/BaseDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { formatDateTime } from '@/utils/format'
 import { renderCatalogMarkdown } from './catalogMarkdown'
+import { catalogLogo } from './catalogPresets'
+import CatalogLinks from './CatalogLinks.vue'
 import CatalogDownload from './CatalogDownload.vue'
 import '@/styles/announcement-markdown.css'
 
@@ -219,28 +188,12 @@ const detailTitle = computed(() => {
   return current.name || t('admin.appCatalog.details')
 })
 
-const detailGallery = computed(() => {
-  const current = props.app
-  if (!current) return []
-  const images: string[] = []
-  const logo = current.icon_url?.trim()
-  if (logo) images.push(logo)
-  for (const shot of current.screenshots || []) {
-    const url = shot.trim()
-    if (url && !images.includes(url)) images.push(url)
-  }
-  return images
-})
-
-const detailLogo = computed(() => props.app?.icon_url?.trim() || '')
-
+const detailLogo = computed(() => props.app && catalogLogo(props.app))
 const detailScreenshots = computed(() => {
-  const current = props.app
-  if (!current) return []
-  const logo = detailLogo.value
-  return (current.screenshots || []).filter((shot) => shot.trim() && shot.trim() !== logo)
+  const shots = props.app?.screenshots?.map(shot => shot.trim()).filter(shot => shot && shot !== detailLogo.value)
+  return [...new Set(shots)]
 })
-
+const detailGallery = computed(() => detailLogo.value ? [detailLogo.value, ...detailScreenshots.value] : detailScreenshots.value)
 const detailScreenshotOffset = computed(() => (detailLogo.value ? 1 : 0))
 
 function openLightbox(shots: string[], index: number): void {

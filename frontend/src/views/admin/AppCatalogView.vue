@@ -55,7 +55,7 @@
           <h3 class="mr-2 text-sm font-semibold text-gray-900 dark:text-white">{{ t('admin.appCatalog.quickAdd') }}</h3>
           <button v-for="preset in presets" :key="preset.source" type="button" class="btn btn-secondary btn-sm"
             :disabled="formBusy || loading || hasPreset(preset)" :data-testid="`quick-${preset.source}`" @click="quickAdd(preset)">
-            <Icon v-if="!hasPreset(preset)" name="plus" size="sm" />
+            <img :src="preset.logo" alt="" class="h-5 w-5 rounded-md bg-white p-0.5 object-contain" />
             {{ preset.name }}{{ hasPreset(preset) ? ' · ' + t('admin.appCatalog.inCatalog') : '' }}
           </button>
         </div>
@@ -323,6 +323,7 @@ import AppLayout from '@/components/layout/AppLayout.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Toggle from '@/components/common/Toggle.vue'
 import CatalogAppCard from '@/components/app-center/CatalogAppCard.vue'
+import { catalogPreset, presets } from '@/components/app-center/catalogPresets'
 import CatalogAppDetailsDialog from '@/components/app-center/CatalogAppDetailsDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { useAppStore } from '@/stores'
@@ -347,16 +348,11 @@ const serviceEnabled = ref(true)
 const apps = ref<CatalogApp[]>([])
 const categories = computed(() => [...new Set(apps.value.map(app => app.category).filter((value): value is string => !!value))])
 const checkingId = ref<number | null>(null)
-const presets = [
-  { source: 'codex', name: 'Codex', url: 'https://openai.com/codex/', download: 'https://chatgpt.com/codex' },
-  { source: 'antigravity', name: 'Antigravity', url: 'https://antigravity.google/', download: 'https://antigravity.google/download/' },
-  { source: 'claude', name: 'Claude Code Desktop', url: 'https://code.claude.com/docs/en/desktop', download: 'https://claude.com/download' },
-]
 const sourceNames = computed<Record<string, string>>(() => ({
   codex: 'Codex', claude: 'Claude Desktop', antigravity: 'Antigravity', github: 'GitHub Releases', direct: t('admin.appCatalog.direct'),
 }))
 type Preset = typeof presets[number]
-const hasPreset = (preset: Preset) => apps.value.some(app => app.update_source === preset.source || app.official_url === preset.url)
+const hasPreset = (preset: Preset) => apps.value.some(app => catalogPreset(app) === preset)
 const detailApp = ref<CatalogApp | null>(null)
 const form = reactive({
   category: '',

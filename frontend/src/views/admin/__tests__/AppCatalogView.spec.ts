@@ -74,7 +74,9 @@ describe('应用管理', () => {
   it.each(['codex', 'antigravity', 'claude'])('快捷添加 %s 桌面应用', async (source) => {
     const wrapper = mountView()
     await flushPromises()
-    await wrapper.get(`[data-testid="quick-${source}"]`).trigger('click')
+    const quickAdd = wrapper.get(`[data-testid="quick-${source}"]`)
+    expect(quickAdd.get('img').attributes('src')).toBeTruthy()
+    await quickAdd.trigger('click')
     await flushPromises()
     expect(create).toHaveBeenCalledWith(expect.objectContaining({
       category: 'admin.appCatalog.aiCoding', official_url: expect.stringMatching(/^https:/),
@@ -88,6 +90,7 @@ describe('应用管理', () => {
     const wrapper = mountView()
     await flushPromises()
     expect(wrapper.get('[data-testid="quick-codex"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-testid="app-card"] img').attributes('src')).toBe(wrapper.get('[data-testid="quick-codex"] img').attributes('src'))
     expect(wrapper.text()).toContain('R2 unavailable')
     await wrapper.get('[data-testid="check-update"]').trigger('click')
     await flushPromises()

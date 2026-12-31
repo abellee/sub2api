@@ -1,22 +1,14 @@
 <template>
   <StudioLayout>
     <div class="space-y-6" data-testid="app-center-page">
-      <section class="border-b border-gray-200 pb-5 dark:border-dark-700">
-        <h2 class="text-lg font-semibold text-gray-900 dark:text-white">
-          {{ t('appCenter.title') }}
-        </h2>
-        <p class="mt-1 max-w-3xl text-sm text-gray-500 dark:text-gray-400">
-          {{ t('appCenter.description') }}
-        </p>
-      </section>
+      <p class="text-sm text-[var(--studio-muted)]">{{ t('appCenter.description') }}</p>
 
-      <div v-if="tabs.length > 1" class="flex gap-2 overflow-x-auto pb-1" role="group" :aria-label="t('admin.appCatalog.category')">
+      <div v-if="tabs.length > 1" class="card catalog-tabs flex w-fit max-w-full gap-1 overflow-x-auto rounded-xl p-1" role="group" :aria-label="t('admin.appCatalog.category')">
         <button
           v-for="tab in tabs"
           :key="tab.value === null ? 'all' : 'category:' + tab.value"
           type="button"
-          class="shrink-0 rounded-lg px-4 py-2 text-sm font-medium transition-colors"
-          :class="current === tab.value ? 'bg-primary-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200 dark:bg-dark-700 dark:text-gray-300'"
+          class="shrink-0 rounded-lg px-3 py-2 text-sm font-medium text-[var(--studio-muted)] transition-colors hover:bg-[var(--tf-console-hover)]"
           :aria-pressed="current === tab.value"
           data-testid="category-tab"
           @click="current = tab.value"
@@ -25,26 +17,26 @@
 
       <div
         v-if="loading"
-        class="flex min-h-48 items-center justify-center text-sm text-gray-500"
+        class="flex min-h-48 items-center justify-center text-sm text-[var(--studio-muted)]"
       >
         {{ t('common.loading') }}
       </div>
 
       <div
         v-else-if="apps.length === 0"
-        class="flex min-h-56 flex-col items-center justify-center border border-dashed border-gray-300 px-6 text-center dark:border-dark-600"
+        class="card flex min-h-56 flex-col items-center justify-center border-dashed px-6 text-center text-[var(--studio-muted)]"
         data-testid="app-center-empty"
       >
-        <Icon name="cube" size="xl" class="text-gray-400" />
-        <p class="mt-3 font-medium text-gray-800 dark:text-gray-200">
+        <Icon name="cube" size="xl" />
+        <p class="mt-3 font-medium text-[var(--studio-ink)]">
           {{ t('appCenter.empty') }}
         </p>
-        <p class="mt-1 max-w-lg text-sm text-gray-500 dark:text-gray-400">
+        <p class="mt-1 max-w-lg text-sm">
           {{ t('appCenter.emptyHint') }}
         </p>
       </div>
 
-      <div v-else class="grid grid-cols-1 gap-4 xl:grid-cols-2">
+      <div v-else class="catalog-grid grid gap-5">
         <CatalogAppCard
           v-for="app in visibleApps"
           :key="app.id"
@@ -106,3 +98,14 @@ async function reload(): Promise<void> {
 
 onMounted(reload)
 </script>
+
+<style scoped>
+.catalog-tabs button[aria-pressed='true'] {
+  background: var(--tf-console-active-bg);
+  color: var(--tf-console-active-ink);
+}
+
+.catalog-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 23rem), 1fr));
+}
+</style>
