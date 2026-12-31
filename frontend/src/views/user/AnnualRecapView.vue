@@ -281,7 +281,8 @@
           ><button class="next" @click="go(1)">上滑继续</button
           ><button aria-label="下一页" @click="go(1)">→</button>
         </div>
-        <div v-if="posterError" role="alert">海报生成失败，请重试</div>
+        <div v-if="makingPoster" role="status">正在制作邀请海报…</div>
+        <div v-else-if="posterError" role="alert">邀请海报生成失败，请重试</div>
       </footer>
     </main>
     <audio
@@ -293,7 +294,8 @@
       @pause="playing = false"
     ></audio>
     <dialog ref="modal" @close="discard">
-      <img v-if="url" :src="url" alt="年度分享海报" />
+      <img v-if="url" :src="url" alt="含个人邀请二维码的年度分享海报" />
+      <div>海报含你的专属邀请二维码</div>
       <div>长按图片保存，或 <a :href="url" download="TokenFree-2026.png">下载海报</a></div>
       <button @click="modal?.close()">关闭</button
       ><button v-if="canShare" id="native" @click="share">确认分享</button>
@@ -306,6 +308,7 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vu
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { apiClient } from '@/api/client'
+import { claimRecapPrompt } from './recap/prompt'
 import { assets, calendar, dayLabel, hourLabel, poster, titles, type Report } from './recap/report'
 
 const router = useRouter()
@@ -389,6 +392,7 @@ async function load() {
     if (controller.signal.aborted) return
     through.value = data.through?.slice(0, 16).replace('T', ' ') || ''
     state.value = data.state
+    if (auth.user?.id && data.state !== 'pending') void claimRecapPrompt(auth.user.id)
     if (data.state === 'ready') {
       report.value = data
       hour.value = data.peakHour ?? -1
@@ -441,6 +445,7 @@ function keys(e: KeyboardEvent) {
 }
 const url = ref(''),
   canShare = ref(false),
+  makingPoster = ref(false),
   posterError = ref(false)
 let file: File
 function discard() {
@@ -449,17 +454,24 @@ function discard() {
 }
 async function showPoster(sharing: boolean) {
   const current = report.value
-  if (!current) return
+  if (!current || makingPoster.value) return
+  makingPoster.value = true
   posterError.value = false
   try {
-    const blob = await poster(current)
+    const { data } = await apiClient.get<{ aff_code: string }>('/usage/recap/2026/invite')
+    if (!data.aff_code) throw new Error('缺少邀请码')
+    const invite = new URL('/register', window.location.origin)
+    invite.searchParams.set('aff', data.aff_code)
+    const blob = await poster(current, invite.href)
     if (report.value !== current || !modal.value || modal.value.open) return
     file = new File([blob], 'TokenFree-2026.png', { type: blob.type })
     url.value = URL.createObjectURL(blob)
     canShare.value = sharing && !!navigator.canShare?.({ files: [file] })
     modal.value.showModal()
   } catch {
-    posterError.value = true
+    if (report.value === current) posterError.value = true
+  } finally {
+    makingPoster.value = false
   }
 }
 async function share() {
