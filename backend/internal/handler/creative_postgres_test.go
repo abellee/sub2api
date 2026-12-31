@@ -360,4 +360,29 @@ func testCreativeUpload(t *testing.T, db *sql.DB) {
 	now := time.Now()
 	fixture.grant.RevokedAt = &now
 	require.Equal(t, 403, request("begin", proof))
+	fixture.grant.RevokedAt = nil
+	for _, file := range []string{"295_r2_direct_uploads.sql", "296_r2_cleanup.sql"} {
+		migration, err := os.ReadFile("../../migrations/" + file)
+		require.NoError(t, err)
+		_, err = db.Exec(string(migration))
+		require.NoError(t, err)
+	}
+	// A lost finish response can be recovered with the original proof only.
+	id := "r2-" + challenge
+	_, err = db.Exec(`DELETE FROM creative_mcp_uploads WHERE id=$1`, id)
+	require.NoError(t, err)
+	_, err = db.Exec(`INSERT INTO r2_uploads(id,owner_id,account_id,jurisdiction,bucket,object_key,bytes,expires_at,delete_at)
+		VALUES($1,'mcp:grant-2','test','default','bucket','key',9,now(),now()+interval '1 hour')`, id)
+	require.NoError(t, err)
+	require.Equal(t, 202, request("status", proof))
+	_, err = db.Exec(`UPDATE r2_uploads SET finished_at=now() WHERE id=$1`, id)
+	require.NoError(t, err)
+	require.Equal(t, 202, request("status", challenge))
+	require.Equal(t, 200, request("status", proof))
+	fixture.grant.RevokedAt = &now
+	require.Equal(t, 403, request("status", proof))
+	fixture.grant.RevokedAt = nil
+	_, err = db.Exec(`UPDATE r2_uploads SET delete_at=now() WHERE id=$1`, id)
+	require.NoError(t, err)
+	require.Equal(t, 202, request("status", proof))
 }

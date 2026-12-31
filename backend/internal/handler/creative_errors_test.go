@@ -68,6 +68,31 @@ func TestCreativeErrorReport(t *testing.T) {
 	require.Contains(t, next().ErrorMessage, "提示词")
 }
 
+func TestCreativeTransferFailureReport(t *testing.T) {
+	ops, next := creativeOpsTest(t)
+	x := &Creative{ops: ops}
+	report := func(body string) {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest("POST", "/api/v1/mcp/reference/cancel", strings.NewReader(body))
+		x.recordTransferFailure(c, 2)
+	}
+	report(`{}`)
+	report(`{"reason":"https://private/"}`)
+	report(`{"reason":"timeout","url":"` + strings.Repeat("a", 1024) + `"}`)
+	require.Empty(t, opsErrorLogQueue)
+	report(`{"reason":"timeout","detail":"private"}`)
+	e := next()
+	require.Equal(t, int64(2), *e.UserID)
+	require.Equal(t, "mcp", e.ErrorSource)
+	require.Contains(t, e.ErrorBody, "upload_transfer")
+	require.Contains(t, e.ErrorMessage, "超时")
+	require.NotContains(t, e.ErrorBody, "private")
+	report(`{"reason":"http","status":403,"url":"https://private/"}`)
+	e = next()
+	require.Contains(t, e.ErrorMessage, "HTTP 403")
+	require.NotContains(t, e.ErrorBody, "private")
+}
+
 func TestCreativeGatewayReportsOnce(t *testing.T) {
 	ops, next := creativeOpsTest(t)
 	r := gin.New()

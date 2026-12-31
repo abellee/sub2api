@@ -13,7 +13,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-var invalidField = regexp.MustCompile(`(?:additional properties |missing properties: )\["([a-zA-Z_][a-zA-Z0-9_]{0,47})"|(?:^| )/([a-zA-Z_][a-zA-Z0-9_]{0,47})(?:[:/ ])`)
+var invalidField = regexp.MustCompile(`(?:additional properties |missing properties: )\["([a-zA-Z_][a-zA-Z0-9_]{0,47})"|(?:^| )/(?:properties/)?([a-zA-Z_][a-zA-Z0-9_]{0,47})(?:[:/ ])`)
 
 // Schema errors occur before the tool handler runs, for JSON and SSE alike.
 func (b bridge) reportInvalidCall(next mcp.MethodHandler) mcp.MethodHandler {
@@ -29,6 +29,10 @@ func (b bridge) reportInvalidCall(next mcp.MethodHandler) mcp.MethodHandler {
 				field = m[1] + m[2]
 			}
 			b.report(ctx, call.Extra.Header.Get("Authorization"), call.Params.Name, code, args, field)
+			if call.Params.Name == "media_prepare_upload" && code == "invalid_arguments" {
+				// The SDK error can echo the entire invalid argument.
+				return toolError("上传授权参数有误。首次调用传 {}。授权时原样传入上传程序打印的 JSON，单个用 challenge，多个用 challenges 数组。每个编号是 64 位小写十六进制，不带 challenge= 前缀。"), nil
+			}
 		}
 		return result, err
 	}

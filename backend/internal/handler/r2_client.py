@@ -6,11 +6,14 @@ import http.client
 import json
 import os
 import secrets
+import socket
+import ssl
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from threading import Lock
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
+from urllib.request import getproxies, proxy_bypass
 
 
 def media_type(data):
@@ -30,13 +33,39 @@ def media_type(data):
         return 'audio/aac' if data[1] & 6 == 0 else 'audio/mpeg'
 
 
+class UploadError(Exception):
+    """Only fixed messages and bounded error codes may leave the client."""
+
+    def __init__(self, message, reason=None, status=0):
+        super().__init__(message)
+        self.reason = reason
+        self.status = status
+
+
+def connection(target, timeout):
+    proxies = getproxies()
+    address = proxies.get('https') or proxies.get('all')
+    if not address or proxy_bypass(target.hostname):
+        return http.client.HTTPSConnection(target.netloc, timeout=timeout)
+    proxy = urlsplit(address if '://' in address else 'http://' + address)
+    if proxy.scheme != 'http' or not proxy.hostname:
+        raise UploadError('Set HTTPS_PROXY to an HTTP CONNECT proxy.', 'proxy')
+    headers = {}
+    if proxy.username is not None:
+        auth = unquote(proxy.username) + ':' + unquote(proxy.password or '')
+        headers['Proxy-Authorization'] = 'Basic ' + base64.b64encode(auth.encode()).decode()
+    conn = http.client.HTTPSConnection(proxy.hostname, proxy.port or 80, timeout=timeout)
+    conn.set_tunnel(target.hostname, target.port or 443, headers)
+    return conn
+
+
 def control(host, proof, action, payload=None):
-    conn = http.client.HTTPSConnection(host.netloc, timeout=45)
+    conn = connection(host, 10 if action in ('ready', 'status') else 45)
     try:
         conn.request('POST', host.path + '/' + action, json.dumps(payload or {}),
                      {'X-Upload-Token': proof, 'Content-Type': 'application/json'})
         reply = conn.getresponse()
-        if reply.status == 202:
+        if reply.status == 202 or (action in ('finish', 'status') and reply.status >= 500):
             return None
         if reply.status == 204:
             return {}
@@ -51,10 +80,6 @@ def control(host, proof, action, payload=None):
         conn.close()
 
 
-class UploadError(Exception):
-    """Only fixed messages are safe to print."""
-
-
 def wait_for_approval(host, proof):
     # The server approves the whole list atomically. Only poll one identifier.
     deadline = time.monotonic() + 180
@@ -63,8 +88,9 @@ def wait_for_approval(host, proof):
         try:
             if control(host, proof, 'ready') is not None:
                 return
+        except ssl.SSLCertVerificationError:
+            raise UploadError('Cannot verify the upload service certificate.') from None
         except (OSError, http.client.HTTPException):
-            # A lost status response is safe to retry. Never replay a transfer.
             continue
     raise UploadError('Upload approval timed out. No files were sent.')
 
@@ -77,48 +103,96 @@ def report(line):
         print(line, flush=True)
 
 
+def send_part(target, source, offset, length, size, prefix, timeout):
+    conn = connection(target, timeout)
+    try:
+        conn.putrequest('PUT', target.path + '?' + target.query)
+        conn.putheader('Content-Length', str(length))
+        conn.endheaders()
+        left = length
+        while left:
+            chunk = source.read(min(256 * 1024, left))
+            if not chunk:
+                raise UploadError('Local file changed during upload.', 'file')
+            conn.send(chunk)
+            left -= len(chunk)
+            report(prefix + str(min(99, (offset + length - left) * 100 // size)) + '%')
+        return conn.getresponse().status
+    finally:
+        conn.close()
+
+
 def transfer(source, ticket, size, prefix):
     sent = 0
     report(prefix + '0%')
     for signed in ticket['urls']:
         target = urlsplit(signed)
-        if target.scheme != 'https' or not target.hostname.endswith('.r2.cloudflarestorage.com'):
-            raise ValueError()
-        conn = http.client.HTTPSConnection(target.hostname, timeout=90)
-        try:
-            left = min(ticket['part_size'], size - sent)
-            conn.putrequest('PUT', target.path + '?' + target.query)
-            conn.putheader('Content-Length', str(left))
-            conn.endheaders()
-            while left:
-                chunk = source.read(min(256 * 1024, left))
-                if not chunk:
-                    raise ValueError()
-                conn.send(chunk)
-                sent += len(chunk)
-                left -= len(chunk)
-                report(prefix + str(min(99, sent * 100 // size)) + '%')
-            if conn.getresponse().status != 200:
-                raise UploadError('R2 rejected the transfer.')
-        finally:
-            conn.close()
+        if (target.scheme != 'https' or target.username is not None or
+                not target.hostname.endswith('.r2.cloudflarestorage.com')):
+            raise UploadError('Invalid R2 upload address.', 'address')
+        length = min(ticket['part_size'], size - sent)
+        # A PUT to the same multipart URL replaces only this part.
+        for attempt in range(1, 4):
+            remaining = ticket['deadline'] - time.monotonic()
+            if remaining <= 0:
+                raise UploadError('The R2 upload link expired.', 'expired')
+            source.seek(sent)
+            try:
+                status = send_part(target, source, sent, length, size, prefix, min(60, remaining))
+                if status == 200:
+                    break
+                error = UploadError('R2 rejected the transfer (HTTP %d).' % status, 'http', status)
+                if status not in (408, 429, 500, 502, 503, 504):
+                    raise error
+            except ssl.SSLCertVerificationError:
+                raise UploadError('Cannot verify the R2 certificate.', 'certificate') from None
+            except (socket.timeout, TimeoutError):
+                error = UploadError('R2 transfer timed out.', 'timeout')
+            except socket.gaierror:
+                error = UploadError('Cannot resolve the upload host.', 'dns')
+            except ssl.SSLError:
+                error = UploadError('R2 TLS connection failed.', 'tls')
+            except (OSError, http.client.HTTPException):
+                error = UploadError('R2 connection interrupted.', 'connection')
+            if attempt == 3 or time.monotonic() + attempt >= ticket['deadline']:
+                raise error
+            report(prefix + '%s Retrying this part (%d/2).' % (error, attempt))
+            time.sleep(attempt)
+        sent += length
+
+
+def confirm(host, proof):
+    # A lost reply can mean the file was already committed. Send finish only once.
+    for delay in (0, 1, 2, 4):
+        if delay:
+            time.sleep(delay)
+        with contextlib.suppress(OSError, http.client.HTTPException, ValueError):
+            result = control(host, proof, 'status' if delay else 'finish')
+            if result and result.get('asset_id'):
+                return result['asset_id']
+    raise UploadError('Upload confirmation lost. Completion unknown.')
 
 
 def upload_file(host, proof, source, size, mime, prefix):
     stage = 'starting upload'
     try:
+        started = time.monotonic()
         ticket = control(host, proof, 'begin', {'size': size, 'mime_type': mime})
         if not ticket:
             raise UploadError('File was not approved or approval expired.')
+        ticket['deadline'] = started + ticket.get('expires_in', 300)
         try:
             stage = 'sending to R2'
             transfer(source, ticket, size, prefix)
-            stage = 'confirming upload'
-            asset = control(host, proof, 'finish')['asset_id']
-        except BaseException:
+        except BaseException as error:
+            reason = {}
+            if isinstance(error, UploadError):
+                reason = {'reason': error.reason, 'status': error.status}
             with contextlib.suppress(Exception):
-                control(host, proof, 'cancel')
+                control(host, proof, 'cancel', reason)
             raise
+        stage = 'confirming upload'
+        asset = confirm(host, proof)
         report(prefix + '100% asset_id=' + asset)
         return True
     except UploadError as error:
@@ -151,10 +225,7 @@ def upload(base, *filenames):
         if not batch:
             return False
         challenges = [hashlib.sha256(proof.encode()).hexdigest() for proof, *_ in batch]
-        if len(batch) == 1:
-            report('challenge=' + challenges[0])
-        else:
-            report('challenges=' + json.dumps(challenges))
+        report(json.dumps({'challenge': challenges[0]} if len(batch) == 1 else {'challenges': challenges}))
         wait_for_approval(host, batch[0][0])
         with ThreadPoolExecutor(max_workers=len(batch)) as pool:
             jobs = [pool.submit(upload_file, host, *item) for item in batch]
