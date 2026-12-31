@@ -118,6 +118,8 @@ export interface Plan {
   Budget: number
 }
 export interface ErrorStats {
+ GroupTotal?: number
+ GroupFailed?: number
  Stage: number
  Until: number
  Total: number
@@ -128,6 +130,7 @@ export interface ErrorStats {
  Last?: boolean
 }
 export const errorDefaults = {
+ GroupMaxPercent: 0,
  Enabled: false, Gradual: true, KeepLast: true,
  WindowSeconds: 60, Consecutive: 3, MinSamples: 10, ErrorPercent: 50, CooldownSeconds: 60,
  TrialSeconds: 10, FirstConcurrency: 1, FirstSuccesses: 3, BackoffSamples: 5, BackoffPercent: 80,
@@ -143,6 +146,8 @@ export interface LossReport {
   Accounts: { Account: number; Requests: number; Revenue: number; Cost: number; Difference: number }[] | null
 }
 export interface MonitorPlan {
+  GroupCacheMin: number
+  GroupFirstMaxSeconds: number
   Loss: { Minutes: number; Interval: number }
   Errors: typeof errorDefaults
   TimedCache: { Minutes: number; MinSamples: number; Low: number; Stop: number }
@@ -165,6 +170,7 @@ export interface MonitorPlan {
   RetestMinutes: number
 }
 export const monitorDefaults = {
+  GroupCacheMin: 0, GroupFirstMaxSeconds: 0,
   Loss: { Minutes: 60, Interval: 5 },
   Errors: errorDefaults,
   TimedCache: { Minutes: 10, MinSamples: 20, Low: 0, Stop: 0 },
@@ -175,6 +181,8 @@ export const monitorDefaults = {
 }
 export function monitorPlanError(p: MonitorPlan) {
   const e = p.Errors
+  if ([p.GroupCacheMin, e.GroupMaxPercent].some(v => !Number.isFinite(v) || v < 0 || v > 100)) return '分组缓存率和报错率须为 0～100%'
+  if (!Number.isFinite(p.GroupFirstMaxSeconds) || p.GroupFirstMaxSeconds < 0) return '分组首字耗时须为非负数'
   const invalid = (n: number, max: number, min=1) => !Number.isInteger(n) || n < min || n > max
   if ([e.WindowSeconds,e.CooldownSeconds,e.TrialSeconds].some(n=>invalid(n,86400))) return '统计、冷却和试运行间隔须为 1～86400 秒'
   if ([e.Consecutive,e.MinSamples,e.FirstConcurrency,e.FirstSuccesses,e.BackoffSamples].some(n=>invalid(n,10000))) return '次数和并发须为 1～10000 的整数'
@@ -210,6 +218,7 @@ interface MonitorWindow {
   Stop: number
 }
 export interface MonitorRow extends Point {
+  GroupTraffic?: { Through: number; Samples: number; Rate: number; FirstSamples: number; FirstMS: number; SourceSamples: number; SourceRate: number; SourceFirstMS: number }
   TemporaryUntil?: Record<number, number>
   Name: string
   Members: {
@@ -612,7 +621,11 @@ export const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v))
 export function editable(c: Config) {
   const v = copy(c)
   v.Plans ??= []
-  v.Monitors = (v.Monitors ?? []).map((p) => Object.assign(copy(monitorDefaults), p))
+  v.Monitors = (v.Monitors ?? []).map((p) => {
+    const plan = Object.assign(copy(monitorDefaults), p)
+    plan.Errors.GroupMaxPercent ??= 0
+    return plan
+  })
   v.Digest.Groups ??= []
   for (const p of v.Plans) {
     p.Accounts ??= []

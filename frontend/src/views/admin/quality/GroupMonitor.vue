@@ -165,6 +165,10 @@ const rows = computed(() =>
     .filter((r) => r.Group === selected.value)
     .sort((a, b) => Number(!!b.Warning) - Number(!!a.Warning) || Number(!!b.Paused) - Number(!!a.Paused) || Number(!!b.Trial) - Number(!!a.Trial) || demotedCount(b) - demotedCount(a)),
 )
+const groupTraffic = computed(() => rows.value.reduce<MonitorRow['GroupTraffic']>((latest, row) =>
+  (row.GroupTraffic?.Through ?? 0) > (latest?.Through ?? 0) ? row.GroupTraffic : latest, undefined))
+const groupErrors = computed(() => Object.values(errors.value?.data ?? {}).find(row => row.GroupTotal != null))
+const fastTrial = (p: MonitorPlan) => p.GroupCacheMin > 0 || p.GroupFirstMaxSeconds > 0
 const count = (items: MonitorRow[]) => items.reduce((sum, r) => sum + r.Members.length, 0)
 watch(() => props.active && rows.value.some(r => restoredCount(r)), (running, _, cleanup) => {
   if (!running) return
@@ -307,6 +311,23 @@ function nextCheck(r: MonitorRow) {
               /></label>
             </div>
             <fieldset v-if="tab===0" class="min-w-0 rounded-xl border border-gray-200 p-4 dark:border-dark-700">
+              <legend class="px-1 font-semibold">分组可接受范围</legend>
+              <div class="grid gap-3 sm:grid-cols-3">
+                <label>最低续轮缓存率（%）
+                  <input v-model.number="plan.GroupCacheMin" class="input" type="number" aria-label="分组最低缓存率" min="0" max="100" step="0.1" />
+                </label>
+                <label>最高平均首字（秒）
+                  <input v-model.number="plan.GroupFirstMaxSeconds" class="input" type="number" aria-label="分组最高平均首字" min="0" step="0.1" />
+                </label>
+                <label>最高报错率（%）
+                  <input v-model.number="plan.Errors.GroupMaxPercent" class="input" type="number" aria-label="分组最高报错率" min="0" max="100" step="0.1" />
+                </label>
+              </div>
+              <small class="mt-2 block">填 0 沿用原规则。设置后，账号触发原规则时，只有全组同一项越线、且账号或来源表现不优于组平均，才降级或停调。刚好达标可继续调度。</small>
+              <small class="mt-1 block">缓存率按续轮输入 Token 统计，首字按请求平均，均取近 {{ plan.TimedCache.Minutes }} 分钟，每分钟更新。报错率取近 {{ plan.Errors.WindowSeconds }} 秒，须开启报错自动停调。</small>
+              <small v-if="fastTrial(plan)" class="mt-1 block">分组回稳后可提前试运行。试运行优先分配约 15% 的新会话，启用分组限制的指标有 5 次新样本且同时达到两条线，可提前通过该项。</small>
+            </fieldset>
+            <fieldset v-if="tab===0" class="min-w-0 rounded-xl border border-gray-200 p-4 dark:border-dark-700">
               <legend class="px-1 font-semibold">调度优先级</legend>
               <label class="flex items-center gap-2">
                 <input v-model="plan.OAuthFirst" type="checkbox" class="q-check" aria-label="OAuth 账号优先" />
@@ -348,7 +369,8 @@ function nextCheck(r: MonitorRow) {
                   </label>
                 </div>
                 <small class="mt-2">同一来源按近 20 轮判断。每分钟还会单独检查每个账号最近 20 次有效请求。平均首字超过设置值，且超时请求占比达到设置值时，只降低该账号的优先级。可切换的老会话优先改用正常账号。</small>
-                <small class="mt-2">首字降级到期后，用新的 20 次有效请求试运行。平均首字须达标，单账号还须低于异常占比。样本不足时继续试运行。</small>
+                <small v-if="plan.GroupFirstMaxSeconds" class="mt-2">分组首字回稳后可提前试运行。来源看 5 次新请求的平均首字，单账号看 5 次是否都达标。未提前通过时收满 20 次再判断。</small>
+                <small v-else class="mt-2">首字降级到期后，用新的 20 次有效请求试运行。平均首字须达标，单账号还须低于异常占比。样本不足时继续试运行。</small>
               </fieldset>
               <fieldset v-show="tab===2" class="min-w-0 rounded-xl border border-gray-200 p-4 dark:border-dark-700">
                 <legend class="px-1 font-semibold">停止本组调度</legend>
@@ -389,10 +411,12 @@ function nextCheck(r: MonitorRow) {
               <b>降级或停调后的缓存试运行</b>
               <p v-if="!trialThreshold(plan)">未设置缓存率阈值，缓存率仍参与新会话评分。本组不会因缓存率低而降级或停调，恢复时跳过缓存验证。</p>
               <template v-else>
-                <p>各试运行来源共享约 5% 的新会话。仅因缓存降级且历史表现好的来源，等待满 10 分钟或组内有至少 3 个来源试运行时，可额外分到 5% 至 10%。全组最多 15%。没有正常来源时，保留一个来源接收正常流量。</p>
+                <p v-if="fastTrial(plan)">试运行来源优先共享约 15% 的新会话。全组恢复达标后可提前试运行。没有正常来源时，保留一个来源接收正常流量。</p>
+                <p v-else>各试运行来源共享约 5% 的新会话。仅因缓存降级且历史表现好的来源，等待满 10 分钟或组内有至少 3 个来源试运行时，可额外分到 5% 至 10%。全组最多 15%。没有正常来源时，保留一个来源接收正常流量。</p>
                 <p>每组优先验证两个来源，兼顾等待时间和近 24 小时续轮缓存率。启用独立调度后，会优先验证本次表现达标、接近收满样本的来源。历史数据不计入本次样本。</p>
                 <p>每分钟累计同一来源的真实续轮。收满「缓存时间窗」设置的 {{ plan.TimedCache.MinSamples }} 次后，缓存率达到 {{ trialThreshold(plan) }}% 即通过缓存验证。因首字降级的来源还须通过首字验证。</p>
-                <p>近 24 小时至少 {{ Math.max(100, plan.TimedCache.MinSamples) }} 次续轮且缓存率达到 {{ Math.max(95, trialThreshold(plan)) }}% 视为历史表现好。<template v-if="plan.TimedCache.MinSamples > 10">仅因缓存降级时，新的 {{ Math.max(10, Math.ceil(plan.TimedCache.MinSamples / 2)) }} 次续轮也达到此值，可提前恢复。未达到时继续收集，按原标准判断。</template></p>
+                <p v-if="plan.GroupCacheMin">新续轮满 5 次且缓存率达到 {{ Math.max(plan.GroupCacheMin, trialThreshold(plan)) }}% 可提前通过缓存验证。收满常规样本后，按分组影响判断是否继续限制。</p>
+                <p v-else>近 24 小时至少 {{ Math.max(100, plan.TimedCache.MinSamples) }} 次续轮且缓存率达到 {{ Math.max(95, trialThreshold(plan)) }}% 视为历史表现好。<template v-if="plan.TimedCache.MinSamples > 10">仅因缓存降级时，新的 {{ Math.max(10, Math.ceil(plan.TimedCache.MinSamples / 2)) }} 次续轮也达到此值，可提前恢复。未达到时继续收集，按原标准判断。</template></p>
                 <p>常规和时间窗的同类阈值取较高值。低于停调线且能确认异常分散在多个会话时重新停调，否则先降级。无法直连的来源通过真实请求验证恢复。</p>
               </template>
             </div>
@@ -449,6 +473,29 @@ function nextCheck(r: MonitorRow) {
       </div>
       <small>按已保存的设置运行 · 北京时间</small>
     </div>
+    <div v-if="savedPlan && (fastTrial(savedPlan) || (savedPolicy?.Enabled && savedPolicy.GroupMaxPercent))" class="q-note space-y-1">
+      <b>分组可接受范围</b>
+      <div v-if="fastTrial(savedPlan)" class="q-line">
+        <span v-if="savedPlan.GroupCacheMin">续轮缓存率
+          <b :class="{ bad: groupTraffic?.Samples && groupTraffic.Rate < savedPlan.GroupCacheMin }">{{ groupTraffic?.Samples ? groupTraffic.Rate.toFixed(2) + '%' : '暂无数据' }}</b>
+          · 最低 {{ savedPlan.GroupCacheMin }}%
+        </span>
+        <span v-if="savedPlan.GroupFirstMaxSeconds">平均首字
+          <b :class="{ bad: groupTraffic && groupTraffic.FirstMS > savedPlan.GroupFirstMaxSeconds * 1000 }">{{ time(groupTraffic?.FirstMS) }}</b>
+          · 最高 {{ savedPlan.GroupFirstMaxSeconds }} 秒
+        </span>
+        <small>近 {{ savedPlan.TimedCache.Minutes }} 分钟<template v-if="groupTraffic"> · 截至 {{ date(groupTraffic.Through) }}</template></small>
+      </div>
+      <div v-if="savedPolicy?.Enabled && savedPolicy.GroupMaxPercent" class="q-line">
+        <span>报错率
+          <b v-if="errors?.failed" class="bad">更新失败</b>
+          <b v-else-if="groupErrors?.GroupTotal" :class="{ bad: (groupErrors.GroupFailed ?? 0) * 100 > groupErrors.GroupTotal * savedPolicy.GroupMaxPercent }">{{ (100 * (groupErrors.GroupFailed ?? 0) / groupErrors.GroupTotal).toFixed(2) }}%</b>
+          <b v-else>暂无数据</b>
+          · 最高 {{ savedPolicy.GroupMaxPercent }}%
+        </span>
+        <small>近 {{ savedPolicy.WindowSeconds }} 秒</small>
+      </div>
+    </div>
     <div v-if="rows.some((r) => r.Warning)" class="q-note warn" role="alert">本组仅剩一个可用来源，已保留调度并安排复检。</div>
     <div v-if="rows.length" class="q-stats">
       <div>
@@ -480,6 +527,10 @@ function nextCheck(r: MonitorRow) {
             {{ r.Warning ? '提醒原因' : r.Paused ? '停调原因' : r.Demoted ? '降级原因' : '上次限制原因' }} · {{ r.Reason }}
           </small>
           <small v-if="r.Note">{{ r.Note }}</small>
+          <small v-if="r.GroupTraffic">本来源近 {{ r.Plan.TimedCache.Minutes }} 分钟
+            <template v-if="r.Plan.GroupCacheMin"> · 缓存率 {{ r.GroupTraffic.SourceSamples ? r.GroupTraffic.SourceRate.toFixed(2) + '%' : '暂无数据' }}</template>
+            <template v-if="r.Plan.GroupFirstMaxSeconds"> · 首字 {{ time(r.GroupTraffic.SourceFirstMS) }}</template>
+          </small>
           <small v-if="(r.Trial || r.Demoted) && r.History?.Samples">
             近 24 小时同来源续轮 {{ r.History.Rate.toFixed(2) }}% · {{ r.History.Samples }} 次，不计入试运行样本
           </small>
@@ -550,7 +601,7 @@ function nextCheck(r: MonitorRow) {
         </div>
         <div v-if="r.Trial && r.VerifyFirst">
           <small>试运行平均首字</small><b>{{ time(r.Trial.FirstMS) }}</b>
-          <small>已收集 {{ r.Trial.FirstSamples ?? 0 }} 次，至少 20 次，平均不超过 {{ r.Plan.FirstMaxSeconds }} 秒</small>
+          <small>已收集 {{ r.Trial.FirstSamples ?? 0 }} 次，{{ r.Plan.GroupFirstMaxSeconds ? '满 5 次可提前评估' : '至少 20 次' }}，平均不超过 {{ r.Plan.FirstMaxSeconds }} 秒</small>
         </div>
         <div v-else-if="showTraffic(r)">
           <small>真实平均首字</small><b>{{ time(r.Cache?.FirstMS) }}</b>
@@ -562,11 +613,12 @@ function nextCheck(r: MonitorRow) {
       </div>
       <div v-if="r.Trial" class="q-note my-3">
         <small>
-          {{ r.Trial.Unrestricted ? '没有其他正常来源，保留调度' : '各来源共享约 5% 的新会话' }}
+          {{ r.Trial.Unrestricted ? '没有其他正常来源，保留调度' : fastTrial(r.Plan) ? '各来源共享约 15% 的新会话' : '各来源共享约 5% 的新会话' }}
           <template v-if="r.Trial.ExtraPercent"> · 本来源额外分配约 {{ r.Trial.ExtraPercent }}%</template>
           <template v-if="trialThreshold(r.Plan)"> · 缓存率须达到 {{ trialThreshold(r.Plan) }}%</template>
-          <template v-if="r.Trial.EarlySamples"> · 满 {{ r.Trial.EarlySamples }} 次且达到 {{ Math.max(95, trialThreshold(r.Plan)) }}% 可提前恢复</template>
-          <template v-if="r.VerifyFirst"> · 首字达标后才能恢复</template>
+          <template v-if="r.Plan.GroupCacheMin && trialThreshold(r.Plan)"> · 满 {{ Math.min(5, r.Plan.TimedCache.MinSamples) }} 次且达到 {{ Math.max(r.Plan.GroupCacheMin, trialThreshold(r.Plan)) }}% 可提前通过缓存验证</template>
+          <template v-else-if="r.Trial.EarlySamples"> · 满 {{ r.Trial.EarlySamples }} 次且达到 {{ Math.max(95, trialThreshold(r.Plan)) }}% 可提前恢复</template>
+          <template v-if="r.VerifyFirst"> · {{ r.Plan.GroupFirstMaxSeconds ? '首字按分组影响判断' : '首字达标后才能恢复' }}</template>
           <template v-if="r.Trial.Switched"> · 已跳过跨来源首轮 {{ r.Trial.Switched }} 次</template>
           <template v-if="r.Trial.Unidentified"> · 无法识别会话 {{ r.Trial.Unidentified }} 次</template>
           <template v-if="r.Trial.Through > r.ObserveSince"> · 统计至 {{ date(r.Trial.Through) }}</template>

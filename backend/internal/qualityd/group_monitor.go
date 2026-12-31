@@ -25,6 +25,7 @@ type MonitorPlan struct {
 	Enabled                                                              bool
 	Model, Protocol                                                      string
 	Minutes                                                              int
+	GroupCacheMin, GroupFirstMaxSeconds                                  float64
 	CacheMin, CacheStop                                                  float64
 	FirstMaxSeconds, FirstStopSeconds                                    float64
 	RestoreMinutes, RetestMinutes                                        int
@@ -67,6 +68,9 @@ func validateMonitors(plans []MonitorPlan) error {
 			if percent < 1 || percent > 100 {
 				return errors.New("异常占比须为 1～100%")
 			}
+		}
+		if p.GroupCacheMin < 0 || p.GroupCacheMin > 100 || p.GroupFirstMaxSeconds < 0 {
+			return errors.New("分组缓存率须为 0～100%，分组首字耗时不能为负")
 		}
 		if p.CacheMin < 0 || p.CacheMin > 100 || p.CacheStop < 0 || p.CacheStop > 100 || p.CacheMin > 0 && p.CacheStop >= p.CacheMin {
 			return errors.New("缓存率须为 0～100%，停调阈值须低于降级阈值，0 表示关闭该项")
@@ -137,6 +141,7 @@ type MonitorResult struct {
 	Cache   *MonitorCache
 }
 type MonitorRow struct {
+	GroupTraffic *GroupTraffic `json:",omitempty"`
 	MonitorTarget
 	TemporaryUntil                map[int64]int64 `json:",omitempty"`
 	AccountFirst                  map[int64]*AccountFirst
@@ -177,6 +182,7 @@ const (
 
 // One routing ticket per source, regardless of how many accounts share its key.
 type TrialSource struct {
+	Fast         bool `json:",omitempty"`
 	Accounts     []int64
 	Weight       float64
 	ExtraPercent int `json:",omitempty"`
@@ -366,12 +372,16 @@ func (m *MonitorRow) evaluateTraffic(now int64, round bool) {
 	ready := w.Through > 0 && w.Samples >= p.TimedCache.MinSamples
 	// A single conversation can distort the raw rate. Never clear an existing
 	// demotion on an undersized remainder. The 20-round checks stay independent.
+	cacheImpact, firstImpact := m.cacheImpact(), m.firstImpact(0)
 	lowWindow := ready && w.Rate < max(p.TimedCache.Low, p.TimedCache.Stop)
 	if other := w.Other; other != nil {
 		ready = other.Samples >= p.TimedCache.MinSamples
 		lowWindow = ready && other.Rate < max(p.TimedCache.Low, p.TimedCache.Stop)
 	}
-	if lowWindow {
+	if cacheImpact != applyLimit {
+		w.BelowStopSince = 0
+	}
+	if lowWindow && cacheImpact == applyLimit {
 		if w.Rate < p.TimedCache.Stop {
 			reason := w.reason(p.TimedCache.Minutes, p.TimedCache.Stop)
 			if w.Concentrated {
@@ -393,8 +403,12 @@ func (m *MonitorRow) evaluateTraffic(now int64, round bool) {
 			*reasons = append(*reasons, fmt.Sprintf("近 20 轮%s %g%s的占比 %d%%（阈值 %d%%）", metric, limit, unit, actual, required))
 		}
 	}
-	check(&stop, "续轮缓存率低于", p.CacheStop, "%", m.CacheWindow.Stop, p.CacheStopPercent)
-	check(&stop, "平均首字高于", p.FirstStopSeconds, " 秒", m.FirstWindow.Stop, p.FirstStopPercent)
+	if cacheImpact == applyLimit {
+		check(&stop, "续轮缓存率低于", p.CacheStop, "%", m.CacheWindow.Stop, p.CacheStopPercent)
+	}
+	if firstImpact == applyLimit {
+		check(&stop, "平均首字高于", p.FirstStopSeconds, " 秒", m.FirstWindow.Stop, p.FirstStopPercent)
+	}
 	hadStop := len(stop) > 0
 	if hadStop && m.passiveOnly() {
 		// No direct retest is possible. Keep a live recovery path.
@@ -406,11 +420,13 @@ func (m *MonitorRow) evaluateTraffic(now int64, round bool) {
 		m.stop(now, strings.Join(stop, "，"))
 		return
 	}
-	check(&low, "续轮缓存率低于", p.CacheMin, "%", m.CacheWindow.Low, p.CacheLowPercent)
-	if p.FirstMaxSeconds > 0 && m.FirstWindow.Low >= p.FirstLowPercent {
-		m.VerifyFirst = true
+	if cacheImpact == applyLimit {
+		check(&low, "续轮缓存率低于", p.CacheMin, "%", m.CacheWindow.Low, p.CacheLowPercent)
 	}
-	check(&low, "平均首字高于", p.FirstMaxSeconds, " 秒", m.FirstWindow.Low, p.FirstLowPercent)
+	if firstImpact == applyLimit && p.FirstMaxSeconds > 0 && m.FirstWindow.Low >= p.FirstLowPercent {
+		m.VerifyFirst = true
+		check(&low, "平均首字高于", p.FirstMaxSeconds, " 秒", m.FirstWindow.Low, p.FirstLowPercent)
+	}
 	if len(low) > 0 {
 		// A passing time window can only release a demotion caused by that window alone.
 		w.Demoted = timeLow && len(low) == 1 && (!m.Demoted || w.Demoted)
@@ -428,8 +444,12 @@ func (m *MonitorRow) evaluateTraffic(now int64, round bool) {
 		return
 	}
 	switch {
+	case m.Demoted && (m.VerifyFirst && firstImpact == allowTraffic || !m.VerifyFirst && cacheImpact == allowTraffic):
+		m.observe(now, "分组影响已减小，提前试运行")
 	case m.Demoted && m.VerifyFirst:
 		// A single better round must not release a first-token demotion.
+		return
+	case m.Demoted && cacheImpact == impactUnknown:
 		return
 	case m.Demoted && w.Demoted && ready:
 		m.RetryTrial = false
@@ -516,6 +536,9 @@ func (s *Server) monitorView() ([]MonitorRow, error) {
 			row := v.Row
 			if row.Trial != nil {
 				row.Trial.EarlySamples = row.earlySamples(time.Now().Unix())
+				if row.Plan.GroupCacheMin > 0 {
+					row.Trial.EarlySamples = min(fastTrialSamples, row.Plan.TimedCache.MinSamples)
+				}
 			}
 			if row.Warning {
 				row.Paused = false
@@ -607,6 +630,7 @@ func (states monitorStore) update() MonitorUpdate {
 			if r.Trial != nil {
 				trial.ExtraPercent = r.Trial.ExtraPercent
 			}
+			trial.Fast = r.Plan.groupTrafficEnabled()
 			trial.Weight = r.trialWeight()
 			if r.TrialPlan != nil {
 				trial.Weight = r.TrialPlan.Weight
@@ -670,6 +694,11 @@ func (s *Server) syncMonitors(b MonitorBatch, now int64) (MonitorUpdate, error) 
 		// Changing the retry preference does not invalidate prior measurements.
 		v.Row.Plan.RetryDubias = t.Plan.RetryDubias
 		v.Row.Plan.Errors = t.Plan.Errors
+		v.Row.Plan.GroupCacheMin = t.Plan.GroupCacheMin
+		v.Row.Plan.GroupFirstMaxSeconds = t.Plan.GroupFirstMaxSeconds
+		if !t.Plan.groupTrafficEnabled() || v.Row.Plan.TimedCache.Minutes != t.Plan.TimedCache.Minutes {
+			v.Row.GroupTraffic = nil
+		}
 		v.Row.Plan.Loss = t.Plan.Loss
 		// Editing the time window leaves the 20-round history and probe schedule intact.
 		if v.Row.Plan.TimedCache != t.Plan.TimedCache {

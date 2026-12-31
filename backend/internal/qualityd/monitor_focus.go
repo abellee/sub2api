@@ -153,7 +153,7 @@ func boostCacheTrial(pool []*monitorState, now int64) {
 	for _, v := range pool {
 		r := &v.Row
 		t := r.Trial
-		if !r.TrialFocused || t == nil || !r.strongHistory(now) || t.Samples >= 5 && t.Rate < r.Plan.cacheThreshold() {
+		if r.Plan.groupTrafficEnabled() || !r.TrialFocused || t == nil || !r.strongHistory(now) || t.Samples >= 5 && t.Rate < r.Plan.cacheThreshold() {
 			continue
 		}
 		if len(pool) < 3 && now-r.ObserveSince < 10*60 {

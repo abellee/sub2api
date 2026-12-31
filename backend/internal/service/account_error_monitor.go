@@ -69,6 +69,9 @@ func (b *QualityBridge) installErrorPolicies(ctx context.Context, groups map[int
 	_, err := b.cache.TxPipelined(ctx, func(pipe redis.Pipeliner) error {
 		if changed && old != nil {
 			for group, prev := range old.groups {
+				if prev.Policy.GroupMaxPercent > 0 && groups[group].Policy.GroupMaxPercent == 0 {
+					pipe.Del(ctx, groupErrorKeys(group)...)
+				}
 				for id := range prev.Members {
 					if _, ok := groups[group].Members[id]; ok {
 						continue
@@ -116,8 +119,12 @@ func errorKeys(group, id int64) []string {
 	key := prefix + ":" + strconv.FormatInt(id, 10)
 	return []string{prefix, key, key + ":total", key + ":errors", key + ":active", key + ":results", key + ":history", key + ":recovering", prefix + ":members"}
 }
+func groupErrorKeys(group int64) []string {
+	prefix := routeKey(group)
+	return []string{prefix + ":total", prefix + ":errors"}
+}
 func (m *errorMonitor) call(ctx context.Context, group, id int64, op, token, outcome string, limit int, last string) *redis.Cmd {
-	keys := errorKeys(group, id)
+	keys := append(errorKeys(group, id), groupErrorKeys(group)...)
 	p, _ := json.Marshal(m.groups[group].Policy)
 	return errorScript.Run(ctx, m.cache, keys, op, id, token, outcome, p, time.Now().Unix(), limit, last)
 }

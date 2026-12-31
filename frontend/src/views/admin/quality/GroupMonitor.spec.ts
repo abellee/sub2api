@@ -163,6 +163,28 @@ describe('分组监测', () => {
     expect(w.find('button[aria-haspopup=dialog]').exists()).toBe(false)
     w.unmount()
   })
+  it('按组设置可接受范围，展示组内实测值并校验上下限', async () => {
+    const config = reactive(editable({ Monitors: [plan, { ...plan, Group: 9 }], Schemes: [], Digest: {} } as unknown as Config))
+    const state = { Config: editable(config) } as State
+    const w = mount(GroupMonitor, { global: { stubs: { teleport: true } }, props: { config, state, groups, name } })
+    const p = config.Monitors![0]
+    await w.get('[aria-label="甲组设置"]').trigger('click')
+    for (const [label, value] of Object.entries({ 分组最低缓存率: 84, 分组最高平均首字: 2.5, 分组最高报错率: 3.5 })) {
+      await w.get(`[aria-label="${label}"]`).setValue(String(value))
+    }
+    expect(p).toMatchObject({ GroupCacheMin: 84, GroupFirstMaxSeconds: 2.5, Errors: { GroupMaxPercent: 3.5 } })
+    expect(config.Monitors![1]).toMatchObject({ GroupCacheMin: 0, GroupFirstMaxSeconds: 0, Errors: { GroupMaxPercent: 0 } })
+    expect(monitorPlanError(p)).toBe('')
+    expect(monitorPlanError({ ...p, GroupCacheMin: 101 })).toContain('分组缓存率')
+    expect(monitorPlanError({ ...p, GroupFirstMaxSeconds: -1 })).toContain('首字')
+    expect(monitorPlanError({ ...p, Errors: { ...p.Errors, GroupMaxPercent: -1 } })).toContain('报错率')
+    expect(w.text()).toContain('约 15%')
+    const row = { Group: 8, Plan: p, Members: [{ ID: 1 }], GroupTraffic: { Through: 600, Samples: 40, Rate: 88, FirstMS: 1800 } }
+    await w.setProps({ state: { Config: editable(config), Monitors: [row] } as unknown as State })
+    expect(w.text()).toContain('88.00%')
+    expect(w.text()).toContain('1.80 秒')
+    w.unmount()
+  })
   it('每组独立配置，保存前不启动监测', async () => {
     const config = reactive({ Plans: [plan], Monitors: [] }) as unknown as Config
     const state = { Config: {} } as State

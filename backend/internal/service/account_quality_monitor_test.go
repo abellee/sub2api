@@ -293,6 +293,23 @@ func TestQualityMonitorPostgres(t *testing.T) {
 	readings, err = b.readTraffic(t.Context(), 8, []q.TrafficRequest{job}, targets)
 	require.NoError(t, err)
 	require.Equal(t, &q.MonitorCache{Samples: 2, Rate: 18, FirstSamples: 2, FirstMS: 550}, readings[0].Window)
+	t.Run("group window uses actual tokens and requests across independent trial cursors", func(t *testing.T) {
+		pool := map[string]q.MonitorTarget{"a": target, "b": {Target: q.Target{Point: q.Point{Group: 8}}, Members: []q.MonitorMember{{ID: 3}}}}
+		req := q.TrafficRequest{Source: "a", Step: 60, From: 960, Through: 960, WindowFrom: 951, WindowThrough: 1020, GroupFrom: 900, GroupThrough: 1020}
+		got, err := b.readTraffic(t.Context(), 8, []q.TrafficRequest{req}, pool)
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		require.Equal(t, 2, got[0].Window.Samples)
+		g := got[0].GroupTraffic
+		require.NotNil(t, g)
+		require.Equal(t, 4, g.Samples)
+		require.InDelta(t, 100.*260/700, g.Rate, 1e-9)
+		require.Equal(t, 5, g.FirstSamples)
+		require.Equal(t, 280., g.FirstMS)
+		require.Equal(t, 400., g.SourceFirstMS)
+		require.Equal(t, 1000., g.AccountFirstMS[2])
+		require.InDelta(t, 100.*170/600, g.SourceRate, 1e-9)
+	})
 	t.Run("largest session aggregates all of its turns across clones", func(t *testing.T) {
 		_, err := db.Exec(`INSERT INTO usage_logs(account_id,group_id,session_id,created_at,input_tokens,cache_read_tokens) VALUES
 			(1,28,'a',to_timestamp(900),10,0),(2,28,'a',to_timestamp(910),140,110),(1,28,'a',to_timestamp(920),180,20),
@@ -747,6 +764,24 @@ func TestQualityMonitorMovableContinuation(t *testing.T) {
 	if selection.ReleaseFunc != nil {
 		selection.ReleaseFunc()
 	}
+}
+
+func TestQualityMonitorFastTrialShare(t *testing.T) {
+	actions := map[int64]string{1: q.MonitorTrial, 2: q.MonitorTrial}
+	trials := []q.TrialSource{{Fast: true, Accounts: []int64{1}, Weight: 1}, {Fast: true, Accounts: []int64{2}, Weight: 1}}
+	selected := 0
+	for i := range 10000 {
+		r := errorRouting{}
+		r.applyCacheTrial(actions, strconv.Itoa(i), trials)
+		if r.preferCacheTrial {
+			selected++
+			require.Len(t, r.trialAccounts, 1)
+			require.Less(t, r.priority(r.trialAccounts[0], q.MonitorTrial), 0)
+		} else {
+			require.True(t, r.stopped(1) && r.stopped(2))
+		}
+	}
+	require.InDelta(t, 1500, selected, 120)
 }
 
 func TestQualityMonitorExtraCacheShare(t *testing.T) {

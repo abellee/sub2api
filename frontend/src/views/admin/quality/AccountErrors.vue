@@ -24,7 +24,10 @@ function errors(failed: number, total: number) {
 function progress(s: ErrorStats) {
   if (s.Stage === -1) return (s.Last ? '最后账号 · 单并发' : '冷却中') + ' · ' + Math.max(0, s.Until - props.stats.now) + ' 秒'
   if (!s.Stage) return '正常'
-  if (s.Stage === 1) return '阶段 1 · 最低优先级 · 连续成功 ' + s.Wins + '/' + props.policy.FirstSuccesses
+  if (s.Stage === 1) {
+    const priority = props.policy.GroupMaxPercent ? '优先试运行' : '最低优先级'
+    return `阶段 1 · ${priority} · 连续成功 ${s.Wins}/${props.policy.FirstSuccesses}`
+  }
   const step = props.policy.Steps[s.Stage - 2]
   return '阶段 ' + s.Stage + ' · 成功 ' + s.Wins + '/' + s.Samples + ' · 晋级需 ' + step.Samples + ' 次，成功率 ≥ ' + step.SuccessPercent + '%'
 }
