@@ -197,10 +197,13 @@ func (h *ManagementHandler) handleSettleIssue(w http.ResponseWriter, r *http.Req
 		result("file")
 		return
 	}
-	task.ManualSettlement = &manualSettlement{AdminID: in.AdminID, At: now}
+	manual := &manualSettlement{AdminID: in.AdminID, At: now}
 	if in.Seconds != nil {
-		task.ManualSettlement.Seconds = *in.Seconds
+		manual.Seconds = *in.Seconds
+	} else if !reopen && task.ManualSettlement != nil {
+		manual.Seconds = task.ManualSettlement.Seconds
 	}
+	task.ManualSettlement = manual
 	task.CallbackState, task.CallbackAttempts, task.LastCallbackAt, task.LastCallbackError = CallbackPending, 0, nil, ""
 	if err := h.store.update(task, reopen); err != nil {
 		result("changed")

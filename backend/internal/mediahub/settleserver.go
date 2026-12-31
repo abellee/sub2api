@@ -246,13 +246,17 @@ func (s *SettleServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.sink.Settle(req); err != nil {
 		s.logf("[mediahub] settle failed task=%s: %v", ev.TaskID, err)
-		// 5xx 触发 mediad 重试;已幂等,重试安全。
+		// Repeating the same callback cannot restore a missing key or group.
+		status := http.StatusInternalServerError
 		reason := "billing"
 		var failure *SettlementFailure
 		if errors.As(err, &failure) {
 			reason = failure.Reason
+			if reason == "owner" || reason == "originalGroup" {
+				status = http.StatusUnprocessableEntity
+			}
 		}
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "settle failed", "reason": reason})
+		writeJSON(w, status, map[string]any{"error": "settle failed", "reason": reason})
 		return
 	}
 	s.markProcessed(key)

@@ -35,9 +35,12 @@
           <MediaUpstreamErrors :errors="item.upstream_errors" />
           <p v-if="item.archive_error" class="text-red-600">{{ tr(item.archive_error) }}</p>
           <p v-else-if="item.busy && item.videos?.some(video => !video.r2_url)" class="text-xs text-gray-500">{{ tr('savingVideo') }}</p>
-          <p v-if="item.kind === 'settlement'" class="text-xs text-gray-500">{{ t('mediaService.issues.attempts', { n: item.attempts }) }}</p>
+          <p v-if="item.kind === 'settlement'" class="text-xs text-gray-500">
+            <span v-if="item.seconds">{{ tr('seconds') }} {{ item.seconds }} · </span>
+            {{ t('mediaService.issues.attempts', { n: item.attempts }) }}
+          </p>
         </div>
-        <button class="btn btn-secondary btn-sm" :disabled="loading || item.busy" data-testid="settle" @click="open(item)">{{ tr(item.busy ? 'busy' : 'settle') }}</button>
+        <button class="btn btn-secondary btn-sm" :disabled="loading || item.busy" data-testid="settle" @click="open(item)">{{ actionLabel(item) }}</button>
       </article>
       <p v-if="!data.tasks.length && !error" class="py-6 text-center text-sm text-gray-500">{{ loading ? t('common.loading') : tr('empty') }}</p>
     </div>
@@ -49,7 +52,7 @@
     <BaseDialog :show="!!selected" :title="tr('confirm')" :show-close-button="!saving" @close="close">
       <form v-if="selected" class="space-y-4 text-sm" data-testid="issue-form" @submit.prevent="settle">
         <div class="space-y-1 rounded-lg bg-gray-50 p-3 dark:bg-dark-900">
-          <p class="break-all font-medium">{{ selected.model }} · {{ t('mediaService.userId') }} {{ selected.user_id }}</p>
+          <p class="break-all font-medium">{{ selected.model }} · {{ t('mediaService.userId') }} {{ selected.user_id }} · {{ tr('group') }} {{ selected.group_id }}</p>
           <p class="break-all font-mono text-xs">{{ selected.task_id }}</p>
           <p>{{ reason(selected) }}</p>
         </div>
@@ -81,9 +84,14 @@ import { mediaServiceAPI as api, type IssuePage, type MediaIssue } from '@/api/a
 const { t } = useI18n()
 const tr = (key: string) => t('mediaService.issues.' + key)
 const reason = (item: MediaIssue) => tr(item.reason) + (item.http_status ? ' · HTTP ' + item.http_status : '')
+function actionLabel(item: MediaIssue) {
+  if (!item.busy) return tr('settle')
+  return tr(item.kind === 'settlement' && item.attempts > 0 && !item.archive_error ? 'retrying' : 'busy')
+}
 const categories = ['all', 'settlement', 'timeout', 'failed', 'retrieval', 'unknown']
 const filter = ref('all'), input = ref(''), search = ref('')
 const loading = ref(false), saving = ref(false), error = ref(''), problem = ref(''), notice = ref('')
+let startedTask = ''
 const data = ref<IssuePage>({ page: 1, total: 0, page_size: 25, tasks: [], counts: {} })
 const total = computed(() => Object.values(data.value.counts).reduce((a, b) => a + b, 0))
 const selected = ref<MediaIssue>(), seconds = ref<number | ''>('')
@@ -99,8 +107,11 @@ async function load(page = data.value.page) {
   try {
     const params = new URLSearchParams({ page: String(page), q: search.value, kind: filter.value === 'all' ? '' : filter.value })
     data.value = await api.agent<IssuePage>('GET', '/tasks/issues?' + params)
+    if (startedTask && data.value.tasks.some(row => row.task_id === startedTask && !row.busy)) notice.value = ''
+  } catch (e) { error.value = message(e) } finally {
+    loading.value = false
     scheduleRefresh()
-  } catch (e) { error.value = message(e) } finally { loading.value = false }
+  }
 }
 function scheduleRefresh() {
   if (!disposed && data.value.tasks.some(row => row.busy)) timer = setTimeout(() => load(), 5000)
@@ -124,6 +135,7 @@ async function settle() {
   try {
     const { outcome } = await api.settleTask(item.task_id, item.needs_seconds ? Number(seconds.value) : undefined)
     if (outcome === 'started' || outcome === 'resolved') {
+      startedTask = outcome === 'started' ? item.task_id : ''
       notice.value = tr(outcome)
       selected.value = undefined
       await load()

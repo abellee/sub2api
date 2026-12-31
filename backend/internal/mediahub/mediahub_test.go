@@ -194,6 +194,27 @@ func TestSettleServerManualSuccessAfterFailure(t *testing.T) {
 	}
 }
 
+func TestSettleServerPermanentAndTransientErrors(t *testing.T) {
+	for reason, want := range map[string]int{"owner": 422, "originalGroup": 422, "billing": 500, "register": 500} {
+		srv := NewSettleServer(func() string { return "test" }, sinkFunc(func(r SettleRequest) error {
+			if r.GroupID != 170 || !r.Manual {
+				t.Fatal("original settlement group or manual flag lost")
+			}
+			return &SettlementFailure{Reason: reason, Err: fmt.Errorf("private detail")}
+		}), time.Hour)
+		body := `{"task_id":"mtask_moved","user_id":"2","group_id":"170","status":"succeeded","manual":true}`
+		ts := fmt.Sprint(time.Now().Unix())
+		r := httptest.NewRequest("POST", "/settle", strings.NewReader(body))
+		r.Header.Set(HeaderTimestamp, ts)
+		r.Header.Set(HeaderSignature, Sign("test", ts, "POST", "/settle", []byte(body)))
+		w := httptest.NewRecorder()
+		srv.ServeHTTP(w, r)
+		if w.Code != want || !strings.Contains(w.Body.String(), `"reason":"`+reason+`"`) || strings.Contains(w.Body.String(), "private") {
+			t.Fatal(reason, w.Code, w.Body.String())
+		}
+	}
+}
+
 func TestSettleServerDisabledWithoutSecret(t *testing.T) {
 	srv := NewSettleServer(func() string { return "" }, NoopSink{}, 0)
 	req := httptest.NewRequest("POST", "/internal/media/settle", strings.NewReader("{}"))
