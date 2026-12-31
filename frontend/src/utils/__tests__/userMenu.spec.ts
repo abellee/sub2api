@@ -11,6 +11,16 @@ const items = [
 ]
 
 describe('groupUserMenu', () => {
+  it('places App Center after a grouped Model Plaza until assigned explicitly', () => {
+    const entries = [{ path: '/model-plaza' }, { path: '/app-center' }, { path: '/keys' }]
+    const sections = [{ id: 'tools', title: 'Tools', items: ['/model-plaza', '/keys'] }]
+    expect(groupUserMenu(entries, sections, 'Default')[0].items).toEqual(entries)
+    expect(groupUserMenu(entries, sections, 'Default', ['/app-center'])[0].items).toEqual([entries[0], entries[2]])
+    expect(sections[0].items).toEqual(['/model-plaza', '/keys'])
+    sections.push({ id: 'apps', title: 'Apps', items: ['/app-center'] })
+    expect(groupUserMenu(entries, sections, 'Default').map(group => group.items)).toEqual([[entries[0], entries[2]], [entries[1]]])
+  })
+
   it('hides assigned and default entries without changing their saved placement', () => {
     const sections = [{ id: 'services', title: 'Services', items: ['/keys'] }]
     const hidden = ['/keys', '/custom/docs', '/dashboard']

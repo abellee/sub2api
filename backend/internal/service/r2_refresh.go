@@ -88,10 +88,15 @@ func (s *R2BucketService) SetSettings(ctx context.Context, minutes int, cleanup,
 	return nil
 }
 
-func (s *R2BucketService) Start() {
+func (s *R2BucketService) Start(catalog *AppCatalogService) {
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel = cancel
-	s.wg.Add(2)
+	s.wg.Add(3)
+	catalog.r2 = s
+	go func() {
+		defer s.wg.Done()
+		catalog.runUpdates(ctx)
+	}()
 	go s.runTimer(ctx, s.wake, r2IntervalKey, 5, s.refreshAccounts)
 	go s.runTimer(ctx, s.cleanWake, r2CleanupIntervalKey, 1, s.cleanUploads)
 }

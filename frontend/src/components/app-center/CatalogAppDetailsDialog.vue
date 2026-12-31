@@ -105,8 +105,9 @@
       <button type="button" class="btn btn-secondary" @click="$emit('close')">
         {{ t('common.close') }}
       </button>
+      <CatalogDownload v-if="app?.downloads?.length" :app="app" />
       <a
-        v-if="showDownloadAction && downloadUrl"
+        v-else-if="showDownloadAction && downloadUrl"
         :href="downloadUrl"
         target="_blank"
         rel="noopener noreferrer"
@@ -191,6 +192,7 @@ import BaseDialog from '@/components/common/BaseDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { formatDateTime } from '@/utils/format'
 import { renderCatalogMarkdown } from './catalogMarkdown'
+import CatalogDownload from './CatalogDownload.vue'
 import '@/styles/announcement-markdown.css'
 
 const props = withDefaults(defineProps<{

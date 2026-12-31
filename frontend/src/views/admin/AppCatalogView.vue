@@ -11,6 +11,20 @@
           <p class="mt-1 max-w-3xl text-sm text-gray-500 dark:text-gray-400">
             {{ t('admin.appCatalog.description') }}
           </p>
+          <div class="mt-4 flex flex-wrap items-center gap-3 text-sm font-medium text-gray-700 dark:text-gray-200">
+            <span id="app-center-menu-label">{{ t('admin.appCatalog.showMenu') }}</span>
+            <span v-if="menuLoadFailed" role="alert" class="text-red-600 dark:text-red-400">
+              {{ t('admin.appCatalog.menuLoadFailed') }}
+            </span>
+            <Toggle
+              v-else
+              data-testid="app-center-menu"
+              aria-labelledby="app-center-menu-label"
+              :model-value="menuStore.appCenterVisible"
+              :loading="menuLoading || menuSaving"
+              @update:model-value="saveMenuVisibility"
+            />
+          </div>
         </div>
         <div class="flex flex-shrink-0 items-center gap-2">
           <button
@@ -26,14 +40,26 @@
           <button
             type="button"
             class="btn btn-secondary"
-            :disabled="loading"
+            :disabled="loading || menuLoading || menuSaving"
             :title="t('common.refresh')"
-            @click="reload"
+            @click="refresh"
           >
             <Icon name="refresh" size="sm" :class="loading ? 'animate-spin' : ''" />
             <span class="sr-only">{{ t('common.refresh') }}</span>
           </button>
         </div>
+      </section>
+
+      <section v-if="serviceEnabled" class="rounded-xl border border-gray-200 bg-white p-4 dark:border-dark-700 dark:bg-dark-800">
+        <div class="flex flex-wrap items-center gap-2">
+          <h3 class="mr-2 text-sm font-semibold text-gray-900 dark:text-white">{{ t('admin.appCatalog.quickAdd') }}</h3>
+          <button v-for="preset in presets" :key="preset.source" type="button" class="btn btn-secondary btn-sm"
+            :disabled="formBusy || loading || hasPreset(preset)" :data-testid="`quick-${preset.source}`" @click="quickAdd(preset)">
+            <Icon v-if="!hasPreset(preset)" name="plus" size="sm" />
+            {{ preset.name }}{{ hasPreset(preset) ? ' · ' + t('admin.appCatalog.inCatalog') : '' }}
+          </button>
+        </div>
+        <p class="mt-3 text-xs leading-5 text-gray-500 dark:text-gray-400">{{ t('admin.appCatalog.monitorHint') }}</p>
       </section>
 
       <div
@@ -81,6 +107,22 @@
           :app="app"
           @details="openDetail(app)"
         >
+          <template #monitor>
+            <div class="flex flex-wrap items-center justify-between gap-3 bg-gray-50 px-5 py-3 text-xs dark:bg-dark-900/50">
+              <div v-if="app.update_source" class="min-w-0 flex-1 space-y-1">
+                <p class="font-medium text-gray-800 dark:text-gray-100">
+                  {{ sourceNames[app.update_source] ?? app.update_source }} ·
+                  {{ app.checking ? t('admin.appCatalog.checking') : app.checked_at ? formatDateTime(app.checked_at) : t('admin.appCatalog.pending') }}
+                </p>
+                <p v-if="app.latest_version" class="break-all text-gray-500">{{ t('admin.appCatalog.latest') }} {{ app.latest_version }}</p>
+                <p v-if="app.downloads?.length" class="text-emerald-700 dark:text-emerald-400">{{ t('admin.appCatalog.mirrored', { count: app.downloads.length }) }}</p>
+                <p v-if="app.update_error" class="break-words text-amber-700 dark:text-amber-400">{{ app.update_error }}</p>
+              </div>
+              <span v-else class="text-gray-500">{{ t('admin.appCatalog.noSource') }}</span>
+              <button v-if="app.update_source" type="button" class="btn btn-secondary btn-sm" data-testid="check-update"
+                :disabled="app.checking || checkingId !== null" @click="checkUpdate(app)">{{ t('admin.appCatalog.checkNow') }}</button>
+            </div>
+          </template>
           <template #actions>
             <button
               type="button"
@@ -112,6 +154,14 @@
       @close="closeFormDialog"
     >
       <form id="add-app-form" class="grid grid-cols-1 gap-4 lg:grid-cols-2" data-testid="add-app-form" @submit.prevent="submit">
+        <div class="lg:col-span-2">
+          <label class="input-label" for="app-category">{{ t('admin.appCatalog.category') }}</label>
+          <input id="app-category" v-model="form.category" list="app-categories" class="input" maxlength="40"
+            :disabled="formBusy" :placeholder="t('admin.appCatalog.categoryHint')" />
+          <datalist id="app-categories">
+            <option v-for="category in categories" :key="category" :value="category" />
+          </datalist>
+        </div>
         <div>
           <label class="input-label" for="app-official-url">{{ t('admin.appCatalog.officialUrl') }}</label>
           <input
@@ -266,19 +316,26 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { adminAPI, type CatalogApp, type CatalogAppDraft } from '@/api/admin'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
+import Toggle from '@/components/common/Toggle.vue'
 import CatalogAppCard from '@/components/app-center/CatalogAppCard.vue'
 import CatalogAppDetailsDialog from '@/components/app-center/CatalogAppDetailsDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { useAppStore } from '@/stores'
+import { useUserMenuStore } from '@/stores/userMenu'
 import { extractApiErrorMessage } from '@/utils/apiError'
+import { formatDateTime } from '@/utils/format'
 
 const { t } = useI18n()
 const appStore = useAppStore()
+const menuStore = useUserMenuStore()
+const menuLoading = ref(true)
+const menuSaving = ref(false)
+const menuLoadFailed = ref(false)
 
 const loading = ref(true)
 const submitting = ref(false)
@@ -288,8 +345,21 @@ const editingId = ref<number | null>(null)
 const formOpen = ref(false)
 const serviceEnabled = ref(true)
 const apps = ref<CatalogApp[]>([])
+const categories = computed(() => [...new Set(apps.value.map(app => app.category).filter((value): value is string => !!value))])
+const checkingId = ref<number | null>(null)
+const presets = [
+  { source: 'codex', name: 'Codex', url: 'https://openai.com/codex/', download: 'https://chatgpt.com/codex' },
+  { source: 'antigravity', name: 'Antigravity', url: 'https://antigravity.google/', download: 'https://antigravity.google/download/' },
+  { source: 'claude', name: 'Claude Code Desktop', url: 'https://code.claude.com/docs/en/desktop', download: 'https://claude.com/download' },
+]
+const sourceNames = computed<Record<string, string>>(() => ({
+  codex: 'Codex', claude: 'Claude Desktop', antigravity: 'Antigravity', github: 'GitHub Releases', direct: t('admin.appCatalog.direct'),
+}))
+type Preset = typeof presets[number]
+const hasPreset = (preset: Preset) => apps.value.some(app => app.update_source === preset.source || app.official_url === preset.url)
 const detailApp = ref<CatalogApp | null>(null)
 const form = reactive({
+  category: '',
   officialUrl: '',
   githubUrl: '',
   name: '',
@@ -326,6 +396,7 @@ function parseScreenshotLines(text: string): string[] {
 }
 
 function resetForm(): void {
+  form.category = ''
   editingId.value = null
   form.officialUrl = ''
   form.githubUrl = ''
@@ -350,6 +421,7 @@ function closeFormDialog(): void {
 
 function buildPayload(): CatalogAppDraft {
   return {
+    category: form.category.trim(),
     official_url: form.officialUrl.trim(),
     github_url: form.githubUrl.trim(),
     name: form.name.trim(),
@@ -375,6 +447,7 @@ function applyFetchResult(result: CatalogAppDraft): void {
 }
 
 function editApp(app: CatalogApp): void {
+  form.category = app.category ?? ''
   editingId.value = app.id
   form.officialUrl = app.official_url || ''
   form.githubUrl = app.github_url || ''
@@ -388,7 +461,80 @@ function editApp(app: CatalogApp): void {
   formOpen.value = true
 }
 
+async function refresh(): Promise<void> {
+  void reload()
+  menuLoading.value = true
+  menuLoadFailed.value = false
+  try {
+    await menuStore.load(true, true)
+  } catch {
+    menuLoadFailed.value = true
+  } finally {
+    menuLoading.value = false
+  }
+}
+
+async function saveMenuVisibility(visible: boolean) {
+  menuSaving.value = true
+  try {
+    await menuStore.saveAppCenterVisibility(visible)
+    appStore.showSuccess(t('admin.appCatalog.menuSaved'))
+  } catch (error) {
+    appStore.showError(extractApiErrorMessage(error, t('admin.menuManagement.visibilityNotSaved')))
+  } finally {
+    menuSaving.value = false
+  }
+}
+
+async function quickAdd(preset: Preset) {
+  submitting.value = true
+  try {
+    await adminAPI.appCatalog.create({
+      name: preset.name, official_url: preset.url, download_page_url: preset.download,
+      category: t('admin.appCatalog.aiCoding'), description: t(`admin.appCatalog.${preset.source}Intro`),
+    })
+    appStore.showSuccess(t('admin.appCatalog.added'))
+    await reload()
+  } catch (error) {
+    appStore.showError(extractApiErrorMessage(error, t('common.error')))
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function checkUpdate(app: CatalogApp) {
+  checkingId.value = app.id
+  try {
+    await adminAPI.appCatalog.check(app.id)
+    appStore.showSuccess(t('admin.appCatalog.queued'))
+    app.checking = true
+    scheduleRefresh()
+  } catch (error) {
+    appStore.showError(extractApiErrorMessage(error, t('common.error')))
+  } finally {
+    checkingId.value = null
+  }
+}
+
+let refreshTimer: ReturnType<typeof setTimeout> | undefined
+let disposed = false
+function scheduleRefresh() {
+  clearTimeout(refreshTimer)
+  if (disposed || !apps.value.some(app => app.update_source && (app.checking || !app.checked_at))) return
+  refreshTimer = setTimeout(async () => {
+    try {
+      const list = await adminAPI.appCatalog.list()
+      if (!loading.value) apps.value = list.items
+      scheduleRefresh()
+    } catch {
+      appStore.showError(t('admin.appCatalog.refreshFailed'))
+    }
+  }, 5000)
+}
+onUnmounted(() => { disposed = true; clearTimeout(refreshTimer) })
+
 async function reload(): Promise<void> {
+  clearTimeout(refreshTimer)
   loading.value = true
   try {
     const health = await adminAPI.appCatalog.getHealth()
@@ -399,6 +545,7 @@ async function reload(): Promise<void> {
     }
     const list = await adminAPI.appCatalog.list()
     apps.value = list.items || []
+    scheduleRefresh()
   } catch (error: unknown) {
     serviceEnabled.value = false
     apps.value = []
@@ -470,5 +617,5 @@ async function removeApp(app: CatalogApp): Promise<void> {
   }
 }
 
-onMounted(reload)
+onMounted(refresh)
 </script>

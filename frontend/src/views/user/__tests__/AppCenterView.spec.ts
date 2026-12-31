@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -45,16 +43,28 @@ describe('用户侧应用中心', () => {
     listCatalogApps.mockResolvedValue({ items: [], total: 0 })
   })
 
-  it('侧栏不展示应用中心菜单项，兑换在模型广场下方', () => {
-    const sidebar = readFileSync(
-      resolve(__dirname, '../../../components/layout/AppSidebar.vue'),
-      'utf8',
-    )
-    const plaza = sidebar.indexOf("{ path: '/model-plaza'")
-    const redeem = sidebar.indexOf("{ path: '/redeem', label: t('nav.redeem')")
-    expect(plaza).toBeGreaterThan(-1)
-    expect(redeem).toBeGreaterThan(plaza)
-    expect(sidebar.indexOf("{ path: '/app-center'")).toBe(-1)
+  it('按分类切换应用并使用对应平台的最新下载入口', async () => {
+    listCatalogApps.mockResolvedValue({ items: [
+      { id: 1, name: 'Editor', category: '编程', download_page_url: 'https://example.com', downloads: [
+        { slot: 'mac', label: 'macOS', version: '1.2.3', size: 3000 },
+        { slot: 'win', label: 'Windows', version: '1.2.3', size: 2000 },
+      ] },
+      { id: 2, name: 'Other' },
+    ] })
+    const wrapper = mountView()
+    await flushPromises()
+    const tabs = wrapper.findAll('[data-testid="category-tab"]')
+    expect(tabs).toHaveLength(3)
+    await tabs[1].trigger('click')
+    expect(wrapper.findAll('[data-testid="app-card"]')).toHaveLength(1)
+    expect(wrapper.find('[data-testid="download-page-button"]').exists()).toBe(false)
+    await wrapper.get('select').setValue('win')
+    expect(wrapper.get('[data-testid="installer-download"]').attributes('href')).toMatch(/\/app-catalog\/1\/download\/win$/)
+    await tabs[2].trigger('click')
+    expect(wrapper.text()).toContain('Other')
+    expect(wrapper.text()).not.toContain('Editor')
+    await tabs[0].trigger('click')
+    expect(wrapper.findAll('[data-testid="app-card"]')).toHaveLength(2)
   })
 
   it('无应用时显示空状态', async () => {

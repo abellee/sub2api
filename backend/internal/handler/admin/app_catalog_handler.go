@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"net/http"
 	"strconv"
 
 	"github.com/Wei-Shaw/sub2api/internal/appcatalog"
@@ -26,7 +27,7 @@ func (h *AppCatalogHandler) List(c *gin.Context) {
 	if !h.requireEnabled(c) {
 		return
 	}
-	items, err := h.svc.ListApps(c.Request.Context())
+	items, err := h.svc.Entries(c.Request.Context(), true)
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return
@@ -35,15 +36,37 @@ func (h *AppCatalogHandler) List(c *gin.Context) {
 }
 
 func (h *AppCatalogHandler) ListPublic(c *gin.Context) {
-	items, err := h.svc.ListApps(c.Request.Context())
+	items, err := h.svc.Entries(c.Request.Context(), false)
 	if err != nil {
 		response.Success(c, gin.H{"items": []appcatalog.App{}, "total": 0})
 		return
 	}
-	if items == nil {
-		items = []appcatalog.App{}
-	}
 	response.Success(c, gin.H{"items": items, "total": len(items)})
+}
+
+func (h *AppCatalogHandler) Check(c *gin.Context) {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil {
+		response.BadRequest(c, "invalid id")
+		return
+	}
+	if !response.ErrorFrom(c, h.svc.QueueCheck(c.Request.Context(), id)) {
+		response.Success(c, gin.H{"queued": true})
+	}
+}
+
+func (h *AppCatalogHandler) Download(c *gin.Context) {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil {
+		response.BadRequest(c, "invalid id")
+		return
+	}
+	link, err := h.svc.Download(c.Request.Context(), id, c.Param("slot"))
+	if response.ErrorFrom(c, err) {
+		return
+	}
+	c.Header("Cache-Control", "private, no-store")
+	c.Redirect(http.StatusFound, link)
 }
 
 func (h *AppCatalogHandler) Create(c *gin.Context) {
@@ -59,6 +82,7 @@ func (h *AppCatalogHandler) Create(c *gin.Context) {
 		response.ErrorFrom(c, err)
 		return
 	}
+	h.svc.WakeUpdates()
 	response.Created(c, app)
 }
 
@@ -80,6 +104,7 @@ func (h *AppCatalogHandler) Update(c *gin.Context) {
 		response.ErrorFrom(c, err)
 		return
 	}
+	h.svc.WakeUpdates()
 	response.Success(c, app)
 }
 

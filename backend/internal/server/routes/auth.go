@@ -268,6 +268,7 @@ func RegisterAuthRoutes(
 	}
 	if h.Admin != nil && h.Admin.AppCatalog != nil {
 		v1.GET("/app-catalog", panelRateLimiter.PublicIP(), h.Admin.AppCatalog.ListPublic)
+		v1.GET("/app-catalog/:id/download/:slot", panelRateLimiter.PublicIP(), h.Admin.AppCatalog.Download)
 	}
 	if h.Admin != nil && h.Admin.WechatGroupQR != nil {
 		community := v1.Group("/community/wechat-group-qr")

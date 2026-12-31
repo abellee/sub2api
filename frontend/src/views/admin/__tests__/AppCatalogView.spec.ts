@@ -1,9 +1,14 @@
 import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import AppCatalogView from '../AppCatalogView.vue'
 
-const { getHealth, list, create, update, fetchPreview, remove, showError, showSuccess } = vi.hoisted(() => ({
+const menu = vi.hoisted(() => ({ getUserMenu: vi.fn(), setAppCenterVisible: vi.fn() }))
+vi.mock('@/api/userMenu', () => menu)
+
+const { getHealth, list, create, update, fetchPreview, remove, showError, showSuccess, check } = vi.hoisted(() => ({
+  check: vi.fn(),
   getHealth: vi.fn(),
   list: vi.fn(),
   create: vi.fn(),
@@ -16,7 +21,7 @@ const { getHealth, list, create, update, fetchPreview, remove, showError, showSu
 
 vi.mock('@/api/admin', () => ({
   adminAPI: {
-    appCatalog: { getHealth, list, create, update, fetchPreview, remove },
+    appCatalog: { getHealth, list, create, update, fetchPreview, remove, check },
   },
 }))
 
@@ -59,8 +64,77 @@ async function openAddDialog(wrapper: ReturnType<typeof mountView>) {
 describe('应用管理', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    setActivePinia(createPinia())
+    menu.getUserMenu.mockResolvedValue({ sections: [] })
+    menu.setAppCenterVisible.mockImplementation(async (visible: boolean) => ({ sections: [], app_center_hidden: !visible }))
     getHealth.mockResolvedValue({ enabled: true, base_url: 'http://127.0.0.1:18099' })
     list.mockResolvedValue({ items: [], total: 0 })
+  })
+
+  it.each(['codex', 'antigravity', 'claude'])('快捷添加 %s 桌面应用', async (source) => {
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.get(`[data-testid="quick-${source}"]`).trigger('click')
+    await flushPromises()
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({
+      category: 'admin.appCatalog.aiCoding', official_url: expect.stringMatching(/^https:/),
+      download_page_url: expect.stringMatching(/^https:/),
+    }))
+    wrapper.unmount()
+  })
+
+  it('显示已识别的更新源并允许立即检查', async () => {
+    list.mockResolvedValue({ items: [{ id: 3, name: 'Codex', update_source: 'codex', checked_at: '2026-12-29T00:00:00Z', update_error: 'R2 unavailable' }] })
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.get('[data-testid="quick-codex"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).toContain('R2 unavailable')
+    await wrapper.get('[data-testid="check-update"]').trigger('click')
+    await flushPromises()
+    expect(check).toHaveBeenCalledWith(3)
+    expect(wrapper.get('[data-testid="check-update"]').attributes('disabled')).toBeDefined()
+    wrapper.unmount()
+  })
+
+  it('应用目录服务未启动时也能独立保存用户菜单开关', async () => {
+    getHealth.mockResolvedValue({ enabled: false })
+    const wrapper = mountView()
+    await flushPromises()
+    const toggle = wrapper.get('[data-testid="app-center-menu"]')
+    expect(toggle.attributes('aria-checked')).toBe('true')
+    await toggle.trigger('click')
+    await flushPromises()
+    expect(menu.setAppCenterVisible).toHaveBeenCalledWith(false)
+    expect(toggle.attributes('aria-checked')).toBe('false')
+    await toggle.trigger('click')
+    await flushPromises()
+    expect(menu.setAppCenterVisible).toHaveBeenLastCalledWith(true)
+    expect(toggle.attributes('aria-checked')).toBe('true')
+    expect(getHealth).toHaveBeenCalledOnce()
+  })
+
+  it('菜单保存失败时保留上次状态', async () => {
+    menu.getUserMenu.mockResolvedValue({ sections: [], app_center_hidden: true })
+    menu.setAppCenterVisible.mockRejectedValueOnce(new Error('unavailable'))
+    const wrapper = mountView()
+    await flushPromises()
+    const toggle = wrapper.get('[data-testid="app-center-menu"]')
+    await toggle.trigger('click')
+    await flushPromises()
+    expect(showError).toHaveBeenCalledOnce()
+    expect(toggle.attributes('aria-checked')).toBe('false')
+    expect(toggle.attributes('disabled')).toBeUndefined()
+  })
+
+  it('菜单读取失败不影响应用列表，刷新可恢复开关', async () => {
+    menu.getUserMenu.mockRejectedValueOnce(new Error('unavailable'))
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="app-center-menu"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="empty-state"]').exists()).toBe(true)
+    await wrapper.get('button[title="common.refresh"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="app-center-menu"]').attributes('aria-checked')).toBe('true')
   })
 
   it('默认不展示表单，点击添加后在弹框中打开', async () => {
@@ -109,6 +183,7 @@ describe('应用管理', () => {
     await openAddDialog(wrapper)
 
     await wrapper.get('#app-github-url').setValue('https://github.com/acme/demo')
+    await wrapper.get('#app-category').setValue(' AI 工具 ')
     await wrapper.get('[data-testid="app-name-input"]').setValue('Demo')
     await wrapper.get('[data-testid="app-intro-input"]').setValue('简介')
     await wrapper.get('[data-testid="app-screenshots-input"]').setValue('https://cdn.example/a.png')
@@ -117,6 +192,7 @@ describe('应用管理', () => {
     await flushPromises()
 
     expect(create).toHaveBeenCalledWith({
+      category: 'AI 工具',
       official_url: '',
       github_url: 'https://github.com/acme/demo',
       name: 'Demo',

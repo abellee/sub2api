@@ -793,6 +793,7 @@ function buildSelfNavItems(withDashboard: boolean): NavItem[] {
     { path: '/affiliate', label: t('nav.affiliate'), icon: UsersIcon, hideInSimpleMode: true, featureFlag: flagAffiliate },
     { path: '/profile', label: t('nav.profile'), icon: UserIcon },
     { path: '/model-plaza', label: t('nav.modelPlaza'), icon: ChannelIcon },
+    { path: '/app-center', label: t('nav.appCenter'), icon: AppsIcon, featureFlag: () => userMenuStore.appCenterVisible },
     { path: '/media-library', label: t('nav.mediaLibrary'), icon: MediaLibraryIcon },
     { path: '/settings/mcp', label: t('mcp.title'), icon: MCPIcon, featureFlag: flagMCP },
     { path: '/docs/creative', label: t('nav.creativeDocs'), icon: CreativeDocsIcon },

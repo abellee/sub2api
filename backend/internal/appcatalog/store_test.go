@@ -14,7 +14,7 @@ func TestStoreCreateListDelete(t *testing.T) {
 	t.Cleanup(func() { _ = store.Close() })
 
 	ctx := context.Background()
-	app, err := store.CreateApp(ctx, CreateAppInput{OfficialURL: "https://example.com"})
+	app, err := store.CreateApp(ctx, CreateAppInput{OfficialURL: "https://example.com", Category: " 编程 "})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -25,8 +25,12 @@ func TestStoreCreateListDelete(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(items) != 1 {
+	if len(items) != 1 || items[0].Category != "编程" {
 		t.Fatalf("got %d apps", len(items))
+	}
+	updated, err := store.UpdateApp(ctx, app.ID, CreateAppInput{OfficialURL: app.OfficialURL, Category: "工具"})
+	if err != nil || updated.Category != "工具" {
+		t.Fatalf("category update: %+v %v", updated, err)
 	}
 	if err := store.DeleteApp(ctx, app.ID); err != nil {
 		t.Fatal(err)

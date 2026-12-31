@@ -156,6 +156,7 @@ func RegisterAdminRoutes(
 		userMenu := handler.NewUserMenuHandler(newUIConfigStore())
 		admin.GET("/user-menu", userMenu.Get)
 		admin.PUT("/user-menu", userMenu.Update)
+		admin.PATCH("/user-menu", userMenu.UpdateAppCenter)
 
 		// 数据管理
 		registerDataManagementRoutes(admin, h, stepUpAuth)
@@ -224,6 +225,7 @@ func registerAppCatalogRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 		apps.GET("", h.Admin.AppCatalog.List)
 		apps.POST("", h.Admin.AppCatalog.Create)
 		apps.POST("/fetch", h.Admin.AppCatalog.Fetch)
+		apps.POST("/:id/check", h.Admin.AppCatalog.Check)
 		apps.PUT("/:id", h.Admin.AppCatalog.Update)
 		apps.DELETE("/:id", h.Admin.AppCatalog.Delete)
 	}

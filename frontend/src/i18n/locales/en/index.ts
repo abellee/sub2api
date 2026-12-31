@@ -1,3 +1,4 @@
+import desktopSetup from './desktopSetup'
 import domains from './domains'
 import inflationMonitor from './inflationMonitor'
 import usageTiers from './usageTiers'
@@ -17,6 +18,7 @@ import mediaService from './mediaService'
 import mediaLibrary from './mediaLibrary'
 
 export default {
+  desktopSetup,
   domains,
   ...usageTiers,
   ...inflationMonitor,

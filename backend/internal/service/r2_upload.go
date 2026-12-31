@@ -259,6 +259,14 @@ func (j *r2Job) scan(row interface{ Scan(...any) error }) error {
 	return row.Scan(&j.id, &j.owner, &j.account, &j.bucket, &j.region, &j.key, &j.upload, &j.size, &j.expires)
 }
 func (s *R2BucketService) abort(ctx context.Context, j r2Job) error {
+	// A staged installer uses a single PUT, which can have succeeded before a crash.
+	if strings.HasPrefix(j.key, "app-catalog/") {
+		client, _, err := s.storage(ctx, j)
+		if err != nil {
+			return err
+		}
+		return s.deleteObject(ctx, client, j)
+	}
 	if j.upload != "" {
 		client, _, err := s.storage(ctx, j)
 		if err != nil {
@@ -409,7 +417,7 @@ func (s *R2BucketService) cleanUploads(ctx context.Context) {
 	}
 	// Only discard the temporary accounting records of permanent uploads.
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM r2_uploads WHERE id IN (
- SELECT id FROM r2_uploads WHERE delete_at IS NULL AND owner_id NOT LIKE 'media:%' AND finished_at < now()-interval '24 hours'
+ SELECT id FROM r2_uploads WHERE delete_at IS NULL AND owner_id NOT LIKE 'media:%' AND owner_id NOT LIKE 'app:%' AND finished_at < now()-interval '24 hours'
  ORDER BY finished_at LIMIT 100 FOR UPDATE SKIP LOCKED)`); err != nil {
 		slog.Warn("R2 accounting cleanup failed")
 	}

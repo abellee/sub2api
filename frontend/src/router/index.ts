@@ -402,6 +402,12 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/oauth/setup/authorize',
+    name: 'DesktopSetupAuthorize',
+    component: () => import('@/views/auth/DesktopSetupAuthorizeView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: false, title: 'TokenFree Setup', titleKey: 'desktopSetup.title' }
+  },
+  {
     path: '/oauth/mcp/authorize',
     name: 'MCPOAuthAuthorize',
     beforeEnter(to, from) {

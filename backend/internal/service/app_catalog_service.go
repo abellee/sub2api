@@ -21,6 +21,9 @@ const (
 )
 
 type AppCatalogService struct {
+	r2      *R2BucketService
+	updates *http.Client
+	wake    chan struct{}
 	baseURL string
 	client  *http.Client
 }
@@ -30,7 +33,15 @@ func NewAppCatalogService(cfg *config.Config) *AppCatalogService {
 	if cfg != nil && strings.TrimSpace(cfg.AppCatalog.BaseURL) != "" {
 		base = strings.TrimRight(strings.TrimSpace(cfg.AppCatalog.BaseURL), "/")
 	}
+	updates := newSSRFSafeHTTPClient(15 * time.Minute)
+	updates.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 6 || req.URL.Scheme != "https" || req.URL.User != nil {
+			return http.ErrUseLastResponse
+		}
+		return nil
+	}
 	return &AppCatalogService{
+		updates: updates, wake: make(chan struct{}, 1),
 		baseURL: base,
 		client:  &http.Client{Timeout: 90 * time.Second},
 	}
