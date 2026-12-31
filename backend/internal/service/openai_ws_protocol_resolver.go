@@ -17,8 +17,10 @@ const (
 
 // OpenAIWSProtocolDecision 表示协议决策结果。
 type OpenAIWSProtocolDecision struct {
-	Transport OpenAIUpstreamTransport
-	Reason    string
+	Transport  OpenAIUpstreamTransport
+	Reason     string
+	httpCompat bool
+	dedicated  bool
 }
 
 // OpenAIWSProtocolResolver 定义 OpenAI 上游协议决策。

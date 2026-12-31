@@ -1035,6 +1035,10 @@
             :options="openAIWSModeOptions"
             aria-labelledby="bulk-edit-openai-ws-mode-label"
           />
+          <OpenAIWSHttpCompat
+            v-if="supportsOpenAIWSHttpCompat(openaiOAuthResponsesWebSocketV2Mode)"
+            v-model="openaiWSHttpCompat"
+          />
         </div>
       </div>
 
@@ -1346,6 +1350,10 @@
             data-testid="bulk-edit-openai-apikey-ws-mode-select"
             :options="openAIWSModeOptions"
             aria-labelledby="bulk-edit-openai-apikey-ws-mode-label"
+          />
+          <OpenAIWSHttpCompat
+            v-if="supportsOpenAIWSHttpCompat(openaiAPIKeyResponsesWebSocketV2Mode)"
+            v-model="openaiWSHttpCompat"
           />
         </div>
       </div>
@@ -1718,9 +1726,11 @@ import {
   OPENAI_WS_MODE_PASSTHROUGH,
   OPENAI_WS_MODE_HTTP_BRIDGE,
   isOpenAIWSModeEnabled,
+  supportsOpenAIWSHttpCompat,
   resolveOpenAIWSModeHintKey
 } from '@/utils/openaiWsMode'
 import type { OpenAIWSMode } from '@/utils/openaiWsMode'
+import OpenAIWSHttpCompat from './OpenAIWSHttpCompat.vue'
 import {
   normalizeNonNegativeNumberOnBlur,
   normalizePositiveIntOnBlur,
@@ -1937,6 +1947,7 @@ const openAIEndpointCapabilities = ref<OpenAIEndpointCapability[]>([
   'embeddings'
 ])
 const openAIResponsesMode = ref<OpenAIResponsesMode>('auto')
+const openaiWSHttpCompat = ref(false)
 const openaiOAuthResponsesWebSocketV2Mode = ref<OpenAIWSMode>(OPENAI_WS_MODE_OFF)
 const openaiAPIKeyResponsesWebSocketV2Mode = ref<OpenAIWSMode>(OPENAI_WS_MODE_OFF)
 const upstreamBillingAutoProbeMode = ref<'enabled' | 'disabled'>('enabled')
@@ -2351,6 +2362,8 @@ const buildUpdatePayload = (): Record<string, unknown> | null => {
   if (enableOpenAIWSMode.value) {
     const extra = ensureExtra()
     extra.openai_oauth_responses_websockets_v2_mode = openaiOAuthResponsesWebSocketV2Mode.value
+    extra.openai_ws_http_compat =
+      supportsOpenAIWSHttpCompat(openaiOAuthResponsesWebSocketV2Mode.value) && openaiWSHttpCompat.value
     extra.openai_oauth_responses_websockets_v2_enabled = isOpenAIWSModeEnabled(
       openaiOAuthResponsesWebSocketV2Mode.value
     )
@@ -2359,6 +2372,8 @@ const buildUpdatePayload = (): Record<string, unknown> | null => {
   if (enableOpenAIAPIKeyWSMode.value) {
     const extra = ensureExtra()
     extra.openai_apikey_responses_websockets_v2_mode = openaiAPIKeyResponsesWebSocketV2Mode.value
+    extra.openai_ws_http_compat =
+      supportsOpenAIWSHttpCompat(openaiAPIKeyResponsesWebSocketV2Mode.value) && openaiWSHttpCompat.value
     extra.openai_apikey_responses_websockets_v2_enabled = isOpenAIWSModeEnabled(
       openaiAPIKeyResponsesWebSocketV2Mode.value
     )
@@ -2728,6 +2743,7 @@ watch(
       rateMultiplier.value = null
       status.value = 'active'
       groupIds.value = []
+      openaiWSHttpCompat.value = false
       openaiOAuthResponsesWebSocketV2Mode.value = OPENAI_WS_MODE_OFF
       openaiAPIKeyResponsesWebSocketV2Mode.value = OPENAI_WS_MODE_OFF
       upstreamBillingAutoProbeMode.value = 'enabled'

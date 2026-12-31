@@ -401,6 +401,11 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 	if account.ProxyID != nil && account.Proxy != nil {
 		proxyURL = account.Proxy.URL()
 	}
+	wsDecision := s.resolveOpenAIResponsesTransport(ctx, c, account, responsesBody, OpenAIClientTransportHTTP)
+	var wsExecutionScope string
+	if wsDecision.httpCompat {
+		wsExecutionScope, _ = resolveOpenAIWSExecutionScope(c, body, getAPIKeyIDFromContext(c))
+	}
 	rejectedFieldRetryState := openAIResponsesRejectedFieldRetryStateForRequest(c, responsesBody)
 	var (
 		resp              *http.Response
@@ -438,7 +443,7 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 			upstreamReq.Header.Set("session_id", generateSessionUUID(sessionKey))
 		}
 
-		attemptResp, doErr := s.doOpenAIUpstream(upstreamReq, proxyURL, account)
+		attemptResp, doErr := s.doOpenAIResponsesUpstream(c, upstreamReq, proxyURL, account, token, wsDecision, promptCacheKey, wsExecutionScope, false)
 		if doErr != nil {
 			attemptCancel()
 			if attemptResp != nil && attemptResp.Body != nil {
@@ -529,6 +534,10 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 		result, handleErr = s.handleChatBufferedStreamingResponse(resp, c, account, originalModel, billingModel, upstreamModel, startTime)
 	}
 	stampOpenAIResponsesUpstreamEndpoint(c, result)
+
+	if result != nil && wsDecision.httpCompat {
+		result.OpenAIWSMode = true
+	}
 
 	// cyber_policy：标记已设、error 已按 Chat Completions 格式发给客户端。丢弃 result、
 	// 返回哨兵，使 handler 落入 tokens=0 免费用量行（对齐 /v1/responses），不计费、不 failover。

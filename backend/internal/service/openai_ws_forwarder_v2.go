@@ -18,7 +18,43 @@ import (
 	"github.com/tidwall/gjson"
 )
 
-func (s *OpenAIGatewayService) forwardOpenAIWSV2(
+// openAIWSResponse owns the connection and IPv6 binding until the consumer
+// finishes the turn. Only a fully consumed terminal frame permits reuse.
+type openAIWSResponse struct {
+	ctx           context.Context
+	lease         *openAIWSConnLease
+	releaseIPv6   func()
+	timer         *oauthRequestTimer
+	latency       *latencytrace.AttemptTrace
+	cleanExit     bool
+	dedicated     bool
+	sessionHash   string
+	storeDisabled bool
+
+	// Native WS continuation diagnostics.
+	previousResponseID string
+	turnState          string
+	promptCacheKey     string
+	wsHeaders          http.Header
+	sessionResolution  openAIWSSessionHeaderResolution
+}
+
+func (r *openAIWSResponse) close() {
+	if r.timer != nil {
+		r.timer.finish()
+	}
+	if r.lease != nil {
+		if !r.cleanExit || r.dedicated {
+			r.lease.MarkBroken()
+		}
+		r.lease.Release()
+	}
+	if r.releaseIPv6 != nil {
+		r.releaseIPv6()
+	}
+}
+
+func (s *OpenAIGatewayService) startOpenAIWSResponse(
 	ctx context.Context,
 	c *gin.Context,
 	account *Account,
@@ -29,24 +65,25 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 	decision OpenAIWSProtocolDecision,
 	isCodexCLI bool,
 	reqStream bool,
-	originalModel string,
 	mappedModel string,
-	startTime time.Time,
 	attempt int,
 	lastFailureReason string,
 	agentTaskRecoveryTried *bool,
-) (*OpenAIForwardResult, error) {
+	httpHeaders http.Header,
+) (started *openAIWSResponse, err error) {
 	if s == nil || account == nil {
 		return nil, wrapOpenAIWSFallback("invalid_state", errors.New("service or account is nil"))
 	}
 	ctx, releaseIPv6, bindErr := s.bindWSIPv6(withIPv6Model(ctx, account, mappedModel), account)
-	if releaseIPv6 != nil {
-		defer releaseIPv6()
-	}
+	turn := &openAIWSResponse{ctx: ctx, releaseIPv6: releaseIPv6}
+	defer func() {
+		if started == nil {
+			turn.close()
+		}
+	}()
 	if bindErr != nil {
 		return nil, bindErr
 	}
-	responseModelObserver := &upstreamResponseModelObserver{}
 	latencyAttempt := latencytrace.From(ctx).StartAttempt(account.ID, "ws", -1)
 
 	wsURL, err := s.buildOpenAIResponsesWSURL(account)
@@ -78,6 +115,10 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 	if c != nil && c.Request != nil {
 		turnState = strings.TrimSpace(c.GetHeader(openAIWSTurnStateHeader))
 		turnMetadata = strings.TrimSpace(c.GetHeader(openAIWSTurnMetadataHeader))
+	}
+	if httpHeaders != nil {
+		// The HTTP builder already removed turn state belonging to another account.
+		turnState = strings.TrimSpace(httpHeaders.Get(openAIWSTurnStateHeader))
 	}
 	setOpenAIWSTurnMetadata(payload, turnMetadata)
 	applyStagedCodexFingerprintClientMetadata(c, account, payload)
@@ -160,6 +201,11 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 	storeDisabledConnMode := s.openAIWSStoreDisabledConnMode()
 	forceNewConnByPolicy := shouldForceNewConnOnStoreDisabled(storeDisabledConnMode, lastFailureReason)
 	forceNewConn := forceNewConnByPolicy && storeDisabled && previousResponseID == "" && sessionHash != "" && preferredConnID == ""
+	if decision.dedicated {
+		forceNewConn = true
+		preferredConnID = ""
+		turn.dedicated = true
+	}
 	wsHeaders, sessionResolution, buildHdrErr := s.buildOpenAIWSHeaders(
 		ctx,
 		c,
@@ -175,6 +221,12 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 	)
 	if buildHdrErr != nil {
 		return nil, fmt.Errorf("build ws headers: %w", buildHdrErr)
+	}
+	// Chat and Messages derive tenant-isolated session IDs before transport selection.
+	for _, key := range []string{"session_id", "conversation_id"} {
+		if value := httpHeaders.Get(key); value != "" {
+			wsHeaders.Set(key, value)
+		}
 	}
 	logOpenAIWSModeDebug(
 		"acquire_start account_id=%d account_type=%s transport=%s preferred_conn_id=%s has_previous_response_id=%v session_hash=%s has_turn_state=%v turn_state_len=%d has_turn_metadata=%v turn_metadata_len=%d store_disabled=%v store_disabled_conn_mode=%s retry_last_reason=%s force_new_conn=%v header_user_agent=%s header_openai_beta=%s header_originator=%s header_accept_language=%s header_session_id=%s header_conversation_id=%s session_id_source=%s conversation_id_source=%s has_prompt_cache_key=%v has_chatgpt_account_id=%v has_authorization=%v has_session_id=%v has_conversation_id=%v proxy_enabled=%v",
@@ -267,16 +319,7 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 		}
 		return nil, wrapOpenAIWSFallback(classifyOpenAIWSAcquireError(err), err)
 	}
-	// cleanExit 标记正常终端事件退出，此时上游不会再发送帧，连接可安全归还复用。
-	// 所有异常路径（读写错误、error 事件等）已在各自分支中提前调用 MarkBroken，
-	// 因此 defer 中只需处理正常退出时不 MarkBroken 即可。
-	cleanExit := false
-	defer func() {
-		if !cleanExit {
-			lease.MarkBroken()
-		}
-		lease.Release()
-	}()
+	turn.lease = lease
 	connID := strings.TrimSpace(lease.ConnID())
 	logOpenAIWSModeDebug(
 		"connected account_id=%d account_type=%s transport=%s conn_id=%s conn_reused=%v conn_idle_ms=%d conn_age_ms=%d upstream_pings=%d conn_pick_ms=%d queue_wait_ms=%d has_previous_response_id=%v",
@@ -336,7 +379,7 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 		if stateStore != nil && sessionHash != "" {
 			stateStore.BindSessionTurnState(groupID, sessionHash, handshakeTurnState, s.openAIWSSessionStickyTTL())
 		}
-		if c != nil {
+		if c != nil && !decision.httpCompat {
 			c.Header(http.CanonicalHeaderKey(openAIWSTurnStateHeader), handshakeTurnState)
 		}
 	}
@@ -356,7 +399,7 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 	}
 
 	timer := s.startOAuthWSTurn(ctx, account)
-	defer timer.finish()
+	turn.timer = timer
 	if err := lease.WriteJSONWithContextTimeout(ctx, payload, s.openAIWSWriteTimeout()); err != nil {
 		latencyAttempt.Mark("upload_failed")
 		latencyAttempt.Done(0, true)
@@ -382,6 +425,61 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 		)
 	}
 
+	turn.latency = latencyAttempt
+	turn.sessionHash, turn.previousResponseID = sessionHash, previousResponseID
+	turn.turnState, turn.promptCacheKey = turnState, promptCacheKey
+	turn.storeDisabled = storeDisabled
+	turn.wsHeaders, turn.sessionResolution = wsHeaders, sessionResolution
+	return turn, nil
+}
+
+// HTTP handlers already bind the response to its account and owner.
+// Only connection affinity is shared with the native WS path.
+func (s *OpenAIGatewayService) bindOpenAIWSConnection(turn *openAIWSResponse, groupID int64, responseID string) {
+	if turn.dedicated {
+		return
+	}
+	store := s.getOpenAIWSStateStore()
+	if store == nil {
+		return
+	}
+	if responseID != "" {
+		store.BindResponseConn(responseID, turn.lease.ConnID(), s.openAIWSResponseStickyTTL())
+	}
+	if turn.storeDisabled && turn.sessionHash != "" {
+		store.BindSessionConn(groupID, turn.sessionHash, turn.lease.ConnID(), s.openAIWSSessionStickyTTL())
+	}
+}
+
+func (s *OpenAIGatewayService) forwardOpenAIWSV2(
+	ctx context.Context,
+	c *gin.Context,
+	account *Account,
+	reqBody map[string]any,
+	clientPromptCacheKey string,
+	executionScope string,
+	token string,
+	decision OpenAIWSProtocolDecision,
+	isCodexCLI bool,
+	reqStream bool,
+	originalModel string,
+	mappedModel string,
+	startTime time.Time,
+	attempt int,
+	lastFailureReason string,
+	agentTaskRecoveryTried *bool,
+) (*OpenAIForwardResult, error) {
+	turn, err := s.startOpenAIWSResponse(ctx, c, account, reqBody, clientPromptCacheKey, executionScope,
+		token, decision, isCodexCLI, reqStream, mappedModel, attempt, lastFailureReason, agentTaskRecoveryTried, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer turn.close()
+	ctx = turn.ctx
+	lease, timer, latencyAttempt := turn.lease, turn.timer, turn.latency
+	connID := strings.TrimSpace(lease.ConnID())
+	debugEnabled := isOpenAIWSModeDebugEnabled()
+	responseModelObserver := &upstreamResponseModelObserver{}
 	usage := &OpenAIUsage{}
 	imageCounter := newOpenAIImageOutputCounter()
 	var firstTokenMs *int
@@ -732,21 +830,21 @@ readLoop:
 					account.ID,
 					account.Type,
 					connID,
-					truncateOpenAIWSLogValue(previousResponseID, openAIWSIDValueMaxLen),
-					normalizeOpenAIWSLogValue(previousResponseIDKind),
+					truncateOpenAIWSLogValue(turn.previousResponseID, openAIWSIDValueMaxLen),
+					normalizeOpenAIWSLogValue(ClassifyOpenAIPreviousResponseIDKind(turn.previousResponseID)),
 					truncateOpenAIWSLogValue(responseID, openAIWSIDValueMaxLen),
 					eventCount,
 					reqStream,
-					storeDisabled,
+					turn.storeDisabled,
 					lease.Reused(),
-					truncateOpenAIWSLogValue(sessionHash, 12),
-					openAIWSHeaderValueForLog(wsHeaders, "session_id"),
-					openAIWSHeaderValueForLog(wsHeaders, "conversation_id"),
-					normalizeOpenAIWSLogValue(sessionResolution.SessionSource),
-					normalizeOpenAIWSLogValue(sessionResolution.ConversationSource),
-					turnState != "",
-					len(turnState),
-					promptCacheKey != "",
+					truncateOpenAIWSLogValue(turn.sessionHash, 12),
+					openAIWSHeaderValueForLog(turn.wsHeaders, "session_id"),
+					openAIWSHeaderValueForLog(turn.wsHeaders, "conversation_id"),
+					normalizeOpenAIWSLogValue(turn.sessionResolution.SessionSource),
+					normalizeOpenAIWSLogValue(turn.sessionResolution.ConversationSource),
+					turn.turnState != "",
+					len(turn.turnState),
+					turn.promptCacheKey != "",
 					errCode,
 					errType,
 					errMessage,
@@ -812,7 +910,7 @@ readLoop:
 			// A terminal event must be the final JSON document in its WS message.
 			// Ignore any tail for the completed client turn, but never reuse the
 			// ambiguous upstream connection for another request.
-			cleanExit = len(pendingJSONDocuments) == 0
+			turn.cleanExit = len(pendingJSONDocuments) == 0
 			break
 		}
 	}
@@ -854,14 +952,11 @@ readLoop:
 		flushStreamWriter(true)
 	}
 
-	if responseID != "" && stateStore != nil {
-		ttl := s.openAIWSResponseStickyTTL()
-		logOpenAIWSBindResponseAccountWarn(groupID, account.ID, responseID, stateStore.BindResponseAccount(ctx, groupID, responseID, account.ID, ttl))
-		stateStore.BindResponseConn(responseID, lease.ConnID(), ttl)
+	groupID := getOpenAIGroupIDFromContext(c)
+	if store := s.getOpenAIWSStateStore(); responseID != "" && store != nil {
+		logOpenAIWSBindResponseAccountWarn(groupID, account.ID, responseID, store.BindResponseAccount(ctx, groupID, responseID, account.ID, s.openAIWSResponseStickyTTL()))
 	}
-	if stateStore != nil && storeDisabled && sessionHash != "" {
-		stateStore.BindSessionConn(groupID, sessionHash, lease.ConnID(), s.openAIWSSessionStickyTTL())
-	}
+	s.bindOpenAIWSConnection(turn, groupID, responseID)
 	firstTokenMsValue := -1
 	if firstTokenMs != nil {
 		firstTokenMsValue = *firstTokenMs
