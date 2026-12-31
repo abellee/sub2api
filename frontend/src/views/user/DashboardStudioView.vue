@@ -2,6 +2,7 @@
   <DashboardStudioLayout>
     <template #filters><StudioFilters v-model:start-date="startDate" v-model:end-date="endDate" v-model:granularity="granularity" :loading="loadingStats || loadingCharts" @range-change="loadCharts" @granularity-change="loadCharts" @refresh="refreshAll" /></template>
     <div class="dashboard-studio">
+      <RecapEntry v-if="!preview" />
       <div v-if="preview" class="studio-preview" role="status"><span>{{ t('dashboard.studio.previewData') }}</span><a href="/dashboard">{{ t('dashboard.studio.backToLive') }}<span aria-hidden="true"> ↗</span></a></div>
       <div v-if="statsError" class="studio-error" role="alert">{{ t('dashboard.studio.statsError') }}<button type="button" @click="loadStats">{{ t('common.tryAgain') }}</button></div>
       <div v-if="loadingStats && !stats" class="summary-grid summary-loading" role="status" :aria-label="t('common.loading')" aria-busy="true">
@@ -89,6 +90,7 @@
 </template>
 
 <script setup lang="ts">
+import RecapEntry from './recap/RecapEntry.vue'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
