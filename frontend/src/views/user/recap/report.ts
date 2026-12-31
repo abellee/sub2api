@@ -1,3 +1,5 @@
+import QRCode from 'qrcode'
+
 export interface Report {
   state: 'ready'
   through: string
@@ -63,9 +65,8 @@ export function calendar(r: Report) {
   })
 }
 
-// The poster deliberately excludes the private report, identifiers, model
-// names, timing and usage amounts. The background is a local same-origin asset.
-export async function poster(r: Report) {
+// Encode the invitation locally, without sending the link to a QR service.
+export async function poster(r: Report, invite: string) {
   const [name, line, art] = titles[r.title]
   async function load(file: string) {
     const image = new Image()
@@ -73,10 +74,14 @@ export async function poster(r: Report) {
     await image.decode()
     return image
   }
-  const [bg, boat] = await Promise.all([load(art + '.webp'), load('boat.svg')])
+  const [bg, boat, qr] = await Promise.all([
+    load(art + '.webp'),
+    load('boat.svg'),
+    QRCode.toCanvas(invite, { errorCorrectionLevel: 'Q', margin: 4, scale: 6, color: { dark: '#0b1837' } }),
+  ])
   const canvas = document.createElement('canvas')
   canvas.width = 1080
-  canvas.height = 1620
+  canvas.height = 1800
   const ctx = canvas.getContext('2d')!
   ctx.scale(2.7, 2.7)
   ctx.drawImage(bg, 0, art === 7 ? -208 : -151, 400, 844)
@@ -95,12 +100,28 @@ export async function poster(r: Report) {
     ctx.font = font
     ctx.fillText(s, x, y, width)
   }
-  text('TokenFree    /    2026', 48, 'bold 16px Georgia')
+  text('TokenFree    /    2026', 46, 'bold 16px Georgia')
   text('✦   我 的 年 度 称 号   ✦', 98, '13px sans-serif', '#ffe1ac')
   text(name, 162, 'bold 46px "Songti SC",STSong,SimSun,serif')
   text(line, 201, '17px "Songti SC",STSong,SimSun,serif')
-  r.tags.forEach((s, i) => text(s, 516, 'bold 19px sans-serif', '#fff0cb', 115 + i * 170, 160))
-  text('灵 感 漂 流 记     ·     TokenFree', 573, '13px Georgia,serif')
+  text('✦', 511, '13px Georgia', '#f9c986')
+  r.tags.forEach((s, i) => text(s, 512, 'bold 18px sans-serif', '#ffefce', 111 + i * 178, 159))
+  ctx.fillStyle = '#07142d'
+  ctx.fillRect(0, 547, 400, 120)
+  ctx.fillStyle = '#e9c58766'
+  ctx.fillRect(26, 547, 348, 0.6)
+  ctx.textAlign = 'left'
+  text('TokenFree', 584, 'bold 23px Georgia', '#ffe3ac', 28)
+  text('一起开启新的旅程', 613, 'bold 19px "Songti SC",STSong,SimSun,serif', '#fff8eb', 28)
+  text('扫码接受我的邀请  →', 641, '14px sans-serif', '#d1d9ed', 28)
+  // Draw whole modules at native resolution and keep the four-module border.
+  ctx.resetTransform()
+  const x = 1004 - qr.width, y = Math.floor(1638 - qr.height / 2)
+  ctx.fillStyle = '#fff'
+  ctx.beginPath()
+  ctx.roundRect(x - 5, y - 5, qr.width + 10, qr.height + 10, 18)
+  ctx.fill()
+  ctx.drawImage(qr, x, y)
   return new Promise<Blob>((resolve, reject) =>
     canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('无法生成海报'))), 'image/png'),
   )

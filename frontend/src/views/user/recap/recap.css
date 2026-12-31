@@ -686,8 +686,10 @@ dialog::backdrop {
 }
 dialog img {
   display: block;
-  max-height: 68dvh;
+  max-height: min(65dvh, calc(100dvh - 165px));
+  margin-inline: auto;
   max-width: 80vw;
+  object-fit: contain;
   border-radius: 10px;
   margin-bottom: 12px;
   user-select: auto;

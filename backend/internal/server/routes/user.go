@@ -140,6 +140,8 @@ func RegisterUserRoutes(
 		}
 
 		authenticated.GET("/usage/recap/2026", handler.AnnualRecap(filepath.Join(setup.GetDataDir(), "recap-2026")))
+		authenticated.POST("/usage/recap/2026/prompt", handler.ClaimAnnualRecapPrompt(filepath.Join(setup.GetDataDir(), "recap-2026-seen")))
+		authenticated.GET("/usage/recap/2026/invite", h.User.AnnualRecapInvite)
 		// 使用记录（聚合统计属重查询，叠加更严格的按用户限流）
 		usage := authenticated.Group("/usage")
 		usage.Use(panelRateLimiter.Heavy())

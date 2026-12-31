@@ -2,6 +2,7 @@
   <div class="tokenfree-console dashboard-studio-shell">
     <div class="studio-page-glow pointer-events-none fixed inset-0 bg-mesh-gradient" aria-hidden="true"></div>
     <StudioSidebar />
+    <RecapPrompt v-if="recapUser && !route.query.studioPreview" :key="recapUser" :user-id="recapUser" />
     <div class="studio-workspace">
       <header class="studio-navigation">
         <div class="studio-page-title"><button type="button" class="studio-menu-toggle" :aria-label="t('common.toggleMenu')" @click="appStore.toggleMobileSidebar()"><Icon name="menu" size="md" /></button><h1>{{ pageTitle }}</h1></div>
@@ -15,7 +16,7 @@
 
 <script setup lang="ts">
 import '@/styles/onboarding.css'
-import { computed, nextTick, onMounted, onUnmounted, watch } from 'vue'
+import { computed, nextTick, ref, onMounted, onUnmounted, watch } from 'vue'
 import { useAppStore } from '@/stores'
 import { useAuthStore } from '@/stores/auth'
 import { useAdminSettingsStore } from '@/stores/adminSettings'
@@ -34,6 +35,7 @@ import {
 } from '@/composables/usePushNotificationTour'
 import { isPushSupported } from '@/services/pushNotifications'
 import PinnedAnnouncement from '@/components/common/PinnedAnnouncement.vue'
+import RecapPrompt from '@/views/user/recap/RecapPrompt.vue'
 import StudioSidebar from './StudioSidebar.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { useI18n } from 'vue-i18n'
@@ -65,6 +67,7 @@ const { replayTour } = useOnboardingTour({
 
 const onboardingStore = useOnboardingStore()
 
+const recapUser = ref<number>()
 let guideGeneration = 0
 let cancelAnnouncementWait = () => {}
 
@@ -173,12 +176,15 @@ onUnmounted(() => {
 
 watch(() => authStore.user?.id, (userId) => {
   cancelAnnouncementWait()
+  recapUser.value = undefined
   if (!userId) {
     guideGeneration += 1
     releaseEntryPopups()
     return
   }
-  void runEntryGuides(userId)
+  void runEntryGuides(userId).then(() => {
+    if (authStore.user?.id === userId) recapUser.value = userId
+  })
 }, { immediate: true })
 
 defineExpose({ replayTour })
