@@ -47,6 +47,7 @@ type R2UploadRequest struct {
 }
 type R2Ticket struct {
 	expires     time.Time
+	ExpiresIn   int64    `json:"expires_in,omitempty"`
 	DownloadURL string   `json:"download_url,omitempty"`
 	ID          string   `json:"id"`
 	PartSize    int64    `json:"part_size"`
@@ -242,6 +243,9 @@ func (s *R2BucketService) beginUpload(ctx context.Context, owner, id string, req
 			return nil, errR2Transfer
 		}
 		ticket.URLs = append(ticket.URLs, signed.URL)
+	}
+	if strings.HasPrefix(owner, "mcp:") {
+		ticket.ExpiresIn = int64(time.Until(j.expires) / time.Second)
 	}
 	ok = true
 	return ticket, nil

@@ -172,6 +172,40 @@ func TestCreativeBatchUpload(t *testing.T) {
 	}
 }
 
+func TestCreativeUploadArgumentErrors(t *testing.T) {
+	var reports []string
+	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/auth"):
+		case strings.HasSuffix(r.URL.Path, "/report_error"):
+			body, _ := io.ReadAll(r.Body)
+			if strings.Contains(string(body), "private") {
+				t.Error("invalid input was forwarded")
+			}
+			reports = append(reports, gjson.GetBytes(body, "field").String())
+		default:
+			t.Error("invalid arguments reached upload approval")
+		}
+		w.WriteHeader(204)
+	}))
+	defer host.Close()
+	h := (bridge{host.URL, "test-secret", host.Client()}).handler("")
+	for _, args := range []string{`{"challenge":"challenge=private"}`, `{"challenges":["private"]}`} {
+		r := httptest.NewRequest("POST", "http://localhost/api/v1/mcp/media", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"media_prepare_upload","arguments":`+args+`}}`))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Accept", "application/json, text/event-stream")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		body := w.Body.String()
+		if !gjson.Get(body, "result.isError").Bool() || !strings.Contains(body, "64") || strings.Contains(body, "private") {
+			t.Fatal("expected safe upload guidance", body)
+		}
+	}
+	if strings.Join(reports, ",") != "challenge,challenges" {
+		t.Fatal(reports)
+	}
+}
+
 func TestCreativeDisabledUploadMessage(t *testing.T) {
 	const message = "暂时无法上传你的图片或文件，请先自行上传，用浏览器确认 HTTPS 链接能打开后发给我。"
 	main := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
