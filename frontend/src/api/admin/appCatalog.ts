@@ -1,6 +1,13 @@
 import { apiClient } from '../client'
 
 export interface CatalogApp {
+  category?: string
+  update_source?: string
+  checked_at?: string
+  checking?: boolean
+  update_error?: string
+  latest_version?: string
+  downloads?: { slot: string; label: string; version: string; size: number }[]
   id: number
   official_url: string
   github_url: string
@@ -18,6 +25,7 @@ export interface CatalogApp {
 }
 
 export interface CatalogAppDraft {
+  category?: string
   official_url?: string
   github_url?: string
   name?: string
@@ -67,5 +75,9 @@ export async function remove(id: number): Promise<void> {
   await apiClient.delete(`/admin/app-catalog/${id}`)
 }
 
-const appCatalogAPI = { getHealth, list, create, update, fetchPreview, remove }
+export async function check(id: number): Promise<void> {
+  await apiClient.post(`/admin/app-catalog/${id}/check`)
+}
+
+const appCatalogAPI = { getHealth, list, create, update, fetchPreview, remove, check }
 export default appCatalogAPI

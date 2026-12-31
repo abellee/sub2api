@@ -67,6 +67,9 @@ func (s *Server) decodeAppInput(r *http.Request) (CreateAppInput, error) {
 		return input, err
 	}
 	input.OfficialURL = official
+	if len([]rune(strings.TrimSpace(input.Category))) > 40 {
+		return input, fmt.Errorf("category exceeds 40 characters")
+	}
 	input.GitHubURL = github
 	input.Screenshots = uniqueNonEmpty(input.Screenshots)
 	return input, nil

@@ -10,11 +10,17 @@ export interface UserMenuSection {
 export interface UserMenuConfig {
   sections: UserMenuSection[]
   hidden_items?: string[]
+  app_center_hidden?: boolean
 }
 
 export async function getUserMenu(admin = false): Promise<UserMenuConfig> {
   const { data } = await apiClient.get<UserMenuConfig>(admin ? '/admin/user-menu' : '/user/menu')
-  return { sections: data.sections ?? [], hidden_items: data.hidden_items ?? [] }
+  return { ...data, sections: data.sections ?? [], hidden_items: data.hidden_items ?? [] }
+}
+
+export async function setAppCenterVisible(visible: boolean): Promise<UserMenuConfig> {
+  const { data } = await apiClient.patch<UserMenuConfig>('/admin/user-menu', { app_center_hidden: !visible })
+  return data
 }
 
 export async function saveUserMenu(config: UserMenuConfig): Promise<UserMenuConfig> {

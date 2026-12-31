@@ -16,7 +16,8 @@ vi.mock('@/stores', () => ({
   useAdminSettingsStore: () => ({ fetch: vi.fn(), customMenuItems: [] }), useOnboardingStore: () => ({ isCurrentStep: () => false }),
   useRemoteWidgetsStore: () => ({ sideVisible: ref(false), sideHasIcon: ref(false) })
 }))
-vi.mock('@/stores/userMenu', () => ({ useUserMenuStore: () => ({ load: () => Promise.resolve(), config: { sections: [{ id: 'account', title: '账户', items: ['/dashboard', '/keys'] }, { id: 'usage', title: '使用', items: ['/usage'] }], hidden_items: [] } }) }))
+const appCenterVisible = ref(true)
+vi.mock('@/stores/userMenu', () => ({ useUserMenuStore: () => ({ get appCenterVisible() { return appCenterVisible.value }, load: () => Promise.resolve(), config: { sections: [{ id: 'account', title: '账户', items: ['/dashboard', '/keys'] }, { id: 'usage', title: '使用', items: ['/usage'] }], hidden_items: [] } }) }))
 vi.mock('@/utils/featureFlags', () => ({ FeatureFlags: {}, makeSidebarFlag: () => () => false, isChannelMonitorVisibleToUser: () => false }))
 vi.mock('@/utils/siteBillingMode', () => ({ resolveSiteBillingMode: () => 'recharge_only' }))
 vi.mock('@/composables/useMenuStatus', () => ({ useMenuStatus: () => ({ lotteryVisible: ref(false), taskVisible: ref(false), lotteryPhase: ref(''), taskPhase: ref('') }) }))
@@ -28,6 +29,28 @@ beforeEach(() => { versionMocks.isAdmin = false; vi.clearAllMocks(); domainAcces
 const wrappers: ReturnType<typeof mount>[] = []
 afterEach(() => { wrappers.forEach(wrapper => wrapper.unmount()); wrappers.length = 0; vi.useRealTimers() })
 describe('StudioSidebar', () => {
+  it.each([['management', AppSidebar], ['studio', StudioSidebar]] as const)(
+    'toggles App Center after Model Plaza in the %s sidebar without hiding admin controls',
+    async (_, component) => {
+      for (const isAdmin of [false, true]) {
+        versionMocks.isAdmin = isAdmin
+        appCenterVisible.value = true
+        const wrapper = mount(component, { global: { stubs: { RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } } })
+        wrappers.push(wrapper)
+        await flushPromises()
+        const paths = wrapper.findAll('.sidebar-nav a').map(link => link.attributes('href'))
+        expect(paths).toContain('/model-plaza')
+        expect(paths.indexOf('/app-center')).toBe(paths.indexOf('/model-plaza') + 1)
+        expect(paths.indexOf('/redeem')).toBeGreaterThan(paths.indexOf('/app-center'))
+        appCenterVisible.value = false
+        await flushPromises()
+        expect(wrapper.find('a[href="/app-center"]').exists()).toBe(false)
+        expect(wrapper.find('a[href="/admin/app-catalog"]').exists()).toBe(isAdmin)
+        appCenterVisible.value = true
+      }
+    },
+  )
+
   it.each([['management', AppSidebar], ['studio', StudioSidebar]] as const)(
     'shows only the user domain link for an allowed account in the %s sidebar',
     async (_, component) => {

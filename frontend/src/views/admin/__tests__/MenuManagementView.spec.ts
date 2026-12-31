@@ -39,11 +39,27 @@ beforeEach(() => {
 afterEach(() => wrapper?.unmount())
 
 function render() {
-  wrapper = mount(MenuManagementView, { global: { stubs: { Icon: true } } })
+  wrapper = mount(MenuManagementView, { global: { stubs: { Icon: true, RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } } })
   return wrapper
 }
 
 describe('MenuManagementView', () => {
+  it('allows grouping App Center while leaving visibility to App Catalog', async () => {
+    mocks.getUserMenu.mockResolvedValue({ ...structuredClone(initial), app_center_hidden: true })
+    render()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="visible-/app-center"]').exists()).toBe(false)
+    expect(wrapper.get('a[href="/admin/app-catalog"]').text()).toBe('admin.appCatalog.menuHidden')
+    expect(wrapper.text().match(/nav\.appCenter/g)).toHaveLength(1)
+    await wrapper.get('[data-testid="assign-/app-center"]').setValue('api')
+    await wrapper.get('[data-testid="save-menu"]').trigger('click')
+    await flushPromises()
+    const draft = mocks.saveUserMenu.mock.calls[0][0]
+    expect(draft.sections[0].items).toEqual(['/keys', '/usage', '/app-center'])
+    expect(draft.hidden_items).toEqual([])
+    expect(draft).not.toHaveProperty('app_center_hidden')
+  })
+
   it('can assign and hide the MCP center as a built-in menu item', async () => {
     render(); await flushPromises()
     await wrapper.get('[data-testid="assign-/settings/mcp"]').setValue('api')

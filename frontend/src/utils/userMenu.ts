@@ -17,6 +17,7 @@ export const USER_MENU_ITEMS = [
   { path: '/affiliate', labelKey: 'nav.affiliate' },
   { path: '/profile', labelKey: 'nav.profile' },
   { path: '/model-plaza', labelKey: 'nav.modelPlaza' },
+  { path: '/app-center', labelKey: 'nav.appCenter' },
   { path: '/media-library', labelKey: 'nav.mediaLibrary' },
   { path: '/settings/mcp', labelKey: 'mcp.title' },
   { path: '/docs/creative', labelKey: 'nav.creativeDocs' },
@@ -41,11 +42,16 @@ export function groupUserMenu<T extends { path: string }>(
   const hidden = new Set(hiddenItems)
   items = items.filter(item => !hidden.has(item.path))
   const available = new Map(items.map(item => [item.path, item]))
+  // Existing menus may already place Model Plaza under a custom heading.
+  const followPlaza = available.has('/app-center') && !sections.some(section => section.items.includes('/app-center'))
   const used = new Set<string>()
   const grouped: UserNavSection<T>[] = []
   for (const section of sections) {
     const members: T[] = []
-    for (const path of section.items) {
+    const paths = followPlaza && section.items.includes('/model-plaza')
+      ? section.items.flatMap(path => path === '/model-plaza' ? [path, '/app-center'] : [path])
+      : section.items
+    for (const path of paths) {
       const item = available.get(path)
       if (item && !used.has(path)) {
         used.add(path)

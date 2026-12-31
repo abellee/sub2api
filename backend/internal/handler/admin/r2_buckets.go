@@ -11,8 +11,8 @@ import (
 
 type R2BucketHandler struct{ Service *service.R2BucketService }
 
-func NewR2BucketHandler(svc *service.R2BucketService) *R2BucketHandler {
-	svc.Start()
+func NewR2BucketHandler(svc *service.R2BucketService, catalog *service.AppCatalogService) *R2BucketHandler {
+	svc.Start(catalog)
 	return &R2BucketHandler{svc}
 }
 func (h *R2BucketHandler) Accounts(c *gin.Context) {

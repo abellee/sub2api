@@ -69,11 +69,15 @@
                     <span v-if="item.custom" class="mt-0.5 block text-xs font-normal text-gray-400">{{ t('admin.menuManagement.customPage') }}</span>
                   </td>
                   <td class="px-5 py-3">
-                    <Toggle :model-value="!hiddenItems.includes(item.path)" :disabled="saving" :aria-label="t('admin.menuManagement.visibleLabel', { name: item.label })" :data-testid="`visible-${item.path}`" @update:model-value="setItemVisible(item.path, $event)" />
+                    <RouterLink v-if="item.path === '/app-center'" to="/admin/app-catalog" class="text-xs text-primary-600 hover:underline dark:text-primary-400">
+                      {{ menuStore.appCenterVisible ? t('admin.appCatalog.menuShown') : t('admin.appCatalog.menuHidden') }}
+                    </RouterLink>
+                    <Toggle v-else :model-value="!hiddenItems.includes(item.path)" :disabled="saving" :aria-label="t('admin.menuManagement.visibleLabel', { name: item.label })" :data-testid="`visible-${item.path}`" @update:model-value="setItemVisible(item.path, $event)" />
                   </td>
                   <td class="px-5 py-3">
                     <select class="input min-w-36" :value="sectionFor(item.path)?.id ?? ''" :disabled="saving" :aria-label="t('admin.menuManagement.assignLabel', { name: item.label })" :data-testid="`assign-${item.path}`" @change="assignUserMenuItem(sections, item.path, ($event.target as HTMLSelectElement).value)">
-                      <option value="">{{ t('nav.myAccount') }} · {{ t('admin.menuManagement.defaultHeading') }}</option>
+                      <option v-if="item.path === '/app-center'" value="">{{ t('admin.appCatalog.followPlaza') }}</option>
+                      <option v-else value="">{{ t('nav.myAccount') }} · {{ t('admin.menuManagement.defaultHeading') }}</option>
                       <option v-for="section in sections" :key="section.id" :value="section.id">{{ section.title }}</option>
                     </select>
                   </td>
@@ -143,7 +147,10 @@ const catalog = computed(() => {
   }
   return items
 })
-const preview = computed(() => groupUserMenu(catalog.value, sections.value, t('nav.myAccount'), hiddenItems.value))
+const preview = computed(() => groupUserMenu(
+  catalog.value, sections.value, t('nav.myAccount'),
+  menuStore.appCenterVisible ? hiddenItems.value : [...hiddenItems.value, '/app-center'],
+))
 
 function setItemVisible(path: string, visible: boolean) {
   hiddenItems.value = hiddenItems.value.filter(item => item !== path)

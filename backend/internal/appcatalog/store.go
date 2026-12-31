@@ -79,6 +79,13 @@ CREATE TABLE IF NOT EXISTS crawl_runs (
   error TEXT NOT NULL DEFAULT ''
 );
 `)
+	if err != nil {
+		return err
+	}
+	var hasCategory bool
+	if err = s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('apps') WHERE name='category')").Scan(&hasCategory); err == nil && !hasCategory {
+		_, err = s.db.Exec("ALTER TABLE apps ADD COLUMN category TEXT NOT NULL DEFAULT ''")
+	}
 	return err
 }
 
@@ -94,12 +101,12 @@ func (s *Store) CreateApp(ctx context.Context, input CreateAppInput) (*App, erro
 	}
 	res, err := s.db.ExecContext(ctx, `
 INSERT INTO apps (official_url, github_url, name, icon_url, description, download_page_url,
-                  screenshots_json, changelog, version, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                  screenshots_json, changelog, version, created_at, updated_at, category)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		input.OfficialURL, input.GitHubURL, name, strings.TrimSpace(input.IconURL),
 		strings.TrimSpace(input.Description), strings.TrimSpace(input.DownloadPageURL),
 		string(shots), strings.TrimSpace(input.Changelog), strings.TrimSpace(input.Version),
-		now.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano))
+		now.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano), strings.TrimSpace(input.Category))
 	if err != nil {
 		return nil, err
 	}
@@ -116,6 +123,7 @@ func (s *Store) UpdateApp(ctx context.Context, id int64, input CreateAppInput) (
 		return nil, err
 	}
 	app.OfficialURL = input.OfficialURL
+	app.Category = strings.TrimSpace(input.Category)
 	app.GitHubURL = input.GitHubURL
 	if name := strings.TrimSpace(input.Name); name != "" {
 		app.Name = name
@@ -138,7 +146,7 @@ func (s *Store) UpdateApp(ctx context.Context, id int64, input CreateAppInput) (
 func (s *Store) GetApp(ctx context.Context, id int64) (*App, error) {
 	row := s.db.QueryRowContext(ctx, `
 SELECT id, official_url, github_url, name, icon_url, description, download_page_url,
-       screenshots_json, changelog, version, created_at, updated_at, last_fetched_at, fetch_error
+       screenshots_json, changelog, version, created_at, updated_at, last_fetched_at, fetch_error, category
 FROM apps WHERE id = ?`, id)
 	app, err := scanApp(row)
 	if err == sql.ErrNoRows {
@@ -150,7 +158,7 @@ FROM apps WHERE id = ?`, id)
 func (s *Store) ListApps(ctx context.Context) ([]App, error) {
 	rows, err := s.db.QueryContext(ctx, `
 SELECT id, official_url, github_url, name, icon_url, description, download_page_url,
-       screenshots_json, changelog, version, created_at, updated_at, last_fetched_at, fetch_error
+       screenshots_json, changelog, version, created_at, updated_at, last_fetched_at, fetch_error, category
 FROM apps ORDER BY id DESC`)
 	if err != nil {
 		return nil, err
@@ -260,10 +268,10 @@ WHERE id=?`,
 	}
 	_, err = s.db.ExecContext(ctx, `
 UPDATE apps SET official_url=?, github_url=?, name=?, icon_url=?, description=?, download_page_url=?,
-                screenshots_json=?, changelog=?, version=?, updated_at=?
+                screenshots_json=?, changelog=?, version=?, updated_at=?, category=?
 WHERE id=?`,
 		app.OfficialURL, app.GitHubURL, app.Name, app.IconURL, app.Description, app.DownloadPageURL,
-		string(shots), app.Changelog, app.Version, app.UpdatedAt.Format(time.RFC3339Nano), app.ID)
+		string(shots), app.Changelog, app.Version, app.UpdatedAt.Format(time.RFC3339Nano), app.Category, app.ID)
 	return err
 }
 
@@ -278,7 +286,7 @@ func scanApp(row rowScanner) (*App, error) {
 	var shots string
 	if err := row.Scan(
 		&app.ID, &app.OfficialURL, &app.GitHubURL, &app.Name, &app.IconURL, &app.Description, &app.DownloadPageURL,
-		&shots, &app.Changelog, &app.Version, &created, &updated, &lastFetched, &app.FetchError,
+		&shots, &app.Changelog, &app.Version, &created, &updated, &lastFetched, &app.FetchError, &app.Category,
 	); err != nil {
 		return nil, err
 	}

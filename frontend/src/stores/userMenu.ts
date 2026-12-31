@@ -1,10 +1,11 @@
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
-import { getUserMenu, saveUserMenu, type UserMenuConfig } from '@/api/userMenu'
+import { getUserMenu, saveUserMenu, setAppCenterVisible, type UserMenuConfig } from '@/api/userMenu'
 
 export const useUserMenuStore = defineStore('userMenu', () => {
   const config = ref<UserMenuConfig>({ sections: [] })
   const loaded = ref(false)
+  const appCenterVisible = computed(() => loaded.value && !config.value.app_center_hidden)
   let pending: Promise<UserMenuConfig> | null = null
 
   async function load(force = false, admin = false): Promise<UserMenuConfig> {
@@ -25,5 +26,9 @@ export const useUserMenuStore = defineStore('userMenu', () => {
     return saved
   }
 
-  return { config, loaded, load, save }
+  async function saveAppCenterVisibility(visible: boolean) {
+    config.value = await setAppCenterVisible(visible)
+  }
+
+  return { config, loaded, load, save, appCenterVisible, saveAppCenterVisibility }
 })

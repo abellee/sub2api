@@ -3,8 +3,8 @@
     class="card overflow-hidden border border-gray-200 dark:border-dark-700"
     data-testid="app-card"
   >
-    <div class="flex items-start justify-between gap-3 border-b border-gray-100 p-5 dark:border-dark-700">
-      <div class="flex min-w-0 items-start gap-3">
+    <div class="flex flex-wrap items-start justify-between gap-3 border-b border-gray-100 p-5 dark:border-dark-700">
+      <div class="flex min-w-0 flex-1 basis-60 items-start gap-3">
         <img
           v-if="app.icon_url"
           :src="app.icon_url"
@@ -23,6 +23,7 @@
             <h3 class="truncate text-base font-semibold text-gray-900 dark:text-white">
               {{ app.name || t('appCenter.empty') }}
             </h3>
+            <span v-if="app.category" class="rounded-md bg-primary-50 px-2 py-1 text-xs text-primary-700 dark:bg-primary-900/30 dark:text-primary-300">{{ app.category }}</span>
             <span v-if="app.version" class="font-mono text-xs text-gray-500">
               {{ t('admin.appCatalog.version') }} {{ app.version }}
             </span>
@@ -80,13 +81,15 @@
       </div>
     </div>
 
+    <slot name="monitor" />
     <div class="flex flex-wrap items-center justify-between gap-2 px-5 py-3 text-xs text-gray-500">
       <span data-testid="app-updated-at">
         {{ t('admin.appCatalog.lastUpdated') }}:
         {{ app.updated_at ? formatDateTime(app.updated_at) : t('common.notAvailable') }}
       </span>
+      <CatalogDownload v-if="app.downloads?.length" :app="app" />
       <a
-        v-if="showDownloadAction && downloadUrl"
+        v-else-if="showDownloadAction && downloadUrl"
         :href="downloadUrl"
         target="_blank"
         rel="noopener noreferrer"
@@ -105,6 +108,7 @@ import { useI18n } from 'vue-i18n'
 import type { CatalogApp } from '@/api/appCatalog'
 import { formatDateTime } from '@/utils/format'
 import { renderCatalogMarkdown } from './catalogMarkdown'
+import CatalogDownload from './CatalogDownload.vue'
 import '@/styles/announcement-markdown.css'
 
 const props = withDefaults(defineProps<{

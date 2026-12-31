@@ -46,19 +46,31 @@ func TestMenuDevelopmentProxyAuthenticationAndPersistence(t *testing.T) {
 		{"", http.StatusUnauthorized}, {"expired", http.StatusUnauthorized}, {"user", http.StatusForbidden},
 	} {
 		require.Equal(t, tc.want, call(http.MethodPut, "/api/v1/admin/user-menu", tc.token, `{"sections":[]}`).Code)
+		require.Equal(t, tc.want, call(http.MethodPatch, "/api/v1/admin/user-menu", tc.token, `{"app_center_hidden":true}`).Code)
 	}
 	w := call(http.MethodGet, "/api/v1/admin/user-menu", "admin", "")
 	require.Equal(t, http.StatusOK, w.Code)
 	require.JSONEq(t, `{"code":0,"message":"success","data":{"sections":[]}}`, w.Body.String())
-	body := `{"sections":[{"id":"models","title":"模型","items":["/keys"]}],"hidden_items":["/keys","/custom/docs"]}`
+	body := `{"sections":[{"id":"models","title":"模型","items":["/keys","/app-center"]}],"hidden_items":["/keys","/custom/docs"]}`
 	w = call(http.MethodPut, "/api/v1/admin/user-menu", "admin", body)
 	require.Equal(t, http.StatusOK, w.Code)
+	require.Equal(t, http.StatusBadRequest, call(http.MethodPatch, "/api/v1/admin/user-menu", "admin", `{}`).Code)
+	w = call(http.MethodPatch, "/api/v1/admin/user-menu", "admin", `{"app_center_hidden":true}`)
+	require.Equal(t, http.StatusOK, w.Code)
+	hidden := strings.TrimSuffix(body, "}") + `,"app_center_hidden":true}`
+	require.JSONEq(t, `{"code":0,"message":"success","data":`+hidden+`}`, w.Body.String())
+	// Saving an older menu draft must not undo the switch in App Catalog.
+	require.Equal(t, http.StatusOK, call(http.MethodPut, "/api/v1/admin/user-menu", "admin", body).Code)
+	require.Equal(t, http.StatusBadRequest, call(http.MethodPut, "/api/v1/admin/user-menu", "admin", `{"hidden_items":["/app-center"]}`).Code)
 	require.Equal(t, http.StatusBadRequest, call(http.MethodPut, "/api/v1/admin/user-menu", "admin", `{"sections":[{"id":"a","title":"Bad","items":["/admin/users"]}]}`).Code)
 	// Reopen the store and router, as on a server restart. A regular user reads
 	// the exact same persisted configuration that the administrator saved.
 	h = NewHandler(service.NewGroupCategoryStore(path), auth.URL)
 	w = call(http.MethodGet, "/api/v1/user/menu", "user", "")
 	require.Equal(t, http.StatusOK, w.Code)
+	require.JSONEq(t, `{"code":0,"message":"success","data":`+hidden+`}`, w.Body.String())
+	require.Equal(t, http.StatusOK, call(http.MethodPatch, "/api/v1/admin/user-menu", "admin", `{"app_center_hidden":false}`).Code)
+	w = call(http.MethodGet, "/api/v1/user/menu", "user", "")
 	require.JSONEq(t, `{"code":0,"message":"success","data":`+body+`}`, w.Body.String())
 	// Documentation uses the same verified identity, with administrator-only writes.
 	for _, endpoint := range []string{"/api/v1/documentation", "/api/v1/documentation/categories", "/api/v1/documentation/image-1k/skill", "/api/v1/admin/documentation"} {

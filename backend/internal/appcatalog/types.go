@@ -9,6 +9,7 @@ const (
 )
 
 type App struct {
+	Category        string     `json:"category"`
 	ID              int64      `json:"id"`
 	OfficialURL     string     `json:"official_url"`
 	GitHubURL       string     `json:"github_url"`
@@ -38,6 +39,7 @@ type FetchResult struct {
 }
 
 type CreateAppInput struct {
+	Category        string   `json:"category"`
 	OfficialURL     string   `json:"official_url"`
 	GitHubURL       string   `json:"github_url"`
 	Name            string   `json:"name"`

@@ -71,6 +71,7 @@ func NewHandler(store *service.GroupCategoryStore, authBackend string) http.Hand
 	menu := handler.NewUserMenuHandler(store)
 	router.GET("/api/v1/admin/user-menu", authenticate(true), menu.Get)
 	router.PUT("/api/v1/admin/user-menu", authenticate(true), menu.Update)
+	router.PATCH("/api/v1/admin/user-menu", authenticate(true), menu.UpdateAppCenter)
 	router.GET("/api/v1/user/menu", authenticate(false), menu.Get)
 	documentation := handler.NewDocumentationHandler(store)
 	router.GET("/api/v1/admin/documentation", authenticate(true), documentation.Get)
