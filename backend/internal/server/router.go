@@ -161,6 +161,7 @@ func registerRoutes(
 	// 注册各模块路由
 	routes.RegisterAuthRoutes(v1, h, jwtAuth, auditLog, redisClient, settingService, panelRateLimiter, optionalJWTAuth)
 	routes.RegisterUserRoutes(v1, h, jwtAuth, auditLog, settingService, panelRateLimiter, redisClient)
+	routes.RegisterDesktopSetupRoutes(v1, h, jwtAuth, auditLog, settingService, panelRateLimiter, redisClient)
 	routes.RegisterModelPlazaRoutes(v1, h, optionalJWTAuth, settingService, panelRateLimiter)
 	routes.RegisterIQDetectPublicRoutes(v1, h, panelRateLimiter)
 	routes.RegisterPublicTransitRoutes(r, v1, h)
