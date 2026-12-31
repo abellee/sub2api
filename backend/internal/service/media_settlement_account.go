@@ -15,6 +15,34 @@ func (a *Account) MediaRelayBaseURL() string {
 	return a.GetBaseURL()
 }
 
+// MediaSettlementKey keeps the original key's owner and quota, but prices the
+// completed task in its submission group even if the key has since moved.
+func (s *APIKeyService) MediaSettlementKey(ctx context.Context, keyID, userID, groupID int64) (*APIKey, error) {
+	key, err := s.apiKeyRepo.GetByID(ctx, keyID)
+	if err != nil {
+		return nil, err
+	}
+	if key == nil || key.User == nil || key.User.ID != userID {
+		return nil, ErrAPIKeyNotFound
+	}
+	if groupID <= 0 {
+		return nil, ErrGroupNotFound
+	}
+	if key.GroupID != nil && *key.GroupID == groupID && key.Group != nil {
+		return key, nil
+	}
+	group, err := s.groupRepo.GetByIDLite(ctx, groupID)
+	if err != nil {
+		return nil, err
+	}
+	if group == nil {
+		return nil, ErrGroupNotFound
+	}
+	billingKey := *key
+	billingKey.GroupID, billingKey.Group = &groupID, group
+	return &billingKey, nil
+}
+
 // MediaSettlementAccount loads the account that submitted the task, even if it
 // has since stopped accepting new work. Never schedule another account here.
 func (s *OpenAIGatewayService) MediaSettlementAccount(ctx context.Context, accountID, groupID int64, taskID, legacyFingerprint string) (*Account, error) {

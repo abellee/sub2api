@@ -3,9 +3,84 @@ package service
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
+
+type mediaSettlementKeyRepo struct {
+	APIKeyRepository
+	key *APIKey
+}
+
+func (r mediaSettlementKeyRepo) GetByID(_ context.Context, id int64) (*APIKey, error) {
+	if id != r.key.ID {
+		return nil, ErrAPIKeyNotFound
+	}
+	return r.key, nil
+}
+
+func TestMediaSettlementKeyAfterGroupChange(t *testing.T) {
+	ctx := context.Background()
+	current := &Group{ID: 98, RateMultiplier: 3}
+	original := &Group{ID: 170, Platform: PlatformOpenAI, RateMultiplier: 1}
+	key := &APIKey{ID: 2, UserID: 2, User: &User{ID: 2}, GroupID: &current.ID, Group: current}
+	keys := &APIKeyService{apiKeyRepo: mediaSettlementKeyRepo{key: key}, groupRepo: &openAIMediaPriceGroupRepoStub{group: original}}
+	billingKey, err := keys.MediaSettlementKey(ctx, 2, 2, original.ID)
+	require.NoError(t, err)
+	require.Same(t, original, billingKey.Group)
+	require.Same(t, current, key.Group)
+	require.Equal(t, int64(98), *key.GroupID)
+
+	// Only the submission group has a per-second price for this model.
+	const model = "omni-1.2-flash"
+	price := 0.1
+	cache := newEmptyChannelCache()
+	cache.pricingByGroupModel[channelModelKey{groupID: original.ID, model: model}] = &ChannelModelPricing{
+		BillingMode: BillingModeVideo, Intervals: []PricingInterval{{TierLabel: "720p", PerRequestPrice: &price}},
+	}
+	cache.channelByGroupID[original.ID] = &Channel{ID: 34, Status: StatusActive}
+	cache.loadedAt = time.Now()
+	channels := &ChannelService{}
+	channels.cache.Store(cache)
+	logs := &openAIRecordUsageLogRepoStub{inserted: true}
+	svc := newOpenAIRecordUsageServiceForTest(logs, &openAIRecordUsageUserRepoStub{}, &openAIRecordUsageSubRepoStub{}, nil)
+	svc.resolver = NewModelPricingResolver(channels, svc.billingService)
+	err = svc.RecordUsage(ctx, &OpenAIRecordUsageInput{
+		Result: &OpenAIForwardResult{
+			RequestID: "media_task_settle:mtask_moved", Model: model, BillingModel: model,
+			VideoCount: 1, VideoDurationSeconds: 16, VideoResolution: "720p",
+		},
+		APIKey: billingKey, User: billingKey.User, Account: &Account{ID: 2, Platform: PlatformOpenAI},
+	})
+	require.NoError(t, err)
+	require.NotNil(t, logs.lastLog)
+	require.Equal(t, key.ID, logs.lastLog.APIKeyID)
+	require.Equal(t, original.ID, *logs.lastLog.GroupID)
+	require.InDelta(t, 16*price, logs.lastLog.ActualCost, 1e-10)
+}
+
+func TestMediaSettlementKeyRequiresOwnerAndOriginalGroup(t *testing.T) {
+	ctx := context.Background()
+	current := &Group{ID: 98}
+	key := &APIKey{ID: 2, UserID: 2, User: &User{ID: 2}, GroupID: &current.ID, Group: current}
+	keys := &APIKeyService{apiKeyRepo: mediaSettlementKeyRepo{key: key}}
+	same, err := keys.MediaSettlementKey(ctx, 2, 2, current.ID)
+	require.NoError(t, err)
+	require.Same(t, key, same)
+	_, err = keys.MediaSettlementKey(ctx, 2, 3, 170)
+	require.ErrorIs(t, err, ErrAPIKeyNotFound)
+	_, err = keys.MediaSettlementKey(ctx, 0, 2, 170)
+	require.ErrorIs(t, err, ErrAPIKeyNotFound)
+	_, err = keys.MediaSettlementKey(ctx, 2, 2, 0)
+	require.ErrorIs(t, err, ErrGroupNotFound)
+	for _, lookupErr := range []error{ErrGroupNotFound, context.DeadlineExceeded} {
+		keys.groupRepo = &openAIMediaPriceGroupRepoStub{err: lookupErr}
+		got, err := keys.MediaSettlementKey(ctx, 2, 2, 170)
+		require.ErrorIs(t, err, lookupErr)
+		require.Nil(t, got)
+	}
+}
 
 type mediaSettlementRepo struct {
 	AccountRepository

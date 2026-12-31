@@ -735,12 +735,16 @@ func (s *mediaHubBillingSink) Settle(req mediahub.SettleRequest) error {
 	if billingCtx == nil {
 		billingCtx = context.Background()
 	}
-	apiKey, err := s.h.oai.apiKeyService.GetByID(billingCtx, req.APIKeyID)
-	if err != nil || apiKey == nil {
-		return &mediahub.SettlementFailure{Reason: "owner", Err: fmt.Errorf("mediahub: load api key %d: %w", req.APIKeyID, err)}
-	}
-	if apiKey.User == nil || apiKey.User.ID != req.UserID || req.Manual && (apiKey.GroupID == nil || *apiKey.GroupID != req.GroupID) {
-		return &mediahub.SettlementFailure{Reason: "owner", Err: errors.New("mediahub: task owner or group does not match API key")}
+	apiKey, err := s.h.oai.apiKeyService.MediaSettlementKey(billingCtx, req.APIKeyID, req.UserID, req.GroupID)
+	if err != nil {
+		switch {
+		case errors.Is(err, service.ErrAPIKeyNotFound):
+			return &mediahub.SettlementFailure{Reason: "owner", Err: err}
+		case errors.Is(err, service.ErrGroupNotFound):
+			return &mediahub.SettlementFailure{Reason: "originalGroup", Err: err}
+		default:
+			return fmt.Errorf("mediahub: load billing key %d for group %d: %w", req.APIKeyID, req.GroupID, err)
+		}
 	}
 	account, err := s.h.settlementAccount(billingCtx, req.AccountID, req.GroupID, req.TaskID, req.LegacyAccountHash)
 	if err != nil {

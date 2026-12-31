@@ -364,6 +364,59 @@ func TestManualIssuesAndMissingSeconds(t *testing.T) {
 		t.Fatal("late result removed", err)
 	}
 }
+func TestManualSettlementStopsOnMissingGroupAndKeepsSeconds(t *testing.T) {
+	f := newManualFixture(t)
+	task := f.task("mtask_moved")
+	task.Status, task.CallbackState, task.FilesAcknowledged = StatusSucceeded, CallbackExhausted, false
+	task.GroupID = "170"
+	task.Files = []ResultFile{{ID: "f0000", Size: 4, ContentType: "video/mp4"}}
+	dir := filepath.Join(f.tr.stager.Root, task.ID)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "f0000"), []byte("clip"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.tr.store.Create(task); err != nil {
+		t.Fatal(err)
+	}
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var event struct {
+			Group  string `json:"group_id"`
+			Usage  Usage
+			Manual bool
+		}
+		if json.NewDecoder(r.Body).Decode(&event) != nil || event.Group != "170" || !event.Manual || event.Usage.Quantity != 16 {
+			t.Error("manual callback lost billing details")
+		}
+		switch calls.Add(1) {
+		case 1:
+			w.WriteHeader(422)
+			fmt.Fprint(w, `{"reason":"originalGroup"}`)
+		case 2:
+			w.WriteHeader(500)
+			fmt.Fprint(w, `{"reason":"billing"}`)
+		}
+	}))
+	defer server.Close()
+	if err := f.tr.SetCallback(CallbackConfig{Enabled: true, URL: server.URL, Secret: "test", MaxAttempts: 2, BackoffBase: 1}); err != nil {
+		t.Fatal(err)
+	}
+	f.settle(t, task.ID, `{"admin_id":2,"seconds":16}`, "started")
+	awaitRecoveryWorkerExit(t, f.tr)
+	saved, _ := f.tr.store.Get(task.ID)
+	if calls.Load() != 1 || saved.CallbackState != CallbackExhausted || saved.LastCallbackError != "settlement:originalGroup" {
+		t.Fatal("permanent rejection should stop immediately")
+	}
+	f.settle(t, task.ID, `{"admin_id":2}`, "started")
+	awaitRecoveryWorkerExit(t, f.tr)
+	saved, _ = f.tr.store.Get(task.ID)
+	if calls.Load() != 3 || saved.CallbackState != CallbackConfirmed || saved.ManualSettlement.Seconds != 16 || f.queries.Load() != 0 {
+		t.Fatal("temporary failure should retry with the saved seconds and original result")
+	}
+}
+
 func TestManualVideoArchivalRetry(t *testing.T) {
 	f := newManualFixture(t)
 	task := f.task("mtask_retry")

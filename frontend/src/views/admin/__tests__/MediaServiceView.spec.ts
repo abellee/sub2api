@@ -260,6 +260,33 @@ describe('Media service administration', () => {
     expect(issues.text()).toContain('issues.empty')
     expect(issues.text()).not.toContain(row.task_id)
   })
+  it('shows saved seconds and clears the started notice when settlement stops', async () => {
+    const row = { task_id: 'mtask_moved', user_id: '2', group_id: '170', created_at: '2026-12-20T04:00:00Z', kind: 'settlement', reason: 'owner', seconds: 16, attempts: 1, busy: false }
+    const page = { tasks: [row], page: 1, page_size: 25, total: 1, counts: { settlement: 1 } }
+    api.agent.mockResolvedValue(page)
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.get('[data-testid="tab-issues"]').trigger('click')
+    await flushPromises()
+    const issues = wrapper.get('[data-testid="media-issues"]')
+    expect(issues.text()).toContain('issues.seconds 16')
+    await issues.get('[data-testid="settle"]').trigger('click')
+    const form = issues.get('[data-testid="issue-form"]')
+    expect(form.text()).toContain('issues.group 170')
+    expect(form.find('input').exists()).toBe(false)
+    api.settleTask.mockResolvedValueOnce({ outcome: 'started' })
+    api.agent.mockResolvedValueOnce({ ...page, tasks: [{ ...row, reason: 'billing', busy: true }] })
+    await form.trigger('submit')
+    await flushPromises()
+    expect(api.settleTask).toHaveBeenCalledWith(row.task_id, undefined)
+    expect(issues.get('[data-testid="settle"]').text()).toContain('issues.retrying')
+    api.agent.mockResolvedValueOnce({ ...page, tasks: [{ ...row, reason: 'originalGroup' }] })
+    await issues.get('button').trigger('click')
+    await flushPromises()
+    expect(issues.text()).toContain('issues.originalGroup')
+    expect(issues.text()).not.toContain('issues.started')
+    expect(issues.get('[data-testid="settle"]').attributes('disabled')).toBeUndefined()
+  })
   it('checks a timeout before asking for missing seconds and keeps failures visible', async () => {
     const row = { task_id: 'mtask_late', user_id: '2', group_id: '2', model: 'video', created_at: '2026-12-20T04:00:00Z', kind: 'timeout', reason: 'poll', needs_seconds: false }
     api.agent.mockResolvedValue({ tasks: [row], page: 1, total: 1, counts: { timeout: 1 }, page_size: 25 })

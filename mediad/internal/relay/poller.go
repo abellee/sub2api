@@ -678,8 +678,11 @@ func (t *Tracker) deliver(task *Task) {
 			}
 			if json.Unmarshal(data, &failure) == nil {
 				switch failure.Reason {
-				case "billing", "release", "register", "publish", "owner", "connection":
+				case "billing", "release", "register", "publish", "owner", "originalGroup", "connection":
 					lastErr = "settlement:" + failure.Reason
+					if resp.StatusCode == http.StatusUnprocessableEntity {
+						maxAttempts = attempt
+					}
 				}
 			}
 		} else {
