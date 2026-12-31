@@ -214,6 +214,12 @@ const routes: RouteRecordRaw[] = [
     redirect: '/home'
   },
   {
+    path: '/recap/2026',
+    name: 'AnnualRecap',
+    component: () => import('@/views/user/AnnualRecapView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: false, title: '灵感漂流记 · 2026 年度报告' }
+  },
+  {
     path: '/dashboard',
     name: 'Dashboard',
     component: () => import('@/views/user/DashboardStudioView.vue'),
