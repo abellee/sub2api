@@ -17,6 +17,7 @@
       </div>
     </template>
     <div class="usage-studio">
+      <RecapEntry compact />
       <div v-if="endpointStatsLoading && !usageStats" class="usage-summary usage-summary-loading" role="status" :aria-label="t('common.loading')" aria-busy="true">
         <article v-for="label in ['usage.totalRequests', 'usage.totalTokens', 'usage.totalCost', 'usage.avgDuration']" :key="label" class="card">
           <Skeleton class="summary-icon" :width="36" :height="36" aria-hidden="true" />
@@ -214,6 +215,7 @@
 </template>
 
 <script setup lang="ts">
+import RecapEntry from './recap/RecapEntry.vue'
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
