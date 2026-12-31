@@ -113,25 +113,34 @@ func (m *MonitorRow) recordTrial(r TrafficReading, now int64) {
 		t.FirstMS = (t.FirstMS*float64(t.FirstSamples) + r.Window.FirstMS*float64(r.Window.FirstSamples)) / float64(n)
 		t.FirstSamples = n
 	}
-	target := m.Plan.TimedCache.MinSamples
-	if t.Rate >= max(95, m.Plan.cacheThreshold()) {
+	p := m.Plan
+	target := p.TimedCache.MinSamples
+	if p.GroupCacheMin == 0 && t.Rate >= max(95, p.cacheThreshold()) {
 		if early := m.earlySamples(now); early > 0 {
 			target = early
 		}
 	}
-	cacheReady := m.Plan.HasCachePolicy() && t.Tokens > 0 && t.Samples >= target
-	firstReady := m.VerifyFirst && t.FirstSamples >= monitorRounds
+	if p.GroupCacheMin > 0 && t.Rate >= max(p.GroupCacheMin, p.cacheThreshold()) {
+		target = min(target, fastTrialSamples)
+	}
+	cacheReady := p.HasCachePolicy() && t.Tokens > 0 && t.Samples >= target
+	firstReady := m.VerifyFirst && (t.FirstSamples >= monitorRounds ||
+		p.GroupFirstMaxSeconds > 0 && t.FirstSamples >= fastTrialSamples && t.FirstMS <= min(p.FirstMaxSeconds, p.GroupFirstMaxSeconds)*1000)
+	cacheImpact, firstImpact := m.cacheImpact(), m.firstImpact(0)
+	cacheFailed := cacheReady && t.Rate < p.cacheThreshold() && cacheImpact == applyLimit
+	firstFailed := firstReady && t.FirstMS > p.FirstMaxSeconds*1000 && firstImpact == applyLimit
 	result := fmt.Sprintf("试运行 %d 次真实续轮，缓存率 %.2f%%", t.Samples, t.Rate)
-	if cacheReady && t.Rate < max(m.Plan.CacheStop, m.Plan.TimedCache.Stop) && !m.passiveOnly() && t.MissUpperBound <= (t.Tokens-t.Hits)/2 {
+	if cacheFailed && t.Rate < max(m.Plan.CacheStop, m.Plan.TimedCache.Stop) && !m.passiveOnly() && t.MissUpperBound <= (t.Tokens-t.Hits)/2 {
 		m.stop(now, result+"，低于停调阈值")
 		return
 	}
-	if firstReady && t.FirstMS > m.Plan.FirstMaxSeconds*1000 {
+	if firstFailed {
 		result = fmt.Sprintf("试运行 %d 次平均首字 %.2f 秒，高于 %g 秒", t.FirstSamples, t.FirstMS/1000, m.Plan.FirstMaxSeconds)
-	} else if cacheReady && t.Rate < m.Plan.cacheThreshold() {
+	} else if cacheFailed {
 		result += "，低于降级阈值"
 	} else {
-		if m.Plan.HasCachePolicy() && !cacheReady || m.VerifyFirst && !firstReady {
+		if p.HasCachePolicy() && (!cacheReady || t.Rate < p.cacheThreshold() && cacheImpact == impactUnknown) ||
+			m.VerifyFirst && (!firstReady || t.FirstMS > p.FirstMaxSeconds*1000 && firstImpact == impactUnknown) {
 			return
 		}
 		if m.VerifyFirst {
@@ -156,6 +165,7 @@ func (m *MonitorRow) recordTrial(r TrafficReading, now int64) {
 // Traffic is read by the bridge. Only the owner of the monitor state advances
 // the cursor, so retries and overlapping bridge instances cannot count twice.
 type TrafficRequest struct {
+	GroupFrom, GroupThrough     int64
 	AccountFrom, AccountThrough int64
 	TrialSince                  map[int64]int64
 	Source                      string
@@ -163,7 +173,8 @@ type TrafficRequest struct {
 	WindowFrom, WindowThrough   int64
 }
 type TrafficReading struct {
-	AccountMS map[int64][]int64
+	GroupTraffic *GroupTraffic `json:",omitempty"`
+	AccountMS    map[int64][]int64
 	TrafficRequest
 	Rounds                     []MonitorCache
 	Window                     *MonitorCache
@@ -185,10 +196,16 @@ func (m *MonitorRow) passiveOnly() bool { return m.Issue != "" }
 func (m *MonitorRow) trafficRequest(source string, now int64) (TrafficRequest, bool) {
 	p := m.Plan
 	legacy := p.CacheMin > 0 || p.CacheStop > 0 || p.FirstMaxSeconds > 0 || p.FirstStopSeconds > 0
-	if m.Paused && !m.hasTemporary(now) || !legacy && !p.TimedCache.enabled() {
-		return TrafficRequest{}, false
-	}
 	step := int64(p.Minutes) * 60
+	end := now / 60 * 60
+	r := TrafficRequest{Source: source, Step: step, Since: m.ObserveSince}
+	if p.groupTrafficEnabled() && (m.GroupTraffic == nil || end > m.GroupTraffic.Through) {
+		r.GroupFrom, r.GroupThrough = end-int64(p.TimedCache.Minutes)*60, end
+	}
+	if m.Paused && !m.hasTemporary(now) || !legacy && !p.TimedCache.enabled() {
+		r.From, r.Through = m.TrafficThrough, m.TrafficThrough
+		return r, r.GroupThrough > 0
+	}
 	if m.TrafficThrough == 0 {
 		// Continue from the last measured minute on upgrade. New plans start here.
 		start := now
@@ -199,24 +216,27 @@ func (m *MonitorRow) trafficRequest(source string, now int64) (TrafficRequest, b
 	}
 	from := m.TrafficThrough
 	// Bound each read. Longer outages are caught up over subsequent syncs.
-	r := TrafficRequest{Source: source, From: from, Through: from, Since: m.ObserveSince, Step: step}
+	r.From, r.Through = from, from
 	m.requestAccountFirst(&r, now)
 	if t := m.Trial; t != nil {
 		r.WindowFrom = t.Through
 		r.WindowThrough = min(now/60*60, (t.Through/60+1440)*60)
-		return r, r.WindowThrough > r.WindowFrom
+		if r.WindowThrough <= r.WindowFrom {
+			r.WindowFrom, r.WindowThrough = 0, 0
+			return r, r.GroupThrough > 0
+		}
+		return r, true
 	}
 	if legacy {
 		rounds := min(int64(monitorRounds), (now-from)/step, max(1, 86400/step))
 		r.Through += rounds * step
 	}
 	// Use complete minutes, independently of the active probe and 20-round cadence.
-	end := now / 60 * 60
 	if p.TimedCache.enabled() && end > max(m.TimedCache.Through, m.TimedCache.Since) {
 		r.WindowFrom = max(end-int64(p.TimedCache.Minutes)*60, m.TimedCache.Since, m.ObserveSince)
 		r.WindowThrough = end
 	}
-	return r, r.Through > from || r.WindowThrough > 0 || r.AccountThrough > 0
+	return r, r.GroupThrough > 0 || r.Through > from || r.WindowThrough > 0 || r.AccountThrough > 0
 }
 
 func (m *MonitorRow) recordNormalTraffic(reading TrafficReading, now int64) {
@@ -242,7 +262,7 @@ func (m *MonitorRow) recordNormalTraffic(reading TrafficReading, now int64) {
 			}
 		}
 	}
-	if len(reading.Rounds) == 0 && reading.Window != nil {
+	if len(reading.Rounds) == 0 && (reading.Window != nil || reading.GroupTraffic != nil) {
 		m.evaluateTraffic(now, false)
 	}
 	for i := range reading.Rounds {
@@ -272,6 +292,12 @@ func (s *Server) recordTraffic(b TrafficBatch, now int64) (MonitorUpdate, error)
 		m := &v.Row
 		if v.SameSource && !b.SameSource {
 			continue
+		}
+		if reading.GroupThrough > 0 {
+			if reading.GroupThrough > now || reading.GroupTraffic == nil || m.GroupTraffic != nil && reading.GroupThrough <= m.GroupTraffic.Through {
+				continue
+			}
+			m.GroupTraffic = reading.GroupTraffic
 		}
 		paused := m.Paused
 		if paused && !m.hasTemporary(now) || m.TrafficThrough != reading.From || m.ObserveSince != reading.Since || reading.Step != int64(m.Plan.Minutes)*60 || reading.Through > now || reading.Through != reading.From+int64(len(reading.Rounds))*reading.Step {

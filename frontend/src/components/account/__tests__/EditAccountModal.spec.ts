@@ -2076,6 +2076,26 @@ describe('EditAccountModal', () => {
     shadowWrapper.unmount()
   })
 
+  it('loads and clears HTTP compatibility on an existing WS account', async () => {
+    const account = buildOpenAISetupTokenAccount()
+    account.extra = {
+      openai_oauth_responses_websockets_v2_mode: 'passthrough',
+      openai_ws_http_compat: true
+    }
+    updateAccountMock.mockReset()
+    checkMixedChannelRiskMock.mockResolvedValue({ has_risk: false })
+    updateAccountMock.mockResolvedValue(account)
+    const wrapper = mountModal(account)
+    const checkbox = wrapper.get('[data-testid="openai-ws-http-compat"]')
+    expect((checkbox.element as HTMLInputElement).checked).toBe(true)
+    await checkbox.setValue(false)
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(updateAccountMock).toHaveBeenCalledTimes(1)
+    expect(updateAccountMock.mock.calls[0][1].extra.openai_ws_http_compat).toBeUndefined()
+    wrapper.unmount()
+  })
+
   it('setup-token account can select and submit OAuth WS mode', async () => {
     const account = buildOpenAISetupTokenAccount()
     updateAccountMock.mockReset()

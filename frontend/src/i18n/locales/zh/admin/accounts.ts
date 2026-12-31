@@ -922,6 +922,8 @@ export default {
         responsesWebsocketsV2Desc:
           '默认关闭。开启后可启用 responses_websockets_v2 协议能力（受网关全局开关与账号类型开关约束）。',
         wsMode: 'WS mode',
+        wsHttpCompat: '兼容 HTTP 客户端',
+        wsHttpCompatHint: '客户端仍使用 HTTP，网关通过 WebSocket 向上游发送 Responses 请求。流式和非流式返回方式保持不变。',
         wsModeDesc:
           '仅对当前 OpenAI 账号类型生效。选择“关闭”可禁用 WS；其余模式需全局 gateway.openai_ws.mode_router_v2_enabled=true 才按所选方式连接，未开启时统一使用上下文池。',
         wsModeOff: '关闭（off）',

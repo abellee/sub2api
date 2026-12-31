@@ -354,6 +354,28 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     expect(wrapper.find('[data-testid="create-openai-ws-mode"]').exists()).toBe(true)
   })
 
+  it('enables HTTP compatibility only for WebSocket upstream modes', async () => {
+    const wrapper = mountModal()
+    await selectButtonByText(wrapper, 'OpenAI')
+    await selectButtonByText(wrapper, 'API Key')
+    const mode = wrapper.get('[data-testid="create-openai-ws-mode"]').getComponent({ name: 'Select' })
+    const checkbox = '[data-testid="openai-ws-http-compat"]'
+    expect(wrapper.find(checkbox).exists()).toBe(false)
+    mode.vm.$emit('update:modelValue', 'http_bridge')
+    await flushPromises()
+    expect(wrapper.find(checkbox).exists()).toBe(false)
+    mode.vm.$emit('update:modelValue', 'ctx_pool')
+    await flushPromises()
+    expect((wrapper.get(checkbox).element as HTMLInputElement).checked).toBe(false)
+    await wrapper.get(checkbox).setValue(true)
+    await wrapper.get('form#create-account-form input[type="text"]').setValue('WS account')
+    await wrapper.get('form#create-account-form input[type="password"]').setValue('test-api-key')
+    await wrapper.get('form#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(createAccountMock.mock.calls[0][0].extra.openai_ws_http_compat).toBe(true)
+    wrapper.unmount()
+  })
+
   it('sends false explicitly for normal OpenAI account creation by default', async () => {
     await submitApiKeyAccount('openai')
 

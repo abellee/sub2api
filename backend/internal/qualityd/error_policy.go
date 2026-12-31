@@ -7,6 +7,7 @@ type RecoveryStep struct {
 }
 
 type ErrorPolicy struct {
+	GroupMaxPercent                                                                float64
 	Enabled, Gradual, KeepLast                                                     bool
 	WindowSeconds, Consecutive, MinSamples, ErrorPercent, CooldownSeconds          int
 	TrialSeconds, FirstConcurrency, FirstSuccesses, BackoffSamples, BackoffPercent int
@@ -31,6 +32,9 @@ func (p ErrorPolicy) Validate() error {
 		if v < 1 || v > 10000 {
 			return errors.New("次数和并发须为 1～10000 的整数")
 		}
+	}
+	if p.GroupMaxPercent < 0 || p.GroupMaxPercent > 100 {
+		return errors.New("分组报错率须为 0～100%")
 	}
 	if p.ErrorPercent < 1 || p.ErrorPercent > 100 || p.BackoffPercent < 1 || p.BackoffPercent > 100 {
 		return errors.New("报错率和回退成功率须为 1～100%")

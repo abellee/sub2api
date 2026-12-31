@@ -40,6 +40,9 @@ export const openAIWSModeFromEnabled = (enabled: unknown): OpenAIWSMode | null =
   return enabled ? OPENAI_WS_MODE_CTX_POOL : OPENAI_WS_MODE_OFF
 }
 
+export const supportsOpenAIWSHttpCompat = (mode: OpenAIWSMode): boolean =>
+  mode === OPENAI_WS_MODE_CTX_POOL || mode === OPENAI_WS_MODE_PASSTHROUGH
+
 export const isOpenAIWSModeEnabled = (mode: OpenAIWSMode): boolean => {
   return mode !== OPENAI_WS_MODE_OFF
 }

@@ -12,6 +12,64 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestGroupErrorImpactAndRecovery(t *testing.T) {
+	ctx := t.Context()
+	cache := redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
+	defer cache.Close()
+	g := openAIResetTestScheduler(0).service
+	bridge := QualityBridge{gateway: g, cache: cache}
+	p := q.DefaultErrorPolicy()
+	p.Enabled, p.GroupMaxPercent = true, 25
+	group := int64(8)
+	configure := func() {
+		require.NoError(t, bridge.installErrorPolicies(ctx, map[int64]errorGroup{group: {Policy: p, Members: map[int64]bool{1: true, 2: true}}}))
+	}
+	configure()
+	finish := func(id int64, outcome string) {
+		t.Helper()
+		a, ok := g.BeginErrorAttempt(ctx, &group, &Account{ID: id, Concurrency: 10}, "")
+		require.True(t, ok)
+		require.NotNil(t, a)
+		a.finish(outcome)
+		a.finish(outcome)
+	}
+	type stats struct{ Stage, GroupTotal, GroupFailed, Wins int }
+	read := func() stats {
+		t.Helper()
+		raw, err := bridge.ErrorStats(ctx, group, 0)
+		require.NoError(t, err)
+		var state stats
+		require.NoError(t, json.Unmarshal(raw[1], &state))
+		return state
+	}
+	for range 9 {
+		finish(2, "ok")
+	}
+	finish(1, "")
+	for range 3 {
+		finish(1, "上游 HTTP 503")
+	}
+	require.Equal(t, stats{GroupTotal: 12, GroupFailed: 3}, read(), "a streak exactly at the group limit is tolerated")
+	finish(1, "上游 HTTP 503")
+	require.Equal(t, stats{Stage: -1, GroupTotal: 13, GroupFailed: 4}, read())
+	for range 10 {
+		finish(2, "ok")
+	}
+	require.NoError(t, cache.HSet(ctx, routeKey(group)+":1", "until", time.Now().Unix()-1).Err())
+	require.Equal(t, 1, read().Stage)
+	finish(1, "ok")
+	require.Equal(t, -1, g.groupErrorRouting(ctx, &group).rank[1])
+	finish(1, "上游 HTTP 503")
+	require.Equal(t, stats{Stage: 1, GroupTotal: 25, GroupFailed: 5}, read(), "a tolerated trial failure resets consecutive successes")
+	for range 3 {
+		finish(1, "ok")
+	}
+	require.Equal(t, stats{GroupTotal: 28, GroupFailed: 5}, read())
+	p.GroupMaxPercent = 0
+	configure()
+	require.Zero(t, cache.Exists(ctx, groupErrorKeys(group)...).Val())
+}
+
 func TestGroupErrorMonitor(t *testing.T) {
 	ctx := context.Background()
 	mr := miniredis.RunT(t)

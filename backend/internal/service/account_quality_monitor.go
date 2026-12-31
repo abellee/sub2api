@@ -84,8 +84,8 @@ func (g *OpenAIGatewayService) AccountMonitorActions(accountID int64, groupIDs [
 	return result
 }
 
-// The first 5% stays shared. An adjacent, disjoint slice can only prefer
-// the selected cache recovery source. Existing bindings and cooldowns win.
+// Group-aware trials use the full 15% cohort immediately. Other plans
+// keep the shared 5% plus a possible boost for one cache recovery source.
 func (r *errorRouting) applyCacheTrial(actions map[int64]string, sessionHash string, trials []q.TrialSource) {
 	if len(actions) == 0 {
 		return
@@ -96,7 +96,11 @@ func (r *errorRouting) applyCacheTrial(actions map[int64]string, sessionHash str
 			continue
 		}
 		bucket := int(hash % 100)
-		if sessionHash != "" && bucket < 5 {
+		share := 5
+		if len(trials) > 0 && trials[0].Fast {
+			share = 15
+		}
+		if sessionHash != "" && bucket < share {
 			r.preferCacheTrial = true
 			// Use different bits from the cohort draw and stable source order on all gateways.
 			total := 0.0

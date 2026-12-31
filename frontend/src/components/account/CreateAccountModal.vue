@@ -3563,6 +3563,10 @@
             <Select v-model="openaiResponsesWebSocketV2Mode" :options="openAIWSModeOptions" />
           </div>
         </div>
+        <OpenAIWSHttpCompat
+          v-if="supportsOpenAIWSHttpCompat(openaiResponsesWebSocketV2Mode)"
+          v-model="openaiWSHttpCompat"
+        />
       </div>
 
       <!-- Anthropic API Key 自动透传开关 -->
@@ -4529,9 +4533,11 @@ import {
   OPENAI_WS_MODE_PASSTHROUGH,
   OPENAI_WS_MODE_HTTP_BRIDGE,
   isOpenAIWSModeEnabled,
+  supportsOpenAIWSHttpCompat,
   resolveOpenAIWSModeHintKey,
   type OpenAIWSMode
 } from '@/utils/openaiWsMode'
+import OpenAIWSHttpCompat from './OpenAIWSHttpCompat.vue'
 import OAuthAuthorizationFlow from './OAuthAuthorizationFlow.vue'
 import {
   normalizeNonNegativeNumberOnBlur,
@@ -5123,6 +5129,7 @@ const openAIResponsesMode = ref<OpenAIResponsesMode>('auto')
 const openAIImagesUrlToB64JsonEnabled = ref(false)
 const openAIImageSizeTiers = ref<OpenAIImageSizeTier[]>([...OPENAI_IMAGE_SIZE_TIERS])
 const openAIEndpointCapabilities = ref<OpenAIEndpointCapability[]>(['chat_completions', 'embeddings'])
+const openaiWSHttpCompat = ref(false)
 const openaiOAuthResponsesWebSocketV2Mode = ref<OpenAIWSMode>(OPENAI_WS_MODE_OFF)
 const openaiAPIKeyResponsesWebSocketV2Mode = ref<OpenAIWSMode>(OPENAI_WS_MODE_OFF)
 const codexCLIOnlyEnabled = ref(false)
@@ -5658,6 +5665,7 @@ watch(
       openaiFlattenNamespacesEnabled.value = false
       openAIIgnoreDefaultServiceTierDowngradeEnabled.value = false
       openAIEndpointCapabilities.value = ['chat_completions', 'embeddings']
+      openaiWSHttpCompat.value = false
       openaiOAuthResponsesWebSocketV2Mode.value = OPENAI_WS_MODE_OFF
       openaiAPIKeyResponsesWebSocketV2Mode.value = OPENAI_WS_MODE_OFF
       codexCLIOnlyEnabled.value = false
@@ -6141,6 +6149,7 @@ const resetForm = () => {
   openAICompactMode.value = 'auto'
   openAIResponsesMode.value = 'auto'
   openAIEndpointCapabilities.value = ['chat_completions', 'embeddings']
+  openaiWSHttpCompat.value = false
   openaiOAuthResponsesWebSocketV2Mode.value = OPENAI_WS_MODE_OFF
   openaiAPIKeyResponsesWebSocketV2Mode.value = OPENAI_WS_MODE_OFF
   codexCLIOnlyEnabled.value = false
@@ -6220,6 +6229,11 @@ const buildOpenAIExtra = (base?: Record<string, unknown>): Record<string, unknow
   // 清理兼容旧键，统一改用分类型开关。
   delete extra.responses_websockets_v2_enabled
   delete extra.openai_ws_enabled
+  if (supportsOpenAIWSHttpCompat(openaiResponsesWebSocketV2Mode.value) && openaiWSHttpCompat.value) {
+    extra.openai_ws_http_compat = true
+  } else {
+    delete extra.openai_ws_http_compat
+  }
   if (openaiPassthroughEnabled.value) {
     extra.openai_passthrough = true
   } else {

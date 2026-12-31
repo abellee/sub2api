@@ -348,7 +348,8 @@ describe('BulkEditAccountModal', () => {
     expect(adminAPI.accounts.bulkUpdate).toHaveBeenCalledWith([1, 2], {
       extra: {
         openai_oauth_responses_websockets_v2_mode: 'http_bridge',
-        openai_oauth_responses_websockets_v2_enabled: true
+        openai_oauth_responses_websockets_v2_enabled: true,
+        openai_ws_http_compat: false
       }
     })
   })
@@ -427,6 +428,7 @@ describe('BulkEditAccountModal', () => {
 
     await wrapper.get('#bulk-edit-openai-apikey-ws-mode-enabled').setValue(true)
     await wrapper.get('[data-testid="bulk-edit-openai-apikey-ws-mode-select"]').setValue('ctx_pool')
+    await wrapper.get('[data-testid="openai-ws-http-compat"]').setValue(true)
     await wrapper.get('#bulk-edit-account-form').trigger('submit.prevent')
     await flushPromises()
 
@@ -434,7 +436,8 @@ describe('BulkEditAccountModal', () => {
     expect(adminAPI.accounts.bulkUpdate).toHaveBeenCalledWith([1, 2], {
       extra: {
         openai_apikey_responses_websockets_v2_mode: 'ctx_pool',
-        openai_apikey_responses_websockets_v2_enabled: true
+        openai_apikey_responses_websockets_v2_enabled: true,
+        openai_ws_http_compat: true
       }
     })
   })

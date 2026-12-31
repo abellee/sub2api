@@ -23,7 +23,7 @@ const stepFields = [['PriorityPercent','优先级恢复（%）'],['ConcurrencyPe
     </div>
     <label><input v-model="policy.KeepLast" type="checkbox" class="q-check" />保留最后一个可用账号，冷却时最多并发 1 个请求</label>
     <div class="q-note space-y-1">
-      <p>每个账号按组统计报错。原组恢复期间，隔离组和无缓组共用原组的并发上限，试运行结果也计入原组。连续报错或报错率达到阈值，立即停止分配新请求，已发出的请求继续执行。冷却从触发时开始。</p>
+      <p>每个账号按组统计报错。原组恢复期间，隔离组和无缓组共用原组的并发上限，试运行结果也计入原组。连续报错或报错率达到阈值<template v-if="policy.GroupMaxPercent">，且全组报错率高于 {{ policy.GroupMaxPercent }}%、账号报错率不低于组平均</template>，停止分配新请求，已发出的请求继续执行。冷却从触发时开始。</p>
       <p>统计上游 429、5xx、连接和响应异常。切换账号后分别统计。用户取消、参数错误和本站余额不足不计入。</p>
       <p>关闭最后一个账号保护后，所有账号都可能暂停。原有的限流、禁用和质量停调仍然有效。</p>
     </div>
@@ -37,7 +37,8 @@ const stepFields = [['PriorityPercent','优先级恢复（%）'],['ConcurrencyPe
         <input v-model.number="policy[key]" type="number" class="input" :aria-label="title" min="1" :max="max" />
       </label>
     </div>
-    <div class="q-note">第一阶段优先级最低，报错一次就重新冷却。到达试运行间隔后，优先分配一次真实请求，不额外发起检测。</div>
+    <div v-if="policy.GroupMaxPercent" class="q-note">试运行成功后优先分配下一次真实请求，仍受并发上限约束。全组报错率不超过 {{ policy.GroupMaxPercent }}% 且本阶段连续成功 {{ policy.FirstSuccesses }} 次，可直接恢复。第一阶段报错时清零连续成功次数，影响分组时重新冷却。</div>
+    <div v-else class="q-note">第一阶段优先级最低，报错一次就重新冷却。到达试运行间隔后，优先分配一次真实请求，不额外发起检测。</div>
     <fieldset v-for="(step,i) in policy.Steps" :key="i" class="grid min-w-0 grid-cols-2 gap-3 rounded-xl border border-gray-200 px-4 pb-4 pt-2 dark:border-dark-700 sm:grid-cols-4">
       <legend class="px-1 font-semibold">第 {{i+2}} 阶段</legend>
       <label v-for="[key,title] in stepFields" :key="key">{{title}}

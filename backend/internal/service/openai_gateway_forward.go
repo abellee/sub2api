@@ -71,9 +71,7 @@ func (s *OpenAIGatewayService) forwardWithGameplayObservation(ctx context.Contex
 
 	restrictionResult := s.detectCodexClientRestriction(c, account, body)
 	apiKeyID := getAPIKeyIDFromContext(c)
-	wsDecision := s.getOpenAIWSProtocolResolver().Resolve(account)
-	// 仅允许 WS 入站请求走 WS 上游，避免出现 HTTP -> WS 协议混用。
-	wsDecision = resolveOpenAIWSDecisionByClientTransport(wsDecision, GetOpenAIClientTransport(c))
+	wsDecision := s.resolveOpenAIResponsesTransport(ctx, c, account, body, GetOpenAIClientTransport(c))
 	// 执行作用域必须取自客户端原始身份：后面的账号 namespace 改写与指纹收敛会改掉
 	// 请求体里的 client_metadata / prompt_cache_key，用改写后的值取键会让不同会话
 	// 落到同一个键，也会与 WS 接入路径按原始报文算出的键对不上。
@@ -344,6 +342,7 @@ func (s *OpenAIGatewayService) forwardWithGameplayObservation(ctx context.Contex
 			reasoningEffort,
 			reqStream,
 			startTime,
+			wsDecision, wsExecutionScope, isCodexCLI,
 		)
 	}
 
@@ -922,7 +921,7 @@ func (s *OpenAIGatewayService) forwardWithGameplayObservation(ctx context.Contex
 	SetOpsUpstreamModel(c, upstreamModel)
 
 	// 命中 WS 时仅走 WebSocket Mode；不再自动回退 HTTP。
-	if wsDecision.Transport == OpenAIUpstreamTransportResponsesWebsocketV2 {
+	if wsDecision.Transport == OpenAIUpstreamTransportResponsesWebsocketV2 && !wsDecision.httpCompat {
 		// WS 分支需要结构化 payload 与重连恢复，命中后再触发 full-map decode。
 		wsReqBody, err := ensureReqBody()
 		if err != nil {
@@ -1203,7 +1202,7 @@ func (s *OpenAIGatewayService) forwardWithGameplayObservation(ctx context.Contex
 	// #8933: the whole request gets at most one extra attempt after an upstream
 	// connection reset that happened before any byte reached the client. The
 	// retry stays on the same account and is invisible to failover accounting.
-	connectionResetRetryUsed := filteredRetry
+	connectionResetRetryUsed := filteredRetry || wsDecision.httpCompat
 	rejectedFieldRetryState := openAIResponsesRejectedFieldRetryStateForRequest(c, body)
 	for {
 		// Build upstream request
@@ -1261,7 +1260,7 @@ func (s *OpenAIGatewayService) forwardWithGameplayObservation(ctx context.Contex
 		// retry below can prove this attempt wrote nothing (keepalive comments are
 		// excluded, matching the first-output failover accounting).
 		attemptOutputSizeBefore := OpenAICompactKeepaliveAdjustedWrittenSize(c)
-		resp, err := s.doOpenAIUpstream(upstreamReq, proxyURL, account)
+		resp, err := s.doOpenAIResponsesUpstream(c, upstreamReq, proxyURL, account, token, wsDecision, clientPromptCacheKey, wsExecutionScope, isCodexCLI)
 		SetOpsLatencyMs(c, OpsUpstreamLatencyMsKey, time.Since(upstreamStart).Milliseconds())
 		if headerGuard != nil && headerGuard.stopHeaderWait() {
 			if resp != nil && resp.Body != nil {
@@ -1636,7 +1635,7 @@ func (s *OpenAIGatewayService) forwardWithGameplayObservation(ctx context.Contex
 			ServiceTier:                   resolvedOpenAIUpstreamServiceTier(c, serviceTier),
 			ReasoningEffort:               reasoningEffort,
 			Stream:                        reqStream,
-			OpenAIWSMode:                  false,
+			OpenAIWSMode:                  wsDecision.httpCompat,
 			Duration:                      time.Since(startTime),
 			FirstTokenMs:                  firstTokenMs,
 		}

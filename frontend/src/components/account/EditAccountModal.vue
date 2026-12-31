@@ -2278,6 +2278,10 @@
             <Select v-model="openaiResponsesWebSocketV2Mode" data-testid="edit-openai-ws-mode-select" :options="openAIWSModeOptions" />
           </div>
         </div>
+        <OpenAIWSHttpCompat
+          v-if="supportsOpenAIWSHttpCompat(openaiResponsesWebSocketV2Mode)"
+          v-model="openaiWSHttpCompat"
+        />
       </div>
 
       <!-- OpenAI APIKey Responses API support mode -->
@@ -3760,10 +3764,12 @@ import {
   OPENAI_WS_MODE_PASSTHROUGH,
   OPENAI_WS_MODE_HTTP_BRIDGE,
   isOpenAIWSModeEnabled,
+  supportsOpenAIWSHttpCompat,
   resolveOpenAIWSModeHintKey,
   type OpenAIWSMode,
   resolveOpenAIWSModeFromExtra
 } from '@/utils/openaiWsMode'
+import OpenAIWSHttpCompat from './OpenAIWSHttpCompat.vue'
 import {
   getPresetMappingsByPlatform,
   commonErrorCodes,
@@ -4473,6 +4479,7 @@ const openAIResponsesMode = ref<OpenAIResponsesMode>('auto')
 const openAIImagesUrlToB64JsonEnabled = ref(false)
 const openAIImageSizeTiers = ref<OpenAIImageSizeTier[]>([...OPENAI_IMAGE_SIZE_TIERS])
 const openAIEndpointCapabilities = ref<OpenAIEndpointCapability[]>(['chat_completions', 'embeddings'])
+const openaiWSHttpCompat = ref(false)
 const openaiOAuthResponsesWebSocketV2Mode = ref<OpenAIWSMode>(OPENAI_WS_MODE_OFF)
 const openaiAPIKeyResponsesWebSocketV2Mode = ref<OpenAIWSMode>(OPENAI_WS_MODE_OFF)
 const codexCLIOnlyEnabled = ref(false)
@@ -5075,6 +5082,7 @@ const syncFormFromAccount = (newAccount: Account | null) => {
   openAIResponsesMode.value = 'auto'
   openAIEndpointCapabilities.value = ['chat_completions', 'embeddings']
   openAICompactModelMappings.value = []
+  openaiWSHttpCompat.value = false
   openaiOAuthResponsesWebSocketV2Mode.value = OPENAI_WS_MODE_OFF
   openaiAPIKeyResponsesWebSocketV2Mode.value = OPENAI_WS_MODE_OFF
   codexCLIOnlyEnabled.value = false
@@ -5145,6 +5153,7 @@ const syncFormFromAccount = (newAccount: Account | null) => {
         codexVideoReadBridgeMode.value = 'disabled'
       }
     }
+    openaiWSHttpCompat.value = extra?.openai_ws_http_compat === true
     openaiOAuthResponsesWebSocketV2Mode.value = resolveOpenAIWSModeFromExtra(extra, {
       modeKey: 'openai_oauth_responses_websockets_v2_mode',
       enabledKey: 'openai_oauth_responses_websockets_v2_enabled',
@@ -6740,6 +6749,11 @@ const handleSubmit = async () => {
       }
       delete newExtra.responses_websockets_v2_enabled
       delete newExtra.openai_ws_enabled
+      if (supportsOpenAIWSHttpCompat(openaiResponsesWebSocketV2Mode.value) && openaiWSHttpCompat.value) {
+        newExtra.openai_ws_http_compat = true
+      } else {
+        delete newExtra.openai_ws_http_compat
+      }
       if (openaiPassthroughEnabled.value) {
         newExtra.openai_passthrough = true
       } else {

@@ -617,6 +617,14 @@ func TestOpenAIWSPayloadString_OnlyAcceptsStringValues(t *testing.T) {
 }
 
 func TestOpenAIGatewayService_Forward_WSv2_PoolReuseNotOneToOne(t *testing.T) {
+	testOpenAIWSResponsePoolReuse(t, false)
+}
+
+func TestOpenAIWSHTTPCompatPoolReuse(t *testing.T) {
+	testOpenAIWSResponsePoolReuse(t, true)
+}
+
+func testOpenAIWSResponsePoolReuse(t *testing.T, httpCompat bool) {
 	gin.SetMode(gin.TestMode)
 
 	var upgradeCount atomic.Int64
@@ -624,7 +632,7 @@ func TestOpenAIGatewayService_Forward_WSv2_PoolReuseNotOneToOne(t *testing.T) {
 	upgrader := websocket.Upgrader{CheckOrigin: func(r *http.Request) bool { return true }}
 	wsServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		upgradeCount.Add(1)
-		conn, err := upgrader.Upgrade(w, r, nil)
+		conn, err := upgrader.Upgrade(w, r, http.Header{"X-Request-Id": {"same-handshake"}})
 		if err != nil {
 			t.Errorf("upgrade websocket failed: %v", err)
 			return
@@ -705,10 +713,14 @@ func TestOpenAIGatewayService_Forward_WSv2_PoolReuseNotOneToOne(t *testing.T) {
 		},
 	}
 
+	account.Extra["openai_ws_http_compat"] = httpCompat
 	for i := 0; i < 2; i++ {
 		rec := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(rec)
 		c.Request = httptest.NewRequest(http.MethodPost, "/openai/v1/responses", nil)
+		if httpCompat {
+			SetOpenAIClientTransport(c, OpenAIClientTransportHTTP)
+		}
 		c.Request.Header.Set("User-Agent", "codex_cli_rs/0.98.0")
 		groupID := int64(2001)
 		c.Set("api_key", &APIKey{GroupID: &groupID})
@@ -717,7 +729,9 @@ func TestOpenAIGatewayService_Forward_WSv2_PoolReuseNotOneToOne(t *testing.T) {
 		result, err := svc.Forward(context.Background(), c, account, body)
 		require.NoError(t, err)
 		require.NotNil(t, result)
-		require.True(t, strings.HasPrefix(result.RequestID, "resp_reuse_"))
+		require.Equal(t, "resp_reuse_"+strconv.Itoa(i+1), result.RequestID)
+		require.True(t, result.OpenAIWSMode)
+		require.False(t, result.Stream)
 	}
 
 	// 条件式 MarkBroken：正常终端事件退出后连接归还复用，不再无条件销毁。

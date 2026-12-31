@@ -470,6 +470,11 @@ func (s *OpenAIGatewayService) forwardAnthropicWithGameplayObservation(
 	// treating the 400 as a hard failure / failover trigger.
 	// Non-Grok Responses upstreams may also explicitly reject optional fields
 	// (such as max_output_tokens on legacy upstreams); strip and retry boundedly.
+	wsDecision := s.resolveOpenAIResponsesTransport(ctx, c, account, responsesBody, OpenAIClientTransportHTTP)
+	var wsExecutionScope string
+	if wsDecision.httpCompat {
+		wsExecutionScope, _ = resolveOpenAIWSExecutionScope(c, body, getAPIKeyIDFromContext(c))
+	}
 	rejectedFieldRetryState := openAIResponsesRejectedFieldRetryStateForRequest(c, responsesBody)
 	var resp *http.Response
 	for attempt := 0; ; attempt++ {
@@ -477,7 +482,7 @@ func (s *OpenAIGatewayService) forwardAnthropicWithGameplayObservation(
 		if buildErr != nil {
 			return nil, buildErr
 		}
-		resp, err = s.doOpenAIUpstream(upstreamReq, proxyURL, account)
+		resp, err = s.doOpenAIResponsesUpstream(c, upstreamReq, proxyURL, account, token, wsDecision, promptCacheKey, wsExecutionScope, false)
 		if err != nil {
 			if resp != nil && resp.Body != nil {
 				_ = resp.Body.Close()
@@ -601,6 +606,10 @@ func (s *OpenAIGatewayService) forwardAnthropicWithGameplayObservation(
 	} else {
 		// Client wants JSON: buffer the streaming response and assemble a JSON reply.
 		result, handleErr = s.handleAnthropicBufferedStreamingResponse(resp, c, account, originalModel, billingModel, upstreamModel, startTime)
+	}
+
+	if result != nil && wsDecision.httpCompat {
+		result.OpenAIWSMode = true
 	}
 
 	// cyber_policy：标记已设、error 已按 Anthropic 格式发给客户端。丢弃 result、返回哨兵，

@@ -33,8 +33,8 @@ func (m *MonitorRow) syncAccountFirst(now int64) {
 	if m.AccountThrough == 0 {
 		m.AccountThrough = now / 60 * 60
 	}
-	for _, a := range m.AccountFirst {
-		if a.RestoreAt > 0 && a.RestoreAt <= now && !m.Demoted {
+	for id, a := range m.AccountFirst {
+		if a.RestoreAt > 0 && !m.Demoted && (a.RestoreAt <= now || m.firstImpact(id) == allowTraffic) {
 			a.RestoreAt, a.TrialSince = 0, now
 			a.Window, a.Average = MonitorWindow{}, 0
 		}
@@ -92,16 +92,27 @@ func (m *MonitorRow) recordAccountFirst(r TrafficReading, now int64) {
 			total += math.Round(v * 1000)
 		}
 		a.Average = total / (1000 * float64(len(a.Window.Values)))
-		if a.RestoreAt > 0 || len(a.Window.Values) < monitorRounds {
+		n := len(a.Window.Values)
+		if a.RestoreAt > 0 {
 			continue
+		}
+		if n < monitorRounds {
+			if a.TrialSince == 0 || p.GroupFirstMaxSeconds == 0 || n < fastTrialSamples ||
+				slices.ContainsFunc(a.Window.Values, func(v float64) bool { return v > min(p.FirstMaxSeconds, p.GroupFirstMaxSeconds) }) {
+				continue
+			}
 		}
 		slow := a.Average > p.FirstMaxSeconds
 		frequent := a.Window.Low >= p.FirstLowPercent
 		if a.TrialSince == 0 && !(slow && frequent) {
 			continue
 		}
+		impact := m.firstImpact(id)
+		if (slow || frequent) && impact == impactUnknown {
+			continue
+		}
 		a.TrialSince = 0
-		if !slow && !frequent {
+		if !slow && !frequent || impact == allowTraffic {
 			a.Reason = ""
 			continue
 		}
