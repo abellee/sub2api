@@ -112,7 +112,7 @@ export default {
     createMode: 'Key creation method',
     singleKeyMode: 'Standard key',
     aggregateKeyMode: 'Aggregate key',
-    aggregateTesting: 'Testing, do not use',
+    aggregateTesting: 'beta',
     aggregateGroupsTitle: 'Choose member groups',
     aggregateGroupsHint: 'Each group keeps its own model allowlist and rate.',
     selectedGroups: '{count} selected',
