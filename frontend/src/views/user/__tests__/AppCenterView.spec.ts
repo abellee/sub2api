@@ -45,7 +45,7 @@ describe('用户侧应用中心', () => {
 
   it('按分类切换应用并使用对应平台的最新下载入口', async () => {
     listCatalogApps.mockResolvedValue({ items: [
-      { id: 1, name: 'Editor', category: '编程', download_page_url: 'https://example.com', downloads: [
+      { id: 1, name: 'Editor', category: '编程', download_count: 37, download_page_url: 'https://example.com', downloads: [
         { slot: 'mac', label: 'macOS', version: '1.2.3', size: 3000 },
         { slot: 'win', label: 'Windows', version: '1.2.4', size: 2097152 },
       ] },
@@ -57,6 +57,7 @@ describe('用户侧应用中心', () => {
     expect(tabs).toHaveLength(3)
     await tabs[1].trigger('click')
     expect(wrapper.findAll('[data-testid="app-card"]')).toHaveLength(1)
+    expect(wrapper.find('[data-testid="app-download-count"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="download-page-button"]').exists()).toBe(false)
     expect(wrapper.find('select').exists()).toBe(false)
     const trigger = wrapper.get('.select-trigger')

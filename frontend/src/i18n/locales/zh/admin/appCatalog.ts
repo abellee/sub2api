@@ -16,6 +16,8 @@ export default {
     pending: '等待首次检查',
     latest: '检测到的版本',
     mirrored: 'R2 已保存 {count} 个安装包',
+    downloadCount: '累计下载 {count} 次',
+    downloadCountHint: '各平台、各版本合计。每次成功生成站内安装包下载链接计一次，打开外部下载页不计入。',
     noSource: '未识别更新源，可填写 GitHub 仓库或 HTTPS 安装包直链。',
     checkNow: '立即检查',
     queued: '已加入检查队列',
