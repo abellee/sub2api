@@ -32,6 +32,7 @@ type CatalogDownload struct {
 type CatalogEntry struct {
 	appcatalog.App
 	Downloads     []CatalogDownload `json:"downloads,omitempty"`
+	DownloadCount *int64            `json:"download_count,omitempty"`
 	UpdateSource  string            `json:"update_source,omitempty"`
 	Checking      bool              `json:"checking,omitempty"`
 	CheckedAt     *time.Time        `json:"checked_at,omitempty"`
@@ -67,6 +68,11 @@ func (s *AppCatalogService) Entries(ctx context.Context, admin bool) ([]CatalogE
 		key := catalogKey(app, src)
 		keys = append(keys, key)
 		byKey[key] = entry
+	}
+	if admin && len(entries) > 0 && s.r2 != nil {
+		if err := s.loadCatalogDownloadCounts(ctx, entries); err != nil {
+			return nil, err
+		}
 	}
 	if len(keys) == 0 || s.r2 == nil {
 		return entries, nil
@@ -111,6 +117,32 @@ func (s *AppCatalogService) Entries(ctx context.Context, admin bool) ([]CatalogE
 		}
 	}
 	return entries, rows.Err()
+}
+
+func (s *AppCatalogService) loadCatalogDownloadCounts(ctx context.Context, entries []CatalogEntry) error {
+	ids := make([]int64, len(entries))
+	for i := range entries {
+		ids[i] = entries[i].ID
+	}
+	rows, err := s.r2.db.QueryContext(ctx, `SELECT app_id, download_count
+ FROM app_catalog_download_counts WHERE app_id = ANY($1)`, pq.Array(ids))
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	counts := make(map[int64]int64, len(entries))
+	for rows.Next() {
+		var id, count int64
+		if err := rows.Scan(&id, &count); err != nil {
+			return err
+		}
+		counts[id] = count
+	}
+	for i := range entries {
+		count := counts[entries[i].ID]
+		entries[i].DownloadCount = &count
+	}
+	return rows.Err()
 }
 
 func (s *AppCatalogService) appSource(ctx context.Context, id int64) (string, error) {
@@ -255,5 +287,16 @@ func (s *AppCatalogService) Download(ctx context.Context, id int64, slot string)
 	if err != nil {
 		return "", err
 	}
-	return r2DownloadLink(ctx, client, endpoint, j, 0)
+	link, err := r2DownloadLink(ctx, client, endpoint, j, 0)
+	if err != nil {
+		return "", err
+	}
+	// A busy counter must not prevent an installer download.
+	countCtx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	if _, err := s.r2.db.ExecContext(countCtx, `INSERT INTO app_catalog_download_counts AS c (app_id, download_count)
+ VALUES ($1, 1) ON CONFLICT (app_id) DO UPDATE SET download_count = c.download_count + 1`, id); err != nil {
+		slog.Warn("App catalog download count failed", "app_id", id, "error", err)
+	}
+	return link, nil
 }

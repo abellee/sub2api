@@ -16,6 +16,8 @@ export default {
     pending: 'Awaiting first check',
     latest: 'Detected version',
     mirrored: '{count} installers stored in R2',
+    downloadCount: 'Total downloads {count}',
+    downloadCountHint: 'Counts installer links successfully issued for all platforms and versions. Visits to external download pages are excluded.',
     noSource: 'No update source found. Add a GitHub repository or a direct HTTPS installer link.',
     checkNow: 'Check now',
     queued: 'Update check queued',

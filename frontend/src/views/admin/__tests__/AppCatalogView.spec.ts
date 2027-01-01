@@ -49,6 +49,7 @@ function mountView() {
       stubs: {
         AppLayout: { template: '<div><slot /></div>' },
         Icon: true,
+        HelpTooltip: true,
         Teleport: { template: '<div><slot /></div>' },
         BaseDialog: dialogStub,
       },
@@ -82,6 +83,20 @@ describe('应用管理', () => {
       category: 'admin.appCatalog.aiCoding', official_url: expect.stringMatching(/^https:/),
       download_page_url: expect.stringMatching(/^https:/),
     }))
+    wrapper.unmount()
+  })
+
+  it('按应用显示累计下载次数，包括零次', async () => {
+    list.mockResolvedValue({ items: [
+      { id: 1, name: 'Editor', update_source: 'github', download_count: 37 },
+      { id: 2, name: 'Notes', download_count: 0 },
+    ] })
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.findAll('[data-testid="app-download-count"]').map(node => node.text())).toEqual([
+      'admin.appCatalog.downloadCount:{"count":"37"}',
+      'admin.appCatalog.downloadCount:{"count":"0"}',
+    ])
     wrapper.unmount()
   })
 

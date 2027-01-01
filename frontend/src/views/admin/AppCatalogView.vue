@@ -119,6 +119,11 @@
                 <p v-if="app.update_error" class="break-words text-amber-700 dark:text-amber-400">{{ app.update_error }}</p>
               </div>
               <span v-else class="text-gray-500">{{ t('admin.appCatalog.noSource') }}</span>
+              <span v-if="app.download_count != null" class="inline-flex items-center gap-1.5 whitespace-nowrap font-medium tabular-nums text-gray-700 dark:text-gray-200" data-testid="app-download-count">
+                <Icon name="download" size="sm" />
+                {{ t('admin.appCatalog.downloadCount', { count: app.download_count.toLocaleString() }) }}
+                <HelpTooltip :content="t('admin.appCatalog.downloadCountHint')" />
+              </span>
               <button v-if="app.update_source" type="button" class="btn btn-secondary btn-sm" data-testid="check-update"
                 :disabled="app.checking || checkingId !== null" @click="checkUpdate(app)">{{ t('admin.appCatalog.checkNow') }}</button>
             </div>
@@ -321,6 +326,7 @@ import { useI18n } from 'vue-i18n'
 import { adminAPI, type CatalogApp, type CatalogAppDraft } from '@/api/admin'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
+import HelpTooltip from '@/components/common/HelpTooltip.vue'
 import Toggle from '@/components/common/Toggle.vue'
 import CatalogAppCard from '@/components/app-center/CatalogAppCard.vue'
 import { catalogPreset, presets } from '@/components/app-center/catalogPresets'

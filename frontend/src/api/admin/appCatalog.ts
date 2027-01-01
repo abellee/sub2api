@@ -1,6 +1,7 @@
 import { apiClient } from '../client'
 
 export interface CatalogApp {
+  download_count?: number
   category?: string
   update_source?: string
   checked_at?: string

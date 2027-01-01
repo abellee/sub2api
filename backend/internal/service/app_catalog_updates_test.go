@@ -16,6 +16,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/appcatalog"
 	"github.com/Wei-Shaw/sub2api/internal/config"
@@ -75,7 +76,7 @@ func TestAppCatalogInstallerLifecycle(t *testing.T) {
 	db, err := sql.Open("postgres", "postgres://postgres@127.0.0.1:"+port+"/catalog_test?sslmode=disable&connect_timeout=4")
 	require.NoError(t, err)
 	defer db.Close()
-	for _, name := range []string{"295_r2_direct_uploads", "296_r2_cleanup", "297_r2_account_usage", "315_r2_api_uploads", "321_app_catalog_updates"} {
+	for _, name := range []string{"295_r2_direct_uploads", "296_r2_cleanup", "297_r2_account_usage", "315_r2_api_uploads", "321_app_catalog_updates", "323_app_catalog_download_counts"} {
 		raw, err := os.ReadFile("../../migrations/" + name + ".sql")
 		require.NoError(t, err)
 		_, err = db.Exec(string(raw))
@@ -163,10 +164,17 @@ func TestAppCatalogInstallerLifecycle(t *testing.T) {
 	first := check()
 	require.Empty(t, first.UpdateError)
 	require.Len(t, first.Downloads, 1)
+	require.NotNil(t, first.DownloadCount)
+	require.Zero(t, *first.DownloadCount)
+	_, err = s.Download(ctx, app.ID, "unknown-slot")
+	require.Error(t, err)
 	slot := first.Downloads[0].Slot
 	url, err := s.Download(ctx, app.ID, slot)
 	require.NoError(t, err)
 	require.Contains(t, url, "/apps/app-catalog/")
+	admin, err := s.Entries(ctx, true)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, *admin[0].DownloadCount)
 	original := strings.TrimPrefix(url, "https://cdn.example.org")
 	_, err = db.Exec("UPDATE r2_uploads SET finished_at=now()-interval '2 days' WHERE owner_id=$1", "app:"+key)
 	require.NoError(t, err)
@@ -216,7 +224,41 @@ func TestAppCatalogInstallerLifecycle(t *testing.T) {
 	public, err := s.Entries(ctx, false)
 	require.NoError(t, err)
 	require.Empty(t, public[0].UpdateSource)
+	data, err := json.Marshal(public)
+	require.NoError(t, err)
+	require.NotContains(t, string(data), "download_count")
 	require.Equal(t, next.Downloads, public[0].Downloads)
+	// One initial link, four retained installers and one new version.
+	admin, err = s.Entries(ctx, true)
+	require.NoError(t, err)
+	require.EqualValues(t, 6, *admin[0].DownloadCount)
+	const parallel = 6
+	results := make(chan error, parallel)
+	for range parallel {
+		go func() {
+			_, err := s.Download(ctx, app.ID, slot)
+			results <- err
+		}()
+	}
+	for range parallel {
+		require.NoError(t, <-results)
+	}
+	admin, err = s.Entries(ctx, true)
+	require.NoError(t, err)
+	require.EqualValues(t, 6+parallel, *admin[0].DownloadCount)
+	tx, err := db.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback() }()
+	_, err = tx.Exec("LOCK TABLE app_catalog_download_counts IN ACCESS EXCLUSIVE MODE")
+	require.NoError(t, err)
+	link, err := s.Download(ctx, app.ID, slot)
+	require.NoError(t, err)
+	require.Equal(t, newURL, link)
+	publicCtx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	_, err = s.Entries(publicCtx, false)
+	require.NoError(t, err)
+	require.NoError(t, tx.Rollback())
 	require.NoError(t, s.DeleteApp(ctx, app.ID))
 	r2.cleanUploads(ctx)
 	_, ok = objects.Load(strings.TrimPrefix(newURL, "https://cdn.example.org"))
