@@ -153,6 +153,13 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 			AbortWithError(c, 401, "USER_INACTIVE", "User account is not active")
 			return
 		}
+		if apiKey.Aggregate != nil {
+			apiKey = resolveAggregateKey(c, apiKeyService, apiKey)
+			if apiKey == nil {
+				return
+			}
+			SetOpsFallbackAPIKey(c, apiKey)
+		}
 		if abortIfAPIKeyGroupUnavailable(c, apiKey) {
 			return
 		}

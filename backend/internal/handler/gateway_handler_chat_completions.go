@@ -249,8 +249,8 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 			if len(fs.FailedAccountIDs) == 0 {
 				cls := classifyNoAccountSelectionErrorFromGin(c, h.gatewayService, apiKey, reqModel, reqModel, groupPlatform, err)
 				cls = classifySelectionFailureError(err, cls)
-				if !cls.ModelNotFound {
-					markOpsRoutingCapacityLimitedIfNoAvailable(c, err)
+				if !cls.ModelNotFound && markOpsRoutingCapacityLimitedIfNoAvailable(c, err) {
+					return
 				}
 				if !cls.ModelNotFound && cls.Status != http.StatusTooManyRequests {
 					cls.Message = "No available accounts: " + err.Error()
@@ -281,8 +281,8 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 				} else if lastPolicyFailure.isChannelRestrictionOnly() {
 					cls := classifyNoAccountErrorWithContext(c, selectCtx, h.gatewayService, schedAPIKey, schedReqModel, reqModel, effectiveAPIKeyPlatform(c, schedAPIKey))
 					cls = classifySelectionFailureError(err, cls)
-					if !cls.ModelNotFound {
-						markOpsRoutingCapacityLimitedIfNoAvailable(c, err)
+					if !cls.ModelNotFound && markOpsRoutingCapacityLimitedIfNoAvailable(c, err) {
+						return
 					}
 					if !cls.ModelNotFound && cls.Status != http.StatusTooManyRequests {
 						cls.Message = "No available accounts: " + err.Error()
@@ -724,6 +724,9 @@ func (h *GatewayHandler) chatCompletionsStreamingAwareError(c *gin.Context, stat
 // handleCCFailoverExhausted writes a failover-exhausted error in CC format.
 func (h *GatewayHandler) handleCCFailoverExhausted(c *gin.Context, lastErr *service.UpstreamFailoverError, streamStarted bool) {
 	if streamStarted && c.Writer.Size() > 0 && !gatewayStreamHasOnlyHeartbeats(c) {
+		return
+	}
+	if middleware2.RetryAggregateGroup(c, lastErr) {
 		return
 	}
 	status, errType, message := failoverClientResponse(c, h.errorPassthroughService, lastErr, service.PlatformAnthropic, h.cfg)

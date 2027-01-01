@@ -3,6 +3,7 @@ package service
 import (
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/domain"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ip"
 )
 
@@ -27,15 +28,21 @@ func IsWindowExpired(windowStart *time.Time, duration time.Duration) bool {
 	return windowStart == nil || time.Since(*windowStart) >= duration
 }
 
+type AggregateKeyConfig = domain.AggregateKey
+
 type APIKey struct {
-	ID          int64
-	UserID      int64
-	Key         string
-	Name        string
-	GroupID     *int64
-	Status      string
-	IPWhitelist []string
-	IPBlacklist []string
+	Aggregate *AggregateKeyConfig `json:"aggregate,omitempty"`
+	// Only populated on the request-local copy used for model discovery.
+	AggregateGroups      []*Group `json:"-"`
+	AggregateFallbackIDs []int64  `json:"-"`
+	ID                   int64
+	UserID               int64
+	Key                  string
+	Name                 string
+	GroupID              *int64
+	Status               string
+	IPWhitelist          []string
+	IPBlacklist          []string
 	// 预编译的 IP 规则，用于认证热路径避免重复 ParseIP/ParseCIDR。
 	CompiledIPWhitelist *ip.CompiledIPRules `json:"-"`
 	CompiledIPBlacklist *ip.CompiledIPRules `json:"-"`

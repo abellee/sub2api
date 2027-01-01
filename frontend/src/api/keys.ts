@@ -5,7 +5,7 @@
 
 import { apiClient } from './client'
 import { backgroundRequest } from './networkWorker'
-import type { ApiKey, CreateApiKeyRequest, UpdateApiKeyRequest, PaginatedResponse } from '@/types'
+import type { AggregateKeyConfig, ApiKey, CreateApiKeyRequest, UpdateApiKeyRequest, PaginatedResponse } from '@/types'
 
 /**
  * List all API keys for current user
@@ -66,9 +66,11 @@ export async function create(
   ipBlacklist?: string[],
   quota?: number,
   expiresInDays?: number,
-  rateLimitData?: { rate_limit_5h?: number; rate_limit_1d?: number; rate_limit_7d?: number }
+  rateLimitData?: { rate_limit_5h?: number; rate_limit_1d?: number; rate_limit_7d?: number },
+  aggregate?: AggregateKeyConfig
 ): Promise<ApiKey> {
   const payload: CreateApiKeyRequest = { name }
+  if (aggregate) payload.aggregate = aggregate
   if (groupId !== undefined) {
     payload.group_id = groupId
   }
@@ -97,7 +99,8 @@ export async function create(
     payload.rate_limit_7d = rateLimitData.rate_limit_7d
   }
 
-  const { data } = await apiClient.post<ApiKey>('/keys', payload, backgroundRequest())
+  // A server without aggregate support must never create an ordinary key instead.
+  const { data } = await apiClient.post<ApiKey>(aggregate ? '/keys/aggregate' : '/keys', payload, backgroundRequest())
   return data
 }
 
@@ -108,7 +111,8 @@ export async function create(
  * @returns Updated API key
  */
 export async function update(id: number, updates: UpdateApiKeyRequest): Promise<ApiKey> {
-  const { data } = await apiClient.put<ApiKey>(`/keys/${id}`, updates, backgroundRequest())
+  const path = updates.aggregate ? `/keys/${id}/aggregate` : `/keys/${id}`
+  const { data } = await apiClient.put<ApiKey>(path, updates, backgroundRequest())
   return data
 }
 

@@ -222,8 +222,8 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 				cls := classifyOpenAICompatibleNoAccountSelectionErrorFromGin(c, h.gatewayService, apiKey, forwardModel, reqModel, err)
 				cls = classifySelectionFailureError(err, cls)
 				cls = customizeCompositeNoAccountResponse(c, apiKey, err, cls)
-				if !cls.ModelNotFound {
-					markOpsRoutingCapacityLimitedIfNoAvailable(c, err)
+				if !cls.ModelNotFound && markOpsRoutingCapacityLimitedIfNoAvailable(c, err) {
+					return
 				}
 				h.handleStreamingAwareError(c, cls.Status, cls.ErrType, cls.Message, streamStarted)
 				return
@@ -238,8 +238,8 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 					cls := classifyNoAccountErrorWithContext(c, selectionCtx, h.gatewayService, apiKey, forwardModel, reqModel, openAICompatibleRequestPlatform(selectionCtx, apiKey))
 					cls = classifySelectionFailureError(err, cls)
 					cls = customizeCompositeNoAccountResponse(c, apiKey, err, cls)
-					if !cls.ModelNotFound {
-						markOpsRoutingCapacityLimitedIfNoAvailable(c, err)
+					if !cls.ModelNotFound && markOpsRoutingCapacityLimitedIfNoAvailable(c, err) {
+						return
 					}
 					h.handleStreamingAwareError(c, cls.Status, cls.ErrType, cls.Message, streamStarted)
 				} else {
@@ -252,6 +252,9 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 			cls := classifyOpenAICompatibleNoAccountErrorFromGin(c, h.gatewayService, apiKey, forwardModel, reqModel)
 			cls = customizeCompositeNoAccountResponse(c, apiKey, nil, cls)
 			if !cls.ModelNotFound {
+				if middleware2.RetryAggregateGroup(c, nil) {
+					return
+				}
 				markOpsRoutingCapacityLimited(c)
 			}
 			h.handleStreamingAwareError(c, cls.Status, cls.ErrType, cls.Message, streamStarted)

@@ -882,6 +882,9 @@ type GatewayFailureReason string
 // trigger account failover. Additive metadata keeps existing composite literals
 // source-compatible and preserves their legacy retry-next-account behavior.
 type UpstreamFailoverError struct {
+	// PoolExhausted distinguishes retryable failures on the group's final
+	// account from requests that must never be sent again.
+	PoolExhausted            bool
 	Cause                    error // Original stream failure; retained for diagnostics and errors.Is.
 	StatusCode               int
 	ResponseBody             []byte        // 上游响应体，用于错误透传规则匹配

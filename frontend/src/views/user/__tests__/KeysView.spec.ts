@@ -38,6 +38,7 @@ const {
   getPublicSettings,
   getDashboardApiKeysUsage,
   getAvailableGroups,
+  getGroupModels,
   getUserGroupRates,
   getUsageTierProgress,
   getGroupRecommendations,
@@ -53,6 +54,7 @@ const {
   getPublicSettings: vi.fn(),
   getDashboardApiKeysUsage: vi.fn(),
   getAvailableGroups: vi.fn(),
+  getGroupModels: vi.fn(),
   getUserGroupRates: vi.fn(),
   getUsageTierProgress: vi.fn(),
   getGroupRecommendations: vi.fn(),
@@ -113,6 +115,7 @@ vi.mock('@/api', () => ({
   },
   userGroupsAPI: {
     getAvailable: getAvailableGroups,
+    getModels: getGroupModels,
     getUserGroupRates,
     getUsageTierProgress,
     getRecommendations: getGroupRecommendations,
@@ -264,7 +267,7 @@ const mountView = async () => {
         StudioLayout: StudioLayoutStub,
         KeyCardGrid: KeyCardGridStub,
         KeyInflationHistory: { props: ['keyId'], template: '<div data-test="inflation-detail">{{ keyId }}</div>' },
-        Transition: { props: ['name'], template: '<slot />' },
+        Transition: { inheritAttrs: false, props: ['name'], template: '<slot />' },
         StudioGroupStatusCard: {
           name: 'StudioGroupStatusCard',
           props: ['card', 'faceCoverage', 'showThroughput', 'healthThresholds'],
@@ -1067,6 +1070,121 @@ describe('user KeysView column settings', () => {
       getAvailableGroups.mockResolvedValue(availableGroups)
     })
 
+    const aggregateField = (wrapper: VueWrapper, id: string) => wrapper.findAllComponents({ name: 'Select' })
+      .find(select => select.attributes('id') === 'aggregate-' + id)!
+
+    it('keeps one group and default model per client protocol and drops removed groups', async () => {
+      getAvailableGroups.mockResolvedValue([
+        availableGroups[0], availableGroups[1], { ...availableGroups[2], platform: 'openai' },
+      ])
+      const models = [['claude-a', 'claude-b'], ['gpt-a', 'gpt-b'], ['gpt-c']]
+      getGroupModels.mockImplementation(async (id: number) => ({ models: models[id - 1] }))
+      const wrapper = await openCreate()
+      await wrapper.get('[data-group-id="1"]').trigger('click')
+      await wrapper.findAll('.key-creation-mode input')[1].setValue(true)
+      expect(wrapper.get('.key-creation-mode').text()).toContain('keys.aggregateTesting')
+      expect(wrapper.get('.aggregate-members h3').text()).toContain('keys.aggregateTesting')
+      const toggle = wrapper.get('#aggregate-protocol-switch')
+      expect(toggle.attributes('role')).toBe('switch')
+      expect(toggle.attributes('aria-checked')).toBe('false')
+      const members = wrapper.findAll('.aggregate-group-option input')
+      const field = (id: string) => aggregateField(wrapper, id)
+      await members[1].setValue(true)
+      expect(getGroupModels).not.toHaveBeenCalled()
+      await toggle.trigger('click')
+      await flushPromises()
+      expect(toggle.attributes('aria-checked')).toBe('true')
+      expect(getGroupModels).toHaveBeenCalledWith(2)
+      expect(field('default-group').props('modelValue')).toBe(2)
+      expect(field('chat_completions').props('modelValue')).toBe(2)
+      expect(field('chat_completions-model').props('modelValue')).toBeNull()
+      expect(wrapper.findAll('.aggregate-protocol-row code').map(path => path.text()))
+        .toEqual(['/v1/chat/completions', '/v1/responses'])
+      expect(field('responses').props('modelValue')).toBe(2)
+      field('responses-model').vm.$emit('update:modelValue', 'gpt-a')
+      field('chat_completions-model').vm.$emit('update:modelValue', 'gpt-b')
+      await members[0].setValue(true)
+      await members[2].setValue(true)
+      await flushPromises()
+      expect(field('anthropic').props('options')).toMatchObject([{ value: 1 }])
+      expect(field('chat_completions').props('options')).toMatchObject([{ value: 2 }, { value: 3 }])
+      expect(field('google')).toBeUndefined()
+      field('anthropic-model').vm.$emit('update:modelValue', 'claude-a')
+      await toggle.trigger('click')
+      expect(wrapper.find('#aggregate-protocol-fields').exists()).toBe(false)
+      await toggle.trigger('click')
+      expect(getGroupModels).toHaveBeenCalledTimes(3)
+      expect(field('chat_completions-model').props('modelValue')).toBe('gpt-b')
+      expect(field('responses-model').props('modelValue')).toBe('gpt-a')
+      field('chat_completions').vm.$emit('update:modelValue', 3)
+      await nextTick()
+      expect(field('chat_completions-model').props('options')).toMatchObject([{ value: 'gpt-c' }])
+      expect(field('chat_completions-model').props('modelValue')).toBe('gpt-c')
+      expect(field('responses').props('modelValue')).toBe(2)
+      expect(field('responses-model').props('modelValue')).toBe('gpt-a')
+      expect(field('anthropic-model').props('modelValue')).toBe('claude-a')
+      await members[2].setValue(false)
+      expect(field('chat_completions').props('modelValue')).toBe(2)
+      expect(field('chat_completions-model').props('modelValue')).toBeNull()
+      await members[1].setValue(false)
+      expect(field('chat_completions')).toBeUndefined()
+      expect(field('responses')).toBeUndefined()
+      expect(field('default-group').props('modelValue')).toBe(1)
+      await members[0].setValue(false)
+      expect(wrapper.findAll('.aggregate-protocol-row')).toHaveLength(0)
+      await wrapper.get('#key-form').trigger('submit')
+      expect(keysAPI.create).not.toHaveBeenCalled()
+      wrapper.unmount()
+    })
+
+    it('splits mixed allowlists by vendor and honors explicit protocol restrictions', async () => {
+      getAvailableGroups.mockResolvedValue([
+        { ...availableGroups[0], platform: 'composite' },
+        { ...availableGroups[1], required_protocol: 'openai' },
+      ])
+      getGroupModels.mockResolvedValueOnce({ models: ['claude-a', 'models/gemini-pro', 'gpt-*', 'unknown'] })
+        .mockResolvedValueOnce({ models: ['claude-compat'] })
+      const wrapper = await openCreate()
+      await wrapper.findAll('.key-creation-mode input')[1].setValue(true)
+      await wrapper.get('#aggregate-protocol-switch').trigger('click')
+      expect(wrapper.findAll('.aggregate-protocol-row')).toHaveLength(0)
+      const members = wrapper.findAll('.aggregate-group-option input')
+      await members[0].setValue(true)
+      await flushPromises()
+      expect(aggregateField(wrapper, 'anthropic-model').props('options')).toMatchObject([{ value: 'claude-a' }])
+      expect(aggregateField(wrapper, 'google-model').props('options')).toMatchObject([{ value: 'models/gemini-pro' }])
+      expect(aggregateField(wrapper, 'chat_completions')).toBeUndefined()
+      expect(aggregateField(wrapper, 'responses')).toBeUndefined()
+      await members[1].setValue(true)
+      await flushPromises()
+      expect(aggregateField(wrapper, 'chat_completions-model').props('modelValue')).toBe('claude-compat')
+      expect(aggregateField(wrapper, 'responses-model').props('modelValue')).toBe('claude-compat')
+      expect(aggregateField(wrapper, 'anthropic').props('options')).toMatchObject([{ value: 1 }])
+      wrapper.unmount()
+    })
+
+    it('ignores late model lists for deselected groups and can retry a failed list', async () => {
+      getAvailableGroups.mockResolvedValue(availableGroups.slice(0, 2))
+      let resolveModels!: (list: { models: string[] }) => void
+      getGroupModels.mockReturnValueOnce(new Promise<{ models: string[] }>(resolve => { resolveModels = resolve }))
+        .mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ models: ['gpt-a'] })
+      const wrapper = await openCreate()
+      await wrapper.findAll('.key-creation-mode input')[1].setValue(true)
+      await wrapper.get('#aggregate-protocol-switch').trigger('click')
+      const members = wrapper.findAll('.aggregate-group-option input')
+      await members[0].setValue(true)
+      await members[0].setValue(false)
+      await members[1].setValue(true)
+      resolveModels({ models: ['claude-a'] })
+      await flushPromises()
+      expect(wrapper.findAll('.aggregate-protocol-row')).toHaveLength(0)
+      await wrapper.get('#aggregate-protocol-fields button').trigger('click')
+      await flushPromises()
+      expect(aggregateField(wrapper, 'chat_completions-model').props('modelValue')).toBe('gpt-a')
+      expect(aggregateField(wrapper, 'anthropic')).toBeUndefined()
+      wrapper.unmount()
+    })
+
     it('marks new groups and their category in the create key dialog', async () => {
       getAvailableGroups.mockResolvedValue([
         { ...availableGroups[0], created_at: new Date(Date.now() - 3600000).toISOString() },
@@ -1119,6 +1237,66 @@ describe('user KeysView column settings', () => {
       await toggle.trigger('click')
       expect(wrapper.get('#key-more-settings [role="switch"]').attributes('aria-checked')).toBe('true')
       wrapper.unmount()
+    })
+
+    it('explains the allowlist requirement when saving without protocol routing', async () => {
+      getAvailableGroups.mockResolvedValue(availableGroups.slice(0, 2))
+      vi.mocked(keysAPI.create).mockRejectedValueOnce({ reason: 'AGGREGATE_NO_MODELS' })
+      const wrapper = await openCreate()
+      await wrapper.get('[data-tour="key-form-name"]').setValue('Dual')
+      await wrapper.findAll('.key-creation-mode input')[1].setValue(true)
+      await wrapper.get('.aggregate-group-option input').setValue(true)
+      await wrapper.get('#key-form').trigger('submit')
+      await flushPromises()
+      expect(showError).toHaveBeenCalledWith('keys.aggregateAllowlistRequired')
+      wrapper.unmount()
+    })
+
+    it('creates an aggregate key with independent routes and restores them when editing', async () => {
+      const aggregate = {
+        group_ids: [1, 2],
+        strategy: 'rate' as const,
+        protocols: {
+          chat_completions: { group_id: 2, default_model: 'gpt-b' },
+          responses: { group_id: 1, default_model: 'alias' }
+        }
+      }
+      const key = { ...createApiKey(), name: 'Dual', group_id: 1, aggregate }
+      getAvailableGroups.mockResolvedValue(availableGroups.slice(0, 2))
+      getGroupModels.mockImplementation(async (id: number) => id === 1
+        ? { models: ['alias'], providers: { alias: 'openai' } }
+        : { models: ['gpt-a', 'gpt-b'], providers: { 'gpt-a': 'openai', 'gpt-b': 'openai' } })
+      vi.mocked(keysAPI.create).mockResolvedValue(key)
+      const wrapper = await openCreate()
+      await wrapper.get('[data-tour="key-form-name"]').setValue('Dual')
+      await wrapper.findAll('.key-creation-mode input')[1].setValue(true)
+      const members = wrapper.findAll('.aggregate-group-option input')
+      await members[0].setValue(true)
+      await members[1].setValue(true)
+      aggregateField(wrapper, 'strategy').vm.$emit('update:modelValue', 'rate')
+      await wrapper.get('#aggregate-protocol-switch').trigger('click')
+      await flushPromises()
+      aggregateField(wrapper, 'chat_completions').vm.$emit('update:modelValue', 2)
+      await nextTick()
+      await wrapper.get('#key-form').trigger('submit')
+      expect(keysAPI.create).not.toHaveBeenCalled()
+      aggregateField(wrapper, 'chat_completions-model').vm.$emit('update:modelValue', 'gpt-b')
+      await nextTick()
+      await wrapper.get('#key-form').trigger('submit')
+      await flushPromises()
+      expect(vi.mocked(keysAPI.create).mock.calls[0][8]).toEqual(aggregate)
+      wrapper.unmount()
+
+      listKeys.mockResolvedValueOnce({ items: [key], total: 1, page: 1, page_size: 20, pages: 1 })
+      updateKey.mockResolvedValue(key)
+      const editor = await mountView()
+      await getButtonByText(editor, 'common.edit').trigger('click')
+      await flushPromises()
+      expect(aggregateField(editor, 'chat_completions-model').props('modelValue')).toBe('gpt-b')
+      expect(aggregateField(editor, 'responses-model').props('modelValue')).toBe('alias')
+      await editor.get('#key-form').trigger('submit')
+      expect(updateKey).toHaveBeenCalledWith(key.id, expect.objectContaining({ group_id: 1, aggregate }))
+      editor.unmount()
     })
 
     it('submits the selected group without a provider step', async () => {

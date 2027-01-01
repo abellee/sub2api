@@ -1,12 +1,18 @@
 <template>
-  <BaseDialog :show="show" :title="title" width="medium-wide" @close="emit('close')">
-    <form id="key-form" class="key-dialog key-form" @keydown.esc="closeSettingsOnEscape" @submit.prevent="emit('submit')">
+  <BaseDialog :show="show" :title="title" :width="isAggregate ? 'extra-wide' : 'medium-wide'" @close="emit('close')">
+    <form
+      id="key-form"
+      class="key-dialog key-form"
+      :class="{ 'key-form-edit': isEdit }"
+      @keydown.esc="closeSettingsOnEscape"
+      @submit.prevent="submitKey"
+    >
       <div class="key-form-fields">
         <div class="min-w-0">
           <label for="key-form-name" class="input-label">{{ t('keys.nameLabel') }}</label>
-          <input
+          <AInput
             id="key-form-name"
-            v-model="formData.name"
+            v-model:value="formData.name"
             type="text"
             required
             class="input"
@@ -19,9 +25,9 @@
           <label for="key-group-search" class="input-label">{{ t('keys.groupLabel') }}</label>
           <div class="key-group-search relative">
             <Icon name="search" size="sm" class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-            <input
+            <AInput
               id="key-group-search"
-              v-model="groupSearch"
+              v-model:value="groupSearch"
               type="search"
               class="input pl-9"
               :placeholder="t('keys.searchGroup')"
@@ -32,7 +38,152 @@
         </div>
       </div>
 
-      <div class="key-form-panels" @click.self="showMore && toggleSettings()">
+      <ASegmented
+        v-if="!isEdit"
+        v-model:value="creationMode"
+        class="key-creation-mode"
+        block
+        :aria-label="t('keys.createMode')"
+        :options="[
+          { value: 'single', label: t('keys.singleKeyMode') },
+          { value: 'aggregate', label: `${t('keys.aggregateKeyMode')} · ${t('keys.aggregateTesting')}` }
+        ]"
+        @change="showMore = false"
+      />
+
+      <section
+        v-if="isAggregate"
+        class="aggregate-key-settings"
+        :aria-label="t('keys.aggregateKeyMode')"
+        :inert="showMore"
+      >
+        <div class="aggregate-members">
+          <div class="aggregate-key-heading">
+            <div>
+              <h3>{{ t('keys.aggregateGroupsTitle') }} <ATag color="warning">{{ t('keys.aggregateTesting') }}</ATag></h3>
+              <p>{{ t('keys.aggregateGroupsHint') }}</p>
+            </div>
+            <span class="aggregate-key-count">{{ t('keys.selectedGroups', { count: selectedAggregateGroupIds.length }) }}</span>
+          </div>
+          <div class="aggregate-group-list">
+            <ACheckbox
+              v-for="id in missingAggregateIds"
+              :key="id"
+              class="aggregate-group-option"
+              checked
+              @change="toggleAggregateGroup(id)"
+            >{{ t('keys.aggregateUnavailable', { id }) }}</ACheckbox>
+            <ACheckbox
+              v-for="option in filteredAggregateOptions"
+              :key="option.value"
+              class="aggregate-group-option"
+              :checked="selectedAggregateGroupIds.includes(option.value)"
+              @change="toggleAggregateGroup(option.value)"
+            >
+              <PlatformIcon :platform="option.platform" size="sm" class="shrink-0" />
+              <span class="truncate" :title="option.label">{{ option.label }}</span>
+              <span class="aggregate-group-option-rate">{{ option.userRate ?? option.rate }}x</span>
+            </ACheckbox>
+            <p v-if="!filteredAggregateOptions.length" class="aggregate-key-empty">{{ t('keys.noGroupFound') }}</p>
+          </div>
+        </div>
+
+        <div class="aggregate-routing">
+          <div class="aggregate-key-fields">
+            <div class="aggregate-key-field">
+              <label for="aggregate-default-group">{{ t('keys.aggregateDefaultGroup') }}</label>
+              <Select
+                id="aggregate-default-group"
+                v-model="aggregateDefaultGroupId"
+                :aria-label="t('keys.aggregateDefaultGroup')"
+                :options="selectedAggregateOptions"
+                :placeholder="t('keys.selectGroup')"
+                :disabled="!selectedAggregateOptions.length"
+                dropdown-class="creative-dropdown"
+              />
+            </div>
+            <div class="aggregate-key-field">
+              <label for="aggregate-strategy">{{ t('keys.aggregateStrategy') }}</label>
+              <Select
+                id="aggregate-strategy"
+                v-model="aggregateStrategy"
+                :aria-label="t('keys.aggregateStrategy')"
+                :options="[
+                  { value: 'speed', label: t('keys.aggregateSpeedFirst') },
+                  { value: 'rate', label: t('keys.aggregateLowRateFirst') },
+                  { value: 'available', label: t('keys.aggregateAvailableFirst') }
+                ]"
+                dropdown-class="creative-dropdown"
+              />
+            </div>
+          </div>
+
+          <div class="aggregate-protocol-section">
+            <div class="aggregate-key-heading">
+              <div>
+                <h3><label for="aggregate-protocol-switch">{{ t('keys.aggregateProtocolTitle') }}</label></h3>
+                <p id="aggregate-protocol-hint">{{ t('keys.aggregateProtocolHint') }}</p>
+              </div>
+              <Toggle
+                id="aggregate-protocol-switch"
+                v-model="protocolRoutingEnabled"
+                class="key-setting-switch"
+                :aria-label="t('keys.aggregateProtocolTitle')"
+                aria-describedby="aggregate-protocol-hint"
+                :aria-controls="protocolRoutingEnabled ? 'aggregate-protocol-fields' : undefined"
+              />
+            </div>
+            <div v-if="protocolRoutingEnabled" id="aggregate-protocol-fields">
+              <p v-if="!selectedAggregateOptions.length" class="input-hint">{{ t('keys.aggregateSelectFirst') }}</p>
+              <p v-else-if="loadingModels" class="input-hint" role="status">{{ t('common.loading') }}</p>
+              <p v-else-if="!aggregateProtocols.length && !failedGroups.length" class="input-hint">
+                {{ t('keys.aggregateNoModels') }}
+              </p>
+              <p v-for="group in failedGroups" :key="group.value" class="input-hint">
+                {{ t('keys.aggregateLoadFailed', { group: group.label }) }}
+                <AButton type="link" size="small" @click="loadModels(group.value)">{{ t('keys.aggregateRetry') }}</AButton>
+              </p>
+              <div v-for="protocol in aggregateProtocols" :key="protocol.id" class="aggregate-protocol-row">
+                <h4>
+                  <PlatformIcon :platform="protocol.provider === 'google' ? 'gemini' : protocol.provider" size="sm" />
+                  {{ protocol.label }}
+                  <code v-if="protocol.path">{{ protocol.path }}</code>
+                </h4>
+                <div class="aggregate-key-fields">
+                  <div class="aggregate-key-field">
+                    <label :for="`aggregate-${protocol.id}`">{{ t('keys.groupLabel') }}</label>
+                    <Select
+                      :id="`aggregate-${protocol.id}`"
+                      :model-value="protocol.groupId"
+                      :aria-label="`${protocol.label} ${t('keys.groupLabel')}`"
+                      :options="protocol.options"
+                      :disabled="protocol.options.length === 1"
+                      dropdown-class="creative-dropdown"
+                      @update:model-value="chooseProtocol(protocol.id, Number($event))"
+                    />
+                  </div>
+                  <div class="aggregate-key-field">
+                    <label :for="`aggregate-${protocol.id}-model`">{{ t('keys.aggregateDefaultModel') }}</label>
+                    <Select
+                      :id="`aggregate-${protocol.id}-model`"
+                      :key="protocol.groupId"
+                      :model-value="protocol.model"
+                      :aria-label="`${protocol.label} ${t('keys.aggregateDefaultModel')}`"
+                      :placeholder="t('keys.aggregateDefaultModelPlaceholder')"
+                      :options="protocol.models"
+                      dropdown-class="creative-dropdown"
+                      @update:model-value="chooseProtocol(protocol.id, protocol.groupId, String($event))"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <p v-if="aggregateHint" class="aggregate-key-notice" role="status">{{ aggregateHint }}</p>
+        </div>
+      </section>
+
+      <div v-else class="key-form-panels" @click.self="showMore && toggleSettings()">
         <div
           data-tour="key-form-group"
           class="group-layout"
@@ -208,25 +359,11 @@
           <div v-if="!isEdit" class="key-setting space-y-3">
             <div class="flex items-center justify-between">
               <label class="input-label mb-0">{{ t('keys.customKeyLabel') }}</label>
-              <button
-                type="button"
+              <Toggle
+                v-model="formData.use_custom_key"
                 class="key-setting-switch"
-                role="switch"
-                :aria-checked="formData.use_custom_key"
                 :aria-label="t('keys.customKeyLabel')"
-                @click="formData.use_custom_key = !formData.use_custom_key"
-                :class="[
-                  'relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none',
-                  formData.use_custom_key ? 'bg-primary-600' : 'bg-gray-200 dark:bg-dark-600'
-                ]"
-              >
-                <span
-                  :class="[
-                    'pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out',
-                    formData.use_custom_key ? 'translate-x-4' : 'translate-x-0'
-                  ]"
-                />
-              </button>
+              />
             </div>
             <div v-if="formData.use_custom_key">
               <input
@@ -245,25 +382,11 @@
           <div class="key-setting space-y-3">
             <div class="flex items-center justify-between">
               <label class="input-label mb-0">{{ t('keys.ipRestriction') }}</label>
-              <button
-                type="button"
+              <Toggle
+                v-model="formData.enable_ip_restriction"
                 class="key-setting-switch"
-                role="switch"
-                :aria-checked="formData.enable_ip_restriction"
                 :aria-label="t('keys.ipRestriction')"
-                @click="formData.enable_ip_restriction = !formData.enable_ip_restriction"
-                :class="[
-                  'relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none',
-                  formData.enable_ip_restriction ? 'bg-primary-600' : 'bg-gray-200 dark:bg-dark-600'
-                ]"
-              >
-                <span
-                  :class="[
-                    'pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out',
-                    formData.enable_ip_restriction ? 'translate-x-4' : 'translate-x-0'
-                  ]"
-                />
-              </button>
+              />
             </div>
 
             <div v-if="formData.enable_ip_restriction" class="space-y-4 pt-2">
@@ -336,25 +459,11 @@
           <div class="key-setting space-y-3">
             <div class="flex items-center justify-between">
               <label class="input-label mb-0">{{ t('keys.rateLimitSection') }}</label>
-              <button
-                type="button"
+              <Toggle
+                v-model="formData.enable_rate_limit"
                 class="key-setting-switch"
-                role="switch"
-                :aria-checked="formData.enable_rate_limit"
                 :aria-label="t('keys.rateLimitSection')"
-                @click="formData.enable_rate_limit = !formData.enable_rate_limit"
-                :class="[
-                  'relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none',
-                  formData.enable_rate_limit ? 'bg-primary-600' : 'bg-gray-200 dark:bg-dark-600'
-                ]"
-              >
-                <span
-                  :class="[
-                    'pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out',
-                    formData.enable_rate_limit ? 'translate-x-4' : 'translate-x-0'
-                  ]"
-                />
-              </button>
+              />
             </div>
 
             <div v-if="formData.enable_rate_limit" class="space-y-4 pt-2">
@@ -514,25 +623,11 @@
           <div class="key-setting space-y-3">
             <div class="flex items-center justify-between">
               <label class="input-label mb-0">{{ t('keys.expiration') }}</label>
-              <button
-                type="button"
+              <Toggle
+                v-model="formData.enable_expiration"
                 class="key-setting-switch"
-                role="switch"
-                :aria-checked="formData.enable_expiration"
                 :aria-label="t('keys.expiration')"
-                @click="formData.enable_expiration = !formData.enable_expiration"
-                :class="[
-                  'relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none',
-                  formData.enable_expiration ? 'bg-primary-600' : 'bg-gray-200 dark:bg-dark-600'
-                ]"
-              >
-                <span
-                  :class="[
-                    'pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out',
-                    formData.enable_expiration ? 'translate-x-4' : 'translate-x-0'
-                  ]"
-                />
-              </button>
+              />
             </div>
 
             <div v-if="formData.enable_expiration" class="space-y-4 pt-2">
@@ -614,7 +709,7 @@
         <button
           form="key-form"
           type="submit"
-          :disabled="submitting"
+          :disabled="submitting || !!aggregateHint"
           class="btn btn-primary"
           data-tour="key-form-submit"
         >
@@ -657,14 +752,17 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import { Button as AButton, Checkbox as ACheckbox, Input as AInput, Segmented as ASegmented, Tag as ATag } from 'ant-design-vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
+import { protocolNames, useAggregateProtocols } from './useAggregateProtocols'
+import Select from '@/components/common/Select.vue'
 import Toggle from '@/components/common/Toggle.vue'
 import '@/styles/key-dialog.css'
 import Icon from '@/components/icons/Icon.vue'
 import GroupOptionItem from '@/components/common/GroupOptionItem.vue'
 import NewGroupBadge from '@/components/common/NewGroupBadge.vue'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
-import type { ApiKey, SubscriptionType, GroupPlatform } from '@/types'
+import type { AggregateKeyConfig, ApiKey, SubscriptionType, GroupPlatform, GroupProtocol } from '@/types'
 import { GROUP_PLATFORM_OPTIONS } from '@/constants/platforms'
 import type { GroupCategory, GroupRecommendation, GroupTag } from '@/api/groups'
 import { inflationLevel, inflationTone, type InflationSummary } from '@/api/inflationMonitor'
@@ -708,7 +806,7 @@ export type KeyGroupOption = {
   peakRateMultiplier: number
   subscriptionType: SubscriptionType
   platform: GroupPlatform
-  requiredProtocol?: string
+  requiredProtocol?: GroupProtocol
   blockedClients?: string[]
   recommendationReason?: string
   recommendationRating?: number
@@ -731,7 +829,7 @@ interface Props {
 
 interface Emits {
   (e: 'close'): void
-  (e: 'submit'): void
+  (e: 'submit', selection?: { group_id: number; aggregate: AggregateKeyConfig }): void
   (e: 'reset-quota'): void
   (e: 'reset-rate-limit'): void
 }
@@ -741,7 +839,59 @@ const formData = defineModel<KeyFormData>('formData', { required: true })
 const emit = defineEmits<Emits>()
 
 const { t } = useI18n()
-const protocolNames: Record<string, string> = { anthropic: 'Anthropic', openai: 'OpenAI', google: 'Google' }
+const creationMode = ref<'single' | 'aggregate'>('single')
+const isAggregate = computed(() => props.isEdit ? !!props.selectedKey?.aggregate : creationMode.value === 'aggregate')
+const selectedAggregateGroupIds = ref<number[]>([])
+const aggregateDefaultGroupId = ref<number | null>(null)
+const aggregateStrategy = ref<'speed' | 'rate' | 'available'>('available')
+const selectedAggregateOptions = computed(() =>
+  props.groupOptions.filter(option => selectedAggregateGroupIds.value.includes(option.value))
+)
+const { protocolRoutingEnabled, aggregateProtocols, loadingModels, failedGroups, loadModels, chooseProtocol, resetProtocols } =
+  useAggregateProtocols(selectedAggregateOptions, aggregateDefaultGroupId)
+
+const missingAggregateIds = computed(() => selectedAggregateGroupIds.value.filter(
+  id => !selectedAggregateOptions.value.some(group => group.value === id)
+))
+const aggregateHint = computed(() => {
+  if (!isAggregate.value) return ''
+  if (missingAggregateIds.value.length) return t('keys.aggregateMissingGroup')
+  if (!aggregateDefaultGroupId.value || !selectedAggregateOptions.value.some(g => g.value === aggregateDefaultGroupId.value)) {
+    return t('keys.aggregateChooseDefault')
+  }
+
+  if (protocolRoutingEnabled.value) {
+    if (loadingModels.value || failedGroups.value.length || !aggregateProtocols.value.length) return t('keys.aggregateNeedProtocols')
+    if (aggregateProtocols.value.some(route => !route.model)) return t('keys.aggregateChooseModels')
+  }
+  return ''
+})
+
+function submitKey() {
+  if (props.submitting || aggregateHint.value) return
+  if (!isAggregate.value) return emit('submit')
+  const aggregate: AggregateKeyConfig = {
+    group_ids: [...selectedAggregateGroupIds.value],
+    strategy: aggregateStrategy.value
+  }
+  if (protocolRoutingEnabled.value) {
+    aggregate.protocols = Object.fromEntries(aggregateProtocols.value.map(route => [
+      route.id, { group_id: route.groupId, default_model: route.model! }
+    ]))
+  }
+  emit('submit', { group_id: aggregateDefaultGroupId.value!, aggregate })
+}
+
+function toggleAggregateGroup(groupId: number) {
+  const ids = selectedAggregateGroupIds.value
+  if (!ids.includes(groupId)) {
+    ids.push(groupId)
+    aggregateDefaultGroupId.value ??= groupId
+    return
+  }
+  ids.splice(ids.indexOf(groupId), 1)
+  if (aggregateDefaultGroupId.value === groupId) aggregateDefaultGroupId.value = ids[0] ?? null
+}
 
 const UNCATEGORIZED_TAB = '__uncategorized__'
 const RECOMMENDED_TAB = '__recommended__'
@@ -818,13 +968,18 @@ const sortGroupOptions = (options: KeyGroupOption[]) =>
     return rateA - rateB || a.label.localeCompare(b.label)
   })
 
+const groupQuery = computed(() => groupSearch.value.trim().toLowerCase())
+const filteredGroups = computed(() => {
+  const query = groupQuery.value
+  return props.groupOptions.filter(option =>
+    !query || option.label.toLowerCase().includes(query) || option.description?.toLowerCase().includes(query)
+  )
+})
+const filteredAggregateOptions = computed(() => sortGroupOptions(filteredGroups.value))
+
 const groupTabs = computed(() => {
-  const query = groupSearch.value.trim().toLowerCase()
-  const filtered = props.groupOptions.filter((option) => {
-    if (!query) return true
-    return option.label.toLowerCase().includes(query) ||
-      Boolean(option.description && option.description.toLowerCase().includes(query))
-  })
+  const query = groupQuery.value
+  const filtered = filteredGroups.value
 
   const categoryById = new Map(props.groupCategories.map((category) => [category.id, category]))
   const groupsByCategory = new Map<string, KeyGroupOption[]>()
@@ -988,6 +1143,12 @@ watch(
   async (isOpen) => {
     if (!isOpen) return
     showMore.value = false
+    creationMode.value = 'single'
+    const saved = props.isEdit ? props.selectedKey?.aggregate : undefined
+    selectedAggregateGroupIds.value = saved ? [...saved.group_ids] : []
+    aggregateDefaultGroupId.value = saved ? formData.value.group_id : null
+    aggregateStrategy.value = saved?.strategy ?? 'available'
+    resetProtocols(saved?.protocols)
     // 编辑模式：名称属于该密钥，不随分组选择自动填充
     nameEditedByUser.value = props.isEdit
     groupSearch.value = ''
@@ -1067,7 +1228,7 @@ const recommendationStarEmoji = (rating: number | undefined, index: number) => {
   container-type: size;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
   row-gap: 16px;
   height: 100%;
   min-width: 0;
@@ -1075,7 +1236,7 @@ const recommendationStarEmoji = (rating: number | undefined, index: number) => {
 }
 .key-form .input-label { color: var(--key-form-ink); font-size: 13px; font-weight: 500; }
 .key-form .input-hint { color: var(--key-form-muted); font-size: 12px; line-height: 1.7; }
-.key-form .input {
+.key-form .input, .aggregate-key-settings :deep(.select-trigger) {
   min-height: 42px;
   border: 1px solid transparent;
   border-radius: 10px;
@@ -1086,13 +1247,109 @@ const recommendationStarEmoji = (rating: number | undefined, index: number) => {
   --tw-ring-shadow: 0 0 #0000;
 }
 .key-form .input::placeholder { color: var(--key-form-muted); opacity: .7; }
-.key-form .input:hover { border-color: var(--key-form-line); }
-.key-form .input:focus { border-color: #8297f5; box-shadow: 0 0 0 3px #8297f51a; outline: none; }
+.key-form .input:hover, .aggregate-key-settings :deep(.select-trigger:hover) { border-color: var(--key-form-line); }
+.key-form .input:focus, .aggregate-key-settings :deep(.select-trigger-open) { border-color: #8297f5; box-shadow: 0 0 0 3px #8297f51a; outline: none; }
 .key-form .input.border-red-500 { border-color: #ef4444; }
 .key-form textarea { resize: vertical; }
+.key-form-fields .input { font-family: inherit; }
 .key-group-search .input { padding-left: 36px; }
+.key-group-search > :first-child { z-index: 1; }
 .key-form-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-.key-form-panels, .key-more-settings { grid-area: 2 / 1; min-height: 0; }
+.key-form-panels, .key-more-settings { grid-area: 3 / 1; min-height: 0; }
+.key-form-edit { grid-template-rows: auto minmax(0, 1fr) auto; }
+.key-form-edit .key-form-panels, .key-form-edit .key-more-settings, .key-form-edit .aggregate-key-settings { grid-area: 2 / 1; }
+.key-form .key-creation-mode {
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--key-form-field);
+  color: var(--key-form-muted);
+  font: inherit;
+  font-size: 13px;
+}
+.key-creation-mode :deep(.ant-segmented-item-label) { min-height: 34px; line-height: 34px; font-weight: 500; }
+.key-creation-mode :deep(.ant-segmented-item:hover:not(.ant-segmented-item-selected):not(.ant-segmented-item-disabled)) {
+  color: var(--key-form-ink);
+}
+.key-creation-mode :deep(.ant-segmented-item:hover:not(.ant-segmented-item-selected):not(.ant-segmented-item-disabled)::after) {
+  background-color: var(--key-form-haze);
+}
+.key-creation-mode :deep(.ant-segmented-item-selected),
+.key-creation-mode :deep(.ant-segmented-thumb) {
+  border-radius: 9px;
+  background: var(--key-form-surface);
+  color: var(--tf-console-active-ink);
+}
+.key-creation-mode :deep(.ant-segmented-item:has(:focus-visible)),
+.aggregate-group-option:has(:focus-visible) { outline: 2px solid var(--tf-console-active-ink); outline-offset: -2px; }
+.aggregate-key-settings {
+  grid-area: 3 / 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 22px;
+  min-height: 0;
+  padding-bottom: 14px;
+}
+.aggregate-members { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 12px; }
+.aggregate-routing { overflow-y: auto; padding: 2px 6px 8px 3px; overscroll-behavior: contain; }
+.aggregate-key-settings[inert] { opacity: .55; }
+.aggregate-key-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.aggregate-key-heading h3 { color: var(--key-form-ink); font-size: 14px; font-weight: 600; }
+.aggregate-key-heading label { cursor: pointer; }
+.aggregate-key-heading p { margin-top: 4px; color: var(--key-form-muted); font-size: 12px; line-height: 1.6; }
+.aggregate-key-count { flex: none; padding: 4px 9px; border-radius: 999px; background: var(--key-form-haze); color: var(--tf-console-active-ink); font-size: 12px; }
+.aggregate-group-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 8px;
+  padding-right: 5px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.aggregate-group-list .aggregate-group-option {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: var(--key-form-field);
+  color: var(--key-form-ink);
+  font: inherit;
+  font-size: 13px;
+}
+.aggregate-group-option:hover { border-color: var(--key-form-line); }
+.aggregate-group-option.ant-checkbox-wrapper-checked { border-color: var(--tf-console-active-ink); background: var(--key-form-haze); }
+.aggregate-group-option :deep(.ant-checkbox + span) { display: flex; min-width: 0; flex: 1; align-items: center; gap: 7px; padding-right: 0; }
+.aggregate-group-option :deep(.ant-checkbox:not(.ant-checkbox-checked) .ant-checkbox-inner) { background: var(--key-form-surface); border-color: var(--key-form-line); }
+.aggregate-group-option :deep(.ant-checkbox-checked .ant-checkbox-inner) { background: rgb(var(--tf-console-primary-500)); border-color: transparent; }
+.aggregate-group-option-rate { margin-left: auto; flex: none; color: var(--key-form-muted); font-size: 12px; }
+.aggregate-key-empty { grid-column: 1 / -1; padding: 18px; color: var(--key-form-muted); text-align: center; font-size: 12px; }
+.aggregate-key-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.aggregate-key-field { display: flex; min-width: 0; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 500; }
+.aggregate-protocol-section { margin-top: 16px; padding: 16px; border: 1px solid var(--key-form-line); border-radius: 12px; }
+.aggregate-protocol-row { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--key-form-line); }
+.aggregate-protocol-row h4 { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-bottom: 10px; font-size: 14px; font-weight: 600; }
+.aggregate-protocol-row code { color: var(--key-form-muted); font-size: 11px; font-weight: 400; }
+.aggregate-protocol-row label { color: var(--key-form-muted); font-size: 12px; }
+.aggregate-protocol-section .input-hint { margin-top: 12px; }
+.aggregate-key-notice { margin-top: 12px; color: var(--key-form-muted); font-size: 12px; }
+@container (max-width: 720px) {
+  .aggregate-key-settings { display: block; overflow-y: auto; }
+  .aggregate-members { grid-template-rows: auto clamp(165px, 38cqh, 270px); }
+  .aggregate-group-list { overscroll-behavior: auto; }
+  .aggregate-routing { margin-top: 14px; overflow: visible; padding-inline: 3px; }
+}
+@container (max-width: 540px) {
+  .aggregate-key-fields { gap: 8px; }
+  .aggregate-key-field :deep(.select-trigger) { padding-inline: 10px; }
+  .aggregate-protocol-section { padding: 12px; }
+}
+@container (max-width: 420px) {
+  .aggregate-protocol-row .aggregate-key-fields { grid-template-columns: minmax(0, 1fr); }
+}
 .group-layout { display: grid; grid-template-columns: 148px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 18px; height: 100%; padding-bottom: 14px; }
 .group-layout[inert] { opacity: .55; }
 .group-layout[inert] .group-layout-list, .group-layout[inert] .group-layout-tabs { overflow: hidden; }

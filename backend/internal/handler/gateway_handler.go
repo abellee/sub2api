@@ -102,6 +102,9 @@ func NewGatewayHandler(
 		umqHelper = NewUserMsgQueueHelper(userMsgQueueService, SSEPingFormatClaude, pingInterval)
 	}
 
+	if apiKeyService != nil && gatewayService != nil {
+		apiKeyService.SetAggregateGateways(gatewayService, openAIGatewayService)
+	}
 	return &GatewayHandler{
 		gatewayService:            gatewayService,
 		openAIGatewayService:      openAIGatewayService,
@@ -373,8 +376,8 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 				}
 				if len(fs.FailedAccountIDs) == 0 {
 					cls := classifyNoAccountSelectionErrorFromGin(c, h.gatewayService, apiKey, reqModel, reqModel, service.PlatformGemini, err)
-					if !cls.ModelNotFound {
-						markOpsRoutingCapacityLimitedIfNoAvailable(c, err)
+					if !cls.ModelNotFound && markOpsRoutingCapacityLimitedIfNoAvailable(c, err) {
+						return
 					}
 					reqLog.Warn("gateway.select_account_no_available",
 						zap.String("model", reqModel),
@@ -792,8 +795,8 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 				}
 				if len(fs.FailedAccountIDs) == 0 {
 					cls := classifyNoAccountSelectionErrorFromGin(c, h.gatewayService, currentAPIKey, reqModel, reqModel, platform, err)
-					if !cls.ModelNotFound {
-						markOpsRoutingCapacityLimitedIfNoAvailable(c, err)
+					if !cls.ModelNotFound && markOpsRoutingCapacityLimitedIfNoAvailable(c, err) {
+						return
 					}
 					reqLog.Warn("gateway.select_account_no_available",
 						zap.String("model", reqModel),
@@ -830,6 +833,9 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 					} else if lastPolicyFailure.isChannelRestrictionOnly() {
 						cls := classifyNoAccountErrorWithContext(c, selectCtx, h.gatewayService, schedAPIKey, schedReqModel, reqModel, effectiveAPIKeyPlatform(c, schedAPIKey))
 						if !cls.ModelNotFound {
+							if isOpsNoAvailableAccountError(err) && middleware2.RetryAggregateGroup(c, nil) {
+								return
+							}
 							markOpsRoutingCapacityLimitedIfNoAvailable(c, err)
 							cls.Message = "No available accounts: " + err.Error()
 						}
@@ -1506,6 +1512,10 @@ func wrapAccountSlotRelease(slotCtx, accountCtx context.Context, release func())
 // Falls back to default models if no whitelist is configured
 func (h *GatewayHandler) Models(c *gin.Context) {
 	apiKey, _ := middleware2.GetAPIKeyFromContext(c)
+	if apiKey != nil && len(apiKey.AggregateGroups) > 0 {
+		writeOpenAIModelsList(c, h.aggregateModels(c, apiKey.AggregateGroups))
+		return
+	}
 
 	var groupID *int64
 	var platform string
@@ -1628,15 +1638,16 @@ func (h *GatewayHandler) CodexModels(c *gin.Context) {
 			ctx = context.WithValue(ctx, ctxkey.ForcePlatform, forcedPlatform)
 		}
 	}
-	modelIDs := h.codexModelIDsForGroup(ctx, apiKey.Group, forcedPlatform)
-	modelIDs = service.FilterCodexModelIDsForGroup(modelIDs, apiKey.Group)
-	modelIDs = h.gatewayService.CodexChannelModelFilter(ctx, &apiKey.Group.ID).FilterIDs(modelIDs)
-	body, err := h.gatewayService.BuildCodexModelsManifestForGroup(
-		ctx,
-		apiKey.Group,
-		forcedPlatform,
-		modelIDs,
-	)
+	var body []byte
+	var err error
+	if len(apiKey.AggregateGroups) > 0 {
+		body, err = service.BuildCodexModelsManifest(h.aggregateModels(c, apiKey.AggregateGroups))
+	} else {
+		modelIDs := h.codexModelIDsForGroup(ctx, apiKey.Group, forcedPlatform)
+		modelIDs = service.FilterCodexModelIDsForGroup(modelIDs, apiKey.Group)
+		modelIDs = h.gatewayService.CodexChannelModelFilter(ctx, &apiKey.Group.ID).FilterIDs(modelIDs)
+		body, err = h.gatewayService.BuildCodexModelsManifestForGroup(ctx, apiKey.Group, forcedPlatform, modelIDs)
+	}
 	if err != nil {
 		h.errorResponse(c, http.StatusInternalServerError, "api_error", "Failed to build Codex models manifest")
 		return
@@ -1953,6 +1964,10 @@ func mergeModelIDs(primary, secondary []string) []string {
 // GET /antigravity/models
 // 分组级模型白名单开启时按白名单过滤。
 func (h *GatewayHandler) AntigravityModels(c *gin.Context) {
+	if key, ok := middleware2.GetAPIKeyFromContext(c); ok && len(key.AggregateGroups) > 0 {
+		writeModelsList(c, service.PlatformAnthropic, h.aggregateModels(c, key.AggregateGroups))
+		return
+	}
 	models := antigravity.DefaultModels()
 	if apiKey, ok := middleware2.GetAPIKeyFromContext(c); ok && apiKey != nil && apiKey.Group != nil && apiKey.Group.ModelAllowlistEnabled() {
 		filtered := make([]antigravity.ClaudeModel, 0, len(models))
@@ -2316,6 +2331,9 @@ func (h *GatewayHandler) handleConcurrencyError(c *gin.Context, err error, slotT
 }
 
 func (h *GatewayHandler) handleFailoverExhausted(c *gin.Context, failoverErr *service.UpstreamFailoverError, platform string, streamStarted bool) {
+	if middleware2.RetryAggregateGroup(c, failoverErr) {
+		return
+	}
 	status, errType, message := failoverClientResponse(c, h.errorPassthroughService, failoverErr, platform, h.cfg)
 	h.handleStreamingAwareError(c, status, errType, message, streamStarted)
 }

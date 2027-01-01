@@ -738,10 +738,22 @@ func groupListOrder(params pagination.PaginationParams) []func(*entsql.Selector)
 }
 
 func (r *groupRepository) ListActive(ctx context.Context) ([]service.Group, error) {
-	groups, err := r.client.Group.Query().
-		Where(group.StatusEQ(service.StatusActive)).
-		Order(dbent.Asc(group.FieldSortOrder), dbent.Asc(group.FieldID)).
-		All(ctx)
+	return r.listActiveGroups(ctx, nil, true)
+}
+
+func (r *groupRepository) ListAggregateGroups(ctx context.Context, ids []int64, counts bool) ([]service.Group, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	return r.listActiveGroups(ctx, ids, counts)
+}
+
+func (r *groupRepository) listActiveGroups(ctx context.Context, ids []int64, withCounts bool) ([]service.Group, error) {
+	query := r.client.Group.Query().Where(group.StatusEQ(service.StatusActive))
+	if ids != nil {
+		query.Where(group.IDIn(ids...))
+	}
+	groups, err := query.Order(dbent.Asc(group.FieldSortOrder), dbent.Asc(group.FieldID)).All(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -754,6 +766,9 @@ func (r *groupRepository) ListActive(ctx context.Context) ([]service.Group, erro
 		groupIDs = append(groupIDs, g.ID)
 	}
 
+	if !withCounts {
+		return outGroups, nil
+	}
 	counts, err := r.loadAccountCounts(ctx, groupIDs)
 	if err == nil {
 		for i := range outGroups {
@@ -765,6 +780,33 @@ func (r *groupRepository) ListActive(ctx context.Context) ([]service.Group, erro
 	}
 
 	return outGroups, nil
+}
+
+// AggregateMetrics uses existing minute buckets, never individual usage records.
+func (r *groupRepository) AggregateMetrics(ctx context.Context, ids []int64, model string) (map[int64]service.AggregateMetric, error) {
+	rows, err := r.sql.QueryContext(ctx, `SELECT group_id,
+		SUM(success_requests), SUM(error_requests),
+        CASE WHEN SUM(ttft_count) >= $3 THEN SUM(ttft_sum_ms)::float8 / SUM(ttft_count)
+             WHEN SUM(duration_count) >= $3 THEN SUM(duration_sum_ms)::float8 / SUM(duration_count)
+             ELSE 0 END
+		FROM channel_monitor_v2_metrics_1m
+		WHERE bucket_start >= NOW() - INTERVAL '15 minutes'
+		  AND group_id = ANY($1) AND model = $2
+		GROUP BY group_id`, pq.Array(ids), model, service.AggregateMinSamples)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[int64]service.AggregateMetric)
+	for rows.Next() {
+		var id int64
+		var m service.AggregateMetric
+		if err := rows.Scan(&id, &m.Success, &m.Errors, &m.Latency); err != nil {
+			return nil, err
+		}
+		out[id] = m
+	}
+	return out, rows.Err()
 }
 
 func (r *groupRepository) ListActiveIDs(ctx context.Context) ([]int64, error) {

@@ -116,6 +116,7 @@ type APIKeyMutation struct {
 	deleted_at         *time.Time
 	key                *string
 	name               *string
+	aggregate_config   **domain.AggregateKey
 	status             *string
 	last_used_at       *time.Time
 	ip_whitelist       *[]string
@@ -529,6 +530,55 @@ func (m *APIKeyMutation) GroupIDCleared() bool {
 func (m *APIKeyMutation) ResetGroupID() {
 	m.group = nil
 	delete(m.clearedFields, apikey.FieldGroupID)
+}
+
+// SetAggregateConfig sets the "aggregate_config" field.
+func (m *APIKeyMutation) SetAggregateConfig(dk *domain.AggregateKey) {
+	m.aggregate_config = &dk
+}
+
+// AggregateConfig returns the value of the "aggregate_config" field in the mutation.
+func (m *APIKeyMutation) AggregateConfig() (r *domain.AggregateKey, exists bool) {
+	v := m.aggregate_config
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAggregateConfig returns the old "aggregate_config" field's value of the APIKey entity.
+// If the APIKey object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *APIKeyMutation) OldAggregateConfig(ctx context.Context) (v *domain.AggregateKey, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAggregateConfig is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAggregateConfig requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAggregateConfig: %w", err)
+	}
+	return oldValue.AggregateConfig, nil
+}
+
+// ClearAggregateConfig clears the value of the "aggregate_config" field.
+func (m *APIKeyMutation) ClearAggregateConfig() {
+	m.aggregate_config = nil
+	m.clearedFields[apikey.FieldAggregateConfig] = struct{}{}
+}
+
+// AggregateConfigCleared returns if the "aggregate_config" field was cleared in this mutation.
+func (m *APIKeyMutation) AggregateConfigCleared() bool {
+	_, ok := m.clearedFields[apikey.FieldAggregateConfig]
+	return ok
+}
+
+// ResetAggregateConfig resets all changes to the "aggregate_config" field.
+func (m *APIKeyMutation) ResetAggregateConfig() {
+	m.aggregate_config = nil
+	delete(m.clearedFields, apikey.FieldAggregateConfig)
 }
 
 // SetStatus sets the "status" field.
@@ -1532,7 +1582,7 @@ func (m *APIKeyMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *APIKeyMutation) Fields() []string {
-	fields := make([]string, 0, 23)
+	fields := make([]string, 0, 24)
 	if m.created_at != nil {
 		fields = append(fields, apikey.FieldCreatedAt)
 	}
@@ -1553,6 +1603,9 @@ func (m *APIKeyMutation) Fields() []string {
 	}
 	if m.group != nil {
 		fields = append(fields, apikey.FieldGroupID)
+	}
+	if m.aggregate_config != nil {
+		fields = append(fields, apikey.FieldAggregateConfig)
 	}
 	if m.status != nil {
 		fields = append(fields, apikey.FieldStatus)
@@ -1624,6 +1677,8 @@ func (m *APIKeyMutation) Field(name string) (ent.Value, bool) {
 		return m.Name()
 	case apikey.FieldGroupID:
 		return m.GroupID()
+	case apikey.FieldAggregateConfig:
+		return m.AggregateConfig()
 	case apikey.FieldStatus:
 		return m.Status()
 	case apikey.FieldLastUsedAt:
@@ -1679,6 +1734,8 @@ func (m *APIKeyMutation) OldField(ctx context.Context, name string) (ent.Value, 
 		return m.OldName(ctx)
 	case apikey.FieldGroupID:
 		return m.OldGroupID(ctx)
+	case apikey.FieldAggregateConfig:
+		return m.OldAggregateConfig(ctx)
 	case apikey.FieldStatus:
 		return m.OldStatus(ctx)
 	case apikey.FieldLastUsedAt:
@@ -1768,6 +1825,13 @@ func (m *APIKeyMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetGroupID(v)
+		return nil
+	case apikey.FieldAggregateConfig:
+		v, ok := value.(*domain.AggregateKey)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAggregateConfig(v)
 		return nil
 	case apikey.FieldStatus:
 		v, ok := value.(string)
@@ -2016,6 +2080,9 @@ func (m *APIKeyMutation) ClearedFields() []string {
 	if m.FieldCleared(apikey.FieldGroupID) {
 		fields = append(fields, apikey.FieldGroupID)
 	}
+	if m.FieldCleared(apikey.FieldAggregateConfig) {
+		fields = append(fields, apikey.FieldAggregateConfig)
+	}
 	if m.FieldCleared(apikey.FieldLastUsedAt) {
 		fields = append(fields, apikey.FieldLastUsedAt)
 	}
@@ -2056,6 +2123,9 @@ func (m *APIKeyMutation) ClearField(name string) error {
 		return nil
 	case apikey.FieldGroupID:
 		m.ClearGroupID()
+		return nil
+	case apikey.FieldAggregateConfig:
+		m.ClearAggregateConfig()
 		return nil
 	case apikey.FieldLastUsedAt:
 		m.ClearLastUsedAt()
@@ -2106,6 +2176,9 @@ func (m *APIKeyMutation) ResetField(name string) error {
 		return nil
 	case apikey.FieldGroupID:
 		m.ResetGroupID()
+		return nil
+	case apikey.FieldAggregateConfig:
+		m.ResetAggregateConfig()
 		return nil
 	case apikey.FieldStatus:
 		m.ResetStatus()

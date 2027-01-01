@@ -36,6 +36,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/tidwall/gjson"
+	"github.com/tidwall/sjson"
 	"go.uber.org/zap"
 )
 
@@ -883,8 +884,8 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 				cls := classifyNoAccountSelectionErrorFromGin(c, h.gatewayService, apiKey, forwardModel, reqModel, requestPlatform, err)
 				cls = classifySelectionFailureError(err, cls)
 				cls = customizeCompositeNoAccountResponse(c, apiKey, err, cls)
-				if !cls.ModelNotFound {
-					markOpsRoutingCapacityLimitedIfNoAvailable(c, err)
+				if !cls.ModelNotFound && markOpsRoutingCapacityLimitedIfNoAvailable(c, err) {
+					return
 				}
 				h.handleStreamingAwareError(c, cls.Status, cls.ErrType, cls.Message, streamStarted)
 				return
@@ -899,8 +900,8 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 				cls := classifyNoAccountErrorWithContext(c, selectionCtx, h.gatewayService, apiKey, forwardModel, reqModel, requestPlatform)
 				cls = classifySelectionFailureError(err, cls)
 				cls = customizeCompositeNoAccountResponse(c, apiKey, err, cls)
-				if !cls.ModelNotFound {
-					markOpsRoutingCapacityLimitedIfNoAvailable(c, err)
+				if !cls.ModelNotFound && markOpsRoutingCapacityLimitedIfNoAvailable(c, err) {
+					return
 				}
 				h.handleStreamingAwareError(c, cls.Status, cls.ErrType, cls.Message, streamStarted)
 			} else {
@@ -930,6 +931,9 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			cls := classifyNoAccountErrorFromGin(c, h.gatewayService, apiKey, forwardModel, reqModel, requestPlatform)
 			cls = customizeCompositeNoAccountResponse(c, apiKey, nil, cls)
 			if !cls.ModelNotFound {
+				if middleware2.RetryAggregateGroup(c, nil) {
+					return
+				}
 				markOpsRoutingCapacityLimited(c)
 			}
 			h.handleStreamingAwareError(c, cls.Status, cls.ErrType, cls.Message, streamStarted)
@@ -1297,7 +1301,10 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 					if filteredSource != "" {
 						// No same-account retry or further rotation, even for a
 						// different retryable failure on the alternate.
-						h.handleFailoverExhausted(c, failoverErr, streamStarted)
+						stopped := *failoverErr
+						stopped.PoolExhausted = false
+						stopped.NextAccountAction = service.NextAccountStop
+						h.handleFailoverExhausted(c, &stopped, streamStarted)
 						return
 					}
 					if failoverErr.Reason == service.OpenAIRequestFilteredReason {
@@ -1824,8 +1831,8 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 				if err != nil {
 					cls := classifyOpenAICompatibleNoAccountSelectionErrorFromGin(c, h.gatewayService, apiKey, currentRoutingModel, reqModel, err)
 					cls = customizeCompositeNoAccountResponse(c, apiKey, err, cls)
-					if !cls.ModelNotFound {
-						markOpsRoutingCapacityLimitedIfNoAvailable(c, err)
+					if !cls.ModelNotFound && markOpsRoutingCapacityLimitedIfNoAvailable(c, err) {
+						return
 					}
 					h.anthropicStreamingAwareError(c, cls.Status, cls.ErrType, cls.Message, streamStarted)
 					return
@@ -1840,8 +1847,8 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 				} else if lastPolicyFailure.isChannelRestrictionOnly() {
 					cls := classifyNoAccountErrorWithContext(c, selectionCtx, h.gatewayService, apiKey, currentRoutingModel, reqModel, openAICompatibleRequestPlatform(selectionCtx, apiKey))
 					cls = customizeCompositeNoAccountResponse(c, apiKey, err, cls)
-					if !cls.ModelNotFound {
-						markOpsRoutingCapacityLimitedIfNoAvailable(c, err)
+					if !cls.ModelNotFound && markOpsRoutingCapacityLimitedIfNoAvailable(c, err) {
+						return
 					}
 					h.anthropicStreamingAwareError(c, cls.Status, cls.ErrType, cls.Message, streamStarted)
 				} else {
@@ -1854,6 +1861,9 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 			cls := classifyOpenAICompatibleNoAccountErrorFromGin(c, h.gatewayService, apiKey, currentRoutingModel, reqModel)
 			cls = customizeCompositeNoAccountResponse(c, apiKey, nil, cls)
 			if !cls.ModelNotFound {
+				if middleware2.RetryAggregateGroup(c, nil) {
+					return
+				}
 				markOpsRoutingCapacityLimited(c)
 			}
 			h.anthropicStreamingAwareError(c, cls.Status, cls.ErrType, cls.Message, streamStarted)
@@ -2224,6 +2234,9 @@ func (h *OpenAIGatewayHandler) anthropicStreamingAwareError(c *gin.Context, stat
 
 // handleAnthropicFailoverExhausted maps upstream failover errors to Anthropic format.
 func (h *OpenAIGatewayHandler) handleAnthropicFailoverExhausted(c *gin.Context, failoverErr *service.UpstreamFailoverError, streamStarted bool) {
+	if middleware2.RetryAggregateGroup(c, failoverErr) {
+		return
+	}
 	status, errType, message := failoverClientResponse(c, h.errorPassthroughService, failoverErr, service.PlatformOpenAI, h.cfg)
 	h.anthropicStreamingAwareError(c, status, errType, message, streamStarted)
 }
@@ -3359,6 +3372,14 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 	// 必须在合成路由解析和上游模型映射之前执行。
 	// 与 HTTP 准入一致：帧内重复 model 键/大小写变体可能被上游按末值绑定，
 	// 全部候选值逐一校验，任一未命中即拒绝。
+	if effective := apiKey.AggregateResponseModel(reqModel); effective != reqModel {
+		firstMessage, err = sjson.SetBytes(firstMessage, "model", effective)
+		if err != nil {
+			closeOpenAIClientWS(wsConn, coderws.StatusPolicyViolation, "invalid model")
+			return
+		}
+		reqModel = effective
+	}
 	firstModelCandidates := requestmodel.FromBodyCandidates("", "application/json", firstMessage)
 	if blocked := blockedModelAllowlistCandidate(apiKey.Group, firstModelCandidates); blocked != "" {
 		service.MarkOpsClientBusinessLimited(c, service.OpsClientBusinessLimitedReasonLocalModelConfiguration)
@@ -4002,6 +4023,14 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 				// 帧内重复 model 键/大小写变体/嵌套 session.model 额外逐一校验，
 				// 防止候选集非空时掩盖被轮换掉的禁用模型。
 				frameModelCandidates := requestmodel.FromBodyCandidates("", "application/json", payload)
+				if effective := apiKey.AggregateResponseModel(model); effective != model {
+					for i, candidate := range frameModelCandidates {
+						if candidate == model {
+							frameModelCandidates[i] = effective
+						}
+					}
+					model = effective
+				}
 				candidates := append([]string{model}, frameModelCandidates...)
 				if blocked := blockedModelAllowlistCandidate(apiKey.Group, candidates); blocked != "" {
 					service.MarkOpsClientBusinessLimited(c, service.OpsClientBusinessLimitedReasonLocalModelConfiguration)
@@ -4025,6 +4054,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 				if model == "" {
 					model = reqModel
 				}
+				model = apiKey.AggregateResponseModel(model)
 				setOpsRequestContext(c, model, true)
 				routeModel := model
 				if apiKey.Group != nil && apiKey.Group.Platform == service.PlatformComposite {
@@ -4640,6 +4670,9 @@ func (h *OpenAIGatewayHandler) handleFailoverExhausted(c *gin.Context, failoverE
 			message = "previous_response_id requires an OpenAI API-key account for HTTP requests"
 		}
 		h.handleStreamingAwareError(c, http.StatusBadRequest, "invalid_request_error", message, streamStarted)
+		return
+	}
+	if middleware2.RetryAggregateGroup(c, failoverErr) {
 		return
 	}
 	status, errType, message := failoverClientResponse(c, h.errorPassthroughService, failoverErr, service.PlatformOpenAI, h.cfg)

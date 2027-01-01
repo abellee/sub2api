@@ -15,6 +15,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/ent/group"
 	"github.com/Wei-Shaw/sub2api/ent/usagelog"
 	"github.com/Wei-Shaw/sub2api/ent/user"
+	"github.com/Wei-Shaw/sub2api/internal/domain"
 )
 
 // APIKeyCreate is the builder for creating a APIKey entity.
@@ -96,6 +97,12 @@ func (_c *APIKeyCreate) SetNillableGroupID(v *int64) *APIKeyCreate {
 	if v != nil {
 		_c.SetGroupID(*v)
 	}
+	return _c
+}
+
+// SetAggregateConfig sets the "aggregate_config" field.
+func (_c *APIKeyCreate) SetAggregateConfig(v *domain.AggregateKey) *APIKeyCreate {
+	_c.mutation.SetAggregateConfig(v)
 	return _c
 }
 
@@ -531,6 +538,10 @@ func (_c *APIKeyCreate) createSpec() (*APIKey, *sqlgraph.CreateSpec) {
 		_spec.SetField(apikey.FieldName, field.TypeString, value)
 		_node.Name = value
 	}
+	if value, ok := _c.mutation.AggregateConfig(); ok {
+		_spec.SetField(apikey.FieldAggregateConfig, field.TypeJSON, value)
+		_node.AggregateConfig = value
+	}
 	if value, ok := _c.mutation.Status(); ok {
 		_spec.SetField(apikey.FieldStatus, field.TypeString, value)
 		_node.Status = value
@@ -778,6 +789,24 @@ func (u *APIKeyUpsert) UpdateGroupID() *APIKeyUpsert {
 // ClearGroupID clears the value of the "group_id" field.
 func (u *APIKeyUpsert) ClearGroupID() *APIKeyUpsert {
 	u.SetNull(apikey.FieldGroupID)
+	return u
+}
+
+// SetAggregateConfig sets the "aggregate_config" field.
+func (u *APIKeyUpsert) SetAggregateConfig(v *domain.AggregateKey) *APIKeyUpsert {
+	u.Set(apikey.FieldAggregateConfig, v)
+	return u
+}
+
+// UpdateAggregateConfig sets the "aggregate_config" field to the value that was provided on create.
+func (u *APIKeyUpsert) UpdateAggregateConfig() *APIKeyUpsert {
+	u.SetExcluded(apikey.FieldAggregateConfig)
+	return u
+}
+
+// ClearAggregateConfig clears the value of the "aggregate_config" field.
+func (u *APIKeyUpsert) ClearAggregateConfig() *APIKeyUpsert {
+	u.SetNull(apikey.FieldAggregateConfig)
 	return u
 }
 
@@ -1203,6 +1232,27 @@ func (u *APIKeyUpsertOne) UpdateGroupID() *APIKeyUpsertOne {
 func (u *APIKeyUpsertOne) ClearGroupID() *APIKeyUpsertOne {
 	return u.Update(func(s *APIKeyUpsert) {
 		s.ClearGroupID()
+	})
+}
+
+// SetAggregateConfig sets the "aggregate_config" field.
+func (u *APIKeyUpsertOne) SetAggregateConfig(v *domain.AggregateKey) *APIKeyUpsertOne {
+	return u.Update(func(s *APIKeyUpsert) {
+		s.SetAggregateConfig(v)
+	})
+}
+
+// UpdateAggregateConfig sets the "aggregate_config" field to the value that was provided on create.
+func (u *APIKeyUpsertOne) UpdateAggregateConfig() *APIKeyUpsertOne {
+	return u.Update(func(s *APIKeyUpsert) {
+		s.UpdateAggregateConfig()
+	})
+}
+
+// ClearAggregateConfig clears the value of the "aggregate_config" field.
+func (u *APIKeyUpsertOne) ClearAggregateConfig() *APIKeyUpsertOne {
+	return u.Update(func(s *APIKeyUpsert) {
+		s.ClearAggregateConfig()
 	})
 }
 
@@ -1841,6 +1891,27 @@ func (u *APIKeyUpsertBulk) UpdateGroupID() *APIKeyUpsertBulk {
 func (u *APIKeyUpsertBulk) ClearGroupID() *APIKeyUpsertBulk {
 	return u.Update(func(s *APIKeyUpsert) {
 		s.ClearGroupID()
+	})
+}
+
+// SetAggregateConfig sets the "aggregate_config" field.
+func (u *APIKeyUpsertBulk) SetAggregateConfig(v *domain.AggregateKey) *APIKeyUpsertBulk {
+	return u.Update(func(s *APIKeyUpsert) {
+		s.SetAggregateConfig(v)
+	})
+}
+
+// UpdateAggregateConfig sets the "aggregate_config" field to the value that was provided on create.
+func (u *APIKeyUpsertBulk) UpdateAggregateConfig() *APIKeyUpsertBulk {
+	return u.Update(func(s *APIKeyUpsert) {
+		s.UpdateAggregateConfig()
+	})
+}
+
+// ClearAggregateConfig clears the value of the "aggregate_config" field.
+func (u *APIKeyUpsertBulk) ClearAggregateConfig() *APIKeyUpsertBulk {
+	return u.Update(func(s *APIKeyUpsert) {
+		s.ClearAggregateConfig()
 	})
 }
 

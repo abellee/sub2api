@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"time"
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
@@ -58,12 +59,20 @@ func (r *groupRepository) observeIsolation(ctx context.Context, keyID, userID, g
 	if err != nil {
 		return 0, false, err
 	}
-	if key.GroupID == nil {
-		return 0, false, tx.Commit()
-	}
-	actual, err := client.Group.Get(ctx, *key.GroupID)
-	if err != nil {
-		return 0, false, err
+	var actual *dbent.Group
+	if key.AggregateConfig != nil {
+		if !slices.Contains(key.AggregateConfig.GroupIDs, sourceID) && !slices.Contains(key.AggregateConfig.GroupIDs, current.ID) {
+			return 0, false, tx.Commit()
+		}
+		actual = current
+	} else {
+		if key.GroupID == nil {
+			return 0, false, tx.Commit()
+		}
+		actual, err = client.Group.Get(ctx, *key.GroupID)
+		if err != nil {
+			return 0, false, err
+		}
 	}
 	if actual.ID != sourceID && actual.SyncIsolationSourceGroupID != sourceID {
 		// An administrator moved this key to an unrelated group while auth was cached.
@@ -105,7 +114,7 @@ func (r *groupRepository) observeIsolation(ctx context.Context, keyID, userID, g
 	}
 	// Move this user's corresponding keys only; preserve all other key fields.
 	result, err := client.ExecContext(ctx, `UPDATE api_keys SET group_id=$3, updated_at=NOW()
-		WHERE user_id=$1 AND deleted_at IS NULL AND group_id<>$3
+		WHERE user_id=$1 AND deleted_at IS NULL AND aggregate_config IS NULL AND group_id<>$3
 		AND (group_id=$2 OR group_id IN (SELECT id FROM groups WHERE sync_isolation_source_group_id=$2))`, userID, sourceID, targetID)
 	if err != nil {
 		return 0, false, err
@@ -122,6 +131,24 @@ func (r *groupRepository) observeIsolation(ctx context.Context, keyID, userID, g
 		return 0, false, err
 	}
 	return targetID, count > 0, tx.Commit()
+}
+
+// Aggregate keys keep their user-selected member IDs. Resolve isolation per
+// request instead of moving the default group of the whole key.
+func (r *groupRepository) AggregateIsolationTarget(ctx context.Context, userID int64, source *service.Group) (*service.Group, error) {
+	var id int64
+	err := scanSingleRow(ctx, r.sql, `SELECT COALESCE((
+		SELECT child.id FROM sync_isolation_windows w
+		JOIN groups child ON child.sync_isolation_source_group_id=w.group_id
+		WHERE w.user_id=$1 AND w.group_id=$2 AND child.deleted_at IS NULL
+		AND ( ($3 AND (w.state->>'isolated')::boolean)
+		   OR ($4 AND (w.state->>'cache_miss_isolated')::boolean) )
+		AND child.cache_miss_isolation_child=COALESCE($4 AND (w.state->>'cache_miss_isolated')::boolean,false)
+		LIMIT 1),0)`, []any{userID, source.ID, source.SyncIsolationEnabled, source.CacheMissIsolationEnabled}, &id)
+	if err != nil || id == 0 {
+		return source, err
+	}
+	return r.GetByIDLite(ctx, id)
 }
 
 func ensureIsolationGroup(ctx context.Context, client *dbent.Client, source *dbent.Group, userID int64, cacheMiss bool) (int64, error) {
