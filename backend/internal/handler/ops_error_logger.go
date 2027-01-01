@@ -507,12 +507,17 @@ func markOpsRoutingCapacityLimited(c *gin.Context) {
 	c.Set(opsRoutingCapacityLimitedKey, true)
 }
 
-func markOpsRoutingCapacityLimitedIfNoAvailable(c *gin.Context, err error) {
+// Return true only when the aggregate router will handle this failure.
+func markOpsRoutingCapacityLimitedIfNoAvailable(c *gin.Context, err error) bool {
 	middleware2.RecordGatewayTrialCause(c, err)
 	if !isOpsNoAvailableAccountError(err) {
-		return
+		return false
+	}
+	if middleware2.RetryAggregateGroup(c, nil) {
+		return true
 	}
 	markOpsRoutingCapacityLimited(c)
+	return false
 }
 
 func isOpsRoutingCapacityLimited(c *gin.Context) bool {

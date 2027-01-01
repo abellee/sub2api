@@ -470,6 +470,16 @@ func GroupIDNotNil() predicate.APIKey {
 	return predicate.APIKey(sql.FieldNotNull(FieldGroupID))
 }
 
+// AggregateConfigIsNil applies the IsNil predicate on the "aggregate_config" field.
+func AggregateConfigIsNil() predicate.APIKey {
+	return predicate.APIKey(sql.FieldIsNull(FieldAggregateConfig))
+}
+
+// AggregateConfigNotNil applies the NotNil predicate on the "aggregate_config" field.
+func AggregateConfigNotNil() predicate.APIKey {
+	return predicate.APIKey(sql.FieldNotNull(FieldAggregateConfig))
+}
+
 // StatusEQ applies the EQ predicate on the "status" field.
 func StatusEQ(v string) predicate.APIKey {
 	return predicate.APIKey(sql.FieldEQ(FieldStatus, v))

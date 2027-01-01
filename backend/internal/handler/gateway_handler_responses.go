@@ -282,8 +282,8 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 			if len(fs.FailedAccountIDs) == 0 {
 				cls := classifyNoAccountSelectionErrorFromGin(c, h.gatewayService, apiKey, reqModel, reqModel, effectiveAPIKeyPlatform(c, apiKey), err)
 				cls = classifySelectionFailureError(err, cls)
-				if !cls.ModelNotFound {
-					markOpsRoutingCapacityLimitedIfNoAvailable(c, err)
+				if !cls.ModelNotFound && markOpsRoutingCapacityLimitedIfNoAvailable(c, err) {
+					return
 				}
 				if !cls.ModelNotFound && cls.Status != http.StatusTooManyRequests {
 					cls.Message = "No available accounts: " + err.Error()
@@ -314,8 +314,8 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 				} else if lastPolicyFailure.isChannelRestrictionOnly() {
 					cls := classifyNoAccountErrorWithContext(c, selectCtx, h.gatewayService, schedAPIKey, schedReqModel, reqModel, effectiveAPIKeyPlatform(c, schedAPIKey))
 					cls = classifySelectionFailureError(err, cls)
-					if !cls.ModelNotFound {
-						markOpsRoutingCapacityLimitedIfNoAvailable(c, err)
+					if !cls.ModelNotFound && markOpsRoutingCapacityLimitedIfNoAvailable(c, err) {
+						return
 					}
 					if !cls.ModelNotFound && cls.Status != http.StatusTooManyRequests {
 						cls.Message = "No available accounts: " + err.Error()
@@ -781,6 +781,9 @@ func (h *GatewayHandler) responsesStreamingAwareError(c *gin.Context, status int
 
 // handleResponsesFailoverExhausted writes a failover-exhausted error in Responses format.
 func (h *GatewayHandler) handleResponsesFailoverExhausted(c *gin.Context, lastErr *service.UpstreamFailoverError, streamStarted bool) {
+	if middleware2.RetryAggregateGroup(c, lastErr) {
+		return
+	}
 	status, code, message := failoverClientResponse(c, h.errorPassthroughService, lastErr, service.PlatformAnthropic, h.cfg)
 	if streamStarted {
 		// Preserve an already forwarded terminal event; heartbeats still need a terminal frame.

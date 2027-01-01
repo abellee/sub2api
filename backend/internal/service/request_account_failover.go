@@ -240,9 +240,17 @@ func (s *GatewayService) PrepareRequestAccountFailover(ctx context.Context, grou
 		platform, model = decision.TargetPlatform, decision.UpstreamModel
 		ctx = WithCompositeRouteDecision(ctx, decision)
 	}
-	accounts, mixed, err := s.listSchedulableAccounts(ctx, groupID, platform, forced)
+	eligible, err := s.eligibleFailoverAccounts(ctx, groupID, platform, model, forced)
 	if err != nil {
 		return withRequestAccountFailoverCount(ctx, 0)
+	}
+	return s.settingService.withRequestAccountFailoverPolicy(withRequestAccountFailoverAccounts(ctx, eligible))
+}
+
+func (s *GatewayService) eligibleFailoverAccounts(ctx context.Context, groupID *int64, platform, model string, forced bool) ([]Account, error) {
+	accounts, mixed, err := s.listSchedulableAccounts(ctx, groupID, platform, forced)
+	if err != nil {
+		return nil, err
 	}
 	eligible := make([]Account, 0, len(accounts))
 	for i := range accounts {
@@ -253,7 +261,7 @@ func (s *GatewayService) PrepareRequestAccountFailover(ctx context.Context, grou
 			eligible = append(eligible, *a)
 		}
 	}
-	return s.settingService.withRequestAccountFailoverPolicy(withRequestAccountFailoverAccounts(ctx, eligible))
+	return eligible, nil
 }
 
 func (s *OpenAIGatewayService) PrepareRequestAccountFailover(ctx context.Context, groupID *int64, group *Group, model, platform string, capabilities ...OpenAIEndpointCapability) context.Context {
@@ -266,9 +274,17 @@ func (s *OpenAIGatewayService) PrepareRequestAccountFailover(ctx context.Context
 	if len(capabilities) > 0 {
 		capability = capabilities[0]
 	}
-	accounts, err := s.listSchedulableAccounts(ctx, groupID, platform)
+	eligible, err := s.eligibleFailoverAccounts(ctx, groupID, platform, model, capability)
 	if err != nil {
 		return withRequestAccountFailoverCount(ctx, 0)
+	}
+	return s.settingService.withRequestAccountFailoverPolicy(withRequestAccountFailoverAccounts(ctx, eligible))
+}
+
+func (s *OpenAIGatewayService) eligibleFailoverAccounts(ctx context.Context, groupID *int64, platform, model string, capability OpenAIEndpointCapability) ([]Account, error) {
+	accounts, err := s.listSchedulableAccounts(ctx, groupID, platform)
+	if err != nil {
+		return nil, err
 	}
 	eligible := make([]Account, 0, len(accounts))
 	for i := range accounts {
@@ -280,7 +296,7 @@ func (s *OpenAIGatewayService) PrepareRequestAccountFailover(ctx context.Context
 			eligible = append(eligible, accounts[i])
 		}
 	}
-	return s.settingService.withRequestAccountFailoverPolicy(withRequestAccountFailoverAccounts(ctx, eligible))
+	return eligible, nil
 }
 
 func (s *SettingService) withRequestAccountFailoverPolicy(ctx context.Context) context.Context {
@@ -358,6 +374,7 @@ func ForwardWithAccountRetries[T any](ctx context.Context, c *gin.Context, forwa
 		copy.SameAccountRetryDeadline = time.Time{}
 		copy.SkipAccountCooldown = true
 		if requestAccountFailoverFinalAttempt(ctx, accountID) {
+			copy.PoolExhausted = true
 			copy.NextAccountAction = NextAccountStop
 		}
 		err = &copy

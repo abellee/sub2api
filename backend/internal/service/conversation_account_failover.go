@@ -34,7 +34,7 @@ func ConversationBackgroundBillingEnabled(ctx context.Context) bool {
 
 // Media requests keep their existing lifetime, including media tools invoked
 // through conversation endpoints. Input images alone are still conversations.
-func conversationFailoverTimeoutAllowed(c *gin.Context, body []byte, upstreamModel string) bool {
+func ConversationReplayAllowed(c *gin.Context, body []byte, upstreamModel string) bool {
 	model := strings.ToLower(upstreamModel + " " + gjson.GetBytes(body, "model").String())
 	if c != nil && c.Request != nil {
 		model += " " + strings.ToLower(c.Request.URL.Path)
@@ -71,7 +71,7 @@ func conversationFailoverTimeoutAllowed(c *gin.Context, body []byte, upstreamMod
 // worker can finish accounting without touching the next attempt's response.
 func ForwardConversationWithAccountRetries[T any](ctx context.Context, c *gin.Context, body []byte, upstreamModel string, forward func(context.Context, *gin.Context) (*T, error), billLate func(context.Context, *T)) (*T, error) {
 	trace, _ := ctx.Value(requestAccountFailoverTraceKey{}).(*RequestAccountFailoverTrace)
-	if trace == nil || trace.timeout <= 0 || !RequestAccountFailoverEnabled(ctx) || !conversationFailoverTimeoutAllowed(c, body, upstreamModel) || c == nil || c.Request == nil {
+	if trace == nil || trace.timeout <= 0 || !RequestAccountFailoverEnabled(ctx) || !ConversationReplayAllowed(c, body, upstreamModel) || c == nil || c.Request == nil {
 		return ForwardWithAccountRetries(ctx, c, func() (*T, error) { return forward(ctx, c) })
 	}
 	return ForwardWithAccountRetries(ctx, c, func() (*T, error) {

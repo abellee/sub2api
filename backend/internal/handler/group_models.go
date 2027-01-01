@@ -42,7 +42,21 @@ func (h *APIKeyHandler) GetGroupModels(c *gin.Context) {
 	if response.ErrorFrom(c, err) {
 		return
 	}
-	response.Success(c, groupModels(g))
+	list := groupModels(g)
+	if c.Query("include_providers") != "true" {
+		response.Success(c, list)
+		return
+	}
+	providers := make(map[string]string)
+	for _, model := range list.Models {
+		if !strings.Contains(model, "*") {
+			providers[model] = service.AggregateModelProvider(g, model)
+		}
+	}
+	response.Success(c, struct {
+		groupModelList
+		Providers map[string]string `json:"providers"`
+	}{list, providers})
 }
 
 // The media catalog can contain inferred models and specifications. Only use

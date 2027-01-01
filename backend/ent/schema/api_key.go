@@ -44,6 +44,7 @@ func (APIKey) Fields() []ent.Field {
 		field.Int64("group_id").
 			Optional().
 			Nillable(),
+		field.JSON("aggregate_config", &domain.AggregateKey{}).Optional(),
 		field.String("status").
 			MaxLen(20).
 			Default(domain.StatusActive),

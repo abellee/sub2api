@@ -217,7 +217,11 @@
           </template>
 
           <template #card-tags="{ row }">
-            <div v-if="row.group" class="key-group-tags">
+            <div v-if="row.aggregate" class="key-group-tags">
+              <span class="key-group-protocol-tag">{{ t('keys.aggregateKeyMode') }} · {{ t('keys.aggregateTesting') }}</span>
+              <span class="key-group-custom-tag">{{ t('keys.selectedGroups', { count: row.aggregate.group_ids.length }) }}</span>
+            </div>
+            <div v-else-if="row.group" class="key-group-tags">
               <span
                 v-if="capFor(row.group.id) != null"
                 class="keys-group-cap-tag"
@@ -252,8 +256,11 @@
                 class="key-group-trigger"
                 :title="row.group ? `${row.group.name} · ${t('keys.clickToChangeGroup')}` : t('keys.clickToChangeGroup')"
               >
+                <span v-if="row.aggregate" class="truncate">
+                  {{ t('keys.aggregateDefaultGroup') }} · {{ row.group?.name || t('keys.noGroup') }}
+                </span>
                 <GroupBadge
-                  v-if="row.group"
+                  v-else-if="row.group"
                   class="key-group-badge"
                   :name="row.group.name"
                   :platform="row.group.platform || 'composite'"
@@ -268,7 +275,7 @@
                 <span v-else class="key-group-empty">{{ t('keys.noGroup') }}</span>
                 <Icon name="chevronDown" size="xs" class="shrink-0 text-gray-400" />
               </button>
-              <GroupUsageTierProgress v-if="row.group" :entries="usageTierProgress[row.group.id] ?? []" />
+              <GroupUsageTierProgress v-if="row.group && !row.aggregate" :entries="usageTierProgress[row.group.id] ?? []" />
             </div>
           </template>
 
@@ -616,7 +623,7 @@
       width="normal"
       @close="closeModals"
     >
-      <form id="key-form" @submit.prevent="handleSubmit" class="space-y-5">
+      <form id="key-form" @submit.prevent="handleSubmit()" class="space-y-5">
         <div>
           <label class="input-label">{{ t('keys.nameLabel') }}</label>
           <input
@@ -1446,7 +1453,7 @@ import type { GroupUsageTierProgress as UsageTierProgress } from '@/types/usageT
 	import EndpointPopover from '@/components/keys/EndpointPopover.vue'
 	import GroupBadge from '@/components/common/GroupBadge.vue'
 	import GroupOptionItem from '@/components/common/GroupOptionItem.vue'
-	import type { ApiKey, Group, PublicSettings, SubscriptionType, GroupPlatform, UpdateApiKeyRequest } from '@/types'
+	import type { AggregateKeyConfig, ApiKey, Group, PublicSettings, SubscriptionType, GroupPlatform, UpdateApiKeyRequest } from '@/types'
 import { GROUP_PLATFORM_OPTIONS } from '@/constants/platforms'
 import type { Column } from '@/components/common/types'
 import type { BatchApiKeyUsageStats } from '@/api/usage'
@@ -2532,9 +2539,9 @@ const confirmDelete = (key: ApiKey) => {
   showDeleteDialog.value = true
 }
 
-const handleSubmit = async () => {
-  // Validate group_id is required
-  if (formData.value.group_id === null) {
+const handleSubmit = async (selection?: { group_id: number; aggregate: AggregateKeyConfig }) => {
+  const groupId = selection?.group_id ?? formData.value.group_id
+  if (groupId === null) {
     appStore.showError(t('keys.groupRequired'))
     return
   }
@@ -2591,7 +2598,8 @@ const handleSubmit = async () => {
     if (showEditModal.value && selectedKey.value) {
       const updates: UpdateApiKeyRequest = {
         name: formData.value.name,
-        group_id: formData.value.group_id,
+        group_id: groupId,
+        ...selection,
         ip_whitelist: ipWhitelist,
         ip_blacklist: ipBlacklist,
         quota: quota,
@@ -2609,13 +2617,14 @@ const handleSubmit = async () => {
       const customKey = formData.value.use_custom_key ? formData.value.custom_key : undefined
       await keysAPI.create(
         formData.value.name,
-        formData.value.group_id,
+        groupId,
         customKey,
         ipWhitelist,
         ipBlacklist,
         quota,
         expiresInDays,
-        rateLimitData
+        rateLimitData,
+        selection?.aggregate
       )
       appStore.showSuccess(t('keys.keyCreatedSuccess'))
       // Only advance tour if active, on submit step, and creation succeeded
@@ -2626,7 +2635,16 @@ const handleSubmit = async () => {
     closeModals()
     loadApiKeys()
   } catch (error: any) {
-    const errorMsg = error.response?.data?.detail || t('keys.failedToSave')
+    let errorMsg = error.response?.data?.detail || error.message || t('keys.failedToSave')
+    if (selection) {
+      if (error.reason === 'AGGREGATE_NO_MODELS') {
+        errorMsg = t('keys.aggregateAllowlistRequired')
+      } else if (['AGGREGATE_ROUTE', 'GROUP_NOT_ALLOWED', 'AGGREGATE_CONFIG'].includes(error.reason)) {
+        errorMsg = t('keys.aggregateSettingsChanged')
+      } else if ((error.status ?? error.response?.status) === 404 && !error.reason) {
+        errorMsg = t('keys.aggregateServerUnavailable')
+      }
+    }
     appStore.showError(errorMsg)
     // Don't advance tour on error
   } finally {

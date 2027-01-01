@@ -93,14 +93,23 @@ func TestGatewayRoutesGroupModelAllowlistMountedOnEveryGatewayRoute(t *testing.T
 			"%s chain must mount groupModelAllowlist after auth and before %s", chain.group, chain.composite)
 	}
 
-	// codexDirect 链是一条 Use 调用，直接断言顺序。
-	codexDirect := regexp.MustCompile(regexp.QuoteMeta(`codexDirect.Use(groupBodyLimit, clientRequestID, opsErrorLogger, endpointNorm, gin.HandlerFunc(apiKeyAuth), groupClientFilter, groupProtocol, groupModelAllowlist, rejectConflictingFields, compositeTarget, requireGroupAnthropic)`))
-	require.Regexp(t, codexDirect, source, "codexDirect chain must mount the allowlist after auth and before compositeTarget")
+	// Both the original request and the retry must include the entire admission chain.
+	for _, registration := range []struct{ group, post string }{
+		{"codexDirect", "codexPOST"}, {"rootConversation", "rootPOST"},
+	} {
+		chain := regexp.QuoteMeta(registration.post+" := middleware.AggregatePOST("+registration.group+")") +
+			`\s*` + regexp.QuoteMeta(registration.group+".Use(gin.HandlerFunc(apiKeyAuth), groupClientFilter, groupProtocol, groupModelAllowlist, rejectConflictingFields, compositeTarget, requireGroupAnthropic)")
+		require.Regexp(t, chain, source, registration.group+" must replay auth and allowlist before composite routing")
+	}
+	for _, chain := range chains {
+		mount := regexp.QuoteMeta("middleware.AggregatePOST("+chain.group+")") + `\s*` + regexp.QuoteMeta(chain.group+".Use("+chain.auth)
+		require.Regexp(t, mount, source, chain.group+" must replay the full admission chain")
+	}
 
-	// 所有带 apiKeyAuth 的根路径路由必须收敛到 rootRoute，避免漏挂。
+	// 根路径路由统一通过 rootRoute 或上面验证过的 rootConversation 挂载。
 	stray := regexp.MustCompile(`\br\.(GET|POST|PUT|PATCH|DELETE)\("[^"]+",[^(]*apiKeyAuth`)
 	require.NotRegexp(t, stray, source,
-		"root alias routes must use rootRoute so the allowlist cannot be forgotten")
+		"root aliases must use rootRoute or rootConversation to include the allowlist")
 }
 
 // TestGatewayRoutesGroupModelAllowlistBlocksCompositeModelBeforeRewrite asserts

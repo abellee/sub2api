@@ -1,10 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { backgroundRequest } from '../networkWorker'
-import { bulkUpdate } from '../keys'
+import { bulkUpdate, create, update } from '../keys'
 
-const { put } = vi.hoisted(() => ({ put: vi.fn() }))
-vi.mock('../client', () => ({ apiClient: { put } }))
+const { put, post } = vi.hoisted(() => ({ put: vi.fn(), post: vi.fn() }))
+vi.mock('../client', () => ({ apiClient: { put, post } }))
+
+it('sends aggregate writes to dedicated endpoints and ordinary keys to the existing endpoint', async () => {
+  post.mockResolvedValue({ data: {} })
+  put.mockResolvedValue({ data: {} })
+  const aggregate = { group_ids: [10, 20], strategy: 'speed' as const }
+  await create('dual', 20, undefined, [], [], 3, undefined, undefined, aggregate)
+  expect(post).toHaveBeenCalledWith('/keys/aggregate', { name: 'dual', group_id: 20, quota: 3, aggregate }, backgroundRequest())
+  await update(9, { group_id: 20, aggregate })
+  expect(put).toHaveBeenCalledWith('/keys/9/aggregate', { group_id: 20, aggregate }, backgroundRequest())
+  await create('single', 10)
+  expect(post).toHaveBeenLastCalledWith('/keys', { name: 'single', group_id: 10 }, backgroundRequest())
+})
 
 describe('API key bulk updates', () => {
   beforeEach(() => {

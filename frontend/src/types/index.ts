@@ -815,7 +815,15 @@ export interface CompositeRouteDecision {
   reason?: string
 }
 
+export type AggregateProtocol = 'anthropic' | 'chat_completions' | 'responses' | 'google'
+export interface AggregateKeyConfig {
+  group_ids: number[]
+  strategy: 'speed' | 'rate' | 'available'
+  protocols?: Partial<Record<AggregateProtocol, { group_id: number; default_model: string }>>
+}
+
 export interface ApiKey {
+  aggregate?: AggregateKeyConfig
   id: number
   user_id: number
   key: string
@@ -848,6 +856,7 @@ export interface ApiKey {
 }
 
 export interface CreateApiKeyRequest {
+  aggregate?: AggregateKeyConfig
   name: string
   group_id?: number | null
   custom_key?: string // Optional custom API Key
@@ -861,6 +870,7 @@ export interface CreateApiKeyRequest {
 }
 
 export interface UpdateApiKeyRequest {
+  aggregate?: AggregateKeyConfig
   name?: string
   group_id?: number | null
   status?: 'active' | 'inactive'

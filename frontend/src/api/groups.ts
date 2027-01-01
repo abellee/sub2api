@@ -82,7 +82,18 @@ export async function getCategories(request?: BackgroundRequest): Promise<GroupC
   }
 }
 
+export interface GroupModels {
+  models: string[]
+  providers?: Record<string, Group['required_protocol']>
+}
+
+export async function getModels(groupId: number): Promise<GroupModels> {
+  const { data } = await apiClient.get<GroupModels>(`/groups/${groupId}/models`, { params: { include_providers: true } })
+  return data
+}
+
 export const userGroupsAPI = {
+  getModels,
   getUsageTierProgress,
   getAvailable,
   getUserGroupRates,

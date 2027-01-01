@@ -72,6 +72,7 @@ func TestUpstreamFailoverRounds(t *testing.T) {
 				var failure *UpstreamFailoverError
 				require.ErrorAs(t, err, &failure)
 				require.Equal(t, !requestAccountFailoverFinalAttempt(ctx, id), failure.ShouldRetryNextAccount())
+				require.Equal(t, requestAccountFailoverFinalAttempt(ctx, id), failure.PoolExhausted)
 				require.True(t, original.ShouldRetryNextAccount(), "do not mutate a shared upstream error")
 				excluded[id] = struct{}{}
 			}

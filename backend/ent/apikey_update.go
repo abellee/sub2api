@@ -17,6 +17,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/ent/predicate"
 	"github.com/Wei-Shaw/sub2api/ent/usagelog"
 	"github.com/Wei-Shaw/sub2api/ent/user"
+	"github.com/Wei-Shaw/sub2api/internal/domain"
 )
 
 // APIKeyUpdate is the builder for updating APIKey entities.
@@ -117,6 +118,18 @@ func (_u *APIKeyUpdate) SetNillableGroupID(v *int64) *APIKeyUpdate {
 // ClearGroupID clears the value of the "group_id" field.
 func (_u *APIKeyUpdate) ClearGroupID() *APIKeyUpdate {
 	_u.mutation.ClearGroupID()
+	return _u
+}
+
+// SetAggregateConfig sets the "aggregate_config" field.
+func (_u *APIKeyUpdate) SetAggregateConfig(v *domain.AggregateKey) *APIKeyUpdate {
+	_u.mutation.SetAggregateConfig(v)
+	return _u
+}
+
+// ClearAggregateConfig clears the value of the "aggregate_config" field.
+func (_u *APIKeyUpdate) ClearAggregateConfig() *APIKeyUpdate {
+	_u.mutation.ClearAggregateConfig()
 	return _u
 }
 
@@ -593,6 +606,12 @@ func (_u *APIKeyUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if value, ok := _u.mutation.Name(); ok {
 		_spec.SetField(apikey.FieldName, field.TypeString, value)
 	}
+	if value, ok := _u.mutation.AggregateConfig(); ok {
+		_spec.SetField(apikey.FieldAggregateConfig, field.TypeJSON, value)
+	}
+	if _u.mutation.AggregateConfigCleared() {
+		_spec.ClearField(apikey.FieldAggregateConfig, field.TypeJSON)
+	}
 	if value, ok := _u.mutation.Status(); ok {
 		_spec.SetField(apikey.FieldStatus, field.TypeString, value)
 	}
@@ -904,6 +923,18 @@ func (_u *APIKeyUpdateOne) SetNillableGroupID(v *int64) *APIKeyUpdateOne {
 // ClearGroupID clears the value of the "group_id" field.
 func (_u *APIKeyUpdateOne) ClearGroupID() *APIKeyUpdateOne {
 	_u.mutation.ClearGroupID()
+	return _u
+}
+
+// SetAggregateConfig sets the "aggregate_config" field.
+func (_u *APIKeyUpdateOne) SetAggregateConfig(v *domain.AggregateKey) *APIKeyUpdateOne {
+	_u.mutation.SetAggregateConfig(v)
+	return _u
+}
+
+// ClearAggregateConfig clears the value of the "aggregate_config" field.
+func (_u *APIKeyUpdateOne) ClearAggregateConfig() *APIKeyUpdateOne {
+	_u.mutation.ClearAggregateConfig()
 	return _u
 }
 
@@ -1409,6 +1440,12 @@ func (_u *APIKeyUpdateOne) sqlSave(ctx context.Context) (_node *APIKey, err erro
 	}
 	if value, ok := _u.mutation.Name(); ok {
 		_spec.SetField(apikey.FieldName, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.AggregateConfig(); ok {
+		_spec.SetField(apikey.FieldAggregateConfig, field.TypeJSON, value)
+	}
+	if _u.mutation.AggregateConfigCleared() {
+		_spec.ClearField(apikey.FieldAggregateConfig, field.TypeJSON)
 	}
 	if value, ok := _u.mutation.Status(); ok {
 		_spec.SetField(apikey.FieldStatus, field.TypeString, value)

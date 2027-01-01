@@ -143,8 +143,8 @@ func TestConversationFailoverExcludesMediaAndBackgroundTasks(t *testing.T) {
 		}, nil)
 		require.NoError(t, err)
 	}
-	require.True(t, conversationFailoverTimeoutAllowed(nil, []byte(`{"model":"gpt-5","input":[{"type":"input_image"}]}`), "gpt-5"))
-	require.False(t, conversationFailoverTimeoutAllowed(nil, []byte(`{"model":"alias"}`), "gemini-image"))
+	require.True(t, ConversationReplayAllowed(nil, []byte(`{"model":"gpt-5","input":[{"type":"input_image"}]}`), "gpt-5"))
+	require.False(t, ConversationReplayAllowed(nil, []byte(`{"model":"alias"}`), "gemini-image"))
 }
 
 func TestConversationFailoverCancellationRemainsCancellation(t *testing.T) {
