@@ -112,7 +112,7 @@ export default {
     createMode: '密钥创建方式',
     singleKeyMode: '普通密钥',
     aggregateKeyMode: '聚合密钥',
-    aggregateTesting: '测试中勿用',
+    aggregateTesting: 'beta',
     aggregateGroupsTitle: '选择子分组',
     aggregateGroupsHint: '各分组保留自己的模型白名单和倍率。',
     selectedGroups: '已选 {count} 个',
