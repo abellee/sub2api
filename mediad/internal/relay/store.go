@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -124,6 +123,7 @@ type MemoryStore struct {
 	upstream  *upstreamIndex
 	mu        sync.RWMutex
 	tasks     map[string]*Task
+	history   imageHistory
 	libraries map[string]*libraryFeed
 	onDirty   func()
 	root      string
@@ -157,7 +157,7 @@ func (s *MemoryStore) Create(task *Task) error {
 			}
 		}
 	}()
-	if _, exists := s.tasks[task.ID]; exists {
+	if _, archived := s.history.byID[task.ID]; archived || s.tasks[task.ID] != nil {
 		return fmt.Errorf("task already exists")
 	}
 	task.releaseCompletedRequest()
@@ -176,16 +176,17 @@ func (s *MemoryStore) Create(task *Task) error {
 func (s *MemoryStore) Get(id string) (*Task, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	t, ok := s.tasks[id]
-	return cloneTask(t), ok
+	if t := s.tasks[id]; t != nil {
+		return cloneTask(t), true
+	}
+	t, _ := s.lookupLocked(id)
+	return t, t != nil
 }
 
 // Public status and downloads do not need to copy saved prompts, credentials or image bodies.
 func (s *MemoryStore) PublicTask(id string) (*Task, bool) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	t, ok := s.tasks[id]
-	if !ok {
+	t, _ := s.snapshot(id)
+	if t == nil {
 		return nil, false
 	}
 	return &Task{ID: t.ID, Status: t.Status, Progress: t.Progress, CallbackState: t.CallbackState, CreatedAt: t.CreatedAt,
@@ -220,7 +221,10 @@ func (s *MemoryStore) update(task *Task, reopen bool) error {
 			}
 		}
 	}()
-	previous := s.tasks[task.ID]
+	previous, err := s.lookupLocked(task.ID)
+	if err != nil {
+		return err
+	}
 	if reopen {
 		if previous == nil || !canRecheck(previous) || task.Status != StatusDownloading || len(previous.DeletedFileIDs) != 0 {
 			return errTaskExpired
@@ -262,6 +266,7 @@ func (s *MemoryStore) update(task *Task, reopen bool) error {
 	if err := s.persist(task); err != nil {
 		return err
 	}
+	s.history.remove(task.ID)
 	s.tasks[task.ID] = cloneTask(task)
 	if previous == nil {
 		s.notifyLibrary(task)
@@ -276,7 +281,11 @@ func (s *MemoryStore) update(task *Task, reopen bool) error {
 func (s *MemoryStore) AcknowledgeFiles(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	task := cloneTask(s.tasks[id])
+	prev, err := s.lookupLocked(id)
+	if err != nil {
+		return err
+	}
+	task := cloneTask(prev)
 	if task == nil {
 		return os.ErrNotExist
 	}
@@ -284,22 +293,32 @@ func (s *MemoryStore) AcknowledgeFiles(id string) error {
 	if err := s.persist(task); err != nil {
 		return err
 	}
+	s.history.remove(id)
 	s.tasks[id] = task
 	return nil
 }
 
 func (s *MemoryStore) FindByIdempotencyKey(key string) (*Task, bool) {
+	t, _ := s.lookupKey(key)
+	return t, t != nil
+}
+
+// A read error must not turn a duplicate into another upstream submission.
+func (s *MemoryStore) lookupKey(key string) (*Task, error) {
 	if key == "" {
-		return nil, false
+		return nil, nil
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	if id, ok := s.history.byKey[key]; ok {
+		return s.lookupLocked(id)
+	}
 	for _, t := range s.tasks {
 		if t.IdempotencyKey == key {
-			return cloneTask(t), true
+			return cloneTask(t), nil
 		}
 	}
-	return nil, false
+	return nil, nil
 }
 
 func (s *MemoryStore) ListPending() []*Task {
@@ -342,6 +361,7 @@ func (s *MemoryStore) Delete(id string) error {
 		_ = os.RemoveAll(s.payloadDir(id))
 	}
 	delete(s.tasks, id)
+	s.history.remove(id)
 	s.onDirty()
 	return nil
 }
@@ -451,7 +471,12 @@ func (s *MemoryStore) GC(ttl time.Duration) int {
 	}
 	s.pruneDownloads()
 	removed := 0
+	now := time.Now()
 	for id, t := range s.tasks {
+		if s.indexImage(t, now) {
+			delete(s.tasks, id)
+			continue
+		}
 		// 未交给主站的结果不能因超时被清理。
 		if t.Video != nil && t.Video.Subscribed && t.Status == StatusFailed && time.Since(t.CreatedAt) < videoWindow {
 			continue
@@ -524,19 +549,8 @@ func NewDiskStore(root string) (*MemoryStore, error) {
 	if err := s.deletions.load(filepath.Join(root, "file-deletions")); err != nil {
 		return nil, err
 	}
-	entries, err := os.ReadDir(root)
-	if err != nil {
+	if err := s.loadTasks(); err != nil {
 		return nil, err
-	}
-	for _, e := range entries {
-		if filepath.Ext(e.Name()) != ".json" {
-			continue
-		}
-		task, err := s.readTask(filepath.Join(root, e.Name()), strings.TrimSuffix(e.Name(), ".json"))
-		if err != nil {
-			return nil, fmt.Errorf("read task %s: %w", e.Name(), err)
-		}
-		s.tasks[task.ID] = task
 	}
 	return s, nil
 }
@@ -564,6 +578,11 @@ func (s *MemoryStore) ListAll() []*Task {
 	out := make([]*Task, 0, len(s.tasks))
 	for _, t := range s.tasks {
 		out = append(out, cloneTask(t))
+	}
+	for id := range s.history.byID {
+		if t, err := s.lookupLocked(id); err == nil {
+			out = append(out, t)
+		}
 	}
 	return out
 }
@@ -620,6 +639,17 @@ func SaveSnapshot(path string, store *MemoryStore, stripCredential bool) error {
 			cp.Credential = ""
 		}
 		tasks = append(tasks, &cp)
+	}
+	for id := range store.history.byID {
+		t, err := store.lookupLocked(id)
+		if err != nil {
+			store.mu.RUnlock()
+			return err
+		}
+		if stripCredential {
+			t.Credential = ""
+		}
+		tasks = append(tasks, t)
 	}
 	store.mu.RUnlock()
 

@@ -240,7 +240,13 @@ func (h *RelayHandler) handleCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	h.createMu.Lock()
 	if task.IdempotencyKey != "" {
-		if prev, ok := h.store.FindByIdempotencyKey(task.IdempotencyKey); ok {
+		prev, err := h.store.lookupKey(task.IdempotencyKey)
+		if err != nil {
+			h.createMu.Unlock()
+			writeError(w, 503, "task_store_failed", "cannot read previous request")
+			return
+		}
+		if prev != nil {
 			h.createMu.Unlock()
 			if prev.Fingerprint != task.Fingerprint {
 				writeError(w, 409, "idempotency_conflict", "same key used with a different request")
@@ -271,8 +277,12 @@ func (h *RelayHandler) handleTaskStatus(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if digest, lookup := strings.CutPrefix(r.PathValue("taskID"), "lookup-"); lookup && len(digest) == 64 {
-		task, ok := h.store.FindByIdempotencyKey(digest)
-		if !ok || task.UserID != r.Header.Get(HeaderUserID) || task.KeyID != r.Header.Get(HeaderKeyID) || task.GroupID != r.Header.Get(HeaderGroupID) {
+		task, err := h.store.lookupKey(digest)
+		if err != nil {
+			writeError(w, 503, "task_store_failed", "cannot read previous request")
+			return
+		}
+		if task == nil || task.UserID != r.Header.Get(HeaderUserID) || task.KeyID != r.Header.Get(HeaderKeyID) || task.GroupID != r.Header.Get(HeaderGroupID) {
 			writeError(w, 404, "task_not_found", "task not found")
 			return
 		}
