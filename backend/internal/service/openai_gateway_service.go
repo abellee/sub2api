@@ -313,6 +313,7 @@ type OpenAIForwardResult struct {
 	ImageSizeBreakdown map[string]int
 	VideoCount         int
 	MediaTaskFailed    bool
+	MediaTaskStatus    string
 	VideoResolution    string
 	// VideoDurationSeconds 记录生成时长。上游另有合计计费秒数时，保留其小数精度。
 	VideoDurationSeconds int

@@ -91,6 +91,9 @@ type MediaHubRelayHandler struct {
 type mediaHubSettleChain struct{ h *MediaHubRelayHandler }
 
 func (c *mediaHubSettleChain) Settle(req mediahub.SettleRequest) error {
+	if c.h.oai != nil {
+		c.h.oai.apiKeyService.RecordMediaOutcome(req.Ctx, req.GroupID, req.Model, req.RequestID, mediaHubOutcome(req))
+	}
 	if c.h.oai != nil && req.MonitorAttempt != "" {
 		c.h.oai.gatewayService.FinishMediaAttempt(req.GroupID, req.AccountID, req.MonitorAttempt, req.Status == "succeeded", req.ResponseStatus)
 	}
@@ -240,7 +243,7 @@ func (h *MediaHubRelayHandler) Relay(c *gin.Context) {
 	if c.GetString(mediaProtocolKey) != "" {
 		clientPath = strings.TrimSuffix(c.Request.URL.Path, "/async")
 		if strings.HasPrefix(strings.ToLower(contentType), "multipart/") {
-			metadata, err = mediaImageMultipartMetadata(body, contentType)
+			metadata, err = service.MediaImageMultipartMetadata(body, contentType)
 			if err != nil {
 				mediaStandardError(c, 400, err.Error())
 				return
@@ -462,6 +465,13 @@ func (h *MediaHubRelayHandler) Relay(c *gin.Context) {
 				n = service.RequestedImageCount(metadata)
 			}
 			req.Parameters = map[string]any{"n": n}
+		}
+		if h.oai != nil && resp.StatusCode != http.StatusAccepted {
+			spec := service.ImageGenerationSpec(routeSize, estimate.Units)
+			if estimate.Kind == service.InflightEstimateVideo {
+				spec = service.VideoGenerationSpec(estimate.VideoResolution, estimate.VideoDurationSeconds)
+			}
+			h.oai.apiKeyService.RecordMediaOutcome(req.Ctx, gid, model, req.RequestID, service.MediaOutcome{Success: true, Spec: spec, Millis: req.Duration.Milliseconds()})
 		}
 		if err := h.billingSink.Settle(req); err != nil {
 			// 构建结算任务失败(而非计费本身):记录以便对账兜底。

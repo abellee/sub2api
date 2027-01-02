@@ -26,9 +26,38 @@ func aggregateRoute(c *gin.Context) string {
 		return service.AggregateResponses
 	case "messages", "messages/count_tokens":
 		return service.GroupProtocolAnthropic
+	case "images/generations", "images/edits", "images/generations/async", "images/edits/async":
+		return service.AggregateImages
+	case "videos", "videos/generations", "videos/edits", "videos/extensions":
+		return service.AggregateVideos
+	case "contents/generations/tasks", "api/v3/contents/generations/tasks", "v3/contents/generations/tasks":
+		return service.AggregateSeedance
+	case "media/*path":
+		if c.Request.Method == http.MethodPost {
+			return service.AggregateMediaRelay
+		}
 	case "v1beta/models/*modelAction", "v1beta/interactions", "v1beta/cachedContents":
 		if c.Request.Method == http.MethodPost {
 			return service.GroupProtocolGoogle
+		}
+	}
+	return ""
+}
+
+// Media relay task IDs already carry their own user/key ownership in mediad.
+// Native video providers instead keep the owner account under the creation group.
+func aggregateVideoTask(c *gin.Context) string {
+	path := strings.TrimPrefix(strings.TrimPrefix(c.FullPath(), "/v1/"), "/")
+	switch path {
+	case "contents/generations/tasks/:task_id", "api/v3/contents/generations/tasks/:task_id", "v3/contents/generations/tasks/:task_id":
+		return service.SeedanceTaskKey(c.Param("task_id"))
+	case "videos/:request_id", "videos/:request_id/content",
+		"videos/generations/:request_id", "videos/generations/:request_id/content",
+		"videos/edits/:request_id", "videos/edits/:request_id/content",
+		"videos/extensions/:request_id", "videos/extensions/:request_id/content":
+		id := strings.TrimSpace(c.Param("request_id"))
+		if !strings.HasPrefix(id, "mtask_") && !strings.HasPrefix(id, "seedance:") {
+			return id
 		}
 	}
 	return ""
@@ -43,15 +72,20 @@ func resolveAggregateKey(c *gin.Context, svc *service.APIKeyService, key *servic
 		c.Abort()
 		return nil
 	}
-	if model == "" && !isStagedFilesUploadRoute(c) {
+	var body []byte
+	contentType := c.GetHeader("Content-Type")
+	if (model == "" || route == service.GroupProtocolGoogle) && !isStagedFilesUploadRoute(c) {
 		switch c.Request.Method {
 		case http.MethodPost, http.MethodPatch, http.MethodPut:
-			models, ok := groupModelAllowlistModelsFromBody(c)
+			var ok bool
+			body, ok = groupModelAllowlistBody(c)
 			if !ok {
 				return nil
 			}
-			if len(models) > 0 {
-				model = models[0]
+			if model == "" {
+				if models := requestmodel.FromBodyCandidates(c.FullPath(), contentType, body); len(models) > 0 {
+					model = models[0]
+				}
 			}
 		}
 		if model == "" && strings.Contains(c.FullPath(), "/realtime") {
@@ -62,7 +96,17 @@ func resolveAggregateKey(c *gin.Context, svc *service.APIKeyService, key *servic
 	if key == nil {
 		return reject(http.StatusNotFound, service.ErrAggregateModel.Error())
 	}
-	resolved, fallback, err := svc.ResolveAggregate(c.Request.Context(), key, groupRequestProtocol(c), route, model, listing)
+	var resolved *service.APIKey
+	var fallback string
+	var err error
+	if task := aggregateVideoTask(c); task != "" {
+		resolved, err = svc.ResolveAggregateVideoTask(c.Request.Context(), key, task)
+		if errors.Is(err, service.ErrStickySessionNotFound) {
+			return reject(http.StatusNotFound, "Video request not found")
+		}
+	} else {
+		resolved, fallback, err = svc.ResolveAggregateRequest(c.Request.Context(), key, keyRequestProtocol(c, key), route, model, listing, contentType, body)
+	}
 	if errors.Is(err, service.ErrAggregateModel) {
 		MarkIngressRejected(c, IngressRejectModelNotAllowed)
 		service.MarkOpsClientBusinessLimited(c, service.OpsClientBusinessLimitedReasonLocalModelConfiguration)

@@ -192,6 +192,39 @@ func (r *aggregateLoadCache) GetAccountsLoadBatch(_ context.Context, accounts []
 	return r.loads, nil
 }
 
+func TestAggregateMediaStrategies(t *testing.T) {
+	groups := &aggregateTestGroups{rows: []Group{
+		aggregateTestGroup(10, 0.01, "shared"), aggregateTestGroup(20, 0.2, "shared"), aggregateTestGroup(30, 0.4, "shared"),
+	}, metrics: map[int64]AggregateMetric{
+		20: {Success: 1, Errors: 9, Latency: 1}, 30: {Success: 10, Latency: 9999},
+	}}
+	groups.rows[2].Platform = PlatformGrok
+	groups.rows[2].AllowImageGeneration = true
+	svc := NewAPIKeyService(nil, nil, groups, nil, nil, nil, &config.Config{})
+	svc.SetAggregateMediaBinding(func(id int64) AggregateMediaBinding { return AggregateMediaBinding{Enabled: id == 20, Video: true} })
+	svc.aggregateMediaGateway = &OpenAIGatewayService{billingService: NewBillingService(&config.Config{}, nil)}
+	spec := VideoGenerationSpec("", 0)
+	svc.aggregateMediaHistory = mediaHistoryStub{
+		20: mediaTestSamples(spec, 9, 1, 400),
+		30: mediaTestSamples(spec, 6, 4, 100),
+	}
+	seen := map[int64]string{}
+	svc.aggregateAccounts = func(_ context.Context, g *Group, route, model string) ([]Account, error) {
+		seen[g.ID] = route
+		return []Account{{ID: g.ID, Concurrency: 5}}, nil
+	}
+	key := &APIKey{ID: 7, UserID: 2, User: &User{ID: 2}, GroupID: &groups.rows[0].ID, Aggregate: &AggregateKeyConfig{GroupIDs: []int64{10, 20, 30}}}
+	for strategy, want := range map[string]int64{"rate": 20, "speed": 30, "available": 20} {
+		key.Aggregate.Strategy = strategy
+		got, replacement, err := svc.ResolveAggregate(context.Background(), key, GroupProtocolOpenAI, AggregateVideos, "shared", false)
+		require.NoError(t, err)
+		require.Equal(t, want, *got.GroupID, strategy)
+		require.Empty(t, replacement)
+		require.Empty(t, got.AggregateFallbackIDs)
+		require.Equal(t, map[int64]string{20: AggregateMediaRelay, 30: AggregateVideos}, seen)
+	}
+}
+
 func TestAggregateModelCapacityAndHealth(t *testing.T) {
 	groups := &aggregateTestGroups{rows: []Group{
 		aggregateTestGroup(10, 0.01, "gpt-shared"), aggregateTestGroup(20, 0.1, "gpt-shared"), aggregateTestGroup(30, 0.2, "gpt-shared"),

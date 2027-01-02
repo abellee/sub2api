@@ -150,14 +150,14 @@ func TestMediaImageMultipart(t *testing.T) {
 		_, _ = part.Write([]byte("\x89PNG\r\n\x1a\nimage"))
 	}
 	_ = w.Close()
-	out, err := mediaImageMultipartMetadata(body.Bytes(), w.FormDataContentType())
+	out, err := service.MediaImageMultipartMetadata(body.Bytes(), w.FormDataContentType())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !gjson.GetBytes(out, "stream").Bool() || gjson.GetBytes(out, "n").Int() != 2 || gjson.GetBytes(out, "images").Exists() || gjson.GetBytes(out, "mask").Exists() || gjson.GetBytes(out, "prompt").Exists() {
 		t.Fatal("routing metadata lost or image bytes encoded by main")
 	}
-	if _, err = mediaImageMultipartMetadata(body.Bytes(), "multipart/form-data"); err == nil {
+	if _, err = service.MediaImageMultipartMetadata(body.Bytes(), "multipart/form-data"); err == nil {
 		t.Fatal("missing boundary accepted")
 	}
 }

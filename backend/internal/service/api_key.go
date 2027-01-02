@@ -35,14 +35,16 @@ type APIKey struct {
 	// Only populated on the request-local copy used for model discovery.
 	AggregateGroups      []*Group `json:"-"`
 	AggregateFallbackIDs []int64  `json:"-"`
-	ID                   int64
-	UserID               int64
-	Key                  string
-	Name                 string
-	GroupID              *int64
-	Status               string
-	IPWhitelist          []string
-	IPBlacklist          []string
+	// Only set on the request-local key for an owned legacy video task.
+	AggregateVideoAccountID int64 `json:"-"`
+	ID                      int64
+	UserID                  int64
+	Key                     string
+	Name                    string
+	GroupID                 *int64
+	Status                  string
+	IPWhitelist             []string
+	IPBlacklist             []string
 	// 预编译的 IP 规则，用于认证热路径避免重复 ParseIP/ParseCIDR。
 	CompiledIPWhitelist *ip.CompiledIPRules `json:"-"`
 	CompiledIPBlacklist *ip.CompiledIPRules `json:"-"`

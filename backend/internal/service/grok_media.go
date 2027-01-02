@@ -824,6 +824,7 @@ func (s *OpenAIGatewayService) forwardGrokMediaWithGameplayObservation(
 		VideoCount:           usage.VideoCount,
 		VideoResolution:      usage.VideoResolution,
 		VideoDurationSeconds: usage.VideoDurationSeconds,
+		MediaTaskStatus:      strings.ToLower(strings.TrimSpace(gjson.GetBytes(respBody, "status").String())),
 		MediaTaskFailed:      endpoint == GrokMediaEndpointVideoStatus && isFailedMediaTaskStatus(gjson.GetBytes(respBody, "status").String()),
 	}, nil
 }

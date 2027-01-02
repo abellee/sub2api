@@ -1,4 +1,4 @@
-package handler
+package service
 
 import (
 	"bytes"
@@ -12,7 +12,7 @@ import (
 )
 
 // Read routing and billing fields without encoding or copying reference images.
-func mediaImageMultipartMetadata(body []byte, contentType string) ([]byte, error) {
+func MediaImageMultipartMetadata(body []byte, contentType string) ([]byte, error) {
 	_, params, err := mime.ParseMediaType(contentType)
 	if err != nil || params["boundary"] == "" {
 		return nil, fmt.Errorf("invalid multipart boundary")

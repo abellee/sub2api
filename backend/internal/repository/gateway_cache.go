@@ -53,6 +53,37 @@ func (c *gatewayCache) SetSessionAccountID(ctx context.Context, groupID int64, s
 	return c.rdb.Set(ctx, key, accountID, ttl).Err()
 }
 
+// FindVideoSession reads existing group-scoped bindings in one round trip.
+// Two providers can return the same task ID. Never guess which job to cancel.
+func (c *gatewayCache) FindVideoSession(ctx context.Context, groups []int64, session string) (int64, int64, error) {
+	keys := make([]string, len(groups))
+	for i, id := range groups {
+		keys[i] = buildSessionKey(id, session)
+	}
+	values, err := c.rdb.MGet(ctx, keys...).Result()
+	if err != nil {
+		return 0, 0, err
+	}
+	var groupID, accountID int64
+	for i, value := range values {
+		if value == nil {
+			continue
+		}
+		if groupID != 0 {
+			return 0, 0, service.ErrStickySessionNotFound
+		}
+		groupID = groups[i]
+		accountID, err = strconv.ParseInt(value.(string), 10, 64)
+		if err != nil || accountID <= 0 {
+			return 0, 0, service.ErrStickySessionNotFound
+		}
+	}
+	if groupID == 0 {
+		return 0, 0, service.ErrStickySessionNotFound
+	}
+	return groupID, accountID, nil
+}
+
 func (c *gatewayCache) RefreshSessionTTL(ctx context.Context, groupID int64, sessionHash string, ttl time.Duration) error {
 	key := buildSessionKey(groupID, sessionHash)
 	return c.rdb.Expire(ctx, key, ttl).Err()

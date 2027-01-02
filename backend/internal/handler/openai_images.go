@@ -161,6 +161,8 @@ func (h *OpenAIGatewayHandler) Images(c *gin.Context) {
 	}
 	defer inflightDone()
 
+	observation := mediaGenerationObservation{started: time.Now()}
+	defer observation.finish(c, h.apiKeyService, apiKey, clientRequestModel, service.ImageGenerationSpec(parsed.Size, parsed.N))
 	sessionHash := h.gatewayService.GenerateExplicitSessionHash(c, body)
 	ipv6SessionHash := sessionHash
 	requestCtx := service.WithOpenAIImageSizeRouting(service.WithOpenAIImagesEndpoint(service.WithOpenAIImageGenerationIntent(c.Request.Context())), parsed.Size)
@@ -295,6 +297,7 @@ func (h *OpenAIGatewayHandler) Images(c *gin.Context) {
 				return h.gatewayService.ForwardImages(service.WithOAuthIPv6Session(requestCtx, account, apiKey.ID, ipv6SessionHash), c, account, body, parsed, channelMapping.MappedModel)
 			})
 		}()
+		observation.generated, observation.failed = result != nil && result.ImageCount > 0, err != nil
 		finishErrorAttempt(c, attempt, result, err)
 		forwardDurationMs := time.Since(forwardStart).Milliseconds()
 		upstreamLatencyMs, _ := getContextInt64(c, service.OpsUpstreamLatencyMsKey)
