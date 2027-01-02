@@ -90,6 +90,9 @@ func TestForwardAsAnthropic_ConvertedPolicyFinalModelCapabilities(t *testing.T) 
 			wantChatEffort string
 			wantStatus     int
 		}{
+			{name: "Astra none", platform: PlatformOpenAI, model: "gpt-6.3-astra", effort: "none", wantEffort: "low"},
+			{name: "Astra explicit mapping", platform: PlatformOpenAI, model: "gpt-6.3-astra", effort: "none", to: "high", wantEffort: "high"},
+			{name: "Astra denied none", platform: PlatformOpenAI, model: "gpt-6.3-astra", effort: "none", to: ReasoningEffortMappingDeny, wantStatus: http.StatusForbidden},
 			{name: "mapped GPT61 none rejected", platform: PlatformKimi, model: "gpt-6.1-sol", effort: "high", to: "none", wantStatus: http.StatusBadRequest},
 			{name: "mapped GPT61 minimal cap rejected", platform: PlatformKimi, model: "gpt-6.1-sol", effort: "high", maxEffort: "minimal", wantStatus: http.StatusBadRequest},
 			{name: "OpenAI GPT61 final validation", platform: PlatformOpenAI, model: "gpt-6.1-sol", effort: "high", to: "none", wantStatus: http.StatusBadRequest},

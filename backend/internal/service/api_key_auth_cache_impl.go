@@ -437,7 +437,7 @@ func (s *APIKeyService) snapshotFromAPIKey(ctx context.Context, apiKey *APIKey) 
 			FreeOpenAIFast:                  apiKey.Group.FreeOpenAIFast,
 			DefaultMappedModel:              apiKey.Group.DefaultMappedModel,
 			MessagesDispatchModelConfig:     apiKey.Group.MessagesDispatchModelConfig,
-			ModelAllowlist:                  apiKey.Group.ModelAllowlist,
+			ModelAllowlist:                  GroupModelAllowlist{Enabled: apiKey.Group.ModelAllowlist.Enabled, Models: apiKey.Group.ModelAllowlist.Models},
 			AnthropicThinkingCompat:         apiKey.Group.AnthropicThinkingCompat,
 			AnthropicTemperatureCompat:      apiKey.Group.AnthropicTemperatureCompat,
 			CodexModelsManifestConfig:       apiKey.Group.CodexModelsManifestConfig,

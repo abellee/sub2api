@@ -95,6 +95,33 @@ describe('shared model plaza', () => {
   })
   afterEach(() => vi.useRealTimers())
 
+  it.each(['console', 'home'] as const)('groups prices and searches by manual series on %s', async variant => {
+    const models = [
+      { ...requestModel('one'), series: '编程' },
+      { ...requestModel('two'), series: '编程' },
+      { ...requestModel('three'), series: 'Chat' },
+      requestModel('other'),
+    ]
+    getModelPlaza.mockResolvedValue({ groups: [group(models)] })
+    const wrapper = mount(ModelPlazaContent, { props: { variant } })
+    try {
+      await flushPromises()
+      expect(wrapper.findAll('.series-title').map(h => h.text().replace(/\s/g, '')))
+        .toEqual(['编程2', 'Chat1', 'common.unassignedModels1'])
+      expect(wrapper.findAll('.model-plaza-table__name')).toHaveLength(4)
+      await wrapper.get('[role="searchbox"]').setValue('编程')
+      expect(wrapper.findAll('.series-title')).toHaveLength(1)
+      expect(wrapper.findAll('.model-plaza-table__name').map(e => e.text()).sort()).toEqual(['one', 'two'])
+      await wrapper.get('[role="searchbox"]').setValue('three')
+      expect(wrapper.get('.series-title').text()).toContain('Chat')
+      expect(wrapper.findAll('.model-plaza-table__name')).toHaveLength(1)
+      await wrapper.get('[role="searchbox"]').setValue('')
+      expect(wrapper.findAll('.stacked-pricing tbody tr.paid')).toHaveLength(4)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('shows precise request prices, defaults, free tiers and missing prices in the public table', async () => {
     const paid = requestModel()
     paid.pricing!.intervals = [tier(0.05, 128000)]
@@ -121,7 +148,58 @@ describe('shared model plaza', () => {
       expect(wrapper.emitted('timestamp')?.at(-1)?.[0]).toContain('数据更新时间')
       await wrapper.setProps({ language: 'en' })
       expect(wrapper.emitted('timestamp')?.at(-1)?.[0]).toContain('Data updated')
-      expect(wrapper.get('.model-plaza__pricing-alert').text()).toContain('Pricing note')
+      expect(wrapper.find('.model-plaza__pricing-alert').exists()).toBe(false)
+      const info = wrapper.get('.plaza-pricing-info')
+      expect(info.text()).toContain('Data updated')
+      expect(document.querySelector('.pricing-note')).toBeNull()
+      await info.get('button[aria-label="Pricing note"]').trigger('click')
+      expect(document.querySelector('[role="dialog"] .modal-title')?.textContent).toContain('Pricing note')
+      expect(document.querySelector('.pricing-note')?.textContent).toContain('Model prices are synchronized')
+      expect(document.querySelectorAll('.pricing-note a[target="_blank"]')).toHaveLength(8)
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+      await vi.waitFor(() => expect(document.querySelector('.pricing-note')).toBeNull())
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it.each(['console', 'home'] as const)('filters by category, provider and series together on %s', async variant => {
+    const makeGroup = (id: number, platform: string, category?: string) => ({
+      ...group([{ ...requestModel('model-' + id, platform), series: '系列' + id }]),
+      id, name: 'Group ' + id, category_id: category, category_name: category,
+    })
+    getModelPlaza.mockResolvedValue({ groups: [
+      makeGroup(1, 'openai', '对话'), makeGroup(2, 'gemini', '对话'),
+      makeGroup(3, 'openai', '绘图'), makeGroup(4, 'kimi'),
+    ] })
+    const wrapper = mount(ModelPlazaContent, { props: { variant } })
+    try {
+      await flushPromises()
+      const category = wrapper.get('.model-plaza__category-filter')
+      const choose = async (label: string) => {
+        await category.get('.select-trigger').trigger('click')
+        const options = Array.from(document.querySelectorAll<HTMLElement>('[role="listbox"] .select-option'))
+        expect(options.map(item => item.textContent?.trim())).toEqual(['全部分类', '对话', '绘图', '未分类'])
+        options.find(item => item.textContent?.trim() === label)!.click()
+        await vi.waitFor(() => expect(document.querySelector('[role="listbox"]')).toBeNull())
+      }
+      const names = () => wrapper.findAll('.model-plaza__console-group-name').map(item => item.text())
+      await wrapper.get('[aria-label="OpenAI"]').trigger('click')
+      await choose('对话')
+      expect(names()).toEqual(['Group 1'])
+      expect(wrapper.findAll('[role="radio"]')).toHaveLength(2)
+      await wrapper.get('[role="searchbox"]').setValue('系列2')
+      expect(names()).toEqual([])
+      await wrapper.get('[aria-label="Gemini"]').trigger('click')
+      expect(names()).toEqual(['Group 2'])
+      await wrapper.get('[role="searchbox"]').setValue('')
+      await choose('绘图')
+      expect(names()).toEqual(['Group 3'])
+      expect(wrapper.get('.stacked-pricing').text()).toContain('model-3')
+      await choose('未分类')
+      expect(names()).toEqual(['Group 4'])
+      await category.get('.select-clear').trigger('click')
+      expect(names()).toHaveLength(4)
     } finally {
       wrapper.unmount()
     }

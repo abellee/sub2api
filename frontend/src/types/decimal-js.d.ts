@@ -1,6 +1,7 @@
 declare module 'decimal.js' {
   class Decimal {
     constructor(value: Decimal.Value)
+    cmp(value: Decimal.Value): number
     isFinite(): boolean
     isZero(): boolean
     mul(value: Decimal.Value): Decimal

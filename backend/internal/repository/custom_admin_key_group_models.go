@@ -32,6 +32,7 @@ func (r *groupRepository) ScopedAdminUpdateGroupModels(ctx context.Context, id i
 	if !p.Policy.AllowsGroupConfig("groups.models.write", row.ID, row.Platform) {
 		return nil, infraerrors.NotFound("SCOPED_GROUP_NOT_FOUND", "分组不存在")
 	}
+	cfg.InheritSeries(row.ModelAllowlist.Series)
 	// 只写这一个业务字段，避免完整分组 Update 覆盖并发变化或修改费率等敏感配置。
 	if _, err = tx.Client().Group.Update().Where(group.IDEQ(id), group.DeletedAtIsNil()).SetModelAllowlist(service.DomainGroupModelAllowlist(cfg)).SetUpdatedAt(time.Now()).Save(txctx); err != nil {
 		return nil, err

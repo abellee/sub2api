@@ -110,7 +110,12 @@ func (s *OpenAIGatewayService) forwardResponsesViaRawChatCompletions(
 		return nil, fmt.Errorf("convert responses to chat completions: %w", err)
 	}
 
+	upstreamModel, fromSuffix := resolveGPT63NoneAlias(originalModel, upstreamModel)
 	chatReq.Model = upstreamModel
+	if fromSuffix && chatReq.ReasoningEffort == "" {
+		chatReq.ReasoningEffort = "none"
+	}
+	chatReq.ReasoningEffort = openai.NormalizeGPT63ReasoningEffort(upstreamModel, chatReq.ReasoningEffort)
 	if openai.GPT62ModelID(upstreamModel) != "" || openai.GPT63ModelID(upstreamModel) != "" {
 		chatReq.Temperature = nil
 		chatReq.TopP = nil

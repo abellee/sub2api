@@ -1,7 +1,6 @@
-export interface ModelAllowlistConfig {
-  enabled: boolean
-  models: string[]
-}
+import type { ModelAllowlist, ModelSeries } from '@/types'
+
+export type ModelAllowlistConfig = ModelAllowlist
 
 export interface ModelAllowlistItem {
   id: string
@@ -10,6 +9,7 @@ export interface ModelAllowlistItem {
 
 export interface ModelAllowlistState {
   enabled: boolean
+  series: ModelSeries[]
   savedModels: string[]
   items: ModelAllowlistItem[]
 }
@@ -21,6 +21,7 @@ export const createModelAllowlistState = (
   config?: Partial<ModelAllowlistConfig> | null,
 ): ModelAllowlistState => ({
   enabled: config?.enabled ?? false,
+  series: config?.series?.map(({ name, models }) => ({ name, models: [...models] })) ?? [],
   savedModels: normalizeModels(config?.models ?? []),
   items: [],
 })
@@ -125,14 +126,28 @@ export const addCustomModelAllowlistItem = (
   return null
 }
 
-export const buildModelAllowlistConfig = (
-  state: ModelAllowlistState,
-): ModelAllowlistConfig => ({
-  enabled: state.enabled,
-  models: state.items.length > 0
+export function assignModelSeries(state: ModelAllowlistState, id: string, name: string) {
+  for (const series of state.series) {
+    const index = series.models.indexOf(id)
+    if (index >= 0) series.models.splice(index, 1)
+    if (series.name === name) series.models.push(id)
+  }
+}
+
+export const buildModelAllowlistConfig = (state: ModelAllowlistState): ModelAllowlistConfig => {
+  const models = state.items.length > 0
     ? state.items.filter(item => item.selected).map(item => item.id)
-    : [...state.savedModels],
-})
+    : [...state.savedModels]
+  const selected = new Set(models)
+  return {
+    enabled: state.enabled,
+    models,
+    series: state.series.map(series => ({
+      name: series.name,
+      models: series.models.filter(id => selected.has(id)),
+    })),
+  }
+}
 
 export const selectedModelAllowlistCount = (state: ModelAllowlistState): number =>
   state.items.filter(item => item.selected).length
@@ -142,10 +157,11 @@ const normalizeModels = (models: string[]): string[] => {
   const out: string[] = []
   for (const raw of models) {
     const model = raw.trim()
-    if (!model || seen.has(model)) {
+    const key = model.toLowerCase()
+    if (!model || seen.has(key)) {
       continue
     }
-    seen.add(model)
+    seen.add(key)
     out.push(model)
   }
   return out

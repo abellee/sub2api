@@ -12,9 +12,12 @@ const groupsViewSource = readFileSync(
 
 describe("groups model allowlist layout", () => {
   it("keeps the toolbar outside of the scrolling list content", () => {
-    expect(groupsViewSource).toContain("overflow-hidden rounded-lg border");
-    expect(groupsViewSource).toContain("max-h-64 space-y-2 overflow-y-auto p-2");
-    expect(groupsViewSource).not.toContain("sticky top-0");
+    const editor = readFileSync(resolve(currentDir, "../GroupModelAllowlistEditor.vue"), "utf8");
+    expect(groupsViewSource.match(/<GroupModelAllowlistEditor/g)).toHaveLength(2);
+    expect(editor).toContain("overflow-hidden rounded-lg border");
+    expect(editor).toContain("overflow-y-auto");
+    expect(editor.indexOf('selectAllModelAllowlistItems(state)')).toBeLessThan(editor.indexOf('overflow-y-auto'));
+    expect(editor).not.toContain("sticky top-0");
   });
 
   it("uses a wide dialog and keeps model pricing controls responsive", () => {

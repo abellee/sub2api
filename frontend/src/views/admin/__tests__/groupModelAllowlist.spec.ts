@@ -2,11 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   addCustomModelAllowlistItem,
-  createModelAllowlistState,
+  assignModelSeries,
   type ModelAllowlistAddError,
-} from "../groupModelAllowlist";
-
-import {
   buildModelAllowlistConfig,
   createModelAllowlistState,
   hydrateModelAllowlistState,
@@ -70,6 +67,7 @@ describe("groupModelAllowlist", () => {
     moveModelAllowlistItem(state, 1, 0);
 
     expect(buildModelAllowlistConfig(state)).toEqual({
+      series: [],
       enabled: true,
       models: ["gpt-5.4", "gpt-5.5"],
     });
@@ -82,6 +80,7 @@ describe("groupModelAllowlist", () => {
     }, ["gpt-5.5", "gpt-5.4"]);
 
     expect(buildModelAllowlistConfig(state)).toEqual({
+      series: [],
       enabled: false,
       models: ["gpt-5.5"],
     });
@@ -94,6 +93,7 @@ describe("groupModelAllowlist", () => {
     });
 
     expect(buildModelAllowlistConfig(state)).toEqual({
+      series: [],
       enabled: true,
       models: ["gpt-5.5", "gpt-5.4"],
     });
@@ -161,4 +161,29 @@ describe("addCustomModelAllowlistItem", () => {
     const s = state();
     expect(addCustomModelAllowlistItem(s, "GPT-5.4")).toBe<ModelAllowlistAddError>("duplicate");
   });
+});
+
+it("keeps series independent from selection order and edits a copy of the group", () => {
+  const config = {
+    enabled: true,
+    models: ["first", "second-*", "last"],
+    series: [
+      { name: "A", models: ["second-*"] },
+      { name: "B", models: ["first"] },
+    ],
+  };
+  const state = createModelAllowlistState(config);
+  expect(buildModelAllowlistConfig(state)).toEqual(config);
+  setModelAllowlistCandidates(state, ["FIRST", "third"]);
+  expect(state.items.map(item => item.id)).toEqual(["first", "second-*", "last", "third"]);
+  assignModelSeries(state, "second-*", "B");
+  toggleModelAllowlistItem(state, "first");
+  setModelAllowlistCandidates(state, ["fourth"]);
+  expect(buildModelAllowlistConfig(state)).toEqual({
+    enabled: true,
+    models: ["second-*", "last"],
+    series: [{ name: "A", models: [] }, { name: "B", models: ["second-*"] }],
+  });
+  expect(config.series[0].models).toEqual(["second-*"]);
+  expect(config.series[1].models).toEqual(["first"]);
 });

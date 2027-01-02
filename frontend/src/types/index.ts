@@ -743,7 +743,13 @@ export interface AnthropicThinkingCompat {
   models?: string[]
 }
 
+export interface ModelSeries {
+  name: string
+  models: string[]
+}
+
 export interface ModelAllowlist {
+  series?: ModelSeries[]
   enabled: boolean
   models: string[]
 }

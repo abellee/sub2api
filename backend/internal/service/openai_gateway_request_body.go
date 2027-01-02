@@ -2024,11 +2024,73 @@ func normalizeOpenAIOAuthResponsesCompatibilityBody(body []byte) ([]byte, bool, 
 	return normalized, changed, nil
 }
 
+// A model suffix supplies the effort only when the client omitted it.
+// Preserve a mapped snapshot instead of replacing it with the base model.
+func resolveGPT63NoneAlias(requested, upstream string) (string, bool) {
+	if openai.CanonicalizeOpenAIModelAliasSpelling(requested) != "gpt-6.3-astra-none" {
+		return upstream, false
+	}
+	base := openai.GPT63ModelID(upstream)
+	if base == "" {
+		return upstream, false
+	}
+	if openai.CanonicalizeOpenAIModelAliasSpelling(upstream) == base+"-none" {
+		return base, true
+	}
+	return upstream, true
+}
+
+// Only rewrite the active configuration_update. Earlier turns are cached.
+func normalizeGPT63NoneEffort(body []byte, model, defaultPath string) ([]byte, bool, error) {
+	if openai.GPT63ModelID(model) == "" {
+		return body, false, nil
+	}
+	upstream, fromSuffix := resolveGPT63NoneAlias(gjson.GetBytes(body, "model").Str, model)
+	paths := []string{"reasoning.effort", "reasoning_effort", "output_config.effort"}
+	if idx, _ := latestResponsesInputEffort(body, recognizedResponsesEffort(model)); idx >= 0 {
+		paths = append(paths, fmt.Sprintf("input.%d.reasoning.effort", idx))
+	}
+	out := body
+	changed := false
+	for _, path := range paths {
+		effort := gjson.GetBytes(body, path).Str
+		if effort == "" {
+			continue
+		}
+		fromSuffix = false
+		normalized := openai.NormalizeGPT63ReasoningEffort(model, effort)
+		if normalized == effort {
+			continue
+		}
+		next, err := sjson.SetBytes(out, path, normalized)
+		if err != nil {
+			return body, false, err
+		}
+		out, changed = next, true
+	}
+	if fromSuffix {
+		next, err := sjson.SetBytes(out, defaultPath, "low")
+		if err != nil {
+			return body, false, err
+		}
+		out, changed = next, true
+	}
+	if upstream != model {
+		out = ReplaceModelInBody(out, upstream)
+		changed = true
+	}
+	return out, changed, nil
+}
+
 func normalizeGPT63ResponsesRequest(body []byte, model string) ([]byte, error) {
 	if openai.GPT63ModelID(model) == "" {
 		return body, nil
 	}
 	if err := validateGPT61RawEffort(body, model); err != nil {
+		return body, err
+	}
+	body, _, err := normalizeGPT63NoneEffort(body, model, "reasoning.effort")
+	if err != nil {
 		return body, err
 	}
 	normalized, _, err := normalizeGPT6ResponsesSampling(body, model)

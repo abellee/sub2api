@@ -452,6 +452,39 @@ describe('PlazaModelPricingTable', () => {
     expect(names).toEqual(['model-expensive', 'model-cheap', 'model-no-official'])
   })
 
+  it.each(['per_request', 'image', 'video'] as const)('%s 按最低实付价升序，免费在前、无价在后', (mode) => {
+    function model(name: string, price: number | string | null) {
+      const m = tokenModel({ name })
+      m.pricing!.billing_mode = mode
+      m.pricing!.per_request_price = price
+      return m
+    }
+
+    const tiered = model('tiered', mode === 'per_request' ? 0.3 : 0.01)
+    tiered.pricing!.intervals = [0.4, 0.2].map((price, index) => ({
+      tier_label: index ? 'small' : 'large', min_tokens: 0, max_tokens: null,
+      input_price: null, output_price: null, cache_write_price: null, cache_read_price: null,
+      per_request_price: price
+    }))
+    const wrapper = mountTable([
+      model('missing', null), tiered, model('z', '0.100000000000000002'),
+      model('free', 0), model('a', '0.100000000000000001'), model('single', 0.25)
+    ], 1, 0.5, { stacked: true })
+    expect(wrapper.findAll('.model-plaza-table__name').map(cell => cell.text())).toEqual([
+      'free', 'a', 'z', 'tiered', 'single', 'missing'
+    ])
+    if (mode === 'per_request') {
+      const prices = wrapper.findAll('tr.paid')[3].text().match(/\$[\d.]+/g)
+      expect(prices).toEqual(['$0.10', '$0.15', '$0.20'])
+    } else {
+      expect(wrapper.findAll('thead th').map(cell => cell.text())).toEqual(['modelPlaza.table.model', 'small', 'large'])
+      const cells = wrapper.findAll('tbody tr')[3].findAll('.pz-cell')
+      expect(cells[0].text()).toContain('$0.10')
+      expect(cells[1].text()).toContain('$0.20')
+    }
+    wrapper.unmount()
+  })
+
   it('官方输出价相同时按模型名降序(新版本号在前)', () => {
     const older = tokenModel({ name: 'gpt-5.5' })
     const newer = tokenModel({ name: 'gpt-5.6-sol' })
@@ -915,6 +948,21 @@ describe('PlazaModelPricingTable 分时计价', () => {
       }
     })
   }
+
+  it('按次模型切换时段后按当前实付价重新排序', async () => {
+    const timed = timePricedModel()
+    timed.pricing!.billing_mode = 'per_request'
+    timed.pricing!.per_request_price = 0.1
+    const fixed = tokenModel({ name: 'deepseek-fixed', platform: 'deepseek' })
+    fixed.pricing!.billing_mode = 'per_request'
+    fixed.pricing!.per_request_price = 0.08
+    const wrapper = mountTable([timed, fixed], 1)
+    const names = () => wrapper.findAll('.model-plaza-table__name').map(cell => cell.text())
+    expect(names()).toEqual([fixed.name, timed.name])
+    await wrapper.findAll('[role="tab"]')[1].trigger('click')
+    expect(names()).toEqual([timed.name, fixed.name])
+    wrapper.unmount()
+  })
 
   it('有分时倍率的模型通过标准/时段子 Tab 切换价格', async () => {
     const wrapper = mountTable([timePricedModel()], 0.8)

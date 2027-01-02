@@ -130,6 +130,7 @@ func chatCompletionsToResponses(req *ChatCompletionsRequest, allowAudio bool, op
 		}
 	}
 	req = &converted
+	req.ReasoningEffort = openai.NormalizeGPT63ReasoningEffort(req.Model, req.ReasoningEffort)
 	if err := openai.ValidateGPT61ReasoningEffort(req.Model, req.ReasoningEffort); err != nil {
 		return nil, err
 	}

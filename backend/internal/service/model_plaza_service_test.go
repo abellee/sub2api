@@ -1140,3 +1140,27 @@ func TestListGroups_GroupMediaPricesDoNotInjectGrokModels(t *testing.T) {
 	require.NotContains(t, byName, "grok-imagine-video")
 	require.NotContains(t, byName, "grok-imagine-video-1.5")
 }
+
+func TestListConfiguredPlazaGroups_SeriesOrderAndVisibility(t *testing.T) {
+	svc := newPlazaService(nil, []Group{
+		{ID: 1, Name: "a", Platform: PlatformOpenAI, ModelAllowlist: GroupModelAllowlist{
+			Models: []string{"a", "b", "c", "z", "zz"},
+			Series: []GroupModelSeries{
+				{Name: "First", Models: []string{"zz", "z"}},
+				{Name: "Empty", Models: []string{"hidden"}},
+				{Name: "Second", Models: []string{"b"}},
+			},
+		}},
+		{ID: 2, Name: "b", Platform: PlatformOpenAI, ModelAllowlist: GroupModelAllowlist{Models: []string{"z"}}},
+	}, nil)
+	out, err := svc.ListConfiguredGroups(context.Background())
+	require.NoError(t, err)
+	require.Len(t, out, 2)
+	summary := []string{}
+	for _, group := range out {
+		for _, model := range group.Models {
+			summary = append(summary, group.Name+"/"+model.Series+"/"+model.Name)
+		}
+	}
+	require.Equal(t, []string{"a/First/z", "a/First/zz", "a/Second/b", "a//a", "a//c", "b//z"}, summary)
+}

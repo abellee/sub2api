@@ -25,6 +25,7 @@ type PlazaOfficialPricing struct {
 
 // PlazaModel 模型广场中单个模型条目：按实收口径合成的展示定价 + 官方参考价。
 type PlazaModel struct {
+	Series          string
 	Name            string
 	Platform        string
 	Pricing         *ChannelModelPricing
@@ -277,6 +278,13 @@ func (s *ModelPlazaService) ListConfiguredGroups(ctx context.Context) ([]PlazaGr
 			VideoRateMultiplier:       g.VideoRateMultiplier,
 			LongContextPricingEnabled: g.LongContextPricingEnabled,
 		}
+		// 系列只为已经入选的模型附加展示信息，不能扩展广场的模型范围。
+		seriesByModel := make(map[string]int)
+		for i, series := range g.ModelAllowlist.Series {
+			for _, id := range series.Models {
+				seriesByModel[id] = i
+			}
+		}
 		seen := make(map[string]struct{}, len(g.ModelAllowlist.Models))
 		for _, configuredName := range g.ModelAllowlist.Models {
 			name := strings.TrimSpace(configuredName)
@@ -287,7 +295,12 @@ func (s *ModelPlazaService) ListConfiguredGroups(ctx context.Context) ([]PlazaGr
 				continue
 			}
 			seen[name] = struct{}{}
+			var series string
+			if idx, ok := seriesByModel[name]; ok {
+				series = g.ModelAllowlist.Series[idx].Name
+			}
 			pg.Models = append(pg.Models, PlazaModel{
+				Series:   series,
 				Name:     name,
 				Platform: g.Platform,
 			})
@@ -302,6 +315,14 @@ func (s *ModelPlazaService) ListConfiguredGroups(ctx context.Context) ([]PlazaGr
 			pg.Models[j].OfficialPricing = s.lookupOfficialPricing(ctx, pg.Models[j].Name, officialMemo)
 		}
 		sort.SliceStable(pg.Models, func(i, j int) bool {
+			a, assignedA := seriesByModel[pg.Models[i].Name]
+			b, assignedB := seriesByModel[pg.Models[j].Name]
+			if assignedA != assignedB {
+				return assignedA
+			}
+			if a != b {
+				return a < b
+			}
 			return pg.Models[i].Name < pg.Models[j].Name
 		})
 		out = append(out, pg)

@@ -80,7 +80,7 @@
         </thead>
         <tbody>
           <tr
-            v-for="{ model: m, period, key, line } in rows"
+            v-for="{ model: m, period, key, line, tiers } in rows"
             :key="key"
             :class="stacked ? line : undefined"
             class="border-b border-gray-100 transition-colors last:border-b-0 hover:bg-gray-50/70 dark:border-dark-800 dark:hover:bg-dark-800/50"
@@ -372,22 +372,22 @@
             <template v-else-if="line !== 'official'">
               <td colspan="4" class="pz-cell border-l border-gray-100 px-3 py-2.5 align-middle dark:border-dark-700/60">
                 <div
-                  v-if="requestIntervals(m).length"
+                  v-if="tiers[0]?.label"
                   class="flex flex-wrap items-center justify-center gap-1.5"
                 >
                   <span
-                    v-for="(tier, idx) in requestTiers(m)"
+                    v-for="(tier, idx) in tiers"
                     :key="idx"
                     class="inline-flex items-center gap-1 rounded-md bg-gray-100 px-2 py-0.5 font-mono text-xs text-gray-800 dark:bg-dark-700/60 dark:text-gray-200"
                   >
                     <span class="font-sans text-gray-400 dark:text-dark-500">{{ tier.label }}</span>
-                    {{ paidRequestPrice(m, tier.price, currencyFor(m), period)
+                    {{ paidRequestPrice(m, tier.price)
                     }}<span class="font-sans text-gray-400 dark:text-dark-500">{{ perUnitSuffix(m) }}</span>
                   </span>
                 </div>
-                <template v-else-if="m.pricing?.per_request_price != null">
+                <template v-else-if="tiers.length">
                   <span class="font-mono font-semibold text-gray-900 dark:text-gray-50">
-                    {{ paidRequestPrice(m, m.pricing.per_request_price, currencyFor(m), period) }}
+                    {{ paidRequestPrice(m, tiers[0].price) }}
                   </span>
                   <span class="ml-1 text-xs text-gray-400 dark:text-dark-500">{{ perUnitSuffix(m) }}</span>
                 </template>
@@ -448,7 +448,7 @@
         </thead>
         <tbody>
           <tr
-            v-for="m in mediaModels"
+            v-for="{ model: m, tiers } in mediaModels"
             :key="`${m.platform}:${m.name}`"
             class="border-b border-gray-100 transition-colors last:border-b-0 hover:bg-gray-50/70 dark:border-dark-800 dark:hover:bg-dark-800/50"
           >
@@ -475,7 +475,7 @@
               class="pz-cell px-3 py-2.5 text-center align-middle"
             >
               <span class="whitespace-nowrap font-mono text-xs text-gray-800 dark:text-gray-200">
-                {{ mediaPriceFor(m, col) }}
+                {{ mediaPriceFor(m, tiers, col) }}
               </span>
             </td>
             <td v-if="!stacked" class="border-l border-gray-100 py-2.5 pl-3 pr-5 text-right align-middle font-mono text-xs dark:border-dark-700/60">
@@ -503,12 +503,13 @@ import Decimal from 'decimal.js'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import { useClipboard } from '@/composables/useClipboard'
-import { formatScaled } from '@/utils/pricing'
+import { formatDecimal, formatScaled } from '@/utils/pricing'
 import ModelIcon from '@/components/common/ModelIcon.vue'
 import Select from '@/components/common/Select.vue'
 import { platformAccentColor, platformBadgeLightClass, platformLabel } from '@/utils/platformColors'
 import {
   BILLING_MODE_TOKEN,
+  BILLING_MODE_PER_REQUEST,
   BILLING_MODE_IMAGE,
   BILLING_MODE_VIDEO,
   REASONING_EFFORT_LEVELS,
@@ -568,32 +569,6 @@ const accentStyle = computed(() => ({ '--plaza-accent': platformAccentColor(prop
 
 const PER_MILLION = 1_000_000
 
-/**
- * 展示顺序:
- * 1. token 计费的排在前,按图/按次计费的沉到末尾——它们的官方 token 价与实付的按张/按次价不同量纲,混排无意义;
- * 2. 组内按官方输出价从高到低,无官方价的排最后;
- * 3. 同价按名称降序(新版本号在前,如 gpt-5.6 先于 gpt-5.5)。
- */
-const sortedModels = computed(() => {
-  return [...props.models].sort((a, b) => {
-    const ta = billingMode(a) === BILLING_MODE_TOKEN
-    const tb = billingMode(b) === BILLING_MODE_TOKEN
-    if (ta !== tb) return ta ? -1 : 1
-    const pa = a.official_pricing?.output_price ?? null
-    const pb = b.official_pricing?.output_price ?? null
-    if (pa != null && pb != null && pa !== pb) {
-      try {
-        return Number(pb) - Number(pa)
-      } catch {
-        return 0
-      }
-    }
-    if (pa != null && pb == null) return -1
-    if (pa == null && pb != null) return 1
-    return b.name.localeCompare(a.name)
-  })
-})
-
 const effectiveRate = computed(() => props.userRateMultiplier ?? props.rateMultiplier)
 const hasCustomRate = computed(
   () => props.userRateMultiplier != null && props.userRateMultiplier !== props.rateMultiplier
@@ -611,47 +586,66 @@ const expandedLongContext = ref<Record<string, boolean>>({})
 
 type PriceTab = { key: string; label: string; selectLabel: string; period: PlazaTimePricingPeriod | null; current: boolean }
 
+type RequestTier = { label: string; price: Decimal }
+
+// 与展示共用同一份实付价。图片、视频有分辨率档位时，默认价不参与排序。
+function requestTiers(model: PlazaModel, period: PlazaTimePricingPeriod | null): RequestTier[] {
+  const rate = period ? periodRate(period) : requestRate(model)
+  const tiers = (model.pricing?.intervals ?? []).flatMap(iv =>
+    iv.per_request_price == null ? [] : [{ label: tierLabel(iv), price: new Decimal(iv.per_request_price).mul(rate) }]
+  )
+  const base = model.pricing?.per_request_price
+  if (base != null && (!tiers.length || billingMode(model) === BILLING_MODE_PER_REQUEST)) {
+    tiers.unshift({ label: tiers.length ? t('modelPlaza.table.defaultPrice') : '', price: new Decimal(base).mul(rate) })
+  }
+  return tiers.sort((a, b) => a.price.cmp(b.price))
+}
+
+// Token 保持官方输出价降序，其余按最低实付价升序。无价排最后，同价按模型名降序。
+const sortedModels = computed(() => props.models.map(model => {
+  const mode = billingMode(model)
+  const token = mode === BILLING_MODE_TOKEN
+  const period = token || mode === BILLING_MODE_PER_REQUEST ? activePriceTab(model).period : null
+  const tiers = token ? [] : requestTiers(model, period)
+  const output = model.official_pricing?.output_price
+  const price = token ? (output == null ? null : new Decimal(output)) : tiers[0]?.price
+  return { model, mode, token, period, tiers, price }
+}).sort((a, b) => {
+  if (a.token !== b.token) return a.token ? -1 : 1
+  if (a.price == null && b.price != null) return 1
+  if (a.price != null && b.price == null) return -1
+  if (a.price != null && b.price != null) {
+    const order = a.price.cmp(b.price)
+    if (order) return a.token ? -order : order
+  }
+  return b.model.name.localeCompare(a.model.name)
+}))
+
 /** 模型广场并排显示，密钥弹窗上下对照，两处共用定价和时段选择。 */
 const rows = computed(() => {
   const lines = props.stacked ? ['official', 'paid'] : ['combined']
-  return sortedModels.value.flatMap((model) => {
-    const mode = billingMode(model)
+  return sortedModels.value.flatMap(({ model, mode, period, tiers }) => {
     if (mode === BILLING_MODE_IMAGE || mode === BILLING_MODE_VIDEO) return []
-    const period = activePriceTab(model).period
-    return lines.map((line) => ({ model, period, line, key: `${modelKey(model)}:${line}` }))
+    return lines.map((line) => ({ model, period, tiers, line, key: `${modelKey(model)}:${line}` }))
   })
 })
 
 const mediaTables = computed(() =>
   [BILLING_MODE_IMAGE, BILLING_MODE_VIDEO].flatMap((type) => {
-    const models = sortedModels.value.filter((model) => billingMode(model) === type)
-    return models.length ? [{ type, models, columns: mediaColumnLabels(models) }] : []
+    const models = sortedModels.value.filter(row => row.mode === type)
+    if (!models.length) return []
+    // 同一分辨率共用一列，按各列最低价从左往右排。
+    const tiers = models.flatMap(row => row.tiers).filter(tier => tier.label)
+    tiers.sort((a, b) => a.price.cmp(b.price))
+    const columns = [...new Set(tiers.map(tier => tier.label))]
+    if (!columns.length) columns.push(t('modelPlaza.table.allResolutions'))
+    return [{ type, models, columns }]
   })
 )
 
-function mediaColumnLabels(models: PlazaModel[]): string[] {
-  const labels: string[] = []
-  for (const m of models) {
-    for (const iv of requestIntervals(m)) {
-      const label = tierLabel(iv)
-      if (!labels.includes(label)) labels.push(label)
-    }
-  }
-  // 渠道定价未设置分辨率档位时,表头显示"所有分辨率",整列展示单价
-  if (labels.length === 0) return [t('modelPlaza.table.allResolutions')]
-  return labels
-}
-
-/** 指定分辨率列的单价:找到该档位的按次价并乘生效倍率;未设档位时整列展示单价。 */
-function mediaPriceFor(m: PlazaModel, column: string): string {
-  const intervals = requestIntervals(m)
-  if (intervals.length === 0) {
-    if (m.pricing?.per_request_price == null) return '-'
-    return `${paidRequestPrice(m, m.pricing.per_request_price, currencyFor(m))}${perUnitSuffix(m)}`
-  }
-  const interval = intervals.find((iv) => tierLabel(iv) === column)
-  if (!interval || interval.per_request_price == null) return '-'
-  return `${paidRequestPrice(m, interval.per_request_price, currencyFor(m))}${perUnitSuffix(m)}`
+function mediaPriceFor(m: PlazaModel, tiers: RequestTier[], column: string): string {
+  const tier = tiers.find(tier => !tier.label || tier.label === column)
+  return tier ? paidRequestPrice(m, tier.price) + perUnitSuffix(m) : '-'
 }
 
 /** 时段行的生效倍率 = 生效倍率 × 时段倍率(去掉浮点噪声)。 */
@@ -837,11 +831,9 @@ function requestRate(m: PlazaModel): number {
     : effectiveRate.value
 }
 
-/** 按次 / 按图片 / 按视频单价（乘该行生效倍率，不换算 1M）。国内模型用人民币符号。 */
-function paidRequestPrice(m: PlazaModel, value: PlazaPrice | null | undefined, currency: 'USD' | 'CNY' = 'USD', period?: PlazaTimePricingPeriod | null): string {
-  if (value == null) return '-'
-  const rate = period ? periodRate(period) : requestRate(m)
-  return `${currencySymbol(currency)}${formatScaled(value, 1, MIN_DECIMALS, rate).replace(/^\$/, '')}`
+/** 按次、图片、视频直接展示实付单价。 */
+function paidRequestPrice(m: PlazaModel, price: Decimal): string {
+  return currencySymbol(currencyFor(m)) + formatDecimal(price, MIN_DECIMALS)
 }
 
 /** 官方参考价不乘倍率。 */
@@ -908,18 +900,6 @@ function tierHint(m: PlazaModel): string {
   return m.long_context_basis === 'marginal'
     ? t('modelPlaza.table.tierHintMarginal')
     : t('modelPlaza.table.tierHint')
-}
-/** 按次/按图模式的阶梯定价(仅保留配了按次价的档位)。 */
-function requestIntervals(m: PlazaModel): PlazaPricingInterval[] {
-  return (m.pricing?.intervals ?? []).filter((iv) => iv.per_request_price != null)
-}
-
-function requestTiers(m: PlazaModel) {
-  const tiers = requestIntervals(m).map(iv => ({ label: tierLabel(iv), price: iv.per_request_price }))
-  if (m.pricing?.per_request_price != null) {
-    tiers.unshift({ label: t('modelPlaza.table.defaultPrice'), price: m.pricing.per_request_price })
-  }
-  return tiers
 }
 
 /** token 模式的整单上下文档位；后端不会在此契约中输出边际计价规则。 */

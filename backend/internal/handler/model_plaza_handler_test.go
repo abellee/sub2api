@@ -338,3 +338,13 @@ func TestModelPlazaHandler_VaryKeepsCORSOrigin(t *testing.T) {
 		require.Equal(t, []string{"Origin", "Accept-Language"}, w.Header().Values("Vary"))
 	}
 }
+
+func TestToModelPlazaGroupDTO_ModelSeries(t *testing.T) {
+	dto := toModelPlazaGroupDTO(&service.PlazaGroup{Models: []service.PlazaModel{{Name: "a", Series: "日常"}, {Name: "b"}}}, nil)
+	raw, err := json.Marshal(dto.Models)
+	require.NoError(t, err)
+	var models []map[string]any
+	require.NoError(t, json.Unmarshal(raw, &models))
+	require.Equal(t, "日常", models[0]["series"])
+	require.NotContains(t, models[1], "series")
+}

@@ -111,9 +111,12 @@ func (s *OpenAIGatewayService) forwardAsRawChatCompletionsWithStartTime(
 		return nil, err
 	}
 	// 3. Rewrite model in body (no protocol conversion)
-	upstreamBody := body
+	upstreamBody, _, err := normalizeGPT63NoneEffort(body, upstreamModel, "reasoning_effort")
+	if err != nil {
+		return nil, err
+	}
 	if upstreamModel != originalModel {
-		upstreamBody = ReplaceModelInBody(body, upstreamModel)
+		upstreamBody = ReplaceModelInBody(upstreamBody, upstreamModel)
 	}
 	if normalizedBody, normalized := NormalizeGLMOpenAIReasoningEffort(upstreamBody, upstreamModel); normalized {
 		upstreamBody = normalizedBody
