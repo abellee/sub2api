@@ -1,5 +1,6 @@
 export default {
   common: {
+    unassignedModels: 'Unassigned',
     qqGroupBinding: {
       title: 'Binding code',
       bound: 'QQ group linked',

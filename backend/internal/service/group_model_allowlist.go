@@ -11,21 +11,15 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 )
 
-// GroupModelAllowlist 是 service 层的分组模型白名单（与 domain.GroupModelAllowlist
-// 字段一致，ent 持久化用 domain 类型，边界处显式转换）。
-type GroupModelAllowlist struct {
-	Enabled bool     `json:"enabled"`
-	Models  []string `json:"models,omitempty"`
-}
+type GroupModelSeries = domain.GroupModelSeries
+type GroupModelAllowlist domain.GroupModelAllowlist
 
-// DomainGroupModelAllowlist 把 service 白名单转换为 ent 持久化使用的 domain 类型。
 func DomainGroupModelAllowlist(cfg GroupModelAllowlist) domain.GroupModelAllowlist {
-	return domain.GroupModelAllowlist{Enabled: cfg.Enabled, Models: cfg.Models}
+	return domain.GroupModelAllowlist(cfg)
 }
 
-// GroupModelAllowlistFromDomain 把 ent 读出的 domain 白名单转换为 service 类型。
 func GroupModelAllowlistFromDomain(cfg domain.GroupModelAllowlist) GroupModelAllowlist {
-	return GroupModelAllowlist{Enabled: cfg.Enabled, Models: cfg.Models}
+	return GroupModelAllowlist(cfg)
 }
 
 // supplementUnmappedOpenAIModels ensures a partial mapping catalog does not
@@ -51,14 +45,7 @@ func supplementUnmappedOpenAIModels(accounts []Account, models []string) []strin
 // enabled=true 且列表为空视为配置错误，返回 400 而不是运行时静默放行/拒绝。
 func normalizeGroupModelAllowlist(cfg GroupModelAllowlist) (GroupModelAllowlist, error) {
 	out := GroupModelAllowlist{Enabled: cfg.Enabled}
-	if len(cfg.Models) == 0 {
-		if out.Enabled {
-			return out, infraerrors.New(http.StatusBadRequest, "INVALID_MODEL_ALLOWLIST", "model allowlist cannot be enabled with an empty model list")
-		}
-		return out, nil
-	}
-
-	seen := make(map[string]struct{}, len(cfg.Models))
+	seen := make(map[string]string, len(cfg.Models))
 	out.Models = make([]string, 0, len(cfg.Models))
 	for _, model := range cfg.Models {
 		model = strings.TrimSpace(model)
@@ -69,7 +56,7 @@ func normalizeGroupModelAllowlist(cfg GroupModelAllowlist) (GroupModelAllowlist,
 		if _, ok := seen[key]; ok {
 			continue
 		}
-		seen[key] = struct{}{}
+		seen[key] = model
 		out.Models = append(out.Models, model)
 	}
 	if len(out.Models) == 0 {
@@ -78,7 +65,47 @@ func normalizeGroupModelAllowlist(cfg GroupModelAllowlist) (GroupModelAllowlist,
 		}
 		out.Models = nil
 	}
+	if cfg.Series != nil {
+		names := make(map[string]bool)
+		for _, series := range cfg.Series {
+			key := strings.ToLower(strings.TrimSpace(series.Name))
+			if key == "" || names[key] {
+				return out, infraerrors.BadRequest("INVALID_MODEL_SERIES", "模型系列名称不能为空或重复")
+			}
+			names[key] = true
+		}
+		out.Series = filterModelSeries(cfg.Series, seen)
+	}
 	return out, nil
+}
+
+// InheritSeries 旧客户端省略 series 时保留仍在白名单里的归属。显式传 [] 表示清空。
+func (a *GroupModelAllowlist) InheritSeries(previous []GroupModelSeries) {
+	if a.Series != nil || len(previous) == 0 {
+		return
+	}
+	current := make(map[string]string, len(a.Models))
+	for _, model := range a.Models {
+		current[strings.ToLower(model)] = model
+	}
+	a.Series = filterModelSeries(previous, current)
+}
+
+// 只分配白名单里的原始条目，不展开通配符。每个条目只归入第一个指定的系列。
+func filterModelSeries(series []GroupModelSeries, remaining map[string]string) []GroupModelSeries {
+	out := make([]GroupModelSeries, 0, len(series))
+	for _, item := range series {
+		members := make([]string, 0, len(item.Models))
+		for _, id := range item.Models {
+			key := strings.ToLower(strings.TrimSpace(id))
+			if model, ok := remaining[key]; ok {
+				members = append(members, model)
+				delete(remaining, key)
+			}
+		}
+		out = append(out, GroupModelSeries{Name: strings.TrimSpace(item.Name), Models: members})
+	}
+	return out
 }
 
 // ModelAllowlistEnabled 报告该分组是否启用了模型白名单。

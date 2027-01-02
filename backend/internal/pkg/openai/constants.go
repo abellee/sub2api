@@ -398,10 +398,18 @@ func ValidateGPT61ReasoningEffort(model, effort string) error {
 	return ValidateGPT61TerraReasoningEffort(model, effort)
 }
 
-// ValidateGPT63ReasoningEffort rejects disabled and minimal reasoning on GPT-6.3.
+// NormalizeGPT63ReasoningEffort maps an explicit none to Astra's lowest supported
+// level. Omitted effort and the distinct persistent mode ("disabled") stay intact.
+func NormalizeGPT63ReasoningEffort(model, effort string) string {
+	if strings.EqualFold(strings.TrimSpace(effort), "none") && GPT63ModelID(model) != "" {
+		return "low"
+	}
+	return effort
+}
+
+// ValidateGPT63ReasoningEffort accepts none as a compatibility alias for low.
 func ValidateGPT63ReasoningEffort(model, effort string) error {
-	switch strings.ToLower(strings.TrimSpace(effort)) {
-	case "none", "minimal":
+	if strings.EqualFold(strings.TrimSpace(effort), "minimal") {
 		if base := GPT63ModelID(model); base != "" {
 			return fmt.Errorf("%s does not support reasoning effort %q; use low, medium, high, xhigh or max", base, effort)
 		}

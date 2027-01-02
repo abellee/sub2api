@@ -1230,6 +1230,7 @@ func (s *adminServiceImpl) UpdateGroup(ctx context.Context, id int64, input *Upd
 		if err != nil {
 			return nil, err
 		}
+		modelAllowlist.InheritSeries(group.ModelAllowlist.Series)
 		group.ModelAllowlist = modelAllowlist
 	}
 	thinkingCompat := group.AnthropicThinkingCompat

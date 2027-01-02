@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -170,11 +171,8 @@ func cloneGroupForDuplicate(source *Group, operationID string) *Group {
 		RequirePrivacySet:               source.RequirePrivacySet,
 		DefaultMappedModel:              source.DefaultMappedModel,
 		MessagesDispatchModelConfig:     cloneGroupMessagesDispatchModelConfig(source.MessagesDispatchModelConfig),
-		ModelAllowlist: GroupModelAllowlist{
-			Enabled: source.ModelAllowlist.Enabled,
-			Models:  append([]string(nil), source.ModelAllowlist.Models...),
-		},
-		AnthropicTemperatureCompat: temperature,
+		ModelAllowlist:                  cloneGroupModelAllowlist(source.ModelAllowlist),
+		AnthropicTemperatureCompat:      temperature,
 		AnthropicThinkingCompat: GroupAnthropicThinkingCompat{
 			Enabled:   source.AnthropicThinkingCompat.Enabled,
 			AllModels: source.AnthropicThinkingCompat.AllModels,
@@ -266,4 +264,13 @@ func (s *adminServiceImpl) DuplicateGroup(ctx context.Context, id int64, actorSc
 			return recovered, nil
 		}
 	}
+}
+
+func cloneGroupModelAllowlist(cfg GroupModelAllowlist) GroupModelAllowlist {
+	cfg.Models = slices.Clone(cfg.Models)
+	cfg.Series = slices.Clone(cfg.Series)
+	for i := range cfg.Series {
+		cfg.Series[i].Models = slices.Clone(cfg.Series[i].Models)
+	}
+	return cfg
 }

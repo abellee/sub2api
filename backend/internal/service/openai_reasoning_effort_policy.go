@@ -689,7 +689,9 @@ func applyMessagesConvertedReasoningEffortPolicy(ctx context.Context, account *A
 			updated, changed = capped, changed || cappedChanged
 		}
 	}
-	return updated, changed, nil
+	// Let group mappings (including a denial of none) see the original preference.
+	normalized, rewritten, err := normalizeGPT63NoneEffort(updated, upstreamModel, "reasoning.effort")
+	return normalized, changed || rewritten, err
 }
 
 func mapReasoningEffort(raw string, mappings []ReasoningEffortMapping, requestModel string) (string, bool) {

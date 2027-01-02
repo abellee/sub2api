@@ -10,7 +10,6 @@ import { useTheme, type ThemeChoice } from '@/composables/useTheme'
 
 const authStore = useAuthStore()
 const route = useRoute()
-const timestamp = ref('')
 const { locale } = useI18n()
 const pageRef = ref<HTMLElement | null>(null)
 const header = ref<HTMLElement | null>(null)
@@ -189,13 +188,11 @@ onBeforeUnmount(() => {
       </section>
 
       <div class="llmf-plaza-content" :style="{ '--plaza-header-height': headerHeight + 'px' }">
-        <div class="llmf-plaza-updated">{{ timestamp }}</div>
         <ModelPlazaContent
           variant="home"
           :language="language"
           :authenticated="isAuthenticated"
           :initial-group-id="Number(route.query.group) || undefined"
-          @timestamp="timestamp = $event"
         />
       </div>
     </div>
@@ -1763,17 +1760,11 @@ onBeforeUnmount(() => {
   right: 12px;
 }
 
-.llmf-plaza-updated {
-  margin-bottom: 12px;
-  color: var(--muted);
-  font-size: 12px;
-  text-align: right;
-}
 @media (min-width: 761px) {
   .llmf-plaza-content {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
     height: calc(100dvh - var(--plaza-header-height) - 24px);
     scroll-margin-top: calc(var(--plaza-header-height) + 12px);
   }
@@ -1797,6 +1788,5 @@ onBeforeUnmount(() => {
   .llmf-switches { grid-area: 2 / 2; justify-self: end; padding: 0; border: 0; }
   .llmf-auth-actions { grid-area: 1 / 2; justify-self: end; gap: 6px; }
   .llmf-page .llmf-header-action { padding: 0 8px; }
-  .llmf-plaza-updated { font-size: 11px; }
 }
 </style>

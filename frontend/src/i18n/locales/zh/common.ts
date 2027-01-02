@@ -1,5 +1,6 @@
 export default {
   common: {
+    unassignedModels: '未分系列',
     qqGroupBinding: {
       title: '绑定码',
       bound: '已绑定 QQ 群',

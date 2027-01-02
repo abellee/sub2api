@@ -235,7 +235,13 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 		err           error
 	)
 	if isResponsesShape {
-		responsesBody, err = sjson.SetBytes(body, "model", upstreamModel)
+		responsesBody, _, err = normalizeGPT63NoneEffort(body, upstreamModel, "reasoning.effort")
+		if err != nil {
+			return nil, err
+		}
+		if originalModel != upstreamModel {
+			responsesBody, err = sjson.SetBytes(responsesBody, "model", upstreamModel)
+		}
 		if err != nil {
 			return nil, fmt.Errorf("rewrite model in responses-shape body: %w", err)
 		}
@@ -266,7 +272,12 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 	} else {
 		// Normal path: convert Chat Completions → Responses.
 		// ChatCompletionsToResponses always sets Stream=true (upstream always streams).
+		var fromSuffix bool
+		upstreamModel, fromSuffix = resolveGPT63NoneAlias(originalModel, upstreamModel)
 		chatReq.Model = upstreamModel
+		if fromSuffix && chatReq.ReasoningEffort == "" {
+			chatReq.ReasoningEffort = "none"
+		}
 		responsesReq, err = chatCompletionsToResponses(s.cfg, &chatReq)
 		if err != nil {
 			writeChatInputAudioValidationError(c, err)

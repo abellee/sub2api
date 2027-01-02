@@ -119,3 +119,43 @@ func TestAdminService_UpdateGroup_NormalizesAndResetsModelAllowlist(t *testing.T
 	require.False(t, repo.updated.ModelAllowlist.Enabled)
 	require.Empty(t, repo.updated.ModelAllowlist.Models)
 }
+
+func TestAdminService_ModelAllowlistSeries(t *testing.T) {
+	repo := &groupRepoStubForAdmin{createID: 52}
+	svc := &adminServiceImpl{groupRepo: repo}
+	_, err := svc.CreateGroup(context.Background(), &CreateGroupInput{
+		Name: "series", Platform: PlatformOpenAI, RateMultiplier: 1,
+		ModelAllowlist: GroupModelAllowlist{Enabled: true, Models: []string{"chat", "img-*", "untagged"},
+			Series: []GroupModelSeries{
+				{Name: " 绘图 ", Models: []string{" IMG-* ", "img-*", "hidden"}},
+				{Name: "文本", Models: []string{"CHAT", "img-*"}},
+			},
+		},
+	})
+	require.NoError(t, err)
+	saved := GroupModelAllowlistFromDomain(DomainGroupModelAllowlist(repo.created.ModelAllowlist))
+	require.Equal(t, []GroupModelSeries{{Name: "绘图", Models: []string{"img-*"}}, {Name: "文本", Models: []string{"chat"}}}, saved.Series)
+	require.False(t, saved.Allows("hidden"))
+	require.True(t, saved.Allows("img-2"))
+	require.Equal(t, []string{"chat", "img-2", "untagged"}, saved.FilterForListing([]string{"untagged", "img-2", "hidden", "chat"}))
+
+	repo.getByID = &Group{ID: 52, Name: "series", Platform: PlatformOpenAI, Status: StatusActive, ModelAllowlist: saved}
+	cfg := GroupModelAllowlist{Enabled: true, Models: []string{"CHAT", "new"}}
+	_, err = svc.UpdateGroup(context.Background(), 52, &UpdateGroupInput{ModelAllowlist: &cfg})
+	require.NoError(t, err)
+	require.Equal(t, []GroupModelSeries{{Name: "绘图", Models: []string{}}, {Name: "文本", Models: []string{"CHAT"}}}, repo.updated.ModelAllowlist.Series)
+	cfg.Series = []GroupModelSeries{}
+	_, err = svc.UpdateGroup(context.Background(), 52, &UpdateGroupInput{ModelAllowlist: &cfg})
+	require.NoError(t, err)
+	require.Empty(t, repo.updated.ModelAllowlist.Series)
+}
+
+func TestNormalizeGroupModelAllowlistSeriesBadNames(t *testing.T) {
+	for _, name := range []string{"  ", " Text "} {
+		_, err := normalizeGroupModelAllowlist(GroupModelAllowlist{
+			Models: []string{"chat"}, Series: []GroupModelSeries{{Name: "text"}, {Name: name}},
+		})
+		require.Error(t, err)
+		require.Equal(t, "INVALID_MODEL_SERIES", infraerrors.FromError(err).Reason)
+	}
+}

@@ -5,6 +5,8 @@ import { useI18n } from 'vue-i18n'
 import { modelPlazaAPI, type ModelPlazaGroup } from '@/api/modelPlaza'
 import { getAvailable, getCategories, type GroupCategorySnapshot } from '@/api/groups'
 import { extractApiErrorMessage } from '@/utils/apiError'
+import PlazaPricingInfo from './PlazaPricingInfo.vue'
+import Select from '@/components/common/Select.vue'
 import ModelIcon from '@/components/common/ModelIcon.vue'
 import NewGroupBadge from '@/components/common/NewGroupBadge.vue'
 import { useNewGroupIds } from '@/composables/useNewGroupIds'
@@ -31,6 +33,7 @@ const { locale } = useI18n()
 const groups = ref<ModelPlazaGroup[]>([])
 const newGroupIds = useNewGroupIds(groups)
 const categorySnapshot = ref<GroupCategorySnapshot>({ categories: [], assignments: {} })
+const selectedCategory = ref<string | null>(null)
 const selectedProvider = ref<string>('all')
 const sidebar = ref<HTMLElement | null>(null)
 const providerGrid = ref<HTMLElement | null>(null)
@@ -55,9 +58,11 @@ const text = computed(() => language.value === 'zh' ? {
   updated: '数据更新时间',
   connecting: '正在连接...',
   pending: '等待接口返回',
-  placeholder: '搜索模型，例如 gpt-5、claude-sonnet',
+  placeholder: '搜索模型、系列或分组',
   clear: '清空搜索',
   provider: '模型厂商',
+  category: '分组分类',
+  allCategories: '全部分类',
   noGroupsForProvider: '该厂商暂无可展示的分组',
   groups: '个分组',
   createKey: '创建密钥',
@@ -70,16 +75,15 @@ const text = computed(() => language.value === 'zh' ? {
   failed: '暂时无法加载模型价格',
   empty: '没有符合条件的模型',
   emptyHint: '请更换分组或搜索关键词。',
-  pricingNoticeTitle: '价格说明',
-  pricingNoticeBody: '模型价格同步自 Sub2API。由于各渠道价格定义不统一且模型数量较多，本页仅展示针对性配置模型的长上下文价格；完整定义请参阅官方价格清单。',
-  pricingNoticeData: 'Sub2API 价格同步数据',
 } : {
   updated: 'Data updated',
   connecting: 'Connecting...',
   pending: 'Waiting for response',
-  placeholder: 'Search models, e.g. gpt-5 or claude-sonnet',
+  placeholder: 'Search models, series or groups',
   clear: 'Clear search',
   provider: 'Model provider',
+  category: 'Group category',
+  allCategories: 'All categories',
   noGroupsForProvider: 'No groups are available for this provider',
   groups: 'groups',
   createKey: 'Create key',
@@ -92,9 +96,6 @@ const text = computed(() => language.value === 'zh' ? {
   failed: 'Model pricing is temporarily unavailable',
   empty: 'No matching models',
   emptyHint: 'Try another group or search term.',
-  pricingNoticeTitle: 'Pricing note',
-  pricingNoticeBody: 'Model prices are synchronized from Sub2API. Because channel definitions are not uniform and the catalog is large, this page only shows long-context prices for selected models with targeted configuration; see the official price lists for complete definitions.',
-  pricingNoticeData: 'Sub2API synchronized pricing data',
 })
 
 function compareGroups(a: ModelPlazaGroup, b: ModelPlazaGroup): number {
@@ -104,32 +105,58 @@ function compareGroups(a: ModelPlazaGroup, b: ModelPlazaGroup): number {
     || a.id - b.id
 }
 
-const orderedGroups = computed(() => [...groups.value].sort(compareGroups))
-const providers = computed(() => [...new Set(orderedGroups.value.map(modelPlazaProviderForGroup))].sort())
-const providerGroups = computed(() => selectedProvider.value === 'all'
-  ? orderedGroups.value
-  : orderedGroups.value.filter((group) => modelPlazaProviderForGroup(group) === selectedProvider.value))
-const sidebarGroups = computed(() => {
-  const term = query.value.trim().toLowerCase()
+const sections = computed(() => {
   const { categories, assignments } = categorySnapshot.value
-  const sections = [...categories]
+  const ordered = [...categories]
     .sort((a, b) => (b.sort_order ?? 0) - (a.sort_order ?? 0))
     .map(({ id, name }) => ({ id, name, groups: [] as ModelPlazaGroup[] }))
-  const byId = new Map(sections.map(section => [section.id, section]))
+  const byId = new Map(ordered.map(section => [section.id, section]))
   const other = { id: '__uncategorized__', name: categories.length ? (language.value === 'zh' ? '未分类' : 'Other groups') : (language.value === 'zh' ? '全部分组' : 'All groups'), groups: [] as ModelPlazaGroup[] }
-  for (const group of providerGroups.value) {
-    const matchGroup = !term || group.name.toLowerCase().includes(term) || providerLabel(modelPlazaProviderForGroup(group)).toLowerCase().includes(term)
-    const models = matchGroup ? group.models : group.models.filter((model) => model.name.toLowerCase().includes(term))
-    if (!matchGroup && !models.length) continue
+  for (const group of [...groups.value].sort(compareGroups)) {
     const section = byId.get(assignments[String(group.id)]) ?? other
-    section.groups.push(matchGroup ? group : { ...group, models })
+    section.groups.push(group)
   }
-  return [...sections, other].filter(section => section.groups.length)
+  return [...ordered, other].filter(section => section.groups.length)
+})
+const categoryOptions = computed(() => [
+  { value: null, label: text.value.allCategories },
+  ...sections.value.map(({ id, name }) => ({ value: id, label: name })),
+])
+const selectedSections = computed(() => selectedCategory.value === null
+  ? sections.value
+  : sections.value.filter(section => section.id === selectedCategory.value))
+const providers = computed(() => [...new Set(selectedSections.value.flatMap(section =>
+  section.groups.map(modelPlazaProviderForGroup)
+))].sort())
+
+// 切换分类时保留仍可用的厂商，避免旧选择把新分类筛空。
+watch(selectedCategory, () => {
+  if (!providers.value.includes(selectedProvider.value)) selectedProvider.value = 'all'
+})
+
+const sidebarGroups = computed(() => {
+  const term = query.value.trim().toLowerCase()
+  return selectedSections.value.map(section => {
+    const matches: ModelPlazaGroup[] = []
+    for (const group of section.groups) {
+      const provider = modelPlazaProviderForGroup(group)
+      if (selectedProvider.value !== 'all' && provider !== selectedProvider.value) continue
+      if (!term || group.name.toLowerCase().includes(term) || providerLabel(provider).toLowerCase().includes(term)) {
+        matches.push(group)
+        continue
+      }
+      const models = group.models.filter(model =>
+        model.name.toLowerCase().includes(term) || model.series?.toLowerCase().includes(term)
+      )
+      if (models.length) matches.push({ ...group, models })
+    }
+    return { ...section, groups: matches }
+  }).filter(section => section.groups.length)
 })
 const visibleGroups = computed(() => sidebarGroups.value.flatMap(category => category.groups))
 const displayedGroup = computed(() => visibleGroups.value.find(group => group.id === selectedGroup.value) ?? visibleGroups.value[0])
 
-watch([selectedProvider, query], () => {
+watch([selectedCategory, selectedProvider, query], () => {
   if (!sidebar.value) return
   sidebar.value.scrollTop = compactProviders.value ? gridHeight.value - barHeight.value : 0
 }, { flush: 'post' })
@@ -210,7 +237,8 @@ async function loadData() {
     loading.value = false
   }
 }
-watch(() => text.value.updated + ' ' + updatedLabel.value, label => emit('timestamp', label), { immediate: true })
+const timestamp = computed(() => text.value.updated + ' ' + updatedLabel.value)
+watch(timestamp, label => emit('timestamp', label), { immediate: true })
 onMounted(loadData)
 </script>
 
@@ -231,25 +259,24 @@ onMounted(loadData)
         </button>
       </div>
     </DefineProviderButtons>
-    <div class="model-plaza__pricing-alert" role="note">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 10v6M12 7h.01"/></svg>
-      <div>
-        <strong>{{ text.pricingNoticeTitle }}</strong>
-        <span>{{ text.pricingNoticeBody }}</span>
-        <span class="model-plaza__pricing-links">
-          <a href="https://github.com/Wei-Shaw/model-price-repo" target="_blank" rel="noopener noreferrer">{{ text.pricingNoticeData }}</a>
-          <span aria-hidden="true">·</span>
-          <a href="https://docs.anthropic.com/en/docs/about-claude/models/all-models" target="_blank" rel="noopener noreferrer">Anthropic</a>
-          <a href="https://platform.openai.com/docs/pricing" target="_blank" rel="noopener noreferrer">OpenAI</a>
-          <a href="https://ai.google.dev/gemini-api/docs/pricing" target="_blank" rel="noopener noreferrer">Gemini</a>
-          <a href="https://docs.x.ai/docs/models" target="_blank" rel="noopener noreferrer">Grok</a>
-          <a href="https://api-docs.deepseek.com/quick_start/pricing" target="_blank" rel="noopener noreferrer">DeepSeek</a>
-          <a href="https://platform.moonshot.cn/docs/pricing" target="_blank" rel="noopener noreferrer">Kimi</a>
-          <a href="https://open.bigmodel.cn/pricing" target="_blank" rel="noopener noreferrer">GLM</a>
-        </span>
-      </div>
-    </div>
-    <div class="model-plaza__console-toolbar">
+    <PlazaPricingInfo v-if="variant === 'home'" class="model-plaza__updated" :timestamp="timestamp" :language="language" />
+    <div class="model-plaza__console-toolbar" :class="{ 'has-categories': sections.length > 1 }">
+      <Select
+        v-if="sections.length > 1"
+        v-model="selectedCategory"
+        class="model-plaza__category-filter"
+        :class="{ 'is-selected': selectedCategory !== null }"
+        :aria-label="text.category"
+        :options="categoryOptions"
+        clearable
+      >
+        <template #selected="{ option }">
+          <span class="model-plaza__category-value">
+            <Icon name="filter" size="sm" aria-hidden="true" />
+            <span>{{ option?.label }}</span>
+          </span>
+        </template>
+      </Select>
       <div class="model-plaza__search-wrap">
         <svg class="model-plaza__search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
         <input v-model="query" class="model-plaza__search" type="search" role="searchbox" inputmode="search" :placeholder="text.placeholder" autocomplete="off">
@@ -273,7 +300,7 @@ onMounted(loadData)
         </div>
         <div v-for="category in sidebarGroups" :key="category.id" class="model-plaza__console-category">
           <p class="model-plaza__console-category-heading"><span aria-hidden="true"></span>{{ category.name }}</p>
-          <button v-for="group in category.groups" :key="group.id" type="button" class="sidebar-link model-plaza__console-group" :class="{ 'sidebar-link-active': displayedGroup?.id === group.id }" @click="selectedGroup = group.id">
+          <button v-for="group in category.groups" :key="group.id" type="button" class="sidebar-link model-plaza__console-group" :class="{ 'sidebar-link-active': displayedGroup?.id === group.id }" :title="group.name" @click="selectedGroup = group.id">
             <NewGroupBadge v-if="newGroupIds.has(group.id)" />
             <ModelIcon :model="modelPlazaProviderForGroup(group)" size="16px" class="model-plaza__console-group-logo" aria-hidden="true" />
             <span class="model-plaza__console-group-name">{{ group.name }}</span><small>{{ formatRate(group.user_rate_multiplier ?? group.rate_multiplier) }}</small>
@@ -315,18 +342,38 @@ onMounted(loadData)
 </template>
 
 <style scoped>
-.model-plaza{width:100%;min-width:0;color:var(--mp-text)}
+.model-plaza{
+  --plaza-columns:clamp(278px,29%,312px) minmax(0,1fr);
+  --plaza-gap:20px;
+  width:100%;min-width:0;color:var(--mp-text)
+}
 .model-plaza *{box-sizing:border-box}
 .model-plaza :is(button,input){font-family:inherit}
 .model-plaza__console-group:hover{background-color:var(--tf-console-hover)}
 .model-plaza__console-group.sidebar-link-active{color:var(--tf-console-active-ink);background:var(--tf-console-active-bg);box-shadow:inset 0 0 0 1px rgb(137 155 255 / 18%)}
 .model-plaza__console-toolbar{margin-bottom:16px}
+.model-plaza__console-toolbar.has-categories,.model-plaza__console-layout{
+  display:grid;grid-template-columns:var(--plaza-columns);gap:var(--plaza-gap)
+}
+.model-plaza__category-filter{min-width:0}
+.model-plaza__category-filter :deep(.select-trigger){
+  height:48px;border:1px solid var(--mp-line-strong);border-radius:12px;padding:0 14px;
+  background:var(--mp-bg);color:var(--mp-text);font-size:13px;font-weight:500
+}
+.model-plaza__category-filter.is-selected :deep(.select-trigger),
+.model-plaza__category-filter :deep(.select-trigger:is(:hover,:focus-visible,.select-trigger-open)){
+  border-color:var(--mp-accent);color:var(--mp-accent)
+}
+.model-plaza__category-value{display:flex;align-items:center;gap:10px}
+.model-plaza__category-value svg{flex:none;color:var(--mp-accent)}
+.model-plaza__category-value span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 @media (min-width:761px) {
-  .model-plaza{display:grid;grid-template-rows:auto auto minmax(0,1fr);grid-template-columns:minmax(0,1fr);min-height:0}
+  .model-plaza--console{grid-template-rows:auto minmax(0,1fr)}
+  .model-plaza--home{grid-template-rows:auto auto minmax(0,1fr)}
+  .model-plaza{display:grid;grid-template-columns:minmax(0,1fr);min-height:0}
   .model-plaza__console-layout{grid-template-rows:minmax(0,1fr);min-height:min(200px,50dvh)}
   .model-plaza__console-sidebar,.model-plaza__console-detail{overscroll-behavior-y:contain}
 }
-.model-plaza__console-layout{display:grid;grid-template-columns:minmax(220px,270px) minmax(0,1fr);gap:20px}
 .model-plaza__console-sidebar,.model-plaza__console-detail{
   min-width:0;min-height:0;overflow-y:auto;
   scrollbar-width:thin;scrollbar-color:var(--mp-line-strong) transparent;
@@ -406,7 +453,9 @@ onMounted(loadData)
 .model-plaza__created-key-copy{flex:none}
 :global(html.dark .model-plaza__create-key),:global(html.dark .model-plaza__created-key-copy){color:#161b33;background:#9aabff}
 @media(max-width:760px){
-  .model-plaza__console-layout{grid-template-columns:minmax(0,1fr);gap:14px}
+  .model-plaza{--plaza-columns:minmax(0,1fr);--plaza-gap:14px}
+  .model-plaza__console-toolbar.has-categories{gap:8px}
+  .model-plaza__category-filter :deep(.select-trigger){height:44px}
   .model-plaza__console-sidebar{max-height:min(44dvh,400px)}
   .model-plaza__console-detail{max-height:75dvh;scrollbar-gutter:auto}
   .model-plaza__console-providers{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
@@ -417,18 +466,7 @@ onMounted(loadData)
   .model-plaza__console-detail-title h2{font-size:16px}
 }
 
-.model-plaza__pricing-alert{
-  display:flex;gap:10px;margin-bottom:16px;padding:16px 18px;
-  border:1px solid var(--mp-line-strong);border-radius:14px;
-  background:linear-gradient(110deg,#536eff10,var(--mp-bg));
-  color:var(--mp-muted);font-size:12px;line-height:1.7
-}
-.model-plaza__pricing-alert svg{width:16px;height:16px;flex:none;margin-top:2px;color:var(--mp-accent)}
-.model-plaza__pricing-alert strong{display:block;margin-bottom:2px;color:var(--mp-text)}
-.model-plaza__pricing-alert>div{min-width:0}
-.model-plaza__pricing-links{display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:3px}
-.model-plaza__pricing-links a{color:var(--mp-accent);text-decoration:none}
-.model-plaza__pricing-links a:hover{text-decoration:underline}
+.model-plaza__updated{margin-bottom:12px}
 .model-plaza__search-wrap{position:relative;min-width:0}
 .model-plaza__search-icon{position:absolute;left:14px;top:50%;width:18px;height:18px;color:var(--mp-muted);transform:translateY(-50%);pointer-events:none}
 .model-plaza__search{width:100%;height:48px;padding:0 44px 0 42px;border:1px solid var(--mp-line-strong);border-radius:12px;outline:none;color:var(--mp-text);background:var(--mp-bg);font-size:12px}

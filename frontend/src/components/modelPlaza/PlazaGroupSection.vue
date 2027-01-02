@@ -72,10 +72,13 @@
     </header>
 
     <!-- 模型价格表:整行(含 hover 底色/分区底色)顶到卡片边缘,左右留白由表格首列/末列的 padding 提供 -->
-    <div>
+    <div v-for="section in sections" :key="section.name" class="model-series">
+      <h3 v-if="hasSeries" class="series-title">
+        {{ section.name || t('common.unassignedModels') }}
+        <span>{{ section.models.length }}</span>
+      </h3>
       <PlazaModelPricingTable
-        v-if="group.models.length > 0"
-        :models="group.models"
+        :models="section.models"
         :platform="group.platform"
         :rate-multiplier="group.rate_multiplier"
         :user-rate-multiplier="group.user_rate_multiplier ?? null"
@@ -87,10 +90,10 @@
         :peak-rate-multiplier="group.peak_rate_multiplier"
         :stacked="dialog"
       />
-      <p v-else class="px-5 py-4 text-center text-sm text-gray-400 dark:text-dark-500">
-        {{ t('modelPlaza.detail.noModels') }}
-      </p>
     </div>
+    <p v-if="!sections.length" class="px-5 py-4 text-center text-sm text-gray-400 dark:text-dark-500">
+      {{ t('modelPlaza.detail.noModels') }}
+    </p>
   </section>
 </template>
 
@@ -100,7 +103,7 @@ import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import PlazaModelPricingTable from './PlazaModelPricingTable.vue'
-import type { ModelPlazaGroup } from '@/api/modelPlaza'
+import type { ModelPlazaGroup, PlazaModel } from '@/api/modelPlaza'
 import type { GroupPlatform } from '@/types'
 import { platformBorderStrongClass } from '@/utils/platformColors'
 import { hasPeakRate, formatPeakRateWindow, serverTimezoneLabel } from '@/utils/peak-rate'
@@ -113,6 +116,19 @@ const props = defineProps<{
 
 const { t } = useI18n()
 const appStore = useAppStore()
+
+// 接口按后台系列顺序返回，分区内沿用价格表自己的排序。
+const sections = computed(() => {
+  const buckets = new Map<string, PlazaModel[]>()
+  for (const model of props.group.models) {
+    const name = model.series ?? ''
+    const models = buckets.get(name)
+    if (models) models.push(model)
+    else buckets.set(name, [model])
+  }
+  return Array.from(buckets, ([name, models]) => ({ name, models }))
+})
+const hasSeries = computed(() => sections.value.some(section => section.name))
 
 /** 计费方式标签:组内存在按图/视频/按次模型 → 按次计费,否则按量计费。 */
 const billingTypeLabel = computed(() => {
@@ -154,6 +170,33 @@ const longContextNote = computed(() => {
 </script>
 
 <style scoped>
+.model-series + .model-series { margin-top: 16px; }
+.series-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  font-size: 14px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+  color: var(--key-form-ink, inherit);
+}
+.series-title::before {
+  content: '';
+  width: 3px;
+  height: 14px;
+  flex: none;
+  border-radius: 2px;
+  background: var(--mp-accent, currentColor);
+}
+.series-title span {
+  padding: 1px 7px;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--key-form-muted, inherit);
+  background: var(--key-form-haze, rgb(128 128 128 / 12%));
+}
 .pricing-description {
   flex: 1 1 18rem;
   white-space: pre-line;
