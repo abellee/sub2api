@@ -82,17 +82,13 @@ func (h *ManagementHandler) handleConfig(w http.ResponseWriter, r *http.Request)
 			return
 		}
 		active := h.Settings.Active()
-		if next.DataDir != active.DataDir && len(h.store.ListAll()) > 0 {
+		if next.DataDir != active.DataDir && h.store.hasTasks(false) {
 			writeError(w, 409, "tasks_exist", "data_dir cannot change while task records exist; migrate storage while stopped")
 			return
 		}
-		if next.ResultDir != active.ResultDir {
-			for _, task := range h.store.ListAll() {
-				if !task.FilesAcknowledged {
-					writeError(w, 409, "tasks_exist", "result_dir cannot change while retained tasks exist; stop the service and migrate files and task records")
-					return
-				}
-			}
+		if next.ResultDir != active.ResultDir && h.store.hasTasks(true) {
+			writeError(w, 409, "tasks_exist", "result_dir cannot change while retained tasks exist; stop the service and migrate files and task records")
+			return
 		}
 		if err := h.Settings.Update(next); err != nil {
 			writeError(w, 400, "config_rejected", err.Error())
@@ -375,12 +371,9 @@ func (h *ManagementHandler) handleDryRun(w http.ResponseWriter, r *http.Request)
 
 // handlePending 列出终态但回调未确认的任务(对账),凭证脱敏。
 func (h *ManagementHandler) handlePending(w http.ResponseWriter, r *http.Request) {
-	tasks := h.store.ListAll()
+	tasks := h.store.pendingWork(false)
 	out := make([]map[string]any, 0, len(tasks))
 	for _, t := range tasks {
-		if t.CallbackState == CallbackConfirmed {
-			continue
-		}
 		out = append(out, publicTaskView(t))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"tasks": out, "count": len(out)})

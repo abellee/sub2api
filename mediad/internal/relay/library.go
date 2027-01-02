@@ -34,8 +34,12 @@ func (h *ManagementHandler) handleLibrary(w http.ResponseWriter, r *http.Request
 	out := make([]map[string]any, 0, len(in.Files))
 	for _, ref := range in.Files {
 		item := map[string]any{"task_id": ref.TaskID, "file_id": ref.FileID, "available": false}
-		task, ok := h.store.Get(ref.TaskID)
-		if !ok {
+		task, err := h.store.snapshot(ref.TaskID)
+		if err != nil {
+			writeError(w, 503, "task_store_failed", "cannot read task")
+			return
+		}
+		if task == nil {
 			// An already collected task is also an idempotent deletion success.
 			item["deleted"] = true
 		} else if task.UserID != owner {
@@ -81,7 +85,10 @@ func (h *ManagementHandler) libraryAvailability(task *Task, file ResultFile) (bo
 func (s *MemoryStore) deleteResultFile(taskID, fileID, owner, root string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	prev := s.tasks[taskID]
+	prev, err := s.lookupLocked(taskID)
+	if err != nil {
+		return err
+	}
 	if prev == nil || prev.UserID != owner || prev.Status != StatusSucceeded || prev.CallbackState != CallbackConfirmed {
 		return fmt.Errorf("file is not ready or belongs to another user")
 	}
@@ -122,6 +129,7 @@ func (s *MemoryStore) deleteResultFile(taskID, fileID, owner, root string) error
 	if err := s.persist(task); err != nil {
 		return err
 	}
+	s.history.remove(taskID)
 	s.tasks[taskID] = task
 	s.onDirty()
 	return nil

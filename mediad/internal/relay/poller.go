@@ -211,7 +211,7 @@ func (t *Tracker) trackLocked(id string) {
 // ResumeAll 恢复全部 processing 任务(启动时调用)。
 func (t *Tracker) ResumeAll() int {
 	n := 0
-	for _, task := range t.store.ListAll() {
+	for _, task := range t.store.pendingWork(true) {
 		if task.Video != nil && len(task.Video.Inbox.Notifications) > 0 {
 			t.scheduleNotification(task.ID)
 		}

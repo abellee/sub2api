@@ -91,31 +91,48 @@ func (s *MemoryStore) waitLibrary(ctx context.Context, owner, cursor string) ([]
 	}
 }
 
-// Store updates replace snapshots. Keep references only for this owner and do
-// sorting and disk checks outside the lock. Refreshes look up active IDs directly.
-func (s *MemoryStore) librarySnapshots(owner string, ids []string) []*Task {
+// Sort references first so one library page reads only the historical
+// records it needs, without holding the store lock during disk access.
+type libraryEntry struct {
+	id      string
+	created time.Time
+	task    *Task
+}
+
+func (s *MemoryStore) librarySnapshots(owner string, ids []string, kind string) []libraryEntry {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	var out []*Task
+	var out []libraryEntry
 	add := func(t *Task) {
 		if t != nil && t.UserID == owner && !(t.Status == StatusSucceeded && t.FilesAcknowledged) {
-			out = append(out, t)
+			out = append(out, libraryEntry{t.ID, t.CreatedAt, t})
 		}
+	}
+	images := s.history.byOwner[owner]
+	if kind != "" && kind != "image" {
+		images = nil
 	}
 	if len(ids) > 0 {
 		for _, id := range ids {
-			add(s.tasks[id])
+			if created, ok := images[id]; ok {
+				out = append(out, libraryEntry{id, created, nil})
+			} else {
+				add(s.tasks[id])
+			}
 		}
 	} else {
 		for _, t := range s.tasks {
 			add(t)
 		}
+		for id, created := range images {
+			out = append(out, libraryEntry{id, created, nil})
+		}
 	}
 	return out
 }
 
-func libraryCursor(t *Task) string {
-	return t.CreatedAt.UTC().Format("20060102150405.000000000") + "_" + t.ID
+func (e libraryEntry) cursor() string {
+	return e.created.UTC().Format("20060102150405.000000000") + "_" + e.id
 }
 
 func (h *ManagementHandler) handleLibraryTasks(w http.ResponseWriter, r *http.Request) {
@@ -145,18 +162,30 @@ func (h *ManagementHandler) handleLibraryTasks(w http.ResponseWriter, r *http.Re
 	} else if len(in.IDs) == 0 && in.After == "" {
 		cursor = h.store.openLibrary(owner)
 	}
-	tasks := h.store.librarySnapshots(owner, in.IDs)
-	slices.SortFunc(tasks, func(a, b *Task) int {
-		if order := b.CreatedAt.Compare(a.CreatedAt); order != 0 {
+	tasks := h.store.librarySnapshots(owner, in.IDs, in.Kind)
+	slices.SortFunc(tasks, func(a, b libraryEntry) int {
+		if order := b.created.Compare(a.created); order != 0 {
 			return order
 		}
-		return cmp.Compare(b.ID, a.ID)
+		return cmp.Compare(b.id, a.id)
 	})
 	items := make([]libraryTask, 0, 50)
 	next := ""
-	for i, t := range tasks {
-		if in.After != "" && libraryCursor(t) >= in.After {
+	for i, entry := range tasks {
+		if in.After != "" && entry.cursor() >= in.After {
 			continue
+		}
+		t := entry.task
+		if t == nil {
+			var err error
+			t, err = h.store.snapshot(entry.id)
+			if err != nil {
+				writeError(w, 503, "task_store_failed", "cannot read historical image")
+				return
+			}
+			if t == nil || t.UserID != owner || t.FilesAcknowledged {
+				continue
+			}
 		}
 		row := libraryTask{TaskID: t.ID, Model: t.Model, Kind: "image", CreatedAt: t.CreatedAt, Status: t.Status, Progress: t.progress()}
 		if h.tracker.isVideoTask(t) {
@@ -191,7 +220,7 @@ func (h *ManagementHandler) handleLibraryTasks(w http.ResponseWriter, r *http.Re
 		items = append(items, row)
 		if len(items) == 50 {
 			if i+1 < len(tasks) {
-				next = libraryCursor(t)
+				next = entry.cursor()
 			}
 			break
 		}

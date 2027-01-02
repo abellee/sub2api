@@ -21,7 +21,10 @@ type downloadProtection struct {
 func (s *MemoryStore) openDownloads(root string, task *Task, metas []ResultFile) ([]*os.File, func(), error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	current := s.tasks[task.ID]
+	current, err := s.lookupLocked(task.ID)
+	if err != nil {
+		return nil, nil, err
+	}
 	if root == "" || !safeID(task.ID) || current == nil || current.Status != StatusSucceeded || current.CallbackState != CallbackConfirmed || current.FilesAcknowledged || current.UserID != task.UserID || current.KeyID != task.KeyID || current.DownloadToken != task.DownloadToken {
 		return nil, nil, os.ErrNotExist
 	}
