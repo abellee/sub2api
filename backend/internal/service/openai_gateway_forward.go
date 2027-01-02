@@ -733,7 +733,9 @@ func (s *OpenAIGatewayService) forwardWithGameplayObservation(ctx context.Contex
 		if requestView.HasSafetyIdentifier {
 			markPatchDelete("safety_identifier")
 		}
-		if requestView.HasPromptCacheOptions {
+		// A compaction may be retried with an older model.
+		if requestView.HasPromptCacheOptions &&
+			(!acceptsOpenAIPromptCacheOptions(account, upstreamModel) || isExplicitOpenAICompactRequest(c, body)) {
 			markPatchDelete("prompt_cache_options")
 		}
 	}
