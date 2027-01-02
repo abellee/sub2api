@@ -17,7 +17,7 @@ func RequireGroupProtocol() gin.HandlerFunc {
 			c.Next()
 			return
 		}
-		protocol := groupRequestProtocol(c)
+		protocol := keyRequestProtocol(c, key)
 		if protocol == "" || protocol == key.Group.RequiredProtocol {
 			c.Next()
 			return
@@ -35,6 +35,20 @@ func RequireGroupProtocol() gin.HandlerFunc {
 		}
 		c.Abort()
 	}
+}
+
+func keyRequestProtocol(c *gin.Context, key *service.APIKey) string {
+	// Gemini and OpenAI image generation share the relay's polling URL.
+	// It carries no generation protocol. mediad checks user and key ownership.
+	if key.Aggregate != nil && c.Request.Method == http.MethodGet {
+		switch c.FullPath() {
+		case "/v1/images/tasks/:task_id", "/images/tasks/:task_id":
+			if strings.HasPrefix(c.Param("task_id"), "mtask_") {
+				return ""
+			}
+		}
+	}
+	return groupRequestProtocol(c)
 }
 
 func groupRequestProtocol(c *gin.Context) string {

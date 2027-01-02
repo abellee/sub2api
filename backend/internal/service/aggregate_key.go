@@ -197,9 +197,14 @@ func (k *APIKey) AggregateResponseModel(model string) string {
 // ResolveAggregate returns a request-local key. All downstream authorization,
 // account selection, usage and billing see the selected group's ID and policy.
 func (s *APIKeyService) ResolveAggregate(ctx context.Context, key *APIKey, protocol, route, model string, listing bool) (*APIKey, string, error) {
+	return s.ResolveAggregateRequest(ctx, key, protocol, route, model, listing, "", nil)
+}
+
+func (s *APIKeyService) ResolveAggregateRequest(ctx context.Context, key *APIKey, protocol, route, model string, listing bool, contentType string, body []byte) (*APIKey, string, error) {
 	cfg := key.Aggregate
 	binding, pinned := cfg.Protocols[route]
-	if route != "" && len(cfg.Protocols) > 0 && !pinned {
+	media := route == AggregateImages || route == AggregateVideos || route == AggregateSeedance || route == AggregateMediaRelay
+	if route != "" && !media && len(cfg.Protocols) > 0 && !pinned {
 		return nil, "", ErrAggregateModel
 	}
 	ids := cfg.GroupIDs
@@ -211,6 +216,14 @@ func (s *APIKeyService) ResolveAggregate(ctx context.Context, key *APIKey, proto
 		return nil, "", err
 	}
 	candidates := make([]*Group, 0, len(members))
+	var mediaRoutes map[int64]string
+	var spec *MediaGenerationSpec
+	if !listing && len(members) > 1 && model != "" {
+		spec = aggregateMediaRequest(route, model, contentType, body)
+	}
+	if media || spec != nil {
+		mediaRoutes = make(map[int64]string, len(members))
+	}
 	var replacement string
 	for _, g := range members {
 		if !g.ModelAllowlistEnabled() {
@@ -224,6 +237,20 @@ func (s *APIKeyService) ResolveAggregate(ctx context.Context, key *APIKey, proto
 				continue
 			}
 			replacement = binding.DefaultModel
+		}
+		if mediaRoutes != nil {
+			var relay AggregateMediaBinding
+			if s.aggregateMediaBinding != nil && route != AggregateSeedance {
+				relay = s.aggregateMediaBinding(g.ID)
+			}
+			target, ok := aggregateMediaRoute(g, route, relay)
+			if !ok {
+				continue
+			}
+			if route == AggregateMediaRelay && spec != nil && !spec.Video && strings.EqualFold(relay.EstimateKind, "video") {
+				spec = aggregateMediaRequest(AggregateVideos, model, contentType, body)
+			}
+			mediaRoutes[g.ID] = target
 		}
 		candidates = append(candidates, g)
 	}
@@ -240,22 +267,31 @@ func (s *APIKeyService) ResolveAggregate(ctx context.Context, key *APIKey, proto
 	if listing {
 		resolved.AggregateGroups = candidates
 	} else if model != "" && len(candidates) > 1 {
-		ordered := s.rankAggregateGroups(ctx, key, route, model, candidates, chosen)
+		ordered := s.rankAggregateGroups(ctx, key, route, model, candidates, chosen, mediaRoutes, spec)
 		chosen = ordered[0]
-		for _, g := range ordered[1:] {
-			resolved.AggregateFallbackIDs = append(resolved.AggregateFallbackIDs, g.ID)
+		if spec == nil {
+			for _, g := range ordered[1:] {
+				resolved.AggregateFallbackIDs = append(resolved.AggregateFallbackIDs, g.ID)
+			}
 		}
 	}
-	if !listing && (chosen.SyncIsolationEnabled || chosen.CacheMissIsolationEnabled) {
-		if repo, ok := s.groupRepo.(interface {
-			AggregateIsolationTarget(context.Context, int64, *Group) (*Group, error)
-		}); ok {
-			chosen, err = repo.AggregateIsolationTarget(ctx, key.UserID, chosen)
-			if err != nil {
-				return nil, "", err
-			}
+	if !listing {
+		chosen, err = s.aggregateTarget(ctx, key.UserID, chosen)
+		if err != nil {
+			return nil, "", err
 		}
 	}
 	resolved.GroupID, resolved.Group = &chosen.ID, chosen
 	return &resolved, replacement, nil
+}
+
+func (s *APIKeyService) aggregateTarget(ctx context.Context, userID int64, g *Group) (*Group, error) {
+	if g.SyncIsolationEnabled || g.CacheMissIsolationEnabled {
+		if repo, ok := s.groupRepo.(interface {
+			AggregateIsolationTarget(context.Context, int64, *Group) (*Group, error)
+		}); ok {
+			return repo.AggregateIsolationTarget(ctx, userID, g)
+		}
+	}
+	return g, nil
 }

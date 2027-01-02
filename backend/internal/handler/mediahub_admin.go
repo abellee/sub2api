@@ -55,6 +55,12 @@ func NewMediaHubController(path string, defaults mediahub.Settings, oai *OpenAIG
 			return nil, err
 		}
 		h.relay.bindings = bindings
+		if oai.apiKeyService != nil {
+			oai.apiKeyService.SetAggregateMediaBinding(func(id int64) service.AggregateMediaBinding {
+				b, _ := bindings.Get(id)
+				return service.AggregateMediaBinding{Enabled: b.Enabled, Video: b.VideoSchemaID != "", EstimateKind: b.EstimateKind}
+			})
+		}
 		if len(links) > 0 {
 			h.relay.links = links[0]
 			h.relay.settle.ArchiveLinks = links[0]

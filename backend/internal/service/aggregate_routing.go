@@ -22,9 +22,32 @@ type aggregateAccountLookup func(context.Context, *Group, string, string) ([]Acc
 // Share the scheduler's eligibility checks. This pass does not reserve slots,
 // set sticky sessions or send requests to any upstream.
 func (s *APIKeyService) SetAggregateGateways(gateway *GatewayService, openai *OpenAIGatewayService) {
+	if openai != nil {
+		s.aggregateMediaGateway = openai
+		s.aggregateMediaHistory, _ = openai.cache.(AggregateMediaHistory)
+		if reader, ok := openai.cache.(videoSessionReader); ok {
+			s.aggregateVideoLookup = func(ctx context.Context, groups []int64, session string) (int64, int64, error) {
+				return reader.FindVideoSession(ctx, groups, openai.openAISessionCacheKey(session))
+			}
+		}
+	}
 	s.aggregateAccounts = func(ctx context.Context, g *Group, route, model string) ([]Account, error) {
 		ctx = gateway.withGroupContext(ctx, g)
 		platform := g.Platform
+		switch route {
+		case AggregateMediaRelay:
+			if platform == PlatformGemini {
+				return gateway.eligibleFailoverAccounts(ctx, &g.ID, platform, model, false)
+			}
+			if platform == PlatformGrok {
+				return openai.eligibleFailoverAccounts(WithOpenAIProfitControlSuppressed(ctx), &g.ID, platform, model, OpenAIEndpointCapabilityGrokMediaGeneration)
+			}
+			return openai.eligibleFailoverAccounts(ctx, &g.ID, PlatformOpenAI, model, "")
+		case AggregateVideos:
+			platform = PlatformGrok
+		case AggregateSeedance:
+			platform = PlatformOpenAI
+		}
 		force, _ := ctx.Value(ctxkey.ForcePlatform).(string)
 		if force != "" {
 			platform = force
@@ -61,7 +84,21 @@ func (s *APIKeyService) SetAggregateGateways(gateway *GatewayService, openai *Op
 		}
 		if openai != nil && domain.UsesOpenAIGateway(platform) {
 			capability := OpenAIEndpointCapability("")
-			if route != "" {
+			switch route {
+			case AggregateSeedance:
+				ctx = WithOpenAIProfitControlSuppressed(ctx)
+				capability = OpenAIEndpointCapabilitySeedance
+			case AggregateVideos:
+				ctx = WithOpenAIProfitControlSuppressed(ctx)
+				capability = OpenAIEndpointCapabilityGrokMediaGeneration
+			case AggregateImages:
+				if platform == PlatformGrok {
+					ctx = WithOpenAIProfitControlSuppressed(ctx)
+					capability = OpenAIEndpointCapabilityGrokMediaGeneration
+				} else {
+					ctx = WithOpenAIImagesEndpoint(ctx)
+				}
+			case AggregateChat, AggregateResponses, GroupProtocolGoogle, GroupProtocolAnthropic:
 				capability = OpenAIEndpointCapabilityChatCompletions
 			}
 			return openai.eligibleFailoverAccounts(ctx, &g.ID, NormalizeOpenAICompatiblePlatform(platform), model, capability)
@@ -72,21 +109,25 @@ func (s *APIKeyService) SetAggregateGateways(gateway *GatewayService, openai *Op
 
 type aggregateCandidate struct {
 	group         *Group
+	route         string
 	accounts      []AccountWithConcurrency
 	rate, latency float64
 	success, load float64
 	ready         int
 }
 
-func (s *APIKeyService) rankAggregateGroups(ctx context.Context, key *APIKey, route, model string, groups []*Group, preferred *Group) []*Group {
+func (s *APIKeyService) rankAggregateGroups(ctx context.Context, key *APIKey, route, model string, groups []*Group, preferred *Group, mediaRoutes map[int64]string, spec *MediaGenerationSpec) []*Group {
 	strategy := key.Aggregate.Strategy
 	candidates := make([]aggregateCandidate, 0, len(groups))
 	ids := make([]int64, 0, len(groups))
 	ctx = context.WithValue(ctx, ctxkey.UserID, key.UserID)
 	for _, g := range groups {
-		c := aggregateCandidate{group: g}
+		c := aggregateCandidate{group: g, route: route}
+		if mediaRoutes != nil {
+			c.route = mediaRoutes[g.ID]
+		}
 		if s.aggregateAccounts != nil {
-			accounts, err := s.aggregateAccounts(ctx, g, route, model)
+			accounts, err := s.aggregateAccounts(ctx, g, c.route, model)
 			if err == nil && len(accounts) == 0 {
 				continue
 			}
@@ -108,21 +149,23 @@ func (s *APIKeyService) rankAggregateGroups(ctx context.Context, key *APIKey, ro
 	}
 
 	var metrics map[int64]AggregateMetric
-	if repo, ok := s.groupRepo.(aggregateGroupReader); ok && strategy != "rate" {
+	if spec != nil {
+		strategy, metrics = s.rankMedia(ctx, key, model, *spec, candidates, ids)
+	} else if strategy == "rate" {
+		now := time.Now()
+		for i, c := range candidates {
+			g := c.group
+			candidates[i].rate = s.aggregateRates.Resolve(ctx, key.UserID, g.PolicyGroupID(), g.RateMultiplier) * g.PeakMultiplierAt(now)
+		}
+	} else if repo, ok := s.groupRepo.(aggregateGroupReader); ok {
 		metrics, _ = repo.AggregateMetrics(ctx, ids, model)
 	}
-	if strategy == "available" {
+	switch strategy {
+	case "available":
 		s.aggregateAvailability(ctx, candidates, metrics)
-	}
-	now := time.Now()
-	for i := range candidates {
-		c := &candidates[i]
-		g := c.group
-		switch strategy {
-		case "rate":
-			c.rate = s.aggregateRates.Resolve(ctx, key.UserID, g.PolicyGroupID(), g.RateMultiplier) * g.PeakMultiplierAt(now)
-		case "speed":
-			c.latency = metrics[g.ID].Latency
+	case "speed":
+		for i, c := range candidates {
+			candidates[i].latency = metrics[c.group.ID].Latency
 		}
 	}
 	slices.SortStableFunc(candidates, func(a, b aggregateCandidate) int {

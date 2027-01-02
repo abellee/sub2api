@@ -164,6 +164,11 @@ func (h *GatewayHandler) GeminiV1BetaInteractions(c *gin.Context) {
 
 	hasBoundSession := sessionKey != "" && sessionBoundAccountID > 0
 	maxAccountSwitches := h.maxAccountSwitchesGemini
+	var observation mediaGenerationObservation
+	if service.IsGeminiGenerationRequest(body, reqModel) {
+		observation.started = time.Now()
+		defer observation.finish(c, h.apiKeyService, apiKey, reqModel, service.ImageGenerationSpec(service.GeminiImageSize(body), service.RequestedImageCount(body)))
+	}
 	fs := NewFailoverState(maxAccountSwitches, hasBoundSession)
 	fs.SetBoundAccountID(sessionBoundAccountID)
 	stickyGuard := newStickySessionRollbackGuard(h.gatewayService, sessionKey)
@@ -300,6 +305,7 @@ func (h *GatewayHandler) GeminiV1BetaInteractions(c *gin.Context) {
 			requestCtx = service.WithAccountSwitchCount(requestCtx, fs.SwitchCount, h.metadataBridgeEnabled())
 		}
 		result, interactionID, err := h.geminiCompatService.ForwardInteractions(requestCtx, c, account, modelName, stream, body)
+		observation.generated, observation.failed = result != nil && result.ImageCount > 0, err != nil
 		if accountReleaseFunc != nil {
 			accountReleaseFunc()
 		}

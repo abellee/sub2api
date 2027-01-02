@@ -303,6 +303,10 @@ type RateLimitCacheInvalidator interface {
 type APIKeyService struct {
 	aggregateRates            *userGroupRateResolver
 	aggregateAccounts         aggregateAccountLookup
+	aggregateVideoLookup      func(context.Context, []int64, string) (int64, int64, error)
+	aggregateMediaBinding     func(int64) AggregateMediaBinding
+	aggregateMediaGateway     *OpenAIGatewayService
+	aggregateMediaHistory     AggregateMediaHistory
 	syncIsolation             syncIsolationWorkers
 	apiKeyRepo                APIKeyRepository
 	userRepo                  UserRepository

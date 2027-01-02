@@ -265,6 +265,27 @@ func grokMediaSlotContext(ctx context.Context, generation bool) (*gin.Context, *
 	return c, w
 }
 
+func TestAggregateVideoLookupUsesResolvedAccount(t *testing.T) {
+	h, slots, bindings, upstream := newGrokMediaSlotHandler(t, false, false)
+	c, w := grokMediaSlotContext(context.Background(), false)
+	key, _ := middleware2.GetAPIKeyFromContext(c)
+	key.UserID, key.User.ID = 2, 2
+	c.Set(string(middleware2.ContextKeyUser), middleware2.AuthSubject{UserID: 2, Concurrency: 5})
+	key.Aggregate = &service.AggregateKeyConfig{GroupIDs: []int64{10, 24}}
+	key.AggregateVideoAccountID = 2
+	var selected int64
+	respond := upstream.call
+	upstream.call = func(r *http.Request, id int64) (*http.Response, error) {
+		selected = id
+		return respond(r, id)
+	}
+	h.GrokVideoStatus(c)
+	require.Equal(t, 200, w.Code, w.Body.String())
+	require.Equal(t, int64(2), selected)
+	require.Zero(t, bindings.writes)
+	slots.assertReleased(t)
+}
+
 func TestGrokMediaLookupSlotLifecycle(t *testing.T) {
 	for _, scenario := range []string{"normal", "mismatch acquired", "mismatch wait", "full", "queue full", "cancel while waiting", "wait then acquired", "upstream error", "cancel", "panic"} {
 		t.Run(scenario, func(t *testing.T) {

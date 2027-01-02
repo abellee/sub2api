@@ -210,9 +210,12 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 	boundLookupAccountID := int64(0)
 	if endpoint.IsVideoLookupRequest() {
 		sessionHash = service.GrokMediaVideoRequestSessionHash(requestID, subject.UserID, apiKey.ID)
-		boundLookupAccountID, err = h.gatewayService.ResolveGrokMediaVideoRequestAccount(
-			c.Request.Context(), apiKey.GroupID, requestID, subject.UserID, apiKey.ID,
-		)
+		boundLookupAccountID = apiKey.AggregateVideoAccountID
+		if apiKey.Aggregate == nil {
+			boundLookupAccountID, err = h.gatewayService.ResolveGrokMediaVideoRequestAccount(
+				c.Request.Context(), apiKey.GroupID, requestID, subject.UserID, apiKey.ID,
+			)
+		}
 		if err != nil || boundLookupAccountID <= 0 {
 			reqLog.Info("grok_media.video_lookup_owner_binding_missing", zap.Error(err))
 			h.errorResponse(c, http.StatusNotFound, "not_found_error", "Video request not found")
@@ -233,6 +236,14 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 	var oauth429FailoverState service.OpenAIOAuth429FailoverState
 	mediaEligibilityRejected := false
 	switchCount := 0
+	observation := mediaGenerationObservation{started: requestStart}
+	if endpoint.IsGenerationRequest() {
+		spec := service.ImageGenerationSpec(firstNonEmptyString(requestInfo.Size, requestInfo.ImageResolution), requestInfo.N)
+		if isGrokVideoCreateEndpoint(endpoint) {
+			spec = service.VideoGenerationSpec(requestInfo.Resolution, requestInfo.DurationSeconds)
+		}
+		defer observation.finish(c, h.apiKeyService, apiKey, requestModel, spec)
+	}
 	videoCreateStartedAt := ""
 	if isGrokVideoCreateEndpoint(endpoint) {
 		videoCreateStartedAt = service.GrokVideoPendingCreatedAtNow()
@@ -423,6 +434,8 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 			})
 		}()
 
+		observation.failed = err != nil
+		observation.generated = !isGrokVideoCreateEndpoint(endpoint) && result != nil && result.ImageCount > 0
 		forwardDurationMs := time.Since(forwardStart).Milliseconds()
 		upstreamLatencyMs, _ := getContextInt64(c, service.OpsUpstreamLatencyMsKey)
 		responseLatencyMs := forwardDurationMs
@@ -560,7 +573,10 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 		// Status poll OR content download can observe official done+video.url.
 		// Both paths share the same claim key so the customer is charged once.
 		if result.MediaTaskFailed {
-			releaseGrokVideoInflight(requestCtx, h, reqLog, requestID, subject.UserID, apiKey.ID)
+			pending := releaseGrokVideoInflight(requestCtx, h, reqLog, requestID, subject.UserID, apiKey.ID)
+			if endpoint != service.SeedanceEndpointDelete && result.MediaTaskStatus != "cancelled" && result.MediaTaskStatus != "canceled" {
+				h.observeVideoTask(requestCtx, apiKey, requestID, pending, false)
+			}
 		}
 		if endpoint == service.SeedanceEndpointStatus {
 			if billResult := prepareSeedanceCompletionBilling(requestCtx, h, apiKey, subject, requestID, result); billResult != nil {
@@ -699,6 +715,7 @@ func prepareGrokVideoCompletionBilling(
 		reqLog.Debug("grok_media.video_billing_already_claimed", zap.String("request_id", taskRequestID))
 		return nil
 	}
+	h.observeVideoTask(ctx, apiKey, taskRequestID, pending, true)
 	// Re-merge with pending: resolution is request-only; model/duration fill gaps.
 	merged := *statusResult
 	if pending != nil {
@@ -849,7 +866,7 @@ func recordGrokMediaUsage(
 	})
 }
 
-func releaseGrokVideoInflight(ctx context.Context, h *OpenAIGatewayHandler, reqLog *zap.Logger, taskID string, userID, keyID int64) {
+func releaseGrokVideoInflight(ctx context.Context, h *OpenAIGatewayHandler, reqLog *zap.Logger, taskID string, userID, keyID int64) *service.GrokVideoPendingBilling {
 	pending, err := h.gatewayService.LoadGrokVideoPendingBilling(ctx, taskID, userID, keyID)
 	if err == nil && pending != nil {
 		err = h.billingCacheService.ReleaseAsyncInflight(ctx, userID, pending.ReservationID)
@@ -857,4 +874,5 @@ func releaseGrokVideoInflight(ctx context.Context, h *OpenAIGatewayHandler, reqL
 	if err != nil {
 		reqLog.Warn("grok_media.video_reservation_release_failed", zap.String("request_id", taskID), zap.Error(err))
 	}
+	return pending
 }
