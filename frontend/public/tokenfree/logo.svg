@@ -1,5 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="260" height="260" viewBox="0 0 120 120">
   <defs>
+    <linearGradient id="tf-blue" gradientUnits="userSpaceOnUse" x1="14" y1="20" x2="99" y2="59.6">
+      <stop stop-color="#1967EB"/>
+      <stop offset=".48" stop-color="#2D4CE5"/>
+      <stop offset="1" stop-color="#5E45E6"/>
+    </linearGradient>
+    <linearGradient id="tf-orange" gradientUnits="userSpaceOnUse" x1="101" y1="35" x2="65" y2="104">
+      <stop stop-color="#F9811B"/>
+      <stop offset=".51" stop-color="#F1600D"/>
+      <stop offset="1" stop-color="#E64B0D"/>
+    </linearGradient>
     <clipPath id="logo-outline">
       <rect x="14" y="20" width="92" height="30" rx="10"/>
       <rect x="45" y="20" width="30" height="84" rx="10"/>
@@ -9,11 +19,11 @@
     </clipPath>
   </defs>
   <g transform="translate(0 -2)">
-    <g fill="#1e45d8">
+    <g fill="url(#tf-blue)">
       <rect x="14" y="20" width="92" height="30" rx="10"/>
       <rect x="45" y="20" width="30" height="84" rx="10"/>
     </g>
-    <g fill="#e8590c" clip-path="url(#orange-region)">
+    <g fill="url(#tf-orange)" clip-path="url(#orange-region)">
       <rect x="14" y="20" width="92" height="30" rx="10"/>
       <rect x="45" y="20" width="30" height="84" rx="10"/>
     </g>
